@@ -2,17 +2,15 @@
 """#2032 The dot may be a chat-app persona that answers only while its chat is open: minutes to hours of delay are normal. So every dot/Slack wait is ONE config value
 with a tolerant default ([dot_waits] in config.toml; config.local.toml wins). The bridge's own health (process down, no heartbeat) is NOT here: that stays a short alarm.
 ACK wait 15 min, quiet reposts after 15 min / 1 h / 4 h (at most 3), sync stale 2 h, request no-answer 4 h."""
-import tomllib
 from pathlib import Path
+import localcfg   # #1837
 
 HERE = Path(__file__).resolve().parent
 def load(conf=None):
-    """-> {ack_s, backoff_s, max_reposts, sync_stale_s, no_answer_s, alarm_gap_s}. conf = parsed toml (tests); else config.toml then config.local.toml."""
+    """-> {ack_s, backoff_s, max_reposts, sync_stale_s, no_answer_s, alarm_gap_s}. conf = parsed toml (tests); else localcfg.load (config.toml + config.local.toml)."""
     if conf is None:
-        conf = {}
-        for n in ("config.toml", "config.local.toml"):
-            try: conf.setdefault("dot_waits", {}).update(tomllib.loads((HERE / n).read_text(encoding="utf-8")).get("dot_waits", {}))
-            except (OSError, ValueError): pass
+        try: conf = localcfg.load(HERE)
+        except (OSError, ValueError): conf = {}
     c = conf.get("dot_waits", {})
     def num(k, d):
         try: v = float(c.get(k, d)); return v if v > 0 else d
