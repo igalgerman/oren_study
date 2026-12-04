@@ -23,11 +23,12 @@ def retire_text(role, hpy, sd=None):
     return (f"RETIRE: the fresh {role} now receives all messages. Take NO new work. Do not dispatch, merge or ask the owner anything. Finish what you are doing, let background tasks and watchers "
             f"finish or write them into {where}, run `python {hpy} save {role}`, reply HANDOFF SAVED, then stop. You are closed once idle.")
 
-def tell_new_text(role, hpy):
-    return f"The old {role} saved its final notes: run `python {hpy} show {role}` again and continue from it. You are the only {role} now."
+def tell_new_text(role, hpy, act=""):
+    """The fresh copy started passive (waiting prompt, temporary RC name); this is when it becomes the role."""
+    return (f"You are the {role} now, the only one. The old copy saved its final notes: run `python {hpy} show {role}` again and continue from it. " + (f"Start instruction: {act}" if act else ""))
 
 def step(st, obs, cfg, now):
-    """-> (new state, [actions]). st = {phase, since, sent_at, promoted_at, reread, alarm_at, retry_at}; {} = idle. Never raises."""
+    """-> (new state, [actions]). st = {phase, since, sent_at, promoted_at, reread, alarm_at, retry_at, new_sid}; {} = idle. Never raises."""
     st = dict(st or {})
     if not enabled(cfg): return st, []
     ph = st.get("phase", "idle"); acts = []
@@ -67,7 +68,7 @@ def step(st, obs, cfg, now):
 
 def tick(d):
     """Watchdog glue. d: roles, live{role: addr}, cfg, now, state_file, io = dict(get_status(addr)->str, busy(role, addr)->bool, mtime(role)->float|None, owner_age(role)->min|None, tokens(role)->int|None,
-    limit(role), find(name)->addr|None, locked, send(addr, text), spawn(role)->addr|None, rename(addr, name), close(addr), alarm(role, text), record(role), log(msg), hpy, sd). -> list of log lines."""
+    limit(role), find(name)->addr|None, locked, send(addr, text), spawn(role)->session id|None, rename(addr, name), close(addr), alarm(role, text), record(role, sid), act(role)->str, log(msg), hpy, sd). -> list of log lines."""
     import json
     from pathlib import Path
     cfg = d["cfg"]
@@ -90,10 +91,10 @@ def tick(d):
             k = a[0]
             try:
                 if k == "send_old": io["send"](old, save_text(role, io["hpy"], io["sd"]))
-                elif k == "spawn_new": io["spawn"](role)
+                elif k == "spawn_new": st2["new_sid"] = io["spawn"](role)      # spawn returns the new session id: kept in this role's state, never in a global
                 elif k == "rename": io["rename"](a[1], role + "-old" if a[2] == "old" else role)
-                elif k == "retire_old": io["send"](old, retire_text(role, io["hpy"], io["sd"])); io["record"](role)
-                elif k == "tell_new": io["send"](new, tell_new_text(role, io["hpy"]))
+                elif k == "retire_old": io["send"](old, retire_text(role, io["hpy"], io["sd"])); io["record"](role, st2.get("new_sid"))
+                elif k == "tell_new": io["send"](new, tell_new_text(role, io["hpy"], io["act"](role) if io.get("act") else ""))
                 elif k == "close": io["close"](a[1])
                 elif k == "alarm": io["alarm"](role, a[1])
             except Exception as e: out.append(f"overlap: {role} action {k} failed ({e!r})")

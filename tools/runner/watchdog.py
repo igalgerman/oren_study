@@ -543,15 +543,15 @@ def handoff_tick(ts):
         def mtime_of(role):
             p = handoff.live_path(role, R.RUNS); return p.stat().st_mtime if p.exists() else None
         def spawn(role):
-            with R.FileLock("recover"): return recover.start_control(R, role, as_name=role + "-next")
-        def record(role):      # promotion: the watchdog now follows the new copy's transcript
-            sid = recover.start_control.last_sid
+            with R.FileLock("recover"):      # the sid is read inside the lock, right after the start, and kept in the role's overlap state
+                recover.start_control(R, role, as_name=role + "-next"); return recover.start_control.last_sid
+        def record(role, sid):      # promotion: the watchdog now follows the new copy's transcript (the sid saved at spawn)
             if sid: recover.record_session(R.RUNS, role, sid, recover.control_argv(role, mc2, "", model_dir=None)[0])
         def rename(addr, name): R.hc("rename", addr, name, timeout=30)
         def close(addr): R.hc("keep", addr, "--off", timeout=30); R.hc("kill", addr, timeout=30); R.hc("rm", addr, timeout=30)      # by address
         io = dict(find=find_name, status=status_of, busy=lambda role, addr: bool(busy(role, "", addr, screen_of(addr))), mtime=mtime_of, owner_age=owner_age, tokens=tokens_of,
                   limit=lambda role: handoff.role_limit(R.CFG, role), locked=R.FileLock("recover").held_by_other(), send=send_enter, spawn=spawn, rename=rename, close=close,
-                  alarm=lambda role, text: alarm("OVERLAP", role, "NEEDS-ATTENTION: " + text), record=record, hpy=str(R.HERE / "handoff.py"), sd=str(R.RUNS / "roles"))
+                  alarm=lambda role, text: alarm("OVERLAP", role, "NEEDS-ATTENTION: " + text), record=record, act=lambda role: recover.act_prompt(role, mc2), hpy=str(R.HERE / "handoff.py"), sd=str(R.RUNS / "roles"))
         overlap.tick(dict(roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), state_file=R.RUNS / "handoff.json", io=io, log=logboth))
         return
     handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),

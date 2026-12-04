@@ -92,12 +92,32 @@ print("overlap tests OK")
 import json, pathlib
 tmp = pathlib.Path(tempfile.mkdtemp()); sent = []; calls = []
 io = dict(find=lambda n: {"inspector": "a-old", "inspector-next": "a-new"}.get(n), status=lambda a: "done", busy=lambda r, a: False, mtime=lambda r: None, owner_age=lambda r: None,
-          tokens=lambda r: 150000, limit=lambda r: 100000, send=lambda a, t: sent.append((a, t)), spawn=lambda r: calls.append("spawn"), rename=lambda a, n: calls.append(("rename", a, n)),
-          close=lambda a: calls.append(("close", a)), alarm=lambda r, t: calls.append(("alarm", r)), record=lambda r: calls.append("record"), hpy="h.py", sd="sd")
+          tokens=lambda r: 150000, limit=lambda r: 100000, send=lambda a, t: sent.append((a, t)), spawn=lambda r: (calls.append("spawn"), "sid-new")[1], act=lambda r: "ACT-" + r, rename=lambda a, n: calls.append(("rename", a, n)),
+          close=lambda a: calls.append(("close", a)), alarm=lambda r, t: calls.append(("alarm", r)), record=lambda r, sid: calls.append(("record", r, sid)), hpy="h.py", sd="sd")
 d = dict(roles=["inspector"], live={"inspector": "a-old"}, cfg=CFG, now=NOW, state_file=tmp / "handoff.json", io=io, log=lambda m: None)
-O.tick(d); assert sent and sent[0][0] == "a-old" and sent[0][1].startswith("HANDOFF") is False and "HANDOFF SAVED" in sent[0][1]
+O.tick(d); assert sent and sent[0][0] == "a-old" and sent[0][1].startswith("HANDOVER") and "HANDOFF SAVED" in sent[0][1]
 assert json.loads((tmp / "handoff.json").read_text())["_overlap"]["inspector"]["phase"] == "saving", "state kept for the next tick"
 O.tick({**d, "now": NOW + 5}); assert len(sent) == 1, "no second request"
 io["mtime"] = lambda r: NOW + 10; O.tick({**d, "now": NOW + 20}); assert calls == ["spawn"]
-O.tick({**d, "cfg": {"handoff_overlap": False}, "now": NOW + 30}); assert calls == ["spawn"], "switch off: the tick does nothing"
+assert json.loads((tmp / "handoff.json").read_text())["_overlap"]["inspector"]["new_sid"] == "sid-new", "the new session id is kept in the role's overlap state"
+RC.start_control.last_sid = "OTHER"      # another start_control call (recover, a restart of another role) must not change what is recorded
+io["new"] = None; io["find"] = lambda n: {"inspector": "a-old", "inspector-next": "a-new"}.get(n); io["status"] = lambda a: "done"; io["owner_age"] = lambda r: 30
+O.tick({**d, "now": NOW + 25}); O.tick({**d, "now": NOW + 30})
+assert ("record", "inspector", "sid-new") in calls and ("record", "inspector", "OTHER") not in calls, f"promotion records the sid saved at spawn ({calls})"
+# a watchdog restart in between: the state file is all that is kept
+O.tick({**d, "now": NOW + 35, "cfg": CFG})
+io["mtime"] = lambda r: NOW + 50; O.tick({**d, "now": NOW + 60})
+assert any("ACT-inspector" in t and "You are the inspector now" in t for a, t in sent), "at promotion the passive copy gets the real start instruction"
+del calls[:]
+O.tick({**d, "cfg": {"handoff_overlap": False}, "now": NOW + 30}); assert calls == [], "switch off: the tick does nothing"
+
+# ---- Acceptance 2: the -next copy is passive: no act prompt, no role RC name
+for role in ("orchestrator", "inbox", "inspector"):
+    _, act = RC.control_argv(role, "/mc", "/pd")
+    _, pas = RC.control_argv(role, "/mc", "/pd", passive=True)
+    assert f"oren-{role}" in act and act[act.index("--remote-control") + 1] == f"oren-{role}"
+    assert pas[pas.index("--remote-control") + 1] == f"oren-{role}-next", "passive copy never takes the role's remote-control name"
+    assert pas[-1] != act[-1] and "NOTHING" in pas[-1] and "continue as the" not in pas[-1], "passive copy gets a waiting prompt, not the act prompt"
+    assert RC.act_prompt(role, "/mc") == act[-1], "promotion sends the real start prompt"
+    assert RC.control_role({"name": "x", "foreground": {"argv": pas}}) is None, "the passive copy is never read as a second live role"
 print("overlap glue OK")
