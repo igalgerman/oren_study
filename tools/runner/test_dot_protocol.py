@@ -160,6 +160,53 @@ assert len(top) >= 3 and not any("[cut]" in t for t in top) and "word379" in top
 assert "FACTORY ACK r-" not in "".join(top)
 
 
+# ---- #2117 old dq pending expires after 6 h; a posted ANSWER/CONFIRM/STATUS/INFO <id> closes a roy_req; one-time migration ----
+def dqwired(clk):
+    br, hc, slack, flags = wired(clk); logs = []; br.outlog = logs.append
+    if br.dot is None:
+        import slack_threads as T
+        br.dot = T.DotLink(br.post, E.ROY, E.BOT, br.state, clock=lambda: clk[0], cfg={"to_channel": TO, "rate_max": 5, "rate_window_s": 60, "answer_minutes": 10 ** 6}, channel=TO)
+    br.state["roy_proto"]["mig2117"] = True      # the one-time cleanup is tested on its own below
+    return br, hc, slack, flags, logs
+nodq = lambda hc: [t for r, t in hc if t.startswith("DOT NO ROY ACK")]
+clk = [200_000.0]; br, hc, slack, flags, logs = dqwired(clk)
+br.dot.pending["dq-aaaaaa"] = {"ts": "9.1", "at": clk[0] - 7 * 3600}      # 7 h old, never ACKed
+br.dot.pending["dq-bbbbbb"] = {"ts": "9.2", "at": clk[0] - 60}             # fresh
+br.flush()
+assert "dq-aaaaaa" not in br.dot.pending and "dq-aaaaaa" not in br.proto.st["own"], "a dq pending older than 6 h is dropped"
+assert not nodq(hc), f"an old dq id is never counted in the alarm ({hc})"
+assert len([l for l in logs if "dq-aaaaaa" in l]) == 1, f"ONE log line for the drop ({logs})"
+br.flush(); assert len([l for l in logs if "dq-aaaaaa" in l]) == 1, "logged once, not every tick"
+clk[0] += 16 * 60; br.flush()
+assert len(nodq(hc)) == 1 and "dq-bbbbbb" in nodq(hc)[0] and "dq-aaaaaa" not in nodq(hc)[0], f"a fresh unacked id still alarms after 15 min ({hc})"
+br.dot.pending["dq-cccccc"] = {"ts": "9.3", "at": clk[0] - 8 * 3600}       # a later run adds an id older than its run: never counted
+br.flush(); br.proto.st["own_alarm_at"] = 0; clk[0] += 3601; br.flush()
+assert not any("dq-cccccc" in t for t in nodq(hc)), "an id older than 6 h is never added to the own/alarm set"
+
+clk = [210_000.0]; br, hc, slack, flags, logs = dqwired(clk)
+for rid in ("rq-ans", "rq-cnf", "rq-sta", "rq-inf", "rq-no"): br.handle(req(rid, "need a thing", rid + ".1"))
+clk[0] += 11 * 60; br.flush()
+assert all(br.roy[r]["state"] == "eta-given" for r in br.roy), "all five wait with a FACTORY ETA"
+for t in ("ANSWER rq-ans it is done", "CONFIRM rq-cnf yes", "STATUS rq-sta lane 3 free", "INFO rq-inf see docs", "ANSWERED rq-no x", "see ANSWER rq-no"):
+    assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": t}) in ("posted", "queued")
+for r in ("rq-ans", "rq-cnf", "rq-sta", "rq-inf"): assert br.roy[r]["answered"] and br.roy[r]["state"] == "answered", f"{r} closed by the posted line"
+assert not br.roy["rq-no"]["answered"], "only a line that STARTS with the verb and the id closes it"
+br.proto.st["alarm_at"] = 0; br.proto.st["ids"] = ["rq-ans", "rq-no"]; clk[0] += 3601; br.flush()
+assert all("rq-ans" not in t for t in alarms(hc)[1:]) and "1 request" in alarms(hc)[-1], f"closed ids leave the alarm ({alarms(hc)})"
+
+# one-time migration: old ids out, open roy_req closed from the channel history, no Slack post, logged, once
+clk = [220_000.0]; br, hc, slack, flags, logs = dqwired(clk); br.state["roy_proto"].pop("mig2117")
+br.handle(req("rq-old", "old", "m.1"))
+br.dot.pending["dq-dddddd"] = {"ts": "9.4", "at": clk[0] - 60}; br.proto.st["own"]["dq-dddddd"] = {"at": clk[0] - 60, "alarmed": True}; br.proto.st["own_ids"] = ["dq-dddddd"]
+br.history = lambda ch, limit=200: [{"ts": "1.1", "text": "STATUS rq-old all good"}] if ch == TO else []
+clk[0] += 11 * 60; n = len(slack.posts); br.flush()
+assert br.roy["rq-old"]["answered"], "an id already open at upgrade time is closed from the dot channel history"
+assert "dq-dddddd" not in br.dot.pending and not br.proto.st["own_ids"] and not br.proto.st["own"], "the old dq ids are dropped"
+assert len(slack.posts) == n and br.proto.st["mig2117"], "no Slack post; marked done"
+assert any("2117" in l and "migration" in l for l in logs), f"logged ({logs})"
+logs.clear(); br.dot.pending["dq-eeeeee"] = {"ts": "9.5", "at": clk[0]}; br.flush()
+assert "dq-eeeeee" in br.dot.pending and not any("migration" in l for l in logs), "the cleanup runs once"
+
 # ---- the real Slack read call (fake api): history for a top-level post, replies for a thread reply, None when the message is not there ----
 calls = []
 def fake_api(method, token, **kw):

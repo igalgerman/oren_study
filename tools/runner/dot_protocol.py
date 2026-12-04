@@ -14,6 +14,8 @@ import israel_time
 
 POST_CAP, MAX_PARTS = 900, 6        # characters per Slack post (the bridge cap is 1000), parts per message
 ETA_AFTER_S, OWN_ACK_S, ALARM_GAP_S = 10 * 60, 15 * 60, 3600
+OWN_STALE_S = 6 * 3600      # #2117 a dq- request with no ACK after 6 h is dropped from the own/alarm set (one log line), never counted again
+POSTED_RE = re.compile(r"(?:FACTORY )?(?:ANSWER|CONFIRM|STATUS|INFO) ([A-Za-z0-9_-]{4,40})\b")      # #2117 a post in the dot channel that starts with this closes the roy_req of that id
 NUDGE_RE = re.compile(r"(?i)\b(nudge|follow[- ]?up|cannot find|can'?t find|still waiting|any update|no answer|did not get|didn'?t get)\b")
 STATUS_RE = re.compile(r"(?i)\s*(?:please\s+)?(?:status|what(?:'s| is| are)\s+(?:running|in progress|going on|active)|how(?:'s| is) it going)(?:\s+please)?\W*")      # the WHOLE request is a status question (fullmatch): "change the status of issue 5" is a real request
 HEAD_RE = re.compile(r"FACTORY (?:OK|NO|ACK|INFO|ETA|BLOCKED) [A-Za-z0-9_-]{4,40}")
@@ -122,6 +124,31 @@ class RoyProtocol:
         if not raw or "unknown" in raw.splitlines()[0] and len(raw.splitlines()) < 2: return False
         return self.br.answer(rid, "ok", detail=status_text(raw, self.now())) == "answered"
 
+    # ---- #2117 a real answer posted in the dot channel closes the request; one-time cleanup ----
+    def posted(self, text):
+        """A bridge-visible post in the dot channel. If it STARTS with [FACTORY ]ANSWER|CONFIRM|STATUS|INFO <id> of an open request, close it. -> the id or ''."""
+        m = POSTED_RE.match(str(text or "").lstrip())
+        r = self.br.roy.get(m.group(1)) if m else None
+        if not r or r.get("answered"): return ""
+        rid = m.group(1)
+        r["state"], r["state_at"], r["answered"], r["nudged"] = "answered", self.now(), True, False
+        self.st["ids"] = [i for i in self.st["ids"] if i != rid]; self.br.outlog(f"proto closed {rid} by a posted answer line (#2117)")
+        return rid
+    def migrate(self, now):
+        """#2117 once: drop the old dq ids from the own/alarm set, close open requests that already have an answer line in the dot channel history. No Slack post."""
+        br = self.br
+        if not self.st.get("mig2117_own"):
+            gone = [k for k in list(self.st["own"]) + list(br.dot.pending if br.dot is not None else []) if str(k).startswith("dq-")]
+            for k in set(gone): self.st["own"].pop(k, None); (br.dot.pending.pop(k, None) if br.dot is not None else None)
+            self.st["own_ids"] = [k for k in self.st["own_ids"] if not str(k).startswith("dq-")]; self.st["mig2117_own"] = True
+            br.outlog(f"proto migration #2117: dropped {len(set(gone))} old dq ids from the own/alarm set")
+        hist = getattr(br, "history", None); ch = br.dot_channel
+        if hist is None or not ch: self.st["mig2117"] = True; return
+        try: msgs = hist(ch)
+        except Exception: br.flag("proto:migrate-history"); return      # no history yet: retried on the next tick
+        n = sum(1 for m in msgs if isinstance(m, dict) and self.posted(m.get("text")))
+        self.st["mig2117"] = True; br.outlog(f"proto migration #2117: closed {n} open requests from the dot channel history")
+
     # ---- nudge ----
     def nudge(self, ev):
         """A thread post by Roy's id in a known request's thread with nudge words -> reopen it, True (handled). Anyone else, any other text: False."""
@@ -140,6 +167,7 @@ class RoyProtocol:
     # ---- the tick (Bridge.flush) ----
     def tick(self):
         now = self.now()
+        if not self.st.get("mig2117"): self.migrate(now)      # #2117 first: a request that already has an answer line gets no ETA
         for rid, r in list(self.br.roy.items()):
             if r.get("state") != "received": continue
             nudged = r.get("nudged")
@@ -166,6 +194,10 @@ class RoyProtocol:
         br, own = self.br, self.st["own"]
         src = {k: a.get("first_at", a["at"]) for k, a in ((br.factory.acks if br.factory is not None else {}) or {}).items() if a["state"] in ("sent", "no-ack") and not is_info(k)}
         if br.dot is not None: src.update({k: p["at"] for k, p in br.dot.pending.items() if not is_info(k)})
+        for k in [k for k, at in src.items() if str(k).startswith("dq-") and now - at >= OWN_STALE_S]:      # #2117 too old: out of the alarm set, once
+            del src[k]; own.pop(k, None); self.st["own_ids"] = [i for i in self.st["own_ids"] if i != k]
+            if br.dot is not None: br.dot.pending.pop(k, None)
+            br.outlog(f"proto dropped {k}: no ROY ACK after {OWN_STALE_S // 3600} h, not counted again (#2117)")
         for k, at in src.items():
             o = own.setdefault(k, {"at": at, "alarmed": False})
             if not o["alarmed"] and now - o["at"] >= OWN_ACK_S: o["alarmed"] = True; self.st["own_ids"].append(k)

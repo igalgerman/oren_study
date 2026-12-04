@@ -138,6 +138,7 @@ class SlackMsgApi:
     def read(self, ch, ts, thread_ts=None):      # #2074 the read-back: the one message at ts (needs channels:history / groups:history; a DM id raises missing_scope)
         if thread_ts: return api("conversations.replies", self.bot, channel=ch, ts=thread_ts, oldest=ts, latest=ts, inclusive=True, limit=5).get("messages", [])      # history never returns thread replies
         return api("conversations.history", self.bot, channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1).get("messages", [])
+    def history(self, ch, limit=200): return api("conversations.history", self.bot, channel=ch, limit=limit).get("messages", [])      # #2117 one-time migration read
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
@@ -246,7 +247,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     post = (lambda ch, t: msgs.post(ch, t)) if names else None      # no names list: no outbound post (fail closed)
     br = B.Bridge(conf.owner_id, send=send, flag=_flag, names=names, api_topics=topics, roy_id=conf.roy_id, state=st, save=_saver(st), post=post, clock=clock, bot_id=conf.bot_id)
     br.outlog = _outlog      # #1950
-    br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
+    br.history = msgs.history if hasattr(msgs, "history") else None; br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
     except Exception: br.own_ids = set()
     br.view = B.PinnedView(msgs, st, names=names) if names else None
