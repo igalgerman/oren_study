@@ -1315,7 +1315,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 window.__buildCheck=buildCheck;
 /* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
-const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0};window.__EV=EV;
+const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0,act:Date.now(),hid:0};window.__EV=EV;
 try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length);}catch(e){}
 /* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
    {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
@@ -1332,7 +1332,9 @@ function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
-function evScreen(id){const now=Date.now();if(id===EV.s)return;track('scr',{s:id,from:EV.s,ms:EV.s?now-EV.sT:0});EV.s=id;EV.sT=now;}
+/* #1927 a quiet stretch (30 s+ without a tap) on a screen that is not a question: logged when it ends, with the screen and the seconds */
+function evIdle(now){const g=now-(EV.act||now);EV.act=now;if(g>=30000&&EV.s&&EV.s!=='sPlay'&&!EV.hid)track('idle',{s:EV.s,ms:g});}
+function evScreen(id){const now=Date.now();if(id===EV.s)return;evIdle(now);track('scr',{s:id,from:EV.s,ms:EV.s?now-EV.sT:0});EV.s=id;EV.sT=now;}
 /* #641 why a mission started: the tap (target + screen) in the 3 s before it, else auto (picked by the game) */
 /* #839 a mission opened from inside another one says who opened it (evVia('stories-list'|'feel'|'topic-card'), valid 3 s, used once) */
 let EVV=null;function evVia(v){EVV={v:String(v),t:Date.now()};}
@@ -1406,7 +1408,7 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   track('ss',evDevice());const l=EV.buf[EV.buf.length-1];if(l&&l.k==='ss'){EV.ssE=l;setTimeout(evStart,300);}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   addEventListener('load',()=>setTimeout(()=>{try{const nv=performance.getEntriesByType('navigation')[0];if(nv)track('perf',{load:Math.round(nv.loadEventStart||nv.duration),dcl:Math.round(nv.domContentLoadedEventEnd),ttfb:Math.round(nv.responseStart)});}catch(e){}},0));
   try{new PerformanceObserver(l=>{for(const x of l.getEntries())if(x.duration>200&&EV.lf<50){EV.lf++;track('lf',{ms:Math.round(x.duration)});}}).observe({type:'longtask',buffered:true});}catch(e){}
-  document.addEventListener('click',e=>{try{const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id],[data-act]')||e.target:null;if(!t||!t.tagName)return;
+  document.addEventListener('click',e=>{try{evIdle(Date.now());const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id],[data-act]')||e.target:null;if(!t||!t.tagName)return;
     const c=t.classList&&t.classList[0];const d={tg:t.id?'#'+t.id:c?t.tagName.toLowerCase()+'.'+c:t.tagName.toLowerCase()};
     /* #1073 a button says what it is with data-act (two buttons of one class are no longer the same tap); a tap on a drawing (svg) that has no label of its own gives the place it landed (percent of the drawing) */
     const ac=e.target.closest&&e.target.closest('[data-act]');if(ac&&ac.dataset.act)d.tg='@'+String(ac.dataset.act).slice(0,40);
@@ -1417,7 +1419,7 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   /* #1073 resize and orientation changes: one row after the changes stop (at most 30 a session) */
   {let rt=0;const rz=()=>{clearTimeout(rt);rt=setTimeout(()=>{if((EV.rz|0)>=30)return;EV.rz=(EV.rz|0)+1;track('rsz',{vw:innerWidth,vh:innerHeight,or:innerWidth>innerHeight?'l':'p'});},500);};addEventListener('resize',rz);addEventListener('orientationchange',rz);}
   setInterval(()=>{evLive();evFlush('tick');},60000);
-  document.addEventListener('visibilitychange',()=>{track('vis',{v:document.visibilityState==='visible'?1:0});if(document.visibilityState==='hidden')evFlush('hide');});
+  document.addEventListener('visibilitychange',()=>{EV.hid=document.visibilityState==='visible'?0:1;EV.act=Date.now();/* #1927 a hidden tab is not quiet time */track('vis',{v:document.visibilityState==='visible'?1:0});if(document.visibilityState==='hidden')evFlush('hide');});
   addEventListener('pageshow',e=>{if(e&&e.persisted){EV.ended=0;evLive();}});
   addEventListener('pagehide',e=>{evLive(1);track('se',Object.assign({why:e&&e.persisted?'bfcache':'close',dur:Math.round((Date.now()-EV.t0)/1000),n:EV.n,drop:EV.drop,fail:EV.fail},(({szb,lst,...r})=>r)(evStat()))/* the server keeps 20 fields per event: the session end leaves out the last size and status */,true);evFlush('hide');});})();
 const COACH_DONE={tour:1,home:99,hub:99,group:99,map:99,'i-city':1,'i-map':1,'i-king':1,'i-arc':1};
@@ -1516,8 +1518,8 @@ async function cloudInit(){
   if(cloudInit.busy)return;cloudInit.busy=1;/* #1608: one run at a time (the 'online' event can fire while a retry timer waits) */
   try{for(let i=0;i<40&&!window.__site&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
     if(!window.claude||!window.claude.use){if(!/^https?:$/.test(location.protocol)||window.__noFamily)return;
-      FAM.id=FAMILY;const ref=famRef(FAMILY);try{const snap=await ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;famFresh();mergeIn(snap.data());}}catch(e){if(e&&e.st===401)return;/* #1608 any failed first read (server error, timeout) is retried with a growing wait, not only 'offline'; before this a PC browser stayed unsynced for the whole session */const n=cloudInit.n=(cloudInit.n|0)+1;if(!cloudInit.on){cloudInit.on=1;addEventListener('online',()=>{if(!FAM.on)cloudInit();});}setTimeout(()=>{if(!FAM.on)cloudInit();},(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n)));return;}
-      const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
+      FAM.id=FAMILY;const ref=famRef(FAMILY);try{const snap=await ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;famFresh();mergeIn(snap.data());}}catch(e){if(e&&e.st===401)return;/* #1608 any failed first read (server error, timeout) is retried with a growing wait, not only 'offline'; before this a PC browser stayed unsynced for the whole session */const n=cloudInit.n=(cloudInit.n|0)+1;track('famretry',{n,ok:0,st:e&&e.st|0,wait:Math.round((window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n))/1000)});if(!cloudInit.on){cloudInit.on=1;addEventListener('online',()=>{if(!FAM.on)cloudInit();});}setTimeout(()=>{if(!FAM.on)cloudInit();},(window.__famRetry!=null?window.__famRetry:5000)*Math.min(12,Math.pow(2,n)));return;}
+      if(cloudInit.n&&!cloudInit.lg){cloudInit.lg=1;track('famretry',{n:cloudInit.n,ok:1});}/* #1927 the first read that worked after failed ones */const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));if(!old)localStorage.setItem('oren4-family',FAMILY);/* #1614 merged with the family copy: synced from now on */}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
       setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */

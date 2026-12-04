@@ -524,6 +524,38 @@ function fakeD1() {
     ok('#1073 a sync failure while the page is hidden is marked page-close (pc:1), not a real outage', fh.some(e => e.k === 'fs' && e.r === 'fail' && e.pc === 1) && fh.filter(e => e.k === 'sync').every(e => e.pc === 1), JSON.stringify(fh));
     ok('#1073 no new event holds text of the player (numbers and short ids only)', (await buf()).filter(e => ['res', 'gem', 'brk', 'ez', 'mend', 'lost', 'rsz', 'pz', 'fs'].includes(e.k)).every(flat));
   }
+  // #1927 four more events, numbers and ids only: limset (the daily limit changed), tuend (time-up screen closed), idle (quiet time on a non-question screen), famretry (family read retry + outcome)
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+      const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
+      T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); await sl(50);
+      const chip = t => [...document.querySelectorAll('#sPar .pchip')].find(x => x.textContent === t);
+      chip('45').click(); await sl(200); T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; });
+      const big = [...document.querySelectorAll('#sPar .bigbtn')].find(x => /יש לו עוד/.test(x.textContent)); big.click(); await sl(200);
+      T.parentPanel('time'); await sl(300); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; }); chip('ללא הגבלה').click(); await sl(200);
+      O.track = orig; return lg.filter(x => x[0] === 'limset').map(x => [x[1].w, x[1].min, Object.keys(x[1]).filter(k => k !== 'w' && k !== 'min').join()]); });
+    ok('#1927 limit changed -> one limset each (daily 45 / grant 5 / none), numbers only', JSON.stringify(r.map(x => x.slice(0, 2))) === JSON.stringify([['daily', 45], ['grant', 5], ['none', 0]]) && r.every(x => !x[2]), JSON.stringify(r)); }
+  { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+      const lg = [], orig = O.track; O.track = (k, d, f) => { lg.push([k, d]); return orig(k, d, f); };
+      O.showMap(); await sl(200); const st = T.S().set; st.lim = Object.assign(st.lim || {}, { bed: 1, bedOff: null }); document.querySelectorAll('.tlock').forEach(e => e.remove());
+      T.limCheck(); await sl(300); const shown = !!document.querySelector('.tlock:not(.tyay)');
+      st.lim.bed = 0; T.limCheck(); await sl(200); O.track = orig;
+      return { shown, ev: lg.filter(x => x[0] === 'tuend').map(x => [x[1].kind, x[1].why, typeof x[1].ms]) }; });
+    ok('#1927 time-up screen closed -> one tuend with its kind, how it closed and how long it was up', r.shown && JSON.stringify(r.ev) === JSON.stringify([['bed', 'sync', 'number']]), JSON.stringify(r)); }
+  { const r = await p.evaluate(() => { const O = window.OREN, E = window.__EV; O.showMap(); const n0 = E.n;
+      E.act = Date.now() - 45000; document.dispatchEvent(new Event('pointerdown', { bubbles: true })); document.body.click();
+      const long = O.evBuf().filter(e => e.i > n0 && e.k === 'idle').map(e => [e.s, Math.round(e.ms / 1000)]);
+      const n1 = E.n; E.act = Date.now() - 5000; document.body.click(); const short = O.evBuf().filter(e => e.i > n1 && e.k === 'idle').length;
+      const n2 = E.n; E.s = 'sPlay'; E.act = Date.now() - 45000; document.body.click(); const play = O.evBuf().filter(e => e.i > n2 && e.k === 'idle').length;
+      return { long, short, play }; });
+    ok('#1927 a 45 s quiet stretch on a non-question screen -> one idle (screen, seconds); a short one and a question screen -> none', r.long.length === 1 && r.long[0][1] >= 44 && r.long[0][1] <= 50 && r.short === 0 && r.play === 0, JSON.stringify(r)); }
+  { const c4 = await b.newContext(L.VIEWPORT); await c4.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; window.__famRetry = 50; });
+    const p4 = await c4.newPage(); let down = true; await p4.route('**/api/save/**', r => down ? r.fulfill({ status: 500, body: '{}' }) : r.continue());
+    await p4.goto(BASE + '/'); await p4.waitForFunction(() => window.OREN && window.__EV, null, { timeout: 20000 });
+    await p4.waitForFunction(() => window.OREN.evBuf().filter(e => e.k === 'famretry').length >= 2, null, { timeout: 15000 }).catch(() => {});
+    down = false; await p4.waitForFunction(() => window.OREN.evBuf().some(e => e.k === 'famretry' && e.ok === 1), null, { timeout: 15000 }).catch(() => {});
+    const fr = await p4.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'famretry').map(e => [e.n, e.ok, e.st | 0, Object.keys(e).filter(k => !['s', 'm', 'i', 't', 'k', 'n', 'ok', 'st', 'wait', 'bot'].includes(k)).join()]));
+    ok('#1927 family read fails then works -> famretry per retry (n, ok:0 + status), then one with ok:1; numbers only', fr.length >= 3 && fr.slice(0, -1).every((x, i) => x[0] === i + 1 && x[1] === 0) && fr[fr.length - 1][1] === 1 && fr.every(x => !x[3]), JSON.stringify(fr));
+    await c4.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }
