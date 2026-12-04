@@ -9,7 +9,7 @@ GAME main as a PATCH (never an overwrite), so a commit made directly in GAME sur
 described with the INFRA commit range only, labelled `mirror`, and auto-merges when `tests` is green.
 The last mirrored INFRA commit lives in GAME itself: the file `.mirror-state` (changed by the mirror PR, so it survives squash and restarts);
 before the first mirror PR the `Synced-From:` trailer of the first import (export.py) counts.
-State of the mirror process (pause, open PR, lag clock): RUNS/mirror.json. An idle tick makes no GitHub call at all
+State of the mirror process (pause, open PR, lag clock): RUNS/mirror.json. An idle tick makes no GitHub API call (it fetches GAME and compares file modes, #2064)
 (INFRA main is the local checkout, fast-forwarded by the main sync); one call while a mirror PR is open.
 A conflict or a verify hit pauses the mirror with ONE alarm line (commit, path and count only, never text)."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -116,9 +116,9 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
         if s != "MERGED": save(st); return pause(st, f"PR #{pr} was closed without merging", say, head[:12]) or "paused"
         save(st)
     if st["paused"]: return lag_check(st, say, now) or "paused"
-    if st["seen"] == head and not st["behind_since"]: return "nothing to mirror"   # no GitHub call
     C.set_identity(game)
-    C.git(game, "fetch", "-q", "origin")
+    C.git(game, "fetch", "-q", "origin")                          # git only, no GitHub API call
+    if st["seen"] == head and not st["behind_since"] and not drift_paths(src, game, head): return "nothing to mirror"   # #2064: drift is checked on every tick
     last = last_mirrored(game)
     if not last: st["seen"] = ""; save(st); return "GAME has no first import yet"
     paths = delta_paths(src, last, head)
