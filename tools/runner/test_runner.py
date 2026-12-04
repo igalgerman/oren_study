@@ -884,8 +884,8 @@ _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me)') < _proc.index("ci_integrate(")
-_fix = _proc.split('stat(n, lane, "review_fix", **me)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"])') < _proc.index("ci_integrate(")
+_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
 print("ok #185 auto-merge after PASS")
@@ -2003,7 +2003,7 @@ for _p in (r.review_prompt(5, 9), r.remote_review_prompt(5, 9)):
 _ts = []
 def _tstart(n, t, c, name=None, model=None): _ts.append((n, name, model, t)); return {"ok": True, "url": "u"}
 rv, v = r.remote_tester(7, 9, "T3", _tstart, lambda: {"state": "done", "line": "TEST: PASS", "body": "shots\nTEST: PASS"}, lambda s: None, lambda: 0, 60, 30)
-assert v == "TEST: PASS" and _ts[0][:3] == (7, "test-7", "opus") and "pr-9.oren-game.pages.dev" in _ts[0][3], _ts
+assert v == "TEST: PASS" and _ts[0][:3] == (7, "test-7", "sonnet") and "pr-9.oren-game.pages.dev" in _ts[0][3], _ts   # #1340: testers run on Sonnet at every level ([stage_models] tester)
 rv, v = r.remote_tester(7, 9, "T1", _tstart, lambda: {"state": "done", "line": "TEST: FAIL x", "body": "b"}, lambda s: None, lambda: 0, 60, 30)
 assert v == "TEST: FAIL x" and _ts[1][2] == "sonnet"
 rv, v = r.remote_tester(7, 9, "T1", lambda *a, **k: {"ok": False, "error": "403"}, lambda: {"state": "working"}, lambda s: None, lambda: 0, 60, 30)
@@ -2086,7 +2086,7 @@ try:
 finally: r.stat = _old_stat
 assert _ev713 == [("parked", {"model": "sonnet", "effort": "medium", "colour": "purple"}),
                   ("review_pass", {"model": "sonnet", "effort": "medium", "colour": "purple"})], _ev713
-assert "stat_purple(n, lane, extra, me)" in inspect.getsource(r.process_locked)
+assert "stat_purple(n, lane, extra, {**me, \"review_model\": plan[\"model\"]})" in inspect.getsource(r.process_locked)
 
 # #747: draft PR early; a draft PR without RESULT = resume at worker; DONE without PR -> the runner opens it
 _p = r.remote_worker_prompt(7, "pack")
