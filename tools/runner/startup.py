@@ -136,6 +136,10 @@ def live_state(cache=None, gh=_gh, runs=None):
     try:
         import three_repos; L.append(three_repos.one_line(three_repos.live_rows(c, gh)))   # #2011: the repo move, status read live from its issues
     except Exception: L.append("three repos: unknown (skill three-repos)")
+    try:
+        import mission
+        L += ["mission: " + x for x in mission.lines(mission.load_state(runs / "mission.json"))]       # #2019 one live line per owner topic
+    except Exception: pass
     return "\n".join(L)
 
 def closed_checker(cache=None, gh=_gh):

@@ -1129,7 +1129,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
             step(name, fn)
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
@@ -1724,6 +1724,32 @@ def progress_alarm_tick():
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
             owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+
+_mission = {"last": 0.0}
+def mission_tick():
+    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall alarm (orchestrator + ONE owner line; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
+    if time.time() - _mission["last"] < 300: return
+    _mission["last"] = time.time()
+    import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
+    c = ghcache.load()
+    if not c: return
+    now = time.time()
+    def todo(key, text):
+        n = re.search(r"#(\d+)", text); conf = CM2.conf()
+        if not (n and conf): return
+        proj = next((k for k, v in OT.projects().items() if ghcache.REPO in v), None)
+        if not proj: return
+        it = OT.build(proj, ghcache.REPO, int(n.group(1)), "משימת בעלים: " + text.split(":")[0], ["לפתוח את הכרטיס #" + n.group(1), "להריץ את הסקריפט שבו"], slug=f"mission-{key}-{n.group(1)}")
+        OT.add(conf, it, OT.Ctx(gh=lambda path: (1, None)))
+    def eta_text(n):
+        issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}
+        issues.update({i["number"]: {**i, "state": "CLOSED"} for i in c.get("closed") or [] if i["number"] not in issues})
+        r = ETA.eta(n, issues, stats.read_events(), now); return ETA.format_eta(r, now).split(": ", 1)[-1]
+    try: credit = credit_pace.compute(R.CFG, R.RUNS, now)
+    except Exception: credit = None
+    f = str(R.RUNS / "mission.json"); st = MI.load_state(f)
+    MI.tick(c, now, st, lambda t: _send_to("orchestrator", t), owner_push.send, todo, eta_text, credit)
+    MI.save_state(st, f)
 
 def owner_order_tick():
     """#1860: an owner order (label owner-order) open over 2 h -> ONE message each to the orchestrator and the inspector (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
