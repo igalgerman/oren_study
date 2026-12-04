@@ -4,6 +4,9 @@
 body.pplay .frc{bottom:62px}
 .frc .frs{display:block;width:60px;height:60px;filter:drop-shadow(0 3px 0 rgba(0,0,0,.18));animation:frbob 2.4s ease-in-out infinite}
 .frc .frs svg{width:100%;height:100%;display:block}
+/* #1012 moods: movement only (the joy / sad reactions below win while they play) */
+.frc.sleepy .frs{animation:frdoze 4.8s ease-in-out infinite}
+.frc.bouncy .frs{animation:frbounce 1.2s ease-in-out infinite}
 .frc.joy .frs{animation:frhop .55s ease-out 2}
 .frc.sad .frs{animation:frtilt .9s ease-in-out 1}
 .frb{position:relative;margin-bottom:8px;max-width:min(240px,60vw);background:#fffdf5;color:#2b2b3a;border:3px solid #2b2b3a;border-radius:14px;padding:6px 12px;font-size:19px;font-weight:700;line-height:1.35;box-shadow:0 3px 0 rgba(0,0,0,.2);direction:rtl}
@@ -13,6 +16,8 @@ body.pplay .frc{bottom:62px}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
 @keyframes frbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes frdoze{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(2px) rotate(-7deg)}}
+@keyframes frbounce{0%,100%{transform:translateY(0)}45%{transform:translateY(-9px) scale(1.04)}}
 @keyframes frhop{0%,100%{transform:translateY(0)}40%{transform:translateY(-16px) scale(1.06)}}
 @keyframes frtilt{0%,100%{transform:rotate(0)}30%{transform:rotate(-12deg) translateY(3px)}70%{transform:rotate(-8deg) translateY(3px)}}
 @keyframes frpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
@@ -45,7 +50,7 @@ body.fron #screens{padding-bottom:84px}
   .frpath .fpt{height:13px;width:calc(var(--n,1)*11px + 13px);min-width:30px}
   .frpath .fph,.frpath .fpm{height:13px}.frpath .fph{width:12px;inset-inline-start:calc((100% - 20px)*var(--k,0)/var(--n,1))}.frpath .fpm{width:13px}
 }
-@media (prefers-reduced-motion:reduce){.frc .frs,.frpath .fpt.caught .fpm{animation:none}.frpath .fph{transition:none}}
+@media (prefers-reduced-motion:reduce){.frc .frs,.frc.sleepy .frs,.frc.bouncy .frs,.frpath .fpt.caught .fpm{animation:none}.frpath .fph{transition:none}}
 /* #389 listen first: the answers rest (softly faded, no timer) until the question was heard */
 .chs.lsn .chb{opacity:.55;transition:opacity .3s}
 /* #411 'easy or hard?' at the end of a scene: two big faces, one tap */
