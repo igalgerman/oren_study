@@ -105,8 +105,9 @@ const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation
 function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
 function result(o){const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
-  const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
-  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
+  O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
+  const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
+  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
   winRun(ov.firstChild);O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #1010 the small win; #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
 function finishAct(id,errors,n,gems,back,again,title,pic){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);result({title,stars:st,gems:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
