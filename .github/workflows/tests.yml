@@ -50,6 +50,9 @@ jobs:
       # #1378: every step that runs in the game tree skips when there is none (INFRA after #797): the job stays green and bills ~nothing
       - name: Install playwright
         if: hashFiles('oren2/tests/run.sh') != ''
+        timeout-minutes: 7      # #1914: a hung install is cancelled as THIS step (named in the job), not as a bare job timeout; the action also prints 'timed out: shard N, step install'
+        env:
+          SHARD: ${{ matrix.shard }}
         uses: ./.github/actions/playwright
       - name: Shard split check
         if: hashFiles('oren2/tests/run.sh') != ''
@@ -67,6 +70,7 @@ jobs:
           RETRY_ALONE: '1'      # a suite that fails under load is rerun alone once (#60)
           JOBS: '3'
           RUN_BUDGET: '480'     # #187: the whole shard over 8 min fails (per-suite budgets: tests/budget.txt; table in the step summary)
+          HARD_BUDGET: '540'    # #1914: still running after 9 min = hung: kill it, say 'timed out: shard N, test X' in the summary (a job-timeout cancel at 12 min leaves no log)
         run: bash tests/run.sh
       - name: Keep suite times for the test gardener (tools/test_garden.py)
         if: always() && hashFiles('oren2/tests/run.sh') != ''
@@ -142,7 +146,7 @@ jobs:
     # #1379: the owner console lives in INFRA (tools/console/); its suites (worker routes + the /console page in a browser) run here,
     # not in the game shards. A game-only checkout has no tools/console: the steps skip and the job is green.
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 16      # #1913: holds the capped playwright install (240 s deps + 3x180 s fallback) plus the suites
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -153,6 +157,7 @@ jobs:
           python-version: '3.12'
       - name: Install playwright  # game-tree-ok: skipped unless tools/console is there; run.sh itself skips without the game tree
         if: hashFiles('tools/console/tests/run.sh') != ''
+        timeout-minutes: 5      # #1914: see the shard job
         uses: ./.github/actions/playwright
       - name: Console suites
         if: hashFiles('tools/console/tests/run.sh') != ''
