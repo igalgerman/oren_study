@@ -82,6 +82,13 @@ assert G.run_if_due(m, now, spawn=lambda: spawned.append(1)) is True and spawned
 assert G.run_if_due(m, now + 6 * DAY, spawn=lambda: spawned.append(1)) is False and spawned == [1]
 assert G.run_if_due(m, now + 7 * DAY + 1, spawn=lambda: spawned.append(1)) is True and spawned == [1, 1]
 
+# --- #1941: a failed gardener start is retried next pass (marker only after a good start); the child's output goes to a log ---
+m2 = Path(tempfile.mkdtemp()) / "garden.last"
+def boom(): raise OSError("no python")
+assert G.run_if_due(m2, now, spawn=boom) is False and not m2.exists(), "failed spawn must not write the marker"
+assert G.run_if_due(m2, now, spawn=lambda: spawned.append(1)) is True and m2.exists()
+assert "layout" in G.report(c, runs=12), "the trim report tells the reviewer to check layout pairs"
+
 # --- the real repo: run.sh's suite list and quarantine.txt parse ---
 real = G.suite_list()
 if G.game_root():   # game-tree-optional (#1378): the real suite list exists only where the game tree is
