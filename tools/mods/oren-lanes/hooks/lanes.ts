@@ -318,7 +318,8 @@ export function panel(p: PanelIn): Panel {
   const closed = [...p.closed].sort((a, b) => closedAt(b) - closedAt(a))
   const hour = closed.filter(i => closedAt(i) > now - 3600e3)
   const day = closed.filter(i => closedAt(i) > now - 86400e3).length
-  const done: Row[] = closed.filter(i => !laneNums.has(i.number) && !openNums.has(i.number)).slice(0, 3)
+  const doneIssues = closed.filter(i => !laneNums.has(i.number) && !openNums.has(i.number)).slice(0, 3)   // #1941: rows and issues.done share it
+  const done: Row[] = doneIssues
     .map(i => ({ text: `✓ #${i.number} ${short(i.title, 30)} · ${clock(closedAt(i), now)}`, tone: 'dim' }))
   const count = (n: number) => p.open.filter(i => labs(i).has(`P${n}`)).length
 
@@ -373,7 +374,7 @@ export function panel(p: PanelIn): Panel {
     lanesHead: `LANES ${lanes.length}/${cap}`, starts, lanes: laneRows,
     prs: prRow, next, nextMore: Math.max(0, nextAll.length - 5),
     doneHead: `DONE last hour: ${hour.length}`, done, forecast,
-    issues: { lanes: lanes.map(x => x.n), next: nextAll.slice(0, 5).map(i => i.number), done: closed.slice(0, 3).map(i => i.number), you: youShown.map(i => i.number) },
+    issues: { lanes: lanes.map(x => x.n), next: nextAll.slice(0, 5).map(i => i.number), done: doneIssues.map(i => i.number), you: youShown.map(i => i.number) },
     youCount: p.questions + youShown.length,
     reviewCount: review.length,
   }

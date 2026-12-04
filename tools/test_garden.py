@@ -106,6 +106,8 @@ def report(c, runs):
     if c["dupes"]:
         L += ["## Near-duplicate test names (both suites never failed in 30 days)"]
         L += [f"- {a}: \"{na}\" ~ {b}: \"{nb}\"" for a, na, b, nb in c["dupes"][:20]] + [""]
+    if c["twins"]:
+        L += ["Before trimming a pair, check it by hand: layout checks (overflow, tap size, screen width) can differ between desktop and phone.", ""]
     if c["slower"]:
         L += ["## Got > 30% slower in a week (median)"] + [f"- {s}: {x:g}s -> {y:g}s" for s, x, y in c["slower"]] + [""]
     if c["quarantined"]:
@@ -131,8 +133,12 @@ def run_if_due(marker, now=None, spawn=None):
     try: last = float(Path(marker).read_text())
     except (OSError, ValueError): last = 0
     if now - last < EVERY_D * DAY: return False
+    def start():   # #1941: the child's output goes to <marker>.log, not nowhere
+        with open(str(marker) + ".log", "ab") as out:
+            subprocess.Popen([sys.executable, str(Path(__file__).resolve())], cwd=str(ROOT), stdout=out, stderr=subprocess.STDOUT)
+    try: (spawn or start)()
+    except OSError: return False   # the start failed: no marker, the next pass tries again (not after a week)
     Path(marker).write_text(str(int(now)))
-    (spawn or (lambda: subprocess.Popen([sys.executable, str(Path(__file__).resolve())], cwd=str(ROOT))))()
     return True
 
 # ---------- data (side effects) ----------
