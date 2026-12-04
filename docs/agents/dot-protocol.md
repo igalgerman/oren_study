@@ -7,7 +7,7 @@ Every request gets, in this order, in the request's thread:
 1. `FACTORY ACK <id>` at once (receipt: seen, in work). Posted by the bridge, no human.
 2. ONE substantive answer, any of:
    - `FACTORY OK <id> <answer text>` or `FACTORY NO <id> <reason>`: the text is IN the line;
-   - `FACTORY ETA <id> <reason, time>`: not answered yet, when the next update comes;
+   - `FACTORY ETA <id> <reason, time>`: not answered yet (the time is when it was asked; the inspector has it and answers with text);
    - `FACTORY BLOCKED <id> <blocker>`.
 
 **A receipt alone never closes a request.** `FACTORY OK <id>` with no text counts as a receipt: the request stays open (state `received`).
@@ -17,7 +17,7 @@ State per request (kept in the bridge state): `received` -> `answered` | `eta-gi
 | Event | What the bridge does |
 |---|---|
 | request arrives | posts `FACTORY ACK <id>`, state `received` |
-| status-type request (`what is running`, `status`, `how is it going`) | answers by itself from `startup.py state` (the `status` op): active PRs, lanes, blockers. No live state: it goes to the inspector as before, never an invented answer |
+| status-type request: the WHOLE request is `status`, `what is running`, `how is it going` (also with please); a request that only mentions status, like `change the status of issue 5`, goes to the inspector | answers by itself from `startup.py state` (the `status` op): active PRs, lanes, blockers. No live state: it goes to the inspector as before, never an invented answer |
 | 10 min, still only a receipt | posts `FACTORY ETA <id> <reason, time>` itself (state `eta-given`) and raises ONE alarm to the inspector per hour, with the count of open requests |
 | Roy nudges (`nudge`, `follow-up`, `cannot find`, `still waiting`, `any update`... in the request's thread, Roy's id only) | reopens the request; the next tick answers: status-type = a fresh status; answered before = the answer again, text visible; never answered = `FACTORY ETA` at once and the inspector is told |
 | inspector answers | `python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector` (also `no --reason`, `eta --reason`, `blocked --reason`) |

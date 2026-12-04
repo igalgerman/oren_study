@@ -89,6 +89,18 @@ br.proto.status_fn = lambda: (_ for _ in ()).throw(RuntimeError("down"))
 br.handle(req("r-live-2", "status please", "6.1")); br.flush()
 assert br.roy["r-live-2"]["state"] != "answered" and any(r == "inspector" and "r-live-2" in x for r, x in hc), "no live state: it goes to the inspector as before, never an invented answer"
 
+# a real request that only MENTIONS status is not swallowed: it wakes the inspector, and a nudge on it tells the inspector too
+br.proto.status_fn = lambda: STATE      # live state IS available: the text still must not be swallowed
+for i, text in enumerate(("please change the status of issue 5", "what is the status of PR 2077, can you merge it?", "read-only status check of the lanes")):
+    br.handle(req(f"rq-st{i}", text, f"7{i}.1"))
+    assert br.roy[f"rq-st{i}"]["state"] == "received" and any(r == "inspector" and f"id rq-st{i}" in x for r, x in hc), f"{text!r} reaches the inspector, no automatic status"
+    assert not any(x.startswith("FACTORY OK rq-st") for x in lines(slack)), "no automatic status line"
+br.handle(thread("nudge", "70.1", "70.2")); assert any(r == "inspector" and "ROY NUDGE" in x and "rq-st0" in x for r, x in hc), "a nudge on it is told to the inspector (not stuck)"
+for text in ("status", "Status?", "what is running", "what's running?", "how is it going", "status please", "please status"):
+    assert P.is_status(text), f"{text!r} is a whole status question"
+for text in ("change the status of issue 5", "what is the status of PR 2077", "status of the lanes", "tell me what is running and merge PR 5"):
+    assert not P.is_status(text), f"{text!r} is not"
+
 # ---- 4 the answer text is in the posted thread line; the read-back finds it (or says NOT VERIFIED with the reason) ----
 clk = [40_000.0]; br, hc, slack, flags = wired(clk); log = []; br.outlog = log.append
 br.handle(req("rq-5", "check the thing", "7.1")); answer(br, "rq-5", detail="the thing is fine")
@@ -101,6 +113,10 @@ slack.read_fails = True; br.handle(req("rq-7", "other 2", "9.1"))
 assert br.roy["rq-7"]["verified"].startswith("NOT VERIFIED") and "missing_scope" in br.roy["rq-7"]["verified"], "a failed read says why, in the visible line"
 assert len([t for t in lines(slack) if t == "FACTORY ACK rq-7"]) == 1, "a failed read does not repost (the post happened)"
 assert any("NOT VERIFIED" in l for l in log), "NOT VERIFIED is in the log line too"
+
+assert P.verify(type("B", (), {"readback": staticmethod(lambda c, ts, th: "a &amp; b &lt;c&gt;")})(), "C", ["1.1"], ["a & b <c>"]) == "FOUND 1 of 1", "Slack's HTML escapes are undone before the compare"
+assert "ok --text" in B.ROY_HEADER and "eta --reason" in B.ROY_HEADER and "blocked --reason" in B.ROY_HEADER and "no --reason" in B.ROY_HEADER, "the inspector's instruction teaches --text, eta, blocked"
+assert "ETA" in IO_REFUSAL if (IO_REFUSAL := open(HERE / "slack_io.py", encoding="utf-8").read()) else False, "the reply refusal text names ETA and BLOCKED"
 
 # ---- 5 our own request without ROY ACK in 15 min raises one alarm ----
 clk = [50_000.0]; br, hc, slack, flags = wired(clk)
@@ -147,12 +163,16 @@ assert "FACTORY ACK r-" not in "".join(top)
 # ---- the real Slack read call (fake api): history for a top-level post, replies for a thread reply, None when the message is not there ----
 calls = []
 def fake_api(method, token, **kw):
-    calls.append((method, kw)); return {"messages": [{"ts": kw["oldest"], "text": "hello"}] if kw["channel"] == "CHAS" else []}
+    calls.append((method, kw))      # like Slack: a thread read returns the PARENT first, then the replies (limit counts the parent)
+    if kw["channel"] != "CHAS": return {"messages": []}
+    msgs = ([{"ts": kw["ts"], "text": "parent"}] if method == "conversations.replies" else []) + [{"ts": kw["oldest"], "text": "hello &amp; &lt;ok&gt;"}]
+    return {"messages": msgs[:kw["limit"]]}
 real_api, IO.api = IO.api, fake_api
 try:
     m = IO.SlackMsgApi("xoxb-fake")
-    assert m.read("CHAS", "5.5") == "hello" and calls[-1][0] == "conversations.history" and calls[-1][1]["inclusive"] is True
-    assert m.read("CHAS", "5.6", "5.5") == "hello" and calls[-1][0] == "conversations.replies" and calls[-1][1]["ts"] == "5.5"
+    assert m.read("CHAS", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.history" and calls[-1][1]["inclusive"] is True
+    assert m.read("CHAS", "5.6", "5.5") == "hello &amp; &lt;ok&gt;" and calls[-1][0] == "conversations.replies" and calls[-1][1]["ts"] == "5.5"
+    assert m.read("CHAS", "5.6", "5.5") is not None and calls[-1][1]["limit"] >= 3, "no limit that the parent message can use up"
     assert m.read("CNONE", "5.5") is None, "not there: None (NOT VERIFIED, message not found)"
 finally: IO.api = real_api
 

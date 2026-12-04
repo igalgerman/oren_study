@@ -135,7 +135,7 @@ class SlackMsgApi:
     def reply(self, ch, thread_ts, text): return self.post(ch, text, thread_ts)      # #1873
     def read(self, ch, ts, thread_ts=None):
         """#2076 read after write: the text of the message `ts` (a thread reply: conversations.replies, else conversations.history), or None when it is not there."""
-        kw = dict(channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1)
+        kw = dict(channel=ch, oldest=ts, latest=ts, inclusive=True, limit=10)      # not 1: a thread read returns the parent message first, which would use up the limit
         r = api("conversations.replies", self.bot, ts=thread_ts, **kw) if thread_ts and thread_ts != ts else api("conversations.history", self.bot, **kw)
         return next((m.get("text") for m in r.get("messages", []) if m.get("ts") == ts), None)
     def update(self, ch, ts, text):
@@ -336,7 +336,7 @@ def main(argv):
         if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
             queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; over 10 in a burst the rest follow at 1 per second)"); return 0
     if a.cmd == "reply":
-        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK or INFO"); return 2
+        if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
     if a.cmd == "dm": queue_as({"op": "dm", "text": a.text}, a.role); print("queued (sent at once as a direct message to the owner; over the hourly limit it is dropped)"); return 0
     if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role); print("queued"); return 0

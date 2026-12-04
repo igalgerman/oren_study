@@ -255,7 +255,7 @@ no = [t for c, t, th in slack.posts[n:]]; assert len(no) == 4 and all(t.startswi
 assert all("hard stop" in t for t in no)
 # #2044 the two harmless requests that were wrongly declined are accepted: no FACTORY NO, they reach the inspector
 n = len(slack.posts); hc.clear()
-for i, text in enumerate(("read-only check of the lanes", "check ping, are you there?", "please merge PR 9, shell is fine")): br.handle(RQ(f"r-ok{i}", text, f"64.{i}"))
+for i, text in enumerate(("read-only status check of the lanes", "check ping, are you there?", "please merge PR 9, shell is fine")): br.handle(RQ(f"r-ok{i}", text, f"64.{i}"))
 assert len(slack.posts) == n + 3 and len([t for _, t in hc if "id r-ok" in t]) == 3 and all(not br.roy[f"r-ok{i}"].get("answer") for i in range(3)), "#2044 harmless requests are forwarded, not declined (#2076: only the 3 receipts are posted)"
 assert br.outbox({"op": "answer", "id": "rq-hi0", "verdict": "ok", "by": "inspector"}) == "dropped", "the inspector cannot turn a refused request into OK"
 # a failed hc send or a failed Slack post is retried by the loop, not lost

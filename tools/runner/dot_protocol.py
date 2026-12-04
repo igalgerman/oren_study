@@ -7,18 +7,17 @@ State per request id (rec["state"] in the bridge's roy_req record): received -> 
  - Our own requests (FACTORY TASK, dq-): no ROY ACK/NACK in 15 min = ONE alarm. A NACK keeps its reason on the record.
  - Read after write: every reply/post is read back (conversations.history|replies): `FOUND k of n` or `NOT VERIFIED (reason)` is kept on the record and in the log.
  - A long text is split into numbered parts `(1/3)` under POST_CAP, each part read back; above MAX_PARTS the last part says so (never a silent cut)."""
-import math, re, sys
+import html, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import israel_time
 
 POST_CAP, MAX_PARTS = 900, 6        # characters per Slack post (the bridge cap is 1000), parts per message
-ETA_AFTER_S, OWN_ACK_S, ALARM_GAP_S, ETA_NEXT_S = 10 * 60, 15 * 60, 3600, 30 * 60
+ETA_AFTER_S, OWN_ACK_S, ALARM_GAP_S = 10 * 60, 15 * 60, 3600
 NUDGE_RE = re.compile(r"(?i)\b(nudge|follow[- ]?up|cannot find|can'?t find|still waiting|any update|no answer|did not get|didn'?t get)\b")
-STATUS_RE = re.compile(r"(?i)\b(what(?:'s| is| are)\s+(?:running|in progress|going on|active)|status|how(?:'s| is) it going)\b")
+STATUS_RE = re.compile(r"(?i)\s*(?:please\s+)?(?:status|what(?:'s| is| are)\s+(?:running|in progress|going on|active)|how(?:'s| is) it going)(?:\s+please)?\W*")      # the WHOLE request is a status question (fullmatch): "change the status of issue 5" is a real request
 HEAD_RE = re.compile(r"FACTORY (?:OK|NO|ACK|INFO|ETA|BLOCKED) [A-Za-z0-9_-]{4,40}")
-is_status = lambda body: bool(STATUS_RE.search(body or ""))
-is_info = lambda key: str(key).startswith(("sy-", "dq-new"))      # same rule as dot_factory.is_info (#2065)
+is_status = lambda body: bool(STATUS_RE.fullmatch(body or ""))
 
 def tidy(text):
     """Control characters out, runs of spaces folded; NO cut (the cut is split_parts' job)."""
@@ -61,7 +60,7 @@ def verify(br, channel, tss, lines, thread=None):
     for ts, line in zip(tss, lines):
         try: got = rb(channel, ts, thread)
         except Exception as e: return f"NOT VERIFIED (read failed: {str(e)[:60]})"
-        if got is not None and " ".join(str(got).split()) == " ".join(line.split()): found += 1
+        if got is not None and " ".join(html.unescape(str(got)).split()) == " ".join(line.split()): found += 1      # Slack sends & < > back as &amp; &lt; &gt;
         elif not why: why = "message not found" if got is None else "text differs"
     return f"FOUND {found} of {len(lines)}" if found == len(lines) else f"NOT VERIFIED ({why}, {found} of {len(lines)} found)"
 
@@ -156,11 +155,13 @@ class RoyProtocol:
                                       "FACTORY ETA lines were posted. Answer with text: python3 tools/runner/slack_io.py answer <id> ok --text '<answer>' --as inspector (at most one alarm per hour).")
         self.own_tick(now)
     def _eta(self, rid, r, now):
-        line = f"FACTORY ETA {rid} no answer text yet, the inspector has it; next update by {israel_time.fmt(now + ETA_NEXT_S)[-5:]} Israel time"
+        line = f"FACTORY ETA {rid} no answer text yet (asked {israel_time.fmt(now)[-5:]} Israel time), the inspector has it and will answer with text"
         r["state"], r["state_at"] = "eta-given", now; r["verified"] = self._post(rid, [line]); self.st["ids"].append(rid)
 
     # ---- our own requests to the dot: ROY ACK within 15 min, else ONE alarm ----
     def own_tick(self, now):
+        import dot_factory      # here, not at the top: dot_factory imports slack_bridge, which imports this module
+        is_info = dot_factory.is_info
         br, own = self.br, self.st["own"]
         src = {k: a.get("first_at", a["at"]) for k, a in ((br.factory.acks if br.factory is not None else {}) or {}).items() if a["state"] in ("sent", "no-ack") and not is_info(k)}
         if br.dot is not None: src.update({k: p["at"] for k, p in br.dot.pending.items() if not is_info(k)})
