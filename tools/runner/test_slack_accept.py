@@ -31,13 +31,13 @@ br2.handle(E.ROYEV("two-2", "status?", "5.2")); assert "two-2" in br2.roy, "roy'
 
 # ---- the fake run: every scenario works
 res = {n: (r, ev, why) for n, _, r, _, ev, why in A.run()}
-assert set(res) == {1, 2, 3, 4, 5, 6}, res
+assert set(res) == {1, 2, 3, 4, 5, 6, 7, 8}, res
 for n in res: assert res[n][0] == A.OK and res[n][1], (n, res[n])
 
 def boom(): raise AssertionError("broken on purpose")
 bad = A.run([(99, "x", boom)]); assert bad[0][2] == A.BAD and bad[0][5] == "broken on purpose", bad
 t = A.table(bad, "now", "fake"); assert "| 99 | x | NOT WORKING |  | broken on purpose |" in t and "reason if not working" in t
-sh = A.short(A.run(), "now"); assert len(sh) <= 990 and sh.count("\n") == 6 and "NOT WORKING" not in sh, sh
+sh = A.short(A.run(), "now"); assert len(sh) <= 990 and sh.count("\n") == 8 and "NOT WORKING" not in sh, sh
 
 # ---- the REAL runs folder: captured before the module's temp default; live/deliver use it (review #1963: a temp outbox gave a false 'queued')
 env = {k: v for k, v in os.environ.items() if k != "RUNNER_RUNS"}
@@ -82,11 +82,11 @@ def hist(posts): return (lambda oldest: posts), OWN, DOTID
 def run_live(b, posts=(("U0OWN", "9.1", [("U0DOT", "status: fine")]),), **kw):
     now = [0.0]
     def sleep(x): now[0] += x; b.tick()
-    return A.live(runs=b.runs, wait_s=10, owner_wait_s=20, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=hist(list(posts)), tag="acct", **kw)
+    return A.live(runs=b.runs, wait_s=10, owner_wait_s=20, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=hist(list(posts)), tag="acct", ops_run=lambda cmd: (0, "line1\nline2" if "startup.py" in " ".join(cmd) else "dry run ok"), **kw)
 def R(): return Path(tempfile.mkdtemp())
 
 rows = run_live(Bridge(R()))
-assert [r[2] for r in rows] == [A.OK] * 6, rows
+assert [r[2] for r in rows] == [A.OK] * 8, rows
 assert "dq-000001" in rows[0][4] and "acct-2" in rows[1][4], rows      # this run's own id, not the newest or an old pending one
 rows = run_live(Bridge(R(), other_answer=True))
 assert rows[0][2] == A.BAD and "did not answer dq-000001" in rows[0][5], rows[0]      # an OLD request vanishing is not THIS request's answer
