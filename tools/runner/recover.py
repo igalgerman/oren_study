@@ -398,6 +398,8 @@ def record_session(runs, role, session, cwd, now=None, model=None):
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
                "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
     changed = ""
+    if not model and prev.get("model"):      # #1812: an adopted (hand-started/resumed) session has no model of its own: keep the last start's, so the next start logs no false change
+        d[role]["model"], d[role]["effort"] = prev["model"], prev.get("effort", "")
     if model:
         d[role]["model"], d[role]["effort"] = model
         say = lambda m, e: f"{m} {e or '(default effort)'}"

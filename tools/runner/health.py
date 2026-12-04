@@ -668,7 +668,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         beats = {"watchdog": _beat(runs / "watchdog.beat"), "health": _beat(runs / "health" / "health.beat")}
         ctx["beat_age"] = {k: now - v for k, v in beats.items() if v is not None}
         ps = _json(runs / "pass_start.json")
-        if ps and ps.get("ts"): ctx["pass_age_min"] = (now - ps["ts"]) / 60
+        if ps and ps.get("ts"): ctx["pass_age_min"] = (now - max(ps["ts"], ps.get("live_at") or 0)) / 60      # #1808: a pass seen live is alive
     def p_lock():
         R_ = R or __import__("runner"); info = R_.FileLock("pass").info()      # pass.lock (#1067 pass_lock_tick), not the merge lock
         ctx["lock_min"] = (now - info[2]) / 60 if info and R_.pid_alive(info[0]) else 0.0

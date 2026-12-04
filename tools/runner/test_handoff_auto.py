@@ -300,6 +300,13 @@ with tempfile.TemporaryDirectory() as t:
     assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
     os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
+    # #1812: a hand-started control session found by find_transcript is recorded (record_session) so the usage table attributes its tokens; a recorded one is not re-recorded
+    hroot = t / "hand3"; hc3 = "/w/inbox"; hp3 = H.transcript_path(hroot, hc3, "hand-sid"); write(hp3, [user(RC.INBOX_PROMPT, NOW - 100), asst(5)]); os.utime(hp3, (NOW - 100, NOW - 100))
+    rec = []; e = Env({}, roles=("inbox",)); dd = e.d(NOW); dd.update(root=hroot, cwd=lambda r: hc3, known={"inbox": RC.INBOX_PROMPT}, classify=UE.classify, adopt=lambda r, sid, c: rec.append((r, sid, c)))
+    H.tick(dd); assert rec == [("inbox", "hand-sid", hc3)], f"a hand-started session must be recorded: {rec}"
+    rec.clear(); dd["sessions"] = {"inbox": {"session": "hand-sid", "cwd": hc3, "started": 1}}; H.tick(dd); assert rec == [], "already recorded: not again"
+    ra = runs / "adopt"; RC.record_session(ra, "inbox", "hand-sid", hc3); import usage_entities as UE2
+    assert UE2.control_session_map(ra) == {"hand-sid": "inbox"}
     # #1654: a control session that NEVER goes idle (status working all the time): over the limit 5+ min and the owner quiet -> ONE HANDOFF NOW, then the refresh
     # a short wait later, without waiting for a turn end; the owner writing in the last minutes (#1353) holds everything back; a role that is only busy-by-screen is untouched
     def never_idle(owner_min_ago, state="working", **k):

@@ -212,6 +212,24 @@ def note_pass_start(key, now, rc=None, tail=None):
     if rc is not None: d.update(rc=rc, tail=tail or "")
     (R.RUNS / "pass_start.json").write_text(json.dumps(d), encoding="utf-8")
 
+def mark_pass_live(now):
+    """#1808: a run-pass window was seen live after the last start = that start worked (the issues may start a few seconds later). Adds live_at to pass_start.json."""
+    d = last_pass_start()
+    if not d or not d.get("ts"): return
+    d["live_at"] = now
+    try: (R.RUNS / "pass_start.json").write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
+
+def pass_worked(last, events=()):
+    """Pure (#1808): did the last pass start really start? Yes when its run-pass window was seen live (live_at), or a runner 'start' event is not older than the start.
+    The cause of the false alarm: rc 0 + 'same ready issues again' was read as 'started nothing' although the window was live and the issues start a few seconds
+    after it loads (the launcher output and the ready list were read, not the window, lock or lanes). A start with no window and no event is still a failure."""
+    if not last: return False
+    if last.get("live_at"): return True
+    try: ts = float(last.get("ts", 0))
+    except (TypeError, ValueError): return False
+    return any(e.get("event") == "start" and float(e.get("ts") or 0) >= ts for e in events or () if isinstance(e, dict))
+
 def tail_lines(out, n=3, width=300):
     """Pure (#1504): the last n non-empty lines of a command's output on one line, cut to `width` chars."""
     return " | ".join([l.strip() for l in (out or "").splitlines() if l.strip()][-n:])[-width:]
@@ -228,7 +246,8 @@ def pass_reason(last):
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
-    if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts): return
+    if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
+        mark_pass_live(time.time()); return                      # #1808: a live window = the last start worked
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
@@ -240,6 +259,7 @@ def check_lanes(ts):
     if not ok: return
     last = last_pass_start()
     again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
+    if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
     if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
         BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
@@ -506,7 +526,7 @@ def handoff_tick(ts):
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, _tg, alarm, logboth)
-    handoff.tick(dict(alarm=red, roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+    handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, tg=_tg,

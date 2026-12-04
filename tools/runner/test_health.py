@@ -400,6 +400,17 @@ assert {r["id"]: r["c"] for r in rows_}["I1"] == "g" and {r["id"]: r["c"] for r 
 # a second snapshot a minute later: no second read of runs or the status (10 min / 1 h limits), no second probe (5 min)
 H.snapshot(T0 + 60, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={"health_site_url": "http://site/"})
 assert len(gh_calls) == 1, gh_calls
+# #1808: a pass started 40 min ago whose run-pass window was seen live 1 min ago (watchdog.mark_pass_live -> live_at) is alive: I2 stays green
+# with ready work; the same old start with no live_at still fires red
+def i2_of(ps):
+    d = Path(tempfile.mkdtemp(prefix="hi2-")); (d / "pass_start.json").write_text(json.dumps(ps), encoding="utf-8")
+    c = H.snapshot(T0, d, {}, cache=cache_, gh=lambda p: json.dumps({"workflow_runs": []}), http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "", conf={})
+    assert c["ready"] == [9], c.get("_errors")
+    return c["pass_age_min"], {r["id"]: r["c"] for r in H.collect(c)[0]}["I2"]
+age, col = i2_of({"ts": T0 - 40 * M, "live_at": T0 - M})
+assert age == 1 and col == "g", ("#1808: a live pass window must not fire I2", age, col)
+age, col = i2_of({"ts": T0 - 40 * M})
+assert age == 40 and col == "r", ("#1808: an old start never seen live still fires I2", age, col)
 # nothing on disk at all: the snapshot still returns a ctx and the parts that failed are listed
 cx0 = H.snapshot(T0, tempfile.mkdtemp(prefix="hnone-"), {}, cache={}, gh=lambda p: 1 / 0, http=lambda u: 500, allow=lambda r: (True, ""), git=lambda a: "")
 assert cx0["now"] == T0 and H.collect(cx0)[0]

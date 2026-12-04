@@ -63,4 +63,14 @@ T1 = T0 + 200 * D; told2 = []
 junk = lambda repo, login: (0, "not json")
 L.tick(told2.append, lambda *_: None, now=T1, send=lambda x: None, fetch=junk, repos=("o/y",)); L.tick(told2.append, lambda *_: None, now=T1 + 25 * 3600, send=lambda x: None, fetch=junk, repos=("o/y",))
 assert len(told2) == 1 and "o/y" in told2[0], told2
+# #1820: a private repo is skipped (no read of its limit, no unreadable state, no alarm); the exact 405 answer is never "unreadable"; a public repo still alarms
+T2 = NOW + 300 * D; calls = []; told3 = []
+L.tick(told3.append, lambda *_: None, now=T2, send=lambda x: None, fetch=per_login({}, calls), repos=("o/vault", "o/pub"), private=lambda r: r == "o/vault")
+assert all(c[0] != "o/vault" for c in calls), calls
+L.tick(told3.append, lambda *_: None, now=T2 + 25 * 3600, send=lambda x: None, fetch=per_login({}, []), repos=("o/vault",), private=lambda r: True)
+assert not any("o/vault" in x for x in told3) and "o/vault" not in json.loads((L.RUNS / L.STATE).read_text()).get("unreadable", {}), told3
+four05 = lambda repo, login: (1, "gh: Interaction limits are not available for private repositories. (HTTP 405)")
+for now in (T2, T2 + 25 * 3600, T2 + 50 * 3600): L.tick(told3.append, lambda *_: None, now=now, send=lambda x: None, fetch=four05, repos=("o/v2",))
+assert not any("o/v2" in x for x in told3) and "o/v2" not in json.loads((L.RUNS / L.STATE).read_text()).get("unreadable", {}), told3
+t4, s4 = run(None, T2, repos=("o/pub",)); assert len(t4) == 1 and "gone" in t4[0].lower()      # public repo with the limit gone still alarms
 print("ok")

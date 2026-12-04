@@ -403,6 +403,9 @@ def _tick(d):
             ctx[role] = None
             if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, no auto refresh")
             continue
+        if d.get("adopt") and tp.stem != ((d["sessions"] or {}).get(role) or {}).get("session"):      # #1812: a hand-started/resumed session is recorded too (recover.record_session), so its tokens are attributed, not 'unknown'
+            try: d["adopt"](role, tp.stem, d["cwd"](role))
+            except Exception as e: d["log"](f"handoff: could not record the session of {role}: {e!r}")
         tokens = context_tokens(tp); ctx[role] = tokens
         lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
