@@ -146,7 +146,7 @@ jobs:
     # #1379: the owner console lives in INFRA (tools/console/); its suites (worker routes + the /console page in a browser) run here,
     # not in the game shards. A game-only checkout has no tools/console: the steps skip and the job is green.
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 16      # #1913: holds the capped playwright install (240 s deps + 3x180 s fallback) plus the suites
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
