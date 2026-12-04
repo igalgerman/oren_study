@@ -235,6 +235,30 @@ function fakeD1() {
       const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
+    // #1926 own page without the family (the quiz answers stamp save.frt, and the family sync would hand it to the later #1681 page)
+    const cq = await b.newContext(L.VIEWPORT); await cq.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
+    const pq = await cq.newPage(); await pq.goto(BASE + '/'); await pq.waitForFunction(() => window.OREN && window.OREN.evlog, null, { timeout: 20000 }); await L.noCoach(pq);
+    // #1926 story chapter reading time + peeks (numbers only), hero offer evaluation (offered or not + the rule); synthetic data
+    { const r = await pq.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+        const c0 = cnt('chap').length, k0 = cnt('peek').length; T.readStory(0, () => {}); await sl(250);
+        let n = 0; while (!document.querySelector('#sTal .stgo') === false && n++ < 10) { const g = document.querySelector('#sTal .stgo'); const was = document.querySelector('#sTal .sl'); g.click(); await sl(250); if (document.querySelector('#sTal .qside')) break; }
+        const side = document.querySelector('#sTal .qside'); if (side) { side.click(); await sl(150); const b = document.querySelector('#sTal .stback'); if (b) b.click(); await sl(100); }
+        const ch = cnt('chap').slice(c0), pk = cnt('peek').slice(k0);
+        window.__hero = true; window.__fast = true; const h0 = cnt('heroev').length; let q = 0;
+        T.quiz({ id: 'hero-e', title: 't', n: 9, back: () => {}, gen: () => { q++; return { pr: 'שאלה ' + q, opts: ['א', 'ב', 'ג'], ans: q % 3, key: 'hero-e' + q }; } }); await sl(100);
+        for (let k = 0; k < 3; k++) { await sl(30); [...window.__quiz.wrap.querySelectorAll('.chs .chb')][window.__quiz.ans].click(); await sl(1700); }
+        const he = cnt('heroev').slice(h0); window.__hero = false;
+        return { ch: ch.map(e => [e.c, typeof e.ms, e.m]), pk: pk.map(e => e.m), side: !!side, he: he.map(e => [e.m, e.off, e.why]) }; });
+      ok('#1926 each chapter is logged with its number and reading time (numbers only)', r.ch.length >= 1 && r.ch.every(x => typeof x[0] === 'number' && x[1] === 'number' && /^story-0$/.test(x[2])), JSON.stringify(r.ch));
+      ok('#1926 each peek into the story is logged', r.side && r.pk.length === 1 && r.pk[0] === 'story-0', JSON.stringify(r.pk));
+      ok('#1926 hero offer evaluation is logged: offered, with the rule', r.he.length === 1 && r.he[0][0] === 'hero-e' && r.he[0][1] === 1 && r.he[0][2] === 'streak', JSON.stringify(r.he)); }
+    { const r = await pq.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+        window.__hero = true; window.__fast = true; const h0 = cnt('heroev').length; let q = 0;
+        T.quiz({ id: 'hero-f', title: 't', n: 4, back: () => {}, gen: () => { q++; return { pr: 'שאלה ' + q, opts: ['א', 'ב', 'ג'], ans: q % 3, key: 'hero-f' + q }; } }); await sl(100);
+        for (let k = 0; k < 3; k++) { await sl(30); [...window.__quiz.wrap.querySelectorAll('.chs .chb')][window.__quiz.ans].click(); await sl(1700); }
+        const he = cnt('heroev').slice(h0); window.__hero = false; return he.map(e => [e.m, e.off, e.why]); });
+      ok('#1926 hero offer evaluation is logged: not offered (too few questions left), with the rule', r.length === 1 && r[0][1] === 0 && r[0][2] === 'few-left', JSON.stringify(r)); }
+    await cq.close();
     await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0, '');
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
