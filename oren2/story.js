@@ -155,10 +155,20 @@ M.did=day=>{const e=(((O.save.alog||{})[day]||{}).e)||[],n={},at={};
   e.forEach(x=>{if(!Array.isArray(x)||x[6]!=='c')return;const k=M.topicOf(x[1]);if(!k)return;n[k]=(n[k]|0)+1;if(at[k]==null)at[k]=+x[0]||0;});
   return Object.keys(n).sort((a,b)=>n[b]-n[a]||at[a]-at[b]).slice(0,2).sort((a,b)=>ORD.indexOf(a)-ORD.indexOf(b));};
 const two=ks=>ks.length>1?DID[ks[0]][0]+' '+DID[ks[1]][1]:DID[ks[0]][0];
-M.dayStart=()=>{const k=M.did(M.dayKey(-1));return k.length?'{{KID_NAME_NIKUD}}, אֶתְמוֹל '+two(k)+'. '+SEP+TODAY(M.pos().c):'';};
+/* #1163 one specific thing learned yesterday, only when the save has it (nothing invented): the English word the story taught yesterday (save.mixw, its day),
+   else the fact of a story he finished yesterday (GOALS.T 'story-<n>', the goal phrase of the table). The sentence is fixed parts: name + 'yesterday we learned' + the word clip / the goal. */
+const LEARNED='{{KID_NAME_NIKUD}}, אֶתְמוֹל לָמַדְנוּ ',LEARNED_EN=LEARNED+'בְּאַנְגְּלִית:';
+const storyGoal=id=>{const G=window.GOALS;return G&&G.T&&/^story-\d+$/.test(id)?G.T[id]||'':'';};
+M.learned=()=>{const E=E2(),mw=O.save.mixw||{};
+  if(E&&E.day){const y=E.day()-1,w=M.WORDS().find(x=>mw[x]===y&&E.WORD[x]);if(w)return LEARNED_EN+' '+SEP+M.wordSay(w)+' '+SEP;}
+  const e=(((O.save.alog||{})[M.dayKey(-1)]||{}).e)||[];
+  for(let i=e.length-1;i>=0;i--){const x=e[i],g=Array.isArray(x)&&x[6]==='c'?storyGoal(String(x[1])):'';if(g)return LEARNED+g+'. '+SEP;}
+  return '';};
+M.dayStart=()=>{const sp=M.learned(),k=M.did(M.dayKey(-1));return sp?sp+TODAY(M.pos().c):k.length?'{{KID_NAME_NIKUD}}, אֶתְמוֹל '+two(k)+'. '+SEP+TODAY(M.pos().c):'';};
 M.dayEnd=()=>{const k=M.did(O.today());return (k.length?'הַיּוֹם '+two(k)+'. '+SEP:'')+M.hint();};
 const memList=()=>{const s=[];ORD.forEach((a,i)=>{s.push([a]);ORD.slice(i+1).forEach(b=>s.push([a,b]));});
-  return [...s.flatMap(k=>['{{KID_NAME_NIKUD}}, אֶתְמוֹל '+two(k)+'.','הַיּוֹם '+two(k)+'.']),...SCRIPT.map((_,i)=>TODAY(i+1))];};
+  const G=window.GOALS,gl=G&&G.T?Object.keys(G.T).filter(k=>/^story-\d+$/.test(k)).map(k=>LEARNED+G.T[k]+'.'):[];
+  return [...s.flatMap(k=>['{{KID_NAME_NIKUD}}, אֶתְמוֹל '+two(k)+'.','הַיּוֹם '+two(k)+'.']),...SCRIPT.map((_,i)=>TODAY(i+1)),LEARNED_EN,...gl];};
 /* #423 one English word per scene: the next word of the English program (english2.js, the word themes in their order) that he
    has not met yet. It stays the scene's word (save.mixs = {i: the scene's index, w}) until the scene ends. Teaching it puts it into the English skill model
    (save.en2, box 0, due tomorrow); save.mixw = {word: the day the story taught it}. When such a word is due again (en2), it comes

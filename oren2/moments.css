@@ -1,0 +1,13 @@
+/* #680 + #1011 daily moments on home: two small round buttons (surprise, riddle) and their card */
+.momrow{display:flex;justify-content:center;gap:16px}
+.momb{flex:none;width:46px;height:46px;font-size:26px;line-height:1;border-radius:50%;border:3px solid #7bb6e8;background:#e3f1fd;cursor:pointer;padding:0}
+.momb.mom-r{border-color:#b69be0;background:#efe6fb}
+.momcard{position:relative;width:min(94vw,440px);box-sizing:border-box;text-align:center;padding-top:28px}
+.momem{font-size:84px;line-height:1.1}
+.momtx{font-family:var(--read);font-size:24px;font-weight:700;line-height:1.5;margin:8px 4px 10px;text-wrap:balance}
+.momR .momtx{cursor:pointer}
+.momans{min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.momans b{font-size:28px;color:#5b3a1a}
+.momwait{font-size:18px;color:var(--ink-soft)}
+.momx{position:absolute;top:8px;inset-inline-end:8px;width:44px;height:44px;border-radius:50%;border:0;background:#eee;font-size:20px;cursor:pointer}
+@media (max-width:760px){.momtx{font-size:20px}.momem{font-size:72px}}
