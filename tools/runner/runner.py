@@ -3532,14 +3532,25 @@ def draft_pr(n):
     try: return pr if rc == 0 and json.loads(out).get("isDraft") else None
     except (ValueError, AttributeError): return None
 
-def ensure_pr_ready(n):
+def add_fixes_line(n, pr):
+    """#1930: a worker PR without 'Fixes #n' in its body made the runner raise a false STUCK (4 on 4 Dec): append the line ourselves."""
+    rc, out = gh("pr", "view", str(pr), "--json", "body")
+    try: body = (json.loads(out).get("body") or "") if rc == 0 else None
+    except (ValueError, AttributeError): body = None
+    if body is None or remote.fixes(body, n, cur_repo()): return
+    gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\nFixes {fixes_ref(n)}\n")
+
+def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
-    ('DONE but no open PR' cannot happen). Returns the PR number or None (no pushed branch / gh failed)."""
+    ('DONE but no open PR' cannot happen). Returns the PR number or None (no pushed branch / gh failed).
+    #1930: a PR found without the Fixes line gets it appended; line = the worker's RESULT line, whose PR url is used when no PR is found otherwise."""
     d = draft_pr(n)
     if d:
-        gh("pr", "ready", str(d)); return d
+        add_fixes_line(n, d); gh("pr", "ready", str(d)); return d
     pr = find_pr(n)
-    if pr: return pr
+    if not pr and (m := remote.PR_URL.search(line or "")): pr = int(m[1])
+    if pr:
+        add_fixes_line(n, pr); return pr
     rc, out = run(["git", "ls-remote", "--heads", REMOTE, f"lane/{n}"], cwd=CFG.get("main_checkout", "."))
     if rc or not out.strip(): return None
     rc, out = gh("pr", "create", "--base", BRANCH, "--head", f"lane/{n}", "--title", f"#{n} (opened by the runner)",
@@ -4062,7 +4073,7 @@ def process_locked(issue, where="local"):
         for rnd in range(1, FIX_ROUNDS + 2):
             tfail = tfail0 and rnd == 1
             if step == "merge": break
-            pr = ensure_pr_ready(n)      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
+            pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
