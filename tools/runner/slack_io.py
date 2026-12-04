@@ -317,6 +317,8 @@ def main(argv):
         a.text = a.text if a.text is not None else a.text_pos
         if a.text is None: print("refused: no text"); return 2
         if a.instant and a.topic != "dot": print("refused: --instant is for --topic dot only"); return 2
+        if a.topic == "owner-ask":      # #2072 top-level QUESTION FOR OWNER with an owner mention in factory-from-dot
+            queue_as({"op": "post", "topic": "owner-ask", "text": a.text}, a.role); print("queued (posted at once, top-level in factory-from-dot with the owner mention)"); return 0
         if a.topic == "dot":      # #1889 the dot channel is a topic too: same limits as every post
             queue_as({"op": "instant", "topic": "dot", "text": a.text}, a.role); print("queued (posted at once in the dot channel; over 10 in a burst the rest follow at 1 per second)"); return 0
     if a.cmd == "reply":
