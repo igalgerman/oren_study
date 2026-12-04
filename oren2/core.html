@@ -1334,20 +1334,20 @@ function track(k,d,force){try{if(kidSave)return;if(EV.n>=EV.cap&&!force){EV.drop
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
-/* #1927 a quiet stretch (30 s+ without a tap) on a screen that is not a question: logged when it ends, with the screen and the seconds */
-function evIdle(now){const g=now-(EV.act||now);EV.act=now;if(g>=30000&&EV.s&&EV.s!=='sPlay'&&!EV.hid)track('idle',{s:EV.s,ms:g});}
+/* #1927 a quiet stretch (30 s+ without a tap, key or touch) on a screen with no open question: logged when it ends as 'quiet' (own key: 'idle' is the unanswered question, counted by game_health K2/C4), with the screen and the seconds */
+function evIdle(now){const g=now-(EV.act||now);EV.act=now;if(g>=30000&&EV.s&&EV.s!=='sPlay'&&!EV.hid&&!(EV.qOpen&&EV.qS===EV.s))track('quiet',{s:EV.s,m:EV.m,ms:g});}
 function evScreen(id){const now=Date.now();if(id===EV.s)return;evIdle(now);track('scr',{s:id,from:EV.s,ms:EV.s?now-EV.sT:0});EV.s=id;EV.sT=now;}
 /* #641 why a mission started: the tap (target + screen) in the 3 s before it, else auto (picked by the game) */
 /* #839 a mission opened from inside another one says who opened it (evVia('stories-list'|'feel'|'topic-card'), valid 3 s, used once) */
 let EVV=null;function evVia(v){EVV={v:String(v),t:Date.now()};}
-function evMission(m,lv){EV.m=String(m||'');EV.lv=lv?String(lv):'';EV.q='';const tp=EV.tap&&Date.now()-EV.tap.t<3000?EV.tap:null;const vv=EVV&&Date.now()-EVV.t<3000?EVV.v:'';EVV=null;
+function evMission(m,lv){EV.m=String(m||'');EV.lv=lv?String(lv):'';EV.q='';EV.qOpen=0;const tp=EV.tap&&Date.now()-EV.tap.t<3000?EV.tap:null;const vv=EVV&&Date.now()-EVV.t<3000?EVV.v:'';EVV=null;
   track('mis',Object.assign({m:EV.m,lv:EV.lv},vv?(tp?{via:vv,tg:tp.tg}:{via:vv}):tp?{via:tp.s||'',tg:tp.tg}:{auto:1}));}
 /* #1073 real task time: the time the game was paused (pause overlay) is left out of the answer time (ms) and said in pz */
 EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0);
-function evQ(key,d){EV.q=evHash(key);EV.qT=Date.now();EV.qPz=evPz();track('q',Object.assign({q:EV.q},d));}
+function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
+function evAns(ok,d){if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 function evStKeep(){try{localStorage.setItem('oren4-evst',JSON.stringify({sid:EV.sid,st:EV.st}));}catch(x){}}
 /* #1073 a page that ends with no page-hide (killed tab, crash, power) leaves no session end: this heartbeat (session, last mission, events so far, time) is kept every minute and after each send; the next load that finds one with no end flag logs it as a 'lost' row (ago = seconds since the page last showed life) */
 /* #1073 review: the end flag is sticky (EV.ended): pagehide sets it, and the sends that follow (evFlush('hide') -> evKeep -> evLive) keep writing end:1 instead of a fresh heartbeat; a page restored from bfcache (pageshow persisted) lives on and clears it */
@@ -1410,6 +1410,7 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
   track('ss',evDevice());const l=EV.buf[EV.buf.length-1];if(l&&l.k==='ss'){EV.ssE=l;setTimeout(evStart,300);}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
   addEventListener('load',()=>setTimeout(()=>{try{const nv=performance.getEntriesByType('navigation')[0];if(nv)track('perf',{load:Math.round(nv.loadEventStart||nv.duration),dcl:Math.round(nv.domContentLoadedEventEnd),ttfb:Math.round(nv.responseStart)});}catch(e){}},0));
   try{new PerformanceObserver(l=>{for(const x of l.getEntries())if(x.duration>200&&EV.lf<50){EV.lf++;track('lf',{ms:Math.round(x.duration)});}}).observe({type:'longtask',buffered:true});}catch(e){}
+  for(const t of ['keydown','pointerdown'])document.addEventListener(t,()=>{try{evIdle(Date.now());}catch(e){}},true);/* #1927 keys and touches are activity too */
   document.addEventListener('click',e=>{try{evIdle(Date.now());const t=e.target&&e.target.closest?e.target.closest('button,a,input,select,label,[role=button],[onclick],[id],[data-act]')||e.target:null;if(!t||!t.tagName)return;
     const c=t.classList&&t.classList[0];const d={tg:t.id?'#'+t.id:c?t.tagName.toLowerCase()+'.'+c:t.tagName.toLowerCase()};
     /* #1073 a button says what it is with data-act (two buttons of one class are no longer the same tap); a tap on a drawing (svg) that has no label of its own gives the place it landed (percent of the drawing) */
