@@ -22,3 +22,5 @@
 .pdshs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
 .pdask{font-size:16px;font-weight:700}
 .pnow .pdskipped{background:#e6f6ea;color:#1e7b34;border-color:#9fd6ae;cursor:default}   /* #614 the skip reached his device */
+/* #1080 watch-along marks: three one-tap chips under the "playing now" line (parent side only) */
+.pmarks{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}.pmarks .pmark{margin:0;font-size:15px;padding:8px 12px;min-height:44px}.pmarks .pmok{color:#1e7b34;font-weight:800;font-size:13px}

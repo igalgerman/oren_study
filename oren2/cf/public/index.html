@@ -1434,7 +1434,7 @@ try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o
    A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
 /* #1728 when the buffer is over EV.max (offline for long) the LOW-value kinds go first, oldest first: tier 0 = tap, au, clip and other noise, tier 1 = the rest, tier 2 (cut last) = answers,
    missions and their ends, errors, session start/end, the drop marker. */
-const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup']);
+const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
 const evTier=k=>EV_T0.has(k)?0:EV_T2.has(k)?2:1;
 function evCut(e){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}
 function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<3&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e.k)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
@@ -4750,6 +4750,8 @@ svg.tl{width:60px;height:60px;display:block}
 .pdshs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px}
 .pdask{font-size:16px;font-weight:700}
 .pnow .pdskipped{background:#e6f6ea;color:#1e7b34;border-color:#9fd6ae;cursor:default}   /* #614 the skip reached his device */
+/* #1080 watch-along marks: three one-tap chips under the "playing now" line (parent side only) */
+.pmarks{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px}.pmarks .pmark{margin:0;font-size:15px;padding:8px 12px;min-height:44px}.pmarks .pmok{color:#1e7b34;font-weight:800;font-size:13px}
 
 /* AGAIN (#39): the home button and the list of big tiles by day */
 .againbtn{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:900;padding:10px 22px;background:#fff;border-bottom:6px solid #3a8fc4;box-shadow:0 5px 0 rgba(0,0,0,.2)}
@@ -6016,7 +6018,17 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
     if(st&&st.s!=='done'){const b=h('button','pchip pdskipwait',st.s==='late'?'⏭ המשחק לא קיבל עדיין · בטל':'⏭ נשלח… בטל');b.onclick=()=>{PD.undo(st.c.i);nowTop(el);};row.appendChild(b);
       clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}}}
-  const b=h('button','pchip bad','⏹ לעצור עכשיו');b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}
+  const b=h('button','pchip bad','⏹ לעצור עכשיו');b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);
+  marksRow(el);}
+/* #1080 watch-along marks: while he plays, three one-tap marks (bored / did not understand / loved it) from the parent's phone. A mark is ONE 'pmark' event in
+   the private event log (D1 evlog): w = which, ks = the activity he is on, kt = when he last moved (his clock), t = the tap. Never written to the save (the kid's
+   device reads the save and so can never show it), never to GitHub (#786). The panel only exists on the parent side, so the kid sees nothing. */
+const MARKS=[['bored','😐','משעמם לו'],['lost','🤔','לא הבין'],['loved','😍','אהב']];
+function marksRow(el){const box=h('div','pmarks');box.setAttribute('role','group');box.setAttribute('aria-label','לסמן את הרגע');
+  MARKS.forEach(([w,ic,tx])=>{const b=h('button','pchip pmark',`${ic} ${tx}`);b.dataset.w=w;b.onclick=()=>{
+    const nw=O.realSave.now||{};/* read at the tap: the panel may be up to 30 s old */O.track('pmark',{w,ks:String(nw.id||''),kt:+nw.t||0});O.evFlush('pmark');
+    box.querySelectorAll('.pmok').forEach(x=>x.remove());box.appendChild(h('span','pmok','נרשם ✓'));};box.appendChild(b);});
+  el.appendChild(box);}
 /* while the parent panel is open: pull the family save every 30 s so the day view follows the kid live, also from another house;
    #612: and at once when the phone screen is opened again (a locked phone runs no timers) */
 let parLive=0;

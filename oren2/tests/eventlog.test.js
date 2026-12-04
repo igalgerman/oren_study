@@ -133,6 +133,13 @@ function fakeD1() {
     ok('#612 save failure on the kid\'s device: GET /api/save has x-sync-fail = its time (one extra write), the save itself unchanged', h2 === String(t0 + 60000) && writes === 2 && (await r2.json()).upT === t0, String([h2, writes]));
     ok('#612 an older failure arriving later does not move it back', h3 === String(t0 + 60000), String(h3));
     D1.db.exec('DELETE FROM evlog'); }
+  // (after the summary checks: it adds an event to the shared in-memory log)
+    // #1080 a parent watch-along mark is an ordinary private event: stored in the same D1 row kind, read only with a key
+    { const sid = 'mark1234', r = await post({ fam, sid, tz: 0, ev: [{ i: 1, t: t0, k: 'pmark', w: 'lost', ks: 'add-0', kt: t0 - 5000 }] });
+      const row = rows().find(x => x.sid === sid), e = row && JSON.parse(row.ev)[0];
+      ok('#1080 log: a pmark event is stored (mark, kid activity, its time)', r.status === 200 && e && e.k === 'pmark' && e.w === 'lost' && e.ks === 'add-0' && e.kt === t0 - 5000, JSON.stringify(e));
+      ok('#1080 log: the marks are readable only with a key', (await f('/api/log/raw?sid=' + sid)).status === 401 && JSON.stringify(await (await f('/api/log/raw?sid=' + sid, H)).json()).includes('pmark'));
+      D1.db.exec('DELETE FROM evlog'); }
   // ---------- part 2: the real page through the worker ----------
   let FAIL = false, posts = 0; const CHAIN = {}; const MODE = { chain: 0, fail: 0, hang: 0, slow: 0, shfail: 0, poison: 0 }, SEEN = {}, WIRE = [];   // #1602 per-request test modes: first `fail` posts 503, next `hang` posts hang, `slow` ms delay, `shfail` screenshot posts 503
   const srv = http.createServer(async (q, r) => { let b = []; q.on('data', c => b.push(c)); q.on('end', async () => {

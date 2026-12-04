@@ -1326,7 +1326,7 @@ try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o
    A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
 /* #1728 when the buffer is over EV.max (offline for long) the LOW-value kinds go first, oldest first: tier 0 = tap, au, clip and other noise, tier 1 = the rest, tier 2 (cut last) = answers,
    missions and their ends, errors, session start/end, the drop marker. */
-const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup']);
+const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
 const evTier=k=>EV_T0.has(k)?0:EV_T2.has(k)?2:1;
 function evCut(e){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}
 function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<3&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e.k)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
