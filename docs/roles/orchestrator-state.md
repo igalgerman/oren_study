@@ -11,3 +11,4 @@
 - 2000 (name scrub 14ef11c): waits for owner (GitHub Support request), to-do github-support-4f050a28. 1972 ready-for-human, 1963 Blocked by 1972. 2021 labelled ready-for-agent.
 - 796 cutover (executor): 8 h clock ends ~5 Dec 03:13; DEPLOY_ENABLED flip on the GAME repo planned Sat 5 Dec ~17-18; then 24 h watch, T4/T5.
 - Inspector chain done: 2095, 2096, 2101, 2098 merged; open for it: 2114, 2116, 2108. Tell inspector only on real merges (inspector usage alarm).
+- 21:57: 2026/2027/2028 (health metrics) labelled ready-for-agent (sonnet, medium). Nothing else changed since 21:53.
