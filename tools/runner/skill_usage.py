@@ -92,8 +92,10 @@ def row_from_comments(role, bodies, session="", now=None):
     raw = lambda rx: {x.strip("`.;").split(":")[-1].lower() for m in rx.findall(text) for x in re.split(r"[,\s]+", m) if x.strip("`.;")}
     # #1724: compare the names as written (without the plugin prefix): the plugin name failing and its project copy mp-<name> loading is the
     # accepted fallback, so a failure only cancels a use of the SAME name
-    f_raw, u_raw = raw(FAILED), raw(USED)
-    failed = sorted({short(x) for x in f_raw}); used = sorted({short(x) for x in u_raw - f_raw})
+    # #1939: a failed PLUGIN name (with a 'plugin:' prefix) is the accepted fallback case: it never cancels a use (workers write short names)
+    pre = {x.strip("`.;").split(":")[-1].lower() for m in FAILED.findall(text) for x in re.split(r"[,\s]+", m) if ":" in x.strip("`.;")}
+    f_raw, u_raw = raw(FAILED) - pre, raw(USED)
+    failed = sorted({short(x) for x in f_raw | pre}); used = sorted({short(x) for x in u_raw - f_raw})
     return {"ts": int(now or time.time()), "session": str(session)[:40], "role": role, "used": used, "failed": failed,
             "missing": check(role, used), "src": "comment"}
 
