@@ -158,6 +158,15 @@ def retire_stale(open_qs, live, mark, carried=None):
         if why and mark(q["key"], f"retired: {why}"): out.append(q["key"])
     return out
 
+def closed_stale(card, cs):
+    """Pure (#1989): True when the runner closed this question comment as stale (an ANSWERED line with CLOSED_BY_RUNNER or `retired:`, never an owner answer).
+    Such a card is gone from the owner's list, so it is not the carried card of a later head: ensure_item posts a fresh one."""
+    import owner_q as OQ
+    m = OQ.KEY_RE.search(card.get("body") or "")
+    if not m: return False
+    pat = re.compile(rf"(?m)^\s*ANSWERED owner-q:{m[1]}\s+(?:{re.escape(CLOSED_BY_RUNNER)}|retired:)")
+    return any(pat.search(c.get("body") or "") for c in trust.only(cs))
+
 def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
@@ -173,7 +182,7 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     mine = (pr, head)
     rec = f"{pr}:{head}"
     olds = chain(pr, head, carry_map())[1:]
-    if olds and any(mark_of(c.get("body")) == (pr, o) for c in trust.only(cs) for o in olds): return ""     # #1784: PR files unchanged since the asked head: the card stays, none is re-posted
+    if olds and any(mark_of(c.get("body")) == (pr, o) and not closed_stale(c, cs) for c in trust.only(cs) for o in olds): return ""     # #1784: PR files unchanged since the asked head: the card stays, none is re-posted
     known = (OQ._state().get("merge_ok") or {}).get(rec)            # #1664: the local record of this head: a second post (other title, verdict or caller) returns the first card
     if known: return known
     if any(mark_of(c.get("body")) == mine for c in trust.only(cs)) or any(mark_of(p.get("question")) == mine for p in OQ._state().get("pending", [])): return ""

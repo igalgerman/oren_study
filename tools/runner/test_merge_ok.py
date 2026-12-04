@@ -302,3 +302,21 @@ for bad in (sweep_pr("c" * 40, isDraft=True), sweep_pr("c" * 40, mergeable="CONF
     assert R.merge_ok_sweep([bad], post=fake_post, issue_labels=nolab) == [], bad
 assert len(asked) == n0, "not reviewed / red / draft / conflicting / untested -> no card"
 print("ok #1769 merge-OK sweep: a moved head gets one card without a lane hold")
+
+# ---- #1989: a card the runner closed as stale is not the "carried" card; a chat OK counts only on a marked card of this PR+head ----
+HA, HB = "d" * 40, "e" * 40
+ka, qa = qcomment(9, HA); kb, qb = qcomment(9, HB)
+M.carry(9, HA, HB)
+OKB = lambda: ("OPEN", HB)
+def ans(key, text): return {"body": f"ANSWERED owner-q:{key} {text}\n" + OQ.MARK, "author": {"login": "oren-study-bot"}}
+posted9 = []
+def fp9(window, text, gates=()): posted9.append(text); return "card-9"
+assert M.ensure_item(9, [5], HB, "t", "VERDICT: PASS", REPO, post=fp9, live=OKB, existing=[qa]) == "" and not posted9   # still-open old card: carried, none posted
+assert M.ensure_item(9, [5], HB, "t", "VERDICT: PASS", REPO, post=fp9, live=OKB, existing=[qa, ans(ka, M.CLOSED_BY_RUNNER)]) == "card-9" and f"head {HB}" in posted9[0]   # closed as stale: one card for the current head
+assert M.gate_open(9, HB, [5], {5: []}, [qa], OQ.gate, M.carry_map()) is False
+plain = {"body": OQ.body("0" * 12, "#5", "plain card, no marker", gates=(5,)), "author": {"login": "igalgerman"}}
+assert M.gate_open(9, HB, [5], {5: [rec("0" * 12, M.OK)]}, [plain], OQ.gate, M.carry_map()) is False   # an OK on an unmarked card never counts
+assert M.gate_open(9, HB, [5], {5: [rec(kb, M.OK)]}, [qb], OQ.gate, M.carry_map()) is True            # marked card of this head: counts
+ka2, qa2 = qcomment(8, HA)
+assert M.gate_open(9, HB, [5], {5: [rec(ka2, M.OK)]}, [qa2], OQ.gate, M.carry_map()) is False         # marker of another PR: no
+print("ok #1989 stale-closed card is not carried; OK counts only on the PR+head marker")
