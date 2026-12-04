@@ -1328,7 +1328,7 @@ for _says in (0, 9):
         _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 # #1137: config ai_governor = false turns the AI overlay off (core plan alone)
 r.DRY = False
-_core = _pass1137(8); assert _core["lanes"] == 9 and r.AI_ORDER == {5: 0}, _core
+_core = _pass1137(8); assert _core["lanes"] == 2 and r.AI_ORDER == {5: 0}, _core      # #1342: the AI governor only orders issues: its 9 lanes are ignored, the count is the core's (no measure here)
 r.CFG["ai_governor"] = False; _calls1137.clear()
 _AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
 _g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
