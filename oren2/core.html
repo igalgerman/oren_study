@@ -82,7 +82,7 @@ svg.px{shape-rendering:crispEdges;display:block}
 
 /* block wipe transition */
 .wipe{position:absolute;inset:0;z-index:8;display:grid;grid-template-columns:repeat(10,1fr);grid-template-rows:repeat(7,1fr);pointer-events:none}
-.wipe i{background:#3f8a33;box-shadow:inset -6px -6px 0 rgba(0,0,0,.2),inset 6px 6px 0 rgba(255,255,255,.15);animation:wipeout .42s ease-in forwards}
+.wipe i{background:#3f8a33;box-shadow:inset -6px -6px 0 rgba(0,0,0,.2),inset 6px 6px 0 rgba(255,255,255,.15);animation:wipeout .26s ease-in forwards}
 .wipe i:nth-child(odd){background:#6aa84f}
 @keyframes wipeout{to{transform:scale(0) rotate(45deg);opacity:.4}}
 
@@ -96,6 +96,8 @@ svg.px{shape-rendering:crispEdges;display:block}
 .btnrow{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;align-items:center}
 @media (hover:hover){.ibtn:hover,.bigbtn:hover,.key:hover,.wcard2:hover,.pnode:not(:disabled):hover,.tcell:hover,.hintbtn:hover,.chb:hover,.tool:hover{filter:brightness(1.08) saturate(1.1)}}
 .ibtn:active,.bigbtn:active,.key:active,.chb:active{transform:translateY(3px)}
+.prs{scale:.92}/* #1014 the press: every button, one rule (the bounce on release is in the script) */
+@media (prefers-reduced-motion:reduce){.prs{scale:none}}
 
 .title{font-weight:900;font-size:clamp(42px,7vw,88px);margin:0;color:#fff;text-align:center;line-height:1.25;-webkit-text-stroke:9px var(--ink);paint-order:stroke fill;text-shadow:5px 5px 0 var(--ink)}
 .scene{display:flex;align-items:flex-end;gap:22px;justify-content:center;flex-wrap:wrap}
@@ -1978,8 +1980,13 @@ function addGems(n,fromEl){save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gem
 
 /* ---------- screens + transitions ---------- */
 const app=$('#app');let backTo=null,curWorld=null;
+/* #1014 every button sinks on a press (.prs) and bounces on release; a reduced-motion device gets neither */
+{const tgt=e=>{const b=e.target&&e.target.closest&&e.target.closest('button,[role=button]');return b&&!b.disabled?b:null;};
+ document.addEventListener('pointerdown',e=>{const b=tgt(e);if(b&&!RM())b.classList.add('prs');},true);
+ const up=()=>document.querySelectorAll('.prs').forEach(b=>{b.classList.remove('prs');if(b.animate)b.animate([{scale:'.92'},{scale:'1.08'},{scale:'1'}],{duration:280,easing:'ease-out',id:'btnbounce'});});
+ document.addEventListener('pointerup',up,true);document.addEventListener('pointercancel',up,true);}
 const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
-function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*22)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,720);}
+function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*10)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,440);}/* #1015 the one transition of a screen change is under half a second (last tile: 150 ms delay + 260 ms), never covers a tap (pointer-events none) and never touches the speech */
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
 function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
