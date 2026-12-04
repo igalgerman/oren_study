@@ -70,6 +70,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0       # #2118: the full history, so `git log prev..sha` lists the commits that ship
       - name: Guard (is the planned sha still the newest? an older one never overwrites a newer one)
         id: guard
         env:
@@ -104,10 +105,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
-          prev=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&per_page=1" --jq '.[0].sha // ""' 2>/dev/null || true)
+          prev=$(python3 oren2/ci/deploy_ci.py prevdeploy 2>/dev/null || true)   # skips this run's own deployment (environment: production)
           if [ -z "$prev" ]; then echo "Commits that ship: no earlier production deploy found; the newest 20:"; git log --oneline -20 "$SHA"
           else
-            git fetch --quiet --depth=500 origin "$prev" 2>/dev/null || true
             echo "Commits that ship ($prev..$SHA):"; git log --oneline "$prev..$SHA" 2>/dev/null || echo "(range not readable; deploying $SHA)"
           fi | tee "$RUNNER_TEMP/ship.txt"
           { echo "### Commits that ship"; echo '```'; head -200 "$RUNNER_TEMP/ship.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

@@ -200,6 +200,15 @@ d._req = mk(401, 403); ok_, line = d.dotcheck("https://x.dev", KEY); assert not 
 d._req = mk(200, 200); ok_, line = d.dotcheck("https://x.dev", KEY); assert not ok_ and KEY not in line
 d._req = _o
 ok_, line = d.dotcheck("https://x.dev", ""); assert not ok_ and "DOT_READ_KEY" in line
+# commits that ship: the previous deploy skips this run's own deployment and failed ones; the checkout is the full history
+DEPS = [{"id": 5, "sha": "NEW"}, {"id": 4, "sha": "NEW"}, {"id": 3, "sha": "FAILED"}, {"id": 2, "sha": "OLD"}, {"id": 1, "sha": "OLDER"}]
+assert d.prev_deploy(DEPS, "NEW", lambda i: i in (1, 2, 4, 5)) == "OLD"
+assert d.prev_deploy(DEPS, "NEW", lambda i: True) == "FAILED" and d.prev_deploy(DEPS, "NEW", lambda i: False) == "" and d.prev_deploy([], "NEW", lambda i: True) == ""
+assert d.prev_deploy([{"id": 9, "sha": "NEW"}], "NEW", lambda i: True) == ""
+_ship = t.split("name: Commits that ship")[1].split("name: Deploy (build")[0]
+assert "deploy_ci.py prevdeploy" in _ship and "per_page=1" not in _ship
+_dj = t.split("\n  deploy:\n")[1].split("\n  preview-main:")[0]
+assert "fetch-depth: 0" in _dj.split("- uses: actions/checkout@v4")[1].split("- name:")[0]
 print("ok once override + dot check (#2118)")
 
 # #1377: PR previews do NOT depend on the switch (INFRA keeps testing its open game PRs with the production deploy off), and no

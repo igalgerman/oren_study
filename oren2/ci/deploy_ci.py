@@ -8,6 +8,7 @@
                                                       REPRO, PREV, RUN_URL); the watchdog on the PC files `Deploy failed` / the tour bug in INFRA
   python3 oren2/ci/deploy_ci.py compare <preview> <live>  #815: the preview of main vs the live site: sentence list, voice-missing, smoke -> one line
   python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
+  python3 oren2/ci/deploy_ci.py prevdeploy            #2118: env SHA, GITHUB_REPOSITORY; prints the sha of the last successful production deploy other than SHA ("" = none)
   python3 oren2/ci/deploy_ci.py dotcheck <url>        #2118: env DOT_READ_KEY; read with the key 200 and write refused 403; exit 1 otherwise (no key printed)
   python3 oren2/ci/deploy_ci.py branchguard           #1377: deploy.sh's first step (env DEPLOY_BRANCH, DEPLOY_ENABLED, PREVIEW): the production branch (main / empty)
                                                       only with the switch on or in the separate PREVIEW project; pr-<n> branch previews always; exit 1 = stop
@@ -109,6 +110,20 @@ def switch(enabled, once=False):
     if once: return True, "deploy on for this one manual run (once); DEPLOY_ENABLED unchanged"
     on = (enabled or "").strip() == "1"
     return on, "deploy on in this repo" if on else "deploy off in this repo"
+
+def prev_deploy(deployments, sha, ok):
+    """#2118: -> sha of the newest earlier production deployment that succeeded ("" = none). `deployments` is newest first (the API order).
+    This run's own deployment (the job has `environment: production`, so GitHub makes it at job start) and any other of the same sha are skipped; ok(id) = it ended in success."""
+    for dep in deployments:
+        if dep.get("sha") and dep["sha"] != sha and ok(dep.get("id")): return dep["sha"]
+    return ""
+
+def prev_deploy_gh(sha, repo):
+    def gh(path):
+        p = subprocess.run(["gh", "api", path], capture_output=True, text=True)
+        return json.loads(p.stdout or "[]") if p.returncode == 0 else []
+    ok = lambda i: bool((st := gh(f"repos/{repo}/deployments/{i}/statuses")) and st[0].get("state") == "success")
+    return prev_deploy(gh(f"repos/{repo}/deployments?environment=production&per_page=30"), sha, ok)
 
 def dotcheck(base, key):
     """#2118: read-only live proof of the dot key: a read with it is 200, a write with it is refused (403). -> (ok, one line). The key goes only in a header, never in a URL or the output."""
@@ -447,6 +462,8 @@ def main(argv, attempted=attempted_cache):
     if argv == ["switch"]:
         on, line = switch(os.environ.get("DEPLOY_ENABLED", ""), os.environ.get("ONCE", "").strip().lower() == "true")
         _append("GITHUB_OUTPUT", f"on={str(on).lower()}\n"); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0
+    if argv == ["prevdeploy"]:
+        print(prev_deploy_gh(os.environ.get("SHA", ""), os.environ.get("GITHUB_REPOSITORY", ""))); return 0
     if len(argv) == 2 and argv[0] == "dotcheck":
         ok, line = dotcheck(argv[1], os.environ.get("DOT_READ_KEY", "")); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["branchguard"]:
