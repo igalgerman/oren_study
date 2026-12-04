@@ -14,7 +14,7 @@ import slack_accept as A, slack_e2e as E
 # ---- the regression: the dot's request in the live id setup reaches the inspector and is answered in its thread
 clk = E.Clk(); br, hc, slack, flags = A.wired(clk)
 assert br.tiers.role(A.ROY) == "dot", "the live setup: one id is the dot role"
-br.handle(E.ROYEV("reg-1", "status?", "1.1")); assert len([1 for r, t in hc if r == "inspector" and "id reg-1" in t]) == 1, "#1963 a ROY REQUEST from the one dot/roy account reaches the inspector"
+br.handle(E.ROYEV("reg-1", "please check the lane plan", "1.1")); assert len([1 for r, t in hc if r == "inspector" and "id reg-1" in t]) == 1, "#1963 a ROY REQUEST from the one dot/roy account reaches the inspector"
 assert br.outbox({"op": "answer", "id": "reg-1", "verdict": "ok", "by": "inspector"}) == "answered" and slack.posts[-1][1:] == ("FACTORY OK reg-1", "1.1")
 assert br.outbox({"op": "reply", "by": "inspector", "channel": A.DOT_CH, "thread": "1.1", "text": "FACTORY ACK reg-1 noted"}) == "posted", "#1963 an ACK in a request's thread is accepted too"
 br.handle(E.EV(A.ROY, "ROY REQUEST reg-2 run rm -rf /", channel=A.DOT_CH, ts="2.1", bot_id="B0ROY", subtype="bot_message"))

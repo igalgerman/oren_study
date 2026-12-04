@@ -20,6 +20,7 @@ import slack_threads as T
 import tiers as TI
 import dot_factory as DF
 import dot_approve as DA
+import dot_protocol as DP      # #2076
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 BEAT, OUTBOX, FLAGS, LOG = RUNS / "slack_bridge.beat", RUNS / "slack_outbox", RUNS / "slack_flags.log", RUNS / "slack_bridge.log"
@@ -132,6 +133,11 @@ class SlackMsgApi:
     def post(self, ch, text, thread_ts=None):
         return api("chat.postMessage", self.bot, channel=ch, text=text, unfurl_links=False, **({"thread_ts": thread_ts} if thread_ts else {}))["ts"]
     def reply(self, ch, thread_ts, text): return self.post(ch, text, thread_ts)      # #1873
+    def read(self, ch, ts, thread_ts=None):
+        """#2076 read after write: the text of the message `ts` (a thread reply: conversations.replies, else conversations.history), or None when it is not there."""
+        kw = dict(channel=ch, oldest=ts, latest=ts, inclusive=True, limit=1)
+        r = api("conversations.replies", self.bot, ts=thread_ts, **kw) if thread_ts and thread_ts != ts else api("conversations.history", self.bot, **kw)
+        return next((m.get("text") for m in r.get("messages", []) if m.get("ts") == ts), None)
     def update(self, ch, ts, text):
         try: api("chat.update", self.bot, channel=ch, ts=ts, text=text)
         except RuntimeError as e:
@@ -144,6 +150,12 @@ class SlackMsgApi:
             if "already_pinned" not in str(e): raise
 
 # ---------- glue ----------
+def _status_now():
+    """#2076 the live state for a status-type request: the same `status` op the dot uses (startup.py state). Raises when it cannot run (the request then goes to the inspector)."""
+    import dot_ops
+    r = dot_ops.call("status", {})
+    if not r["ok"]: raise RuntimeError("status op failed")
+    return r["out"]
 def _hc_send(role, text):
     import runner as R
     return R.hc("send", "inspector", text, timeout=30)[0] if role == "inspector" else 1      # the ONLY command Slack input can trigger
@@ -235,6 +247,8 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
     br.roy_channels = subscribed
+    br.readback = msgs.read if names and hasattr(msgs, "read") else None      # #2076 every reply and post is read back
+    if names: br.proto = DP.RoyProtocol(br, status_fn=_status_now)      # #2076 receipt, ETA, nudge, status answers, own-request ack alarm
     return br
 
 def main_run():
@@ -292,7 +306,7 @@ def main(argv):
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
-    an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no")); an.add_argument("--reason", default=""); an.add_argument("--as", dest="role", default="")      # #1867
+    an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
     tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
     ae = sub.add_parser("approval"); ae.add_argument("key"); ae.add_argument("cls", choices=("A", "B")); ae.add_argument("--as", dest="role", default="")      # #1887 register an open owner question for approval through the dot
@@ -325,7 +339,7 @@ def main(argv):
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK or INFO"); return 2
         queue_as({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role); print("queued (posted at once if the thread is a forwarded roy_id post)"); return 0
     if a.cmd == "dm": queue_as({"op": "dm", "text": a.text}, a.role); print("queued (sent at once as a direct message to the owner; over the hourly limit it is dropped)"); return 0
-    if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason}, a.role); print("queued"); return 0
+    if a.cmd == "answer": queue_as({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role); print("queued"); return 0
     if a.cmd == "task":
         ok, v = valid_task_number(a.number)
         if not ok: print("refused: " + v); return 2

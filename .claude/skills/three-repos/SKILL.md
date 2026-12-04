@@ -5,6 +5,9 @@ description: The move to three repos (infra, the game, private data): what each 
 
 # Three repos: infra, game, data (#2011)
 
+Slack talk with the dot (Roy) during the move follows `docs/agents/dot-protocol.md` (receipt, ETA, nudge, read-back, numbered parts).
+
+
 Owner, 4 Dec 2026, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped, and it has the owner's deadline.
 
 ## Live status (script, never notes)

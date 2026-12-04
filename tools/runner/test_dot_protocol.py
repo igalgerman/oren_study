@@ -1,0 +1,166 @@
+"""#2076 Dot protocol, Factory side: receipt, ETA, nudge, substantive answer, read-back, long messages in numbered parts. Fakes only (fake ids, no token, dummy kid name).
+Seam: the wired bridge (slack_io.make_bridge) fed fake Slack events + its outbox; the pure helpers of dot_protocol.py.
+Run: python3 tools/runner/test_dot_protocol.py"""
+import os, sys, tempfile
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotproto-")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slack_bridge as B, slack_io as IO, slack_e2e as E, dot_protocol as P
+
+TO, FROM = "CTODOT01", "CFROMDOT1"
+STATE = """freeze: off
+governor: lanes=3 stop=False pct=41
+open PRs: 2
+  #2077 Slack: owner mention kept
+  #2016 draft Owner script: freeze the old repo
+open issues: 40 (pack 10, core 7, blocked 2, in-progress 3)
+three repos: T1 done"""
+
+class Slack(E.FakeSlack):
+    """Fake Slack that remembers what was posted so a read-back can find it (or not)."""
+    def __init__(s): super().__init__(); s.lost = set(); s.read_fails = False
+    def read(s, ch, ts, thread_ts=None):
+        if s.read_fails: raise RuntimeError("missing_scope")
+        for i, (c, t, th) in enumerate(s.posts):
+            if c == ch and f"{i + 1}.77" == ts and i not in s.lost: return t
+        return None
+
+def wired(clk):
+    hc, flags, slack = [], [], Slack()
+    def send(role, text): hc.append((role, text)); return 0
+    conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, TO, FROM)
+    br = IO.make_bridge(conf, send=send, msgs=slack, topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotproto-"), clock=lambda: clk[0])
+    br.flag = flags.append; flags.clear(); br.proto.status_fn = lambda: STATE; br.dot_run = None
+    return br, hc, slack, flags
+def req(rid, text, ts): return E.EV(E.ROY, f"ROY REQUEST {rid} {text}", channel=FROM, ts=ts)
+def thread(text, th, ts): return E.EV(E.ROY, text, channel=FROM, ts=ts, thread_ts=th)
+def lines(slack, th=None): return [t for c, t, x in slack.posts if th is None or x == th]
+def alarms(hc): return [t for r, t in hc if r == "inspector" and t.startswith("ROY REQUEST UNANSWERED (#2076)")]
+def answer(br, rid, verdict="ok", **kw): return br.outbox({"op": "answer", "id": rid, "verdict": verdict, "by": "inspector", **kw})
+
+# ---- 1 receipt first; a receipt alone never closes a request: after 10 min the bridge posts FACTORY ETA and raises ONE alarm ----
+clk = [10_000.0]; br, hc, slack, flags = wired(clk)
+br.handle(req("rq-1", "please look at the lane plan", "1.1"))
+assert lines(slack, "1.1")[:1] == ["FACTORY ACK rq-1"], f"a quick receipt comes first, in the request's thread ({slack.posts})"
+assert br.roy["rq-1"]["state"] == "received"
+assert answer(br, "rq-1") == "answered" and br.roy["rq-1"]["state"] == "received", "FACTORY OK with no answer text is a receipt: the request stays open"
+clk[0] += 9 * 60; br.flush(); assert not any(t.startswith("FACTORY ETA") for t in lines(slack)), "no ETA before 10 min"
+clk[0] += 2 * 60; br.flush()
+eta = [t for t in lines(slack, "1.1") if t.startswith("FACTORY ETA rq-1 ")]
+assert len(eta) == 1 and len(eta[0]) > len("FACTORY ETA rq-1 ") + 10, f"after 10 min the bridge posts FACTORY ETA <id> <reason, time> itself ({lines(slack)})"
+assert br.roy["rq-1"]["state"] == "eta-given"
+assert len(alarms(hc)) == 1 and "1 request" in alarms(hc)[0], f"ONE alarm with a count ({hc})"
+clk[0] += 30 * 60; br.flush(); br.flush()
+assert len([t for t in lines(slack) if t.startswith("FACTORY ETA")]) == 1 and len(alarms(hc)) == 1, "no second ETA, no second alarm inside the hour"
+br.handle(req("rq-2", "second thing", "2.1")); clk[0] += 11 * 60; br.flush()
+assert len(alarms(hc)) == 1, "a second silent request inside the same hour: its ETA goes out, the alarm waits (once per hour)"
+clk[0] += 3600; br.flush()
+assert len(alarms(hc)) == 2 and "2 request" in alarms(hc)[1], f"next hour: one alarm with the count of requests still open ({alarms(hc)})"
+assert answer(br, "rq-1", detail="the lane plan is in docs, lane 3 is free") == "answered" and br.roy["rq-1"]["state"] == "answered", "a substantive answer closes it"
+assert "FACTORY OK rq-1 the lane plan is in docs, lane 3 is free" in lines(slack, "1.1")
+
+# ---- 2 a nudge reopens an answered request; the next tick posts a substantive answer ----
+clk = [20_000.0]; br, hc, slack, flags = wired(clk)
+br.handle(req("rq-3", "please look at the lane plan", "3.1")); answer(br, "rq-3", detail="lane plan: all clear"); assert br.roy["rq-3"]["state"] == "answered"
+n = len(slack.posts); fwd = len(hc)
+br.handle(thread("nudge, I cannot find it", "3.1", "3.2"))
+assert br.roy["rq-3"]["state"] == "received" and br.roy["rq-3"].get("nudged"), "the nudge reopens the request"
+br.flush()
+posted = [t for c, t, th in slack.posts[n:] if th == "3.1"]
+assert any("FACTORY OK rq-3 lane plan: all clear" in t for t in posted), f"the next tick posts the answer again, text visible ({posted})"
+assert br.roy["rq-3"]["state"] == "answered", "and the request is closed again"
+br.handle(thread("just a thanks", "3.1", "3.3")); assert br.roy["rq-3"]["state"] == "answered", "other thread text is not a nudge"
+# a nudge for a request nobody answered gets an ETA at once (no 10 min wait) and the inspector is told
+clk[0] += 1; br.handle(req("rq-4", "unrelated question", "4.1")); br.handle(thread("follow-up please", "4.1", "4.2")); br.flush()
+assert any(t.startswith("FACTORY ETA rq-4") for t in lines(slack, "4.1")), "a nudge on an unanswered request is answered with an ETA at once"
+assert any(r == "inspector" and "nudge" in t.lower() and "rq-4" in t for r, t in hc), "the inspector is told about the nudge"
+# only Roy's id can nudge
+br.handle(E.EV("U0STRANGER", "nudge", channel=FROM, ts="4.3", thread_ts="4.1")); assert br.roy["rq-4"]["state"] == "eta-given"
+
+# ---- 3 a status-type request is answered automatically: active PRs, lanes, blockers ----
+clk = [30_000.0]; br, hc, slack, flags = wired(clk)
+br.handle(req("r-live-1", "what is running", "5.1"))
+t = [x for x in lines(slack, "5.1") if x.startswith("FACTORY OK r-live-1 ")]
+assert len(t) == 1, f"answered at once, no human: {slack.posts}"
+for want in ("#2077", "#2016", "lanes", "3", "blocked 2"): assert want in t[0], f"status text has {want!r}: {t[0]}"
+assert br.roy["r-live-1"]["state"] == "answered" and not any(r == "inspector" and "r-live-1" in x for r, x in hc), "the inspector is not asked"
+br.proto.status_fn = lambda: (_ for _ in ()).throw(RuntimeError("down"))
+br.handle(req("r-live-2", "status please", "6.1")); br.flush()
+assert br.roy["r-live-2"]["state"] != "answered" and any(r == "inspector" and "r-live-2" in x for r, x in hc), "no live state: it goes to the inspector as before, never an invented answer"
+
+# ---- 4 the answer text is in the posted thread line; the read-back finds it (or says NOT VERIFIED with the reason) ----
+clk = [40_000.0]; br, hc, slack, flags = wired(clk); log = []; br.outlog = log.append
+br.handle(req("rq-5", "check the thing", "7.1")); answer(br, "rq-5", detail="the thing is fine")
+assert "FACTORY OK rq-5 the thing is fine" in lines(slack), "the answer text is in the posted thread line"
+rb = br.roy["rq-5"]; assert rb["verified"].startswith("FOUND"), f"the read-back finds it: {rb.get('verified')}"
+assert any("FOUND" in l for l in log), f"the log line says FOUND ({log})"
+slack.lost.add(len(slack.posts)); br.handle(req("rq-6", "other", "8.1"))   # the next post (rq-6's ACK) is not found on read-back
+assert br.roy["rq-6"]["verified"].startswith("NOT VERIFIED") and "not found" in br.roy["rq-6"]["verified"], br.roy["rq-6"]
+slack.read_fails = True; br.handle(req("rq-7", "other 2", "9.1"))
+assert br.roy["rq-7"]["verified"].startswith("NOT VERIFIED") and "missing_scope" in br.roy["rq-7"]["verified"], "a failed read says why, in the visible line"
+assert len([t for t in lines(slack) if t == "FACTORY ACK rq-7"]) == 1, "a failed read does not repost (the post happened)"
+assert any("NOT VERIFIED" in l for l in log), "NOT VERIFIED is in the log line too"
+
+# ---- 5 our own request without ROY ACK in 15 min raises one alarm ----
+clk = [50_000.0]; br, hc, slack, flags = wired(clk)
+rid = br.factory.create("check", "is the page up", "inspector"); assert rid
+clk[0] += 14 * 60; br.flush(); assert not [x for r, x in hc if "NO ROY ACK" in x], "no alarm before 15 min"
+clk[0] += 2 * 60; br.flush()
+own = [x for r, x in hc if "NO ROY ACK" in x]
+assert len(own) == 1 and rid in own[0], f"ONE alarm after 15 min naming the request ({hc})"
+clk[0] += 20 * 60; br.flush(); assert len([x for r, x in hc if "NO ROY ACK" in x]) == 1, "never a second alarm for the same request"
+clk2 = [60_000.0]; br2, hc2, slack2, _ = wired(clk2)
+r2 = br2.factory.create("check", "is the page up", "inspector")
+br2.handle(E.EV(E.ROY, f"ROY ACK {r2}", channel=FROM, ts="11.1", bot_id="B0ROY", subtype="bot_message")); clk2[0] += 20 * 60; br2.flush()
+assert not [x for r, x in hc2 if "NO ROY ACK" in x], "an acked request raises nothing"
+br2.handle(E.EV(E.ROY, f"ROY NACK {r2} too big", channel=FROM, ts="11.2", bot_id="B0ROY", subtype="bot_message"))
+assert br2.factory.acks[r2]["state"] == "acked", "a late NACK on an acked id changes nothing"
+r3 = br2.factory.create("check", "second", "inspector"); br2.handle(E.EV(E.ROY, f"ROY NACK {r3} cannot do that", channel=FROM, ts="11.3", bot_id="B0ROY", subtype="bot_message"))
+assert br2.factory.acks[r3]["state"] == "nacked" and br2.factory.acks[r3]["reason"] == "cannot do that", "a NACK keeps its reason on the record (answered by a changed request or this recorded reason)"
+
+# ---- 6 a long message is split into numbered parts, each under the cap, each read back (no [cut]) ----
+words = " ".join(f"word{i}" for i in range(380))      # ~2300 chars
+parts = P.split_parts(words, cap=P.POST_CAP)
+assert len(parts) >= 3 and all(len(p) <= P.POST_CAP for p in parts), [len(p) for p in parts]
+assert parts[0].startswith(f"(1/{len(parts)}) ") and parts[-1].startswith(f"({len(parts)}/{len(parts)}) "), "numbered 1/n ... n/n"
+assert " ".join(p.split(") ", 1)[1] for p in parts) == words, "nothing is lost, nothing is cut"
+assert P.split_parts("short text") == ["short text"], "a short text stays one post, no numbers"
+assert P.split_parts("FACTORY OK rq-9 " + words, head="FACTORY OK rq-9")[1].startswith("FACTORY OK rq-9 (2/"), "every part keeps the verb and id"
+clk = [70_000.0]; br, hc, slack, flags = wired(clk)
+br.handle(req("rq-8", "check the long thing", "12.1")); answer(br, "rq-8", detail=words)
+got = [t for c, t, th in slack.posts if th == "12.1" and t.startswith("FACTORY OK rq-8")]
+assert len(got) >= 3 and all(len(t) <= B.MAXLEN for t in got) and not any("[cut]" in t for t in got), f"long answer: numbered parts, none cut ({[len(t) for t in got]})"
+assert "word379" in got[-1], "the end of the text arrives"
+assert br.roy["rq-8"]["verified"] == "FOUND " + str(len(got)) + " of " + str(len(got)), f"every part is read back and FOUND: {br.roy['rq-8']['verified']}"
+assert br.roy["rq-8"]["state"] == "answered"
+big = P.split_parts("x " * 6000, cap=P.POST_CAP)
+assert len(big) == P.MAX_PARTS and "[cut" in big[-1] and all(len(p) <= P.POST_CAP for p in big), "a text above the max parts ends with an honest cut note"
+# an instant post to the dot (the inspector's long status) is split too
+clk = [80_000.0]; br, hc, slack, flags = wired(clk)
+assert br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": words}) in ("posted", "queued")
+top = [t for c, t, th in slack.posts if c == TO]
+assert len(top) >= 3 and not any("[cut]" in t for t in top) and "word379" in top[-1], f"an instant post is split, not cut ({[len(t) for t in top]})"
+assert "FACTORY ACK r-" not in "".join(top)
+
+
+# ---- the real Slack read call (fake api): history for a top-level post, replies for a thread reply, None when the message is not there ----
+calls = []
+def fake_api(method, token, **kw):
+    calls.append((method, kw)); return {"messages": [{"ts": kw["oldest"], "text": "hello"}] if kw["channel"] == "CHAS" else []}
+real_api, IO.api = IO.api, fake_api
+try:
+    m = IO.SlackMsgApi("xoxb-fake")
+    assert m.read("CHAS", "5.5") == "hello" and calls[-1][0] == "conversations.history" and calls[-1][1]["inclusive"] is True
+    assert m.read("CHAS", "5.6", "5.5") == "hello" and calls[-1][0] == "conversations.replies" and calls[-1][1]["ts"] == "5.5"
+    assert m.read("CNONE", "5.5") is None, "not there: None (NOT VERIFIED, message not found)"
+finally: IO.api = real_api
+
+# ---- the doc exists and is linked ----
+doc = (HERE.parents[1] / "docs" / "agents" / "dot-protocol.md")
+assert doc.exists(), "docs/agents/dot-protocol.md exists"
+txt = doc.read_text(encoding="utf-8")
+for w in ("FACTORY ACK", "FACTORY ETA", "nudge", "r-live-1853", "NOT VERIFIED", "(1/3)"): assert w in txt, f"the doc covers {w}"
+for f in ("docs/agents/slack-bridge.md", "docs/agents/slack-map.md", ".claude/skills/three-repos/SKILL.md"):
+    assert "dot-protocol.md" in (HERE.parents[1] / f).read_text(encoding="utf-8"), f"{f} links the protocol page"
+print("OK dot_protocol")
