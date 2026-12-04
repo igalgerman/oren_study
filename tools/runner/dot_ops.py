@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """#2022 The dot's one entry: named ops only, never a shell. The dot has the inspector's powers (owner, 4 Dec: 'no read only'), with the same hard stops.
-  python3 tools/runner/dot_ops.py <op> [--sender <slack user id>] [--arg key=value ...]
+  python3 tools/runner/dot_ops.py <op> [--arg key=value ...]
 Rules (all code, not text):
  - allow-list = tiers.json `dot_ops` (op -> tier + typed args); an unknown op or wrong args is refused.
  - hard stops = DENY below (money, secrets, force push, merge, gate records, settings/CLAUDE.md/permissions, external sends, hardware):
    a fixed message and one alarm to the inspector.
- - an `owner_only` op (chat_answer) runs only when the Slack user id equals the verified owner id (private folder `slack/owner_id`); the dot, Roy,
-   a bot or no id is refused. The owner's words are recorded only through qwin chat-answer with the exact quote; this wrapper never writes an answer itself.
- - add_task goes through tools/file.py (duplicate check, label needs-triage); `owner-order` is added only for the verified owner id.
+ - no op counts as the owner's word: the dot passes no sender id (it could be made up by anyone who can post in its channels), so there is no owner-order and no chat_answer here;
+   owner answers/orders come only through the bridge relay (the bridge knows the real author id).
+ - gate labels (GATE_LABELS: owner-merge, no-automerge, owner-order, in-progress, blocked, manual, ...) can never be added or removed by the dot (Tier R hard stop).
+ - add_task goes through tools/file.py (duplicate check, label needs-triage); never owner-order.
  - every call logs one line (op, args hash, result) to <private folder>/audit/dot_ops.jsonl, never GitHub, never the text."""
 import hashlib, json, re, subprocess, sys, time
 from pathlib import Path
@@ -27,6 +28,7 @@ DENY = {
     "external_send": r"(?i)(send (an )?e-?mail|\bsmtp\b|\bwebhook\b|tweet|post to (twitter|facebook|reddit)|\bsms\b)",
     "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
 }
+GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", "manual", "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
 DENY_RE = {k: re.compile(v) for k, v in DENY.items()}
 
 def _hash(args): return hashlib.sha256(json.dumps(args, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
@@ -37,6 +39,7 @@ def _audit(op, args, result, why, home, now):
 
 def hard_stop(op, args):
     """-> the kind of hard stop in the op name or any string argument, or None."""
+    if op in ("issue_label", "issue_unlabel") and str(args.get("label", "")).strip().lower() in GATE_LABELS: return "gate_label"
     for text in [str(op), *[v for v in args.values() if isinstance(v, str)]]:
         for kind, rx in DENY_RE.items():
             if rx.search(text): return kind
@@ -50,7 +53,7 @@ def _repo():
     import projects as P
     return P.get(P.load()["default"])["repo"]
 
-def commands(op, a, owner, repo):
+def commands(op, a, repo):
     """-> the argv list one op runs: a fixed program, the arguments as list items (no shell, no string building)."""
     py, R, T = sys.executable, str(HERE), str(HERE.parent)
     n, g = a.get("number"), "repos/" + repo
@@ -59,7 +62,7 @@ def commands(op, a, owner, repo):
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],
-        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage", *(["--label", "owner-order"] if owner else [])],
+        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage",],
         "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", "")],
         "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],
         "task_executor": ["hc", "send", "executor", "[from the dot] " + a.get("text", "")],
@@ -67,14 +70,13 @@ def commands(op, a, owner, repo):
         "issue_label": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")])[0],
         "issue_unlabel": scrub.scrub_cmd(["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"])[0],
         "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", "")],
-        "chat_answer": [py, f"{R}/qwin.py", "chat-answer", a.get("key", ""), a.get("answer", ""), "--quote", a.get("quote", "")],
     }[op]
 
-def call(op, args=None, sender=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):
-    """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, owner-only check, run, audit."""
+def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):
+    """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
     args = {} if args is None else args; run = run or _run
     alarm = alarm or (lambda m: _run(["hc", "send", "inspector", m]))
-    table = (rules or TI.rules())["dot_ops"]; ids = TI.ids(home)
+    table = (rules or TI.rules())["dot_ops"]; 
     def done(ok, why, out="", result=None):
         _audit(op, args if isinstance(args, dict) else {}, result or ("done" if ok else "refused"), why, home, clock())
         return {"ok": ok, "out": out, "reason": why}
@@ -87,21 +89,18 @@ def call(op, args=None, sender=None, home=None, run=None, alarm=None, rules=None
     if kind:
         alarm(f"DOT OPS DENIED (#2022): op {op} hits hard stop {kind}; see the private audit log")
         msg = DENIED_MSG.format(kind=kind); return done(False, msg, out=msg, result="denied")
-    is_owner = bool(sender) and sender == ids.get("owner")
-    if spec.get("owner_only") and not is_owner: return done(False, "owner-only op: the sender is not the verified owner id")
-    rc, out = run(commands(op, args, is_owner, repo or _repo()))
+    rc, out = run(commands(op, args, repo or _repo()))
     return done(rc == 0, "ok" if rc == 0 else f"exit {rc}", out[:4000])
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv: print("usage: dot_ops.py <op> [--sender ID] [--arg k=v ...]"); return 2
-    op, sender, args, i = argv[0], None, {}, 1
+    if not argv: print("usage: dot_ops.py <op> [--arg k=v ...]"); return 2
+    op, args, i = argv[0], {}, 1
     spec = (TI.rules()["dot_ops"].get(op) or {}).get("args", {})
     while i < len(argv):
-        if argv[i] == "--sender" and i + 1 < len(argv): sender = argv[i + 1]; i += 2
-        elif argv[i] == "--arg" and i + 1 < len(argv) and "=" in argv[i + 1]:
+        if argv[i] == "--arg" and i + 1 < len(argv) and "=" in argv[i + 1]:
             k, v = argv[i + 1].split("=", 1); args[k] = int(v) if spec.get(k) == "int" and v.isdigit() else v; i += 2
         else: print("unknown flag " + argv[i]); return 2
-    r = call(op, args, sender); print(r["out"] or r["reason"]); return 0 if r["ok"] else 1
+    r = call(op, args); print(r["out"] or r["reason"]); return 0 if r["ok"] else 1
 
 if __name__ == "__main__": sys.exit(main())

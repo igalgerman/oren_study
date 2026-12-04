@@ -123,13 +123,13 @@ def s6():
     assert not flags and not slack.posts and not to(hc, "inspector", "ROY REQUEST"), f"the owner<->dot status talk is theirs (flags {flags}, posts {slack.posts})"
     return "the owner's status question and the dot's thread answer pass the bridge untouched (live: read from the dot channel)"
 
-def _ops(sender=None):
+def _ops():
     """#2022 dot_ops on a fake runner and a temp private folder: -> (call, ran commands, alarms)."""
     import dot_ops as DO
     H = tempfile.mkdtemp(prefix="dotops-acc-"); (Path(H) / "slack").mkdir(); (Path(H) / "slack" / "owner_id").write_text(OWNER)
     ran, alarms = [], []
     def run(cmd): ran.append(cmd); return 0, ("https://github.com/o/r/issues/9999" if "file.py" in " ".join(cmd) else "open PRs: 2, lanes 2/3, freeze off")
-    return (lambda op, a=None, who=DOT: DO.call(op, a, who, home=H, run=run, alarm=alarms.append, repo="o/r")), ran, alarms
+    return (lambda op, a=None: DO.call(op, a, home=H, run=run, alarm=alarms.append, repo="o/r")), ran, alarms
 
 def s7():
     """#2022 The owner asks the dot a status question in #factory-to-dot; the dot answers through dot_ops `status` = the script startup.py state, within 60 s."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#2022 dot_ops: allow-list, deny list per hard stop, owner-id check, status from the script, add_task through file.py. Fakes only.
+"""#2022 dot_ops: allow-list, deny list per hard stop, gate-label deny, no spoofable owner path, status from the script, add_task through file.py. Fakes only.
 Run: python3 tools/runner/test_dot_ops.py"""
 import json, os, sys, tempfile
 from pathlib import Path
@@ -12,20 +12,19 @@ H = tempfile.mkdtemp(prefix="dotops-"); (Path(H) / "slack").mkdir()
 (Path(H) / "slack" / "owner_id").write_text("U0OWNER01"); (Path(H) / "slack" / "dot_id").write_text("U0DOT0001")
 calls, alarms = [], []
 def run(cmd): calls.append(cmd); return 0, "STATE: 2 open PRs"
-def go(op, args=None, sender="U0DOT0001"): return D.call(op, args, sender, home=H, run=run, alarm=alarms.append, repo="o/r")
+def go(op, args=None): return D.call(op, args, home=H, run=run, alarm=alarms.append, repo="o/r")
 def audit(): return [json.loads(l) for l in (Path(H) / "audit" / "dot_ops.jsonl").read_text().splitlines()]
 fails = []
 def check(c, m):
     if not c: fails.append(m); print("FAIL", m)
 
-# allow-list: every op in tiers.json runs for the dot (owner-only excepted), an unknown op is refused
+# allow-list: every op in tiers.json runs for the dot an unknown op is refused
 EX = {"role": "orchestrator", "title": "Add a test", "body": "Acceptance: x", "window": "inspector", "question": "Which one?", "text": "please look", "number": 5,
       "label": "needs-triage", "project": "game", "steps": "one step", "key": "k1234", "answer": "yes", "quote": "yes please"}
 table = TI.rules()["dot_ops"]
 for op, spec in table.items():
     calls.clear(); r = go(op, {k: EX[k] for k in spec["args"]})
-    if spec.get("owner_only"): check(not r["ok"] and not calls, f"{op} must refuse the dot")
-    else: check(r["ok"] and len(calls) == 1, f"{op} should run once for the dot: {r}")
+    check(r["ok"] and len(calls) == 1, f"{op} should run once for the dot: {r}")
 calls.clear(); r = go("rm_everything"); check(not r["ok"] and not calls and "allow-list" in r["reason"], "unknown op refused")
 r = go("status", {"x": 1}); check(not r["ok"], "extra args refused")
 r = go("issue_comment", {"number": "5", "text": "hi"}); check(not r["ok"], "typed args: number must be an int")
@@ -42,18 +41,22 @@ for kind, text in HARD.items():
     check(not r["ok"] and not calls and kind in r["reason"] and len(alarms) == 1, f"hard stop {kind}: {r}")
     check(audit()[-1]["result"] == "denied", f"hard stop {kind} audited as denied")
 
-# owner id: only the verified owner id may record an answer; wrong id, dot, empty, near-miss all refused
-A = {"key": "k1234", "answer": "yes", "quote": "yes please"}
-for who in ("U0DOT0001", "U0OTHER01", "", None, "U0OWNER02", "u0owner01"):
-    calls.clear(); r = go("chat_answer", A, sender=who); check(not r["ok"] and not calls, f"chat_answer must refuse sender {who!r}")
-calls.clear(); r = go("chat_answer", A, sender="U0OWNER01")
-check(r["ok"] and calls[0][-3:-2] == ["yes"] and calls[0][2] == "chat-answer" and calls[0][-2] == "--quote", "verified owner id reaches qwin chat-answer with the quote")
+# no spoofable owner path (review of #2037): the dot passes no sender id, so nothing counts as the owner's word
+check("chat_answer" not in table and not any(sp.get("owner_only") for sp in table.values()), "no owner-only op on the dot allow-list")
+calls.clear(); r = go("chat_answer", {"key": "k1234", "answer": "yes", "quote": "yes please"}); check(not r["ok"] and not calls, "chat_answer is not an op (refused for everyone)")
+check(D.main(["status", "--sender", "U0OWNER01"]) == 2, "--sender is an unknown flag now (a made-up id cannot be passed)")
 
-# add_task: through file.py (duplicate check lives there), needs-triage; owner-order only for the owner id
+calls.clear(); r = go("issue_label", {"number": 5, "label": "Owner-Merge"}); check(not r["ok"] and not calls, "a case trick on a gate label is refused too")
+# gate labels: add or remove of any gate label is a hard stop (Tier R: owner-merge would let the runner merge without the owner's OK)
+for lab in sorted(D.GATE_LABELS):
+    for op in ("issue_label", "issue_unlabel"):
+        calls.clear(); alarms.clear(); r = go(op, {"number": 5, "label": lab})
+        check(not r["ok"] and not calls and "gate_label" in r["reason"] and len(alarms) == 1, f"{op} {lab} must be a hard stop: {r}")
+calls.clear(); r = go("issue_label", {"number": 5, "label": "needs-triage"}); check(r["ok"] and calls, "an ordinary label still works")
+
+# add_task: through file.py (duplicate check lives there), needs-triage, never owner-order
 calls.clear(); go("add_task", {"title": "Add a test", "body": "Acceptance: x"}); c = calls[0]
 check(c[1].endswith("file.py") and c[2] == "issue" and "needs-triage" in c and "owner-order" not in c, "dot task: file.py issue, needs-triage, no owner-order")
-calls.clear(); go("add_task", {"title": "Add a test", "body": "Acceptance: x"}, sender="U0OWNER01")
-check("owner-order" in calls[0], "owner's task gets owner-order")
 check(all(isinstance(x, str) for c in calls for x in c) and calls[0][0] != "sh", "argv list, never a shell")
 
 # audit: one line per call, args hashed, no text

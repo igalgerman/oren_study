@@ -1,35 +1,160 @@
 {
   "_note": "Human-edited data (#1855). The worker does not widen it. T0/T1 are automatic, T2 needs the owner's reaction on that exact action, T3 needs the owner's direct yes (any sender, relay or not).",
   "actions": {
-    "status":        {"tier": "T0", "args": {}},
-    "check_read":    {"tier": "T0", "args": {"what": "word"}},
-    "slack_read":    {"tier": "T0", "args": {"channel": "channel"}},
-    "slack_post":    {"tier": "T0", "args": {"channel": "channel", "text": "text"}},
-    "reminder_add":  {"tier": "T1", "args": {"text": "text", "minutes": "int"}},
-    "summary_draft": {"tier": "T1", "args": {"topic": "word"}},
-    "queue_issue":   {"tier": "T1", "args": {"number": "int"}},
-    "restart_bridge": {"tier": "T2", "args": {}},
-    "pull_main":     {"tier": "T2", "args": {}}
+    "status": {
+      "tier": "T0",
+      "args": {}
+    },
+    "check_read": {
+      "tier": "T0",
+      "args": {
+        "what": "word"
+      }
+    },
+    "slack_read": {
+      "tier": "T0",
+      "args": {
+        "channel": "channel"
+      }
+    },
+    "slack_post": {
+      "tier": "T0",
+      "args": {
+        "channel": "channel",
+        "text": "text"
+      }
+    },
+    "reminder_add": {
+      "tier": "T1",
+      "args": {
+        "text": "text",
+        "minutes": "int"
+      }
+    },
+    "summary_draft": {
+      "tier": "T1",
+      "args": {
+        "topic": "word"
+      }
+    },
+    "queue_issue": {
+      "tier": "T1",
+      "args": {
+        "number": "int"
+      }
+    },
+    "restart_bridge": {
+      "tier": "T2",
+      "args": {}
+    },
+    "pull_main": {
+      "tier": "T2",
+      "args": {}
+    }
   },
-  "dot_ops_note": "#2022 the dot's allow-listed wrapper (dot_ops.py): same powers as the inspector; hard stops are code (DENY in dot_ops.py). owner_only = needs the verified owner Slack id.",
+  "dot_ops_note": "#2022 the dot's allow-listed wrapper (dot_ops.py): same powers as the inspector except what is a hard stop in code (DENY and GATE_LABELS in dot_ops.py). No owner-only op: the dot cannot prove who wrote a Slack message, so owner answers/orders never go through it (they use the bridge relay, dot_approve.py / issue 1855).",
   "dot_ops": {
-    "status":            {"tier": "T0", "args": {}},
-    "owner_todo_list":   {"tier": "T0", "args": {}},
-    "handoff_show":      {"tier": "T0", "args": {"role": "word"}},
-    "notes_board":       {"tier": "T0", "args": {}},
-    "add_task":          {"tier": "T1", "args": {"title": "text", "body": "text"}},
-    "ask_owner":         {"tier": "T1", "args": {"window": "word", "question": "text"}},
-    "task_orchestrator": {"tier": "T1", "args": {"text": "text"}},
-    "task_executor":     {"tier": "T1", "args": {"text": "text"}},
-    "issue_comment":     {"tier": "T1", "args": {"number": "int", "text": "text"}},
-    "issue_label":       {"tier": "T1", "args": {"number": "int", "label": "word"}},
-    "issue_unlabel":     {"tier": "T1", "args": {"number": "int", "label": "word"}},
-    "owner_todo_add":    {"tier": "T1", "args": {"project": "word", "title": "text", "steps": "text"}},
-    "chat_answer":       {"tier": "T1", "args": {"key": "word", "answer": "text", "quote": "text"}, "owner_only": true}
+    "status": {
+      "tier": "T0",
+      "args": {}
+    },
+    "owner_todo_list": {
+      "tier": "T0",
+      "args": {}
+    },
+    "handoff_show": {
+      "tier": "T0",
+      "args": {
+        "role": "word"
+      }
+    },
+    "notes_board": {
+      "tier": "T0",
+      "args": {}
+    },
+    "add_task": {
+      "tier": "T1",
+      "args": {
+        "title": "text",
+        "body": "text"
+      }
+    },
+    "ask_owner": {
+      "tier": "T1",
+      "args": {
+        "window": "word",
+        "question": "text"
+      }
+    },
+    "task_orchestrator": {
+      "tier": "T1",
+      "args": {
+        "text": "text"
+      }
+    },
+    "task_executor": {
+      "tier": "T1",
+      "args": {
+        "text": "text"
+      }
+    },
+    "issue_comment": {
+      "tier": "T1",
+      "args": {
+        "number": "int",
+        "text": "text"
+      }
+    },
+    "issue_label": {
+      "tier": "T1",
+      "args": {
+        "number": "int",
+        "label": "word"
+      }
+    },
+    "issue_unlabel": {
+      "tier": "T1",
+      "args": {
+        "number": "int",
+        "label": "word"
+      }
+    },
+    "owner_todo_add": {
+      "tier": "T1",
+      "args": {
+        "project": "word",
+        "title": "text",
+        "steps": "text"
+      }
+    }
   },
-  "t3_kinds": ["money", "secret", "kid_data", "delete", "force_push", "merge", "owner_ok", "claude_md", "permissions", "external_send", "shell"],
-  "channels": ["factory-inspector", "factory-orchestrator", "factory-merges", "factory-alarms", "factory-reports", "factory-todo", "factory-questions", "factory-news"],
-  "dot_tiers": ["T0", "T1"],
+  "t3_kinds": [
+    "money",
+    "secret",
+    "kid_data",
+    "delete",
+    "force_push",
+    "merge",
+    "owner_ok",
+    "claude_md",
+    "permissions",
+    "external_send",
+    "shell"
+  ],
+  "channels": [
+    "factory-inspector",
+    "factory-orchestrator",
+    "factory-merges",
+    "factory-alarms",
+    "factory-reports",
+    "factory-todo",
+    "factory-questions",
+    "factory-news"
+  ],
+  "dot_tiers": [
+    "T0",
+    "T1"
+  ],
   "dot_task_channel": "factory-to-dot",
   "dot_idle_hours": 24,
   "refusal_alarm": 3,
