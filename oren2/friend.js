@@ -45,6 +45,8 @@ const KINDS=[
   {k:'know',re:/^(sci-|world-|art-)/,intro:'שׁוֹמְעִים אֶת הַשְּׁאֵלָה וּבוֹחֲרִים תְּשׁוּבָה.',ok:'יָדַעְתָּ אֶת הַתְּשׁוּבָה!'},
   {k:'math',re:/^math$/,intro:'פּוֹתְרִים אֶת הַתַּרְגִּיל.',ok:'פָּתַרְתָּ אֶת הַתַּרְגִּיל!'}];
 const taskKind=id=>KINDS.find(x=>x.re.test(String(id||'')))||null;
+const HARD='גַּם לִי זֶה קָשֶׁה. בּוֹא נְנַסֶּה יַחַד!';   /* #1013 after 2 misses on a question: one calm line, once per mission */
+let hardSaid=0;
 const START='יוֹצְאִים לַדֶּרֶךְ!';                     /* a mission starts (a kind he knows, and no story or goal line before it) */
 const SHOWN='זֶה בְּסֵדֶר! עַכְשָׁו אַתָּה יוֹדֵעַ.';        /* the answer is shown now (bubble only: the help box says the answer) */
 const GAP=30000;                                         /* the friend's own lines: at most one per GAP */
@@ -59,11 +61,16 @@ const FR={get last(){return last;},log:[],VOICE,EVENTS,KINDS,GAP,said:[]};
 function ensure(){if(el&&el.isConnected)return el;el=h('div','frc','<div class="frb" hidden></div><span class="frs"></span>');el.setAttribute('aria-hidden','true');
   document.body.appendChild(el);bub=el.querySelector('.frb');return el;}
 const petOnScreen=()=>{const p=$('#sPlay #pet');return !!(p&&!$('#sPlay').hidden&&p.offsetParent);};
-FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();const s=el.querySelector('.frs');const sp=sprite();if(s._sp!==sp){s.innerHTML=sp;s._sp=sp;}
+/* #1012 the friend's mood follows the day, movement only (no text, button or sound): sleepy before MORNING o'clock while no mission is finished today,
+   bouncy once a mission is finished today (the day's path, save.daily.done) */
+const MORNING=10;
+FR.mood=()=>{const S=O.save,d=S&&S.daily;if(d&&d.d===O.today()&&Array.isArray(d.done)&&d.done.some(Boolean))return 'bouncy';return new Date().getHours()<MORNING?'sleepy':'';};
+function moodSet(){if(!el)return;const m=FR.mood();el.classList.toggle('sleepy',m==='sleepy');el.classList.toggle('bouncy',m==='bouncy');}
+FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el.querySelector('.frs');const sp=sprite();if(s._sp!==sp){s.innerHTML=sp;s._sp=sp;}
   el.hidden=false;document.body.classList.add('fron');};
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
-function anim(c){if(!el)return;el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
+function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
   bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
@@ -103,6 +110,7 @@ function posFor(ctx,k,f){const tries=ctx.tries|0,c=f&&k&&f.c[k.k],p=f&&k&&f.p[k.
   posUsed[key]=1;posAt=ownAt=Date.now();return POSL[key];}
 /* wrong: the friend hands over to the help button (it lights up, as in #408); when the answer is shown now, a calm bubble only */
 FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;if(ctx.final)weekStat(ctx.m?taskKind(ctx.m):task,0,true);const x=hk(kindOf(ctx));if(x)x.n++;anim('sad');
+  if(ctx.tries===2&&!hardSaid){hardSaid=1;return event('wrong',HARD,Object.assign({},ctx,{force:1,ms:4000}));}   /* #1013 voiced, in his voice; the help box (its answer step) follows in the speech line */
   if(ctx.final)return event('wrong',SHOWN,Object.assign({},ctx,{quiet:1}));
   pointHelp();return event('wrong',null,ctx);};
 function pointHelp(){const w=[...document.querySelectorAll('#screens .helpq')].find(x=>x.offsetParent&&!x.classList.contains('done'));if(!w)return false;
@@ -118,7 +126,7 @@ const READFIRST='קוֹדֶם נְנַסֶּה לִקְרֹא לְבַד!';FR.RE
 
 /* ---------- a picture that stands for a word: say the word ---------- */
 let lead='';                                   /* a story line waiting to be said before the next instruction */
-FR.question=(q,card,o)=>{FR.mount();const ms=o&&o.id!=null&&!(o.i|0);if(o&&o.id!=null)task=taskKind(o.id);const ld=takeLead(),w=q&&q.word?T.spk(q.word):'';FR.word=w;const pre=[ld,w].filter(Boolean).join(' ');
+FR.question=(q,card,o)=>{FR.mount();const ms=o&&o.id!=null&&!(o.i|0);if(ms)hardSaid=0;if(o&&o.id!=null)task=taskKind(o.id);const ld=takeLead(),w=q&&q.word?T.spk(q.word):'';FR.word=w;const pre=[ld,w].filter(Boolean).join(' ');
   if(w&&card){const p=card.querySelector('.pic');if(p&&!p._fw){p._fw=1;p.classList.add('frpic');p.onclick=()=>{O.sfx.pop&&O.sfx.pop(1);O.say(w);};}}
   if(!pre){if(ms)missionStart(card,false,q);return;}
   if(window.__noAuto)O.later(D(300),()=>{if(!card||card.isConnected)O.say(pre);},'word');   /* reading practice: only the word (the question waits for him) */
@@ -149,7 +157,7 @@ function missionStart(card,hasLead,q){const k=task;let line='',ev=null;
   const here=O.sameScr();setTimeout(()=>{if(!here()||card&&!card.isConnected||!ev&&String(O.sayNow||'').includes(GSEP)){window.__autoSaid=0;if(here()&&(!card||card.isConnected)&&O.autoAgain)O.autoAgain();/* #1528 the 300 ms check may have run while he held the claim: ask it again, or the question is never read */return;}   /* a goal / story clip came meanwhile: that is the sentence; #1444 he left the screen: nothing */
     ownAt=Date.now();if(ev)event(ev,line,{ms:4000});else talk(line,{ms:3000});
     if(O.sayNow&&!window.__noAuto&&!(q&&q.auto&&q.play))O.say(O.sayNow);},D(150));}   /* a question that plays itself (q.auto) does so, after him */
-FR.START=START;FR.SHOWN=SHOWN;FR.HELPTAP=HELPTAP;FR.task=()=>task&&task.k;FR._own=t=>{ownAt=t==null?-1e9:t;};
+FR.START=START;FR.HARD=HARD;FR.SHOWN=SHOWN;FR.HELPTAP=HELPTAP;FR.task=()=>task&&task.k;FR._own=t=>{ownAt=t==null?-1e9:t;};
 
 /* ---------- the day's path ---------- */
 let cur=null;                                  /* {i, d: the day, done: announced} while inside a path step */
@@ -316,7 +324,7 @@ FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
 FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
-  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,OOPS,RXL.hint,RXL.yday,LISTEN,
+  return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,OOPS,RXL.hint,RXL.yday,LISTEN,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,

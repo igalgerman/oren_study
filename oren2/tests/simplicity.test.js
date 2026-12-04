@@ -31,7 +31,7 @@ const { chromium } = require('playwright');
     ok('#610 activity: the button cycles music -> effects only -> quiet', new Set(st.map(x => x[0])).size === 3 && st.every(x => x[1]), JSON.stringify(st));
     }
   // G7: top-bar buttons are at least 44px
-  const sz = await p.evaluate(() => ['#btnBack', '#btnSay', '#btnMusic'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return Math.min(r.width, r.height); }));
+  const sz = await p.evaluate(() => ['#btnBack', '#btnSay', '#btnMusic'].map(s => { const e = document.querySelector(s); return Math.min(e.offsetWidth, e.offsetHeight); }));   // layout size: the press bounce (#1014) scales a button for 0.3 s after a tap, that does not count
   ok('G7 top-bar buttons >=44px', sz.every(x => x >= 44), sz.join(','));
 
   /* ---------- P1 (docs/simplicity-spec.md) ---------- */

@@ -582,3 +582,8 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .kk.again{animation:kagain .7s ease 2}@keyframes kagain{50%{transform:translateY(-6px) scale(1.18);box-shadow:0 0 0 4px #fff,0 0 20px 8px var(--f,#ffd166)}}
 .tinv{display:flex;flex-direction:column;align-items:center;gap:18px;padding-top:4vh}.tinv h1{font-size:34px;text-align:center}.tinv .kb{transform:scale(1.25);margin:18px 0}
 @media (max-width:700px){.tblk{height:80px;font-size:48px}.kk.wk{width:56px}.tinv .kb{transform:none}}
+/* #1017 a small 'new' dot on a building or activity not tried yet (no text) */
+.actc{position:relative}
+.newdot{position:absolute;top:8px;inset-inline-end:8px;width:18px;height:18px;border-radius:50%;background:#ff4f81;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35);pointer-events:none;animation:newpulse 1.8s ease-in-out infinite}
+@keyframes newpulse{50%{transform:scale(1.25)}}
+@media (prefers-reduced-motion:reduce){.newdot{animation:none}}

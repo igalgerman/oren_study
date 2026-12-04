@@ -287,5 +287,6 @@ const PHONE = L.variant === 'phone';
   ok('#1010 the big chapter celebration (#427) stays, and its card has the small win too', await p.evaluate(() => window.__celeb.big === 1 && !!document.querySelector('#ov .card .win')));
   await closeOv();
   ok('no page errors', !errs.length, errs.join(' | '));
+  await require('./feel-1158')(b, L, ok, res);   // batch #1158: friend mood, the hard-for-me-too line, button press, screen transitions, the 'new' dot
   await b.close(); L.finish('feel', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT feel 0 1'); process.exitCode = 1; });
