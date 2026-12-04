@@ -118,9 +118,25 @@ async function shotPrune(env,now){const R=((await env.DB.prepare('SELECT id,sid,
  const drop=R.filter(r=>Q.get(r.id)===0).map(r=>r.id);
  for(let k=0;k<drop.length;k+=90){const ids=drop.slice(k,k+90);await env.DB.prepare('UPDATE evlog SET sh=NULL,si=NULL,ns=0 WHERE id IN ('+ids.map(()=>'?').join(',')+')').bind(...ids).run();}}
 /* #675 every log read: the parent key (DIAG_KEY) or the separate read token for the automated readers (LOG_READ_KEY, a Pages secret) */
-async function evAuth(req,u,env,po){const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers.get('cookie')||'');
+async function evAuth(req,u,env,po){if(!po&&DOTREQ.has(req))return true;/* #2091 the dot's read key was accepted by dotGate for this very request (a read route, GET) */
+ const c=/(?:^|;\s*)dk=([^;]+)/.exec(req.headers.get('cookie')||'');
  let k=req.headers.get('x-admin-key')||u.searchParams.get('key')||'';if(!k&&c)try{k=decodeURIComponent(c[1]);}catch(e){}
  if(!k)return false;const h=await sha(k);for(const s of po?[env.DIAG_KEY]:[env.DIAG_KEY,env.LOG_READ_KEY])if(s&&h===(await sha(s)))return true;return false;}
+/* #2091 the dot's own key DOT_READ_KEY (Pages secret, at least 32 characters, never the DIAG_KEY / LOG_READ_KEY / MCP_TOKEN). Header only: Authorization: Bearer <key>
+   or x-dot-key (never ?key=, never the cookie). Read routes only: GET summary, raw, review, digest, health. A request that carries the dot key on anything else
+   (any write, /api/mcp, /api/diag, the admin routes, the audit list) is refused 403 at the door, before any route runs. No expiry (owner, 4 Dec). Revoke = delete the
+   secret (tools/owner_scripts/2091_dot_read_key.py --revoke): the key stops working at once. Every use (also a refusal) is one audit row: time, method, route (no
+   query, no content) in table dot_audit, read with the parent key only at GET /api/log/dot-audit. */
+const DOT_ROUTES=new Set(['/api/log/summary','/api/log/raw','/api/log/review','/api/log/digest','/api/log/health']),DOT_MIN=32,DOTREQ=new WeakSet();let dotReady=false,dotPruneAt=0;
+const dotKeyOf=req=>{const a=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');return (a&&a[1])||req.headers.get('x-dot-key')||'';};
+async function dotAudit(env,method,path,ok){console.log('dot-audit',method,path,ok?'ok':'refused');
+ if(!env.DB)return;try{if(!dotReady&&env.DB.exec){await env.DB.exec("CREATE TABLE IF NOT EXISTS dot_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER,method TEXT,route TEXT,ok INTEGER);");dotReady=true;}
+  const now=Date.now();await env.DB.prepare('INSERT INTO dot_audit(at,method,route,ok) VALUES(?,?,?,?)').bind(now,method,path,ok?1:0).run();
+  if(now-dotPruneAt>36e5){dotPruneAt=now;await env.DB.prepare('DELETE FROM dot_audit WHERE at<?').bind(now-365*864e5).run();}}catch(e){}}
+async function dotGate(req,u,env){const s=env.DOT_READ_KEY;if(typeof s!=='string'||s.length<DOT_MIN)return null;
+ const k=dotKeyOf(req);if(!k||(await sha(k))!==(await sha(s)))return null;
+ const path=u.pathname,ok=req.method==='GET'&&DOT_ROUTES.has(path);await dotAudit(env,req.method,path,ok);
+ if(!ok)return J({error:'forbidden',why:'the dot key is read-only'},403);DOTREQ.add(req);return null;}
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
@@ -345,6 +361,8 @@ async function evlog(req,env,u){const now=Date.now();
  if(u.pathname==='/api/log/raw'){if(req.method!=='GET')return J({error:'method'},405);return evRaw(req,env,u);}
  if(u.pathname==='/api/log/review'){if(req.method!=='GET')return J({error:'method'},405);return evReview(req,env,u);}
  if(u.pathname==='/api/log/digest'){if(req.method!=='GET')return J({error:'method'},405);return evDigestReq(req,env,u);}
+ if(u.pathname==='/api/log/dot-audit'){if(req.method!=='GET')return J({error:'method'},405);if(!(await evAuth(req,u,env,1)))return J({error:'unauthorized'},401);/* #2091 parent key only */
+  if(!env.DB)return J({error:'no db'},503);await evInit(env);let L=[];try{L=((await env.DB.prepare('SELECT at,method,route,ok FROM dot_audit ORDER BY id DESC LIMIT 200').all()).results)||[];}catch(e){}return J({uses:L});}
  if(u.pathname==='/api/log/health')return ghHealth(req,env,u);
  return J({error:'not found'},404);}
 /* Google voice (game voice: Chirp3-HD Kore at 0.9), every sentence created once and kept forever in KV,
@@ -630,6 +648,7 @@ async function list(req,env){
 /*CONSOLE_PART*/
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
+ {const dg=await dotGate(req,u,env);if(dg)return dg;}/* #2091 the dot's read-only key: refused on everything but the read routes */
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */

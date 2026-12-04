@@ -38,6 +38,7 @@ document.getElementById('f').addEventListener('submit',async e=>{
  const r=await fetch('/answer',{method:'POST',body:JSON.stringify(out)});
  if(r.ok)document.querySelector('main').innerHTML='<div class="card q">תודה! אפשר לסגור את הלשונית.</div>';
 });
+setInterval(()=>fetch('/alive').catch(()=>{}),5000);fetch('/alive').catch(()=>{});   // #2096: the page says it is still open
 document.querySelectorAll('.card').forEach(c=>['input','change'].forEach(ev=>c.addEventListener(ev,()=>c.classList.remove('bad'))));
 document.querySelectorAll('input.t[data-single]').forEach(t=>t.addEventListener('input',()=>{
  if(t.value)t.closest('.card').querySelectorAll('input.o').forEach(i=>i.checked=false);}));
@@ -99,12 +100,17 @@ def main():
     body = page(data).encode("utf-8")
     result = {}
     done = threading.Event()
+    last = [0.0]      # #2096: when the open page last said /alive
+    close_s = float(os.environ.get("ASK_CLOSE_S", "300"))   # 5 min: browsers slow hidden tabs to one beat a minute
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_GET(self):
+            if self.path == "/alive":
+                last[0] = time.time(); self.send_response(204); self.end_headers(); return
+            last[0] = last[0] or time.time()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
@@ -129,9 +135,15 @@ def main():
     if not os.environ.get("ASK_NO_BROWSER") and not open_browser(url):
         print("could not open the browser: open %s by hand" % url, file=sys.stderr, flush=True)
     sys.stdout.reconfigure(encoding="utf-8")
-    if not done.wait(timeout * 60):
-        print(json.dumps({"timeout": True}))
-        sys.exit(3)
+    end = time.time() + timeout * 60
+    while not done.wait(0.5):
+        if last[0] and time.time() - last[0] > close_s:        # #2096: the owner closed the page: say so (qwin does not reopen it), exit 4
+            open(os.path.splitext(qfile)[0] + ".closed", "w").close()
+            print(json.dumps({"closed": True}))
+            sys.exit(4)
+        if time.time() > end:
+            print(json.dumps({"timeout": True}))
+            sys.exit(3)
     time.sleep(0.3)
     out = {"answers": result["a"]}
     base = os.path.splitext(qfile)[0]
