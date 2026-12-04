@@ -70,6 +70,7 @@ def state(cfg, runs, now=None, today=None, env=None, alive=None):
     except ValueError: pass
     st = _json(Path(runs) / "credit_review.json")
     if st.get("key_bad") and st["key_bad"] == key_mark(env): return "key bad", None
+    if st.get("limit_until") and now < float(st["limit_until"]): return "used up", None                  # #1983: usage limit, until its date
     at = st.get("used_up_at")
     if at and now - float(at) < float(s["retry_minutes"]) * 60: return "used up", None
     hs = holders(runs, alive)
