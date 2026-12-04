@@ -79,3 +79,18 @@ bh = F(); bh.go(T0); assert bh.go(T0 + 8 * H, reviewed=0, behind=True) == ["nosp
 # a job row with spend counts as spend
 jr = F(); jr.add(T0 + 7 * H, "ok", cost_usd=0.9, job="kid_text", issue=0); jr.go(T0, reviewed=2); assert jr.go(T0 + 8 * H, reviewed=2) == []
 print("test_credit_watch: ok")
+
+# #1951 stale balance snapshot: older than 24 h = ONE owner alarm per snapshot (a new snapshot re-arms it); fresh or missing file = none
+import time as _t
+def _iso(t): return _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(t))
+def _snap(**kw):
+    p = Path(tempfile.mkdtemp(prefix="cws-")) / "credit_budget.json"; p.write_text(json.dumps(kw), encoding="utf-8"); return p
+s1 = F(); fresh = _snap(balance_snapshot_usd=10, snapshot_time=_iso(T0 - 5 * H))
+assert W.snapshot_tick(T0, s1.sent.append, runs=s1.runs, path=fresh) is None and not s1.sent
+old = _snap(balance_snapshot_usd=10, snapshot_time=_iso(T0 - 30 * H))
+assert W.snapshot_tick(T0, s1.sent.append, runs=s1.runs, path=old) == 30 and len(s1.sent) == 1 and "30" in s1.sent[0]
+assert W.snapshot_tick(T0 + H, s1.sent.append, runs=s1.runs, path=old) is None and len(s1.sent) == 1     # once per snapshot
+new = _snap(balance_snapshot_usd=9, snapshot_time=_iso(T0 - 26 * H))
+assert W.snapshot_tick(T0, s1.sent.append, runs=s1.runs, path=new) == 26 and len(s1.sent) == 2
+assert W.snapshot_tick(T0, s1.sent.append, runs=s1.runs, path=Path("/nonexistent/x.json")) is None and len(s1.sent) == 2
+print("credit_watch ok")

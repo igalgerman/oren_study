@@ -118,3 +118,31 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
             st["nospend_told"] = now; out.append("nospend6"); log("[credit_watch] lane on, no credit spend for 6 h: note sent")
     _save(runs, st)
     return out
+
+def _snapshot_epoch(v):
+    """snapshot_time of the owner's budget file -> epoch. An ISO time with an offset/Z is that instant; no offset = Israel local time (as the board reads it)."""
+    from datetime import datetime
+    import calendar, israel_time
+    try:
+        t = datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+        if t.tzinfo: return t.timestamp()
+        u = calendar.timegm(t.timetuple()); return u - israel_time.offset_hours(u) * 3600
+    except Exception: return None
+
+def snapshot_tick(now, send, runs=None, path=None, log=print):
+    """#1951 There is no live balance read (the Messages API has no balance endpoint; the Console number is not exposed), so the balance is the owner's hand snapshot
+    (~/.oren/credit_budget.json) minus the ledger spend. A snapshot older than 24 h -> ONE owner alarm per snapshot (a new snapshot re-arms it). -> age in hours when alarmed, else None."""
+    runs = runs or RUNS
+    path = Path(path or os.environ.get("OREN_CREDIT_BUDGET_FILE") or Path.home() / ".oren" / "credit_budget.json")
+    try: f = json.loads(path.read_text(encoding="utf-8")); st_t = _snapshot_epoch(f.get("snapshot_time"))
+    except Exception: return None
+    if st_t is None or now - st_t < DAY: return None
+    st = _state(runs)
+    if st.get("snapshot_told") == st_t: return None
+    st["snapshot_told"] = st_t; _save(runs, st); age = int((now - st_t) // 3600)
+    send(f"Credit balance snapshot is {age} hours old (more than 24): the balance on the board is an estimate from it. "
+         f"Run: python3 tools/owner_scripts/1951_credit_snapshot.py <USD left on the Console billing page> (try --check first; "
+         f"the money left, not 'most recent credit'). "
+         f"(תמונת מצב של יתרת הקרדיט ישנה מ-24 שעות: להריץ את tools/owner_scripts/1951_credit_snapshot.py עם הסכום שנשאר.)")
+    log(f"[credit_watch] balance snapshot {age} h old: alarm sent")
+    return age

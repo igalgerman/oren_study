@@ -430,6 +430,12 @@ class Credit(unittest.TestCase):
         self.ledger([{"ts": NOW - 9000, "status": "ok", "cost_usd": 4.0},               # before the snapshot: already inside it
                      {"ts": NOW - 3600, "status": "ok", "cost_usd": 1.5}, {"ts": NOW - 60, "status": "ok", "cost_usd": 0.25}])
         self.assertEqual(self.credit()["balance"], 28.25)
+    def test_1951_job_spend_moves_the_balance_and_snapshot_age_is_reported(self):
+        """#1951: credit-lane job rows (a `job` field) are subtracted from the snapshot, and the credit block says how old the snapshot is (hours)."""
+        self.budget({"monthly_credit_usd": 50, "next_refill": self.day(10), "balance_snapshot_usd": 30, "snapshot_time": self.iso(NOW - 30 * 3600)})
+        self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 1.0, "job": "kid_text", "issue": 0}])
+        c = self.credit(); self.assertEqual(c["balance"], 29.0); self.assertEqual(c["snapshot_age_h"], 30)
+        self.budget({"monthly_credit_usd": 50}); self.assertIsNone(self.credit()["snapshot_age_h"])
     def test_1777_balance_resets_on_the_refill_date_and_the_next_one_moves_a_month(self):
         self.budget({"monthly_credit_usd": 50, "refill_day": 20, "next_refill": self.day(-1), "balance_snapshot_usd": 3, "snapshot_time": self.iso(NOW - 5 * self.DAY)})
         self.ledger([{"ts": NOW - 4 * self.DAY, "status": "ok", "cost_usd": 1.0},      # before the refill: gone with the old balance

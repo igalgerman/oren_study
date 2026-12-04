@@ -581,6 +581,7 @@ t('1772: credit fold has spend x/y, today, reviews ok/unread, last review, balan
   const none = flat(fold(L({ ...full, credit: { ...credit, cap: null, spent_of_cap: null, balance: null, grants: null, last: null, today_usd: 0, today_ok: 0, today_unread: 0 } }), 'credit').body)
   for (const x of ['Credit spent 11.25 USD (cap unknown)', 'Today 0.00 USD, 0 reviews (0 ok, 0 unread)', 'Last review: none yet', 'Balance left: unknown']) assert.ok(none.includes(x), x)
   assert.ok(flat(fold(L({ ...full, credit: { ...credit, last: { status: 'ok', at_local: '09:00', today: false } } }), 'credit').body).includes('Last review: ok at 09:00 (earlier day)'))
+  assert.ok(flat(fold(L({ ...full, credit: { ...credit, snapshot_age_h: 30 } }), 'credit').body).includes('Balance snapshot is 30 h old (set by hand): refresh it (owner script 1951_credit_snapshot.py)'))   // #1951
 })
 t('1362: Topics fold: one row per topic with status in words, tone and an https link only; summary counts stale and owner topics', () => {
   const f = fold(L({ ...full, topics }), 'topics')
