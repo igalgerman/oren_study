@@ -64,6 +64,47 @@ function fakeD1() {
       for (const pth of ['/api/diag', '/api/diag?id=1']) { const r = await f(pth, RK); if (r.status !== 401) bad.push('GET ' + pth + ' ' + r.status); }
       for (const pth of ['/api/tts/ver', '/api/tts/review']) { const r = await f(pth, { method: 'POST', body: '{}', headers: { 'x-admin-key': 'rd-key-675' } }); if (r.status < 400 && r.status !== 503) bad.push('POST ' + pth + ' ' + r.status); }
       ok('#1567 LOG_READ_KEY is refused on the admin endpoints (/api/diag reads 401)', !bad.length, bad.join(', ')); }
+    // #2091 the dot's own read key DOT_READ_KEY: header only, read routes only, refused on everything else at the door, every use audited, revoke = delete the secret, no expiry
+    { const DK = 'dotk_' + 'd'.repeat(40), MT = 'mcp-' + 'm'.repeat(40), ED = { ...env, DOT_READ_KEY: DK, MCP_TOKEN: MT };
+      const fd = (u, o, e = ED) => f(u, o, e), BEARER = { authorization: 'Bearer ' + DK }, XDOT = { 'x-dot-key': DK };
+      const audit = async () => ((await (await f('/api/log/dot-audit', H, ED)).json()).uses || []);
+      const READS = ['/api/log/summary?days=7', '/api/log/raw', '/api/log/review', '/api/log/digest?days=7', '/api/log/health'];
+      for (const pth of READS) for (const [nm, h] of [['Authorization: Bearer', BEARER], ['x-dot-key', XDOT]]) {
+        const r = await fd(pth, { headers: h }); ok('#2091 dot key (' + nm + ') opens ' + pth.split('?')[0] + ' (not 401/403)', r.status !== 401 && r.status !== 403, String(r.status)); }
+      ok('#2091 dot key reads real data (summary has the day)', (await (await fd('/api/log/summary?days=7', { headers: BEARER })).json()).days.length >= 1);
+      // header only: never in the URL, never in the cookie, never as the parent / read-token header; the other keys do not open the dot's header either
+      for (const pth of READS) {
+        const a = await fd(pth + (pth.includes('?') ? '&' : '?') + 'key=' + DK), b = await fd(pth, { headers: { cookie: 'dk=' + DK } }), c = await fd(pth, { headers: { 'x-admin-key': DK } });
+        ok('#2091 ' + pth.split('?')[0] + ': the dot key in ?key=, in the dk cookie or in x-admin-key is refused 401', a.status === 401 && b.status === 401 && c.status === 401, [a.status, b.status, c.status].join(' ')); }
+      ok('#2091 the read token and the parent key in the dot header do not open anything (separate keys)', (await fd('/api/log/raw', { headers: { 'x-dot-key': 'rd-key-675' } })).status === 401 && (await fd('/api/log/raw', { headers: { authorization: 'Bearer sekret' } })).status === 401);
+      ok('#2091 wrong / short / empty dot key = 401; secret unset, empty or under 32 characters = every dot request refused',
+        (await fd('/api/log/raw', { headers: { 'x-dot-key': 'nope' } })).status === 401 && (await fd('/api/log/raw', { headers: { authorization: 'Bearer ' } })).status === 401
+        && (await fd('/api/log/raw', { headers: BEARER }, { ...ED, DOT_READ_KEY: undefined })).status === 401 && (await fd('/api/log/raw', { headers: BEARER }, { ...ED, DOT_READ_KEY: '' })).status === 401
+        && (await fd('/api/log/raw', { headers: { 'x-dot-key': 'short' } }, { ...ED, DOT_READ_KEY: 'short' })).status === 401);
+      ok('#2091 revoke = delete the secret: the same key stops working at once; no expiry (still works after the time moves on)', (await fd('/api/log/raw', { headers: BEARER }, { ...ED, DOT_READ_KEY: undefined })).status === 401
+        && await (async () => { const real = Date.now; Date.now = () => real() + 400 * 864e5; try { return (await fd('/api/log/raw', { headers: BEARER })).status === 200; } finally { Date.now = real; } })());
+      // never any write route, never /api/mcp, never the admin reads: every one is refused 403 at the door, and nothing is stored
+      const n0 = rows().length, kv0 = kv.size, bad = [], VALID = JSON.stringify({ ts: Date.now(), overall: 'green', red: [], sections: [], trend: [] });
+      const WRITES = [['POST', '/api/log', JSON.stringify({ fam, sid: 'dot00001', ev: [{ k: 'tap', t: Date.now() }] })], ['PUT', '/api/log/health', VALID], ['PUT', '/api/log/health?week=2026-W49', VALID],
+        ['POST', '/api/log/summary', '{}'], ['DELETE', '/api/log/raw', ''], ['PATCH', '/api/log/review', '{}'], ['PUT', '/api/log', '{}'], ['POST', '/api/log/dot-audit', '{}'],
+        ['PUT', '/api/save/' + fam, '{"v":4,"gems":99}'], ['DELETE', '/api/save/' + fam, ''], ['POST', '/api/tts/ver', '{}'], ['POST', '/api/tts/review', '{}'], ['POST', '/api/tts/pregen', '{}'], ['POST', '/api/tts/queue', '{}'],
+        ['POST', '/api/tts/verify', '{}'], ['POST', '/api/tts/fix', '{}'], ['POST', '/api/pair', '{}'], ['POST', '/api/pp/subscribe', '{}'], ['POST', '/api/gh-webhook', '{}'], ['POST', '/api/console/x', '{}'],
+        ['POST', '/api/mcp', '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'], ['GET', '/api/mcp', ''], ['POST', '/mcp', '{}'], ['PUT', '/api/mcp', '{}']];
+      for (const [mt, pth, body] of WRITES) for (const [nm, h] of [['Bearer', BEARER], ['x-dot-key', XDOT]]) {
+        const r = await fd(pth, { method: mt, headers: { ...h, origin: 'https://oren.test' }, ...(mt === 'GET' || mt === 'DELETE' ? {} : { body }) }); if (r.status !== 403) bad.push(mt + ' ' + pth + ' (' + nm + ') ' + r.status); }
+      ok('#2091 the dot key on every write route and on /api/mcp is refused 403 (' + WRITES.length * 2 + ' calls)', !bad.length, bad.join(', '));
+      ok('#2091 ... and nothing was stored, changed or removed', rows().length === n0 && kv.size === kv0);
+      const rd = []; for (const pth of ['/api/diag', '/api/diag?id=1', '/api/log/dot-audit', '/api/log/nosuch', '/api/tts/stats', '/api/tts/list', '/api/tts/listen', '/api/console/state', '/api/pp/vapid']) { const r = await fd(pth, { headers: BEARER }); if (r.status !== 403) rd.push(pth + ' ' + r.status); }
+      ok('#2091 the dot key is also refused on the admin reads (diag, audit list, tts, console), 403', !rd.length, rd.join(', '));
+      ok('#2091 the dot key cannot read the audit list; the parent key can, the read token cannot', (await f('/api/log/dot-audit', { headers: { 'x-admin-key': 'rd-key-675' } }, ED)).status === 401 && (await f('/api/log/dot-audit', H, ED)).status === 200);
+      // audit: one row per use (also a refusal): time, method, route (no query), ok; never a key, a query or a body
+      const U = await audit(), now = Date.now();
+      ok('#2091 audit: every use is a row (route, method, time, ok), refusals too', U.length >= READS.length * 2 + WRITES.length * 2 && U.filter(x => x.at < now + 864e5).every(x => Math.abs(now - x.at) < 120000 && /^[A-Z]+$/.test(x.method) && x.route.startsWith('/') && (x.ok === 0 || x.ok === 1)), JSON.stringify(U.slice(0, 2)));
+      ok('#2091 audit: reads are ok=1, writes are ok=0, no query string, no key and no content stored', U.some(x => x.route === '/api/log/raw' && x.method === 'GET' && x.ok === 1) && U.some(x => x.route === '/api/mcp' && x.method === 'POST' && x.ok === 0)
+        && !U.some(x => x.route.includes('?') || x.route.includes('key=')) && !JSON.stringify(D1.db.prepare('SELECT * FROM dot_audit').all()).match(new RegExp(DK + '|sekret|rd-key-675|dot00001|week=')));
+      const na = (await audit()).length; await fd('/api/log/raw', { headers: { 'x-dot-key': 'nope' } }); await fd('/api/log/raw', { headers: H });
+      ok('#2091 audit: a wrong key or another key is not a dot use (no row)', (await audit()).length === na);
+ }
     const s = await (await f('/api/log/summary?days=7', H)).json(); const d = s.days && s.days[0];
     ok('summary: one day with sessions, events and play minutes', s.days.length === 1 && d.sessions === 1 && d.events === 13 && d.min > 0.2 && d.min < 0.4, JSON.stringify(d));
     ok('summary: right/wrong per mission, questions and answer time', d.missions['add-0'] && d.missions['add-0'].open === 1 && d.missions['add-0'].q === 2 && d.missions['add-0'].right === 1 && d.missions['add-0'].wrong === 1 && d.missions['add-0'].ms === 3000 && d.right === 1 && d.wrong === 1, JSON.stringify(d.missions));
