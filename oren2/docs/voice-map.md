@@ -60,6 +60,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `again.js` | 23 |
 | `arcade.js` | 22, 31 |
 | `bag.js` | 30 (the bag: item name and effect line, #664; all through `say` via `O.say`) |
+| `moments.js` | 66, 81, 84-88 (the daily surprise line, the riddle and its answer, #680 / #1011; all through `say` via `O.say`) |
 | `bridge.js` | 43, 44, 49, 56 (the broken bridges, #998) |
 | `build.js` | 10, 83, 95, 100, 102, 107, 113, 130 (building world #64: block and area names, cards, hints; all through `say` via `O.say`) |
 | `chess.js` | 95, 111, 115, 181, 258 |
