@@ -1541,6 +1541,7 @@ try:
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
     assert _res.startswith("WAITING") and "block" not in _did and "agent" not in _did and ("refused", "Error: Cloud session create failed: limit") in _did, (_res, _did)
     assert _lab[-1] == ((), ("in-progress",)), _lab
+    assert any(c[0] == "gh" and "comment" in c and any("back in the queue" in str(x) and "refused" in str(x) for x in c) for c in _did if isinstance(c, tuple)), _did   # #247 (PR #254): the 'started' comment is not left standing
     _did.clear(); _wh.clear()
     r.local_lane_free = lambda n: True
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")

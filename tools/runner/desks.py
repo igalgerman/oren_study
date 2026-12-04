@@ -96,6 +96,7 @@ def tick(d):
         changed = True
     if changed or now - s.get("published", 0) >= d["status_minutes"] * 60:
         if d["edit"](n, issue_body(s, now)) == 0: s["published"] = now
+        else: s.pop("issue", None)                      # #247: the cached pinned issue is gone or closed: find it again next tick
     d["save"](s)
 
 def write_line(state):
@@ -136,13 +137,19 @@ def find_issue():
     R.gh("issue", "pin", m[1])
     return int(m[1])
 
+def edit_open(n, body):
+    """#247: edit the pinned issue only while it is open (a closed one returns 1, so tick() looks for a new one)."""
+    rc, out = R.gh("issue", "view", str(n), "--json", "state", "--jq", ".state")
+    if rc or (out or "").strip() != "OPEN": return 1
+    return R.gh("issue", "edit", str(n), "--body", body)[0]
+
 def run_once(log=print):
     import remote as RM
     cwd = R.CFG.get("main_checkout", str(R.ROOT))
     tick(dict(now=time.time(), state=_load(), save=_save, log=log,
               start=lambda role, p: RM.start(role, p, cwd=cwd, name=f"desk-{role}"),
               probe=lambda sess: RM.send(sess, PING)["ok"], find_issue=find_issue,
-              edit=lambda n, body: R.gh("issue", "edit", str(n), "--body", body)[0],
+              edit=edit_open,
               status_minutes=int(R.CFG.get("status_minutes", 10)), probe_hours=probe_hours(R.CFG)))
 
 _busy = globals().get("_busy") or threading.Lock()   # #300: kept across a reload (a desks thread may hold it)
