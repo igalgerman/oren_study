@@ -258,6 +258,7 @@ class Bridge:
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.proto = None            # #2076 dot_protocol.RoyProtocol (set by the glue): receipt, ETA, nudge, status answers, own-request ack alarm
         self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
+        self.history = None          # #2117 history(channel) -> recent message dicts of the dot channel (one-time migration; None = none)
         self.readback = None         # #2074 readback(channel, ts, thread_ts=None) -> [message dicts with ts and text] from Slack (raises when Slack cannot read it); set by the glue
         self.result = None           # #2074 result(rid, dict): the proof for the CLI that queued the item (the glue writes .runs/slack_results/<rid>.json)
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
@@ -571,6 +572,7 @@ class Bridge:
                 ts = self.post(chan, text)
                 v = _P.verify(self, chan, [ts], [text])      # #2076 read after write for every post
                 if v: self.outlog(f"out post {topic} {v} ts={ts}"); (self.flag("out:not-verified") if v.startswith("NOT VERIFIED") else None)
+                if topic == "dot" and self.proto is not None: self.proto.posted(text)      # #2117 an ANSWER/CONFIRM/STATUS/INFO <id> line closes that roy_req
                 if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
                 self.stats["last_out"] = now
             except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}")

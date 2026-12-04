@@ -427,3 +427,12 @@ _ctx = H.track(_st, {"cache": {"open": [{"number": 1, "title": "Canary: rolling 
                                           {"number": 3, "title": "Fix the thing", "labels": []}], "closed": []}}, 100000)
 assert len(_ctx["reopened"]) == 1 and "2" not in _st["seen_closed"] and "1" not in _st["seen_closed"], _ctx["reopened"]
 print("test_health #1865 ok")
+
+# #2028: the runner's own reopen of an issue GitHub closed at merge (`Fixes #n`, no LIVE proof yet, finish_issue #1343): tick 1 sees it closed WITH
+# in-progress, tick 2 sees it open without labels (the runner removed in-progress meanwhile). Q5 ignores it; a plain closed-then-open issue counts.
+_st = {}
+H.track(_st, {"cache": {"open": [], "closed": [{"number": 5, "title": "Add a mission", "labels": [{"name": "in-progress"}]},
+                                              {"number": 6, "title": "Fix the thing", "labels": [{"name": "bug"}]}]}}, 100000)
+_ctx = H.track(_st, {"cache": {"open": [{"number": 5, "title": "Add a mission", "labels": []}, {"number": 6, "title": "Fix the thing", "labels": []}], "closed": []}}, 100100)
+assert len(_ctx["reopened"]) == 1, _ctx["reopened"]
+print("test_health #2028 ok")

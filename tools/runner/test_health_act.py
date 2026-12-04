@@ -128,6 +128,33 @@ assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") ==
 assert any(m == "PATCH" and p.endswith("/issues/5") for m, p, f in rest) and any(p.endswith("/issues/5/comments") for m, p, f in rest)
 fake_gh.items = [{"number": 5, "title": "Health: F2 start to PR", "state": "open"}]; rest.clear()
 assert A.file_express("F2", "Health: F2 start to PR", "body", fake_gh, "o/r") == ("commented", 5)
+# #1995: a failed filing logs the exact reason (never the bare 'could not be filed'), retries once after a delay, never files twice
+attempts = []; slept = []
+def flaky(path, method="GET", fields=None):
+    attempts.append((method, path))
+    if path.startswith("search/issues"): return {"items": []}
+    if len([a for a in attempts if a[0] == "POST"]) == 1: raise RuntimeError("gh api repos/o/r/issues POST rc=1: HTTP 502 bad gateway")
+    return {"number": 88}
+st = {}
+A.ladder(st, ms_(I4=("r", 94)), T0, {}, lambda id, t, b: A.file_express(id, t, b, flaky, "o/r"), env={"now": T0}, log=lambda *a: None, sleep=slept.append)
+assert st["ladder"]["I4"]["stage"] == "filed" and st["ladder"]["I4"]["issue"] == 88 and len(slept) == 1, "one retry after a delay files it"
+assert len([a for a in attempts if a[0] == "POST"]) == 2, "exactly one create call per successful filing"
+def down(path, method="GET", fields=None): raise RuntimeError("gh api search/issues rc=1: HTTP 403 rate limit")
+st = {}; slept.clear()
+A.ladder(st, ms_(Q2=("r", 40)), T0, {}, lambda id, t, b: A.file_express(id, t, b, down, "o/r"), env={"now": T0}, log=lambda *a: None, sleep=slept.append)
+l = st["ladder"]["Q2"]; assert l["stage"] == "unfiled" and "rate limit" in l["error"] and "rc=1" in l["error"] and len(slept) == 1, l
+sent.clear(); A.alarm_reds(st, ms_(Q2=("r", 40)), T0 + M, alarm)
+assert len(sent) == 1 and "rate limit" in sent[0][2] and not sent[0][2].endswith("could not be filed"), "the digest line carries the exact reason"
+good = []
+def okgh(path, method="GET", fields=None):
+    if path.startswith("search/issues"): return {"items": [{"number": 9, "title": "Health: Q2 x", "state": "open"}] if good else []}
+    if method == "POST" and path.endswith("/issues"): good.append(1); return {"number": 9}
+    return {}
+A.ladder(st, ms_(Q2=("r", 40)), T0 + 10 * M, {}, lambda id, t, b: A.file_express(id, t, b, okgh, "o/r"), env={"now": T0 + 10 * M}, log=lambda *a: None, sleep=slept.append)
+assert st["ladder"]["Q2"]["stage"] == "filed" and "error" not in st["ladder"]["Q2"] and len(good) == 1
+sent.clear(); A.alarm_reds({"ladder": {"Q2": st["ladder"]["Q2"]}, "alarm": {}}, ms_(Q2=("r", 40)), T0 + HR, alarm); assert sent == [], "filed = no 'could not be filed' line"
+st = {"issues_new": [T0] * 3}; A.ladder(st, ms_(I4="r"), T0 + M, {}, filer, env={"now": T0 + M}, log=lambda *a: None, sleep=slept.append)
+assert "cap" in st["ladder"]["I4"]["error"], st
 # never-list (static): the module has no forbidden call
 src = Path(A.__file__).read_text(encoding="utf-8")
 for bad in ("push --force", "--force", "push -f", "pr merge", "/merge", "auto_merge", "taskkill", "pkill", "killall", "settings.json", "--admin", "--no-verify", "git push", "refs/heads/main\""):

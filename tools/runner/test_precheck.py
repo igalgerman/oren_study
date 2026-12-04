@@ -36,5 +36,30 @@ try:
 finally: R.gh = orig
 # the review branch order in the run loop: the pre-check sits before the API lane and the cloud review
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("precheck_text(n, pr, log)) is not None") < src.index("(api := api_review(n, pr, red") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
+assert src.index("precheck_text(n, pr, log))[1] is not None") < src.index("(api := api_review(n, pr, red") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
+
+# ---- #2061: the review waits for the tools check; the worker prompt names the static CI rules; the FIX share line ----
+T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
+assert P.tools_pending(T_PENDING) and not P.tools_pending(GOOD) and not P.tools_pending({**GOOD, "statusCheckRollup": []})
+assert P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
+assert not P.tools_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
+assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
+orig = R.gh
+try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX text at once
+    seq = [T_PENDING, T_PENDING, GOOD]; sl = []
+    R.gh = lambda *a, **k: (0, json.dumps({**seq.pop(0), "body": GOOD["body"]}) if len(seq) > 1 else json.dumps(GOOD))
+    assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "green" and len(sl) == 2, sl
+    R.gh = lambda *a, **k: (0, json.dumps(T_PENDING)); sl = []
+    assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=300, step_s=60) == "timeout" and len(sl) == 5
+    R.gh = lambda *a, **k: (1, ""); assert R.wait_tools_green(7, 5, sleep=lambda s: None) == "green", "unreadable: the review starts as before"
+finally: R.gh = orig
+assert src.index("wait_tools_green(n, pr, log=log)") < src.index("precheck_text(n, pr, log))[1] is not None"), "the wait comes before the pre-check"
+for t in ("test_localcfg_readers", "test_no_gh_bypass", "test_quiet", "test_utf8run", "test_owner_scripts_flags"):
+    assert t in R.ACCEPT, f"the worker prompt does not name {t}"
+    assert any(os.path.exists(os.path.join(os.path.dirname(R.__file__), d, f"{t}.py")) for d in (".", "..")), f"{t} does not exist"
+ev = [{"event": "review_fix", "ci_rule": True}, {"event": "review_fix"}, {"event": "review_fix"}, {"event": "review_pass"}]
+assert P.fix_share_line(ev) == "FIX-SHARE: 1 of 3 review FIX rounds came from a CI rule (33 percent; target under 30 for 3 days, #2061)"
+assert "none" in P.fix_share_line([]) and "0 of 1" in P.fix_share_line([{"event": "review_fix"}])
+assert P.ci_rule_fix("VERDICT: FIX pre-check (no review was started): CI check failed: tools") and not P.ci_rule_fix("VERDICT: FIX the PR body has no Fixes")
 print("test_precheck: ok")

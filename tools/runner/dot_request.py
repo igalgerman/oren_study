@@ -6,17 +6,48 @@ Answering on the console card is the owner answer (owner_q path). A Slack answer
 This is the only place that joins owner_q and the Slack queue: the bridge itself imports no owner_q (slack_e2e checks).
 #2087 with --action "<exact action>" (class A only) the bridge also posts a one-time code for it to the private owner channel; the owner approves in his dot chat with that code (dot_approve.py).
 Usage: python3 tools/runner/dot_request.py <key> <A|B> "<plain words with a recommendation>" [--ref <pr-head>] [--action "<exact action, e.g. merge PR 123 head abc>"]   (inspector only)"""
-import argparse, re, sys
+import argparse, json, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import owner_q, slack_io
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))      # #1968 tools/ holds name_guard.py
+import owner_q, slack_io, slack_bridge
+import runner as R
 
-def request(key, cls, text, ref="", post=None, queue=None, action=""):
-    """-> 'ok' (card + Slack queued), 'refused' (bad key/class/empty text). A card that could not be posted now is queued by owner_q (never lost);
+SEEN = R.RUNS / "dot_request_seen.json"      # #1968 the refs that already have a console card (one card per PR head)
+LOG = R.RUNS / "dot_request.log"
+
+def _names():
+    """The kid's names from the private file / PRIVATE_NAMES and the KID_NAME secret; never from the repo."""
+    out = []
+    try: import scrub; out += scrub.names()
+    except Exception: pass
+    try:
+        import name_guard
+        k = name_guard.known_forms()
+        if k: out += list(k[0]) + list(k[1])
+    except Exception as e: R.log_to(LOG, f"names: KID_NAME source failed ({type(e).__name__})")      # visible, never a silent allow
+    return out
+
+def _load_seen():
+    try: return json.loads(SEEN.read_text(encoding="utf-8"))
+    except Exception: return {}
+
+def _save_seen(d):
+    try: R.RUNS.mkdir(parents=True, exist_ok=True); SEEN.write_text(json.dumps(dict(list(d.items())[-500:])), encoding="utf-8")
+    except OSError: pass
+
+def request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None, log=None, action=""):
+    """-> 'ok' (card + Slack queued), 'refused' (bad key/class/empty text), 'blocked' (#1968: the text has a secret, the name or play data: nothing posted, nothing queued, the log has the kind only). A card that could not be posted now is queued by owner_q (never lost);
     the Slack side still goes, so the owner has one route at least."""
     text = " ".join((text or "").split())
     if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or not text: return "refused"
-    (post or owner_q.post)(f"dot-{ref or key}", text)
+    why = slack_bridge.scan(text, _names() if names is None else names)      # #1968 BEFORE anything reaches GitHub
+    if why:
+        (log or (lambda m: R.log_to(LOG, m)))(f"blocked key={key} kind={why}"); return "blocked"
+    window = f"dot-{ref or key}"; own = seen is None; seen = _load_seen() if own else seen
+    if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
+        (post or owner_q.post)(window, text); seen[window] = 1
+        if own: _save_seen(seen)
     (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, **({"action": action} if action else {})})
     return "ok"
 

@@ -23,6 +23,18 @@ for t in sorted(HERE.glob("test_*.py")):
     o = src.find('os.environ["OREN_TEST"] = "1"')                 # #325: start_pregen never launches a real pregen.js under tests
     assert 0 <= o and (m is None or o < m.start()), f"{t.name}: set os.environ['OREN_TEST'] = '1' before importing runner modules"
 
+# #2080: no test touches the mtime of a real tools/runner file: tests run in parallel and the watchdog loop reads every
+# runner file's mtime (stamps), so one test's os.utime made another one's loop reload at a random moment. Patch W.stamps instead.
+UTIME = re.compile(r"os\.utime\(\s*(W\.__file__|__file__|HERE\b|Path\(__file__)")
+REALVAR = re.compile(r"^\s*(\w+)\s*=\s*(HERE\b|Path\(__file__|\w+\.__file__)", re.M)   # rp = HERE / "remote.py"; os.utime(rp, ...)
+def touches_real_runner_file(src):
+    return bool(UTIME.search(src)) or any(re.search(r"os\.utime\(\s*" + v + r"\b", src) for v, _ in REALVAR.findall(src))
+assert touches_real_runner_file('rp = HERE / "remote.py"; st = os.stat(rp)\nos.utime(rp, (1, 1))') and not touches_real_runner_file('d = Path(tmp) / "x.py"\nos.utime(d, (1, 1))')   # the guard itself
+# ... and none ends the loop by faking the process-wide time.sleep: subprocess polls with it (boot_head's git call), so under load the fake fired inside git and the loop ended before its first tick
+SLEEP = re.compile(r"\bW2?\.time\.sleep\s*=")
+bad = [t.name for t in sorted(HERE.glob("test_*.py")) if touches_real_runner_file(t.read_text(encoding="utf-8")) or SLEEP.search(t.read_text(encoding="utf-8"))]
+assert not bad, f"#2080: these tests race under parallel runs (mtime of a real runner file, or a global time.sleep fake); patch watchdog.stamps / give watchdog its own clock (W.time = Clock(sleep)): {bad}"
+
 # 1. --help prints usage and exits; an unknown flag exits 2; neither starts the loop
 with tempfile.TemporaryDirectory() as d:
     d = Path(d)
@@ -37,6 +49,7 @@ with tempfile.TemporaryDirectory() as d:
 # 2. main() reloads a changed remote.py (and the other runner modules), before runner.py
 import importlib, watchdog as W
 import remote, owner_q
+from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
 calls, reloaded = [], []
 W.tick = lambda: calls.append("tick"); W.log = calls.append
 real_reload = importlib.reload
@@ -45,15 +58,19 @@ def fake_reload(mod):
     if mod is W: return mod
     return real_reload(mod)
 importlib.reload = fake_reload
-rp = HERE / "remote.py"; st = os.stat(rp); n = [0]
+base = W.stamps(); k = [0]
+def stamps():                                    # #2080: "a remote.py fix was merged" = the 3rd look (loop start, 1st pass, 2nd pass) sees a newer mtime; the real files are never touched
+    k[0] += 1
+    return base if k[0] <= 2 else {**base, "remote.py": base["remote.py"] + 5}
+real_stamps = W.stamps; W.stamps = stamps
+n = [0]
 def sleep(_):
     n[0] += 1
-    if n[0] == 1: os.utime(rp, (st.st_atime, st.st_mtime + 5))            # "a remote.py fix was merged"
-    else: os.utime(rp, (st.st_atime, st.st_mtime)); raise SystemExit
-W.time.sleep = sleep
+    if n[0] > 1: raise SystemExit
+real_time = W.time; W.time = Clock(sleep)
 try: W.main()
 except SystemExit: pass
-finally: os.utime(rp, (st.st_atime, st.st_mtime)); importlib.reload = real_reload
+finally: importlib.reload, W.time, W.stamps = real_reload, real_time, real_stamps
 assert any("remote.py" in c for c in calls if c.startswith("reloaded")), calls
 assert "remote" in reloaded and "runner" in reloaded and reloaded.index("remote") < reloaded.index("runner"), reloaded   # #300: all, in dependency order
 assert reloaded[-1] == "watchdog", reloaded

@@ -84,9 +84,11 @@ module.exports = async function run(b, L, ok, res) {
   // ================= #1015 one short transition on every screen change (every screen) =================
   { const t = await mk({ fast: false });
     await t.evaluate(() => { const w = document.getElementById('wipe'); window.__wl = []; let t0 = 0;
+      /* #1809: the overlay time is the delay the game gives the hide timer (wipe.t), not the elapsed wall time, which grows by the event-loop lag on a loaded CI box */
+      window.__wd = -1; const st = window.setTimeout; window.setTimeout = function (fn, d, ...r) { if (typeof fn === 'function' && String(fn).includes('wipeEl')) window.__wd = d; return st.call(this, fn, d, ...r); };
       new MutationObserver(() => { if (!w.hidden) { const tile = w.firstElementChild, cs = getComputedStyle(tile), mid = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
           window.__wl.push({ pe: getComputedStyle(w).pointerEvents, thru: !(mid && w.contains(mid)), anim: Math.max(...[...w.children].map(c => parseFloat(getComputedStyle(c).animationDelay) + parseFloat(getComputedStyle(c).animationDuration))) * 1000 }); }
-        else if (window.__wl.length) window.__wl[window.__wl.length - 1].ms = performance.now() - t0; }).observe(w, { attributes: true, attributeFilter: ['hidden'] });
+        else if (window.__wl.length) window.__wl[window.__wl.length - 1].ms = window.__wd; }).observe(w, { attributes: true, attributeFilter: ['hidden'] });
       new MutationObserver(() => { t0 = performance.now(); }).observe(w, { attributes: true, attributeFilter: ['style'], subtree: true }); });   // t0 = the last wipe start (an opener that changes screen twice starts two wipes)
     const w = await W.walkScreens(IDS, async id => { await sleep(700); await t.evaluate(() => { window.__wl.length = 0; }); await S.SCREENS_OPEN[id](t); await sleep(900); }, async id => {
       const l = await t.evaluate(() => window.__wl.slice()); if (!l.length) return 'no transition'; const x = l[l.length - 1];

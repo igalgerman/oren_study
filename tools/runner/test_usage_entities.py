@@ -219,6 +219,20 @@ saved = json.loads((U.RUNS / "usage_calib.json").read_text()); assert len(saved)
 assert "Split of the last 24 h" in U.text(json.loads((U.RUNS / U.OUT_NAME).read_text())) and SP.load(U.RUNS)["burn"] == 20.0 and SP.suffix(U.RUNS).startswith(" [Split")
 # --- #1837: usage_attribution = false switches attribution off, in config.toml or in config.local.toml over it ---
 _here, _cfgd = U.HERE, Path(tempfile.mkdtemp(prefix="cfg-"))
+# --- #2082 an overlap hand-over's waiting copy ("<role>-next") is recorded in the role's history at spawn (not only at promotion), so its tokens get the role, not 'unknown' ---
+runs5 = Path(tempfile.mkdtemp(prefix="runs5-"))
+RC.record_session(runs5, "inspector", "sid-cur", "/m", now=T0)
+RC.note_pending(runs5, "inspector", "sid-wait")
+m5 = U.control_session_map(runs5); assert m5 == {"sid-cur": "inspector", "sid-wait": "inspector"}, m5
+assert json.loads((runs5 / "control_sessions.json").read_text())["inspector"]["session"] == "sid-cur"      # the current session is not switched before promotion
+RC.record_session(runs5, "inspector", "sid-wait", "/m", now=T0 + 1)                                           # promotion
+assert U.control_session_map(runs5) == {"sid-cur": "inspector", "sid-wait": "inspector"}
+RC.note_pending(runs5, "inspector", None); RC.note_pending(runs5, "nobody", "x")                             # no-ops
+assert U.control_session_map(runs5) == {"sid-cur": "inspector", "sid-wait": "inspector"}
+root5 = Path(tempfile.mkdtemp(prefix="proj5-"))
+write(root5 / "p" / "sid-wait.jsonl", [{**user("Read your handoff, reply READY"), "cwd": "/z"}, asst(T0, "w1", "claude-opus-5-5", 1000, 0)])
+c5 = U.transcript_rows(root5, 0, real, sessions=U.control_session_map(runs5))
+assert [r["entity"] for r in c5] == ["inspector"], c5
 try:
     U.HERE = _cfgd; (_cfgd / "config.toml").write_text("usage_attribution = false\n", encoding="utf-8")
     assert U.attribution_on() is False
