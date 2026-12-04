@@ -48,6 +48,19 @@ def review_refusal(p, diff):
 RULE_PATHS = ("FLOW.md", ".claude/settings", ".claude/hooks/", ".claude/permissions",
               "tools/runner/merge_rules.py", "tools/runner/tester.py")    # rule / permission / settings files + the no-card merge gate itself (CLAUDE.md is in approver.APPROVAL_PATHS)
 
+# #2018: the owner's ONE standing approval, as a record. The quote is his exact words (4 Dec 2026); only the inspector writes or renews it, only from his exact
+# words, by editing these two lines (merge_rules.py is a RULE_PATHS file: such a PR is owner-only). After STANDING_UNTIL the no-card rule closes and every Tier R PR
+# gets its merge-OK card again (the safe default) until a renewed quote is recorded. Scope: only PRs with no owner_reason (Tier R paths, rules, secrets, money,
+# privacy, deletes, keep-owner, owner scripts stay with the owner) and a review PASS / PASS-NOTES for the head; a conflict-only head change needs nothing new
+# (the review/CI gate is per head, and an already-asked card carries forward, merge_ok.carry #1784).
+STANDING_QUOTE = "i approve but again and again and again, not need to ask for more approve"
+STANDING_UNTIL = "2027-03-04"
+
+def standing_refusal(today):
+    """Pure: '' while the owner's standing approval is recorded and not expired (today = 'YYYY-MM-DD'), else why the owner card is needed again."""
+    if not STANDING_QUOTE.strip(): return "no standing approval recorded"
+    return "" if today <= STANDING_UNTIL else f"the owner's standing approval expired on {STANDING_UNTIL}"
+
 def owner_reason(files, labels=(), patches=None):
     """Pure: '' when no owner reason exists, else why the owner still decides: the approver's hard stops (CLAUDE.md, the merge guard and
     approval code, secrets / money / kid privacy, deletes, sensitive workflows, label keep-owner, unreadable file list) plus FLOW.md, permissions
@@ -61,7 +74,8 @@ def owner_reason(files, labels=(), patches=None):
             if q.startswith(RULE_PATHS): return f"changes rules, permissions or settings ({q})"
     return ""
 
-def auto_merge_refusal(p, diff, files, patches=None):
+def auto_merge_refusal(p, diff, files, patches=None, today=None):
     """Pure: '' when the PR may merge without the owner's merge-OK: review_refusal is '' (PASS for the head, tests, green CI, not draft) AND
     owner_reason is ''. Else the reason. A failed review or red CI is never '' here."""
-    return review_refusal(p, diff) or owner_reason(files, p.get("labels"), patches)
+    import time
+    return review_refusal(p, diff) or owner_reason(files, p.get("labels"), patches) or standing_refusal(today or time.strftime("%Y-%m-%d"))
