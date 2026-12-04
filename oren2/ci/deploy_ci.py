@@ -377,7 +377,7 @@ def compare(preview, live, fetch=None, smoke_ok=None, moved=None, tries=5, wait=
     differs after `tries` reads `wait` s apart while GAME main did not move on (moved() True = a newer main is coming: superseded, no fail).
     The live site unreadable = skipped, never a fail."""
     fetch = fetch or (lambda u: _req("GET", u.rstrip("/") + "/")[1])
-    if smoke_ok is None: smoke_ok = all(ok for _, ok in smoke(preview, tries=3, skip=("/api/tts/status",)))
+    if smoke_ok is None: smoke_ok = all(ok for _, ok in smoke(preview, tries=3, skip=("/api/tts/status", "D1 bound")))   # #2069: both read the voice-key route; the save round trip proves the bound database
     if not smoke_ok: return 1, compare_line(set(), set(), False)[1]
     for i in range(tries):
         try: p, l = sentences(fetch(preview)), sentences(fetch(live))
