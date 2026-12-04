@@ -251,7 +251,7 @@ def pc_line(d, now):
 def pc_div(t, e=html.escape):
     """#293: the page's PC line, red when alarmed."""
     if not t: return ""
-    return f'<div class="sub"{' style="color:var(--bad)"' if "ALARM" in t else ""}>{e(t)}</div>'
+    return '<div class="sub"' + (' style="color:var(--bad)"' if "ALARM" in t else "") + f'>{e(t)}</div>'
 
 def text(m):
     s, tr, fc = m["by_state"], m["truth"], m["fc"]
@@ -556,11 +556,15 @@ def page(m):
                'An issue that waits for another one comes after it, plus one full cycle.</li>'
                '<li>No estimate for issues that wait for you, are blocked or are not triaged: they depend on a person. New issues with a higher priority push the line back.</li>'
                f'<li>All speeds are measured over only {m["history_h"]:.0f} h of history, so the estimates are rough.</li></ul>')
+    x_github = f'<div class="sub">{e(m["github"])}</div>' if m.get("github") else ""
+    x_progress = f'<div class="sub">{e(m["progress"])}</div>' if m.get("progress") else ""
+    x_canary = f'<div class="sub">Canary: {e(m["canary"])}</div>' if m.get("canary") else ""
+    x_usage = f'<pre class="sub" style="white-space:pre-wrap">{e(m["usage"])}</pre>' if m.get("usage") else ""
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>Oren game: status {hhmm(now)}</title><style>{CSS}</style></head><body><main>'
             f'<h1>Oren game: work status</h1><div class="sub">Updated {time.strftime("%a %d %b %H:%M", time.localtime(now))} (Israel time). '
             f'For fresh numbers see the console (עכשיו) or run python tools/runner/dashboard.py again.</div>'
-            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get('privacy'), e)}{f'<div class="sub">{e(m["github"])}</div>' if m.get("github") else ""}{f'<div class="sub">{e(m["progress"])}</div>' if m.get("progress") else ""}{f'<div class="sub">Canary: {e(m["canary"])}</div>' if m.get("canary") else ""}{pc_div(m.get('pc'), e)}{f'<pre class="sub"{chr(32)}style="white-space:pre-wrap">{e(m["usage"])}</pre>' if m.get("usage") else ""}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}{_ai_card(m)}'
+            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get("privacy"), e)}{x_github}{x_progress}{x_canary}{pc_div(m.get("pc"), e)}{x_usage}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}{_ai_card(m)}'
             f'<h2 class="more">More details</h2><div class="sub">Everything else is here. Click a line to open it.</div>'
             f'{lists}{recent}{truth}{charts}{speed}{_ov_card(m)}{how}</main></body></html>')
 

@@ -1261,8 +1261,8 @@ _log = (r.RUNS / "runner.log").read_text(encoding="utf-8")
 assert f"governor: lanes 3 -> {g['lanes']} (" in _log and g["lanes"] != 3, _log
 assert _json.loads((r.RUNS / "usage_hist.jsonl").read_text().splitlines()[-1])["lanes"] == g["lanes"]
 assert " · efficiency " in _json.loads((r.RUNS / "governor.json").read_text())["text"]
-_gj = _json.loads((r.RUNS / "governor.json").read_text()); assert _gj["wasted"] == 0 and "eff" in _gj and "eff_last" in _gj, _gj   # #245 fields for the panel
-assert r.eff_fields(_ws) == {"eff": 1.0, "wasted": 1, "eff_last": 0.75, "wasted_last": 3} and r.eff_fields([]) == {"eff": None, "wasted": 0, "eff_last": None, "wasted_last": None}
+_gj = _json.loads((r.RUNS / "governor.json").read_text()); assert _gj["wasted"] == 0 and "eff" in _gj and "eff_last" not in _gj, _gj   # #245 fields for the panel
+assert r.eff_fields(_ws) == {"eff": 1.0, "wasted": 1} and r.eff_fields([]) == {"eff": None, "wasted": 0}
 (r.RUNS / "usage.json").write_text(_json.dumps({**_u(5, 1, week=97.5, week_reset_h=6), "at": _iso(_time.time() - 30), "five_h_reset": _iso(_time.time() + 3600), "week_reset": _iso(_time.time() + 6 * 3600)}))
 (r.RUNS / "governor.json").write_text(_json.dumps({"lanes": 0, "stop": False, "at": _time.time()}))
 n_log = _log.count("governor: lanes"); r.governor_pass(2)                                                # no change -> no new line

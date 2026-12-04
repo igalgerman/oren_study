@@ -254,4 +254,15 @@ assert "found by the tester" in D.page(_bm)
 # #1213: control session context against the refresh limit
 assert D.ctx_line({"_ctx": {"orchestrator": 90000, "inbox": 160000}, "_ctx_limit": 150000}) == "Control context: inbox 160k/150k NEEDS-ATTENTION · orchestrator 90k/150k"
 assert D.ctx_line({}) == "" and D.ctx_line({"_ctx": {"inbox": 1}}) == ""
+# #1966: no f-string that nests its own quote inside a {} field (a SyntaxError before Python 3.12)
+import tokenize, io
+from pathlib import Path
+_st, _bad = [], []
+for _t in tokenize.generate_tokens(io.StringIO(Path(D.__file__).read_text(encoding="utf-8")).readline):
+    if getattr(tokenize, "FSTRING_START", None) is None: break
+    if _t.type == tokenize.FSTRING_START:
+        if _st and _st[-1] == _t.string[-1]: _bad.append(_t.start[0])
+        _st.append(_t.string[-1])
+    elif _t.type == tokenize.FSTRING_END: _st.pop()
+assert not _bad, f"dashboard.py f-string nests its own quote (needs Python 3.12) at lines {sorted(set(_bad))}"
 print("dashboard #618 OK")
