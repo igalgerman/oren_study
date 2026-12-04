@@ -132,4 +132,37 @@ RC.record_session(r12, "orchestrator", "orch-hand", "/w/main")
 o = json.loads((r12 / "control_sessions.json").read_text())["orchestrator"]
 assert (o["model"], o["effort"]) == ("sonnet", "medium") and o["session"] == "orch-hand" and "orch-sid" in o["history"], o
 assert RC.record_session(r12, "orchestrator", "orch-new", "/w/main", model=("sonnet", "medium")) == "", "same model as before: no change line"
+
+# #1285 cloud runs as proxy records: mapped from stats events, no model call
+ev = lambda n, e, t, **k: {"ts": t, "issue": n, "event": e, **k}
+T0 = now - 7200
+ST = [ev(5, "start", T0), ev(5, "worker_done", T0 + 600), ev(5, "review_pass", T0 + 900, review_model="opus"), ev(5, "test_pass", T0 + 1080),
+      ev(6, "start", T0), ev(6, "worker_done", T0 + 300), ev(6, "review_fix", T0 + 420), ev(6, "worker_done", T0 + 600)]
+C = M.cloud_records(ST, T0 - 1)
+assert C and all(r["proxy"] and r["origin"] == "cloud" and r["tokens"] > 0 and r["session"] and r["model"] and r["ts"] for r in C), C
+assert {r["role"] for r in C} == {"#5 worker", "#5 reviewer", "#5 tester", "#6 worker", "#6 reviewer", "#6 fix"}, {r["role"] for r in C}   # never 'other'
+assert {r["role"]: r["tokens"] for r in C}["#5 worker"] == 10 * 20000, C            # raw tokens (hook unit: no model weight)
+assert M.unknown_pct(M.totals(C)) == 0
+# totals, meter_check, the daily page count them
+assert sum(M.totals(C).values()) == sum(r["tokens"] for r in C)
+assert "Fix:" not in M.meter_check(M.totals(C), 4.0)[1] and M.meter_check(M.totals(C), None)[0]
+assert "#5 worker" in M.report([dict(r, ts=now - 10) for r in C], [], now)
+# no double count: a run with a hook record (#5 local) is not counted again; reading twice = same totals
+H5 = [{"ts": T0 + 100, "session": "h5", "role": "#5 local", "tokens": 777, "event": "Stop"}]
+D = M.merge_cloud(H5, ST, T0 - 1)
+assert not any(r["role"].startswith("#5 ") and r.get("proxy") for r in D) and sum(1 for r in D if r.get("proxy")) == 3, D
+assert M.totals(M.merge_cloud(H5, ST, T0 - 1)) == M.totals(D) and M.totals(M.merge_cloud(D, ST, T0 - 1)) == M.totals(D)
+# meter_check says the estimated share, same token unit
+hook_t, tot_t = {"#1 local": 750}, {"#1 local": 750, "#5 worker": 250}
+okp, txt = M.meter_check(tot_t, 4.0, proxy=250); assert okp and "25% estimated (proxy" in txt and "raw tokens" in txt, txt
+assert "estimated" not in M.meter_check(hook_t, 4.0)[1]
+# a missing or broken stats file changes nothing and raises nothing
+assert M.cloud_records([], 0) == [] and M.cloud_records([{"ts": "x", "issue": 1, "event": "start"}, {"junk": 1}, "str", None], 0) == []
+assert M.merge_cloud(H5, None, 0) == H5
+rb = Path(tempfile.mkdtemp(prefix="runs-1285-")); (rb / "stats.jsonl").write_text("not json\n{broken")
+assert M.records_with_cloud(0, runs=rb) == [] and M.records_with_cloud(0, runs=rb / "nope") == []
+# tick uses them: only cloud runs, the meter moved -> no 'hooks recorded 0 tokens' alarm
+(Path(RUNS) / "usage_sessions.jsonl").write_text(""); (Path(RUNS) / "usage_monitor.json").unlink()
+(Path(RUNS) / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ST))
+out = []; M.tick(tell=out.append, now=now); assert out == [], out
 print("ok")
