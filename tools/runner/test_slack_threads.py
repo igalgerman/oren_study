@@ -88,6 +88,14 @@ db.handle(dm(DOT)); assert len(sent) == 1 and sent[0][0] == "inspector" and rid2
 db.handle(dm(DOT)); assert len(sent) == 1, "once"
 r3 = db.outbox({"op": "dot", "text": "slow", "by": "inspector"}); db.flush(); clk4[0] += 11 * 60; db.flush(); db.flush()
 assert len(sent) == 2 and "DOT NO ANSWER" in sent[1][1], "no answer within N minutes: one alarm to the inspector from the loop"
+# #1971 while an open P0 names the bridge: the dot no-answer alarms collapse to ONE per hour with a count; otherwise unchanged
+def _dot_alarms(p0, n=3):
+    al = []; c = [3000.0]; d = T.DotLink(P(), DOT, BOT, {}, clock=lambda: c[0], alarm=al.append, channel="CD", p0_open=lambda: p0)
+    for i in range(n): d.pending[f"dq-00000{i}"] = {"ts": str(i), "at": c[0]}
+    c[0] += 11 * 60; d.check(); d.check(); c[0] += 61 * 60; d.check(); d.check()
+    return al
+assert len(_dot_alarms(True)) == 1 and "3" in _dot_alarms(True)[0] and "DOT NO ANSWER" in _dot_alarms(True)[0], "P0 open: 3 ids in one hour = one alarm with count 3"
+assert len(_dot_alarms(False)) == 3, "no bridge P0: one alarm per request, unchanged"
 print("OK slack_threads")
 
 # ---------- #1867 the bridge loop calls Tiers and DotTasks; Roy's two-way requests (fake Slack client, temp private folder) ----------

@@ -88,6 +88,13 @@ class WS:
             if fin and op in (1, 0): m, self.msg = self.msg, b""; return m.decode("utf-8", "replace")
 
 # ---------- Slack web API (tokens only in the Authorization header) ----------
+def bridge_p0_open():
+    """#1971 True when an open P0 issue names the Slack bridge (gh; any failure = False, the alarm stays as it was)."""
+    try:
+        r = subprocess.run(["gh", "issue", "list", "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, timeout=30)
+        return r.returncode == 0 and any(re.search(r"slack.?bridge|\bbridge\b", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
+    except Exception: return False
+
 def api(method, token, **params):
     form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
     req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
@@ -208,7 +215,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857 factory-dot link: only with both ids and the private channel id
-        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock)
+        br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")

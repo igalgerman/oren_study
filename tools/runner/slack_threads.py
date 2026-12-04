@@ -46,7 +46,8 @@ class QuestionThreads:
 
 class DotLink:
     REPLY = re.compile(r"^FACTORY (OK|NO) (dq-[0-9a-f]{6})\b")
-    def __init__(self, post, dot_id, bot_id, st, clock=time.time, alarm=lambda m: None, cfg=None, channel=None):
+    def __init__(self, post, dot_id, bot_id, st, clock=time.time, alarm=lambda m: None, cfg=None, channel=None, p0_open=lambda: False):
+        self.p0_open = p0_open      # #1971 True while an open P0 issue names the Slack bridge
         self.post, self.dot_id, self.bot_id, self.st, self.clock, self.alarm = post, dot_id, bot_id, st, clock, alarm
         self.cfg = cfg or allow()["dot"]; self.channel = channel
         self.pending, self.queue, self.sent = st.setdefault("dot_pending", {}), st.setdefault("dot_queue", []), st.setdefault("dot_sent", [])
@@ -77,9 +78,19 @@ class DotLink:
         if not p or ev.get("thread_ts") != p["ts"]: return None
         del self.pending[m.group(2)]; return m.group(1), m.group(2)
     def check(self):
-        """One alarm (to the inspector) per request with no answer after answer_minutes. -> [ids]."""
+        """One alarm (to the inspector) per request with no answer after answer_minutes. -> [ids].
+        #1971 While an open P0 names the bridge, the alarms collapse: ONE per hour with a count of dot ids."""
         out = []
         for k, p in self.pending.items():
             if self.clock() - p["at"] > self.cfg["answer_minutes"] * 60 and not p.get("alarmed"):
-                p["alarmed"] = True; out.append(k); self.alarm(f"DOT NO ANSWER (#1857): request {k} has no FACTORY OK/NO after {self.cfg['answer_minutes']} min")
+                p["alarmed"] = True; out.append(k)
+                if self._p0(): self.st.setdefault("dot_collapsed", []).append(k); self.st.setdefault("dot_collapse_at", self.clock())
+                else: self.alarm(f"DOT NO ANSWER (#1857): request {k} has no FACTORY OK/NO after {self.cfg['answer_minutes']} min")
+        ids = self.st.get("dot_collapsed")
+        if ids and self.clock() - self.st["dot_collapse_at"] >= 3600:
+            self.alarm(f"DOT NO ANSWER (#1857): {len(ids)} dot ids have no FACTORY OK/NO (one alarm per hour while a bridge P0 is open)")
+            del self.st["dot_collapsed"], self.st["dot_collapse_at"]
         return out
+    def _p0(self):
+        try: return bool(self.p0_open())
+        except Exception: return False      # unknown = the alarm stays as it was
