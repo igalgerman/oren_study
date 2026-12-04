@@ -139,8 +139,23 @@ def ledger(row, runs=None):
         with open(p, "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
     except OSError: pass
 
+def quiet_sdk(os_name=None, anyio_mod=None):
+    """#2007: the Agent SDK starts claude.exe with anyio.open_process and no creationflags; under pythonw (no console) Windows opens a new visible
+    console titled 'claude'. Wrap open_process once so every SDK start (the run and its `-v` version check) carries CREATE_NO_WINDOW. Other OS: untouched."""
+    if (os_name or os.name) != "nt": return
+    if anyio_mod is None:
+        import anyio as anyio_mod
+    orig = anyio_mod.open_process
+    if getattr(orig, "_no_window_wrapped", False): return
+    async def open_process(command, **kw):
+        kw["creationflags"] = (kw.get("creationflags") or 0) | 0x08000000
+        return await orig(command, **kw)
+    open_process._no_window_wrapped = True
+    anyio_mod.open_process = open_process
+
 async def _sdk_query(prompt, options):
     """The real SDK stream; tests pass their own `query_fn` with the same shape."""
+    quiet_sdk()                                    # #2007: no console window for the claude the SDK starts
     from claude_agent_sdk import query
     async for m in query(prompt=prompt, options=options): yield m
 
