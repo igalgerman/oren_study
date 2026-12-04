@@ -66,9 +66,13 @@ def tick():
 W.tick = tick
 def sleep(_):
     if n[0] >= 10: raise SystemExit
-W.time.sleep = sleep
+class Clock:                                     # #2080: the loop's own `time` only; a global time.sleep fake also caught subprocess's poll sleeps (git rev-parse under load) and ended the loop early
+    def __init__(self, sleep): self.sleep = sleep
+    def __getattr__(self, k): return getattr(time, k)
+real_time = W.time; W.time = Clock(sleep)
 try: W.loop(False)
 except SystemExit: pass
+finally: W.time = real_time
 errs = [m for m in calls if "prune_if_due" in m]
 assert len(errs) == 1, calls                                       # logged once, not every minute
 assert len(reloads) == 1, reloads                                  # only the one real change reloaded (no loop)
