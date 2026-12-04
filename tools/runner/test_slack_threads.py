@@ -88,6 +88,18 @@ db.handle(dm(DOT)); assert len(sent) == 1 and sent[0][0] == "inspector" and rid2
 db.handle(dm(DOT)); assert len(sent) == 1, "once"
 r3 = db.outbox({"op": "dot", "text": "slow", "by": "inspector"}); db.flush(); clk4[0] += 11 * 60; db.flush(); db.flush()
 assert len(sent) == 2 and "DOT NO ANSWER" in sent[1][1], "no answer within N minutes: one alarm to the inspector from the loop"
+# #1990 the dot answers with a TOP-LEVEL `ROY ACK|NACK|RESULT <dq-id> [text]` (no FACTORY reply): it counts as the answer, once, only from the dot id
+def _top(db_, text, user=None, **kw): return db_.handle({"type": "events_api", "envelope_id": "E", "payload": {"event": {"type": "message", "channel": "CD", "user": user or DOT, "text": text, "ts": "9.9", **kw}}})
+for verb, extra in (("ACK", ""), ("NACK", " cannot"), ("RESULT", " all green")):
+    sent.clear(); lg = []; db.dot.log = lg.append
+    rq = db.outbox({"op": "dot", "text": f"top {verb}", "by": "inspector"}); db.flush(); rq = list(db.dot.pending)[-1]
+    _top(db, f"ROY {verb} {rq}{extra}", user="U0OTHER"); assert rq in db.dot.pending and sent == [], f"{verb}: another sender is ignored"
+    _top(db, f"ROY {verb} dq-000000{extra}"); assert rq in db.dot.pending and sent == [], f"{verb}: an unknown id does nothing"
+    _top(db, f"ROY {verb} {rq}{extra}"); assert rq not in db.dot.pending, f"{verb}: top-level answer clears the request (no alarm later)"
+    assert len(sent) == 1 and rq in sent[0][1] and verb in sent[0][1] and (verb != "RESULT" or "all green" in sent[0][1]), f"{verb}: shown to the inspector"
+    assert any(rq in l for l in lg), f"{verb}: logged with the id"
+    _top(db, f"ROY {verb} {rq}{extra}"); assert len(sent) == 1, f"{verb}: a second one is idempotent"
+sent.clear(); clk4[0] += 3600; db.flush(); assert not any("DOT NO ANSWER" in t for _, t in sent), "answered requests raise no no-answer alarm"
 # #1971 while an open P0 names the bridge: the dot no-answer alarms collapse to ONE per hour with a count; otherwise unchanged
 def _dot_alarms(p0, n=3):
     al = []; c = [3000.0]; d = T.DotLink(P(), DOT, BOT, {}, clock=lambda: c[0], alarm=al.append, channel="CD", p0_open=lambda: p0)
