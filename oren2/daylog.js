@@ -69,7 +69,7 @@ try{new MutationObserver(()=>{if(cur&&!cur.end&&document.body.classList.contains
 DL.wrap=()=>{Object.values(T.ACT).forEach(a=>{if(a._dl||typeof a.run!=='function')return;const r=a.run;a.run=function(...x){begin(a.id);return r.apply(this,x);};a._dl=1;});};
 /* path steps of an earlier day that he did not reach */
 function pathLeft(){const s=S(),dl=s.daily;if(!dl||!dl.t||dl.d===day()||dl.lg)return;dl.lg=1;
-  const L=logOf(dl.d);dl.t.forEach((x,i)=>{if(!dl.done[i]&&!/^(tog|rw):/.test(x))L.e.push([23*60+59,x,0,0,0,0,'s']);});}
+  const L=logOf(dl.d);dl.t.forEach((x,i)=>{if(!dl.done[i]&&!/^(tog|rw|ask):/.test(x))L.e.push([23*60+59,x,0,0,0,0,'s']);});}
 DL.pathLeft=pathLeft;
 
 /* ---------- for the parent ---------- */
