@@ -288,10 +288,11 @@ def merge_state(n, issue_comments, question_comments):
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
-    qs = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
-          and f"`review-{n}`" not in (c.get("body") or "")]
+    gq = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
+    qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
-    return "open" if gate(n, issue_comments, qs) else "closed"
+    # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
+    return "open" if gate(n, issue_comments, gq) else "closed"
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
