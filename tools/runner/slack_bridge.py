@@ -248,6 +248,7 @@ class Bridge:
         self.tasks = None            # #1867 tiers.DotTasks: for-dot issues = threads in factory-to-dot, the dot's replies, idle alarm
         self.dot_channel = ""        # #1884 id of the private factory-to-dot channel (the factory and the owner ask the dot; set by the glue from the private folder, never committed)
         self.dot_from_channel = ""   # #2010 id of the private factory-from-dot channel (the dot asks and reports to the owner and the factory)
+        self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
@@ -367,6 +368,10 @@ class Bridge:
                                "msg": ROY_HEADER + f"> (from roy, channel {chs}, ts {tss}, id {rid})\n" + note + quote(body)}
         for k in [k for k, v in self.roy.items() if v["answered"]][:-ROY_KEEP]: del self.roy[k]
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; self._post_answer(rid)
+        elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
+            try: res = self.dot_run(body)
+            except Exception: res = None; self.flag("out:dot-exec-failed")
+            if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else ""); return True
         self._send_roy(rid); return True
 
     def _send_roy(self, rid):
@@ -383,12 +388,13 @@ class Bridge:
         if self.tiers is not None: self.tiers._audit("roy", "T0", "roy_request", "done", "answered " + rid)
         return True
 
-    def answer(self, rid, verdict, reason=""):
+    def answer(self, rid, verdict, reason="", detail=""):
         """The inspector's FACTORY OK|NO <id> for a known open request, once. The line is built here (never typed by Slack) and filtered. -> answered|dropped."""
         r = self.roy.get(rid)
         if not r or r.get("prescreen") or verdict not in ("ok", "no"): return "dropped"      # #2044 a hard-stop refusal is final; any other answer may be corrected below
         why = " ".join(clean(reason).split())[:LINE_MAX - 60]
-        line = f"FACTORY OK {rid}" if verdict == "ok" else f"FACTORY NO {rid} {why or 'refused'}"
+        det = " ".join(clean(detail).split())[:LINE_MAX - 60]
+        line = (f"FACTORY OK {rid}" + (" " + det if det else "")) if verdict == "ok" else f"FACTORY NO {rid} {why or 'refused'}"
         bad = scan(line, self.names)
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
         if r.get("answer") == line: return "dropped"                                     # the same answer again: nothing new to post
