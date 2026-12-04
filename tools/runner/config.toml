@@ -200,6 +200,13 @@ credit_grant_date = "2026-12-03"
 credit_lanes_max = 3               # cap of parallel credit reviews
 console_balance_usd = 0            # optional: the owner's console value (one-line note); the alert says if ours differs by more than 5 USD
 
+# #1870 credit lane extra jobs (credit_jobs.py): when no review waits and the pace is "behind", the lane runs the next READ-ONLY Opus job (prompt files in
+# tools/runner/credit_jobs/); output is a proposal only (issues via tools/file.py, or ONE comment on a rolling issue). Same safety switches as the credit review table above.
+[credit_jobs]
+enabled = true                     # also needs the review table's enabled + autoreload_off_confirmed; false = no jobs
+queue = ["post_merge_audit", "kid_text", "test_gap", "docs_drift", "acceptance_drafts"]   # priority order; a job that finds nothing twice drops to the end
+max_budget_usd = 3.0               # per job run (the SDK stops the run at this cost; a cut-off run files nothing)
+
 # #1128 model + effort of each control session. EVERY restart path reads this when it starts one (recover.start_control: watchdog refresh,
 # closed or finished tab, recover.cmd, orchestrator.cmd). effort "" = no --effort flag (the session default). A change is logged in .runs/handoff.log.
 [control_models]
