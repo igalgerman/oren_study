@@ -126,6 +126,8 @@ The dot talks in exactly two private channels. `oren-tasks` and `oren-questions`
 - Test: `tools/runner/test_dot_ops.py` (allow-list, one deny test per hard stop, owner-id test, status from the script, add_task through file.py).
 
 ## Pre-screen decline list (#2044)
+
+#2231: an entry may have an `exclude` pattern; text it matches (e.g. "no credentials", "without any password or api key") is removed before the entry's `pattern` is tried, so naming a secret only to rule it out is not declined. A later answer to a pre-screen refusal is still dropped, but flagged `out:answer-after-prescreen` (never silent).
 The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `tools/runner/tiers.json` (data, case-insensitive regex per entry, edited by a human; tests: `test_relay_tiers.py` (each entry is still declined, harmless texts accepted), `test_slack_threads.py` (forwarded, not declined; corrected answer)). Words like shell, merge, approval, task, ping, status, check, delete, token alone never decline: everything not on the list is accepted and the inspector answers.
 
 | name | declines text about |

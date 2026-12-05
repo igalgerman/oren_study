@@ -587,3 +587,6 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .newdot{position:absolute;top:8px;inset-inline-end:8px;width:18px;height:18px;border-radius:50%;background:#ff4f81;border:3px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.35);pointer-events:none;animation:newpulse 1.8s ease-in-out infinite}
 @keyframes newpulse{50%{transform:scale(1.25)}}
 @media (prefers-reduced-motion:reduce){.newdot{animation:none}}
+
+/* #2216 K3: friendly signal for a tap on a dead area of the hub */
+.gdoors.nudge .gdoor{animation:dnudge .5s ease-in-out}@keyframes dnudge{0%,100%{transform:none}25%{transform:translateY(-8px)}50%{transform:none}75%{transform:translateY(-4px)}}

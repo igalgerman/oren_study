@@ -609,13 +609,22 @@ def refuse(why):
     OP.send("תשובה מהצ'אט נדחתה: ניסיון מסשן אחר (לא האינספקטור). לא נרשם כלום.")   # #896: console notice, else the phone push
     return 1
 
+CHAT_BUDGET_S = 25   # #2229: the whole chat-answer waits at most this on GitHub (open read + every record write); a write that does not fit is queued (post_or_queue)
+
 def chat_answer(key, text, quote):
-    """#803: the inspector records the owner's chat answer: one bot record per issue, nothing else. -> (exit code, message)."""
+    """#803: the inspector records the owner's chat answer: one bot record per issue, nothing else. -> (exit code, message).
+    #2229: one shared GitHub budget for the whole call (each read/write used to wait up to 60 s: ~7 calls hung past the 180 s timeout)."""
+    with R.ghcache.quick(CHAT_BUDGET_S): return _chat_answer(key, text, quote)
+
+def _chat_answer(key, text, quote):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
     if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
     ql = OQ.open_list()
-    if ql is None: return 2, "unreadable, retry: GitHub could not be read (this is not 'no open question')"   # #2093
+    if ql is None:                                       # #2229: GitHub slow/refused: the watchdog's own entry for this question (kept locally) still says which issues get the record
+        e = load().get(key)
+        if not e or e.get("answered"): return 2, "unreadable, retry: GitHub could not be read (this is not 'no open question')"   # #2093
+        ql = [{"key": key, "gates": e.get("gates", []), "text": e.get("text", ""), "window": f"#{e['issue']}" if e.get("issue") else ""}]
     info = next(({"issue": issue_no(q), "gates": q.get("gates", []), "text": q.get("text", ""), "window": q.get("window", "")} for q in ql if q["key"] == key), None)
     if not info: return 1, f"no open question {key}"
     if is_merge_ok(info):                                # #1299: the answer is one of the two options; his own words stay in the quote
@@ -631,6 +640,7 @@ def chat_answer(key, text, quote):
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
     log(f"chat answer recorded for {key} (in force at once)")
+    if OQ.queued_keys() & {key}: return 0, "recorded: in force at once (GitHub record queued, flush_pending posts it)"   # #2229
     return 0, "recorded: in force at once"
 
 def _issues_of(e): return [n for n in dict.fromkeys([e.get("issue", 0), *e.get("gates", [])]) if n]
