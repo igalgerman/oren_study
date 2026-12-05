@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """#2440 the Factory delivers a finished report into the PRIVATE Slack channel (the Dot has no plain HTTPS GET; owner rule 5 Dec: kid data OK in private Slack, never GitHub).
-deliver(report_id, text, post, read_back, state_dir, scan=None, retries=2):
+deliver(report_id, text, post, read_back, state, scan=None, retries=2, save=None):
+- state is a dict (the bridge's persisted state; `save()` is called after a change);
 - text is cut into numbered parts `REPORT <id> part N of M` (no cut, no limit on M), each <= CAP characters;
 - a part the privacy scan blocks is NOT posted and NOT dropped silently: a `BLOCKED` line lists part number + reason (never the text);
 - every post is read back (read_back() -> list of message texts); only missing parts are retried (`retries` extra rounds);
 - not complete -> one `INCOMPLETE` line listing missing and blocked parts, and NO receipt; complete -> one `RECEIPT` line;
-- one `READY` notification per report and one receipt, kept by a marker file per report: a second send posts nothing.
+- one `READY` notification per report and one receipt, kept by a marker per report in `state`: a second send posts nothing.
 The channel must be the verified private one (slack_bridge data_ok, #2425); the caller passes post/read_back bound to it. Play data stays out of GitHub: only the status dict goes back."""
-import json, re
-from pathlib import Path
+import re
 CAP = 900
 
 def _split(text, room):
@@ -27,18 +27,18 @@ def build_parts(report_id, text):
     ch = _split(text, room); n = len(ch)
     return [f"REPORT {report_id} part {i} of {n}\n{c}" for i, c in enumerate(ch, 1)]
 
-def deliver(report_id, text, post, read_back, state_dir, scan=None, retries=2):
+def deliver(report_id, text, post, read_back, state, scan=None, retries=2, save=None):
     rid = re.sub(r"[^\w.-]", "_", str(report_id))
-    f = Path(state_dir) / f"{rid}.json"
-    st = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    def save(): f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(st), encoding="utf-8")
+    st = state.setdefault(rid, {})
+    save = save or (lambda: None)
     if st.get("receipt"): return {"status": "already", "parts": st.get("parts", 0), "missing": [], "blocked": []}
     parts = build_parts(rid, text); n = len(parts)
-    blocked = [(i, scan(p)) for i, p in enumerate(parts, 1) if scan and scan(p)]
+    blocked = [(i, w) for i, w in ((i, scan(p) if scan else None) for i, p in enumerate(parts, 1)) if w]
     bset = {i for i, _ in blocked}
     st["parts"] = n
     if not st.get("ready"):
-        post(f"REPORT {rid} READY: {n} part(s) in this private channel"); st["ready"] = True; save()
+        try: post(f"REPORT {rid} READY: {n} part(s) in this private channel"); st["ready"] = True; save()
+        except Exception: pass                          # not marked: the next send notifies again
     def seen():
         try: return set(read_back())
         except Exception: return set()

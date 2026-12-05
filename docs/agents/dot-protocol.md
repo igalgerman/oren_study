@@ -91,4 +91,5 @@ The Dot has NO plain HTTPS GET, so there is no drop read tool (`/api/drop` is no
 - One `REPORT <id> READY: N part(s)` notification per report, then `REPORT <id> part N of M` posts (each <= 900 characters, no silent cut, any M). Every part is read back.
 - Missing part: only that part is posted again. Part blocked by the privacy scan (for example a long file name read as a secret): not posted, not dropped; a `BLOCKED` line gives part number and reason, never the text.
 - Anything missing or blocked: one `INCOMPLETE: missing [...]; blocked [...]` line and NO receipt. When every part is read back: one `RECEIPT` line. A marker file per report makes a second send post nothing.
-- The Dot's reply to the dummy proof: only the first line of the report, in the private channel.
+- Caller: `slack_io.py report --id <id> --text <report>` (inspector) queues the outbox op `report`; the bridge refuses unless the dot channel is on the verified private allow-list (#2425), posts the parts and reads them back through the channel history. The marker per report lives in the bridge state.
+- PENDING (not proven yet): the Dot's reply to the dummy proof (only the first line of the report, in the private channel). It needs one live run with `dummy-delivery-1` after merge; until then this line is a plan, not a fact.
