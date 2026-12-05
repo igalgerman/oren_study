@@ -36,8 +36,8 @@ def site(read=200, write=403, mcp=403, url=401):
         return {"/api/log/raw?n=1": read, "/api/log/health": write, "/api/mcp": mcp}.get(path, 404)
     probe.seen = seen; return probe
 
-def run(fake, probe=None, **kw):
-    home = Path(tempfile.mkdtemp(prefix="h2091-")); lines = []
+def run(fake, probe=None, home=None, **kw):
+    home = home or Path(tempfile.mkdtemp(prefix="h2091-")); lines = []
     rc = m.main(call=fake, probe=probe or site(), gen=lambda: KEY, home=home, tok=kw.pop("tok", "fake-token"), wait=0, tries=3, out=lines.append, **kw)
     return rc, "\n".join(lines), home
 
@@ -76,6 +76,28 @@ assert len(list((home / "backups" / "2091_dot_read_key").glob("*.json"))) == 1 a
 assert rc == 0 and f.names == {"OTHER"} and f.sent[0]["deployment_configs"]["production"]["env_vars"] == {"DOT_READ_KEY": None} and ("POST", "/deployments/old1/retry") in f.log, o
 f = Fake(["OTHER"]); rc, o, _ = run(f, revoke=True); assert rc == 0 and not f.writes() and "already revoked" in o
 rc, o, _ = run(Fake(["DOT_READ_KEY"], retry_ok=False), revoke=True); assert rc == 2 and "REDEPLOY FAILED" in o
+
+# ---- #2192: retry answers 4xx -> status + error text, no key, exit 2; marker holds no key; plain rerun recovers ----
+class Refuse(Fake):
+    fallback = False
+    def __call__(self, method, path, body=None):
+        if method == "POST" and path.endswith("/retry"): self.log.append((method, path)); return 403, {"errors": [{"message": "Authentication error 10000"}]}
+        if method == "POST" and path == "/deployments": self.log.append((method, path)); return (200, {"result": {"id": "new1"}}) if self.fallback else (400, {"errors": [{"message": "no git source"}]})
+        return super().__call__(method, path, body)
+f = Refuse(); rc, o, home = run(f)
+assert rc == 2 and "HTTP 403" in o and "Authentication error 10000" in o and "HTTP 400" in o and "no git source" in o and KEY not in o, (rc, o)
+mk = list((home / "pending").glob("*.pending")); assert len(mk) == 1 and KEY not in mk[0].read_text(), "marker pending, holds no key"
+assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")]
+n = len(f.writes()); rc, o, _ = run(f, home=home, check=True); assert rc == 0 and "PENDING" in o and len(f.writes()) == n, o
+# second run, no flags: the secret exists + marker pending -> new key, deploy, verify, printed once, marker gone
+f2 = Fake(f.names); lines = []
+rc = m.main(call=f2, probe=site(), gen=lambda: "dotk_SECOND_" + "y" * 30, home=home, tok="t", wait=0, tries=3, out=lines.append); o = "\n".join(lines)
+assert rc == 0 and o.count("dotk_SECOND_") == 1 and "Verified" in o and not list((home / "pending").glob("*.pending")), o
+assert f2.sent[0]["deployment_configs"]["production"]["env_vars"]["DOT_READ_KEY"]["value"].startswith("dotk_SECOND_")
+# fallback path works when retry is refused but a new deployment is allowed
+f = Refuse(); f.fallback = True; rc, o, home = run(f); assert rc == 0 and "refused" in o and o.count(KEY) == 1, o
+# without the marker an existing key is still left alone
+f = Fake(["DOT_READ_KEY"]); rc, o, _ = run(f); assert rc == 1 and not f.writes()
 
 # ---- flags: unknown = exit 2 before any change; the file never prints a key by itself ----
 env = {**os.environ, "CLOUDFLARE_API_TOKEN": "", "OREN_ENV": str(Path(tempfile.mkdtemp()) / "none.env"), "OREN_HOME": tempfile.mkdtemp()}

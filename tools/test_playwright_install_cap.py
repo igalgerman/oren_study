@@ -38,6 +38,12 @@ def main():
         bad.append("tests.yml: console job has no timeout-minutes")
     elif caps and int(m.group(1)) * 60 < caps[0] + 3 * caps[-1] + 120:
         bad.append(f"tests.yml: console timeout-minutes {m.group(1)} cannot hold the deps try ({caps[0]}s) + 3 fallback tries ({caps[-1]}s) plus the suites")
+    # #2177: the tools job runs the python tool tests TWICE (~5 min each); a 10 min cap cancelled main at 9m58s ("cancelled", no assertion failed)
+    m = re.search(r"\n  tools:\n(?:.*\n)*?    timeout-minutes:\s*(\d+)", txt)
+    if not m:
+        bad.append("tests.yml: tools job has no timeout-minutes")
+    elif int(m.group(1)) < 15:
+        bad.append(f"tests.yml: tools timeout-minutes {m.group(1)} leaves no headroom over two ~5 min passes (need >= 15)")
     if bad:
         print("FAIL:\n  " + "\n  ".join(bad))
         return 1
