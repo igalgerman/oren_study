@@ -809,7 +809,7 @@ def _age_min(iso, now):
     try: return (now - calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))) / 60   # GitHub times are UTC
     except (TypeError, ValueError): return 0
 
-def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0)):
+def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=()):
     """Pure (#117): -> list of (key, text). issues: open, labels as names; prs: open (number, title, updatedAt);
     free_since = epoch when 'free lane + startable work' was first seen (None = not now);
     finish = (finished, started) by the runner in 24 h (stats.finish_rate, #148)."""
@@ -817,7 +817,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0)):
     done, started = finish
     if started and done / started < 0.5:
         out.append(("finish", f"runner finished on its own only {done} of {started} issues in 24 h ({100 * done / started:.0f}%, goal 80%)"))
-    running = sum("in-progress" in i["labels"] for i in issues)
+    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)   # #2329: a run past its PR open holds no lane
     if free_since is not None and now - free_since >= FREE_MIN * 60:
         out.append(("free", f"{max_parallel - running} lane(s) free for {int((now - free_since) / 60)} min while work is ready"))
     for p in prs:
@@ -838,6 +838,15 @@ def cloud_stuck_alarms(rows, now, stuck_hours):
             out.append((f"cl{c['n']}", f"cloud lane #{c['n']} has had no activity for {m / 60:.1f} h (stuck_hours {stuck_hours:g}; state {c.get('state', '?')})"))
     return out
 
+IDLE_LOG = R.RUNS / "idle_lanes.jsonl"
+
+def record_idle(now, running, allowed, ready, path=None):
+    """#2329: one sample per alarm pass (10 min): idle lanes = free lanes while ready work exists. dot_reads.throughput sums them (status: idle lane-hours)."""
+    try:
+        with open(path or IDLE_LOG, "a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"ts": now, "idle": max(0, min(allowed - running, ready))}) + "\n")
+    except OSError as e: log(f"idle sample not saved: {e!r}")
+
 def alarms_once(now=None):
     now = now or time.time()
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
@@ -845,8 +854,10 @@ def alarms_once(now=None):
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
-    running = sum("in-progress" in i["labels"] for i in issues)
-    free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes()))
+    off = {i["number"] for i in issues if "in-progress" in i["labels"] and R.off_lane(i["number"])}   # #2329: lanes count runs, not PRs waiting
+    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)
+    free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes(), off=off))
+    record_idle(now, running, R.total_lanes(), R.ready_count(issues))
     if not free: _alarm["free_since"] = None
     elif _alarm["free_since"] is None: _alarm["free_since"] = now
     try:
@@ -856,7 +867,7 @@ def alarms_once(now=None):
     import stats
     finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now)    # #148
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
-    return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish, off) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 FINISH_STATE = R.RUNS / "finish_alarm.json"   # on disk: a watchdog restart must not resend it

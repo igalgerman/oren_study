@@ -157,6 +157,17 @@ _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
 assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["bl8"], "later removed: alarm again"
 print("ok #1410 later raises no blocked alarm")
+# #2329: runs past PR open (off) hold no lane: the idle alarm counts lanes running, not PRs waiting
+_o = [{"number": n, "labels": ["in-progress"], "updatedAt": "2026-11-26T05:59:00Z"} for n in (21, 22, 23)]
+assert W.idle_alarms(_o, [], _now, None, 3) == [] and "0 lane(s) free" in W.idle_alarms(_o, [], _now, _now - 20 * 60, 3)[0][1]
+assert [k for k, _ in W.idle_alarms(_o, [], _now, _now - 20 * 60, 3, off={21, 22})] == ["free"]
+assert "2 lane(s) free" in W.idle_alarms(_o, [], _now, _now - 20 * 60, 3, off={21, 22})[0][1]
+import tempfile as _tf, json as _js, os as _os
+_ip = _os.path.join(_tf.mkdtemp(), "idle.jsonl"); W.record_idle(_now, 1, 4, 10, _ip); W.record_idle(_now, 4, 4, 10, _ip); W.record_idle(_now, 1, 4, 1, _ip)
+assert [_js.loads(l)["idle"] for l in open(_ip)] == [3, 0, 1]
+_src = open(W.R.__file__, encoding="utf-8").read(); _k = _src.index("worker said DONE but no open PR")
+assert "mark_pass(n)" in _src[_k:_k + 700], "#2329: the lane is released right after the PR is open"
+print("ok #2329 idle alarm counts lanes, samples recorded")
 # #148: the idle alarm notes a runner finish rate under 50% (24 h)
 _fa = W.idle_alarms([], [], _now, None, 3, finish=(2, 5))
 assert _fa == [("finish", "runner finished on its own only 2 of 5 issues in 24 h (40%, goal 80%)")], _fa
