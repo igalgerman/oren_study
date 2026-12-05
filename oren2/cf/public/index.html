@@ -14490,7 +14490,7 @@ function mathRound(back){const st=ST();
   function after(){if(err===0&&!xfer){xfer=true;const t=C.transferQ(parts[0].sk,parts[0].lv);t.extra=true;t.title='עוֹד אֶחָד, בְּהֶקְשֵׁר חָדָשׁ';qs.push(t);N++;go();return;}end();}
   /* #2388 optional puzzle after mastery: offered once a day, skippable; one sum, two ways */
   function offerPuzzle(fin){T.hudT('🧩 אֶתְגָּר',T.progressBar(N,N));wrap.innerHTML='';const txt='אֶתְגָּר: אֶפְשָׁר לִפְתֹּר סְכוּם אֶחָד בִּשְׁתֵּי דְּרָכִים. רוֹצֶה לְנַסּוֹת?';
-    const box=h('div','prq tqc pzoffer',`<div class="qq">${txt}</div>`);const go1=h('button','bigbtn pzgo',O.ICON.play+'<span>בּוֹא נְנַסֶּה</span>');const sk=h('button','pzskip','לֹא עַכְשָׁו');
+    const box=h('div','prq tqc pzoffer',`<div class="qq">${txt}</div>`);const go1=h('button','bigbtn pzgo','<span>🧩 בּוֹא נְנַסֶּה</span>');const sk=h('button','pzskip','לֹא עַכְשָׁו');
     go1.onclick=()=>{sfx.pop(2);ask(C.puzzleQ(),0,1,'🧩 שְׁתֵּי דְּרָכִים',r=>{if(r){O.persist();return;}fin();},'puzzle');};sk.onclick=()=>{sfx.pop(1);fin();};
     box.append(go1,sk);wrap.appendChild(box);O.sayNow=plain(txt);T.setKey(e=>{if(e.key==='Enter')go1.click();});}
   function end(){T.setKey(null);let msg='';parts.forEach(p=>{const r=C.done(p.sk);if(r&&r.up>=2)msg='🚀 קָפַצְתָּ שְׁנֵי שְׁלַבִּים!';else if(r&&r.up===1&&!msg)msg='🎉 עָלִיתָ שָׁלָב!';});if(KN)KN.end('math');
