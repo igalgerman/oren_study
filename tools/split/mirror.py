@@ -116,10 +116,13 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
     if st["stopped"]: return "stopped"
     head = infra_head(src)
     if st["pr"]:                                                  # one PR in flight: its state is the ONE call of this tick
-        rc, out = run(["gh", "pr", "view", str(st["pr"]), "--repo", game_repo, "--json", "state"])
+        rc, out = run(["gh", "pr", "view", str(st["pr"]), "--repo", game_repo, "--json", "state,autoMergeRequest"])
         if rc: return f"cannot read PR #{st['pr']} ({out[:80]})"
-        s = (json.loads(out).get("state") or "") if out.strip().startswith("{") else ""
-        if s == "OPEN": return lag_check(st, say, now) or f"PR #{st['pr']} still open"
+        d = json.loads(out) if out.strip().startswith("{") else {}
+        s = d.get("state") or ""
+        if s == "OPEN":
+            note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
+            return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
         pr = st["pr"]; st["pr"] = None; st["seen"] = ""
         if s != "MERGED": save(st); return pause(st, f"PR #{pr} was closed without merging", say, head[:12]) or "paused"
         save(st)
@@ -182,14 +185,19 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     if not m: pause(st, "PR opened but its number is unknown: " + (url or "")[:80], say, head[:12]); return "paused: no pr number"
     num = int(m[1]); st["pr"] = num; save(st)
     run(["gh", "api", f"repos/{game_repo}/issues/{num}/labels", "-f", f"labels[]={LABEL}"])
-    run(["gh", "pr", "merge", str(num), "--repo", game_repo, "--auto", "--squash"])
+    arm_auto_merge(num, run, game_repo)                           # a refused call is not lost: the next tick sees no autoMergeRequest and re-arms
     return f"mirror PR #{num} for {rng}"
 
+def arm_auto_merge(num, run, game_repo):
+    """#2273: arm auto-merge and CHECK the result. -> '' when armed, else a short note (the tick tries again next time)."""
+    rc, out = run(["gh", "pr", "merge", str(num), "--repo", game_repo, "--auto", "--squash"])
+    return "" if not rc else f" (auto-merge arm refused: {(out or '')[:60]}; retry next tick)"
+
 def lag_check(st, say, now):
-    """ONE alarm per episode when the lag is over 30 min while no mirror PR is open or the mirror is paused. -> '' (keeps the caller's text)."""
-    if st["behind_since"] and not st["lag_alarmed"] and now - st["behind_since"] > LAG_ALARM_MIN * 60 and (not st["pr"] or st["paused"]):
+    """ONE alarm per episode when the lag is over 30 min, whatever the cause: no PR, paused, or a mirror PR open and stuck (#2273). -> '' (keeps the caller's text)."""
+    if st["behind_since"] and not st["lag_alarmed"] and now - st["behind_since"] > LAG_ALARM_MIN * 60:
         st["lag_alarmed"] = True; save(st)
-        say(f"MIRROR lag over {LAG_ALARM_MIN} min with no mirror PR open or the mirror paused")
+        say(f"MIRROR lag over {LAG_ALARM_MIN} min" + (f": mirror PR #{st['pr']} is open and stuck" if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"))
     return ""
 
 def resume():
