@@ -2,6 +2,7 @@
 // Part 1: the worker bundle with an in-memory SQLite standing in for D1 (batching, validation, summary, prune, write budget).
 // Part 2: the real page served by that worker in a browser: play two questions, then the summary shows them; buffer cap, session cap, no retry loop.
 const L = require('./lib');
+const W = require('./walk');
 const path = require('path'), http = require('http');
 const { chromium } = require('playwright');
 const { DatabaseSync } = require('node:sqlite');
@@ -311,7 +312,8 @@ function fakeD1() {
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0, '');
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
-  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
+  ok('#2306 real answer taps (pad keys, choice buttons) are not flagged dead', K('tap').length >= 3 && K('tap').every(e => !e.dead), JSON.stringify(K('tap').filter(e => e.dead).slice(0, 2)));
+  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot', 'gv', 'dead', 'early'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
   ok('performance: page load time', K('perf').length === 1 && K('perf')[0].load > 0, JSON.stringify(K('perf')));
   ok('no personal data or kid text: no Hebrew in any event', !/[א-ת]/.test(JSON.stringify(raw)));
   // errors, console errors/warnings and rejections carry a small state snapshot
@@ -632,9 +634,55 @@ function fakeD1() {
     await p4.goto(BASE + '/'); await p4.waitForFunction(() => window.OREN && window.__EV, null, { timeout: 20000 });
     await p4.waitForFunction(() => window.OREN.evBuf().filter(e => e.k === 'famretry').length >= 2, null, { timeout: 15000 }).catch(() => {});
     down = false; await p4.waitForFunction(() => window.OREN.evBuf().some(e => e.k === 'famretry' && e.ok === 1), null, { timeout: 15000 }).catch(() => {});
-    const fr = await p4.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'famretry').map(e => [e.n, e.ok, e.st | 0, Object.keys(e).filter(k => !['s', 'm', 'i', 't', 'k', 'n', 'ok', 'st', 'wait', 'bot'].includes(k)).join()]));
+    const fr = await p4.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'famretry').map(e => [e.n, e.ok, e.st | 0, Object.keys(e).filter(k => !['s', 'm', 'i', 't', 'k', 'n', 'ok', 'st', 'wait', 'bot', 'gv'].includes(k)).join()]));
     ok('#1927 family read fails then works -> famretry per retry (n, ok:0 + status), then one with ok:1; numbers only', fr.length >= 3 && fr.slice(0, -1).every((x, i) => x[0] === i + 1 && x[1] === 0) && fr[fr.length - 1][1] === 1 && fr.every(x => !x[3]), JSON.stringify(fr));
     await c4.close(); }
+  // #2306 observability: how play started, attempt ids, one sync outcome per attempt, first input, dead taps, coaching, game version
+  { const c5 = await b.newContext(L.VIEWPORT); await c5.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; });
+    const p5 = await c5.newPage(); await p5.goto(BASE + '/'); await p5.waitForFunction(() => window.OREN && window.__EV && window.OREN.evMission, null, { timeout: 20000 }); await L.noCoach(p5);
+    const r = await p5.evaluate(async () => { const O = window.OREN, E = window.__EV, out = {}; const n0 = E.n, ev = () => O.evBuf().filter(e => e.i > n0);
+      // plan: no tap before it; child: a tap just before; replay: the mission already has stars
+      O.evMission('t2306-a'); const btn = document.createElement('button'); btn.id = 't2306b'; document.body.appendChild(btn); btn.click(); O.evMission('t2306-b');
+      O.save.tl = O.save.tl || {}; O.save.tl['t2306-c'] = { s: 2 }; O.evMission('t2306-c');
+      out.mis = ev().filter(e => e.k === 'mis').map(e => [e.m, e.how, !!e.att]);
+      // end + duplicate end of one attempt: stored once
+      const att = E.att; O.track('mdone', { st: 3 }); O.track('mdone', { st: 3 }); out.done = ev().filter(e => e.k === 'mdone' && e.att === att).length;
+      // first input after a question opens, once per question
+      O.evQ && O.evQ('k2306'); btn.click(); btn.click(); out.fi = ev().filter(e => e.k === 'fi').map(e => [typeof e.ms, !!e.att]);
+      // dead tap (nothing there) and a wrong tap (too soon after a question opened)
+      const n1 = E.n; document.body.click(); out.dead = O.evBuf().filter(e => e.i > n1 && e.k === 'tap').map(e => e.dead | 0);
+      // coaching prompt: one line when shown, timestamps only
+      O.evCoach && O.evCoach('hint'); out.coach = ev().filter(e => e.k === 'coach').map(e => [e.what, typeof e.t]);
+      // sync outcome: one per attempt, never twice for the same attempt
+      O.evSyncOut && (O.evSyncOut('save', 1, 0, 500), O.evSyncOut('save', 1, 0, 500), O.evSyncOut('save', 2, 1)); out.sout = ev().filter(e => e.k === 'sout').map(e => [e.sa, e.out, e.n]);
+      // the game version on every event
+      out.noGv = ev().filter(e => !e.gv).map(e => e.k); out.gvOk = ev().every(e => e.gv === window.__BUILD);
+      return out; });
+    ok('#2306 how play started: plan / child / replay', JSON.stringify(r.mis) === JSON.stringify([['t2306-a', 'plan', true], ['t2306-b', 'child', true], ['t2306-c', 'replay', true]]), JSON.stringify(r.mis));
+    ok('#2306 a duplicate result of one attempt is stored once', r.done === 1, String(r.done));
+    ok('#2306 first input logged once per question, ms only', JSON.stringify(r.fi) === JSON.stringify([['number', true]]), JSON.stringify(r.fi));
+    // #2306 review: real taps on a drawing, on a tile whose handler is set in code, and on a real answer key are NOT dead
+    await p5.evaluate(() => { const O = window.OREN; O.evMission('t2306-live'); const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); sv.id = 't2306sv'; sv.setAttribute('width', '60'); sv.setAttribute('height', '60'); sv.style.cssText = 'position:fixed;left:10px;top:10px;z-index:99999'; sv.innerHTML = '<circle cx="30" cy="30" r="25" fill="red"/>'; document.body.appendChild(sv);
+      const tl = document.createElement('div'); tl.id = 't2306tile'; tl.textContent = 'x'; tl.style.cssText = 'position:fixed;left:100px;top:10px;width:60px;height:60px;z-index:99999;cursor:pointer;background:#ccc'; tl.addEventListener('click', () => {}); document.body.appendChild(tl); window.__n2306 = window.__EV.n; });
+    await p5.mouse.click(40, 40); await p5.mouse.click(130, 40);
+    const live = await p5.evaluate(() => window.OREN.evBuf().filter(e => e.i > window.__n2306 && e.k === 'tap').map(e => [e.tg, e.dead | 0]));
+    ok('#2306 a tap on a drawing and on a code-handled tile is not dead', live.length === 2 && live.every(x => !x[1]), JSON.stringify(live));
+    ok('#2306 a tap on nothing is flagged dead', JSON.stringify(r.dead) === '[1]', JSON.stringify(r.dead));
+    ok('#2306 coaching prompt logged when shown', JSON.stringify(r.coach) === JSON.stringify([['hint', 'number']]), JSON.stringify(r.coach));
+    ok('#2306 one sync outcome per attempt (fail, then ok)', JSON.stringify(r.sout) === JSON.stringify([['save1', 'fail', 1], ['save2', 'ok', 2]]), JSON.stringify(r.sout));
+    ok('#2306 every event carries the game version', r.gvOk && !r.noGv.length, r.noGv.join());
+    // rule on every screen (#745): walk the screens, list those whose events miss the version or whose taps are not flagged
+    const ids = await p5.evaluate(() => Object.keys(window.TAL.ACT)); const sk = [];
+    const w = await W.walkScreens(ids.concat(['home']), async id => { await p5.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openHub(); });
+        await p5.evaluate(id => { if (id === 'home') return window.OREN.showMap(); const T = window.TAL; T.ACT[id].run(() => T.openHub()); }, id); await sleep(60); },
+      async id => { // every event of the screen carries the version; a real tap on its first visible button (not back/home) is never flagged dead
+        const bad = await p5.evaluate(() => window.OREN.evBuf().filter(e => !e.gv).length); if (bad) return bad + ' events without game version';
+        const r = await p5.evaluate(() => { const bt = [...document.querySelectorAll('button')].find(e => !/^btn(Back|Home)$/.test(e.id) && e.offsetParent !== null && !e.disabled && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 0);
+          if (!bt) return null; const n = window.__EV.n; const q = bt.getBoundingClientRect(); const x = q.x + q.width / 2, y = q.y + q.height / 2; const top = document.elementFromPoint(x, y); if (!top) return null; top.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          const t = window.OREN.evBuf().filter(e => e.i > n && e.k === 'tap'); return t.length ? (t[0].dead ? 'dead' : 'live') : null; });
+        return r === 'dead' ? 'a tap on its button is flagged dead' : true; });
+    res.push(W.walkLine('#2306 every screen: events carry the version, taps on its button are not dead', w));
+    await c5.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }
