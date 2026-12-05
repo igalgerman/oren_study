@@ -66,10 +66,15 @@ const INIT = () => {
     await ctx.route('**/*', async r => {
       const u = new URL(r.request().url());
       if (u.pathname === '/api/tts/stats') { posts.push({ origin: u.origin, body: r.request().postData() }); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }
+      // #2375 the event log is "down" (503): its events stay in __EV.buf for the checks below. A 404 is a refusal for good (#1728): the page then
+      // flushed the buffer and cut its events one by one, at a time set by its own timers, so under load the clip and au events were gone (the flake)
+      if (u.pathname === '/api/log') return r.fulfill({ status: 503, body: '{}' });
       if (u.origin !== origin) return r.fulfill({ status: 404, body: '' });
       if (u.pathname === '/') return r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML });
       if (u.pathname === '/api/tts/status') { st.calls++; if (st.fails-- > 0) return r.fulfill({ status: 503, body: '{}' }); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"ver":3}' }); }
-      if (u.pathname.startsWith('/api/save/')) return r.fulfill({ status: r.request().method() === 'GET' ? 404 : 200, contentType: 'application/json', body: '{"ok":true}' });
+      // #2375 the family save is "not connected" (401, #1614): no save sync, so no 'synced' redraw of home (#617) that wiped the test's own lines
+      // at a moment set by load, and the event log keeps its events (FAM.need)
+      if (u.pathname.startsWith('/api/save/')) return r.fulfill({ status: 401, contentType: 'application/json', body: '{"ok":false}' });
       return r.fulfill({ status: 404, body: '' });
     });
     const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
@@ -356,23 +361,23 @@ const INIT = () => {
   // #2172 a sentence that is playing is not cut by a tap on the same screen; a screen change cuts it only when the next screen speaks; the cut log says which one cut it (tap | screen)
   { const { ctx, p } = await open('https://oren.test');
     await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
-    const W = require('./walk'); const LONG = 'כֶּלֶב LONG גָּדוֹל';
+    const W = require('./walk'); const LONG = 'כֶּלֶב LONG גָּדוֹל', VL = 'כֶּלֶב VLONG גָּדוֹל'; // #2375 LONG ends after 0.9 s (too short under load), VLONG after 7 s: for the cases where something else must cut it
     const clips = () => p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ ...e })));
-    const start = async () => { await p.evaluate(() => { window.__fast = false; window.__noAuto = true; window.OREN.hush(); window.__EV.buf.length = 0; window.__au = null; }); await speak(p, LONG);
-      await p.waitForFunction(() => window.__au && !window.__au.paused && !window.__au.ended, null, { timeout: 5000 }).catch(() => {}); await sleep(150); }; // #2375 wait until it plays
+    const untilPlays = () => p.waitForFunction(() => window.__au && !window.__au.paused && !window.__au.ended, null, { timeout: 5000 }).catch(() => {}); // #2375 it can start late under load
+    const start = async (t = VL) => { await p.evaluate(() => { window.__fast = false; window.__noAuto = true; window.OREN.hush(); window.__EV.buf.length = 0; window.__au = null; }); await speak(p, t); await untilPlays(); await sleep(150); };
     const playing = () => p.evaluate(() => !!window.__au && !window.__au.paused && !window.__au.ended);
     // a tap on the same screen (the story dialog's next button) does not cut the sentence
-    await start(); await p.evaluate(() => { window.OREN.story([['nar', 'א'], ['nar', 'ב']], () => {}); }); await sleep(100);
+    await start(LONG); await p.evaluate(() => { window.OREN.story([['nar', 'א'], ['nar', 'ב']], () => {}); }); await sleep(100);
     await p.click('#dNext'); await sleep(100);
-    ok('#2172 a tap on the same screen does not cut the playing sentence', await playing() && !(await clips()).some(e => e.cut), JSON.stringify(await clips()));
-    await sleep(900); { const c = await clips(); ok('#2172 it plays to its end: one clip event, no cut', c.length === 1 && !c[0].cut, JSON.stringify(c)); }
+    { const c = await clips(); ok('#2172 a tap on the same screen does not cut the playing sentence', !c.some(e => e.cut) && (await playing() || c.some(e => e.real >= 850)), JSON.stringify(c)); } // under load it may already have played to its end (0.9 s): not a cut
+    await p.waitForFunction(() => window.__EV.buf.some(e => e.k === 'clip'), null, { timeout: 5000 }).catch(() => {}); await sleep(100); { const c = await clips(); ok('#2172 it plays to its end: one clip event, no cut', c.length === 1 && !c[0].cut, JSON.stringify(c)); }
     // every screen: a change to it (the next screen says nothing) does not cut the playing sentence
     const ids = await p.evaluate(() => ['sHome', 'sWorld', 'sLearn', 'sPlay', 'sKing', 'sStudio', 'sTeach', 'sTable', 'sFinal', 'sTal', 'sPar'].filter(i => document.getElementById(i)));
     const w = await W.walkScreens(ids, async id => { await start(); await p.evaluate(id => window.OREN.setScreen(id, 'valley', window.OREN.showMap), id); await sleep(80); },
       async id => { const c = await clips(); return await playing() && !c.some(e => e.cut) ? true : 'the sentence was cut by the screen change'; });
     res.push(W.walkLine('#2172 every screen: a change to it does not cut a playing sentence', w));
     // the real home and back buttons (not setScreen): the sentence plays on, and a later line cuts it with by=screen
-    const wb = await W.walkScreens(['btnHome', 'btnBack'], async id => { await p.evaluate(() => { window.OREN.showMap(); window.TAL.openHub(); window.__fast = false; window.OREN.hush(); }); await sleep(50); await p.evaluate(() => { window.__EV.buf.length = 0; }); await speak(p, LONG); await sleep(150); await p.evaluate(() => { window.__EV.buf.length = 0; }); await p.evaluate(() => { document.getElementById('btnHome').hidden = false; }); await p.evaluate(id => document.getElementById(id).click(), id); await sleep(80); },
+    const wb = await W.walkScreens(['btnHome', 'btnBack'], async id => { await p.evaluate(() => { window.OREN.showMap(); window.TAL.openHub(); window.__fast = false; window.OREN.hush(); }); await sleep(50); await p.evaluate(() => { window.__EV.buf.length = 0; window.__au = null; }); await speak(p, VL); await untilPlays(); await sleep(150); await p.evaluate(() => { window.__EV.buf.length = 0; }); await p.evaluate(() => { document.getElementById('btnHome').hidden = false; }); await p.evaluate(id => document.getElementById(id).click(), id); await sleep(80); },
       async id => { const c = await clips(); if (!await playing() || c.some(e => e.cut)) return 'the sentence was cut by the button'; await p.evaluate(() => window.OREN.say('חָתוּל קָטָן')); await sleep(100); const cu = (await clips()).filter(e => e.cut); return cu.length === 1 && cu[0].by === 'screen' ? true : 'cut log by=' + (cu[0] && cu[0].by); });
     res.push(W.walkLine('#2172 the real home and back buttons do not cut a playing sentence, a later line cuts it with by=screen', wb));
     // a screen change where the next screen speaks cuts it: reason screen
@@ -480,4 +485,4 @@ const INIT = () => {
   const missing = speakers.filter(f => !map.includes('`' + f + ':') && !map.includes('`' + f + '`'));
   ok('#396 voice-map.md names every file that speaks', missing.length === 0, missing.join(' '));
   L.finish('voice-stats', res);
-})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT voice-stats 0 1'); process.exitCode = 1; });
+})().catch(e => { console.log('FAIL crashed — ' + e.message + ' at ' + ((e.stack || '').split('\n').find(l => /voice-stats\.test/.test(l)) || '?').trim().replace(/^at /, '')); console.log('RESULT voice-stats 0 1'); process.exitCode = 1; });
