@@ -60,7 +60,9 @@ def observe_gql(who, remaining, limit, reset=None, now=None):
 
 def _gql(d, who, now):
     """Fresh real-GraphQL readings {token: [remaining, limit, ts, reset]}; one older than STALE_S or past its own reset is unknown."""
-    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= GQL_MAX_AGE and not (v[3] and now >= v[3])}
+    newer = {k: v[2] for k, v in _readings(d).items()}     # #2185: a newer rate_limit reading of the token (it carries the graphql pool too) is the live count: an older answer is stale
+    return {k: v for k, v in (d.get("_gql") or {}).items() if (who is None or k == who) and v[1] and now - v[2] <= GQL_MAX_AGE and not (v[3] and now >= v[3])
+            and v[2] >= newer.get(k, 0)}
 
 def reset_at(who="app", now=None):
     """#1247: epoch s when the GraphQL budget of this token resets (from a real answer), or None."""

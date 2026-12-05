@@ -2979,3 +2979,54 @@ assert r.gate_wait_first(990210, "abc") and not r.gate_wait_first(990210, "abc")
 _pl = _src.split("except Blocked as e:", 1)[1].split("except Exception as e:", 1)[0]
 assert _pl.index("gate_closed_wait") < _pl.index("block(n, str(e), log)")   # the wait check comes before block() (STUCK relay)
 print("ok gate-closed wait (#2105)")
+
+# #2185: every pass step that reads GitHub is skipped (not a crash) when the read is refused; a ready issue that needs no read still starts
+import json as _j, remote as _rm
+_names = ("gh", "DRY", "resume_lookup", "migrate_human", "write_queue", "ask_acceptance", "governor_pass", "core_limit_pass", "ensure_labels", "set_labels", "process",
+          "notify_pass", "dedupe_open_prs", "drop_over", "pass_now", "gate", "lanes_now", "tell_orchestrator", "spawn_lanes", "remote_busy", "ready_count", "start_chosen")
+_sv = {k: getattr(r, k) for k in _names if hasattr(r, k)}
+REF = _rm.ReadRefused("GitHub read refused: GitHub budget guard: under 40% left (app:graphql-answer), runner reads at most every 15 s, retry in 9 s")
+def _refuse(*a, **k): raise REF
+def _pass2185(step):
+    started = []
+    iss = [{"number": 7001, "labels": ["blocked", "needs-orchestrator"], "title": "a", "body": "## Acceptance\n- x", "createdAt": "1", "updatedAt": "2026-12-05T00:00:00Z", "author": {"login": "igalgerman"}},
+           {"number": 7002, "labels": ["ready-for-agent", "pack"], "title": "b", "body": "## Acceptance\n- x", "createdAt": "2", "updatedAt": "2026-12-05T00:00:00Z", "author": {"login": "igalgerman"}}]
+    r.DRY = False
+    r.gh = lambda *a, **k: (0, _j.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in iss])) if a[:2] == ("issue", "list") else (0, "{}")
+    r.set_labels = lambda *a, **k: None; r.ensure_labels = lambda: None; r.write_queue = lambda i: None; r.migrate_human = lambda: []
+    r.governor_pass = lambda *a, **k: {"lanes": 2, "stop": False, "why": "ok"}; r.core_limit_pass = lambda *a, **k: None
+    r.remote_busy = lambda b: 0; r.notify_pass = lambda *a, **k: None; r.tell_orchestrator = lambda t: None; r.spawn_lanes = lambda: (0, "")
+    r.gate = lambda i: (i, []); r.drop_over = lambda c, state=None: c; r.dedupe_open_prs = lambda: []
+    r.pass_now = lambda issues, gv=None, refuse=None: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not (refuse and refuse(i["number"]))]
+    r.resume_lookup = _refuse if step == "resume" else (lambda n: None)
+    if step == "start-checks": r.pass_now = lambda issues, gv=None, refuse=None: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and not refuse(i["number"])]
+    if step == "start-checks": r.held_refuse = lambda *a, **k: (lambda n: False); r.refuse_logged = _refuse
+    if step == "open-pr": r.open_pr_resumes = lambda c, lookup, gate=None: [x for x in c if x["number"] != 7002] or _refuse()
+    r.start_chosen = lambda chosen, wmap, **k: [(c["number"], started.append(c["number"]) or "started") for c in chosen]
+    r.USE_HERDR, r.TERM = True, "t"
+    return started
+_save2185 = {k: getattr(r, k) for k in ("held_refuse", "refuse_logged", "open_pr_resumes", "hold_fresh", "fresh_probe", "USE_HERDR", "TERM", "resume_lookup")}
+try:
+    for step in ("resume", "start-checks"):
+        _n = len(_lines()) if _logf.exists() else 0
+        started = _pass2185(step)
+        r.set_resume(7002, "review", "", "sha")                  # 7002 holds a stored resume step: it needs no GitHub read to start
+        if step == "start-checks": r._resume_file(7002, "resume").unlink(missing_ok=True)
+        if step == "start-checks": started_expected = []        # the start check read is refused: that issue waits, the pass still returns 0
+        else: started_expected = [7002]                          # the resume step is skipped, the ready issue that needs no read starts
+        assert r.run_pass() == 0, step
+        assert started == started_expected, (step, started)
+        txt = _logf.read_text(encoding="utf-8")
+        assert f"pass step {step} skipped: GitHub read refused, retry in 9 s" in txt, (step, txt[-400:])
+        assert txt.count(f"pass step {step} skipped") == 1, "one line per skipped step"
+    # a pass that starts nothing says why, in its one pass line
+    assert "starts nothing: step start-checks skipped (GitHub read refused)" in _logf.read_text(encoding="utf-8")
+finally:
+    for k, v in {**_sv, **_save2185}.items(): setattr(r, k, v)
+print("ok #2185 refused read skips the step, the pass returns 0")
+# #2185: read_ok_each (open-pr, fresh-work steps): the refused issue waits, the others go on; one log line per step
+r.SKIPPED.clear()
+_got = r.read_ok_each("fresh-work", [{"number": 1}, {"number": 2}, {"number": 3}], lambda cs: _refuse() if cs[0]["number"] == 2 else cs)
+assert [c["number"] for c in _got] == [1, 3] and r.SKIPPED == ["fresh-work"]
+r.SKIPPED.clear()
+print("ok #2185 read_ok_each")
