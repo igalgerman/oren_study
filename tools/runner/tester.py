@@ -89,7 +89,7 @@ def effective_level(review, diff):
     lowered to T0 when a readable diff changes no oren2/ file. Used by gate() (the runner) and by merge_rules (the merge workflow, #862)."""
     return lower_level(raise_level(parse_level(review), diff), diff)
 
-def needs_test(level): return level != "T0"
+def needs_test(level): return level not in ("T0", "T1")   # #2481: T1 (one screen, no shared code) goes to CI only; T2 and T3 keep the tester
 def model_for(level):
     """T1/T2 Sonnet, T3 Opus; effort medium (#714: runner.floors, via with_effort in the runner)."""
     return "opus" if level == "T3" else "sonnet"

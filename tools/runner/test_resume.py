@@ -188,7 +188,7 @@ res, c = e2e(620, "review", ["TEST: T3\nVERDICT: PASS-NOTES name", "TEST: T3\nVE
              tests=["TEST: FAIL parent +10 min -> kid still locked", "TEST: PASS"])
 assert res.startswith("DONE") and c["test"] == ["T3", "T3"] and c["fix"] == 1 and c["review"] == 2, (res, c)
 assert "parent +10 min" in c["fixtext"][0] and "VERDICT: FIX" in c["fixtext"][0], c["fixtext"]
-res, c = e2e(621, "review", ["TEST: T1\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 3)
+res, c = e2e(621, "review", ["TEST: T2\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 3)
 assert res.startswith("BLOCKED") and c["fix"] == 2 and "still RED" in res, (res, c)                    # same #303 limit as a RED review
 print("ok #618 review -> test -> merge; T0 skips; tester FAIL -> fix loop")
 
@@ -196,7 +196,7 @@ print("ok #618 review -> test -> merge; T0 skips; tester FAIL -> fix loop")
 res, c = e2e(622, "merge", ["TEST: T2\nVERDICT: PASS"], [(0, "")], tests=["TEST: FAIL skip does nothing", "TEST: PASS"])
 assert res.startswith("DONE") and c["test"] == ["T2", "T2"] and c["fix"] == 1 and c["review"] == 1, (res, c)   # gate -> fix -> re-review -> test -> merge
 assert "skip does nothing" in c["fixtext"][0], c["fixtext"]
-res, c = e2e(623, "merge", ["TEST: T1\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 4)
+res, c = e2e(623, "merge", ["TEST: T2\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 4)
 assert res.startswith("BLOCKED") and c["ci"] == 0, (res, c)                        # never reached ci_integrate
 # auto_resume after the tester FAILed: the head's TEST: FAIL -> resume at fix (not merge), with the repro as the red verdict
 log, kw = fakes(lambda n: _i)
