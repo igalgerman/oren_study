@@ -27,6 +27,12 @@ for t in NEW:
     ch = tp.ensure(t); assert api.chans[ch] == "factory-" + t, "the channel is factory-<topic>"
     assert br.outbox({"op": "post", "topic": t, "text": "line " + t, "by": "inspector"}) == "posted" and out.posted[-1] == (ch, "line " + t), f"{t}: posted"
     assert T.can_post("factory-" + t, a) and T.can_read("factory-" + t, a), f"{t}: on the post and the read list"
+# read: an owner message from each new channel reaches the inspector through Bridge.handle (the real read path)
+for i, t in enumerate(NEW):
+    ch = tp.ensure(t); before = len(out.sent)
+    br.handle({"envelope_id": f"E{i}", "type": "events_api", "payload": {"event": {"type": "message", "user": "U1", "text": "hello " + t, "ts": f"7.{i}", "channel": ch}}})
+    assert len(out.sent) == before + 1 and out.sent[-1][0] == "inspector" and "hello " + t in out.sent[-1][1], f"{t}: an owner message is read and forwarded"
+    assert f"channel {ch}," in out.sent[-1][1], f"{t}: the existing forward format names the channel id (hc message to the inspector, never GitHub)"
 # the old rules are unchanged
 assert T.can_read("factory-questions", a) and not T.can_read("factory-news", a) and T.can_post("factory-news", a)
 # an unknown topic / channel is still refused
