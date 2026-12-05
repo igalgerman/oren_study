@@ -701,7 +701,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       for (let i = 0; i < n; i++) ch[k].click(); await w(60); return { lines: F.log.length - l0, said: speechSynthesis.log.length, ev: F.lastEvent, bar: !!document.querySelector('#sTal .bar, #sTal .bub, .frc .bub, .frbub') }; };
     out.rdb = document.querySelectorAll('#sTal .rdb, #sTal .hagain').length; out.rdbOk = [...document.querySelectorAll('#sTal .rdb, #sTal .hagain')].every(x => x.offsetParent !== null);
     let said = 0; const sn = O.say; O.say = function () { said++; return sn.apply(this, arguments); }; const rb = document.querySelector('#sTal .rdb, #sTal .hagain'); if (rb) rb.click(); await w(100); out.replaySaid = said; O.say = sn;
-    out.wrong = await tap(false, 3); window.TAL_step(1); await w(900); out.right = await tap(true, 3); O.showMap(); return out; });
+    out.wrong = await tap(false, 3); const oldQ = window.__quiz; window.TAL_step(1); for (let i = 0; i < 60 && window.__quiz === oldQ; i++) await w(50); await w(500); out.right = await tap(true, 3); O.showMap(); return out; });
   ok('#2352 a wrong answer tapped three times fast gives one automatic feedback, not a stack', q2352.wrong.lines <= 1 && q2352.wrong.said <= 1, JSON.stringify(q2352.wrong));
   ok('#2352 a right answer tapped three times fast gives one automatic feedback, not a stack', q2352.right.lines === 1 && q2352.right.said <= 1, JSON.stringify(q2352.right));
   ok('#2352 the replay / read-aloud controls stay on the screen and replay on a tap', q2352.rdb >= 1 && q2352.rdbOk && q2352.replaySaid >= 1, JSON.stringify([q2352.rdb, q2352.rdbOk, q2352.replaySaid]));
@@ -716,7 +716,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const ids = (T.dailyPool ? T.dailyPool() : []).concat(Object.keys(T.ACT)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 200);   /* ~2 scenes (a math one, a reading one) per mission */
     for (const id of ids) for (const ps of [[1, 1], [1, 3]]) { O.save.mix = { c: ps[0], s: ps[1] }; const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; delete d.sp; O.persist(); F._lead('');
       const fit = M.fit(id); F.stepStart(1); const sc = M.scene(), lead = F._lead(''); F._lead(''); n++;   /* the scene that plays (a matching one may be swapped in, #2262) */
-      if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
+      if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s + ' fit=' + fit + ' lead=' + lead.slice(-40) + ' open=' + sc.open.slice(0, 20)); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
   ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 && !si2352.bad.length, JSON.stringify(si2352));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
