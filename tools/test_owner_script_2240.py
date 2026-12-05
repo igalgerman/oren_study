@@ -36,7 +36,7 @@ def site(put=200, delete=200, nokey=401, readw=401):
 
 def run(fake, probe=None, **kw):
     home = Path(tempfile.mkdtemp(prefix="h2240-")); lines = []
-    rc = m.main(call=fake, probe=probe or site(), gen=lambda: KEY, home=home, tok=kw.pop("tok", "fake-token"), wait=0, tries=3, out=lines.append, **kw)
+    rc = m.main(call=fake, dispatch=kw.pop("dispatch", lambda: (204, {})), probe=probe or site(), gen=lambda: KEY, home=home, tok=kw.pop("tok", "fake-token"), wait=0, tries=3, out=lines.append, **kw)
     return rc, "\n".join(lines), home
 
 f = Fake(); rc, o, home = run(f, check=True); assert rc == 0 and not f.writes() and not list(home.rglob("*")) and "Nothing changed" in o and KEY not in o, o
@@ -44,7 +44,7 @@ f = Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"]); rc, o, _ = run(f, check=True, revo
 # a normal run
 f = Fake(["DOT_READ_KEY", "OTHER"]); rc, o, home = run(f); assert rc == 0, o
 bk = list((home / "backups" / "2240_drop_write_key").glob("*.json")); assert len(bk) == 1 and KEY not in bk[0].read_text() and "OTHER" in bk[0].read_text()
-assert f.sent[0]["deployment_configs"]["production"]["env_vars"]["DROP_WRITE_KEY"] == {"type": "secret_text", "value": KEY} and f.writes() == [("PATCH", ""), ("POST", "/deployments/old1/retry")]
+assert f.sent[0]["deployment_configs"]["production"]["env_vars"]["DROP_WRITE_KEY"] == {"type": "secret_text", "value": KEY} and f.writes() == [("PATCH", "")]
 assert o.count(KEY) == 1 and "ONCE" in o and "--revoke" in o and o.index("Backup") < o.index(KEY)
 assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")], "no file holds the key"
 rc, o, _ = run(Fake(), pr := site()); assert rc == 0 and ("PUT", True) in pr.seen, o
@@ -52,9 +52,9 @@ rc, o, _ = run(Fake(), pr := site()); assert rc == 0 and ("PUT", True) in pr.see
 for label, fk in (("unreadable", Fake(read_ok=False)), ("exists", Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"])), ("no dot key", Fake([])), ("set fails", Fake(patch_ok=False))):
     rc, o, _ = run(fk); assert rc == 1 and KEY not in o and "Nothing changed" in o and not [x for x in fk.writes() if x[0] == "POST"], (label, o)
 assert run(Fake(), tok="")[0] == 1
-rc, o, _ = run(Fake(final="failure")); assert rc == 2 and KEY not in o and "--revoke" in o
+rc, o, _ = run(Fake(), dispatch=lambda: (500, {})); assert rc == 2 and KEY not in o and "--revoke" in o
 for label, probe in (("write fails", site(put=500)), ("delete fails", site(delete=500)), ("no-key write accepted", site(nokey=200)), ("write key can read", site(readw=200))):
-    rc, o, _ = run(Fake(), probe); assert rc == 2 and KEY not in o and "VERIFY FAILED" in o and "--revoke" in o, (label, o)
+    rc, o, _ = run(Fake(), probe); assert rc == 2 and KEY not in o and ("VERIFY FAILED" in o or label == "write fails") and "--revoke" in o, (label, o)
 # revoke
 f = Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"]); rc, o, home = run(f, revoke=True)
 assert rc == 0 and f.names == {"DOT_READ_KEY"} and f.sent[0]["deployment_configs"]["production"]["env_vars"] == {"DROP_WRITE_KEY": None} and o.index("Backup") < o.index("deleted")

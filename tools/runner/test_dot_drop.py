@@ -1,6 +1,7 @@
 """#2240 the Factory's drop client: a synthetic document goes to a fake drop server and is read back by a fake 'Dot'; the document text and the key are never printed;
 no key / bad name / big document = nothing sent. Fakes only (a local http server). Run: python3 tools/runner/test_dot_drop.py"""
-import http.server, sys, threading
+import http.server, os, sys, threading
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dot_drop as D

@@ -24,7 +24,7 @@ def verify(live, key):
     if live("GET", "/api/drop/selftest-2240", H) != 401: return "a read with the write key is not refused (401)"
     return ""
 
-def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, tok=None, wait=5, tries=60, out=print):
+def main(check=False, revoke=False, call=None, dispatch=None, probe=None, gen=None, home=None, tok=None, wait=5, tries=60, out=print):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     tok = B.token() if tok is None else tok
     if not tok: out("No CLOUDFLARE_API_TOKEN (environment or .env). Nothing changed."); return 1
@@ -39,7 +39,7 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
         out("Backup (secret names): %s" % _backup(home, have))
         st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: None}}}})
         if st != 200: out("Could not delete the secret. Nothing changed."); return 1
-        ok = B.redeploy(cf, wait, tries, out)
+        ok = B.redeploy(dispatch or B.dispatch_deploy, None, wait, tries, out)
         out("%s deleted%s." % (NAME, "" if ok else " (REDEPLOY FAILED: redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main)")); return 0 if ok else 2
     if exists: out("%s already exists (its value cannot be read back). To replace it: run with --revoke, then again. Nothing changed." % NAME); return 1
     if "DOT_READ_KEY" not in have: out("DOT_READ_KEY (#2091) is not set: the Dot could not read the drop. Run tools/owner_scripts/2091_dot_read_key.py first. Nothing changed."); return 1
@@ -50,7 +50,7 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
     key = (gen or newkey)()
     st, d = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
     if st != 200: out("Could not set the secret (HTTP %s%s). Nothing changed." % (st, B.err_text(d))); return 1
-    if not B.redeploy(cf, wait, tries, out):
+    if not B.redeploy(dispatch or B.dispatch_deploy, lambda: live("PUT", "/api/drop/selftest-2240", {"x-drop-key": key}, "selftest-2240") == 200, wait, tries, out):
         out("The secret is set but the redeploy did not finish. The key was NOT shown. Undo: python3 tools/owner_scripts/2240_drop_write_key.py --revoke (then run again)."); return 2
     bad = verify(live, key)
     if bad: out("VERIFY FAILED: %s. The key was NOT shown. Undo: python3 tools/owner_scripts/2240_drop_write_key.py --revoke" % bad); return 2
