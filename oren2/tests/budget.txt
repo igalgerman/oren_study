@@ -23,6 +23,8 @@ friend-desktop 120        # #1326 scene-kind walk (12 chapters x 5 domains, ~0.3
 friend-phone 120          # same file on the phone viewport
 trio-desktop 60            # #1558 the block trio: first meeting, visit timing, setting off, 6 scenes, voices, nikud (~15 s)
 trio-phone 60              # same file on the phone viewport
+choices-desktop 60          # #1077 log of choices on screen + tapped label, mission end why, like strip, first-start home hint (~25 s)
+choices-phone 60            # same file on the phone viewport
 shots 90                  # #462 screenshots: worker + fake D1, then the real page (six moments, busy/offline, a played level, review page desktop + phone): ~40 s alone
 pday 100                  # #359 (+ #614 a third parent copy, skip-now feedback, offline + undo: ~30 s) two devices through a fake save server: plan changes, skips, undo, offline queue, skip-now waiting for an answer + #438 learned today, the question, the week picture (~5 s): ~50 s alone + #621 a fresh family: playing, no rows
 kidcmd 100               # #617 two devices through a fake save server: message, reminder, skip only on the kid device + delivery status (~25 s alone) + #648 new day (~10 s) + #746 mission done on B while A is on a mission screen (~3 s) + #659 pause/resume from the parent panel (~15 s) + #679 live day tab (~5 s)
