@@ -3486,6 +3486,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 
 /* #2216 K3: friendly signal for a tap on a dead area of the hub */
 .gdoors.nudge .gdoor{animation:dnudge .5s ease-in-out}@keyframes dnudge{0%,100%{transform:none}25%{transform:translateY(-8px)}50%{transform:none}75%{transform:translateY(-4px)}}
+.mybuild{font:inherit;font-weight:800;font-size:18px;padding:10px 16px;border:0;background:rgba(255,255,255,.8);box-shadow:0 3px 0 rgba(0,0,0,.18);cursor:pointer;min-height:44px}
 
 /* #2387 control states: tapped / loading / not available */
 [data-state=tapped]{transform:scale(.96);filter:brightness(.92)}
@@ -4033,7 +4034,7 @@ button.shake{animation:holdshake .5s}
 @media (max-width:440px){#sKing .kscene{padding-inline:0}}
 .kmine .kpic{position:static;padding:3px;align-self:center}.kmine .kpic svg{width:40px;height:40px}
 .bw{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%}
-.bwbox{position:relative;width:min(576px,100%,max(352px,calc(100dvh - 330px)))}
+.bwbox{position:relative;width:min(576px,100%,max(352px,calc(100dvh - 362px)))}
 .bwgrid{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);aspect-ratio:1;width:100%;direction:ltr;position:relative;overflow:hidden;box-shadow:0 6px 0 rgba(0,0,0,.2)}
 .bwgrid.bw-meadow{background:linear-gradient(#9fd8f2,#e3f5fd)}
 .bwgrid.bw-beach{background:linear-gradient(#5cc0ea,#c8ecfa)}
@@ -4090,6 +4091,9 @@ button.shake{animation:holdshake .5s}
 .bwshow-row{margin:10px auto}
 .bwshow-row svg{width:min(160px,50vw);height:auto;display:block;margin:0 auto;shape-rendering:crispEdges;box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .bwreply{display:flex;gap:8px;justify-content:center;margin-top:6px}
+
+.bwgs{font-weight:800;font-size:14px;line-height:1.2;text-align:center}
+.bwc.bwsug{outline:3px dashed #ffd166;outline-offset:-3px}
 
 /* ===== LESSON CARDS (#56) ===== */
 .lccard{width:min(640px,100%)}
@@ -6656,11 +6660,12 @@ T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבו�
 function finale(d,q,solo){/* #997 solo = the Jump World's three gold doors: the same screen, but it neither claims the path's ending nor gives the day's pieces */if(!solo)d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */!solo&&O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=solo?null:window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */const GD=solo?null:window.GARDEN,sk=GD&&GD.award?GD.award():null;/* #1024 the day's sticker (the day-end reward, no diamonds) */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}${sk!=null?GD.cardHTML(sk):''}</div>`;
   const after=()=>{if(solo){O.showMap();return;}if(!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog();}else home();};
   const r=h('div','btnrow');const ok=h('button','bigbtn',ICON.play+'<span>יֶשׁ!</span>');ok.onclick=()=>{ov.hidden=true;if(SH)SH.offer(after);else after();};
-  r.appendChild(ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(q.z)+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):'')+(sk!=null?'\u2063'+T.spk(GD.newSay(sk)):''));}
-function suggestTog(){const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
+  const mb=h('button','mybuild','🧱 <span>הַבִּנְיָן שֶׁלִּי</span>');const kg=()=>{if(!solo&&!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog(()=>O.kingdom());}else O.kingdom();};mb.onclick=()=>{ov.hidden=true;if(SH)SH.offer(kg);else kg();};/* the ship offer and the day's one-time 'play with Dad or Mom' suggestion (d.sg, per day) still come first, as after 'yes!' *//* #2372 a clear way into my build from the reward card */
+  r.append(mb,ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(q.z)+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):'')+(sk!=null?'\u2063'+T.spk(GD.newSay(sk)):''));}
+function suggestTog(next){next=next||home;/* #2372 next: where both buttons go (home, or my build) */const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card"><div class="callp bob">${T.friend()}</div><h2>רוֹצֶה לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא?</h2><div class="sub">לֵךְ לִשְׁאֹל אִם יֵשׁ לָהֶם זְמַן!</div></div>`;
-  const r=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>אַחַר כָּךְ</span>');no.onclick=()=>{ov.hidden=true;home();};
-  const yes=h('button','bigbtn','🤝 <span>יֵשׁ לָהֶם זְמַן!</span>');yes.onclick=()=>{ov.hidden=true;addStep(togStep(true),true);home();};r.append(no,yes);ov.firstChild.appendChild(r);
+  const r=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>אַחַר כָּךְ</span>');no.onclick=()=>{ov.hidden=true;next();};
+  const yes=h('button','bigbtn','🤝 <span>יֵשׁ לָהֶם זְמַן!</span>');yes.onclick=()=>{ov.hidden=true;addStep(togStep(true),true);next();};r.append(no,yes);ov.firstChild.appendChild(r);
   O.say('רוצה לשחק עם אבא או אמא? לך לשאול אם יש להם זמן!');sfx.star(0);}
 T.suggestTog=suggestTog;
 T.dayDone=()=>finale(null,quest(),true);/* #997 the day-done screen, for the Jump World */
@@ -9087,6 +9092,8 @@ const OLD={flower:5,tree:10,flag:8,lantern:12,sheep:15,pond:25,hut:30,tower:40,f
 /* ---------- kid text (Hebrew with nikud; all of it in BW.speakList for the voice pregen) ---------- */
 const HINT='👇 בְּחַר קֻבִּיָּה, וּלְחַץ עַל מָקוֹם רֵיק כְּדֵי לִבְנוֹת.';
 const REMOVE='לְחִיצָה עַל קֻבִּיָּה מוֹרִידָה אוֹתָהּ, וְהַיַּהֲלוֹמִים חוֹזְרִים.';
+const GS='💎 יַהֲלוֹמִים בּוֹנִים. ⭐ כּוֹכָבִים פּוֹתְחִים קֻבִּיּוֹת חֲדָשׁוֹת.';
+const SUG=[3,5];/* #2372 the first suggested place: on the grass, the kid taps it (a tap on a filled cell takes it back) */
 const NOGEM='חֲסֵרִים יַהֲלוֹמִים. אֶפְשָׁר לְהַרְוִיחַ עוֹד בַּשְּׁלַבִּים!';
 const FIRST='וַאוּ! בָּנִיתָ אֶת הַקֻּבִּיָּה הָרִאשׁוֹנָה!';
 const NEXT=n=>n===1?'עוֹד כּוֹכָב אֶחָד לַקֻּבִּיָּה הַבָּאָה':`עוֹד ${n} כּוֹכָבִים לַקֻּבִּיָּה הַבָּאָה`;
@@ -9096,7 +9103,7 @@ const GO='הַמְשֵׁךְ';
 /* #679: show Dad or Mom what he built */
 const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500;
 BW.speakList=()=>{const gaps=new Set();const us=[...new Set(BLOCKS.map(b=>b.u))].sort((a,b)=>a-b);for(let i=1;i<us.length;i++)for(let n=1;n<=us[i]-us[i-1];n++)gaps.add(n);
-  return [SHOWB,SHOWSAID,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
+  return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
 BW.BLOCKS=BLOCKS;BW.AREAS=AREAS;
 
 /* ---------- save ---------- */
@@ -9114,7 +9121,7 @@ const open=st=>AREAS.filter(a=>a.u<=st);
 /* ---------- the screen ---------- */
 let cur='meadow',sel=null,root=null,walkT=0;
 const persist=()=>{try{O.persist();}catch(e){}};
-BW.render=sc=>{migrate();const st=allStars();if(!open(st).find(a=>a.id===cur))cur='meadow';area(cur);
+BW.render=sc=>{migrate();if(!W().first&&!sel)sel='grass';const st=allStars();if(!open(st).find(a=>a.id===cur))cur='meadow';area(cur);
   O.sayNow=HINT.replace('👇 ','');root=h('div','bw');sc.appendChild(root);draw();
   clearInterval(walkT);walkT=setInterval(()=>{if(!root||!root.isConnected||$('#sKing').hidden){clearInterval(walkT);return;}BW.tick();},4000);
   const news=BLOCKS.filter(b=>b.u&&b.u<=st).concat(AREAS.filter(a=>a.u&&a.u<=st)).filter(x=>!W().seen.includes(x.id)).sort((a,b)=>a.u-b.u);
@@ -9123,7 +9130,7 @@ function bar(st){return BLOCKS.filter(b=>b.u<=st).sort((a,b)=>b.u-a.u||a.i-b.i);
 function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=open(st),ai=ar.findIndex(a=>a.id===cur),list=bar(st);
   if(!sel||!list.find(b=>b.id===sel))sel=list[0].id;
   root.innerHTML='';const box=h('div','bwbox');const g=h('div','bwgrid bw-'+cur);
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const id=A[x+','+y],c=h('button','bwc',id&&B[id]?B[id].svg:'');c.dataset.x=x;c.dataset.y=y;if(id)c.dataset.b=id;
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const id=A[x+','+y],c=h('button','bwc',id&&B[id]?B[id].svg:'');c.dataset.x=x;c.dataset.y=y;if(id)c.dataset.b=id;if(!w.first&&!id&&x===SUG[0]&&y===SUG[1]&&cur==='meadow')c.classList.add('bwsug');
     c.setAttribute('aria-label',id&&B[id]?B[id].n.replace(/[֑-ׇ]/g,''):'מקום ריק');c.onclick=()=>tap(x,y,c);g.appendChild(c);
     if(drop&&drop.x===x&&drop.y===y){c.style.setProperty('--d',drop.d);c.classList.add(drop.d?'drop':'new');}}
   const hero=h('div','bwhero',O.AV());g.appendChild(hero);box.appendChild(g);
@@ -9131,6 +9138,7 @@ function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=ope
   if(ai<ar.length-1)arrow(ai+1,'◀','nx');if(ai>0)arrow(ai-1,'▶','pv');
   root.appendChild(box);
   if(!w.first)root.appendChild(h('div','lcap bwhint',HINT));
+  root.appendChild(h('div','lcap bwgs',GS));
   /* #1004: the tiles are pictures only; the name and the 💎 price show in one line, only for the picked tile */
   const pk=B[sel];root.appendChild(h('div','bwpick',`<span class="bwpn">${pk.n}</span><span class="pr">💎${pk.c}</span>`));
   const bb=h('div','bwbar');for(const b of list){const o=h('button','bwb'+(b.id===sel?' sel':''),`<span class="si">${b.svg}</span>`);o.dataset.b=b.id;
