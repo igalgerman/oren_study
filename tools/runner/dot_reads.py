@@ -72,20 +72,45 @@ def usage_line(now=None):
     except (OSError, IndexError): return "usage line unavailable: no daily usage report recorded yet"
     return "withheld (matched a privacy rule)" if B.scan(last, _kid_names()) else " ".join(last.split())
 
+def throughput(now=None):
+    """#2191 the trends numbers as counts (no issue number, title or name): merges/h (6 h), reviews and blocked-by-cause (24 h), from stats.jsonl + runner.log.
+    Idle lane minutes are not recorded anywhere yet: said plainly, never guessed."""
+    import collections, trends
+    now = now or time.time(); ev = [e for e in E.stats.read_events() if e.get("ts", 0) >= now - 86400]
+    if not ev: return ["throughput: no events recorded in the last 24 h"]
+    m6 = len({e.get("pr") or ("i", e.get("issue"), e.get("ts")) for e in ev if e.get("event") == "merged" and e["ts"] >= now - 6 * 3600})
+    ps, fx = (sum(e.get("event") == k for e in ev) for k in ("review_pass", "review_fix"))
+    try: log = (ghcache.RUNS / "runner.log").read_text(encoding="utf-8", errors="replace")
+    except OSError: log = ""
+    by = collections.Counter(k for _, k in trends.blocked_lines(log, now - 86400))
+    return [f"merges/h: {m6 / 6:.1f} ({m6} merges in 6 h)", f"reviews {ps} pass / {fx} fix (24 h)",
+            "blocked by cause (24 h): " + ("; ".join(f"{k} x{n}" for k, n in by.most_common(3)) if by else "none"),
+            "idle lane minutes: not recorded"]
+
+def cutover_state(c, now=None):
+    """#2191 the three-repos line (from the gh cache, never gh) + how many owner to-do items the watchdog last saw open."""
+    import three_repos
+    try: tr = three_repos.one_line(three_repos.live_rows(c, lambda *a, **k: (1, "")))
+    except Exception: tr = "three repos: unknown (skill three-repos)"
+    try: n = f"{len(json.loads((ghcache.RUNS / 'owner_todo.json').read_text(encoding='utf-8')).get('seen', []))} open"
+    except Exception: n = "unknown"
+    return [tr, f"owner to-do: {n} (as of the last watchdog pass)"]
+
 def answer(op, number=None, now=None, cache=None):
     """-> one short text. Stale/missing cache: one line, nothing else is read."""
     now = now or time.time()
     if op == "usage_line": return usage_line(now)      # #2190: reads the usage report file, not the gh cache
+    if op == "throughput": return "\n".join(_line(l) for l in throughput(now))      # #2191: stats + runner log files
     state, age = ghcache.freshness(now)
     if state != "ok": return f"cache {state}" + (f" ({age // 60} min old)" if age else "") + ": the watchdog cache cannot answer now"
     c = ghcache.load()
-    fn = {"ci_state": lambda: ci_state(c, number, now), "open_bugs": lambda: open_bugs(c, now), "owner_questions_open": lambda: owner_questions_open(c, now)}[op]
+    fn = {"ci_state": lambda: ci_state(c, number, now), "open_bugs": lambda: open_bugs(c, now), "owner_questions_open": lambda: owner_questions_open(c, now), "cutover_state": lambda: cutover_state(c, now)}[op]
     nm = _kid_names()
     return "\n".join(_line(l, nm) for l in fn())
 
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
-    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "usage_line") or len(a) > 2: print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|usage_line"); return 2
+    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "usage_line", "throughput", "cutover_state") or len(a) > 2: print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|usage_line|throughput|cutover_state"); return 2
     print(answer(a[0], a[1] if len(a) > 1 else None)); return 0
 
 if __name__ == "__main__": sys.exit(main())
