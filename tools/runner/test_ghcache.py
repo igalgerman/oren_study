@@ -532,6 +532,22 @@ assert "refresh cost: 11 points" in rep and "gate cost: 18 points" in rep, rep
 G.log_cost("gate", 4, now=NOW)
 assert "gate cost: 22 points" in G.graphql_report(NOW - 60, NOW + 60)
 print("ok #911 per-reader GraphQL cost logged and reported")
+# #2291: points per caller; a synthetic burst of 1501 GraphQL calls in one hour -> exactly one alarm naming the top caller
+G.CALLS.write_text("")
+G.log_cost("gate", 9, now=NOW, caller="owner_q:api"); G.log_cost("refresh", 11, now=NOW, caller="ghcache:api")
+G.log_cost("gate", 4, now=NOW, caller="owner_q:api")
+assert G.points_by_caller(NOW - 60, NOW + 60) == {"owner_q:api": 13, "ghcache:api": 11}, G.points_by_caller(NOW - 60, NOW + 60)
+assert "13  owner_q:api" in G.graphql_report(NOW - 60, NOW + 60)
+G.CALLS.write_text("")
+for i in range(1000): G.note_call(NOW - 3000 + i, "app", "console:pr", "pr_list")
+for i in range(500): G.note_call(NOW - 1000 + i // 5, "app", "orch:issue", "issue_list")
+for i in range(300): G.note_call(NOW - 500, "app", "x:api", "repos/{o}/{r}/issues")   # REST: not counted
+_told, _st = [], Path(os.environ["RUNNER_RUNS"]) / "gql_alarm_t.json"
+assert G.gql_alarm(NOW, tell=_told.append, state=_st) == "" and not _told, "1500 calls is not above the limit"
+G.note_call(NOW - 10, "app", "orch:issue", "issue_list")
+assert "1501/h" in G.gql_alarm(NOW, tell=_told.append, state=_st) and "console:pr 1000" in _told[0], _told
+assert G.gql_alarm(NOW + 60, tell=_told.append, state=_st) == "" and len(_told) == 1, "exactly one alarm per hour"
+print("ok #2291 GraphQL points per caller, one alarm above 1500 calls/h")
 # #1120: main CI result from the same refresh query (no extra call)
 assert "defaultBranchRef" in G._Q
 _mc = G.main_ci_of({"main": {"name": "main", "target": {"oid": "abc", "committedDate": "2026-11-28T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}}, now=5)
