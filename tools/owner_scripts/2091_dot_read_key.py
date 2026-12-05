@@ -113,22 +113,11 @@ def backup(home, have, out):
 
 MANUAL = "GitHub > Actions > the deploy workflow > Run workflow on main"
 
-def gh_token():
-    """GitHub token for the workflow dispatch: GH_TOKEN / GITHUB_TOKEN, else `gh auth token`, else ''."""
-    for k in ("GH_TOKEN", "GITHUB_TOKEN"):
-        if os.environ.get(k, "").strip(): return os.environ[k].strip()
-    try: r = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, encoding="utf-8", timeout=20)
-    except Exception: return ""
-    return r.stdout.strip() if r.returncode == 0 else ""
-
 def dispatch_deploy():
-    """Start the repo deploy workflow on main (workflow_dispatch). -> (status, json); status 0 = no token / no answer."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    import projects
-    t = gh_token()
-    if not t: return 0, None
-    return http("POST", "https://api.github.com/repos/%s/actions/workflows/deploy.yml/dispatches" % projects.repo_for("game"),
-                {"Authorization": "Bearer " + t, "Accept": "application/vnd.github+json", "User-Agent": "owner-script-2091"}, {"ref": "main"})
+    """Start the repo deploy workflow on main (see deploy_dispatch.py: it never reads play data, #2230). -> (status, json)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import deploy_dispatch
+    return deploy_dispatch.dispatch_deploy(http)
 
 def redeploy(dispatch, ready, wait, tries, out):
     """A secret is live only after a new deployment. The Pages API retry / new deployment are refused for a Direct Upload project (#2230), so ONLY the
