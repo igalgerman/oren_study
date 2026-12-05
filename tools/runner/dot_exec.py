@@ -30,5 +30,8 @@ def execute(body, call=None, alarm=None):
             alarm(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
             return "no", _line(D.DENIED_MSG.format(kind=kind))
         r = call("status", {})
+    if r["ok"] and verb == "ADD TASK":
+        try: import dot_reminder; dot_reminder.record(r["out"])      # #2195 remember it for the 4 h reminder
+        except Exception: pass
     if r["ok"]: return "ok", _line(r["out"] or "done")
     return "no", _line(r["out"] or r["reason"])

@@ -63,4 +63,49 @@ check(all(isinstance(x, str) for c in calls for x in c) and calls[0][0] != "sh",
 raw = (Path(H) / "audit" / "dot_ops.jsonl").read_text()
 check("please look" not in raw and "api key" not in raw and len(audit()) > 20, "audit has hashes only")
 check(D.main(["status", "--bogus"]) == 2, "unknown flag exits 2")
+
+# ---- #2195 task_card (T0, cache only) and the reminder for dot-created tasks
+import subprocess, time, tempfile as _tf
+RUNS = _tf.mkdtemp(prefix="dotcard-"); os.environ["RUNNER_RUNS"] = RUNS
+import ghcache, dot_reads as DR, dot_reminder as RM
+check(table["task_card"]["tier"] == "T0" and table["task_card"]["args"] == {"number": "int"}, "task_card is T0 with one int arg")
+calls.clear(); r = go("task_card", {"number": 5}); check(r["ok"] and calls[0][1].endswith("dot_reads.py") and calls[0][2:] == ["task_card", "5"], "task_card runs dot_reads.py task_card <n>")
+check(any(a["op"] == "task_card" for a in audit()), "task_card leaves an audit line")
+ran = []; real_run = subprocess.run
+subprocess.run = lambda *a, **k: ran.append(a) or (_ for _ in ()).throw(AssertionError("gh called"))
+now = time.time()
+def put(**x): ghcache.CACHE.write_text(json.dumps({"ts": now, "open": [], "closed": [], "prs": [], **x}), encoding="utf-8")
+if ghcache.CACHE.exists(): ghcache.CACHE.unlink()
+t = DR.answer("task_card", 5, now=now); check("missing" in t and "\n" not in t, "no cache: one honest line: " + t)
+put(open=[{"number": 5, "title": "x", "labels": [{"name": "in-progress"}], "body": "", "state": "OPEN"},
+          {"number": 6, "title": "y", "labels": [], "body": "Blocked by: #5", "state": "OPEN"},
+          {"number": 7, "title": "z", "labels": [{"name": "ready-for-human"}], "body": "", "state": "OPEN"},
+          {"number": 8, "title": "w", "labels": [{"name": "ready-for-agent"}], "body": "", "state": "OPEN"}],
+    closed=[{"number": 9, "title": "d", "labels": [], "body": "", "state": "CLOSED", "comments": [{"body": "RESULT: DONE https://x/pull/3"}]}],
+    prs=[{"number": 3, "state": "MERGED", "body": "Fixes #9", "url": "https://x/pull/3", "title": "t"}])
+t = DR.answer("task_card", 5, now=now); check(t.startswith("#5: active") and "\n" in t, "active: " + t)
+t = DR.answer("task_card", 6, now=now); check("blocked" in t and "#5" in t, "blocked by: " + t)
+t = DR.answer("task_card", 7, now=now); check("blocked" in t and "owner" in t, "owner step: " + t)
+t = DR.answer("task_card", 8, now=now); check("queued" in t, "queued: " + t)
+t = DR.answer("task_card", 9, now=now); check("done" in t and "pull/3" in t, "done with PR link: " + t)
+t = DR.answer("task_card", 999, now=now); check("not in the cache" in t and "\n" not in t, "missing issue: one line: " + t)
+check(not ran, "task_card never called gh")
+subprocess.run = real_run
+
+# reminder: first after 4 h blocked/waiting, then at most one per 24 h, none in quiet hours, stops when done/unblocked; only dot-created tasks
+H4 = 4 * 3600; D1 = 24 * 3600
+iss = {"number": 6, "state": "OPEN", "labels": [], "body": "Blocked by: #5"}; five = {"number": 5, "state": "OPEN", "labels": [], "body": ""}
+cache = {"open": [iss, five], "closed": []}
+st = {}
+check(RM.due(cache, {"6": 0}, st, 0 + H4 - 60, False) == [], "before 4 h: nothing")
+l = RM.due(cache, {"6": 0}, st, H4 + 60, False); check(len(l) == 1 and "#6" in l[0] and "1" in l[0], "after 4 h: one line with the id: " + str(l))
+check(RM.due(cache, {"6": 0}, st, H4 + 3600, False) == [], "no second one within 24 h")
+check(len(RM.due(cache, {"6": 0}, st, H4 + 60 + D1, False)) == 1, "one more after 24 h")
+st2 = {}; check(RM.due(cache, {"6": 0}, st2, H4 + 60, True) == [] and RM.due(cache, {"6": 0}, st2, H4 + 120, False) != [], "quiet hours: held, sent when quiet ends")
+check(RM.due(cache, {}, {}, H4 + 60, False) == [], "a task not created from the dot gets no reminder")
+done = {"open": [], "closed": [dict(iss, state="CLOSED")]}; check(RM.due(done, {"6": 0}, {}, H4 + 60, False) == [], "done: no reminder")
+free = {"open": [iss], "closed": [dict(five, state="CLOSED")]}; check(RM.due(free, {"6": 0}, {}, H4 + 60, False) == [], "unblocked: no reminder")
+own = {"open": [{"number": 7, "state": "OPEN", "labels": [{"name": "ready-for-human"}], "body": ""}], "closed": []}
+check(len(RM.due(own, {"7": 0}, {}, H4 + 60, False)) == 1, "waiting for the owner counts")
+check("withheld" not in "".join(l) and "http" not in "".join(l), "reminder: ids and counts only")
 print("OK" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)

@@ -60,6 +60,7 @@ def commands(op, a, repo):
     return {
         "status": [py, f"{R}/startup.py", "state"],
         "ci_state": [py, f"{R}/dot_reads.py", "ci_state"] + ([str(n)] if n else []),   # #2189 T0 reads from the watchdog cache, never gh
+        "task_card": [py, f"{R}/dot_reads.py", "task_card", str(n)],   # #2195 T0, cache only
         "open_bugs": [py, f"{R}/dot_reads.py", "open_bugs"],
         "owner_questions_open": [py, f"{R}/dot_reads.py", "owner_questions_open"],
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],

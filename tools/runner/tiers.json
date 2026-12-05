@@ -133,6 +133,12 @@
         "number": "int"
       }
     },
+    "task_card": {
+      "tier": "T0",
+      "args": {
+        "number": "int"
+      }
+    },
     "open_bugs": {
       "tier": "T0",
       "args": {}
