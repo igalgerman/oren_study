@@ -146,6 +146,10 @@
     "owner_questions_open": {
       "tier": "T0",
       "args": {}
+    },
+    "usage_line": {
+      "tier": "T0",
+      "args": {}
     }
   },
   "t3_kinds": [
