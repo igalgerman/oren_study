@@ -451,6 +451,8 @@ def _credit(runs, now, cfg=None):
     except Exception: sa = None
     out["snapshot_age_h"] = None if sa is None else max(0, int((now - sa) // 3600))
     out["next_refill_days"] = None if nxr is None else max(0, int((nxr - now + 86399) // 86400))
+    out["spent_24h"] = round(sum(u for t, u in pts if now - 86400 <= t <= now), 2)   # #2226: days until empty at the last 24 h pace; None = no estimate (no balance or no burn)
+    out["days_left_at_pace"] = round(out["balance"] / out["spent_24h"], 1) if isinstance(out["balance"], (int, float)) and out["spent_24h"] > 0 else None
     out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
     return out
 

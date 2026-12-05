@@ -640,6 +640,37 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#1560 a retry that works: a small celebration; each kind once per session', pm.retry === pm.lines[2] && !pm.lines.includes(pm.retry2), JSON.stringify([pm.retry, pm.retry2]));
   ok('#1560 accuracy up on a topic this week: "you improved" line', pm.up === pm.lines[1], pm.up);
   ok('#1560 the three lines have nikud and are pre-generated (speak list)', pm.lines.length === 3 && pm.lines.every(t => NIK.test(t) && pm.sp.includes(t)));
+  // --- #2215 the story advances on every finished scene step, also when the kid leaves fast / the page reloads / a second device already moved it; the same opening never repeats ---
+  const s2215 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, w = ms => new Promise(r => setTimeout(r, ms)); const out = {};
+    O.save.story.intro = 1; O.save.mixIntro = 1; const fresh = ids => { O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); d.bs = 0; delete d.sp; O.persist(); return d; };
+    const fin = (d, i) => { d.done[i] = 1; O.emit('levelDone', { id: 'x', type: 'learn' }, 2); };
+    // A: finish and leave inside the 600 ms the closing line waits: the step is done, so the story moves one scene, once
+    let d = fresh(['math', 'read-first']); F.stepStart(0); fin(d, 0); O.showMap(); await w(900); out.leave = M.idx(M.pos());
+    // the next step then plays scene 1.2 (not the opening of 1.1 again)
+    F.stepStart(1); out.nextScene = M.scene().open; out.first = M.SCRIPT[0].sc[0][0];
+    // B: the step was started, the kid went home (the friend forgot it) and finished the mission another way
+    d = fresh(['math', 'read-first']); F.stepStart(0); O.showMap(); await w(100); fin(d, 0); await w(900); F.stepStart(1); out.lost = M.idx(M.pos());
+    // C: the other device already finished this step and moved the story (mix merged, done mark copied): no second move
+    d = fresh(['math', 'read-first']); F.stepStart(0); O.save.mix = { c: 1, s: 2 }; d.done[0] = 1; O.showMap(); await w(100); F.stepStart(1); out.twoDev = M.idx(M.pos());
+    // D: the normal case still moves exactly one scene and keeps the closing line of the scene that was played
+    d = fresh(['math', 'read-first']); F.stepStart(0); const close = M.scene().close; fin(d, 0); await w(900); out.normal = M.idx(M.pos()); out.close = close;
+    // E: a step finished twice (replayed) never moves it twice
+    fin(d, 0); await w(900); F.stepCheck(); out.twice = M.idx(M.pos());
+    O.save.mix = { c: 1, s: 1 }; return out; });
+  ok('#2215 finish and leave fast: the story moved one scene', s2215.leave === 2, JSON.stringify(s2215));
+  ok('#2215 ...and the next step plays another scene, not the same opening again', !!s2215.nextScene && s2215.nextScene !== s2215.first, s2215.nextScene);
+  ok('#2215 the friend forgot the step (went home) and it was finished anyway: the story still moved one scene', s2215.lost === 2, JSON.stringify(s2215));
+  ok('#2215 two devices: the other device already moved the story past this scene: no second move', s2215.twoDev === 2, JSON.stringify(s2215));
+  ok('#2215 the normal finish moves one scene, a replay of the same step never moves it again', s2215.normal === 2 && s2215.twice === 2, JSON.stringify(s2215));
+  // reload: the save holds "finished, not yet moved"; the page that opens it moves the story once, and the next step plays scene 1.2
+  const rl2215 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); O.save.story.intro = 1; O.save.mixIntro = 1; O.save.mix = { c: 1, s: 1 };
+    const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [0, 0]; d.bs = 0; delete d.sp; F.stepStart(0); d.done[0] = 1; O.persist(); await w(50); return localStorage.getItem('oren4-v1'); });
+  const rr = await reopen(rl2215, async () => { const T = window.TAL, F = window.FRIEND, M = window.STORYMIX, d = T.dailyEnsure(); F.stepStart(1); const a = M.idx(M.pos()), sc = M.scene().open; F.stepStart(1); return { a, b: M.idx(M.pos()), sc, d: d.done.slice() }; });
+  ok('#2215 after a reload the finished step moved the story once (never twice), the next step plays scene 1.2', rr.r.a === 2 && rr.r.b === 2 && !rr.e2.length, JSON.stringify(rr));
+  // the next day: the story is where it was (same scene), a step of the new day moves it once
+  const nd = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, w = ms => new Promise(r => setTimeout(r, ms)); O.save.mix = { c: 2, s: 3 };
+    O.save.daily.d = '2000-01-01'; const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [0, 0]; d.bs = 0; const before = M.idx(M.pos()); F.stepStart(0); d.done[0] = 1; O.emit('levelDone', { id: 'x', type: 'learn' }, 2); await w(900); const after = M.idx(M.pos()); O.save.mix = { c: 1, s: 1 }; return { before, after, today: d.d !== '2000-01-01' }; });
+  ok('#2215 next day: the story stays on the same scene until a step finishes, then moves exactly one', nd.today && nd.after === nd.before + 1, JSON.stringify(nd));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

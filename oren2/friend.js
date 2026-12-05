@@ -165,7 +165,14 @@ const daily=()=>{try{return T.S().set.noDaily?null:T.dailyEnsure();}catch(e){ret
 const quest=()=>(T.quest&&T.quest())||{e:'⭐',k:'⭐'};
 /* a together / at-home step (tog:, rw:) is not a scene: no story line, the story does not move */
 const isScene=id=>!/:/.test(String(id));
+/* #2215 ROOT CAUSE: the story moved only from stepCheck, which needs the in-memory step (cur); leaving the screen inside the 600 ms the closing line waits, or a reload, or
+   finishing the mission another way lost cur, so the step was done but the story stayed: the next step played the same scene's opening again. Now the day's path records
+   the scene each step plays (d.sp, the story index when it started); a done step whose scene is still the current one moves the story, once (a second device that already moved it makes the index larger). */
+const spKey=(i,id)=>i+':'+id;
+const spMoved=(d,i,id)=>{const k=d&&d.sp&&d.sp[spKey(i,id)];return k!=null&&SM()&&SM().idx(SM().pos())!==k;};
+FR.catchUp=()=>{const d=daily(),M=SM();if(!d||!M||!d.sp)return 0;let n=0;d.t.forEach((id,i)=>{if(d.done[i]===1&&isScene(id)&&d.sp[spKey(i,id)]===M.idx(M.pos())&&!(cur&&cur.i===i&&cur.id===id&&cur.d===d.d&&!cur.done)){M.advance();n++;}});return n;};
 FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=null;return false;}cur={i,d:d.d,id:d.t[i]};
+  FR.catchUp();/* #2215 a step finished earlier whose story move was missed moves it now, before this step picks its scene */const sm=SM();if(sm&&isScene(cur.id)){(d.sp=d.sp||{})[spKey(cur.i,cur.id)]=sm.idx(sm.pos());O.persist();}
   const fits=SM()&&SM().fit&&isScene(cur.id)?SM().fit(cur.id):false;   /* #1326 the scene that plays is of the kind of this step; #1444 no match (art, music, the chapter's last scene): the scene's own line stays (#386/#387), but no English words on it */
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
@@ -177,7 +184,7 @@ FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=nu
 /* #1421 true when the step that just finished closes a story chapter: the big celebration follows, so the calm chime is skipped */
 FR.chapterEnd=()=>{if(!cur||cur.done||!SM()||!isScene(cur.id))return false;const d=daily();return !!(d&&d.d===cur.d&&d.t[cur.i]===cur.id&&d.done[cur.i]&&(p=>SM().next(p).c!==p.c)(SM().pos()));};
 FR.stepCheck=()=>{if(!cur)return;const d=daily();if(!d||d.d!==cur.d||d.t[cur.i]!==cur.id||!d.done[cur.i]||cur.done)return;cur.done=1;PATHBAR.render();
-  if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;SM().advance();
+  if(!SM()||!isScene(cur.id))return;const sc=SM().scene(),close=sc.close;if(!spMoved(d,cur.i,cur.id))SM().advance();/* #2215 not again when the other device or catchUp already moved it */
   const t=d.done.slice(d.bs|0).every(Boolean)?close+' '+ALL:close;
   const card=$('#ov:not([hidden]) .card');if(card&&!card.querySelector('.frstory')){const s=h('div','frstory',`<span class="frq">${quest().k}</span><span>${t}</span>`);
     const row=card.querySelector('.btnrow');if(row)card.insertBefore(s,row);else card.appendChild(s);O.later(D(1200),()=>{if(s.isConnected){last=t;voice(T.spk(t));}},'lead');/* #1444 the result card stays in the page: not after he left the screen */
@@ -320,7 +327,7 @@ const PATHBAR={render(){let b=$('#frPath');const d=cur&&daily();
 /* screens: the friend is on the math play screen and on any screen of a path step; quizzes and activities mount it themselves */
 const ACTS=['sTal','sPlay','sLearn'];
 O.on('screen',id=>{if(pendIntro){dropIntro();cur=null;lead='';}FR.reset();
-  if(cur&&!ACTS.includes(id)&&id!=='sWorld'){cur=null;lead='';}
+  if(cur&&!ACTS.includes(id)&&id!=='sWorld'){const dd=daily();if(dd&&dd.d===cur.d&&dd.t[cur.i]===cur.id&&dd.done[cur.i]===1){cur.done=1;FR.catchUp();}cur=null;lead='';}/* #2215 he left a finished step before its closing line: the story still moves */
   PATHBAR.render();
   if(id==='sPlay')task=taskKind('math');
   if(id==='sPlay'||(cur&&id==='sTal'))setTimeout(()=>{if(!$('#'+id).hidden){FR.mount();const ld=!!lead;if(id==='sPlay'||id==='sTal')leadOnScreen();if(id==='sPlay'&&FR.shown())missionStart($('#sPlay'),ld);}},0);

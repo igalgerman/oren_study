@@ -1,0 +1,133 @@
+"""#2204 first safe slice: a typed catalog of parent actions + a validator that executes nothing unknown.
+
+Design: docs/design/2204-parent-actions.md. Local and SYNTHETIC only: this module has no network, no key, no file
+access and imports nothing of the game; the "state" is a plain dict shaped like a family save (set.lim, time, set.audit).
+It is NOT wired to the Dot or to production. A future Dot write is a separately reviewed owner-only allow-list.
+
+Public seams:
+  catalog()                      -> a copy of the typed catalog
+  validate(req)                  -> {ok, reason, tier, reversible}   (pure; executes nothing)
+  execute(req, state, day, now)  -> receipt {id, action, ok, reason, undo}   (also appends one audit line)
+  undo(receipt_id, state, day, now) -> receipt
+A request is {id, action, params, owner, target}. Anything else (extra field, wrong type, unknown action, unverified owner or
+target, a repeated id, an action that is not enabled in this slice) is refused with a reason and changes nothing but the audit.
+"""
+import re
+
+SYNTH_OWNER = "synthetic-owner"     # the verified parent id of the test (a real run would read it from an owner-only allow-list)
+SYNTH_TARGET = "synthetic-kid"      # the one child profile the action may touch
+REQ_KEYS = {"id", "action", "params", "owner", "target"}
+ID_RE = re.compile(r"^[\w.:-]{1,40}$")
+
+# tier: safe = reversible with an exact undo, no words to the child, no data loss -> may run on the allow-list alone
+#       confirm = child-facing words or plan changes -> needs the owner's one-time-code confirm (#2087 route) before it runs
+#       owner_only = never through the Dot (money, secrets, deletes ...): not in this catalog at all
+# enabled: only what the first slice runs; the rest is the typed design, refused as not_enabled until a reviewed issue turns it on.
+# maps_to: the existing parent command it reuses (inventory in the design note).
+_CATALOG = {
+    "pause_today":  {"tier": "safe", "enabled": True, "reversible": True, "undo": "resume_today", "params": {},
+                     "maps_to": "mcp pause_today -> set.lim.today"},
+    "resume_today": {"tier": "safe", "enabled": False, "reversible": True, "undo": "pause_today", "params": {},
+                     "maps_to": "mcp resume_today -> set.lim.today"},
+    "send_message": {"tier": "confirm", "enabled": False, "reversible": False, "undo": "none",
+                    "params": {"text": {"type": "str", "max": 120}}, "maps_to": "mcp send_message -> set.rem(k=msg)"},
+    "send_reminder": {"tier": "confirm", "enabled": False, "reversible": False, "undo": "none",
+                      "params": {"kind": {"type": "enum", "values": ["water", "toilet", "eat"]},
+                                 "in_minutes": {"type": "int", "min": 0, "max": 60}}, "maps_to": "mcp send_reminder -> set.rem"},
+    "change_plan":  {"tier": "confirm", "enabled": False, "reversible": True, "undo": "change_plan(undo)",
+                     "params": {"op": {"type": "enum", "values": ["drop", "add", "up", "down", "off", "know", "reset", "new"]},
+                                "mission": {"type": "id", "optional": True}}, "maps_to": "mcp change_plan -> set.pc"},
+    "skip_now":     {"tier": "confirm", "enabled": False, "reversible": True, "undo": "change_plan(undo)", "params": {},
+                     "maps_to": "panel skip current mission -> set.pc(k=now), #614"},
+    "grant_time":   {"tier": "confirm", "enabled": False, "reversible": True, "undo": "pause_today",
+                     "params": {"minutes": {"type": "int", "min": 1, "max": 60}}, "maps_to": "panel grant more time -> set.lim.today"},
+}
+
+
+def catalog():
+    return {k: {**v, "params": dict(v["params"])} for k, v in _CATALOG.items()}
+
+
+def _param_ok(spec, v):
+    t = spec["type"]
+    if t == "str":
+        return isinstance(v, str) and 1 <= len(v.strip()) <= spec["max"]
+    if t == "enum":
+        return isinstance(v, str) and v in spec["values"]
+    if t == "int":
+        return isinstance(v, int) and not isinstance(v, bool) and spec["min"] <= v <= spec["max"]
+    if t == "id":
+        return isinstance(v, str) and re.fullmatch(r"[\w:.-]{1,40}", v) is not None
+    return False
+
+
+def validate(req):
+    """Pure check. ok=True only for a known, well-formed, verified, enabled request."""
+    def no(reason, **kw):
+        return {"ok": False, "reason": reason, "tier": kw.get("tier"), "reversible": kw.get("reversible")}
+    if not isinstance(req, dict) or set(req) - REQ_KEYS or not REQ_KEYS - {"params"} <= set(req):
+        return no("bad_request")
+    if not isinstance(req["id"], str) or not ID_RE.match(req["id"]):
+        return no("bad_request")
+    a = req["action"]
+    if not isinstance(a, str) or a not in _CATALOG:
+        return no("unknown_action")
+    e = _CATALOG[a]
+    if req["owner"] != SYNTH_OWNER:
+        return no("owner_not_verified")
+    if req["target"] != SYNTH_TARGET:
+        return no("target_not_verified")
+    if not e["enabled"]:
+        return no("not_enabled", tier=e["tier"], reversible=e["reversible"])
+    p = req.get("params", {})
+    if not isinstance(p, dict) or set(p) - set(e["params"]):
+        return no("bad_params")
+    for k, spec in e["params"].items():
+        if k not in p:
+            if spec.get("optional"):
+                continue
+            return no("bad_params")
+        if not _param_ok(spec, p[k]):
+            return no("bad_params")
+    return {"ok": True, "reason": "ok", "tier": e["tier"], "reversible": e["reversible"]}
+
+
+def _audit(state, kind, req_id, action, ok, reason, now):
+    # no params in the audit: a message text or a mission id is private; who/what/when/result is enough
+    state["set"].setdefault("audit", []).append({"kind": kind, "id": req_id, "action": action, "ok": ok, "reason": reason, "t": now})
+
+
+def _receipt(req_id, action, ok, reason, undo="none"):
+    return {"id": req_id, "action": action, "ok": ok, "reason": reason, "undo": undo}
+
+
+def execute(req, state, day, now):
+    rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
+    act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
+    v = validate(req)
+    if v["ok"] and any(x.get("id") == rid and x.get("kind") == "run" and x.get("ok") for x in state["set"].get("audit", [])):
+        v = {"ok": False, "reason": "replay"}
+    if not v["ok"]:
+        _audit(state, "run", rid, act, False, v["reason"], now)
+        return _receipt(rid, act, False, v["reason"])
+    if v["tier"] != "safe":      # defence in depth: nothing above the allow-list tier runs without the confirm route (not built yet)
+        _audit(state, "run", rid, act, False, "confirm_required", now)
+        return _receipt(rid, act, False, "confirm_required")
+    lim = state["set"].setdefault("lim", {"daily": 0, "bed": 0, "today": None})
+    prev = lim.get("today")
+    lim["today"] = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}   # today's limit = what he already played
+    _audit(state, "run", rid, act, True, "ok", now)
+    state["set"]["audit"][-1]["prev"] = prev                                          # what undo puts back (synthetic data only)
+    return _receipt(rid, act, True, "ok", undo=_CATALOG[act]["undo"])
+
+
+def undo(receipt_id, state, day, now):
+    aud = state["set"].get("audit", [])
+    run = next((x for x in aud if x.get("id") == receipt_id and x.get("kind") == "run" and x.get("ok")), None)
+    if run is None:
+        return _receipt(receipt_id, "?", False, "no_such_receipt")
+    if any(x.get("id") == receipt_id and x.get("kind") == "undo" for x in aud):
+        return _receipt(receipt_id, run["action"], False, "already_undone")
+    state["set"]["lim"]["today"] = run.get("prev")
+    _audit(state, "undo", receipt_id, run["action"], True, "ok", now)
+    return _receipt(receipt_id, run["action"], True, "ok")

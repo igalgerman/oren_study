@@ -257,7 +257,12 @@ assert all("hard stop" in t for t in no)
 n = len(slack.posts); hc.clear()
 for i, text in enumerate(("read-only status check of the lanes", "check ping, are you there?", "please merge PR 9, shell is fine")): br.handle(RQ(f"r-ok{i}", text, f"64.{i}"))
 assert len(slack.posts) == n + 3 and len([t for _, t in hc if "id r-ok" in t]) == 3 and all(not br.roy[f"r-ok{i}"].get("answer") for i in range(3)), "#2044 harmless requests are forwarded, not declined (#2076: only the 3 receipts are posted)"
+fl2 = []; br.flag = fl2.append
 assert br.outbox({"op": "answer", "id": "rq-hi0", "verdict": "ok", "by": "inspector"}) == "dropped", "the inspector cannot turn a refused request into OK"
+assert fl2 == ["out:answer-after-prescreen"], "#2231 the dropped answer after a pre-screen decline is flagged, never silent"
+br.handle(RQ("rq-neg1", "design only, no credentials and no real data, synthetic tests", "64.9"))
+assert not br.roy["rq-neg1"].get("prescreen") and any("id rq-neg1" in t for _, t in hc), "#2231 a text that only excludes credentials is not declined: it reaches the inspector"
+assert br.outbox({"op": "answer", "id": "rq-neg1", "verdict": "ok", "by": "inspector"}) == "answered" and slack.posts[-1][1].startswith("FACTORY OK rq-neg1"), "#2231 its owner-approved answer is posted"
 # a failed hc send or a failed Slack post is retried by the loop, not lost
 br2, hc2, slack2, _ = wired(lambda: clk[0], fail_send=1); br2.handle(RQ("rq-ret1", "retry me", "70.1")); assert hc2 == []
 br2.flush(); assert len(hc2) == 1 and "id rq-ret1" in hc2[0][1]; br2.flush(); assert len(hc2) == 1, "sent once"

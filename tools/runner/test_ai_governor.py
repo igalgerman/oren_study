@@ -157,3 +157,13 @@ st5 = A._load("ai_governor_state.json", {}); A.trigger = lambda *a, **k: None   
 for k in range(5): A.maybe_start(c, tt + k * 60, background=False)
 silent = [l for l in logs if "no step for" in l]; assert len(silent) == 1 and "not due yet" in silent[0] and A._hm(T) in silent[0], logs
 print("ok #1386 missing hourly step")
+
+# #2228: the watchdog refreshes a stale decision (older than 60 min); not startable -> the core plan, ONE log line per stale decision
+A._save("ai_governor_state.json", {"at": NOW - 4000}); logs.clear()
+started = []; A.maybe_start = lambda core, now, background=True: started.append(now) or "hourly"
+assert A.refresh_stale(core(), NOW) == "started" and started == [NOW]
+A.maybe_start = lambda core, now, background=True: None
+assert A.refresh_stale(core(), NOW) == "logged" and A.refresh_stale(core(), NOW + 60) is None
+assert sum("core plan used" in l for l in logs) == 1, logs
+A._save("ai_governor_state.json", {"at": NOW - 600}); assert A.refresh_stale(core(), NOW) is None      # fresh: nothing
+print("ok #2228 stale AI decision refresh")
