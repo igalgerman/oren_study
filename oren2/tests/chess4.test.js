@@ -298,9 +298,27 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   const mg = await q.evaluate(() => { const O = window.OREN, E = window.CHESS.ENG, cz = window.CHESS.ST(); const mine = { fen: E.START, n: 4 }, theirs = { fen: E.toFEN(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])), n: 1 };
     cz.mv = 3; cz.rs = mine; O.mergeIn({ v: 4, t: 1, cz: { mv: 5, rs: theirs } }); const a = JSON.stringify([cz.mv, O.save.cz.rs]);
     O.mergeIn({ v: 4, t: 1, cz: { mv: 2 } }); const b = JSON.stringify(O.save.cz.rs);
-    delete O.save.cz.rs; O.mergeIn({ v: 4, t: 1, cz: { rs: theirs } }); const c = JSON.stringify(O.save.cz.rs);
+    delete O.save.cz.rs; O.mergeIn({ v: 4, t: 1, cz: { rs: theirs, rg: cz.rg } }); const c = JSON.stringify(O.save.cz.rs);
     return { a, b, c, mine: JSON.stringify(mine), theirs: JSON.stringify(theirs) }; });
   ok('merge: a remote cloud copy never wipes the local saved game; a missing one is taken; the numbers still take the larger', mg.a === `[5,${mg.mine}]` && mg.b === mg.mine && mg.c === mg.theirs, JSON.stringify(mg));
+  // #2382 tester T3: kid device plays a real move, the parent device holds the same save, the kid finishes: the family sync must not bring the finished game back
+  await q.evaluate(() => { delete window.CHESS.ST().rs; window.OREN.persist(); }); await qopen('chess-play'); await L.sleep(150);
+  await q.evaluate(() => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); });
+  for (let k = 0; k < 60 && !(await q.evaluate(() => (window.CHESS.ST().rs || {}).n === 2)); k++) await L.sleep(60);
+  const fam = await q.evaluate(() => { const cz = window.CHESS.ST(); return { n: (cz.rs || {}).n, other: JSON.parse(JSON.stringify(cz)) }; });   /* the parent phone's copy after it synced */
+  await q.evaluate(() => window.CHESS.cur.end('lose')); for (let k = 0; k < 40 && !(await q.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(60);
+  const fb = await q.evaluate(o => { const O = window.OREN; const a = !O.save.cz.rs; O.mergeIn({ v: 4, t: 1, cz: o }); O.mergeIn({ v: 4, t: 1, cz: o }); return { a, b: !O.save.cz.rs, json: JSON.stringify(O.save.cz.rs || null) }; }, fam.other);
+  await qopen('chess-play'); await L.sleep(150);
+  const reOffer = await q.evaluate(() => !!document.querySelector('#sTal .czresume'));
+  ok('merge: a finished game never comes back from another device that still holds its old save (no "continue" offered again)', fam.n === 2 && fb.a && fb.b && !reOffer, JSON.stringify({ n: fam.n, fb, reOffer }));
+  const mg2 = await q.evaluate(() => { const O = window.OREN, E = window.CHESS.ENG, cz = window.CHESS.ST(), g = cz.rg | 0; const s2 = { fen: E.START, n: 2 }, s6 = { fen: E.START, n: 6 };
+    cz.rs = s2; O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1 } }); const a = !O.save.cz.rs;   /* the other device finished it: this one drops its old copy */
+    O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1, rs: s2 } }); const b = JSON.stringify(O.save.cz.rs);   /* a new game there (after the clear) still reaches this device */
+    O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1, rs: s6 } }); const c = JSON.stringify(O.save.cz.rs);   /* same game, the further copy wins */
+    O.mergeIn({ v: 4, t: 1, cz: { rg: g + 1, rs: s2 } }); const d = JSON.stringify(O.save.cz.rs);
+    return { a, b, c, d, s2: JSON.stringify(s2), s6: JSON.stringify(s6), keys: Object.keys(O.save.cz.rs).sort().join() }; });
+  ok('merge: the device behind on finished games drops its old save; a newer game still syncs; the further copy of the same game wins; the save stays FEN + move count', mg2.a && mg2.b === mg2.s2 && mg2.c === mg2.s6 && mg2.d === mg2.s6 && mg2.keys === 'fen,n', JSON.stringify(mg2));
+  await q.evaluate(() => { delete window.CHESS.ST().rs; window.OREN.persist(); });
   // #745 every screen of this slice: practice board, the resume offer, the result card: no horizontal scroll, one main action, no JS error
   const SCR = ['practice', 'resume offer', 'resume game', 'result card'];
   const wk = await W.walkScreens(SCR, async id => {

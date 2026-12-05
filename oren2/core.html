@@ -1181,7 +1181,11 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
   for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
-  for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};if(v&&typeof v==='object'){if(!save[m][k]||typeof save[m][k]!=='object')save[m][k]=JSON.parse(JSON.stringify(v));/* #2382 an object value (the chess saved game) is never a number: keep this device's copy, else take the other one */}else save[m][k]=Math.max(save[m][k]|0,v|0);}
+  /* #2382 the chess saved game (cz.rs): cz.rg counts the games finished or dropped by "new game"; a copy from a device that saw fewer of them is an old game and never comes back, a device behind drops its own; same count: the further copy (larger move count) wins */
+  const rsA=(save.cz||{}).rs,rsB=(o.cz||{}).rs,rgA=(save.cz||{}).rg|0,rgB=(o.cz||{}).rg|0,isRs=x=>!!x&&typeof x==='object';
+  const rsW=rgB>rgA?rsB:rgB<rgA?rsA:isRs(rsB)&&(!isRs(rsA)||(rsB.n|0)>(rsA.n|0))?rsB:rsA;
+  for(const m of ['code','wr','m2','cz'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};if(v&&typeof v==='object'){if(!save[m][k]||typeof save[m][k]!=='object')save[m][k]=JSON.parse(JSON.stringify(v));/* #2382 an object value is never a number: keep this device's copy, else take the other one */}else save[m][k]=Math.max(save[m][k]|0,v|0);}
+  if(save.cz){if(isRs(rsW))save.cz.rs=JSON.parse(JSON.stringify(rsW));else delete save.cz.rs;}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
   if(o.trio&&typeof o.trio==='object'){const a=save.trio=(save.trio&&typeof save.trio==='object')?save.trio:{};if(o.trio.met)a.met=1;if((o.trio.n|0)>(a.n|0))a.n=o.trio.n|0;if(o.trio.day===a.day){a.used=[...new Set([...(a.used||[]),...(o.trio.used||[])])];}}/* #1558 the first meeting is once, on every device */
   if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}
