@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """#2435 report registry alarm. reports.toml lists every scheduled report: period, producer proof (issue title prefix or file), consumer (a named role), consumer proof
 (issue closed | no recommendation line without ANSWER | a read marker). The watchdog tick checks both; a miss = ONE alert per report and period through
-`notify(key, text)` (production: dot_request.request = console card + Slack queue; never Telegram, never the owner for a watchdog finding). Generalizes GAME-RETRO-IDLE / -ANSWERS.
+`notify(rule, subject, text)` (production: alerts.raise_alarm, #844: orchestrator / inspector, never an owner_q card, never Telegram; a watchdog finding never goes to the owner). Generalizes GAME-RETRO-IDLE / -ANSWERS.
 Pure + injected (gh, files, notify): no network here.
   python3 tools/runner/report_registry.py read <name>   the consumer touches the read marker after acting on the report
   python3 tools/runner/report_registry.py check         print what is missing now (sends nothing)"""
-import re, sys, time, tomllib, urllib.parse
+import hashlib, json, re, sys, time, tomllib, urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,6 +24,7 @@ def problems(reg):
         p = r.get("produced") or {}
         if not r.get("period_h"): out.append(f"{n}: no period_h")
         if not (p.get("issue_title") or p.get("file")): out.append(f"{n}: no producer proof")
+        if r.get("pending") and not re.fullmatch(r"#\d+", str(r["pending"])): out.append(f"{n}: pending must name an issue (#n)")
         if not str(r.get("consumer", "")).strip() or r.get("consumer") == "nobody": out.append(f"{n}: no named consumer")
         if r.get("consumed") not in KINDS: out.append(f"{n}: consumer proof must be one of {KINDS}")
     return out
@@ -51,7 +52,11 @@ def check(name, r, now, gh, repo, root, runs):
         if found: last = _ts(found[0].get("updated_at") if pr.get("touched") else found[0]["created_at"])
     else:
         f = Path(root) / pr["file"]
-        last = f.stat().st_mtime if f.exists() else None
+        last = None
+        if pr.get("json_key"):      # the job writes its own time into a state file (the file's mtime is rewritten by every tick)
+            try: last = float(json.loads(f.read_text(encoding="utf-8")).get(pr["json_key"]) or 0) or None
+            except (OSError, ValueError, AttributeError): last = None
+        elif f.exists(): last = f.stat().st_mtime
     base = last if last is not None else 0
     if now - base > period + grace:
         k = int((now - base) // period)
@@ -72,7 +77,7 @@ def check(name, r, now, gh, repo, root, runs):
             out.append((f"{name}-cons-{int(last)}", f"REPORT NOT ACTED ON: `{name}` has no read marker after its last run; {who} acts on it, then runs `python3 tools/runner/report_registry.py read {name}`."))
     return out
 
-def tick(now, st, gh, repo, notify, reg=None, root=ROOT, runs=None):
+def tick(now, st, gh, repo, notify, reg=None, root=ROOT, runs=None, log=None):
     """Watchdog step, at most every 30 min. Each key is notified once (st['sent']). Never raises. -> 'gate' | 'ok' | 'error'."""
     if now - st.get("last", 0) < EVERY_S: return "gate"
     st["last"] = now
@@ -81,12 +86,15 @@ def tick(now, st, gh, repo, notify, reg=None, root=ROOT, runs=None):
         runs = runs or ROOT / "tools" / "runner" / ".runs"
         sent = st.setdefault("sent", [])
         for n, r in reg.items():
+            if r.get("pending"): continue       # the job is not built yet (named issue); listed, not checked
             try: misses = check(n, r, now, gh, repo, root, runs)
-            except Exception: continue          # one broken report never hides the others
+            except Exception as e:              # one broken report never hides the others; say it once per kind
+                if log and f"err-{n}-{type(e).__name__}" not in sent: sent.append(f"err-{n}-{type(e).__name__}"); log(f"report_registry: {n}: {type(e).__name__}: {str(e)[:120]}")
+                continue
             for key, text in misses:
                 if key in sent: continue
                 sent.append(key); del sent[:-300]
-                notify(key, text)
+                notify("REPORT-UNREAD" if "-cons-" in key else "REPORT-MISSING", n + "-" + hashlib.sha1(key.encode()).hexdigest()[:8], text)
         return "ok"
     except Exception:
         return "error"

@@ -2005,13 +2005,13 @@ def game_retro_tick():
 
 _rr = {}
 def report_registry_tick():
-    """#2435: every report in reports.toml has a producer and a consumer proof; a miss = ONE Slack + ONE Dot request per report and period (dot_request). Own step (#445)."""
-    import report_registry as RG, health_act, dot_request; importlib.reload(RG)
+    """#2435: every report in reports.toml has a producer and a consumer proof; a miss = ONE alarm per report and period (alerts.raise_alarm, never an owner question). Own step (#445)."""
+    import report_registry as RG, health_act, alerts; importlib.reload(RG)
     f = R.RUNS / "report_registry.json"
     if not _rr:
         try: _rr.update(json.loads(f.read_text(encoding="utf-8")))
         except (OSError, ValueError): pass
-    r = RG.tick(time.time(), _rr, health_act._gh_rest, R.REPO, lambda key, text: dot_request.request(("rep-" + key)[:40].rstrip("-_"), "B", text), runs=R.RUNS)
+    r = RG.tick(time.time(), _rr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), runs=R.RUNS, log=log)
     if r != "gate":
         try: f.write_text(json.dumps(_rr), encoding="utf-8")
         except OSError: pass

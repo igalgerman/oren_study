@@ -4,28 +4,32 @@
 # consumer   who acts on the report (the owner of the action; a role name, never "nobody")
 # consumed   issue_closed (the issue is closed)  |  answer_lines (no recommendation line without ANSWER)
 #            file_marker (.runs/reports/<name>.read, touched by `python3 tools/runner/report_registry.py read <name>` after the consumer acted)
-# A miss = ONE Slack message + ONE Dot request per report and period (dot_request.request); never Telegram, never a repeat.
+# pending = "#n"  listed but not checked until that issue builds the job.
+# A miss = ONE alert per report and period through alerts.raise_alarm (#844: orchestrator / inspector; a watchdog finding never goes to the owner); never Telegram, never a repeat.
 
 [report.nightly_retro]
 period_h = 24
 grace_h = 3
 produced = { issue_title = "Daily retro " }
 consumer = "orchestrator"
-consumed = "issue_closed"
+consumed = "file_marker"
 
 [report.game_retro]
+# #2434 / owner decision 5 Dec: a PC-side runner job, the report goes to the private drop (no GitHub issue); the job writes last_drop (epoch) into .runs/game_retro.json
 period_h = 24
 grace_h = 3
-produced = { issue_title = "Game retro " }
-consumer = "orchestrator"
-consumed = "answer_lines"
+produced = { file = "tools/runner/.runs/game_retro.json", json_key = "last_drop" }
+consumer = "inspector"
+consumed = "file_marker"
 
 [report.game_health_weekly]
-# #1851 / #1069 G12: Sunday 20:30 comment on the rolling issue (its updated_at is the proof)
+# #1851 (reopened, PC-side runner job, same route): NOT BUILT YET, so `pending` keeps it listed but unchecked. When it lands, drop `pending`;
+# the job writes last_drop (epoch) into .runs/game_health_weekly.json.
+pending = "#1851"
 period_h = 168
 grace_h = 26
-produced = { issue_title = "Game health (weekly)", touched = true }
-consumer = "orchestrator"
+produced = { file = "tools/runner/.runs/game_health_weekly.json", json_key = "last_drop" }
+consumer = "inspector"
 consumed = "file_marker"
 
 [report.usage_review]
