@@ -1404,16 +1404,22 @@ assert r.run_over("CLOSED", [], _S0) and r.run_over("OPEN", ["2026-11-26T12:30:0
 assert not r.run_over("OPEN", [], _S0) and not r.run_over("", [], _S0) and not r.run_over(None, None, _S0)
 assert not r.run_over("OPEN", ["2026-11-20T09:00:00Z"], _S0)          # reopened issue: lane/<n> PR merged BEFORE this run -> keep working
 assert not r.run_over("OPEN", [None], _S0)
-def _gq_(state, merged): return _j.dumps({"data": {"repository": {"issue": {"state": state}, "pullRequests": {"nodes": [{"mergedAt": m} for m in merged]}}}})
+def _gq_(state, merged): return (state, merged)                  # #2438: the world the REST reads below answer (no GraphQL any more)
 _calls = []
 def _fr(out, rc=0):
-    def f(cmd, **kw): _calls.append(cmd); return rc, out
-    return f
+    def f(cmd, **kw):
+        _calls.append(cmd)
+        if rc or not isinstance(out, tuple): return rc, out
+        st, merged = out
+        if "issue view" in " ".join(map(str, cmd)): return 0, _j.dumps({"state": st})
+        if "--head lane/" in " ".join(map(str, cmd)): return 0, _j.dumps([{"mergedAt": m, "state": "MERGED"} for m in merged])
+        return 0, "[]"
+    return restfake.wrap(f)
 assert r.issue_over(7, _S0, run_=_fr(_gq_("CLOSED", []))) and r.issue_over(7, _S0, run_=_fr(_gq_("OPEN", ["2026-11-26T13:00:00Z"])))
 assert not r.issue_over(7, _S0, run_=_fr(_gq_("OPEN", [])))
 assert not r.issue_over(7, _S0, run_=_fr(_gq_("OPEN", ["2026-11-01T13:00:00Z"])))      # #234 review: old merged lane PR of a reopened issue
 assert not r.issue_over(7, _S0, run_=_fr("boom", rc=1)) and not r.issue_over(7, _S0, run_=_fr("not json"))   # gh failed: never end a run on an error
-assert all(c[:3] == ["gh", "api", "graphql"] for c in _calls[:1]) and any("h=lane/7" in c for c in _calls)   # graphql first
+assert any("--head lane/7" in " ".join(map(str, c)) or "head=" in " ".join(map(str, c)) for c in _calls) and not any("graphql" in " ".join(map(str, c)) for c in _calls)   # #2438: REST only
 # wait_remote: ended() -> {'state': 'ended'}; a final status still wins
 _t = [0]
 _seq = iter([{"state": "working"}, {"state": "working"}])
@@ -1744,8 +1750,11 @@ try:
              {"number": 11, "comments": [{"body": "QUESTION: a or b?"}, {"body": "HOLD (owner-merge) on PR #557; re-parked."}]},   # #608: the orchestrator's note is no owner answer
              {"number": 9, "comments": [{"body": "QUESTION: a or b?"}]},                           # no answer yet
              {"number": 10, "comments": [{"body": "QUESTION: a or b?"}, {"body": "b"}]}]           # not a cloud run: the old local flow
-    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps(_list)) if a[:2] == ("issue", "list") else (0, ""))[1]
-    assert r.resume_answered() == [8]
+    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps([{"number": i["number"], "labels": []} for i in _list])) if a[:2] == ("issue", "list") else (0, ""))[1]
+    _rr = r.remote.rest      # #2438: the list has no comments; each issue's comments are one REST read
+    r.remote.rest = lambda run_, kind, sub, n, *a, **k: (0, json.dumps({"comments": next(i["comments"] for i in _list if i["number"] == int(n))}))
+    try: assert r.resume_answered() == [8]
+    finally: r.remote.rest = _rr
     assert r.take_answer(8) == "b" and r.take_answer(9) is None and r.take_answer(10) is None and r.take_answer(11) is None
     _la = next(a for a in _gh if a[:2] == ("issue", "list"))
     assert "blocked" in _la and "ready-for-human" in _la
@@ -1803,7 +1812,7 @@ print("ok #135 resume end to end")
 
 # 26 Nov: a gh timeout in issue_over never ends or kills a run
 import subprocess as _sp
-def _slow(cmd, **k): raise _sp.TimeoutExpired(cmd, 60)
+def _slow(cmd, **k): raise _sp.TimeoutExpired(cmd, 60)      # (TimeoutExpired is caught in issue_over)
 assert r.issue_over(5, 0, run_=_slow) is False
 print("ok issue_over timeout")
 
@@ -2340,7 +2349,8 @@ assert "no-automerge" in _mb(_pr(INFRAF, labels=["no-automerge"]))
 def _game(commits):
     def f(cmd, **k):
         return (0, _j.dumps({"isDraft": False, "labels": []})) if cmd[:3] == ["gh", "pr", "view"] else (0, _j.dumps(commits))
-    _run0 = r.run; r.run = f
+    _wf = restfake.wrap(f)      # #2438: the PR read is REST; the commits read is a plain gh api call
+    _run0 = r.run; r.run = lambda cmd, **k: (0, _j.dumps(commits)) if "/commits" in " ".join(map(str, cmd)) else _wf(cmd, **k)
     try: return r.merge_block(3, repo="o/learn-quest")
     finally: r.run = _run0
 _c = lambda a, k: {"commit": {"author": {"email": a}, "committer": {"email": k}}}

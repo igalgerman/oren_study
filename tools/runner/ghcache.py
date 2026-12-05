@@ -1071,7 +1071,7 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
         cmd[:] = c
         try: return call(cmd, raw, now, sleep, alt, who)
         finally: cmd[:] = orig
-    _SUB.on = False
+    _SUB.on = False      # a read: never the write flag of an enclosing rest_issue
     try: return pr_read.read(orig, sub, REPO)
     finally: _SUB.on = False; cmd[:] = orig
 

@@ -44,7 +44,7 @@ print("ok pr_read")
 
 # acceptance (21:10 comment): lanes.py, remote.py and tester.py name no GraphQL-backed gh subcommand (issue/pr view|list); their reads are `gh api repos/...` (REST)
 here = os.path.dirname(os.path.abspath(__file__))
-for f in ("lanes.py", "remote.py", "tester.py"):
+for f in ("lanes.py", "remote.py", "tester.py", "runner.py"):
     src = open(os.path.join(here, f), encoding="utf-8").read()
     bad = re.findall(r'"gh",\s*"(?:issue|pr)",\s*"(?:view|list)"', src) + re.findall(r'"gh",\s*"api",\s*"graphql"', src)
     assert not bad, f"{f}: GraphQL-backed gh call: {bad}"

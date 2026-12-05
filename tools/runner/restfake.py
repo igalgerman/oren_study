@@ -30,7 +30,12 @@ def wrap(fake):
                     return rc, json.dumps([{"user": {"login": (x.get("author") or {}).get("login", "")}, "body": x.get("body", ""), "created_at": x.get("createdAt", "")} for x in cs])
             return rc, out
         m = re.fullmatch(rf"repos/{repo}/issues/(\d+)", base)
-        if m: return 0, json.dumps({"number": int(m[1]), "state": "open", "title": "", "labels": [], "user": {"login": ""}})
+        if m:
+            rc, out = fake(["gh", "issue", "view", m[1], "--repo", repo, "--json", "state"], *a, **k)
+            d = _load(out) if rc == 0 else None
+            if rc and not isinstance(d, dict): return rc, out
+            st = str((d or {}).get("state") or "open").lower() if isinstance(d, dict) else "open"
+            return 0, json.dumps({"number": int(m[1]), "state": st, "title": "", "labels": [], "user": {"login": ""}})
         m = re.fullmatch(rf"repos/{repo}/pulls/(\d+)/commits", base)
         if m:
             rc, out = fake(["gh", "pr", "view", m[1], "--repo", repo, "--json", "commits"], *a, **k)
