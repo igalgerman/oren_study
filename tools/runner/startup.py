@@ -104,7 +104,12 @@ def _cache():
     except Exception: return None
 
 def _gh(*a):
-    """A read the cache cannot answer: R.gh (privacy scrub #783, the cache, the two identities). -> (rc, out)."""
+    """A read the cache cannot answer. #2271: a pr/issue list or issue view goes by REST (restread, works while GraphQL is refused);
+    anything else R.gh (privacy scrub #783, the cache, the two identities). -> (rc, out)."""
+    try:
+        import restread; r = restread.try_gh(a)
+        if r is not None and r[0] == 0: return r
+    except Exception: pass
     try:
         import runner as R; return R.gh(*a)
     except Exception: return 1, ""
@@ -115,7 +120,7 @@ def live_state(cache=None, gh=_gh, runs=None):
     L.append("freeze: " + ("FROZEN" if (runs / "frozen").exists() else "off"))
     try:
         g = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
-        L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), g.get("pct")))
+        L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), g.get("pct")) + " rule=%s" % (g.get("rule") or "?"))   # #2412: `lanes` is the governor's PLANNED count (not running agents) and `pct` the 5h meter; the rule says where a high number comes from (e.g. use it or lose it = up to the ceiling)
     except Exception: L.append("governor: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))

@@ -28,6 +28,10 @@ def _text(s, n=80):
     s = " ".join(str(s or "").split())
     return "withheld" if RISKY.search(s) else s[:n]
 
+def nameref(n, title, max=40):
+    """#2413: name first, number after; a missing title says so, never a bare number."""
+    return f"{_text(title, max) or 'name not cached'} (#{n})"
+
 def _part(d, mtime, now, limit, keys=("at", "ts")):
     """-> (age_s, stale-flag) from the file's own time field, else its modified time."""
     at = next((_num(d.get(k)) for k in keys if _num(d.get(k))), None) if d else None
@@ -73,7 +77,7 @@ def snapshot(now=None):
             ra, rs = _part(ps, None, now, LIMITS["ready"])      # #2279 an old count is never shown
             out.append(f"ready: ready queue stale (age {ra}s), count withheld" if rs else f"ready: {int(ps['ready'])} (age_s={ra})")
         prs = [p for p in b.get("prs") or [] if isinstance(p, dict) and isinstance(p.get("n"), int)]
-        out.append("PRs: " + ("; ".join(f"#{p['n']} {BLOCKER.get(p.get('why'), 'waits')}" for p in prs[:8]) if prs else "none open") + f" ({a})")
+        out.append("PRs: " + ("; ".join(f"{nameref(p['n'], p.get('title'))} {BLOCKER.get(p.get('why'), 'waits')}" for p in prs[:8]) if prs else "none open") + f" ({a})")
     c, cm = _read("main_ci.json")
     if c is None: out.append("main CI: no data")
     else:

@@ -15,6 +15,11 @@ def _kid_names():
 
 def _line(t, names=None): return "withheld (matched a privacy rule)" if B.scan(t, _kid_names() if names is None else names) else B.clean(" ".join(str(t).split()), 160)
 
+def nameref(n, i):
+    """#2413: name first, number after (the cached title, through the privacy line); no title says so."""
+    t = (i or {}).get("title")
+    return f"{_line(t)[:60] if t else 'name not cached'} (#{n})"
+
 def _age(c, now): return int((now - c.get("ts", 0)) / 60)
 
 def _names(i): return [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]
@@ -35,7 +40,7 @@ def ci_state(c, number=None, now=None):
     out.append(f"main: {m or 'no checks info'}")
     for p in prs[:10]:
         r = (p.get("statusCheckRollup") or [{}])[0].get("state") if p.get("statusCheckRollup") else None
-        out.append(f"PR #{p['number']}: CI {r or 'pending'}, review {_review(p)}{', draft' if p.get('isDraft') else ''}")
+        out.append(f"PR {nameref(p['number'], p)}: CI {r or 'pending'}, review {_review(p)}{', draft' if p.get('isDraft') else ''}")
     out.append(f"open PRs: {len(prs)}")
     d = ((c.get("deploys") or {}).get(ghcache.REPO) or [{}])[0]
     ctx = next(iter((d.get("ctx") or {}).values()), None)
@@ -51,8 +56,8 @@ def open_bugs(c, now=None):
         if not p or "bug" not in l and "owner-reported" not in l and p != "P0": continue
         age = int((now - E.time.mktime(time.strptime(i["createdAt"][:19], "%Y-%m-%dT%H:%M:%S"))) / 86400) if i.get("createdAt") else "?"
         bl = [b for b in E.blockers(i) if E._open(iss.get(b))]
-        wait = "blocked by " + ", ".join(f"#{b}" for b in bl) if bl else "owner OK" if {"owner-merge", "ready-for-human"} & set(l) else "in progress" if "in-progress" in l else "ready" if "ready-for-agent" in l else "triage"
-        out.append(f"#{i['number']} {p} {age}d: waits for {wait}")
+        wait = "blocked by " + ", ".join(nameref(b, iss.get(b)) for b in bl) if bl else "owner OK" if {"owner-merge", "ready-for-human"} & set(l) else "in progress" if "in-progress" in l else "ready" if "ready-for-agent" in l else "triage"
+        out.append(f"{nameref(i['number'], i)} {p} {age}d: waits for {wait}")
     return out or ["no open P0/P1 bugs"]
 
 def owner_questions_open(c, now=None):
@@ -75,14 +80,14 @@ def task_card(c, number, now=None):
     elif bl or "blocked" in l or {"owner-merge", "ready-for-human"} & set(l): st = "blocked"
     elif "in-progress" in l: st = "active"
     else: st = "queued"
-    blocker = ", ".join(f"#{b}" for b in bl) or ("owner step" if {"owner-merge", "ready-for-human"} & set(l) else "none")
+    blocker = ", ".join(nameref(b, iss.get(b)) for b in bl) or ("owner step" if {"owner-merge", "ready-for-human"} & set(l) else "none")
     pr = next((p for p in c.get("prs") or [] if re.search(rf"(?i)\b(fixes|closes|resolves|refs)\s+(\S+)?#{n}\b", p.get("body") or "")), None)
     res = "none yet"
     if pr: res = f"PR {pr.get('url') or '#' + str(pr['number'])}"
     elif st == "done":
         k = next((m[1] for cm in reversed(i.get("comments") or []) for m in [re.search(r"(?:RESULT|VERDICT):\s*(\w+)", cm.get("body") or "")] if m), None)
         res = f"closed, {k}" if k else "closed"
-    out = [f"#{n}: {st}", f"blocker: {blocker}", f"result: {res}"]
+    out = [f"{nameref(n, i)}: {st}", f"blocker: {blocker}", f"result: {res}"]
     out.append("ETA: " + (E.format_eta(E.eta(n, iss, E.stats.read_events(), now), now).split(" [")[0].split(": ", 1)[-1] if st != "done" else "none (done)"))
     return out
 
@@ -92,6 +97,13 @@ def usage_line(now=None):
     try: last = [l for l in (ghcache.RUNS / "usage_report.txt").read_text(encoding="utf-8").splitlines() if l.strip()][-1]
     except (OSError, IndexError): return "usage line unavailable: no daily usage report recorded yet"
     return "withheld (matched a privacy rule)" if B.scan(last, _kid_names()) else " ".join(last.split())
+
+def idle_lanes(now, path=None):
+    """#2329: idle lane-hours of the last 24 h from .runs/idle_lanes.jsonl (the watchdog writes one sample per 10 min: free lanes while ready work waits)."""
+    try: rows = [json.loads(l) for l in (path or ghcache.RUNS / "idle_lanes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    except (OSError, ValueError): return "idle lane-hours: not recorded"
+    rows = [r for r in rows if r.get("ts", 0) >= now - 86400]
+    return f"idle lane-hours (24 h): {sum(r.get('idle', 0) for r in rows) / 6:.1f}" if rows else "idle lane-hours: not recorded"
 
 def throughput(now=None):
     """#2191 the trends numbers as counts (no issue number, title or name): merges/h (6 h), reviews and blocked-by-cause (24 h), from stats.jsonl + runner.log.
@@ -106,7 +118,7 @@ def throughput(now=None):
     by = collections.Counter(k for _, k in trends.blocked_lines(log, now - 86400))
     return [f"merges/h: {m6 / 6:.1f} ({m6} merges in 6 h)", f"reviews {ps} pass / {fx} fix (24 h)",
             "blocked by cause (24 h): " + ("; ".join(f"{k} x{n}" for k, n in by.most_common(3)) if by else "none"),
-            "idle lane minutes: not recorded"]
+            idle_lanes(now)]
 
 def cutover_state(c, now=None):
     """#2191 the three-repos line (from the gh cache, never gh) + how many owner to-do items the watchdog last saw open."""

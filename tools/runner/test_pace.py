@@ -6,7 +6,7 @@ import fakegh; fakegh.install()
 import sys, json, time, re, subprocess; sys.argv.append("--dry-run")
 from pathlib import Path
 import pace as P
-import runner as r
+import runner as r; r.CFG["auto_lanes"] = False      # #2412: this suite tests the old measured-cost / pace / override rules (auto_lanes = false)
 import notes
 
 H, D = 3600, 86400

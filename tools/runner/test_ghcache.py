@@ -309,7 +309,7 @@ rc, out = G.call(["gh", "issue", "comment", "123", "--body", "x"], app, sleep=fs
 assert (rc, out) == (0, "owner") and slept == [] and len(app.got) == 1 and len(own.got) == 1, (rc, out, slept)
 assert "switched to owner" in (G.RUNS / "ghauth.log").read_text(encoding="utf-8")
 app2, own2 = ident("app", []), ident("owner", [])
-assert G.call(["gh", "issue", "edit", "124", "--add-label", "x"], app2, sleep=fsleep, alt=own2) == (0, "owner") and not app2.got, \
+assert G.call(["gh", "issue", "close", "124"], app2, sleep=fsleep, alt=own2) == (0, "owner") and not app2.got, \
     "the next WRITE starts on the other identity while the app is limited"
 w_app, w_own = ident("app", []), ident("owner", [])
 assert G.call(["gh", "issue", "comment", "5", "--body", "x"], w_app, sleep=fsleep, alt=w_own) == (0, "owner") and not w_app.got, "a write leaves the app only while it is limited"
@@ -328,7 +328,7 @@ with G.quick(10):
     rc, out = G.call(["gh", "issue", "comment", "193", "--body", "q"], app, sleep=fsleep, alt=own)
 assert rc != 0 and sum(slept) <= 10, slept
 slept.clear(); one = ident("app", [LIM] * 50)
-with G.quick(10): G.call(["gh", "issue", "view", "126", "--json", "body"], one, sleep=fsleep)
+with G.quick(10): G.call(["gh", "issue", "view", "126", "--json", "milestone"], one, sleep=fsleep)
 assert sum(slept) <= 10, "one identity (no App) is bounded too"
 assert G.quick_left() is None, "outside quick(): no deadline"
 print("ok #469 quick(10): never more than 10 s of waiting")
@@ -517,10 +517,10 @@ with G.no_wait():
 assert rc == 1 and G.rate_limited(out) and slept == [] and la.got == 1, ("no_wait: one try, no sleep", rc, slept, la.got)
 la2 = LimitedApp()
 with G.no_wait():
-    rc, out = G.call(["gh", "issue", "view", "7", "--json", "title"], la2, sleep=slept.append)   # the app is limited now (marked above) and nothing is cached
+    rc, out = G.call(["gh", "issue", "view", "7", "--json", "milestone"], la2, sleep=slept.append)   # the app is limited now (marked above) and nothing is cached
 assert rc == 1 and G.rate_limited(out) and la2.got == 0 and slept == [], "no_wait: a limited app is not called again, the pass just ends"
 la3 = LimitedApp()
-rc, out = G.call(["gh", "issue", "view", "7", "--json", "title"], la3, sleep=slept.append)       # outside no_wait the old retry loop still runs
+rc, out = G.call(["gh", "issue", "view", "7", "--json", "milestone"], la3, sleep=slept.append)       # outside no_wait the old retry loop still runs
 assert la3.got >= 1, "outside no_wait calls behave as before"
 G.LIMITED.unlink(missing_ok=True)
 print("ok #911 no_wait: a rate-limited pass returns at once")
@@ -532,6 +532,22 @@ assert "refresh cost: 11 points" in rep and "gate cost: 18 points" in rep, rep
 G.log_cost("gate", 4, now=NOW)
 assert "gate cost: 22 points" in G.graphql_report(NOW - 60, NOW + 60)
 print("ok #911 per-reader GraphQL cost logged and reported")
+# #2291: points per caller; a synthetic burst of 1501 GraphQL calls in one hour -> exactly one alarm naming the top caller
+G.CALLS.write_text("")
+G.log_cost("gate", 9, now=NOW, caller="owner_q:api"); G.log_cost("refresh", 11, now=NOW, caller="ghcache:api")
+G.log_cost("gate", 4, now=NOW, caller="owner_q:api")
+assert G.points_by_caller(NOW - 60, NOW + 60) == {"owner_q:api": 13, "ghcache:api": 11}, G.points_by_caller(NOW - 60, NOW + 60)
+assert "13  owner_q:api" in G.graphql_report(NOW - 60, NOW + 60)
+G.CALLS.write_text("")
+for i in range(1000): G.note_call(NOW - 3000 + i, "app", "console:pr", "pr_list")
+for i in range(500): G.note_call(NOW - 1000 + i // 5, "app", "orch:issue", "issue_list")
+for i in range(300): G.note_call(NOW - 500, "app", "x:api", "repos/{o}/{r}/issues")   # REST: not counted
+_told, _st = [], Path(os.environ["RUNNER_RUNS"]) / "gql_alarm_t.json"
+assert G.gql_alarm(NOW, tell=_told.append, state=_st) == "" and not _told, "1500 calls is not above the limit"
+G.note_call(NOW - 10, "app", "orch:issue", "issue_list")
+assert "1501/h" in G.gql_alarm(NOW, tell=_told.append, state=_st) and "console:pr 1000" in _told[0], _told
+assert G.gql_alarm(NOW + 60, tell=_told.append, state=_st) == "" and len(_told) == 1, "exactly one alarm per hour"
+print("ok #2291 GraphQL points per caller, one alarm above 1500 calls/h")
 # #1120: main CI result from the same refresh query (no extra call)
 assert "defaultBranchRef" in G._Q
 _mc = G.main_ci_of({"main": {"name": "main", "target": {"oid": "abc", "committedDate": "2026-11-28T10:00:00Z", "statusCheckRollup": {"state": "SUCCESS"}}}}, now=5)
@@ -1026,7 +1042,7 @@ print("ok #2185 live remaining count")
 G.LIMITED.unlink(missing_ok=True); G.RUNS.joinpath("gh_limited.log").unlink(missing_ok=True)
 own_cache(80)
 slept.clear()
-rd = ["gh", "issue", "list", "--json", "number", "--repo", R + "x"]          # not answerable from the cache
+rd = ["gh", "issue", "list", "--json", "milestone", "--repo", R + "x"]          # not answerable from the cache
 # a GraphQL refusal on the first read: owner answers at once, no sleep, and the marker is graphql only
 a_, o_ = ident("app", [LIM]), ident("owner", [])
 assert G.call(rd, a_, sleep=fsleep, alt=o_, now=time.time()) == (0, "owner") and slept == [], (slept,)
@@ -1139,3 +1155,56 @@ assert l.startswith("PR-LIST: 200 calls/h (before 1667/h, drop 88%) ALARM") and 
 l2 = G.pr_list_line(T2 + 400, hours=10.0)
 assert l2.startswith("PR-LIST: 20 calls/h") and "ALARM" not in l2 and "drop 99%" in l2, l2
 print("ok #2289 review: PR-LIST nightly line")
+
+# ---- #2290: issue view/list/edit and label create go by REST (ETag), never GraphQL ----
+R2 = R + "-t"      # a repo the status cache does not hold: nothing is answered from it
+_seen = []
+def _fake_raw_for(cmdref):
+    def raw():
+        c = list(cmdref[0]); _seen.append(c)
+        assert c[:2] == ["gh", "api"] and "graphql" not in c, f"GraphQL call for a replaced read: {c}"
+        path = next(x for x in c[2:] if x.startswith("repos/"))
+        if "/comments" in path: return 0, json.dumps([{"user": {"login": "igalgerman"}, "body": "hi", "created_at": "t", "html_url": "u"}])
+        if re.search(r"/issues/\d+$", path) and "-X" not in c: return 0, json.dumps({"number": 5, "title": "T", "body": "B", "state": "open", "labels": [{"name": "P1"}], "user": {"login": "igalgerman"}, "created_at": "c", "updated_at": "u", "html_url": "h"})
+        if "/issues?" in path: return 0, json.dumps([{"number": 1, "title": "a", "state": "open", "labels": [{"name": "x"}]}, {"number": 2, "pull_request": {}, "labels": []}, {"number": 3, "title": "c", "state": "open", "labels": []}])
+        return 0, "{}"
+    return raw
+def _rest(*a):
+    ref = [list(a)]; cmd = ref[0]
+    def raw(): return _fake_raw_for(ref)()
+    return G.call(cmd, raw, now=NOW)
+_ra = G.read_allowed; G.read_allowed = lambda *a, **k: (True, "")   # the budget guard has its own tests
+rc, out = _rest("gh", "issue", "view", "5", "--repo", R2, "--json", "number,title,state,labels,comments")
+d = json.loads(out); assert rc == 0 and d["state"] == "OPEN" and d["labels"] == [{"name": "P1"}] and d["comments"][0]["author"]["login"] == "igalgerman", out
+rc, out = _rest("gh", "issue", "list", "--repo", R2, "--state", "open", "--label", "x", "--limit", "10", "--json", "number,labels")
+assert [i["number"] for i in json.loads(out)] == [1, 3], out                      # the PR (#2) is left out
+assert any("labels=x" in " ".join(c) for c in _seen)
+rc, out = _rest("gh", "issue", "edit", "5", "--repo", R2, "--add-label", "a", "--remove-label", "b")
+assert rc == 0 and any("-X" in c and "POST" in c and c[-1] == "labels[]=a" for c in _seen) and any("DELETE" in c and c[-1].endswith("/labels/b") for c in _seen)
+rc, out = _rest("gh", "label", "create", "retro", "--repo", R2, "--color", "c5def5", "--force")
+assert rc == 0 and any(c[-1].startswith("repos/") is False and "name=retro" in c for c in _seen), _seen[-1]
+# what REST cannot do keeps the old call: a --search list and a list with comments are not rewritten
+import issue_rest
+assert issue_rest.read(["gh", "issue", "list", "--repo", R2, "--search", "x in:title", "--json", "number"], None, R) is None
+assert issue_rest.read(["gh", "issue", "list", "--repo", R2, "--json", "number,comments"], None, R) is None
+assert issue_rest.write(["gh", "issue", "edit", "5", "--repo", R2, "--add-assignee", "x"], None, R) is None
+# measured on a fixed mix of 8 issue calls (2 views, 2 lists, 2 edits, 1 label, 1 search list that stays): GraphQL calls before vs after
+mix = [["gh", "issue", "view", "5", "--repo", R2, "--json", "state"], ["gh", "issue", "view", "6", "--repo", R2, "--json", "labels"],
+       ["gh", "issue", "list", "--repo", R2, "--json", "number"], ["gh", "issue", "list", "--repo", R2, "--state", "all", "--json", "number,state"],
+       ["gh", "issue", "edit", "5", "--repo", R2, "--add-label", "x"], ["gh", "issue", "edit", "6", "--repo", R2, "--remove-label", "y"],
+       ["gh", "label", "create", "z", "--repo", R2], ["gh", "issue", "list", "--repo", R2, "--search", "q in:title", "--json", "number"]]
+sent = []
+for c in mix:
+    ref = [list(c)]
+    def _raw(ref=ref): sent.append(list(ref[0])); j = " ".join(ref[0]); m = re.search(r"/issues/(\d+)$", j); return 0, "[]" if "/issues?" in j else (json.dumps({"number": int(m[1]), "state": "open", "labels": []}) if m else "{}")
+    G.call(ref[0], _raw, now=NOW)
+before = len(mix); after = sum(1 for c in sent if G._is_graphql(G.endpoint_of(c)))
+assert after == 1 and 100 * (before - after) / before >= 80 - 1, (before, after, sent)   # only the --search list is still GraphQL
+# a REST edit drops the ISSUE lists only, never the PR snapshot (#2289)
+G._SUB.on = False
+G.DIRTY.write_text("") if G.DIRTY.exists() else None
+G.call(["gh", "issue", "edit", "9", "--repo", R2, "--add-label", "x"], lambda: (0, "{}"), now=NOW)
+dl = G.DIRTY.read_text(encoding="utf-8")
+assert "@issue" in dl and "@pr" not in dl, dl
+G.read_allowed = _ra
+print("ok #2290 issue reads and writes by REST, no GraphQL")
