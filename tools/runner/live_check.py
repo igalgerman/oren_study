@@ -1,5 +1,5 @@
 """#1827 (2), retro 1 Dec: after a deploy, is the LIVE build the one the merge's deploy made, and did the voice step report? One script, no model.
-- Build: the deploy job records the build id of the deployment it made on the merge's `deploy` commit status (`deployed build=<7 hex>`, oren2/ci/deploy_ci.py
+- Build: the deploy job records the build id of the deployment it made on the merge's `deploy` commit status (`deployed build=<7 hex>`, the game CI deploy_ci.py
   deployed_build, #1456 id). The live page carries its own id (`const B0='<7 hex>'`). The newest commit whose deploy SUCCEEDED is the one that is live; its
   recorded id must equal the live page's. A different id, or none at all (a dummy build went live), = `build` problem. A status without `build=` (an older
   deploy) or an unreadable page is not a mismatch. While the newest commit has no `deploy` status yet it may still be deploying: no verdict for 40 min.
