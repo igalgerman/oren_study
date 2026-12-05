@@ -75,4 +75,15 @@ ev = [{"event": "review_fix", "ci_rule": True}, {"event": "review_fix"}, {"event
 assert P.fix_share_line(ev) == "FIX-SHARE: 1 of 3 review FIX rounds came from a CI rule (33 percent; target under 30 for 3 days, #2061)"
 assert "none" in P.fix_share_line([]) and "0 of 1" in P.fix_share_line([{"event": "review_fix"}])
 assert P.ci_rule_fix("VERDICT: FIX pre-check (no review was started): CI check failed: tools") and not P.ci_rule_fix("VERDICT: FIX the PR body has no Fixes")
+# #2455: the worker runs the same pre-check on its own PR before DONE (`precheck.py --pr <n> <issue>`), so a bounce costs no fix round
+assert "precheck.py --pr" in R.ACCEPT, "the worker prompt names the self pre-check"
+import pr_rest
+def fake_view(n, repo, fields, call, default_repo=None): return 0, json.dumps({**GOOD, "body": "no link"})
+_v = pr_rest.view; pr_rest.view = fake_view
+try:
+    assert P.main(["--pr", "5", "7"]) == 1, "missing Fixes line fails"
+    pr_rest.view = lambda *a, **k: (0, json.dumps(GOOD)); assert P.main(["--pr", "5", "7"]) == 0
+    pr_rest.view = lambda *a, **k: (1, "pr_rest: boom"); assert P.main(["--pr", "5", "7"]) == 2, "unreadable = exit 2, not a pass"
+finally: pr_rest.view = _v
+assert P.main(["--pr"]) == 2 and P.main([]) == 2
 print("test_precheck: ok")

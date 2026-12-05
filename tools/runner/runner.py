@@ -762,7 +762,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
     refused after it (tools/split/guards.py)."""
     if repo and repo != REPO:
-        js = run(["gh", "pr", "view", str(pr), "--repo", repo, "--json", "isDraft,labels"], log=log)[1]
+        js = remote.rest(run, "pr", "view", pr, "--repo", repo, "--json", "isDraft,labels")[1]
         why = merge_refusal(js)
         if why: return why
         rc, out = run(["gh", "api", f"repos/{repo}/pulls/{pr}/commits", "--paginate"], log=log)
@@ -1616,7 +1616,7 @@ def cost_step(gv, core_lanes, hist, now, prev):
     try:
         if auto_on():                                # #2412: lanes are automatic and week-only (auto_lanes.py); lane_cost.py is the old step
             import auto_lanes
-            return auto_lanes.apply(gv, core_lanes, hist, now, {"step": GOV["step"], "ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99))}, prev)
+            return auto_lanes.apply(gv, core_lanes, hist, now, {"step": GOV["step"], "ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99)), "reserve": float(CFG.get("auto_week_reserve", 3))}, prev)
         import lane_cost, pace
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
     except Exception: return {**gv, "lanes": core_lanes}
@@ -1793,7 +1793,7 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
           "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
-          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`. "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -1969,27 +1969,24 @@ def run_over(issue_state, merged_at, since):
     (since, ISO UTC). A lane/<n> PR merged before (a reopened issue reuses lane/<n>) does not count."""
     return issue_state == "CLOSED" or any(m and m >= since for m in merged_at or [])
 
-_OVER_Q = ("query($o:String!,$r:String!,$n:Int!,$h:String!){repository(owner:$o,name:$r){"
-           "issue(number:$n){state} pullRequests(headRefName:$h,states:MERGED,first:5,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{mergedAt}}}}")
-
 def issue_over(n, since, run_=None):
-    """#234: ONE gh call: is issue #n closed, or lane/<n> merged after `since` (run start)? Any gh/parse error -> False (never end a run on an error)."""
+    """#234: is issue #n closed, or lane/<n> merged after `since` (run start)? Any gh/parse error -> False (never end a run on an error).
+    #2438: two REST reads (the issue, the merged lane PRs), never GraphQL."""
     if run_ is None:
-        known = ghcache.issue_over_cached(n, since)     # #329: from the shared cache when it knows; else the GraphQL check
+        known = ghcache.issue_over_cached(n, since)     # #329: from the shared cache when it knows; else the REST check
         if known is not None: return known
-    o, name = REPO.split("/", 1)
+    rn = run_ or run
     try:                                               # 26 Nov 14:48: a gh timeout here killed 3 runs at once; a slow GitHub is "not over yet"
-        rc, out = (run_ or run)(["gh", "api", "graphql", "-f", f"query={_OVER_Q}", "-f", f"o={o}", "-f", f"r={name}", "-F", f"n={n}", "-f", f"h=lane/{n}"], timeout=60)
-    except (subprocess.TimeoutExpired, OSError):
-        return False
-    if rc: return False
-    try:
-        repo = json.loads(out)["data"]["repository"]
-        if run_over((repo.get("issue") or {}).get("state"), [x.get("mergedAt") for x in (repo.get("pullRequests") or {}).get("nodes") or []], since):
-            return True
-        p = remote.find_pr(n, run_ or run, "merged", fields="number,mergedAt")      # #246: a cloud worker's claude/* PR merged after the run start
+        rc, out = remote.rest(rn, "issue", "view", n, "--repo", REPO, "--json", "state")
+        if rc: return False
+        state = json.loads(out).get("state")
+        if state == "CLOSED": return True
+        rc, out = remote.rest(rn, "pr", "list", "--repo", REPO, "--head", f"lane/{n}", "--state", "merged", "--limit", "5", "--json", "mergedAt")
+        if rc: return False
+        if run_over(state, [x.get("mergedAt") for x in json.loads(out)], since): return True
+        p = remote.find_pr(n, rn, "merged", fields="number,mergedAt")      # #246: a cloud worker's claude/* PR merged after the run start
         return bool(p) and run_over(None, [p.get("mergedAt")], since)
-    except (ValueError, KeyError, TypeError, IndexError, AttributeError, subprocess.TimeoutExpired, OSError):
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError, subprocess.TimeoutExpired, OSError, remote.ReadRefused):
         return False
 
 _FRESH = {}   # #364: file -> the newest loaded copy of that module
@@ -2624,9 +2621,19 @@ def dedupe_prs(prs, mark_draft, comment, record=None):
     return out
 
 def dedupe_open_prs():
-    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft,createdAt,body,comments,commits")
+    rc, out = remote.rest(run, "pr", "list", "--repo", cur_repo(), "--state", "open", "--limit", "100", "--json", "number,isDraft,createdAt,body")     # #2438: REST; comments/commits only for the PRs that share an issue
     try: prs = json.loads(out) if rc == 0 and out.strip() else []
     except ValueError: return []
+    seen = {}
+    for p in prs:
+        k = frozenset(doublework.closed_issues(p.get("body"), REPO))
+        if k: seen.setdefault(k, []).append(p)
+    for ps in seen.values():
+        if len(ps) < 2: continue
+        for p in ps:
+            rc, o = remote.rest(run, "pr", "view", p["number"], "--repo", cur_repo(), "--json", "comments,commits")
+            try: p.update(json.loads(o) if rc == 0 else {})
+            except ValueError: pass
     done = dedupe_prs(prs, lambda k: gh("pr", "ready", str(k), "--undo"), lambda k, b: gh("pr", "comment", str(k), "--body", b))
     for d, k in done: log_line(f"{now()} #843: PR #{d} drafted, PR #{k} kept (two PRs for one issue)")
     return done
@@ -2879,7 +2886,7 @@ def sync_main(log=None, info=None, checkout=None):
 
 def remove_merged_worktree(n, wt, log=None):
     """#1863: after a merge remove the lane worktree and local branch (diskwatch.remove_merged), logged; falls back to nothing when GitHub is unreadable."""
-    rc, out = run(["gh", "pr", "list", "--state", "all", "--limit", "100", "--search", f"head:lane/{n}", "--json", "headRefName,state", "--repo", cur_repo()])
+    rc, out = remote.rest(run, "pr", "list", "--repo", cur_repo(), "--head", f"lane/{n}", "--state", "all", "--limit", "100", "--json", "headRefName,state")   # #2438: REST
     if rc: return False
     try: prs = json.loads(out)
     except ValueError: return False
@@ -3699,11 +3706,23 @@ def resume_remote(n, answer):
     gh("issue", "comment", str(n), "--body", redact("Runner: the owner answered; the cloud session gets the answer and the issue resumes."))
     tell_orchestrator(f"#{n} unparked: the owner answered ({answer[:200]}); the runner resumes its cloud session.")
 
+def parked_human_issues():
+    """#2438: the open blocked + ready-for-human issues WITH their comments: the list has no comments (a comments list asks GraphQL for >500,000 nodes),
+    the comments are one REST read per issue. -> [issue] or None when the list cannot be read."""
+    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels")
+    try: issues = json.loads(out) if rc == 0 and out.strip() else []
+    except ValueError: return None
+    for i in issues:
+        if "comments" in i: continue
+        rc, o = remote.rest(run, "issue", "view", i["number"], "--repo", REPO, "--json", "comments")
+        try: i["comments"] = json.loads(o).get("comments", []) if rc == 0 else []
+        except ValueError: i["comments"] = []
+    return issues
+
 def resume_answered():
     """#135 watchdog tick: parked cloud issues (blocked + ready-for-human, run in the cloud) whose QUESTION has an answer -> resume. -> numbers."""
-    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels,comments")
-    try: issues = json.loads(out) if rc == 0 and out.strip() else []
-    except ValueError: return []
+    issues = parked_human_issues()
+    if issues is None: return []
     done = []
     for i in issues:
         if "manual" in [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]: continue   # #1259: parked by hand stays parked
@@ -3841,9 +3860,8 @@ def resume_lookup(n):
 
 def migrate_human():
     """#264: blocked + ready-for-human with no QUESTION (old runner failures, e.g. merge conflicts) -> needs-orchestrator. -> numbers."""
-    rc, out = gh("issue", "list", "--state", "open", "--label", "blocked", "--label", "ready-for-human", "--limit", "50", "--json", "number,labels,comments")
-    try: issues = json.loads(out) if rc == 0 and out.strip() else []
-    except ValueError: return []
+    issues = parked_human_issues()
+    if issues is None: return []
     moved = human_without_question(issues)
     for n in moved: set_labels(n, add=["needs-orchestrator"], remove=["ready-for-human"])
     return moved

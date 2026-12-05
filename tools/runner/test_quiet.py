@@ -393,7 +393,7 @@ ALLOW_TOOLS = {
     "move_to_data.py": "owner/agent one-off from a console, never a background task",
     "privacy_cleanup.py": "owner/agent one-off from a console",
 }
-ALLOW_DIRS = {"owner_scripts": "owner runs it himself in his own terminal (#1486)", "split": "repo-split tools run by hand from a console"}
+ALLOW_DIRS = {"owner_scripts": "owner runs it himself in his own terminal (#1486)"}   # #2450: tools/split is NOT exempt: the watchdog runs mirror_tick every minute
 _tools_bad = []
 for fp in sorted(TOOLS.rglob("*.py")):
     rel = fp.relative_to(TOOLS).as_posix()

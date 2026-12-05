@@ -234,6 +234,8 @@ def fake_run(cmd):
         return 0, json.dumps([{"number": 238, "url": "u238", "isDraft": False, "body": "Fixes #192", "createdAt": "2026-11-26T12:30:00Z"},
                               {"number": 197, "url": "u197", "isDraft": False, "body": "Fixes #192", "createdAt": "2026-11-26T08:00:00Z"}][::-1])
     return 1, ""
+import restfake
+fake_run = restfake.wrap(fake_run)                                       # #2438: remote.py reads by REST
 assert remote.status(192, run=fake_run, since="2026-11-26T12:00:00Z")["pr"]["number"] == 238
 assert remote.status(192, run=fake_run)["pr"]["number"] == 238                    # CLI: the 'Runner: started' comment is the run start
 print("ok remote.status ignores an earlier run's PR")

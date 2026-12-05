@@ -171,6 +171,31 @@ class T(unittest.TestCase):
             stale = B.build(mk({}), NOW)["projects"]
             self.assertEqual(stale, [{"name": "main", "kind": "infra", "issues": None, "prs": None}, {"name": "toy", "kind": "game", "issues": None, "prs": None}])
         finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_2416_split_counts_and_mismatch_check(self):
+        """#2416: 3 game (label core/game) + 5 infra synthetic issues show 3 and 5; open issues whose text names oren2/ but carry no game label are listed."""
+        reg = Path(tempfile.mkdtemp()) / "projects.toml"
+        reg.write_text('default = "main"\n[project.main]\nrepo = "a/b"\nkind = "infra"\npaths = ["tools/"]\n[project.toy]\nrepo = "a/c"\nkind = "game"\npaths = ["oren2/"]\n', encoding="utf-8")
+        os.environ["PROJECTS_TOML"] = str(reg)
+        try:
+            op = [{"number": 1, "labels": [{"name": "core"}]}, {"number": 2, "labels": [{"name": "game"}]}, {"number": 3, "labels": ["game", "pack"]}]
+            op += [{"number": 10 + i, "labels": ["pack"], "title": "tools thing"} for i in range(4)]
+            op += [{"number": 20, "labels": ["pack"], "title": "Fix oren2/talents.js rewards", "body": ""}]   # game text, no game label
+            b = B.build(mk({"gh_cache.json": {"ts": NOW, "open": op, "prs": []}}), NOW)
+            self.assertEqual([(p["name"], p["issues"]) for p in b["projects"]], [("main", 5), ("toy", 3)])
+            self.assertEqual(b["split_check"]["mismatch"], [20])
+            self.assertEqual(b["split_check"]["game_labelled"], 3)
+            self.assertTrue(b["split_check"]["alarm"])   # the mismatch is the real wrong-side case
+            self.assertIn("SPLIT", [a["name"] for a in b["alarms"]])
+            self.assertIn("#20", B.split_alarm(b))
+            got = []; runs = mk({"gh_cache.json": {"ts": NOW, "open": op, "prs": []}}); B.write(runs, runs / "board.json", NOW, None, None, None, got.append)
+            self.assertEqual(len(got), 1); self.assertIn("SPLIT MISMATCH", got[0])   # sent through the alarm hook (Slack/Dot like names_alarm)
+            clean = B.build(mk({"gh_cache.json": {"ts": NOW, "open": op[:-1], "prs": []}}), NOW)
+            self.assertFalse(clean["split_check"]["alarm"]); self.assertEqual(B.split_alarm(clean), "")
+        finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_2416_alarm_when_game_row_below_labelled(self):
+        """#2416: the game row shows fewer issues than the open game-labelled ones -> alarm."""
+        self.assertTrue(B._split_check({"open": [{"number": 1, "labels": ["game"]}, {"number": 2, "labels": ["core"]}]}, [{"name": "m", "issues": 5}, {"name": "g", "kind": "game", "issues": 1}])["alarm"])
+        self.assertIsNone(B._split_check(None, []))
     def test_projects_split_one_repo_by_label(self):
         """#1233 owner round: game and infra share ONE repo today, so the counts are split by label like the #1228 split and repos.route: game only with
         `core` or `game`, everything else infra. `pack` is a lane label (on tools-only issues too), so it never counts as game, even though the registry
