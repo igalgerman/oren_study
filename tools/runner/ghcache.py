@@ -12,7 +12,7 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
-import pr_rest, datetime, hashlib, json, os, re, sys, threading, time
+import pr_rest, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -1012,6 +1012,21 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
         return 0, _join_pages(pages, jq)
     finally: cmd[:] = orig
 
+def rest_issue(cmd, raw, now=None, sleep=None, alt=None, who="app"):
+    """#2290: `gh issue view|list|edit` and `gh label create` as REST calls (issue_rest): each REST call goes through call() again, so a repeated read
+    is a conditional request (a 304 is free) and a write marks its issue dirty. None = REST cannot do this call: the caller sends the old gh call."""
+    orig = list(cmd)
+    def sub(c):
+        cmd[:] = c
+        try: return call(cmd, raw, now, sleep, alt, who)
+        finally: cmd[:] = orig
+    w = is_write(cmd)
+    _SUB.on = w
+    try: r = (issue_rest.write if w else issue_rest.read)(orig, sub, REPO)
+    finally: _SUB.on = False; cmd[:] = orig
+    if w and r is not None and r[0] == 0: _mark_write(orig, now)
+    return r
+
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """The one gh entry point: cache first for reads; real calls counted; writes mark dirty.
     #469: alt() = the same call as the other identity. A rate limit switches to it at once (no sleep); both limited -> BOTH_WAIT, retry.
@@ -1020,6 +1035,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     hit = answer(cmd, now)
     if hit: return hit
     if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
+    if cmd[1] in ("issue", "label") and (hit := rest_issue(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2290: REST (ETag) instead of GraphQL
     res = resource_of(cmd)                                       # #2270: a GraphQL refusal does not block REST (and the other way round)
     if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
         hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
@@ -1065,10 +1081,14 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             (sleep or time.sleep)(w)
             continue
         break
-    if is_write(cmd) and write_target(cmd):
-        wt = write_target(cmd)
-        mark_dirty(wt, None if now is None else now + 0.5, None if wt == "*" else write_kind(cmd), "g:" if wt.startswith("g:") or (GAME and any(GAME in str(a) for a in cmd)) else "")
+    if is_write(cmd) and not getattr(_SUB, "on", False): _mark_write(cmd, now)
     return rc, out
+
+_SUB = threading.local()      # #2290: set while rest_issue sends the REST calls of ONE `gh issue edit`: the original command marks, once, with its own kind
+
+def _mark_write(cmd, now=None):
+    wt = write_target(cmd)
+    if wt: mark_dirty(wt, None if now is None else now + 0.5, None if wt == "*" else write_kind(cmd), "g:" if wt.startswith("g:") or (GAME and any(GAME in str(a) for a in cmd)) else "")
 
 # ---------- dashboard ----------
 def status_line(c, calls, now=None, by=None):

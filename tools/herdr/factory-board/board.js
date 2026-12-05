@@ -20,6 +20,8 @@ const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 
 const pill = (text, tone) => ({ text, tone })
 const link = u => typeof u === 'string' && u.startsWith('https://') ? u : null
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
+// #2413: name first, number after; a missing title says so, never a bare number
+const nameOf = (n, title, max = 48) => `${cut(title, max) || 'name not cached'} (#${n})`
 const issueUrl = (b, n) => link(b && typeof b.repo_url === 'string' && b.repo_url ? `${b.repo_url}/issues/${n}` : '')
 // one short English line out of a raw question message: no link, no hash/code line, no Hebrew (the app draws it reversed); first usable line, cut at 80.
 // skipHebrew: a line with any Hebrew letter is skipped whole (the Hebrew question text: its Latin bits are fragments, not a sentence). '' = nothing usable.
@@ -42,10 +44,10 @@ function questionRow(x) {
   const nn = (w.match(/#?(\d+)$/) || [])[1]
   const ref = nn ? `#${nn}` : w
   let line = shortQuestion(x && x.en)
-  if (!line && x && x.merge) line = `Merge OK for ${[ref, title].filter(Boolean).join(' ')}`.trim()
+  if (!line && x && x.merge) line = `Merge OK for ${nn ? nameOf(nn, title, 40) : [title, ref].filter(Boolean).join(' ')}`.trim()
   if (!line) line = shortQuestion(x && x.text, true)
   if (line) return { kind: 'question', mark: MARK.need, text: line, from: w && !(x && x.merge) ? `from ${w}` : '', url }
-  if (title) return { kind: 'question', mark: MARK.need, text: `Question about ${[ref, title].join(' ')}`, from: '', url }
+  if (title) return { kind: 'question', mark: MARK.need, text: `Question about ${nn ? nameOf(nn, title, 40) : title}`, from: '', url }
   return { kind: 'question', mark: MARK.need, text: w ? `A question from ${w}` : 'A question waits', from: '', url }
 }
 // an agent's name: the first label that is not a bare tab number (herdr names unnamed tabs 1, 2, 3 ...); only a number reads 'agent N'
@@ -127,7 +129,7 @@ function projectsOf(b, rows) {
       else if (b.moving === 'red') {
         pillv = pill('stuck', 'stuck')
         const age = b.merged && isN(b.merged.last_age_s) ? `for ${Math.round(b.merged.last_age_s / 60)}m` : 'seen'
-        const wait = (b.prs || []).filter(x => ['review', 'ci', 'merging'].includes(x.why)).map(x => `#${x.n}`)
+        const wait = (b.prs || []).filter(x => ['review', 'ci', 'merging'].includes(x.why)).map(x => nameOf(x.n, x.title, 30))
         tip = `no merge ${age}, ${pl((b.prs || []).length, 'PR')} waiting${wait.length ? ` (ready to merge: ${wait.slice(0, 5).join(', ')})` : ''}`
       } else if (R > 0) pillv = pill('running', 'run')
       else if (q == null && b.moving == null) pillv = pill('unknown', 'unknown')
@@ -167,13 +169,13 @@ function foldBodies(b, rows, now, hist) {
   else if (!prs.length) wBody.push(none('No open PRs.'))
   else {
     for (const w of Object.keys(PR_PILL)) { const c = prs.filter(p => p.why === w).length; if (c) wBody.push({ kind: 'prstate', text: `${c} ${PR_PILL[w][0]}`, tone: PR_PILL[w][1] }) }
-    for (const p of prs) { const m = PR_PILL[p.why] || ['unknown', 'unknown']; wBody.push({ kind: 'pr', text: `#${p.n} ${p.title || ''}`.trim(), pill: pill(m[0], m[1]), url: link(p.url) }) }
+    for (const p of prs) { const m = PR_PILL[p.why] || ['unknown', 'unknown']; wBody.push({ kind: 'pr', text: nameOf(p.n, p.title, 60), pill: pill(m[0], m[1]), url: link(p.url) }) }
   }
   wBody.push(head('Next ready issues'))
   if (Q == null) wBody.push({ kind: 'line', text: 'No queue data.', tone: 'unknown' })
   else {
     if (!Q.ready) wBody.push(none('No ready issues.'))
-    ;(Q.next || []).slice(0, 4).forEach((x, i) => wBody.push({ kind: 'issue', rank: i + 1, text: `#${x.n} ${x.title || ''}`.trim(), p: x.p ?? null, url: link(x.url) }))
+    ;(Q.next || []).slice(0, 4).forEach((x, i) => wBody.push({ kind: 'issue', rank: i + 1, text: nameOf(x.n, x.title, 60), p: x.p ?? null, url: link(x.url) }))
     wBody.push({ kind: 'more', text: `${Math.max(0, Q.ready - Math.min(4, (Q.next || []).length))} more ready${isN(Q.open) ? `, ${Q.open} open in all` : ''}` })
   }
   const workSummary = [prs == null ? unk('no PR data') : seg(pl(prs.length, 'PR'), prs.length ? 'plain' : 'dim'), seg(', ', 'mute'),
@@ -246,9 +248,9 @@ function runningOf(b) {
   if (!r.length) return { title: 'Running now', rows: [], more: '', note: 'Nothing is running right now.', tone: 'mute' }
   const rows = r.slice(0, 6).map(x => {
     const m = RUN_PILL[x.state] || ['running', 'run']
-    return { text: `#${x.n}${x.title ? ' ' + cut(x.title, 48) : ''}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url) }
+    return { text: nameOf(x.n, x.title), pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url) }
   })
-  return { title: 'Running now', rows, more: r.length > 6 ? `${r.length - 6} more running` : '', note: '', tone: 'plain' }
+  return { title: 'Running now', rows, more: r.length > 6 ? `${r.length - 6} more running: ${r.slice(6).map(x => nameOf(x.n, x.title, 30)).join('; ')}` : '', note: '', tone: 'plain' }
 }
 
 // #1413: what each usage alarm means in plain words and what to do; the board never invents numbers, it adds the governor's own when it has them
