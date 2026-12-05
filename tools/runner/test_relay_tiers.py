@@ -132,3 +132,24 @@ once = (root / "CLAUDE.md").read_text(); assert S.main(root=root) == 0 and (root
 assert S.main(root=Path(tempfile.mkdtemp())) == 1
 assert subprocess.run([sys.executable, str(HERE.parent / "owner_scripts" / "1855_relay_rules.py"), "--nope"], capture_output=True).returncode == 2
 print("ok #1855 relay + tiers + dot tasks")
+# ---------- #2266 Roy relays an owner request: verified against the owner's own Slack message ----------
+H2 = tempfile.mkdtemp(prefix="relay2266-"); OWN = "U0OWNER01"; NOWT = 1_800_000_000.0; CH = "C0OWNERCH"
+req = "please queue issue 12 again"
+def fetch_ok(ch, ts): return [{"ts": ts, "user": OWN, "text": "Roy, " + req + " thanks"}] if ch == CH else []
+mk_src = lambda **o: {"channel": CH, "ts": f"{NOWT - 120:.6f}", **o}
+v = RL.decide_slack(req, "reversible", mk_src(), OWN, fetch_ok, NOWT, h=H2)
+assert v["action"] == "accept" and v["ok"], "verified owner message -> accepted, no card"
+assert RL.decide_slack(req, "reversible", mk_src(ts=f"{NOWT - 7200:.6f}"), OWN, fetch_ok, NOWT, h=H2)["action"] != "accept", "old ts rejected"
+assert RL.decide_slack(req, "reversible", mk_src(ts=f"{NOWT + 500:.6f}"), OWN, fetch_ok, NOWT, h=H2)["action"] != "accept", "future ts rejected"
+assert RL.decide_slack(req, "reversible", mk_src(), OWN, lambda c, t: [], NOWT, h=H2)["action"] != "accept", "forged ts: no such message"
+assert RL.decide_slack(req, "reversible", mk_src(), OWN, lambda c, t: [{"ts": t, "user": "U0OTHER", "text": req}], NOWT, h=H2)["action"] != "accept", "another author"
+assert RL.decide_slack(req, "reversible", mk_src(), OWN, lambda c, t: [{"ts": t, "user": OWN, "bot_id": "B1", "text": req}], NOWT, h=H2)["action"] != "accept", "bot post"
+assert RL.decide_slack(req, "reversible", mk_src(), OWN, lambda c, t: [{"ts": t, "user": OWN, "text": "something else"}], NOWT, h=H2)["action"] != "accept", "text does not match"
+assert RL.decide_slack(req, "reversible", mk_src(), OWN, lambda c, t: [{"ts": "1.0", "user": OWN, "text": req}], NOWT, h=H2)["action"] != "accept", "ts of another message"
+def boom(c, t): raise OSError("slack down")
+assert RL.decide_slack(req, "reversible", mk_src(), OWN, boom, NOWT, h=H2)["action"] != "accept", "fetch failure never accepts"
+for k in RL.HARD_STOPS: assert RL.decide_slack(req, k, mk_src(), OWN, fetch_ok, NOWT, h=H2)["action"] == "owner", f"KEEP {k} still goes to the owner"
+# bare claim: asked back once, then to the owner
+r1 = RL.decide_slack("queue issue 99", "reversible", None, OWN, fetch_ok, NOWT, h=H2); assert r1["action"] == "ask_roy" and not r1["ok"], "bare claim -> ask Roy once"
+r2 = RL.decide_slack("queue issue 99", "reversible", None, OWN, fetch_ok, NOWT, h=H2); assert r2["action"] == "owner", "second time -> owner"
+assert "owner_approval_claim" in {d["name"] for d in t.r["decline"]}, "the pre-screen decline stays"

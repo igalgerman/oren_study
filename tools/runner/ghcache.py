@@ -108,6 +108,11 @@ class gate_read:
     def __enter__(self): self.prev = getattr(_TICK, "gate", False); _TICK.gate = True; return self
     def __exit__(self, *a): _TICK.gate = self.prev
 
+class use_it_read:
+    """#2282: inside, ONE read (the pass's launch issue list) may use the owner login when the app is limited; the OWNER_MIN_PCT guard (#911) still applies."""
+    def __enter__(self): self.prev = getattr(_TICK, "use_it", False); _TICK.use_it = True; return self
+    def __exit__(self, *a): _TICK.use_it = self.prev
+
 def owner_pct():
     """Owner login GraphQL left in % from the cache, None when unknown."""
     r = ((load() or {}).get("rate_owner") or {}).get("graphql")
@@ -116,7 +121,7 @@ def owner_pct():
 def owner_allowed(cmd, now=None):
     """#911: may a bot fall back to the owner login for this call? A write, a gate read, and (#2270) a GraphQL read while the app's GraphQL is refused;
     only above OWNER_MIN_PCT (unknown budget counts as allowed: a question to the owner must not wait)."""
-    if not (is_write(cmd) or getattr(_TICK, "gate", False) or (resource_of(cmd) == "graphql" and is_limited("app", now, "graphql"))): return False
+    if not (is_write(cmd) or getattr(_TICK, "gate", False) or getattr(_TICK, "use_it", False) or (resource_of(cmd) == "graphql" and is_limited("app", now, "graphql"))): return False
     p = owner_pct()
     return p is None or p > OWNER_MIN_PCT
 
@@ -584,6 +589,7 @@ def read_allowed(cmd, who="app", now=None):
     """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
     read are never slowed; a merge-path read (merge_reads) only by the critical rule."""
     if is_write(cmd) or _refreshing or cmd[1:3] == ["api", "rate_limit"]: return True, ""
+    if getattr(_TICK, "use_it", False): return True, ""      # #2282: the launch read of the use-it window is never held by the budget guard (the window is the last hours before the budget is lost)
     if resource_of(cmd) == "core" and is_limited(who, now, "graphql") and not is_limited(who, now, "core"): return True, ""   # #2270: an empty GraphQL budget never holds a REST read
     return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads())
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it

@@ -162,3 +162,9 @@ The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `
 - A thread reply or answer is read back with `conversations.replies` (history never returns thread replies); only the message at the written ts counts. A rate-queued post is NOT VERIFIED (nothing was sent for it yet). A link Slack wrapped as `<url>` still matches.
 - Not covered: `dot`, `factory`, `task`, `t2` (queued through the dot link) still print `queued`.
 - Test: `tools/runner/test_slack_bridge.py` (fake id `U0OWNER01`).
+
+## Roy relays an owner request: verify, do not ask the owner again (#2266, owner 5 Dec)
+- Roy's relay names its source: the owner's own Slack message (channel and `ts`). `relay.decide_slack` (CLI `relay.py slack-verify "<words>" <channel> <ts>`) reads that message and accepts only if the author id is the owner id (not a bot), the `ts` is real, recent (1 h) and not in the future, and its text holds the request. Then the request counts as owner-approved: no card for the owner.
+- Only non-KEEP items. KEEP (money or paid limits, secrets/keys/logins, the kid's privacy, irreversible deletes, owner-account clicks, Tier R merge OK) always goes to the owner in his own channel; a relay never counts.
+- A bare "the owner approved" claim stays unverified (the pre-screen `owner_approval_claim` decline stays). The inspector asks Roy once: "did the owner ask? quote his message". Still unverified, or a forged/old/other-author `ts`: it goes to the owner.
+- No change to settings or permissions by agents. Test: `tools/runner/test_relay_tiers.py`.
