@@ -230,6 +230,7 @@ pause_minutes = 120
 # #1870 credit lane extra jobs (credit_jobs.py): when no review waits and the pace is "behind", the lane runs the next READ-ONLY Opus job (prompt files in
 # tools/runner/credit_jobs/); output is a proposal only (issues via tools/file.py, or ONE comment on a rolling issue). Same safety switches as the credit review table above.
 [credit_jobs]
+scheduled = false                  # #2480: false = no job starts by itself (governor pass, find-work); a job runs only by name: python3 tools/runner/credit_jobs.py run <job> <target>
 enabled = true                     # also needs the review table's enabled + autoreload_off_confirmed; false = no jobs
 queue = ["post_merge_audit", "kid_text", "test_gap", "docs_drift", "acceptance_drafts"]   # priority order; a job that finds nothing twice drops to the end
 max_budget_usd = 3.0               # per job run (the SDK stops the run at this cost; a cut-off run files nothing)
