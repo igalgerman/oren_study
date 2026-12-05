@@ -34,6 +34,17 @@ const shots = !!process.env.SHOTS;
     ok(tag + ': only the unlocked blocks in the bar (no flower at 0 stars)', g.bar.length === 4 && ['grass', 'dirt', 'wood', 'stone'].every(x => g.bar.includes(x)) && !g.bar.includes('flower'), g.bar.join());
     ok(tag + ': no area arrow while only the meadow is open', g.arrows === 0);
     ok(tag + ': first-visit hint + next-unlock line (Hebrew with nikud)', NIK.test(g.hint) && /3/.test(g.next) && NIK.test(g.next), g.hint + ' | ' + g.next);
+    // ---------- #1004 one clear choice: tiles are pictures only, the price + name show only for the picked tile ----------
+    const one = () => p.evaluate(() => { const bar = [...document.querySelectorAll('#sKing .bwb')];
+      return { tilePr: document.querySelectorAll('#sKing .bwb .pr').length, tileTxt: bar.filter(x => x.textContent.trim()).length, prs: [...document.querySelectorAll('#sKing .pr')].map(e => e.textContent), pick: [...document.querySelectorAll('#sKing .bwpick')].map(e => e.textContent), sel: (document.querySelector('#sKing .bwb.sel') || {}).dataset ? document.querySelector('#sKing .bwb.sel').dataset.b : '', n: bar.length, aria: bar.map(x => x.getAttribute('aria-label')), inView: (() => { const r = document.querySelector('#sKing .bwpick'); if (!r) return false; const q = r.getBoundingClientRect(); return q.top >= 0 && q.bottom <= window.innerHeight; })() }; });
+    let o1 = await one();
+    ok(tag + ': #1004 the tiles are pictures only (no price or text on any tile), every tile keeps its aria-label', o1.tilePr === 0 && o1.tileTxt === 0 && o1.aria.every(Boolean), JSON.stringify(o1));
+    ok(tag + ': #1004 exactly one price on the screen, in one line with the picked tile\'s name (Hebrew with nikud)', o1.prs.length === 1 && o1.pick.length === 1 && o1.pick[0].includes('💎1') && o1.sel === 'grass' && NIK.test(o1.pick[0]), JSON.stringify(o1));
+    await p.locator('#sKing .bwb[data-b="stone"]').click(); await sleep(50);
+    const o2 = await one();
+    ok(tag + ': #1004 picking another tile moves the one price to it', o2.sel === 'stone' && o2.prs.length === 1 && o2.pick.length === 1 && o2.pick[0] !== o1.pick[0] && o2.pick[0].includes('💎' + (await p.evaluate(() => window.BW.BLOCKS.find(x => x.id === 'stone').c))), JSON.stringify(o2));
+    ok(tag + ': #1004 the price line is on screen without scrolling', o2.inView);
+    await p.locator('#sKing .bwb[data-b="grass"]').click(); await sleep(50);
     let w = await W(p);
     ok(tag + ': starter ground = grass row 6, dirt row 7', w && w.a.meadow['0,6'] === 'grass' && w.a.meadow['7,7'] === 'dirt' && Object.keys(w.a.meadow).length === 16, JSON.stringify(w && w.a));
     await shot(p, tag + '-empty');
@@ -136,6 +147,21 @@ const shots = !!process.env.SHOTS;
     const r2 = await p.evaluate(() => { const O = window.OREN; O.save.k = { '1,1': 'flower' }; O.kingdom(); return O.save.gems; });
     ok('old kingdom items: their gems come back once (5 + 100), save.k cleared', r1.g === 108 && r1.k === 0 && r1.bw && r2 === 108, JSON.stringify(r1) + ' ' + r2);
     await p.context().close();
+  }
+  { // #1004 an old save keeps what was built and the gems: opening the screen, picking tiles and rendering again change neither
+    const built = { '0,6': 'grass', '1,6': 'grass', '2,5': 'wood', '3,5': 'stone', '4,7': 'dirt' };
+    const old = JSON.stringify({ v: 4, t: 1, s: {}, m: {}, seen: {}, story: { intro: 1 }, rq: [], days: [], gems: 37, av: { hair: 'lightbrown', skin: 'light', shirt: 'black', pants: 'olive', hat: 'none', pet: 'cat' }, owned: { none: 1, cap: 1 }, bw: { a: { meadow: built }, seen: [], first: 1 }, tc: [], sp: {}, made: {} });
+    for (const vp of [{ viewport: { width: 1366, height: 768 } }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }]) {
+      const p = await open(vp, old);
+      await p.evaluate(() => window.OREN.kingdom()); await sleep(150);
+      for (const id of ['stone', 'wood', 'grass']) { await pick(p, id); await sleep(30); }
+      await p.evaluate(() => window.OREN.kingdom()); await sleep(100);
+      const r = await p.evaluate(() => ({ g: window.OREN.save.gems, m: window.OREN.save.bw.a.meadow, prs: document.querySelectorAll('#sKing .pr').length }));
+      ok('#1004 old save: built cells and gems unchanged after render + picking tiles (' + vp.viewport.width + ')', r.g === 37 && JSON.stringify(r.m) === JSON.stringify(built) && r.prs === 1, JSON.stringify(r));
+      ok('#1004 old save: the picked tile, the world and the bar are all on screen, no overflow (' + vp.viewport.width + ')', await noOverflow(p) && await p.evaluate(() => { const q = document.querySelector('#sKing .bwbar').getBoundingClientRect(); return q.bottom <= window.innerHeight + 1; }));
+      await shot(p, 'old-' + vp.viewport.width);
+      await p.context().close();
+    }
   }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('build', res);

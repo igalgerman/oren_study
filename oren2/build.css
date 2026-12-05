@@ -23,7 +23,8 @@
 .bwbar{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:10px 6px 8px}
 .bwb{flex:0 0 auto;width:64px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:5px 2px;border:0;background:var(--paper);font:inherit;font-weight:800;font-size:14px;cursor:pointer;box-shadow:inset -3px -3px 0 rgba(0,0,0,.12),0 3px 0 rgba(0,0,0,.18)}
 .bwb .si{width:44px;height:44px;display:grid;place-items:center}.bwb .si svg{width:44px;height:44px;display:block;shape-rendering:crispEdges}
-.bwb .pr{direction:ltr;font-size:13px}
+.bwpick{display:flex;gap:10px;align-items:center;justify-content:center;min-height:30px;font-weight:900;font-size:20px}
+.bwpick .pr{direction:ltr;font-size:20px}
 .bwb.sel{transform:translateY(-6px);box-shadow:0 0 0 4px var(--gold),0 6px 0 rgba(0,0,0,.18)}
 /* living blocks (CSS only; a hidden screen does not animate) */
 @keyframes bwsway{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
