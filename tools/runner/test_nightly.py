@@ -266,4 +266,10 @@ assert N.dot_summary_once(_nd, logs.append) == "Dot ops 2026-12-05" and _dot == 
 assert N.dot_summary_once(_nd + 60, logs.append) == "" and len(_dot) == 1, "same day: not again"
 assert N.dot_summary_once(_nd + 86400, logs.append) and len(_dot) == 2, "next day: once more"
 N.STATE = tmp / "nightly.dot2.json"; _dot.clear(); N.RUN = FakeClaude("x", rc=1); N.run_once(told.append, logs.append, _nd); assert len(_dot) == 1, "run_once calls it, even when the retro fails"
+# #2126 cloud mode (the live setting): retro_if_due still sends the dot summary once per day, from retro_hour on
+N.STATE = tmp / "nightly.dot3.json"; _dot.clear(); _pre = N.LAUNCH; N.LAUNCH = lambda *a, **k: {"ok": False}
+N.retro_if_due(told.append, logs.append, hour=23, now=_nd - 3600, where="cloud"); assert not _dot, "before retro_hour: not yet"
+N.retro_if_due(told.append, logs.append, hour=23, now=_nd, where="cloud"); assert len(_dot) == 1, "cloud mode at 23:00: ran once"
+N.retro_if_due(told.append, logs.append, hour=23, now=_nd + 600, where="cloud"); assert len(_dot) == 1, "same day: not again"
+N.LAUNCH = _pre
 print("ok #1910 merged list")

@@ -383,6 +383,7 @@ def retro_if_due(tell, log, hour=None, now=None, where=None):
     #289: where = cloud (config retro_where): no local run; cloud_retro() writes the handoffs from the cloud task's issue."""
     hour = int(R.CFG.get("retro_hour", 23)) if hour is None else hour
     now = now or time.time()
+    if hour > 0 and time.localtime(now).tm_hour >= hour: dot_summary_once(now, log)      # #2126: once a day (state key), also in cloud mode, which returns below
     if (where or R.CFG.get("retro_where", "cloud")) == "cloud": return cloud_retro(tell, log, hour, now)
     if _running["v"]: return False
     st = load_state()
