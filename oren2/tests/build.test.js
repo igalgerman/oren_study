@@ -108,8 +108,14 @@ const shots = !!process.env.SHOTS;
     ok(tag + ': #679 every new kid line is in the pregen list', await p.evaluate(() => { const l = window.BW.speakList(); return l.some(x => /לְאַבָּא/.test(x)) && l.length > 0; }));
     // ---------- parent day tab: a picture of what he built ----------
     await parentDay(p);
+    // #2241 same area as the newest shown creation: one picture (the row, with its reply buttons), no second .bwpic
+    const same = await p.evaluate(() => ({ pic: document.querySelectorAll('#sPar .bwpic').length, newest: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll(':scope > svg').length, btn: document.querySelectorAll('#sPar .bwshow-row')[0].querySelectorAll('.bwreply').length, ar: window.OREN.save.set.show.slice(-1)[0].ar }));
+    ok(tag + ': #2241 same area: one picture, no duplicate .bwpic, reply row under the shown one', same.pic === 0 && same.newest === 1 && same.btn === 1, JSON.stringify(same));
+    // different area: the parent picture stays
+    await p.evaluate(() => { const O = window.OREN, L = O.save.set.show; L[L.length - 1].ar = 'beach'; });
+    await parentDay(p);
     const pic = await p.evaluate(() => { const e = document.querySelector('#sPar .bwpic'); return e ? { svg: !!e.querySelector('svg'), btn: e.querySelectorAll('button,input,select').length, txt: e.textContent.trim() } : null; });
-    ok(tag + ': parent day tab shows one picture, no buttons, caption "מה נועם בנה"', pic && pic.svg && !pic.btn && pic.txt === 'מה נועם בנה', JSON.stringify(pic));
+    ok(tag + ': #2241 different area: parent day tab still shows the picture, no buttons, caption "מה נועם בנה"', pic && pic.svg && !pic.btn && pic.txt === 'מה נועם בנה', JSON.stringify(pic));
     if (shots) await L.shot(p, { path: L.SHOTDIR + '/build-' + tag + '-parent.png', fullPage: true });
     ok(tag + ': no horizontal overflow (parent)', await noOverflow(p));
     await p.context().close();
