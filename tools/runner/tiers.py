@@ -29,6 +29,7 @@ def ids(h=None):
 
 def _typed(kind, v, channels=()):
     if kind == "int": return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 100000
+    if kind == "flag": return v in (0, 1) and not isinstance(v, bool)   # #2196: dry=1
     if kind == "word": return isinstance(v, str) and re.fullmatch(r"[a-z0-9_-]{1,40}", v) is not None
     if kind == "channel": return isinstance(v, str) and v in channels
     if kind == "text": return isinstance(v, str) and 0 < len(v) <= 500 and "\x00" not in v
