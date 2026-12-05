@@ -4,7 +4,7 @@ Run: python3 tools/test_owner_scripts_flags.py"""
 import shutil, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-SCRIPTS = sorted((HERE / "owner_scripts").glob("*.py"))
+SCRIPTS = sorted(p for p in (HERE / "owner_scripts").glob("*.py") if not p.name.startswith("_"))  # _name.py = helper module of a script, not a script
 assert SCRIPTS, "no owner scripts found"
 assert any(p.name == "TEMPLATE.py" for p in SCRIPTS), "the template must exist"
 

@@ -114,10 +114,10 @@ def backup(home, have, out):
 MANUAL = "GitHub > Actions > the deploy workflow > Run workflow on main"
 
 def dispatch_deploy():
-    """Start the repo deploy workflow on main (see deploy_dispatch.py: it never reads play data, #2230). -> (status, json)."""
+    """Start the repo deploy workflow on main (see _deploy_dispatch.py: it never reads play data, #2230). -> (status, json)."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import deploy_dispatch
-    return deploy_dispatch.dispatch_deploy(http)
+    import _deploy_dispatch
+    return _deploy_dispatch.dispatch_deploy(http)
 
 def redeploy(dispatch, ready, wait, tries, out):
     """A secret is live only after a new deployment. The Pages API retry / new deployment are refused for a Direct Upload project (#2230), so ONLY the
