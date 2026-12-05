@@ -129,11 +129,11 @@ r.sh = lambda cmd, env=None: (sent.append((cmd, dict(env or {}))), (1, "no App t
 OQ._save({"issue": 0, "posted": []})
 assert OQ.post_or_queue(64, rec) is False and sent[0][1].get(r.APP_ONLY) == "1" and [(x["n"], x["text"]) for x in OQ._state()["pending_answers"]] == [(64, rec)]
 r.sh = lambda cmd, env=None: (sent.append(cmd), (0, ""))[1]
-OQ.flush_pending(); assert OQ._state()["pending_answers"] == [] and sent[-1][1] == "issue" and "--body" in sent[-1]
+OQ.flush_pending(); assert OQ._state()["pending_answers"] == [] and sent[-1][1] == "api" and any(a.startswith("body=") for a in sent[-1])
 # mark_answered: the App only (no gh fallback through R.gh) and queued when that fails; a test fake gh still works
 OQ._save({"issue": 205, "posted": []}); sent.clear(); OQ.GH = R.gh
 r.sh = lambda cmd, env=None: (sent.append((cmd, dict(env or {}))), (1, "no App token: not posting under another login (#800)"))[1]
-assert OQ.mark_answered("a" * 12, "yes") is False and sent[0][1].get(r.APP_ONLY) == "1" and "issue" in sent[0][0] and "ANSWERED owner-q:" + "a" * 12 + " yes" in sent[0][0][-1]
+assert OQ.mark_answered("a" * 12, "yes") is False and sent[0][1].get(r.APP_ONLY) == "1" and "api" in sent[0][0] and "ANSWERED owner-q:" + "a" * 12 + " yes" in sent[0][0][-1]
 assert [p["n"] for p in OQ._state()["pending_answers"]] == [205] and OQ._state()["pending_answers"][0]["text"].startswith("ANSWERED owner-q:")
 r.sh = lambda cmd, env=None: (sent.append((cmd, dict(env or {}))), (0, ""))[1]
 assert OQ.mark_answered("b" * 12) is True and sent[-1][1].get(r.APP_ONLY) == "1"
