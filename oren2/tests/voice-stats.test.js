@@ -338,16 +338,19 @@ const INIT = () => {
   { const { ctx, p } = await open('https://oren.test');
     await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
     const clips = () => p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ ...e })));
-    const start = async t => { await p.evaluate(() => { window.__fast = false; window.__EV.buf.length = 0; }); await speak(p, t); await sleep(250); };
+    // #2375 under a loaded full run the clip can start late: wait for it to play (and for its event) instead of fixed sleeps
+    const nClips = n => p.waitForFunction(n => window.__EV.buf.filter(e => e.k === 'clip').length >= n, n, { timeout: 5000 }).catch(() => {});
+    const start = async t => { await p.evaluate(() => { window.__fast = false; window.__EV.buf.length = 0; window.__au = null; }); await speak(p, t);
+      await p.waitForFunction(() => window.__au && !window.__au.paused && !window.__au.ended, null, { timeout: 5000 }).catch(() => {}); await sleep(250); };
     const T = 'כֶּלֶב LONG גָּדוֹל';
-    await start('חָתוּל קָטָן'); await sleep(300);
-    let c = await clips(); ok('#1715 a clip that plays to its end: one clip event, no cut', c.length === 1 && !('cut' in c[0]), JSON.stringify(c));
+    await start('חָתוּל קָטָן'); await nClips(1); await sleep(100);
+    let c = await clips(); ok('#1715 a clip that plays to its end: one clip event, no cut', c.length === 1 && !('cut' in c[0]), JSON.stringify(c) + ' au: ' + JSON.stringify(await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'au'))));
     await start(T); await p.evaluate(() => window.OREN.hush()); await sleep(1100);
     c = await clips(); ok('#1715 hush: one clip event with cut:1 and the ms it played', c.length === 1 && c[0].cut === 1 && c[0].real >= 100 && c[0].real < 800 && typeof c[0].exp === 'number', JSON.stringify(c));
     await start(T); await p.evaluate(() => { const a = window.__au; a.error = { code: 2 }; a.onerror(); }); await sleep(1100);
     c = await clips(); ok('#1715 audio error while playing: exactly one clip event with cut:1 (the one retry may play and end by itself)', c.filter(e => e.cut).length === 1 && c.find(e => e.cut).real >= 100, JSON.stringify(c));
     // a newer line replaces a clip that is still playing: the speech guard moves the queue on (simulated with done()) while the clip has not ended
-    await start('ב VLONG'); await p.evaluate(() => { window.OREN.say('חָתוּל קָטָן'); window.__sq.cur.done(); }); await sleep(600);
+    await start('ב VLONG'); await p.evaluate(() => { window.OREN.say('חָתוּל קָטָן'); window.__sq.cur.done(); }); await nClips(2); await sleep(100);
     c = await clips(); const cu = c.filter(e => e.cut); ok('#1715 a newer line replaces the clip: exactly one cut event, the new clip ends normally', cu.length === 1 && cu[0].real >= 100 && c.length === 2 && c.filter(e => !e.cut).length === 1, JSON.stringify(c));
     await ctx.close(); }
   // #2172 a sentence that is playing is not cut by a tap on the same screen; a screen change cuts it only when the next screen speaks; the cut log says which one cut it (tap | screen)
@@ -355,7 +358,8 @@ const INIT = () => {
     await p.waitForFunction(() => window.__gv && window.__gv.ok, null, { timeout: 8000 });
     const W = require('./walk'); const LONG = 'כֶּלֶב LONG גָּדוֹל';
     const clips = () => p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ ...e })));
-    const start = async () => { await p.evaluate(() => { window.__fast = false; window.__noAuto = true; window.OREN.hush(); window.__EV.buf.length = 0; }); await speak(p, LONG); await sleep(150); };
+    const start = async () => { await p.evaluate(() => { window.__fast = false; window.__noAuto = true; window.OREN.hush(); window.__EV.buf.length = 0; window.__au = null; }); await speak(p, LONG);
+      await p.waitForFunction(() => window.__au && !window.__au.paused && !window.__au.ended, null, { timeout: 5000 }).catch(() => {}); await sleep(150); }; // #2375 wait until it plays
     const playing = () => p.evaluate(() => !!window.__au && !window.__au.paused && !window.__au.ended);
     // a tap on the same screen (the story dialog's next button) does not cut the sentence
     await start(); await p.evaluate(() => { window.OREN.story([['nar', 'א'], ['nar', 'ב']], () => {}); }); await sleep(100);
@@ -384,7 +388,9 @@ const INIT = () => {
     await p.evaluate(() => { window.__fast = false; });
     const T1 = 'כֶּלֶב גָּדוֹל רָץ', T2 = 'חָתוּל קָטָן';
     ok('#1074 no clip yet: nothing to mark', await p.evaluate(() => !window.__clip.last));
-    await speak(p, T1); await sleep(300); await speak(p, T1); await sleep(300); await speak(p, T2); await sleep(300);
+    // #2375 wait for each clip's event before the next line (fixed sleeps lost a clip under a loaded full run)
+    const nClips = n => p.waitForFunction(n => window.__EV.buf.filter(e => e.k === 'clip').length >= n, n, { timeout: 5000 }).catch(() => {});
+    await speak(p, T1); await nClips(1); await speak(p, T1); await nClips(2); await speak(p, T2); await nClips(3); await sleep(100);
     const cl = await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ ...e })));
     ok('#1074 every played clip logs one clip event', cl.length === 3, JSON.stringify(cl));
     ok('#1074 a clip event has id, expected and real length, wait and replays', cl.every(e => e.sn && typeof e.exp === 'number' && typeof e.real === 'number' && e.real >= 0 && typeof e.wait === 'number' && e.wait >= 0 && typeof e.rep === 'number'), JSON.stringify(cl));
