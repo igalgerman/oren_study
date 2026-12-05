@@ -114,13 +114,19 @@ def code_tick(now, say, log, restart):
         st["code"].setdefault("since", now); st["code"]["tried"] = now
         log(f"restart (#1877): main checkout holds newer runner code ({', '.join(f.rsplit('/', 1)[1] for f in disk[:10])}); "
             f"the watchdog restarts itself on it; reason: {'marked bug-fix, restarts at once' if fix else 'first restart in ' + str(COALESCE_MIN) + ' min'} (#2031)")
-        st["last_restart"] = now
+        prev_last, st["last_restart"] = st.get("last_restart"), now
     elif disk and not fix and now - st.get("last_restart", -1e18) < COALESCE_MIN * 60 and not st.get("held_logged"):
         log(f"restart (#2031): newer runner code waits; the last restart was under {COALESCE_MIN} min ago and the change is not marked bug-fix")
         st["held_logged"] = True
     if go: st.pop("held_logged", None)
     save(st)
-    return bool(go and restart())
+    if not go: return False
+    ok = bool(restart())
+    if not ok:                                          # #2270: a spawn that failed is no restart: it must not hold the next real one for 30 min
+        if prev_last is None: st.pop("last_restart", None)
+        else: st["last_restart"] = prev_last
+        save(st)
+    return ok
 
 def restart_files(files):
     """Pure (#1837): the changed files that make the watchdog / runner run new code: tools/runner/*.py (not tests) and config.toml."""
