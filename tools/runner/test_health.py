@@ -102,6 +102,11 @@ c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": 
 assert val("F5", {**base, "cache": c5, "blocked_seen": {1: T0 - 30 * HR, 2: T0 - 90 * HR}})[1] == "r"
 assert val("F5", {**base, "cache": c5, "blocked_seen": {1: T0 - 3 * HR}}) == (180.0, "g")
 assert val("F5", {**base, "cache": {"open": []}}) == (0.0, "g")
+# #1833: a blocked issue behind an OPEN blocker is a chain, not stuck; one whose blockers are all closed (or that names none) counts
+cb = {"open": [{"number": 1, "labels": lab("blocked"), "body": "Blocked by: #3"}, {"number": 3, "labels": lab("in-progress"), "body": ""},
+               {"number": 5, "labels": lab("blocked"), "body": "x\nBlocked by: #99, #3"}, {"number": 6, "labels": lab("blocked"), "body": "Blocked by: #99"}]}
+assert val("F5", {**base, "cache": cb, "blocked_seen": {1: T0 - 90 * HR, 5: T0 - 80 * HR, 6: T0 - 3 * HR}}) == (180.0, "g")   # 1 and 5 wait on open #3; only 6 counts
+assert val("F5", {**base, "cache": cb, "blocked_seen": {6: T0 - 30 * HR}})[1] == "r"                                       # closed blocker = really stuck
 assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
 assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
 # F6 review fix rate
