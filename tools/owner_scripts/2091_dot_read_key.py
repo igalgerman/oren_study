@@ -9,7 +9,7 @@ Retry-safe (#2192): after the secret is set a pending marker (no key) is written
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit) in the environment or in <repo>/.env.
 Run from the repo root: python3 tools/owner_scripts/2091_dot_read_key.py [--check | --revoke]
 The key goes only to this terminal: never Slack, never a file, never a log, never the repo."""
-import argparse, json, os, re, secrets, sys, time, urllib.error, urllib.request
+import argparse, json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 NAME = "DOT_READ_KEY"
@@ -55,7 +55,7 @@ def latest_prod(d):
     except Exception: pass
     return ""
 
-def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, tok=None, wait=5, tries=60, out=print):
+def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=None, home=None, tok=None, wait=10, tries=60, out=print):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed).
     call(method, path, body) -> (status, json) is the Cloudflare API, probe(method, path, headers) -> status the live site (tests swap both)."""
     tok = token() if tok is None else tok
@@ -74,8 +74,8 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
         st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: None}}}})
         if st == 200: pend.unlink(missing_ok=True)
         if st != 200: out("Could not delete the secret. Nothing changed."); return 1
-        ok = redeploy(cf, wait, tries, out)
-        out("%s deleted%s. The old key is dead once the deployment is live. To make a new one: run this script again." % (NAME, "" if ok else " (REDEPLOY FAILED: redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main)")); return 0 if ok else 2
+        ok = redeploy(dispatch or dispatch_deploy, None, wait, tries, out)
+        out("%s deleted%s. The old key is dead once the deployment is live. To make a new one: run this script again." % (NAME, "" if ok else " (REDEPLOY FAILED: see the step above)")); return 0 if ok else 2
     if exists and not pending: out("%s already exists (its value cannot be read back). To replace it: run with --revoke, then again. Nothing changed." % NAME); return 1
     if check:
         out("CHECK: the Pages project is readable and %s is %s. Would: back up the secret names, create a fresh key, set it as a Pages secret, redeploy production, "
@@ -85,8 +85,8 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
     st, d = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
     if st != 200: out("Could not set the secret (HTTP %s%s). Nothing changed." % (st, err_text(d))); return 1
     pend.parent.mkdir(parents=True, exist_ok=True); pend.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "note": "secret set, key not yet shown; a plain rerun makes a new key"}), encoding="utf-8")
-    if not redeploy(cf, wait, tries, out):
-        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main, then run --check). The key was NOT shown. Or just run this script again: it makes a new key and tries the redeploy again."); return 2
+    if not redeploy(dispatch or dispatch_deploy, lambda: live("GET", "/api/log/raw?n=1", {"Authorization": "Bearer " + key}) == 200, wait, tries, out):
+        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or deploy by hand, see the step above, then run --check). The key was NOT shown. Or just run this script again: it makes a new key and tries the redeploy again."); return 2
     bad = verify(live, key)
     if bad:
         out("VERIFY FAILED: %s. The key was NOT shown. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke" % bad); return 2
@@ -111,26 +111,27 @@ def backup(home, have, out):
     bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have), "note": "secret values cannot be read back"}), encoding="utf-8")
     return bk
 
-def redeploy(cf, wait, tries, out):
-    """Retry the newest good production deployment (a secret is live only after a new deployment); wait until it is a success. -> bool."""
-    st, d = cf("GET", "/deployments?env=production")
-    old = latest_prod(d) if st == 200 else ""
-    if not old: out("No production deployment found to redeploy."); return False
-    st, d = cf("POST", "/deployments/%s/retry" % old)
-    new = (d or {}).get("result", {}).get("id") if st == 200 else ""
-    if not new:
-        out("Redeploy by retry refused: HTTP %s%s. Trying a new deployment from the production branch." % (st, err_text(d)))
-        st, d = cf("POST", "/deployments", {"branch": "main"})
-        new = (d or {}).get("result", {}).get("id") if st == 200 else ""
-        if not new:
-            out("Could not start the redeploy: HTTP %s%s. By hand: GitHub > Actions > the deploy workflow > Run workflow on main." % (st, err_text(d))); return False
+MANUAL = "GitHub > Actions > the deploy workflow > Run workflow on main"
+
+def dispatch_deploy():
+    """Start the repo deploy workflow on main (see _deploy_dispatch.py: it never reads play data, #2230). -> (status, json)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _deploy_dispatch
+    return _deploy_dispatch.dispatch_deploy(http)
+
+def redeploy(dispatch, ready, wait, tries, out):
+    """A secret is live only after a new deployment. The Pages API retry / new deployment are refused for a Direct Upload project (#2230), so ONLY the
+    deploy workflow is dispatched; if that cannot be done, ONE exact manual step is printed. ready() -> True when live (None = do not wait). -> bool."""
+    st, d = dispatch()
+    if st != 204:
+        why = "no GitHub token: set GH_TOKEN or run gh auth login" if st == 0 else "HTTP %s%s" % (st, err_text({"errors": [{"message": (d or {}).get("message", "")}]}))
+        out("Could not start the deploy workflow (%s). Do ONE step by hand: %s. Then run this script again." % (why, MANUAL)); return False
+    if ready is None: out("Deploy workflow started (about 3 minutes)."); return True
+    out("Deploy workflow started; waiting for the new deployment to go live.")
     for _ in range(tries):
-        st, d = cf("GET", "/deployments/%s" % new)
-        s = (((d or {}).get("result") or {}).get("latest_stage") or {}).get("status") if st == 200 else ""
-        if s == "success": return True
-        if s == "failure": return False
+        if ready(): return True
         time.sleep(wait)
-    return False
+    out("The deploy did not go live in time. Check %s." % MANUAL); return False
 
 def verify(live, key):
     """Live proof, key sent only in headers. -> '' when all four checks hold, else a short reason (never the key)."""
