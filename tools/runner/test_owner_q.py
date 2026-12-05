@@ -14,6 +14,7 @@ import alerts; alerts.state_of = lambda n: "live"   # #844: alarms go through al
 
 tmp = Path(tempfile.mkdtemp())
 OQ.STATE = tmp / "owner_q.json"
+OQ.READ_SLEEP = lambda s: None   # #2127: the read-retry waits are real seconds otherwise (~70 s of this file)
 OQ.CACHE = tmp / "owner_q_comments.json"; OQ.CACHE_TTL = 0   # #912: old sections read fresh every time; the #912 section turns the 60 s cache on
 _lt = time.localtime                   # #207: Windows rejects negative times; fail the same way on Linux
 def _win_localtime(t=None):

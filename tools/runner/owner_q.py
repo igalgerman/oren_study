@@ -407,6 +407,7 @@ def _is_real_gh(f):
     try: return f is R.gh or (f.__name__ == "gh" and f.__code__.co_filename == R.gh.__code__.co_filename)
     except AttributeError: return False
 
+READ_SLEEP = lambda s: time.sleep(s)                 # #2127: tests set it to a no-op (the 1 s + 2 s retry waits cost ~70 s in test_owner_q)
 READ_TRIES = 3                                       # #2093: a failed GraphQL read is tried again before comments() gives up
 
 def _read_retry(call, args, tries=None):
@@ -421,7 +422,7 @@ def _read_retry(call, args, tries=None):
         if i < tries - 1:
             left = ghcache.quick_left()                  # inside a quick() budget (post, ask): no sleeping past it, the queue retries later
             if left is not None and left <= 1 + i: break
-            time.sleep(1 + i)
+            READ_SLEEP(1 + i)
     return rc, txt
 
 LAST_WHY = ""                                        # #2095: reason of the last failed comments() read ('' = none)
