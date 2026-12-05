@@ -74,7 +74,7 @@ control_space = "sw-factory"           # #140/#25: the ONE main space: tabs orch
 herdr_space_old = ["oren-workers", "Oren workers"]   # #1211: names tried when the space above is not found (renamed spaces)
 control_space_old = ["oren", "Oren control"]
 recover_issue = 138              # #140: recover reports what it did in one comment on this issue (freeze/recover epic)
-cloud_watch = true              # #860: the GitHub-only checks (conflict list, stuck, parked actions, Due reminders) also run in GitHub Actions every 10 min (cloudwatch.py); the PC skips what ran in the last 15 min. On since the owner chose option 1 on 2 Dec (#1741); cloudwatch.py does nothing and alarms when the repo is private; on = this true AND the repo variable CLOUD_WATCH = true (the job runs only then)
+cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 times a day (GitHub throttles schedules), so it was no PC-down backup; workflow and cloud idle job removed, the PC runs every check (cloudwatch.py stays dormant)
 
 # acting observer (observer.py, rules only), run by the watchdog every N minutes
 observer_minutes = 10   # 0 = off
@@ -84,9 +84,6 @@ ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
-cloud_idle_min = 30               # #866: cloud idle alarm (cloud_idle.py, workflow every 15 min): ready work + no progress this many minutes -> ONE console push
-cloud_idle_again_h = 3           # #866: reminder at most this often while it lasts
-cloud_idle_beat_fresh_s = 600    # #866: PC watchdog beat (repo variable PC_BEAT_TS) younger than this, or never published = this job stays silent (#891 speaks)
 pc_beat_project = "infra"        # #1701: the PC watchdog writes repo variable PC_BEAT_TS (pc_beat.py) every 5 min to the repo of this project (projects.toml); name: pc_beat_var
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)

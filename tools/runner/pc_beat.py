@@ -1,5 +1,5 @@
 """#1701: the PC watchdog publishes its beat: repo variable PC_BEAT_TS = epoch seconds, about every 5 min, through `gh api`.
-cloud_idle.py (#866) reads it: fresh = the PC is alive and speaks itself (#891); unset = silent. The repo comes from projects.toml
+(#2482: the cloud idle job that read it is retired; nothing reads it now.) The repo comes from projects.toml
 (project `pc_beat_project`, default infra), the variable name from config (`pc_beat_var`). A failed write never raises: logged once per failure streak, retried at the next beat."""
 import json, os, subprocess, sys, time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
