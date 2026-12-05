@@ -2866,9 +2866,11 @@ def precheck_text(n, pr, log=None):
     """#1755: the deterministic pre-check of PR `pr` (precheck.py) -> None (passes, off, or unreadable: the review starts as before) or the VERDICT: FIX text. Never raises."""
     try:
         if CFG.get("precheck", True) is False: return None
-        rc, out = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,statusCheckRollup", log=log)
+        rc, out = gh("pr", "view", str(pr), "--json", "state,isDraft,labels,body,files,statusCheckRollup", log=log)
         if rc or not (out or "").strip(): return None
-        text = precheck.run(json.loads(out), n, CFG)
+        d = json.loads(out)
+        if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
+        text = precheck.run(d, n, CFG)
         if text: log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
         return text
     except Exception as e:
@@ -3776,6 +3778,13 @@ def add_fixes_line(n, pr):
     if body is None or remote.fixes(body, n, cur_repo()): return
     gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\nFixes {fixes_ref(n)}\n")
 
+def pr_is_open(pr):
+    """#2303: True only when `gh pr view` says the PR is OPEN (merged, closed or unreadable: False)."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "state")
+        return rc == 0 and str(json.loads(out or "{}").get("state", "")).upper() == "OPEN"
+    except (ValueError, TypeError, AttributeError): return False
+
 def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
     ('DONE but no open PR' cannot happen). Returns the PR number or None (no pushed branch / gh failed).
@@ -3784,7 +3793,7 @@ def ensure_pr_ready(n, line=""):
     if d:
         add_fixes_line(n, d); gh("pr", "ready", str(d)); return d
     pr = find_pr(n)
-    if not pr and (m := remote.PR_URL.search(line or "")): pr = int(m[1])
+    if not pr and (m := remote.PR_URL.search(line or "")) and pr_is_open(int(m[1])): pr = int(m[1])   # #2303: a MERGED/CLOSED PR named by DONE is no PR to review: pr stays None and merged_elsewhere ends the run
     if pr:
         add_fixes_line(n, pr); return pr
     rc, out = run(["git", "ls-remote", "--heads", REMOTE, f"lane/{n}"], cwd=CFG.get("main_checkout", "."))
