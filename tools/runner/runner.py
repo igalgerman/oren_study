@@ -3427,7 +3427,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        text, why = fix_points(text, None if (text or "").strip() else failing_check_points(pr), latest=latest_fix_verdict(pr))
+        given = (text or "").strip()
+        text, why = fix_points(text, None if given else failing_check_points(pr), latest="" if given else latest_fix_verdict(pr))
         if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
