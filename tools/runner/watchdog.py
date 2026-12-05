@@ -49,6 +49,15 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
+
+def _gh_read(*a):
+    """#2271: a list read REST can answer goes by REST (own rate limit, no GraphQL); anything else (or a REST failure) R.gh as before."""
+    try:
+        r = RR.try_gh(a) if getattr(R.gh, "__module__", "") == "runner" else None     # a test's own fake gh answers its reads itself
+        if r is not None and r[0] == 0: return r
+    except Exception: pass
+    return R.gh(*a)
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
@@ -261,7 +270,7 @@ def check_lanes(ts):
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
     if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
         mark_pass_live(time.time()); return                      # #1808: a live window = the last start worked
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
@@ -295,7 +304,7 @@ def pick_intake(issues, ts):
 def check_intake(ts):
     """Owner lane: open ONE `intake-<n>` window (grill-me) for the oldest issue that needs the owner; tell the orchestrator."""
     if any((t.get("name") or "").startswith("intake") and t.get("state") == "live" for t in ts): return
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
     if rc: return
     i = pick_intake([{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)], ts)
     if not i: return
@@ -849,8 +858,8 @@ def record_idle(now, running, allowed, ready, path=None):
 
 def alarms_once(now=None):
     now = now or time.time()
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
-    rc2, out2 = R.gh("pr", "list", "--state", "open", "--json", "number,title,updatedAt")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
@@ -1365,7 +1374,7 @@ def lock_alarm(info, alive, now, waiting=()):
     return None
 
 def green_waiting():
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
+    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
     if rc: return []
     ok = lambda p: p.get("statusCheckRollup") and all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in p["statusCheckRollup"])
     return [p["number"] for p in json.loads(out) if not p.get("isDraft") and ok(p)]
@@ -1419,7 +1428,7 @@ def waiting_reviews(prs, now, tier_r=frozenset()):
 def merge_ok_sweep_tick():
     """#1769: a Tier R PR whose head moved has no lane hold any more: post its merge-OK card from here (once per head, ensure_item de-dups)."""
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
+    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
     if rc: return
     for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
 
@@ -1479,7 +1488,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
+    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -1547,7 +1556,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     now = now or time.time()
     launch = launch or remote.launch
     path = seen_path or REVIEW_GAP_SEEN
-    try: rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    try: rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
     except RuntimeError as e:
         if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
         raise
