@@ -126,6 +126,24 @@
         "title": "text",
         "steps": "text"
       }
+    },
+    "ci_state": {
+      "tier": "T0",
+      "args": {
+        "number": "int"
+      }
+    },
+    "open_bugs": {
+      "tier": "T0",
+      "args": {}
+    },
+    "owner_questions_open": {
+      "tier": "T0",
+      "args": {}
+    },
+    "usage_line": {
+      "tier": "T0",
+      "args": {}
     }
   },
   "t3_kinds": [

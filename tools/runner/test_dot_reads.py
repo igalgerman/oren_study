@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""#2189 dot read ops ci_state / open_bugs / owner_questions_open: T0 allow-list + audit, stale/missing cache -> one line and no gh, no play data/secret/kid name in output,
+no way to open a gate or merge. Fakes only. Run: python3 tools/runner/test_dot_reads.py"""
+import inspect, json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"
+RUNS = tempfile.mkdtemp(prefix="dotreads-"); os.environ["RUNNER_RUNS"] = RUNS
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import dot_ops as D, dot_reads as DR, ghcache, tiers as TI
+
+fails = []
+def check(c, m):
+    if not c: fails.append(m); print("FAIL", m)
+
+# any gh / subprocess call in this module is a failure
+ran = []
+real = subprocess.run
+subprocess.run = lambda *a, **k: ran.append(a) or (_ for _ in ()).throw(AssertionError("no subprocess"))
+now = time.time()
+def put(ts, **extra):
+    ghcache.CACHE.write_text(json.dumps({"ts": ts, "open": [], "closed": [], "prs": [], **extra}), encoding="utf-8")
+
+# 1. allow-list: T0 and an audit line
+H = tempfile.mkdtemp(prefix="dotreads-home-")
+for op in ("ci_state", "open_bugs", "owner_questions_open"):
+    check(TI.rules()["dot_ops"][op]["tier"] == "T0", f"{op} is T0")
+    calls = []
+    r = D.call(op, {"number": 0} if op == "ci_state" else {}, home=H, run=lambda c: calls.append(c) or (0, "x"), alarm=lambda m: None, repo="o/r", rules=None)
+    check(r["ok"] and calls and calls[0][1].endswith("dot_reads.py") and calls[0][2] == op, f"{op} runs dot_reads.py")
+audit = [json.loads(l) for l in (Path(H) / "audit" / "dot_ops.jsonl").read_text().splitlines()]
+check([a["op"] for a in audit] == ["ci_state", "open_bugs", "owner_questions_open"] and all(a["result"] == "done" for a in audit), "one audit line per op")
+
+# 2. missing / stale cache: one line, no gh
+if ghcache.CACHE.exists(): ghcache.CACHE.unlink()
+for op in ("ci_state", "open_bugs", "owner_questions_open"):
+    t = DR.answer(op, now=now); check("missing" in t and "\n" not in t, f"{op} missing cache: one line: {t!r}")
+put(now - 3600)
+for op in ("ci_state", "open_bugs", "owner_questions_open"):
+    t = DR.answer(op, now=now); check("stale" in t and "\n" not in t, f"{op} stale cache: one line: {t!r}")
+check(not ran, "no subprocess (no gh) was started")
+
+# 3. fresh cache answers; output has no play data, secret or kid name
+q = {"number": 7, "title": OQ_T if (OQ_T := __import__("owner_q").TITLE) else "", "comments": [
+     {"body": "<!-- owner-q:abcd12345678 -->\n**שאלה:** Which colour?\n", "author": {"login": "igalgerman"}, "createdAt": "2026-12-01T00:00:00Z", "url": "u"}]}
+bad = {"number": 9, "title": "bug", "labels": [{"name": "P1"}, {"name": "bug"}], "createdAt": "2026-12-01T00:00:00Z", "body": "Blocked by: #10", "state": "OPEN"}
+put(now, open=[q, bad, {"number": 10, "title": "x", "labels": [], "state": "OPEN", "body": ""}],
+    prs=[{"number": 3, "state": "OPEN", "title": "t", "statusCheckRollup": [{"state": "SUCCESS"}], "comments": [{"body": "VERDICT: GREEN"}]}],
+    deploys={ghcache.REPO: [{"oid": "a", "title": "deploy", "ctx": {"d": {"state": "success"}}}]})
+t = DR.answer("ci_state", now=now); check("PR #3: CI SUCCESS, review GREEN" in t and "last deploy: success" in t, "ci_state text: " + t)
+t = DR.answer("ci_state", "9", now=now); check("#9" in t, "ci_state names the ETA of an issue: " + t)
+t = DR.answer("open_bugs", now=now); check("#9 P1" in t and "blocked by #10" in t, "open_bugs: " + t)
+t = DR.answer("owner_questions_open", now=now); check("abcd12345678 class A" in t, "owner_questions_open: " + t)
+OQ = __import__("owner_q")
+OQ._state = lambda: {"texts": {"abcd12345678": {"text": "use the api key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA and playlog numbers"}}}
+put(now, open=[q])
+t = DR.answer("owner_questions_open", now=now); check("withheld" in t and "playlog" not in t and "sk-ant" not in t, "secret / play data replaced: " + t)
+
+# 3b. the kid's name (a dummy one from the names file) in a question text and in a bug title: withheld
+import dot_request
+dot_request._names = lambda: ["Dummykid"]
+OQ._state = lambda: {"texts": {"abcd12345678": {"text": "Does Dummykid like this?"}}}
+put(now, open=[q, {"number": 11, "title": "Dummykid crash", "labels": [{"name": "P1"}, {"name": "bug"}], "createdAt": "2026-12-01T00:00:00Z", "body": "", "state": "OPEN"}])
+t = DR.answer("owner_questions_open", now=now); check("withheld" in t and "Dummykid" not in t, "kid name in question text withheld: " + t)
+check(DR._line("Dummykid crash") .startswith("withheld"), "kid name in an issue title withheld")
+
+# 5. #2190 usage_line: T0 + audit, the same line as usage_report.py, no secret; missing data -> one honest line
+import usage_report as UR
+check(TI.rules()["dot_ops"]["usage_line"]["tier"] == "T0", "usage_line is T0")
+calls = []
+r = D.call("usage_line", {}, home=H, run=lambda c: calls.append(c) or (0, "x"), alarm=lambda m: None, repo="o/r")
+check(r["ok"] and calls[0][1].endswith("dot_reads.py") and calls[0][2] == "usage_line", "usage_line runs dot_reads.py")
+audit = [json.loads(l) for l in (Path(H) / "audit" / "dot_ops.jsonl").read_text().splitlines()]
+check(audit[-1]["op"] == "usage_line" and audit[-1]["result"] == "done", "usage_line has an audit line")
+rep = Path(RUNS) / "usage_report.txt"
+if rep.exists(): rep.unlink()
+t = DR.answer("usage_line", now=now); check("unavailable" in t and "\n" not in t and "USAGE" not in t, "no report: one honest line: " + t)
+rep.write_text("", encoding="utf-8"); t = DR.answer("usage_line", now=now); check("unavailable" in t, "empty report file: one honest line: " + t)
+want = UR.line({"week_pts": 7.5, "window": "last 24 h", "pts_per_busy_h": 1.25, "control_share": 40.0, "inspector_share": 5.0, "prompt_size": 30000, "local_per_pt": 12.0}, now)
+rep.write_text("USAGE old line\n" + want + "\n", encoding="utf-8")
+t = DR.answer("usage_line", now=now); check(t == " ".join(want.split()), "output equals the usage_report.py line: " + t)
+rep.write_text(want + " sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA\n", encoding="utf-8")
+t = DR.answer("usage_line", now=now); check("withheld" in t and "sk-ant" not in t, "a secret in the line is replaced: " + t)
+
+# 4. no power over gates or merges: the module has no write path at all
+src = inspect.getsource(DR)
+check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "owner_q.gate", "record_answer", "write_text", "merge(")), "dot_reads has no subprocess, write, gate or merge call")
+check(D.hard_stop("ci_state", {"number": 0}) is None and D.main(["ci_state", "--sender", "x"]) == 2, "no sender flag")
+rc = D.call("ci_state", {"number": 5, "x": 1}, home=H, run=lambda c: (0, ""), alarm=lambda m: None, repo="o/r")
+check(not rc["ok"], "extra args refused")
+
+subprocess.run = real
+print("FAILED" if fails else "OK", len(fails)); sys.exit(1 if fails else 0)
