@@ -446,3 +446,12 @@ assert SLEPT == [r.RETRY_GAP] * 2, SLEPT                                        
 assert r.pr_where(2051, run=Seq()) == (None, None, None)                                      # a real empty list still says no PR
 r._sleep = _sl
 print("ok #2075 refused read")
+
+# #381 (3rd round): the PR named by the RESULT line is read with `gh pr view`; a REFUSED view (rc != 0) is not 'that PR is absent': ReadRefused, not 'no open PR'
+def _view_refused(cmd, env=None):
+    line = " ".join(map(str, cmd))
+    if "pr view" in line: return (1, "gh read refused by the budget guard")
+    return (0, "{}") if "issue view" in line else (0, "[]")
+try: r.find_pr_repo(2108, run=_view_refused, line="RESULT: DONE https://github.com/%s/pull/2113" % r.REPO); raise AssertionError("a refused pr view must not say 'no open PR'")
+except r.ReadRefused: pass
+print("ok #381 refused pr view")
