@@ -210,6 +210,8 @@ function foldBodies(b, rows, now, hist) {
     cBody.push({ kind: 'line', text: `Today ${(isN(C.today_usd) ? C.today_usd : 0).toFixed(2)} USD, ${pl(tok + tun, 'review')} (${tok} ok, ${tun} unread)`, tone: 'plain' })
     cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `Last review: ${C.last.status} at ${C.last.at_local}${C.last.today === false ? ' (earlier day)' : ''}` : 'Last review: none yet', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
     cBody.push({ kind: 'line', text: isN(C.balance) ? `Balance left: about ${C.balance.toFixed(2)} USD${isN(C.next_refill_days) ? `, refill in ${pl(C.next_refill_days, 'day')}` : ''} (estimate)` : 'Balance left: unknown (no budget file ~/.oren/credit_budget.json)', tone: isN(C.balance) ? 'plain' : 'unknown' })
+    // #2226: time until empty at the last 24 h pace; no balance, zero or missing burn = plain no-estimate text, never infinity
+    if (isN(C.balance)) cBody.push({ kind: 'line', text: isN(C.days_left_at_pace) && isFinite(C.days_left_at_pace) ? `Runs out in about ${C.days_left_at_pace.toFixed(1)} days at the last 24 h pace (estimate)` : 'Runs out in: no estimate (no spend in the last 24 h)', tone: 'plain' })
     if (isN(C.balance) && isN(C.snapshot_age_h)) cBody.push({ kind: 'line', text: `Balance snapshot is ${C.snapshot_age_h} h old (set by hand)${C.snapshot_age_h > 24 ? ': refresh it (owner script 1951_credit_snapshot.py)' : ''}`, tone: C.snapshot_age_h > 24 ? 'need' : 'mute' })
     if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'No grant data (local file ~/.oren/api_credit.json).', tone: 'unknown' })
     else if (!C.grants.length) cBody.push(none('No grant is active.'))
