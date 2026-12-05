@@ -143,7 +143,7 @@ def is_limited(who, now=None, res=None):
     d = _limits(); u = (d.get("until") or {}).get(who, 0)
     if res is None: return u > now
     r = (d.get("res") or {}).get(who)
-    if not r: return u > now                      # an old marker without resources: limited for everything
+    if not r or not isinstance(r, dict): return u > now      # an old or malformed marker (#2304: a string entry): limited for everything
     return max(r.get(res, 0), r.get("both", 0)) > now
 
 def resource_of(cmd):
@@ -160,7 +160,8 @@ def mark_limited(who, text, now=None, res=None, caller=None):
         if r: w = max(1, min(3600, int(r - now) + 1))
     d.setdefault("until", {})[who] = now + w
     rs = "graphql" if re.search(r"graphql", text or "", re.I) else (res or "both")
-    d.setdefault("res", {}).setdefault(who, {})[rs] = now + w
+    rd = d.setdefault("res", {}); rd[who] = rd[who] if isinstance(rd.get(who), dict) else {}      # #2304: a string entry (older format) is replaced, never crashes the writer
+    rd[who][rs] = now + w
     kind = "secondary" if re.search(r"secondary|abuse", text or "", re.I) else "primary"
     d["hits"] = (d.get("hits") or [])[-19:] + [[now, who, kind]]
     caller = caller or caller_of(["gh"])

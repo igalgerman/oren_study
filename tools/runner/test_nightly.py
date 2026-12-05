@@ -139,6 +139,13 @@ told = []
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(22), data=lambda: (iss, [], set())) is None and told == []
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set())).startswith("NIGHT REPORT")
 assert len(told) == 1 and "ALARM no reason: #5" in told[0], told
+# #2246: the night report carries the flaky causes (count by job + step) kept in the health state
+import health as _H
+(_H.hdir() / "state.json").write_text(json.dumps({"flaky": {"x": time.time(), "y": time.time()}, "flaky_why": {"x": {"job": "shard (2)", "step": "Run suites"}, "y": {"job": "shard (2)", "step": "Run suites"}}}), encoding="utf-8")
+_st0 = N.STATE; N.STATE = tmp / "flaky.state.json"
+_t = N.night_report_if_due([].append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set()))
+assert "Q6 flaky causes: 2x shard (2) / Run suites" in _t, _t
+(_H.hdir() / "state.json").unlink(); N.STATE = _st0
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")
 
