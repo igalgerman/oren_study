@@ -791,10 +791,18 @@ assert CUT.run(CApi(), st, "owner-ask", NEW, OLD, apply=True, clock=lambda: clk[
 assert CUT.read_channels(CUT.load(_f), "owner-ask", clk[0] + 60) == [NEW, OLD], "prev is saved to the file, not empty"
 assert CUT.read_channels(CUT.load(_f), "owner-ask", clk[0] + CUT.OVERLAP_S + 1) == [NEW]
 _n = clk[0]; assert CUT.all_read_channels(CUT.load(_f), _n + 3600) == {NEW, OLD} and CUT.all_read_channels(CUT.load(_f), _n + CUT.OVERLAP_S + 1) == {NEW}, "inbound reads the old channel 24 h, not after"
-b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_f), _n + 3600)
-assert {OLD, NEW} <= b._dot_channels(), "bridge inbound loop reads both channels within 24 h"
-b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_f), _n + CUT.OVERLAP_S + 1)
+b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_f), _n + 3600, CUT.DOT_TOPICS)
+assert not ({OLD, NEW} & b._dot_channels()), "owner-ask channels never enter the #2010 dot trust set"
+_g = os.path.join(tempfile.mkdtemp(), "d.json"); sd = {}
+CUT.run(CApi(), sd, "factory-to-dot", NEW, OLD, apply=True, clock=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), wait_s=10, log=lg.append, save=lambda: CUT.save(sd, _g))
+b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_g), _n + 3600, CUT.DOT_TOPICS)
+assert {OLD, NEW} <= b._dot_channels(), "a dot topic's channels are read within 24 h"
+b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_g), _n + CUT.OVERLAP_S + 1, CUT.DOT_TOPICS)
 assert NEW in b._dot_channels() and OLD not in b._dot_channels(), "old channel not read after 24 h"
+assert CUT.post_channel(sd, "dot") == NEW, "the bridge key 'dot' maps to the factory-to-dot switch"
+class _C: owner_channel, dot_from_channel, dot_channel = "COWN", "CFROM", "CTODOT"
+assert [CUT.default_channel(_C, t) for t in CUT.TOPICS] == ["COWN", "COWN", "CTODOT"], "rollback default is per topic (news is not the dot channel)"
+assert "dot-results" not in CUT.TOPICS and CUT.refusal(CApi(), "dot-results", NEW) == "unknown topic", "no topic the bridge does not honour"
 assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
 st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
 assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"

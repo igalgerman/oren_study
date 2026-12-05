@@ -10,7 +10,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import localcfg
 
-TOPICS = ("owner-ask", "news", "factory-to-dot", "dot-results")      # the cutover order, one per day
+TOPICS = ("owner-ask", "news", "factory-to-dot")      # the cutover order, one per day (dot-results: no bridge post topic yet, added with its own wiring)
+BRIDGE_KEY = {"factory-to-dot": "dot"}      # cutover topic -> the topic key the bridge posts under (_drain)
+DOT_TOPICS = ("factory-to-dot",)      # only these may widen the dot trust set (#2010: never the owner channels)
 OVERLAP_S = 24 * 3600      # the old channel is still read this long after a switch
 WAIT_S = 600               # step d: how long the dot has to answer
 TEST_LINE, LIVE_LINE = "SLACK-CUTOVER test line (neutral, ignore)", "SLACK-CUTOVER live line (neutral, ignore)"
@@ -30,6 +32,7 @@ def refusal(api, topic, cid):
 
 def post_channel(st, topic, default=""):
     """Where the bridge posts `topic` now (the default when it was never switched)."""
+    topic = next((c for c, b in BRIDGE_KEY.items() if b == topic), topic)      # the bridge says "dot"
     return (st.get("cutover", {}).get(topic) or {}).get("cur") or default
 
 def read_channels(st, topic, now, default=""):
@@ -39,9 +42,9 @@ def read_channels(st, topic, now, default=""):
     if rec.get("prev") and now - float(rec.get("at") or 0) < OVERLAP_S: out.append(rec["prev"])
     return [c for c in out if c]
 
-def all_read_channels(st, now):
+def all_read_channels(st, now, topics=None):
     """#2194 every channel read for a topic with a switch record (read_channels per topic): the old one stays for 24 h after a switch."""
-    return {c for t in st.get("cutover", {}) for c in read_channels(st, t, now)}
+    return {c for t in st.get("cutover", {}) if topics is None or t in topics for c in read_channels(st, t, now)}
 
 FILE = Path(__import__("os").environ.get("RUNNER_RUNS") or HERE / ".runs") / "slack_cutover.json"      # its own file: the running bridge saves its own state and must not overwrite this
 
@@ -83,6 +86,10 @@ def run(api, st, topic, new, old, apply=False, clock=time.time, sleep=time.sleep
     except Exception as e: return back("?", "error " + type(e).__name__)
     log(f"cutover {topic} done; old channel read for 24 h"); return "switched"
 
+def default_channel(conf, topic):
+    """The channel `topic` posts to before any switch (the same default the bridge's _drain uses)."""
+    return {"owner-ask": conf.owner_channel or conf.dot_from_channel, "news": conf.owner_channel, "factory-to-dot": conf.dot_channel}.get(topic) or ""
+
 def main(argv=None):
     p = argparse.ArgumentParser(); p.add_argument("topic"); p.add_argument("--check", action="store_true")
     a = p.parse_args(argv)
@@ -96,7 +103,7 @@ def main(argv=None):
         def post(s, ch, t): return msgs.post(ch, t)
         def read(s, ch, ts): return msgs.read(ch, ts)
         def dot_answered(s, ch, since): return any(m.get("user") == conf.dot_id and float(m.get("ts") or 0) > float(since) for m in IO.api("conversations.history", conf.bot, channel=ch, oldest=since, limit=20).get("messages", []))
-    old = post_channel(st, a.topic, conf.owner_channel or conf.dot_from_channel if a.topic == "owner-ask" else "")
+    old = post_channel(st, a.topic, default_channel(conf, a.topic))
     rc = run(Api(), st, a.topic, new, old, apply=not a.check, save=lambda: save(st), log=lambda l: (print(l), IO._outlog(l)))
     return 0 if rc in ("checked", "switched") else 3
 
