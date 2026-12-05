@@ -346,6 +346,28 @@ function paperQ(kind,lv,item){if(kind==='write'){const t=item||pk(PW);return Obj
 
 /* one question of any engine skill */
 function gen(sk,lv){lv=Math.max(1,Math.min(maxLv(sk),lv|0||1));if(MM[sk])return MM[sk](lv);if(sk==='wp')return wordQ(lv);if(sk==='ch')return chalQ(lv);if(sk==='pp-math')return paperQ('math',lv);if(sk==='pp-write')return paperQ('write',lv);throw new Error('no generator '+sk);}
+/* ---------- learning loops (#2388), all pure: the screens are in mathRound below ----------
+   transfer: after a round with no mistake, ONE extra question in a new context (a story for a bare sum, a bare sum for a story)
+   line: which of two near-hundred numbers is bigger, on a drawn number line (default = the close pairs: not lowered)
+   puzzle: after mastery, once a day, optional: one sum solved in two ways
+   game: a short game of 3 questions of the skill a lesson just taught */
+const ctxOf=sk=>sk==='wp'?'story':sk==='ch'?'puzzle':'bare';
+function transferQ(sk,lv){const t=sk==='wp'?'mm-dbl':'wp';const q=gen(t,Math.min(lv|0||1,maxLv(t)));return Object.assign({},q,{transfer:true,ctx:ctxOf(t),from:sk});}
+const LINE_DEFAULT=2;
+function lineQ(lv){lv=lv||LINE_DEFAULT;let a,b;do{a=ri(90,110);b=lv>=2?a+pk([-1,1])*ri(1,4):a+pk([-1,1])*ri(5,12);}while(b<90||b>110||a===b);
+  const tk=[90,95,100,105,110].map(v=>`<i style="left:${(v-88)/24*100}%"><b>${v}</b></i>`).join('');
+  const dot=(v,c)=>`<u class="${c}" style="left:${(v-88)/24*100}%"></u>`;
+  const opts=a<b?[a,b]:[b,a],sw=rnd()<.5?opts:[opts[1],opts[0]];
+  return {sk:'cmp-line',lv,key:'cl'+opts.join('_'),v:Math.max(a,b),opts:sw,ans:sw.indexOf(Math.max(a,b)),
+    html:`<div class="nl100" dir="ltr"><span class="nlrule"></span>${tk}${dot(a,'da')}${dot(b,'db')}</div>`,text:'מִי גָּדוֹל יוֹתֵר?',tip:'הַמִּסְפָּר שֶׁיוֹתֵר יָמִינָה עַל הַקַּו הוּא הַגָּדוֹל יוֹתֵר.',ex:`${Math.max(a,b)} יוֹתֵר יָמִינָה מִ-${Math.min(a,b)}, אָז הוּא גָּדוֹל יוֹתֵר.`};}
+function puzzleOffer(st,t){st=ensure(st);const d=t==null?today():t;if((st.pz|0)===d)return null;return DRILL_IDS.filter(sk=>sk!=='ch').find(sk=>zone(st.k[sk],d)==='mastered')||null;}
+function puzzleDone(st,t){st=ensure(st);st.pz=t==null?today():t;return st;}
+function puzzleQ(){let a,b;do{a=ri(6,9);b=ri(5,9);}while(a===b||a+b<=10);const v=a+b,lo=Math.min(a,b),hi=Math.max(a,b);
+  const ways=[{name:'דֶּרֶךְ הָעֶשֶׂר',lines:[`${a} + ${10-a} = 10`,`10 + ${b-(10-a)} = ?`]},{name:'דֶּרֶךְ הַכָּפוּל',lines:[`${lo} + ${lo} = ${2*lo}`,`${2*lo} + ${hi-lo} = ?`]}];
+  const exw=ways.map(w=>`<div class="pzway"><b>${w.name}</b>${w.lines.map(l=>`<div>${L(l)}</div>`).join('')}</div>`).join('');
+  return Object.assign({sk:'puzzle',lv:0,key:'pz'+a+'_'+b,ways,html:`<div class="lnx">${L(`${a} + ${b} = ?`)}</div>`,text:'אֶפְשָׁר לִפְתֹּר בִּשְׁתֵּי דְּרָכִים. מָה הַתְּשׁוּבָה?',ex:exw},numOpts(v,[v-1,v+1,v-2]),{v});}
+function gameQs(sk,lv,n){const out=[],seen=new Set();for(let g=0;g<60&&out.length<(n||3);g++){const q=gen(sk,lv);if(seen.has(q.key))continue;seen.add(q.key);out.push(q);}return out;}
+
 /* math placement ladder: easy → hard */
 const MATH_LADDER=[['mm-ten',1],['mm-dbl',1],['mm-skip',1],['mm-ten',2],['mm-dbl',2],['mm-pv',1],['mm-dbl',3],['mm-skip',2],['mm-comp',1],['mm-ten',3],['wp',2],['mm-pv',2],['mm-ten',4],['mm-comp',2],['mm-skip',3],['wp',3],['mm-pv',3],['mm-dbl',4],['mm-comp',3],['mm-ten',5],['mm-pv',4],['wp',4],['mm-comp',4],['mm-dbl',5],['mm-skip',4],['mm-pv',5],['wp',5],['mm-comp',5],['mm-skip',5]];
 
@@ -419,6 +441,7 @@ return {core,
   seen:(bank,key,ok,helped)=>{if(HELD[bank])HELD[bank].delete(key);const r=seen(S(),bank,key,ok,helped);BIND.after&&BIND.after();return r;},
   pickItem:(bank,items,o)=>{const hd=held(bank);const r=pickItem(S(),bank,items,Object.assign({},o,{held:new Set([...hd.keys(),...((o&&o.held)||[])])}));if(r)hd.set(r.item.k,nowFn());return r;},hash,
   merge,zone,eff,acc,isDue,placeStart,placeStep,placeDone,placeResult,
+  transferQ,ctxOf,lineQ,LINE_DEFAULT,puzzleOffer,puzzleDone,puzzleQ,gameQs,
   MM,MM_IDS,DRILL_IDS,PW,WT,SCN,WT_BY_LV,wordQ,solve,CH,CH_BY_LV,chalQ,PM,PW,paperQ,gen,count,NOUN,NAMES_M,NAMES_F,lp,vav,MATH_LADDER,KID,PAR,IV,QUICK,maxLv,dayNum,
   setMax:(sk,n)=>{MAXLV[sk]=Math.max(1,n|0);},/* #395 a mission's own top level */
   setRandom:f=>{rnd=f||Math.random;},setNow:f=>{nowFn=f||(()=>Date.now());}};})();
@@ -526,7 +549,7 @@ function askQ(wrap,q,i,n,title,onAns){T.hudT(title,T.progressBar(i,n));wrap.inne
     reveal:()=>{if(lock)return;lock=true;if(tries===0)onAns({ok:false,first:true,ms:Date.now()-t0},true);tries++;showEx(true);}}):null;
   function pickA(k,b){if(lock||b.disabled)return;const ms=Date.now()-t0;
     if(k===q.ans){lock=true;if(tries===0)onAns({ok:true,first:true,ms},true);b.classList.add('ok');sfx.ok(i);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);
-      if(tries){showEx();}else{if(q.chart){const c=card.querySelector('.lnhc');if(c)c.outerHTML=hundred(q.chart,true);}setTimeout(()=>onAns(null),D(q.chart?1500:900));}return;}
+      if(tries||q.ways){showEx();}else{if(q.chart){const c=card.querySelector('.lnhc');if(c)c.outerHTML=hundred(q.chart,true);}setTimeout(()=>onAns(null),D(q.chart?1500:900));}return;}
     if(tries===0)onAns({ok:false,first:true,ms},true);tries++;b.classList.add('bad');b.disabled=true;sfx.no();
     if(tries>=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected){HB.answer();showEx(true);}else showEx();}}
   T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const b=row.children[+e.key-1];if(b)b.click();}});
@@ -549,17 +572,31 @@ function mathRound(back){const st=ST();
   if(due.length>=2){parts=due.slice(0,3).map(c=>({sk:c.skill,lv:(st.k[c.skill]||{}).l||1}));title=KID.mix;}
   else{const a=K.pick(st,dc,{t});const b=K.pick(st,dc,{t,exclude:new Set([a.skill]),review:due.length?true:undefined});parts=[{sk:a.skill,lv:a.lv}];if(b)parts.push({sk:b.skill,lv:b.lv});title=KID[a.skill];}
   parts.forEach(p=>{p.lv=K.start(st,p.sk,p.lv);});
-  const N=6;const order=parts.length===1?Array(N).fill(0):parts.length===2?[0,0,1,0,1,0]:[0,1,2,0,1,2];
+  let N=6;const order=parts.length===1?Array(N).fill(0):parts.length===2?[0,0,1,0,1,0]:[0,1,2,0,1,2];
   /* about 1 question in 10: a quick review one level easier (a level he already passed) */
   const qs=[],seen=new Set();for(let i=0;i<N;i++){const p=parts[order[i]];const lv=p.lv>1&&KN&&Math.random()<KN.core.REVIEW?p.lv-1:p.lv;let q;for(let k=0;k<30;k++){q=C.gen(p.sk,lv);if(!seen.has(q.key))break;}seen.add(q.key);q.klv=lv;qs.push(q);}
+  /* #2388 near-hundred line: when he works on the hundred (mm-pv or mm-comp from level 3) the last question is one close pair on a number line */
+  if(parts.some(p=>(p.sk==='mm-pv'||p.sk==='mm-comp')&&p.lv>=3))qs[N-1]=Object.assign(C.lineQ(),{extra:true,title:'קַו הַמִּסְפָּרִים'});
   /* the lesson of each strategy in the round, the first time (#258) */
   const LS=window.LESSONS,lids=[...new Set(parts.map(p=>MLS[p.sk]).filter(Boolean))];
-  let i=0,err=0,s,wrap;
-  const start=()=>{i=0;err=0;O.setScreen('sTal','mount',back);s=$('#sTal');s.innerHTML='';wrap=h('div','tq lnr');s.appendChild(wrap);if(LS&&lids.length)s.appendChild(LS.againBtn(lids,back,start));if(KN)KN.begin('math',()=>wrap.isConnected&&!s.hidden);go();};
-  const ttl=()=>`${parts.length>2?title:KID[qs[i].sk]} · שָׁלָב ${qs[i].lv}`;
-  const go=()=>askQ(wrap,qs[i],i,N,ttl(),(r)=>{if(r){C.record(qs[i].sk,r.ok,r.first,r.ms);if(KN)KN.hit(kid(qs[i].sk,qs[i].klv),r.ok);if(!r.ok)err++;O.persist();return;}i++;if(i<N)go();else end();});
+  let i=0,err=0,s,wrap,xfer=false;
+  const ask=(q,j,n,title,cb,mode)=>{askQ(wrap,q,j,n,title,cb);if(window.__learn)window.__learn.mode=mode||'';};
+  /* a lesson was shown just now: a short game of 3 on that same skill comes before the round (#2388) */
+  const fresh=LS&&window.__lessons!==false?lids.filter(id=>!LS.seen(id)):[];let gameSk=fresh.length?(parts.find(p=>MLS[p.sk]===fresh[0])||{}).sk:null;
+  const game=sk=>{const gq=C.gameQs(sk,parts.find(p=>p.sk===sk).lv,3);let j=0;const gg=()=>ask(gq[j],j,gq.length,'🎮 מִשְׂחָק קָצָר · '+KID[sk],r=>{if(r){C.record(sk,r.ok,r.first,r.ms);O.persist();return;}j++;if(j<gq.length)gg();else go();},'game');gg();};
+  const start=()=>{i=0;err=0;O.setScreen('sTal','mount',back);s=$('#sTal');s.innerHTML='';wrap=h('div','tq lnr');s.appendChild(wrap);if(LS&&lids.length)s.appendChild(LS.againBtn(lids,back,start));if(KN)KN.begin('math',()=>wrap.isConnected&&!s.hidden);if(gameSk){const g=gameSk;gameSk=null;return game(g);}go();};
+  const ttl=()=>qs[i].extra?qs[i].title:`${parts.length>2?title:KID[qs[i].sk]} · שָׁלָב ${qs[i].lv}`;
+  const go=()=>ask(qs[i],i,N,ttl(),(r)=>{if(r){if(qs[i].extra){O.persist();return;}C.record(qs[i].sk,r.ok,r.first,r.ms);if(KN)KN.hit(kid(qs[i].sk,qs[i].klv),r.ok);if(!r.ok)err++;O.persist();return;}i++;if(i<N)go();else after();});
+  /* #2388 transfer: after a round with no mistake ONE more question in a new context (story <-> bare sum); it does not change the skill record */
+  function after(){if(err===0&&!xfer){xfer=true;const t=C.transferQ(parts[0].sk,parts[0].lv);t.extra=true;t.title='עוֹד אֶחָד, בְּדֶרֶךְ אַחֶרֶת';qs.push(t);N++;go();return;}end();}
+  /* #2388 optional puzzle after mastery: offered once a day, skippable; one sum, two ways */
+  function offerPuzzle(fin){T.hudT('🧩 אֶתְגָּר',T.progressBar(N,N));wrap.innerHTML='';const txt='אֶתְגָּר: אֶפְשָׁר לִפְתֹּר סְכוּם אֶחָד בִּשְׁתֵּי דְּרָכִים. רוֹצֶה לְנַסּוֹת?';
+    const box=h('div','prq tqc pzoffer',`<div class="qq">${txt}</div>`);const go1=h('button','bigbtn pzgo','<span>🧩 בּוֹא נְנַסֶּה</span>');const sk=h('button','pzskip','לֹא עַכְשָׁו');
+    go1.onclick=()=>{sfx.pop(2);ask(C.puzzleQ(),0,1,'🧩 שְׁתֵּי דְּרָכִים',r=>{if(r){O.persist();return;}fin();},'puzzle');};sk.onclick=()=>{sfx.pop(1);fin();};
+    box.append(go1,sk);wrap.appendChild(box);O.sayNow=plain(txt);T.setKey(e=>{if(e.key==='Enter')go1.click();});}
   function end(){T.setKey(null);let msg='';parts.forEach(p=>{const r=C.done(p.sk);if(r&&r.up>=2)msg='🚀 קָפַצְתָּ שְׁנֵי שְׁלַבִּים!';else if(r&&r.up===1&&!msg)msg='🎉 עָלִיתָ שָׁלָב!';});if(KN)KN.end('math');
-    T.finishAct('ln-math',err,N,0,back,()=>mathRound(back),msg||undefined);}
+    const fin=()=>T.finishAct('ln-math',err,N,0,back,()=>mathRound(back),msg||undefined);
+    if(C.puzzleOffer(st)){C.puzzleDone(st);O.persist();offerPuzzle(fin);}else fin();}
   if(LS&&lids.length)return LS.first(lids,back,start);start();}
 /* lesson cards (lessoncard.js, #258): each mental-math strategy is taught once, with an example, before its first question */
 const MLS={'mm-ten':'math-ten','mm-dbl':'math-dbl','mm-comp':'math-comp','mm-skip':'math-skip','mm-pv':'math-pv'};
