@@ -15,8 +15,7 @@ gv = {"lanes": 6, "stop": False, "week_pct": 40, "hours": 80, "b": 0.3, "fit": F
 run = {"labels": [11, 12], "types": {"new": 1, "review": 1}}
 
 # --- the REAL path (#2414 review): governor_pass with usage + CI signals + an override file; nothing hand-sets rule/core_lanes
-R.DRY = False; R.RUNS = RUNS; G.RUNS = RUNS
-R.CFG["auto_lanes"] = False      # #2412: this test covers the legacy formula + owner-override path; auto lanes ignore overrides
+R.DRY = False; R.RUNS = RUNS; G.RUNS = RUNS; R.CFG["auto_lanes"] = False   # #2412: this test covers the old lane-count path (CI gate, owner override)
 from datetime import datetime, timezone
 iso = lambda x: datetime.fromtimestamp(x, timezone.utc).isoformat()
 def usage(now, week=20): (RUNS / "usage.json").write_text(json.dumps({"at": iso(now), "buckets": [{"kind": "seven_day", "pct": week, "reset": iso(now + 120 * 3600)}, {"kind": "five_hour", "pct": 5, "reset": iso(now + 3 * 3600)}]}), encoding="utf-8")
@@ -39,9 +38,9 @@ ch = changes(); assert len(ch) == 1 and (ch[0]["old"], ch[0]["new"]) == (base, b
 r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] == base and f"formula {base}, allowed {base - 1}: CI gate" in r1["why_diff"], r1
 # an owner cap: the real override_step; its own change line, with the cap and its expiry in the tick
 (RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 1, "until": T + 5 * 3600}), encoding="utf-8")
-R.CFG["auto_lanes"] = True       # #2412: first check that automatic lanes ignore the override file
+R.CFG["auto_lanes"] = True       # #2412: with automatic lanes the override file is ignored
 signals(T + 800, 4)      # hold: the gate keeps its count
-gv_auto = R.governor_pass(3, now=T + 780, ready=30, running=run); assert gv_auto["lanes"] > 1, gv_auto["lanes"]    # #2412: auto lanes ignore the file
+R.CFG["auto_lanes"] = True; gv_auto = R.governor_pass(3, now=T + 780, ready=30, running=run); R.CFG["auto_lanes"] = False; assert gv_auto["lanes"] > 1, gv_auto["lanes"]    # #2412: auto lanes ignore the file (the #2444 pin turns them off for the rest)
 _auto = R.CFG.get("auto_lanes"); R.CFG["auto_lanes"] = False      # #2448: the override path is tested with auto lanes off (auto ignores it, so the test no longer depends on the CI gate)
 gv2 = R.governor_pass(3, now=T + 800, ready=30, running=run)
 ch = changes(); assert gv2["lanes"] == 1 and ch[-1]["new"] == 1 and ch[-1]["rule"].startswith("owner override"), (gv2["lanes"], ch)
