@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Issue runner: one pass = pick ready GitHub issues, run each in its own headless Claude session
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
-import json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
+import contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1323,12 +1323,13 @@ def parse_for(txt):
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([hm]?)", str(txt or "").strip().lower())
     return None if not m or float(m.group(1)) <= 0 else float(m.group(1)) * (60 if m.group(2) == "m" else 3600)
 
-def override_make(mode, now, dur_s=3 * 3600, until_reset=False):
+def override_make(mode, now, dur_s=3 * 3600, until_reset=False, until_merged=None):
     """Pure (#712): the .runs/override.json record for `fast|normal|save|<N>`; None for a bad mode. lanes N = an int >= 0."""
     mode = str(mode).strip().lower()
     if mode in ("fast", "normal", "save"): ov = {"mode": mode}
     elif mode.isdigit(): ov = {"mode": "lanes", "n": int(mode)}
     else: return None
+    if until_merged: return {**ov, "set": now, "until": None, "until_reset": False, "until_merged": [int(n) for n in until_merged]}   # #2358: ends when these issues are closed
     return {**ov, "set": now, "until": None if until_reset else now + (dur_s or 3 * 3600), "until_reset": bool(until_reset)}
 
 def override_apply(gv, ov, now):
@@ -1358,7 +1359,15 @@ def override_step(gv, now):
     f = RUNS / "override.json"
     try: ov = json.loads(f.read_text(encoding="utf-8"))
     except Exception: return gv
-    gv, ex = override_apply(gv, ov, now)
+    done = False
+    if isinstance(ov, dict) and ov.get("until_merged"):          # #2358: a condition-based cap: gone when its issues are closed (read from the watchdog's signal file, no gh here)
+        import ci_gate
+        sig = _read_json("ci_signals.json").get("closed") or {}
+        done = ci_gate.merged_done(ov, lambda n: "CLOSED" if sig.get(str(n)) else None)
+        if done and not DRY: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {ci_gate.expired_text(ov)}")
+    gv, ex = (gv, "expired") if done else override_apply(gv, ov, now)
+    if not ex and isinstance(ov, dict) and ov.get("until_merged"):
+        import ci_gate; gv = {**gv, "cap_note": ci_gate.cap_text(ov, now)}
     if ex and not DRY:
         try: f.unlink()
         except OSError: pass
@@ -1405,6 +1414,8 @@ def governor_text(gv):
     if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
     if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', GOV['cap_5h']):.0f}%)"
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
+    if gv.get("cap_note"): s += " · " + gv["cap_note"]          # #2358: the manual cap says when it ends
+    if (gv.get("ci_gate") or {}).get("allowed") is not None and "CI gate" in str(gv.get("why")): s += " · CI gate: " + gv["ci_gate"]["reason"]
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
     return s + (" · STOP" if gv["stop"] else "")
 
@@ -1638,6 +1649,29 @@ def credit_step(gv, plan_busy, now):
         return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}
     except Exception: return gv
 
+def _read_json(name):
+    try:
+        d = json.loads((RUNS / name).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def ci_step(gv, now):
+    """#2358: CI health and the merge backlog lower the lane count (ci_gate.py); signals from .runs/ci_signals.json (the watchdog reads GitHub). Never raises."""
+    try:
+        import ci_gate
+        sig = _read_json("ci_signals.json")
+        if not sig or now - float(sig.get("at") or 0) > 1800: return gv          # no fresh signals: the core's count
+        out, st = ci_gate.apply(gv, _read_json("ci_gate.json"), sig, now)
+        if not DRY and st != _read_json("ci_gate.json"): (RUNS / "ci_gate.json").write_text(json.dumps(st), encoding="utf-8")
+        return out
+    except Exception: return gv
+
+def use_it_step(gv, now, ready):
+    """#2282: 'use it or lose it' (use_it.py): budget left and the reset under 3 h away -> lanes up to the ceiling for ready work. Never raises."""
+    try:
+        import use_it
+        return use_it.apply(gv, now, ready, CFG)
+    except Exception: return gv
+
 def behind_step(gv, hist, now, ready):
     """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
     (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
@@ -1682,7 +1716,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return floor_clamp(override_step(pace_step(behind_step(cost_step(gv, core_lanes, hist, now, prev), hist, now, ready), now), now), ready)
+    if DRY: return floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1692,8 +1726,9 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
     gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour (the AI governor only orders issues); the core's count when nothing is measured yet
+    gv = ci_step(gv, now)                            # #2358: CI health + merge backlog lower the count (before the pace and the owner override)
     gv = behind_step(gv, hist, now, ready)           # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
-    gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
+    gv = override_step(use_it_step(pace_step(gv, now), now, ready), now)      # #2282: use it or lose it after the pace (it lifts the brake), before the owner override. #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
@@ -1865,7 +1900,7 @@ def relay_report(n, res, comments=None, send=None):
             comments = json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])
         text = report_to_relay(res, comments)
         if not text: return False
-        (send or (lambda t: hc("send", "inspector", t, timeout=30) if USE_HERDR else None))(f"REPORT #{n} (relayed, cloud session had no hc):\n{text}")
+        (send or (lambda t: hc("send", "orchestrator", t, timeout=30) if USE_HERDR else None))(f"REPORT #{n} (relayed, cloud session had no hc):\n{text}")
         return True
     except Exception:
         return False
@@ -2736,16 +2771,21 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
-        if (blocked := real_gh_blocked(cmd, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
-        argv = [test_gh_path(cmd, env_), *cmd[1:]] if _test_gh_guarded(cmd) else cmd   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
-        try:
-            p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
-        except subprocess.TimeoutExpired:
-            if not cap and left is None: raise
-            if is_gh and cap: ghcache._TICK.gh_down = True
-            return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
-        return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        def one(cmd_):
+            if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
+            argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
+            try:
+                p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
+            except subprocess.TimeoutExpired:
+                if not cap and left is None: raise
+                if is_gh and cap: ghcache._TICK.gh_down = True
+                return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"
+            return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        if is_gh and (rest := pr_rest.parse(cmd)):         # #2274: gh's own GraphQL for commits/comments/files/checks asks for >500,000 nodes: REST instead
+            rc_, out_ = pr_rest.view(*rest, one, default_repo=cur_repo())
+            return rc_, redact(out_)
+        return one(cmd)
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
     if log:
@@ -2859,9 +2899,11 @@ def precheck_text(n, pr, log=None):
     """#1755: the deterministic pre-check of PR `pr` (precheck.py) -> None (passes, off, or unreadable: the review starts as before) or the VERDICT: FIX text. Never raises."""
     try:
         if CFG.get("precheck", True) is False: return None
-        rc, out = gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,statusCheckRollup", log=log)
+        rc, out = gh("pr", "view", str(pr), "--json", "state,isDraft,labels,body,files,statusCheckRollup", log=log)
         if rc or not (out or "").strip(): return None
-        text = precheck.run(json.loads(out), n, CFG)
+        d = json.loads(out)
+        if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
+        text = precheck.run(d, n, CFG)
         if text: log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
         return text
     except Exception as e:
@@ -3769,6 +3811,13 @@ def add_fixes_line(n, pr):
     if body is None or remote.fixes(body, n, cur_repo()): return
     gh("pr", "edit", str(pr), "--body", f"{body.rstrip()}\n\nFixes {fixes_ref(n)}\n")
 
+def pr_is_open(pr):
+    """#2303: True only when `gh pr view` says the PR is OPEN (merged, closed or unreadable: False)."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "state")
+        return rc == 0 and str(json.loads(out or "{}").get("state", "")).upper() == "OPEN"
+    except (ValueError, TypeError, AttributeError): return False
+
 def ensure_pr_ready(n, line=""):
     """#747: the worker said DONE: mark its draft PR ready, or open the PR from the pushed branch when it never did
     ('DONE but no open PR' cannot happen). Returns the PR number or None (no pushed branch / gh failed).
@@ -3777,7 +3826,7 @@ def ensure_pr_ready(n, line=""):
     if d:
         add_fixes_line(n, d); gh("pr", "ready", str(d)); return d
     pr = find_pr(n)
-    if not pr and (m := remote.PR_URL.search(line or "")): pr = int(m[1])
+    if not pr and (m := remote.PR_URL.search(line or "")) and pr_is_open(int(m[1])): pr = int(m[1])   # #2303: a MERGED/CLOSED PR named by DONE is no PR to review: pr stays None and merged_elsewhere ends the run
     if pr:
         add_fixes_line(n, pr); return pr
     rc, out = run(["git", "ls-remote", "--heads", REMOTE, f"lane/{n}"], cwd=CFG.get("main_checkout", "."))
@@ -4591,8 +4640,9 @@ def do_override():
     a = sys.argv; i = a.index("--lanes-mode")
     mode = a[i + 1] if i + 1 < len(a) else ""
     dur = parse_for(a[a.index("--for") + 1]) if "--for" in a and a.index("--for") + 1 < len(a) else 3 * 3600
-    ov = override_make(mode, time.time(), dur, "--until-reset" in a) if dur else None
-    if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset]"); return 2
+    um = [int(x) for x in a[a.index("--until-merged") + 1].replace("#", "").split(",") if x.strip().isdigit()] if "--until-merged" in a and a.index("--until-merged") + 1 < len(a) else None
+    ov = override_make(mode, time.time(), dur, "--until-reset" in a, um) if dur else None
+    if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset|--until-merged 2328,2329]"); return 2
     RUNS.mkdir(exist_ok=True)
     (RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
     print("override written:", override_text({**ov, "until": ov["until"]})); return 0
@@ -4750,7 +4800,15 @@ def dprint(*a):
 
 def run_pass():
     SKIPPED.clear()
-    rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
+    try:
+        import use_it
+        owner_read = use_it.owner_route(RUNS, time.time())      # #2282: the window is open: the launch read may use the owner login (REST), nothing else does
+    except Exception: owner_read = False
+    with (ghcache.use_it_read() if owner_read else contextlib.nullcontext()):
+        if owner_read:
+            rc, out = use_it.rest_issues(REPO, run)          # #2282: REST (core pool) with the owner login, past the budget guard
+            if rc: rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
+        else: rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
     if rc: print("gh failed:", out); log_pass_exit(out); return 1
     issues = untrusted_not_ready([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # #800
     issues, refused = gate(issues)                          # #186: no Acceptance section -> not started

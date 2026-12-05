@@ -82,6 +82,33 @@ base = {"now": T0, "events": [], "cache": {}, "ready": [], "ready_seen": {}}
 assert val("F1", {**base, "ready": [1, 2], "ready_seen": {1: T0 - 30 * M, 2: T0 - 200 * M}}) == (200.0, "r")
 assert val("F1", {**base, "ready": [1], "ready_seen": {1: T0 - 59 * M}})[1] == "g"
 assert val("F1", base) == (0.0, "g"), "nothing ready = no wait"
+# #1832: ready wait counts only time with a free lane; a brake / full lanes does not
+assert val("F1", {**base, "ready": [1], "ready_seen": {1: T0 - 900 * M}, "ready_free": {}}) == (0.0, "g"), "waiting during a brake is not ready wait"
+assert val("F1", {**base, "ready": [1], "ready_seen": {1: T0 - 900 * M}, "ready_free": {1: T0 - 200 * M}}) == (200.0, "r"), "waiting with a free lane counts"
+import tempfile as _tf
+class _R:
+    def __init__(s, lanes): s.n = lanes
+    def total_lanes(s): return s.n
+    def gate(s, o): return o, None
+    def ready_issues(s, o): return o
+_cache = {"open": [{"number": 7, "labels": ["ready-for-agent"]}]}
+_st = {}
+_rn = Path(_tf.mkdtemp())
+H.snapshot(T0 - 300 * M, _rn, _st, cache=_cache, conf={}, R=_R(0))          # brake: 0 lanes
+_c = H.snapshot(T0, _rn, _st, cache=_cache, conf={}, R=_R(0))
+assert H.SPECS["F1"]["fn"](_c) == 0.0 and _st["ready_free"] == {}, "brake time not counted end to end"
+H.snapshot(T0 + 10 * M, _rn, _st, cache=_cache, conf={}, R=_R(2))           # lanes free: clock starts
+_c = H.snapshot(T0 + 70 * M, _rn, _st, cache=_cache, conf={}, R=_R(2))
+# F5: same rule
+_bc = {"open": [{"number": 9, "labels": ["blocked"]}]}
+_bs = {}
+H.snapshot(T0 - 600 * M, _rn, _bs, cache=_bc, conf={}, R=_R(0))
+_b = H.snapshot(T0, _rn, _bs, cache=_bc, conf={}, R=_R(0))
+assert H.SPECS["F5"]["fn"](_b) == 0.0, "blocked under a brake = 0"
+H.snapshot(T0 + 10 * M, _rn, _bs, cache=_bc, conf={}, R=_R(2))
+_b = H.snapshot(T0 + 70 * M, _rn, _bs, cache=_bc, conf={}, R=_R(2))
+assert abs(H.SPECS["F5"]["fn"](_b) - 60) < .01, "blocked with a free lane counts"
+assert abs(H.SPECS["F1"]["fn"](_c) - 60) < .01, "free lane time counts"
 def runs(n, build_min, review_min, start0=T0 - 20 * HR, model="sonnet", i0=100):
     out = []
     for i in range(n):
@@ -102,6 +129,11 @@ c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": 
 assert val("F5", {**base, "cache": c5, "blocked_seen": {1: T0 - 30 * HR, 2: T0 - 90 * HR}})[1] == "r"
 assert val("F5", {**base, "cache": c5, "blocked_seen": {1: T0 - 3 * HR}}) == (180.0, "g")
 assert val("F5", {**base, "cache": {"open": []}}) == (0.0, "g")
+# #1833: a blocked issue behind an OPEN blocker is a chain, not stuck; one whose blockers are all closed (or that names none) counts
+cb = {"open": [{"number": 1, "labels": lab("blocked"), "body": "Blocked by: #3"}, {"number": 3, "labels": lab("in-progress"), "body": ""},
+               {"number": 5, "labels": lab("blocked"), "body": "x\nBlocked by: #99, #3"}, {"number": 6, "labels": lab("blocked"), "body": "Blocked by: #99"}]}
+assert val("F5", {**base, "cache": cb, "blocked_seen": {1: T0 - 90 * HR, 5: T0 - 80 * HR, 6: T0 - 3 * HR}}) == (180.0, "g")   # 1 and 5 wait on open #3; only 6 counts
+assert val("F5", {**base, "cache": cb, "blocked_seen": {6: T0 - 30 * HR}})[1] == "r"                                       # closed blocker = really stuck
 assert H.state_counts(c5, ready=[4]) == {"ready": 1, "running": 1, "blocked": 1, "waiting-owner": 1, "review": 0}
 assert val("S4", {**base, "cache": c5, "blocked_seen": {1: T0 - 7 * HR}})[1] == "y"
 # F6 review fix rate

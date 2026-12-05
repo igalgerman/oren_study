@@ -1172,7 +1172,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
@@ -1733,6 +1733,57 @@ def ramp_check_tick():
         log("alarm ramp: " + text[:160])
     ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why), dec_at)
 
+_useit = {"last": 0.0, "st": {}}
+_cig = {"last": 0.0, "hour": 0, "idle": None}
+def ci_gate_tick():
+    """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
+    below allowed with ready work) and, hourly, one line: lanes running, allowed, reason. Own step (#445)."""
+    if time.time() - _cig["last"] < 300: return
+    _cig["last"] = now = time.time()
+    import ci_gate, stats; importlib.reload(ci_gate)
+    def rj(n):
+        try: return json.loads((R.RUNS / n).read_text(encoding="utf-8"))
+        except (OSError, ValueError): return {}
+    ov, gv = rj("override.json"), rj("governor.json")
+    def get(path):
+        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
+        try: return json.loads(out) if rc == 0 else None
+        except ValueError: return None
+    sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
+    if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
+    live = live_idle_data()
+    running, allowed = (live[1] if live else 0), int(gv.get("lanes") or 0)
+    far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
+    _cig["idle"] = (_cig["idle"] or now) if far else None
+    for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now):
+        alarm(rule, "governor", "ALARM (governor): " + text)
+    if now // 3600 != _cig["hour"]:
+        _cig["hour"] = now // 3600
+        log("governor hourly: " + ci_gate.hourly_line(running, allowed, str(gv.get("why", ""))[:200]))
+
+def use_it_tick():
+    """#2282: every minute: while 'use it or lose it' holds (use_it.py) a skipped pass is retried within 60 s (owner login for its GitHub reads), and ONE alarm when
+    lanes > 3, ready > 5 and busy = 0 for over 10 min (names the usage read age). Reads .runs/governor.json + usage.json; own step (#445)."""
+    if time.time() - _useit["last"] < 60: return
+    _useit["last"] = now = time.time()
+    import use_it; importlib.reload(use_it)
+    def rj(n):
+        try: return json.loads((R.RUNS / n).read_text(encoding="utf-8"))
+        except (OSError, ValueError): return {}
+    gv, usage, live = rj("governor.json"), rj("usage.json"), live_idle_data()
+    read_at = R._ts(usage.get("at")) if usage.get("at") is not None else None
+    st = _useit["st"]
+    if live and use_it.window(gv, now, live[0], R.CFG):
+        try: (R.RUNS / "use_it_owner.json").write_text(json.dumps({"until": now + 120}), encoding="utf-8")
+        except OSError: pass
+    def retry():
+        if R.FileLock("pass").held_by_other(): return    # BLUE (#2282): a pass is alive, do not start a second one
+        log("use it or lose it: retrying the pass")
+        R.spawn_out([])
+    is_new, st = use_it.new_read(read_at, st, now)       # a new usage read: act at once (the tick runs every 60 s, so within 2 min)
+    _useit["st"] = use_it.retry_tick(now, gv, live, st, retry, R.CFG, new_read=is_new)
+    _useit["st"] = use_it.idle_tick(now, gv, live, read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
+
 _fwatch = {"last": 0.0}
 def findwork_tick():
     """#2005: every 5 min: UNDERUSE / IDLE / BEHIND with fewer ready issues than free lanes, or credit spend under 70% of the needed daily spend -> ONE grooming issue
@@ -2043,6 +2094,11 @@ def digest_tick():
     import dot_digest; importlib.reload(dot_digest)
     r = dot_digest.tick(post=lambda t: dot_digest.slack_post(R.run, t))
     if r in ("failed", "refused"): log(f"digest: {r}")
+
+def roy_push_tick():
+    """#2281: every new open owner question is pushed to Roy as one FACTORY CONFIRM with a decision brief (roy_push.py); an unpushed card over 10 min raises one alarm."""
+    import roy_push; importlib.reload(roy_push)
+    if roy_push.tick() == -2: raise RuntimeError("roy push failed (see roy_push.log)")   # step() logs it once per hour (#445); GitHub unreadable (-1) is retried next tick
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

@@ -1861,13 +1861,19 @@ function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;co
   return m;}
 /* #1018 the big play returns to exactly the last activity he left in the middle (today's day log: only its LAST line counts, and only when it is 'left in the middle' and the
    mission is not in daily.q; so a finish, an accidental tap, a parent skip / new day, a break or a quick exit (#732) goes on with the path). An open path step runs as a
-   path step (the story and the friend as always); one outside the path (a building, a replay) opens as it was; a math level starts again. */
+   path step (the story and the friend as always); #2256: left early = the OTHER open step is offered (see resumeLast); outside the path nothing is resumed. */
 function lastLeft(){const e=((O.save.alog||{})[O.today()]||{}).e||[],x=e[e.length-1];return x&&x[6]==='q'&&!(T.dailyEnsure().q||[]).includes(x[1])?x[1]:null;}
 function resumeLast(){const id=lastLeft();if(!id)return false;const d=T.dailyEnsure();
-  if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);if(k>=0){runStep(k);return true;}O.startLevel(lv);return true;}
+  /* #2256 left early: the big play offers the OTHER choice, never the same mission or level at once. The next other open step goes first (a kind that fits before it if there is one;
+     the left one stays open right after it); with none, a fresh mission that fits takes its place (the math level is the journey's own step: a mission goes in before it). Outside the path
+     nothing is resumed: the path goes on. A deliberate replay is its own button. */
+  const other=k=>{const op=d.t.map((x,i)=>i).filter(i=>!d.done[i]&&i!==k&&i>=(d.bs|0)),j=op.find(i=>i<k)!==undefined?op.find(i=>i<k):(op.find(i=>T.fits(d.t.slice(0,k),d.t[i]))??op[0]);
+    if(j!==undefined){if(j>k){const x=d.t.splice(j,1)[0];d.done.splice(j,1);d.t.splice(k,0,x);d.done.splice(k,0,0);O.persist();runStep(k);}else runStep(j);return true;}
+    const alt=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x));
+    if(alt.length){const x=T.fitPick(d.t.slice(0,k),alt);if(d.t[k]==='math'){d.t.splice(k,0,x);d.done.splice(k,0,0);}else d.t[k]=x;O.persist();}runStep(k);return true;};
+  if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);return k>=0?other(k):false;}
   const a=ACT[id];if(!a||T.bState(a.b)!=='on'||(T.S().set.offA||{})[id])return false;
-  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){runStep(k);return true;}
-  const back=()=>O.showMap();back.home=1;a.run(back);return true;}
+  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);return k>=0?other(k):false;}
 const FIRST_HINT='לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּדוֹל, וְהוֹלְכִים צַעַד אַחַר צַעַד.';/* #1077 the first start of home */
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
@@ -1909,7 +1915,7 @@ function doorsEl(){const doors=h('div','doors2');
 window.TAL_home=function(g){const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
-function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();
+function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
   uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;
   const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=target.getBoundingClientRect();const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
     hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,innerWidth-24);bub.style.width=bw+'px';
