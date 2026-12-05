@@ -83,3 +83,17 @@ assert not ghcache.owner_allowed(cmd)
 (R.RUNS / "use_it_owner.json").write_text(json.dumps({"until": now + 100}))
 assert U.owner_route(R.RUNS, now) and not U.owner_route(R.RUNS, now + 200)
 print("test_use_it wiring: ok")
+
+# RED fix: the window's launch read passes the budget guard even when the app is critical (only merger/canary read), and it is a REST list in gh-list shape
+import budget
+cmd2 = ["gh", "api", "repos/x/y/issues?state=open"]
+_al = budget.allow; budget.allow = lambda *a, **k: (False, "critical")
+try:
+    assert not ghcache.read_allowed(cmd2)[0]
+    with ghcache.use_it_read(): assert ghcache.read_allowed(cmd2)[0] and ghcache.read_allowed(["gh", "issue", "list"])[0]
+finally: budget.allow = _al
+fake = [{"number": 7, "labels": [{"name": "ready-for-agent"}], "created_at": "c", "updated_at": "u", "title": "t", "body": None, "user": {"login": "me"}}, {"number": 8, "pull_request": {}, "labels": []}]
+rc, txt = U.rest_issues("x/y", lambda c: (0, json.dumps(fake)))
+r = json.loads(txt); assert rc == 0 and len(r) == 1 and r[0]["number"] == 7 and r[0]["labels"] == [{"name": "ready-for-agent"}] and r[0]["author"] == {"login": "me"} and r[0]["body"] == "", r
+assert U.rest_issues("x/y", lambda c: (1, "no"))[0] == 1
+print("test_use_it budget guard + REST: ok")
