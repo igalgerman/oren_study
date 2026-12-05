@@ -36,9 +36,15 @@ def site(read=200, write=403, mcp=403, url=401):
         return {"/api/log/raw?n=1": read, "/api/log/health": write, "/api/mcp": mcp}.get(path, 404)
     probe.seen = seen; return probe
 
-def run(fake, probe=None, home=None, **kw):
+class Dispatch:
+    """A fake deploy-workflow dispatch: (status, json); 204 = started. Counts the calls."""
+    def __init__(self, st=204, d=None): self.st, self.d, self.n = st, d, 0
+    def __call__(self): self.n += 1; return self.st, self.d
+
+def run(fake, probe=None, home=None, dispatch=None, **kw):
     home = home or Path(tempfile.mkdtemp(prefix="h2091-")); lines = []
-    rc = m.main(call=fake, probe=probe or site(), gen=lambda: KEY, home=home, tok=kw.pop("tok", "fake-token"), wait=0, tries=3, out=lines.append, **kw)
+    fake.disp = dispatch or Dispatch()
+    rc = m.main(call=fake, dispatch=fake.disp, probe=probe or site(), gen=lambda: KEY, home=home, tok=kw.pop("tok", "fake-token"), wait=0, tries=3, out=lines.append, **kw)
     return rc, "\n".join(lines), home
 
 # ---- --check: reads only, nothing written, nothing on disk ----
@@ -53,7 +59,7 @@ assert rc == 0, o
 bk = list((home / "backups" / "2091_dot_read_key").glob("*.json")); assert len(bk) == 1
 assert json.loads(bk[0].read_text())["secret_names_before"] == ["OTHER"] and KEY not in bk[0].read_text(), "the backup holds names only, never the key"
 assert f.names == {"OTHER", "DOT_READ_KEY"} and f.sent[0]["deployment_configs"]["production"]["env_vars"]["DOT_READ_KEY"] == {"type": "secret_text", "value": KEY}
-assert [x for x in f.writes()] == [("PATCH", ""), ("POST", "/deployments/old1/retry")], f.writes()
+assert [x for x in f.writes()] == [("PATCH", "")] and f.disp.n == 1, (f.writes(), f.disp.n)
 assert o.count(KEY) == 1 and "ONCE" in o and "--revoke" in o and "Verified" in o, o
 assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")], "no file holds the key"
 assert o.index("Backup") < o.index(KEY), "backup first, key last"
@@ -63,39 +69,36 @@ for label, fk, probe in (("unreadable project", Fake(read_ok=False), None), ("ke
     rc, o, home = run(fk, probe)
     assert rc == 1 and KEY not in o and "Nothing changed" in o and not [x for x in fk.writes() if x[0] == "POST"], (label, rc, o)
 assert run(Fake(), tok="")[0] == 1, "no token: nothing changed"
-rc, o, _ = run(Fake(retry_ok=False)); assert rc == 2 and KEY not in o and "--revoke" in o and "deploy workflow" in o, o
-rc, o, _ = run(Fake(final="failure")); assert rc == 2 and KEY not in o
-for label, probe in (("read not 200", site(read=401)), ("write not refused", site(write=200)), ("mcp not refused", site(mcp=401)), ("key in url accepted", site(url=200))):
+rc, o, _ = run(Fake(), dispatch=Dispatch(0)); assert rc == 2 and KEY not in o and "--revoke" in o and "deploy workflow" in o and "ONE step by hand" in o, o
+rc, o, _ = run(Fake(), site(read=401)); assert rc == 2 and KEY not in o, "never live: the key is not shown"
+for label, probe in (("write not refused", site(write=200)), ("mcp not refused", site(mcp=401)), ("key in url accepted", site(url=200))):
     rc, o, _ = run(Fake(), probe); assert rc == 2 and KEY not in o and "VERIFY FAILED" in o and "--revoke" in o, (label, o)
 p = site(); run(Fake(), p)
-assert [x[0] for x in p.seen] == ["GET", "PUT", "GET", "GET"] and p.seen[0][1] == "/api/log/raw?n=1", "verify: read, write, mcp, key-in-url"
+assert [x[0] for x in p.seen] == ["GET", "GET", "PUT", "GET", "GET"] and p.seen[0][1] == "/api/log/raw?n=1", "verify: read, write, mcp, key-in-url"
 
 # ---- --revoke: delete the secret, redeploy; already revoked = nothing to do ----
 f = Fake(["DOT_READ_KEY", "OTHER"]); rc, o, home = run(f, revoke=True)
 assert len(list((home / "backups" / "2091_dot_read_key").glob("*.json"))) == 1 and o.index("Backup") < o.index("deleted"), "revoke backs up the names first"
-assert rc == 0 and f.names == {"OTHER"} and f.sent[0]["deployment_configs"]["production"]["env_vars"] == {"DOT_READ_KEY": None} and ("POST", "/deployments/old1/retry") in f.log, o
+assert rc == 0 and f.names == {"OTHER"} and f.sent[0]["deployment_configs"]["production"]["env_vars"] == {"DOT_READ_KEY": None} and f.disp.n == 1, o
 f = Fake(["OTHER"]); rc, o, _ = run(f, revoke=True); assert rc == 0 and not f.writes() and "already revoked" in o
-rc, o, _ = run(Fake(["DOT_READ_KEY"], retry_ok=False), revoke=True); assert rc == 2 and "REDEPLOY FAILED" in o
+rc, o, _ = run(Fake(["DOT_READ_KEY"]), revoke=True, dispatch=Dispatch(0)); assert rc == 2 and "REDEPLOY FAILED" in o
 
-# ---- #2192: retry answers 4xx -> status + error text, no key, exit 2; marker holds no key; plain rerun recovers ----
-class Refuse(Fake):
-    fallback = False
-    def __call__(self, method, path, body=None):
-        if method == "POST" and path.endswith("/retry"): self.log.append((method, path)); return 403, {"errors": [{"message": "Authentication error 10000"}]}
-        if method == "POST" and path == "/deployments": self.log.append((method, path)); return (200, {"result": {"id": "new1"}}) if self.fallback else (400, {"errors": [{"message": "no git source"}]})
-        return super().__call__(method, path, body)
-f = Refuse(); rc, o, home = run(f)
-assert rc == 2 and "HTTP 403" in o and "Authentication error 10000" in o and "HTTP 400" in o and "no git source" in o and KEY not in o, (rc, o)
+# ---- #2230: Pages-API retry / new deployment are never called (they answer HTTP 400); dispatch refused = status + text, no key, exit 2; plain rerun recovers ----
+f = Fake(); rc, o, home = run(f, dispatch=Dispatch(404, {"message": "Not Found"}))
+assert rc == 2 and "HTTP 404" in o and "Not Found" in o and "ONE step by hand" in o and KEY not in o, (rc, o)
+assert not [x for x in f.log if "deployments" in x[1] and x[0] == "POST"], "no Pages-API deployment call at all"
+assert not [x for x in f.log if "/retry" in x[1] or x[1].startswith("/deployments")], f.log
 mk = list((home / "pending").glob("*.pending")); assert len(mk) == 1 and KEY not in mk[0].read_text(), "marker pending, holds no key"
 assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")]
 n = len(f.writes()); rc, o, _ = run(f, home=home, check=True); assert rc == 0 and "PENDING" in o and len(f.writes()) == n, o
-# second run, no flags: the secret exists + marker pending -> new key, deploy, verify, printed once, marker gone
-f2 = Fake(f.names); lines = []
-rc = m.main(call=f2, probe=site(), gen=lambda: "dotk_SECOND_" + "y" * 30, home=home, tok="t", wait=0, tries=3, out=lines.append); o = "\n".join(lines)
+# second run, no flags: the secret exists + marker pending -> new key, dispatch, verify, printed once, marker gone
+f2 = Fake(f.names); f2.disp = Dispatch(); lines = []
+rc = m.main(call=f2, dispatch=f2.disp, probe=site(), gen=lambda: "dotk_SECOND_" + "y" * 30, home=home, tok="t", wait=0, tries=3, out=lines.append); o = "\n".join(lines)
 assert rc == 0 and o.count("dotk_SECOND_") == 1 and "Verified" in o and not list((home / "pending").glob("*.pending")), o
 assert f2.sent[0]["deployment_configs"]["production"]["env_vars"]["DOT_READ_KEY"]["value"].startswith("dotk_SECOND_")
-# fallback path works when retry is refused but a new deployment is allowed
-f = Refuse(); f.fallback = True; rc, o, home = run(f); assert rc == 0 and "refused" in o and o.count(KEY) == 1, o
+# the real dispatch with no token: status 0, never a network call
+os.environ.pop("GH_TOKEN", None); os.environ.pop("GITHUB_TOKEN", None); m.gh_token = lambda: ""
+assert m.dispatch_deploy() == (0, None)
 # without the marker an existing key is still left alone
 f = Fake(["DOT_READ_KEY"]); rc, o, _ = run(f); assert rc == 1 and not f.writes()
 
