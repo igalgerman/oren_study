@@ -2850,6 +2850,8 @@ def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
     waited = 0
     try:
         while max_wait_s:
+            if ghcache.budget.level() != "normal":     # #2162: this poll loop spent the GitHub budget (up to 20 reads per review): below 40% left it does not poll, the review starts (precheck_text still reads once)
+                log_to(log, f"[runner] #2162 #{pr}: GitHub budget {ghcache.budget.level()}, tools wait stops after {waited // 60} min"); return "green"
             rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
             if rc or not (out or "").strip() or not precheck.tools_pending(json.loads(out)): return "green"
             if waited >= max_wait_s:
