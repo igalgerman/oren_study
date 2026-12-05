@@ -3665,6 +3665,36 @@ def block(n, why, log):
     gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: {why}\n\nLast log lines:\n```\n{tail[-2500:]}\n```"))
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
+SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
+
+def skip_step(step, e):
+    """#2185: a pass step whose GitHub read was refused (budget guard) is skipped for this pass, never a crash (rc 1): ONE log line naming the step and the retry-in seconds."""
+    if step in SKIPPED: return
+    SKIPPED.append(step)
+    log_line(f"{now()} pass step {step} skipped: GitHub read refused, retry in {remote.retry_in(e)} s")
+
+def read_ok_each(step, chosen, fn):
+    """#2185: fn(list of issues) -> kept issues, run one issue at a time: an issue whose read is refused is not started this pass (unknown, not 'free'),
+    the others (a stored resume step needs no read) still start."""
+    out = []
+    for c in chosen:
+        try: out += fn([c])
+        except remote.ReadRefused as e: skip_step(step, e)
+    return out
+
+def refuse_safe(step, refuse):
+    """#2185: a pass_choice refusal that reads GitHub: a refused read = 'do not start n this pass' (True), the step is logged once."""
+    def f(n):
+        try: return refuse(n)
+        except remote.ReadRefused as e: skip_step(step, e); return True
+    return f
+
+def resume_lookup_safe(n):
+    """#2185: auto_resume's lookup: a refused read ends the lookups of this pass (one log line), the issue stays blocked as it was."""
+    if "resume" in SKIPPED: return None
+    try: return resume_lookup(n)
+    except remote.ReadRefused as e: skip_step("resume", e); return None
+
 def resume_lookup(n):
     """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
     pr = find_pr(n)
@@ -4681,6 +4711,7 @@ def dprint(*a):
     print(*[x.encode(enc, "replace").decode(enc) if isinstance(x, str) else x for x in a])
 
 def run_pass():
+    SKIPPED.clear()
     rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
     if rc: print("gh failed:", out); log_pass_exit(out); return 1
     issues = untrusted_not_ready([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # #800
@@ -4693,7 +4724,7 @@ def run_pass():
             if i["number"] in moved:
                 i["labels"] = [l for l in i["labels"] if l != "ready-for-human"] + ["needs-orchestrator"]
                 log_line(f"{now()} #{i['number']}: ready-for-human without a QUESTION -> needs-orchestrator")
-        for m, step in auto_resume(issues, resume_lookup, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
+        for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
     busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: the canary slot is outside the governor count
     AI_LABELS.clear(); AI_LABELS.update({i["number"]: i["labels"] for i in issues})
@@ -4711,13 +4742,13 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (lambda n: held(n) or refuse_logged(n) or pr_waits(n)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:
         chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
-        chosen = open_pr_resumes(chosen, resume_lookup)     # #295: an issue with an open PR resumes; never a second worker
-        chosen = hold_fresh(chosen)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup))     # #295; #2185: an issue with an open PR resumes; never a second worker
+        chosen = read_ok_each('fresh-work', chosen, hold_fresh)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
     cutoff = CFG["stuck_hours"] * 3600
     import lanes
@@ -4748,6 +4779,7 @@ def run_pass():
             results = list(ex.map(lambda c: (c["number"], process(c, wmap[c["number"]])), chosen))
     started = sum(r == 'started' for _, r in results) if results else len(chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
+    if not started: line += " | starts nothing: " + ("; ".join(f"step {s} skipped (GitHub read refused)" for s in SKIPPED) or gv.get("why") or "no ready issue could start")   # #2185
     log_line(f"{now()} {line}")
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
