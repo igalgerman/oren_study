@@ -61,7 +61,7 @@ const NEWB=b=>`כָּל הַכָּבוֹד! פָּתַחְתָּ קֻבִּיָ�
 const NEWA=a=>`פָּתַחְתָּ מָקוֹם חָדָשׁ: ${a.in}!`;
 const GO='הַמְשֵׁךְ';
 /* #679: show Dad or Mom what he built */
-const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500,SHOWBIG='זֶה גָּדוֹל מִדַּי לִשְׁלֹחַ. נַסּוּ עוֹד פָּחוֹת.';/* #2243: said when a creation is over SHOW_BYTES (never silence) */
+const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500,SHOWBIG='זֶה גָּדוֹל מִדַּי לִשְׁלֹחַ. נַסֵּה לַעֲשׂוֹת קָטָן יוֹתֵר.';/* #2243: said when a creation is over SHOW_BYTES (never silence) */
 BW.speakList=()=>{const gaps=new Set();const us=[...new Set(BLOCKS.map(b=>b.u))].sort((a,b)=>a-b);for(let i=1;i<us.length;i++)for(let n=1;n<=us[i]-us[i-1];n++)gaps.add(n);
   return [SHOWB,SHOWSAID,SHOWBIG,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
 BW.BLOCKS=BLOCKS;BW.AREAS=AREAS;
@@ -149,7 +149,7 @@ const pic=(A,id)=>{const bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[id]
 const tuneSVG=m=>{m=Array.isArray(m)?m:[];const w=96/Math.max(m.length,1);return `<svg viewBox="0 0 96 30" role="img" aria-label="שיר">${m.map((n,k)=>`<rect x="${(k*w).toFixed(1)}" y="${(28-(n-48)*.55).toFixed(1)}" width="${Math.min(w*.8,5).toFixed(1)}" height="2.5" fill="#23303b"/>`).join('')}</svg>`;};
 /* the parent day tab: what he showed (newest 3), a heart or "well done" goes back to his device only (HEALTH.reply = the #413/#617 message) */
 BW.parentShows=()=>{const rs=O.realSave||O.save,L=((rs&&rs.set)||{}).show;if(!Array.isArray(L)||!L.length)return null;
-  const box=h('div','bwshows');L.slice(-3).reverse().forEach(it=>{const r=h('div','bwshow-row');r.dataset.i=it.i;r.innerHTML=(it.k==='art'?(window.TAL_artSVG?window.TAL_artSVG(it.p):''):it.k==='tune'?tuneSVG(it.m):pic(it.a||{},it.ar))+'<div class="bwcap">{{KID_NAME}} הראה לכם</div>';
+  const box=h('div','bwshows');L.slice(-3).reverse().forEach(it=>{const r=h('div','bwshow-row');r.dataset.i=it.i;r.innerHTML=(it.k==='art'?(window.TAL_artSVG&&/^[0-9a-f.]{256}$/.test(it.p)?window.TAL_artSVG(it.p):''):it.k==='tune'?tuneSVG(it.m):pic(it.a||{},it.ar))+'<div class="bwcap">{{KID_NAME}} הראה לכם</div>';
     const row=h('div','bwreply');const H=window.HEALTH;
     if(it.r){const d=h('span','pchip on',it.r==='h'?'❤️ נשלח':'נשלח ✓');row.appendChild(d);}
     else[['h','❤️'],['w','כל הכבוד']].forEach(([k,n])=>{const b=h('button','pchip bwrb',n);b.onclick=()=>{if(H&&H.reply&&H.reply(k==='h'?2:3)){it.r=k;persist();row.innerHTML='';row.appendChild(h('span','pchip on',k==='h'?'❤️ נשלח':'נשלח ✓'));}};row.appendChild(b);});
