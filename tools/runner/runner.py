@@ -623,16 +623,22 @@ def caps_only_patch(patch):
     """Pure (#1945): True when `patch` (a workflow's diff text) changes ONLY timeout-minutes values and retry/attempt caps (numbers) and has at
     least one such change. Any other changed line, or a missing / empty patch -> False (stays Tier R)."""
     if not patch: return False
-    changed = [l[1:] for l in patch.splitlines() if l[:1] in "+-" and l[:3] not in ("+++", "---")]
-    return bool(changed) and all(RE_CAP_LINE.match(t) for t in changed)
+    add, rem = [], []
+    for l in patch.splitlines():
+        if l[:1] in "+-" and l[:3] not in ("+++", "---"):
+            m = RE_CAP_LINE.match(l[1:])
+            if not m: return False
+            (add if l[0] == "+" else rem).append(m.group(1).lower())
+    return bool(add) and all(add.count(k) >= rem.count(k) for k in set(rem))   # a cap may be changed or added, never only removed
 
 def tier_r_files(files, patches=None):
-    """Pure (#1945): True when any file is a Tier R path, except a workflow file whose patch is caps-only (patches = {path: patch})."""
+    """Pure (#1945): True when any file is a Tier R path, except a workflow file whose patch is caps-only AND every file of the PR is a workflow (patches = {path: patch})."""
     patches = patches or {}
-    for f in files or []:
-        p = (f.get("path", "") or "").replace("\\", "/")
+    paths = [(f.get("path", "") or "").replace("\\", "/") for f in files or []]
+    only_wf = bool(paths) and all(p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) for p in paths)   # a file outside the workflows: no exception
+    for p in paths:
         if not tier_r_path(p): continue
-        if p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) and "secret" not in p.lower() and caps_only_patch(patches.get(p)): continue
+        if only_wf and "secret" not in p.lower() and caps_only_patch(patches.get(p)): continue
         return True
     return False
 
@@ -652,10 +658,10 @@ def effective_labels(d, issue_labels, log=None):
     return labels, ""
 
 def with_patches(pr, d, log=None):
-    """#1945: when the only Tier R paths of the PR are workflows, read the file patches so a caps-only diff can be told apart. A failed read leaves
+    """#1945: when every file of the PR is a workflow, read the file patches so a caps-only diff can be told apart. A failed read leaves
     d without patches (-> still Tier R)."""
     fs = d.get("files") or []
-    if fs and all(not tier_r_path(f.get("path", "")) or f.get("path", "").startswith(".github/workflows/") for f in fs) and any(tier_r_path(f.get("path", "")) for f in fs):
+    if fs and all(f.get("path", "").startswith(".github/workflows/") for f in fs):
         try: d["patches"] = _approver_files(pr, log)[1]
         except (ValueError, AttributeError, TypeError, KeyError): pass
     return d

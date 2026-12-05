@@ -183,6 +183,14 @@ for bad in (CAPS_1915 + "\n+    continue-on-error: true",                       
     assert "owner-merge" in eff([{"path": WF}], {WF: bad}), repr(bad)
 assert "owner-merge" in eff([{"path": WF}], {}), "no patch read: still the owner"
 assert "owner-merge" in eff([{"path": WF}, {"path": "tools/runner/merge.py"}], {WF: CAPS_1915, "tools/runner/merge.py": CAPS_1915}), "a file outside the workflows"
+assert "owner-merge" in eff([{"path": WF}, {"path": "oren2/talents.js"}], {WF: CAPS_1915}), "caps-only workflow + a non-Tier-R file outside the workflows"
+assert "owner-merge" in eff([{"path": WF}], {WF: _patch("-    timeout-minutes: 30")}), "a cap only removed"
+assert not R.caps_only_patch(_patch("-    timeout-minutes: 30", "+    max_attempts: 3")), "removed key not re-added"
+# with_patches reads patches only when every file is a workflow
+_rd = []; R._approver_files = lambda pr, log=None: _rd.append(pr) or (None, {WF: CAPS_1915})
+assert R.with_patches(7, {"files": [{"path": WF}]}).get("patches") == {WF: CAPS_1915} and _rd == [7]
+assert "patches" not in R.with_patches(8, {"files": [{"path": WF}, {"path": "oren2/talents.js"}]}) and _rd == [7]
+R._approver_files = lambda pr, log=None: (None, {})
 assert "owner-merge" in eff([{"path": WF}, {"path": ".github/workflows/x.yml"}], {WF: CAPS_1915}), "one workflow patch unread"
 # an unreadable issue is transient, never a pass
 R.ISSUE_LABELS = lambda n, log=None: None
