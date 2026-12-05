@@ -7997,7 +7997,7 @@ M.hint=()=>{const p=M.pos();return p.s===1?SAIL(p.c):STAY[p.c-1];};
 M.idx=p=>ok(p)?(p.l|0)*NC*NS+(p.c-1)*NS+p.s:0;
 M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s,...(b.l?{l:b.l}:{}),...(ordOk(b.o)?{o:b.o}:{})}:a;
 /* the day's quest (home, path strip, result card, end of the day) is the ship; a = the home line while the path is on, z = the end of the day */
-const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';
+const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';M.neutral=HOME;   /* #2262 the one neutral intro line (already in the voice list) when the scene's kind is not the mission's */
 /* #407 the friend remembers, from the day log (daylog.js save.alog; only missions he finished, 'c'): at the start of the day
    "<name>, yesterday we <a> and <b>." + what comes today; at the end of the day "Today we <a> and <b>." + the hint for tomorrow.
    Every line is made of fixed parts (one clip each, U+2063 between them), so the pregen list holds them all. No history -> ''. */
@@ -8237,7 +8237,7 @@ FR.stepStart=(i,go)=>{const d=daily();if(!d||i==null||i<0||i>=d.t.length){cur=nu
   const dn=d.done.slice(d.bs|0),left=dn.filter(x=>!x).length,first=!dn.some(Boolean);
   /* #412 the latest piece he collected comes along: its own clip before the scene's opening line */
   const it=window.SHIP&&SHIP.latest&&SHIP.latest(),ck=it?it.i+':'+d.d:'',carry=it&&O.save&&O.save.carryK!==ck?SHIP.carrySay(it.i)+GSEP:'';/* #1421 the carry line once per piece and day */if(carry){O.save.carryK=ck;O.persist();}
-  lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits||!SM().lead?SM().scene().open:SM().lead()):'';if(lead&&!fits&&O.track)O.track('lead',{why:'nofit',st:String(cur.id).slice(0,20)});/* #1444 the log says a step started on a scene of another kind */PATHBAR.render();
+  lead=SM()&&isScene(cur.id)?carry+(first?FIRST+' ':left<=1?LAST+' ':'')+(!fits?SM().neutral:!SM().lead?SM().scene().open:SM().lead()):'';/* #2262 a scene of another kind than the mission: one short neutral line, never the other mission's opening */if(lead&&O.track)O.track('lead',{why:fits?'fit':'nofit',st:String(cur.id).slice(0,20),sc:SM().pos().c+'.'+SM().pos().s});/* #1444 the log says a step started on a scene of another kind; #2262 with the synthetic scene + mission ids */PATHBAR.render();
   if(lead&&O.save&&!FR.introSeen(O.save)&&(!navigator.webdriver||window.__mixIntro)){const l=lead;lead='';/* #1571 with a start callback the opening comes FIRST: the mission screen opens only after the button, so nothing speaks or runs under the card */
     if(go){FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;go();leadOnScreen();}},1);return true;}
     FR.mixIntro(()=>{if(cur&&cur.i===i){lead=l;leadOnScreen();}});}return false;};
@@ -9107,7 +9107,8 @@ BW.parentShows=()=>{const rs=O.realSave||O.save,L=((rs&&rs.set)||{}).show;if(!Ar
     r.appendChild(row);box.appendChild(r);});return box;};
 BW.parentPic=()=>{const rs=O.realSave||O.save,w=rs&&rs.bw;if(!w||!w.a)return null;
   let best=null,bn=0;for(const id of Object.keys(w.a)){const n=diff(w.a[id],id);if(n>bn){bn=n;best=id;}}
-  if(!best)return null;const A=w.a[best],bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[best]||'#bfe6f5';
+  if(!best)return null;{const L=((rs.set)||{}).show,nw=Array.isArray(L)&&L.length?L[L.length-1]:null;if(nw&&nw.ar===best)return null;}/* #2241: the newest shown creation is this same area: parentShows draws the one picture, with the reply buttons under it */
+  const A=w.a[best],bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[best]||'#bfe6f5';
   const inner=Object.entries(A).filter(([,id])=>B[id]).map(([k,id])=>{const [x,y]=k.split(',').map(Number);return B[id].svg.replace('<svg ',`<svg x="${x*16}" y="${y*16}" width="16" height="16" `);}).join('');
   return h('div','bwpic',`<svg viewBox="0 0 128 128" role="img" aria-label="מה נועם בנה"><rect width="128" height="128" fill="${bg}"/>${inner}</svg><div class="bwcap">מה נועם בנה</div>`);};
 })();

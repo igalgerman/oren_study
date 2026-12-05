@@ -19,6 +19,7 @@ DEFAULT_CHANNEL = "C0CP3K7GT4N"                                                 
 STALE_S, DOWN_ALARM_S, DISCONNECT_ALARM_S, FRAME_STALE_S = 120, 300, 600, 600
 IDLE_H, ACTIVE_H = 3, 6        # posted in the last ACTIVE_H h and no event for IDLE_H h since the post = the event stream is dead
 RESTARTS_MAX, RESTART_GAP_S, RESTART_WINDOW_S = 3, 120, 1800
+CODE_RESTART_GAP_S = 1800          # #2270: a code-change restart at most once per 30 min (the same throttle as the watchdog's, #2031)
 OLD_CODE_ALARM_S = 600   # #2008
 YES, NO = ("+1", "white_check_mark", "heavy_check_mark"), ("-1", "x", "negative_squared_cross_mark")       # reactions that mean yes / no (#1857, #1867 T2)
 ROY_REQ = re.compile(r"ROY REQUEST ([A-Za-z0-9_-]{4,40}) (\S.*)", re.S)       # #1867 Roy's request line: id, then the text
@@ -727,7 +728,8 @@ def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_res
         return
     for k in ("down", "down_alarmed", "loop"): st.pop(k, None)
     if code_ts and float(beat.get("started") or 0) < code_ts:          # #2008: the process predates the newest bridge-file commit on main
-        if st.get("code_restart") != code_ts: st["code_restart"] = code_ts; restart(); return   # once per commit, same stop/start path
+        if st.get("code_restart") != code_ts and now - st.get("code_restart_at", -1e18) >= CODE_RESTART_GAP_S:   # #2270: once per commit AND 30 min apart; a newer commit inside the gap waits (the next tick retries)
+            st["code_restart"] = code_ts; st["code_restart_at"] = now; restart(); return   # same stop/start path
         if now - code_ts > OLD_CODE_ALARM_S and not st.get("oldcode"):
             st["oldcode"] = True; alarm("SLACK BRIDGE OLD CODE (#2008): the bridge process started before the newest main commit touching its files (over 10 min ago) and the restart did not take. Runbook: docs/agents/slack-bridge.md.")
     else: st.pop("oldcode", None)
