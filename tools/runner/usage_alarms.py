@@ -26,6 +26,23 @@ def burn_3h(hist, now, w, reset, cfg):
     if span < 0.85 * cfg["behind_h"] or w < first["week"]: return None    # too little data, or the week reset in between
     return (w - first["week"]) / span
 
+def pace_alarm(hist, now, target_h, hours=3, hi=1.5, lo=0.5):
+    """#2412 pure: the daily usage pace (week-% per hour, per hour of the last `hours`) against the soft daily limit / 24 h: above `hi` x it, or below `lo` x it, in ALL
+    `hours` consecutive hours -> the alarm text, else ''. Unknown (no target, a window with fewer than 2 samples, the week reset in between) = ''. """
+    try:
+        if not target_h or target_h <= 0: return ""
+        rows = sorted((h for h in hist or [] if isinstance(h.get("week"), (int, float)) and isinstance(h.get("at"), (int, float))), key=lambda h: h["at"])
+        rates = []
+        for k in range(hours):
+            a, b = now - (k + 1) * 3600, now - k * 3600
+            w = [h for h in rows if a - 60 <= h["at"] <= b + 60]
+            if len(w) < 2 or w[-1]["week"] < w[0]["week"]: return ""
+            rates.append((w[-1]["week"] - w[0]["week"]) / max(0.5, (w[-1]["at"] - w[0]["at"]) / 3600))
+        if all(r > hi * target_h for r in rates): return f"The daily usage pace has been above {hi}x the soft limit for {hours} h in a row ({min(rates):.2f}%/h or more vs {target_h:.2f}%/h). Fix: none by hand, the governor lowers the lanes; check the governor line"
+        if all(r < lo * target_h for r in rates): return f"The daily usage pace has been below {lo}x the soft limit for {hours} h in a row ({max(rates):.2f}%/h or less vs {target_h:.2f}%/h). Fix: check that work is ready and the lanes run (IDLE/STOPPED alarms)"
+    except Exception: return ""
+    return ""
+
 def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split=""):
     """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix.
     live = (ready issues, busy lanes, lanes) read now from GitHub/lanes (#1067): IDLE uses ONLY this, never the governor file (a stuck pass leaves it stale); None = no IDLE."""
@@ -67,6 +84,11 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split=""):
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (owner chats, control sessions) or the model/effort of the work"
                                 if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, False))   # #1220
+    if proj is not None and (reset - now) <= 2 * 86400 and not (95 <= proj <= 99):      # #2412: the projection should land on 95-99 % in the last two days
+        out.append(("PROJECTION", f"The week will reach about {proj:.0f}% at the reset ({'under 95%: budget left over' if proj < 95 else 'over 99%: the week stop may bite'}; now {W:.0f}%, {used}). "
+                                  "Fix: none by hand, the soft daily limit sets the lanes; check the governor line if it stays out of 95-99", False))
+    pc = pace_alarm(hist, now, ((gv.get("auto") or {}).get("limit") or 0) / 24.0)
+    if pc: out.append(("PACE", pc, False))
     bn = burn_3h(hist, now, W, reset, cfg)
     if need > 0 and bn is not None and bn < cfg["behind_ratio"] * need:
         out.append(("BEHIND", f"Burn over {cfg['behind_h']:.0f} h is {bn:.2f}%/h, below {cfg['behind_ratio'] * 100:.0f}% of the {need:.2f}%/h needed. "
