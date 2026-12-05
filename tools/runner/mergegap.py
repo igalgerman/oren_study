@@ -55,7 +55,8 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         needs_test = tester.needs_test(level_of(p, info["review"]))
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
-                    "auto": p.get("autoMergeRequest") is not None})
+                    "auto": p.get("autoMergeRequest") is not None, "untested": needs_test and not passed,
+                    "title": p.get("title") or "", "verdict": info["verdict"], "body": p.get("body") or ""})
     return sorted(out, key=lambda r: (not r["p0"], r["since"], r["pr"]))
 
 HOLD_TEXT = {"tier-r": "waits for the owner's merge-OK (Tier R, owner-merge / no-automerge)",
@@ -66,7 +67,41 @@ def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc"):
+TIER_R_ALARM_MIN = 120
+
+def _default_card(r):
+    """The owner merge-OK card of this head through the existing path (merge_ok.ensure_item de-dups per PR+head)."""
+    import merge_ok
+    issues = R.pr_issues(r["body"])
+    if not issues or merge_ok.recorded(r["pr"], r["sha"]): return None
+    return merge_ok.ensure_item(r["pr"], issues, r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]))
+
+def _default_gate(r):
+    import merge_ok
+    return merge_ok.gate_state(r["pr"], r["sha"], R.pr_issues(r["body"]))
+
+def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN):
+    """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
+    (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
+    (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state."""
+    card, gate = card or _default_card, gate or _default_gate
+    for r in rows:
+        if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
+        k = str(r["pr"])
+        try:
+            if gate(r) == "open":
+                code, line = merge(k)
+                if code and state.get(k, {}).get("mhead") != r["sha"]:
+                    state[k] = {**state.get(k, {}), "mhead": r["sha"]}
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): PR #{r['pr']} has the owner's merge-OK but the merge was refused: {line.strip()[:300]}")
+                continue
+            card(r)
+        except Exception: pass
+        if now - r["since"] >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
+            state[k] = {**state.get(k, {}), "rhead": r["sha"]}
+            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and still has no owner merge-OK (the card is on the owner's list).")
+
+def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
     #862: where == "actions" (config merge_where): the merge workflow merges, this pass does nothing."""
     if where == "actions": return []
@@ -82,7 +117,9 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc"):
     open_ = {str(p["number"]) for p in prs}
     state = {k: v for k, v in state.items() if k in open_}                        # merged / closed PRs drop out
     rows = stalled(prs, now, issue_labels, minutes)
+    tier_r_step(stalled(prs, now, issue_labels, 0), state, merge, alarm, now, card, gate)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     for r in rows:
+        if r["held"] == "tier-r": continue
         k, told = str(r["pr"]), state.get(str(r["pr"]), {})
         if told.get("head") == r["sha"] and told.get("told"): continue            # named for this head already
         def name(why):
