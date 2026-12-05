@@ -26,6 +26,7 @@ Every minute it checks, deterministically:
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
+  5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. #1877 every tick (sync_minutes = 1): git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
@@ -1194,7 +1195,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
@@ -1920,6 +1921,12 @@ def main_red_tick():
     import main_red; importlib.reload(main_red)
     r = main_red.run(R, log)
     if r in ("filed", "closed"): log(f"main_red_tick: {r}")
+
+def main_idle_tick():
+    """#2328: main's head has no finished tests run after main_idle_min -> ONE alarm (Slack dot, no owner mention + orchestrator). Own step (#445)."""
+    import main_idle; importlib.reload(main_idle)
+    r = main_idle.run(R, log, lambda t: alarm("MAIN-IDLE", "tests", t))
+    if r == "alarmed": log("main_idle_tick: alarmed")
 
 def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
