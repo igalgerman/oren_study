@@ -5019,7 +5019,7 @@ const actTried=id=>{const r=S().tl[id]||{};return !!(seenMap()['v:'+id]||(r.n|0)
 const bldTried=b=>!!seenMap()['v:b:'+b.id]||b.acts.some(a=>actTried(a.id));
 function markVisit(k){const m=seenMap();if(m[k])return;m[k]=1;O.persist();}
 function newDot(el,tried){if(!tried){const d=h('i','newdot','');d.setAttribute('aria-hidden','true');el.appendChild(d);}return el;}
-const GROUPS=[{id:'readg',n:'קוֹרְאִים וְכוֹתְבִים',e:'📖',c:'#c0392b',ids:['read','write','stories','eng']},{id:'explore',n:'חוֹקְרִים וְחוֹשְׁבִים',e:'🔬',c:'#3cb371',ids:['lab','world','think','code']},{id:'create',n:'יוֹצְרִים',e:'🎨',c:'#ff7eb6',ids:['art','music','type']},{id:'calm',n:'נִרְגָּעִים',e:'🍃',c:'#7cc3a0',ids:['mind']}];
+const GROUPS=[{id:'readg',n:'קוֹרְאִים וְכוֹתְבִים',e:'📖',c:'#c0392b',ids:['read','write','stories','eng']},{id:'explore',n:'חוֹקְרִים וְחוֹשְׁבִים',e:'🔬',c:'#3cb371',ids:['lab','world','think','games','code']},{id:'create',n:'יוֹצְרִים',e:'🎨',c:'#ff7eb6',ids:['art','music','type']},{id:'calm',n:'נִרְגָּעִים',e:'🍃',c:'#7cc3a0',ids:['mind']}];
 const groupOf=b=>GROUPS.find(g=>g.ids.includes(b.id))||GROUPS[GROUPS.length-1];
 const visB=g=>g.ids.map(id=>BUILD.find(b=>b.id===id)).filter(b=>b&&bState(b)!=='off');
 const bStars=b=>[b.acts.reduce((a,x)=>a+actStars(x.id),0),b.acts.length*3];
@@ -5067,7 +5067,8 @@ function vary(seq,st,more){const out=[],left=st.slice();let extra=null;
     extra=extra||(more?more():[]).slice();const k=extra.findIndex(x=>!cur.includes(x)&&!left.includes(x)&&fits(cur,x));
     out.push(k>=0?extra.splice(k,1)[0]:left[0]);left.shift();}
   return out;}
-const fitPick=(seq,pool)=>{const f=pool.filter(x=>fits(seq,x));return pick(f.length?f:pool);};
+/* #2214 a swap (left fast, limit hit, parent plan slot) takes a never-played mission before a finished one (like the path engine, #1601); only finished ones left: one of them */
+const fitPick=(seq,pool)=>{const tl=S().tl||{},fresh=pool.filter(x=>!((tl[x]||{}).n|0)),ff=fresh.filter(x=>fits(seq,x));if(ff.length)return pick(ff);/* the variety rule (#358) still goes before "new" */const f=pool.filter(x=>fits(seq,x));return pick(f.length?f:fresh.length?fresh:pool);};
 /* #394 long: open-ended, can't be a short scene (free drawing, a full chess game): building only, never on the path */
 const dailyPool=()=>Object.keys(ACT).filter(id=>bState(ACT[id].b)==='on'&&!actOff(id)&&!ACT[id].noDaily&&!ACT[id].long&&(!ACT[id].avail||ACT[id].avail())&&!(ACT[id].offPath&&ACT[id].offPath()));/* offPath: kept in his own menu, only the path does not offer it (#1729) */
 /* the day's path: t = steps ('math', an activity id, 'tog:<k>' together, 'rw:<k>' real-world), ch = how it was formed (a domain the kid chose, or 'plan').
@@ -5797,6 +5798,12 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
   T.evq('think-maze','n'+n,n);let done=false;function win(){if(done)return;done=true;T.eva('think-maze',1,n,0);T.setKey(null);sfx.build&&sfx.build();setTimeout(()=>wrap.isConnected&&T.finishAct('think-maze',0,1,3,back,()=>maze(back),'יָצָאתָ מֵהַמָּבוֹךְ!'),D(600));}
   window.__maze={solve:()=>{const prev=new Map([[0,null]]);const q=[0];const DD=[['U',0,-1,0],['R',1,0,1],['D',0,1,2],['L',-1,0,3]];while(q.length){const c=q.shift();for(const [d,dx,dy,wi] of DD){if(W[c][wi])continue;const id=c+dx+dy*n;if(!prev.has(id)){prev.set(id,[c,d]);q.push(id);}}}
     const path=[];let c=goal;while(prev.get(c)){path.unshift(prev.get(c)[1]);c=prev.get(c)[0];}path.forEach(mv);},n};}
+/* --- #2208 Thinking Games World: a new peer of the thinking tower; a hub of game tiles, nothing starts by itself. Chess is the first tile (the existing chess course map). */
+const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null}];
+function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
+  const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
+  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
+  s.appendChild(grid);window.__gamesHub={tiles:GAMES.map(g=>g.id)};}
 /* --- memory --- */
 function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
   const deck=shuffle([...pool,...pool]);let open=[],moves=0,found=0,lock=false;O.setScreen('sTal','city',back);T.hudT('זִכָּרוֹן');O.sayNow='מצאו זוגות';const s=$('#sTal');s.innerHTML='';
@@ -5821,6 +5828,8 @@ building({id:'think',name:'מִגְדַּל הַחֲשִׁיבָה',color:'#e8a3
   {id:'think-maze',name:'מָבוֹךְ',icon:()=>'<span style="font-size:34px">🌀</span>',run:maze},
   {id:'think-mem',name:'זִכָּרוֹן',icon:()=>'<span style="font-size:34px">🃏</span>',run:memory},
   {id:'think-pat',name:'מָה בָּא אַחַר כָּךְ?',icon:()=>'<span style="font-size:34px">🔁</span>',run:back=>quiz({id:'think-pat',title:'מָה בָּא אַחַר כָּךְ?',bg:'mount',back,n:5,gen:patGen})}]});
+building({id:'games',name:'עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה',color:'#6b4f3a',bg:'valley',icon:()=>'<span style="font-size:34px">♟️</span>',blurb:'מִשְׂחָקִים שֶׁל חֲשִׁיבָה, אֶחָד אַחַר אֶחָד.',acts:[
+  {id:'games-hub',name:'עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה',icon:()=>'<span style="font-size:34px">♟️</span>',noDaily:1,peer:1,run:gamesHub}]});
 })();
 
 /* ===== WRITING HOUSE ===== */
@@ -6512,11 +6521,14 @@ function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUP
 function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${gr?gr.e:'🔍'}</span><h1>${gr?gr.n:'מָה בָּא לְךָ?'}</h1>`));s.appendChild(h('div','sub',SAYOTHER));const g=h('div','dall');
   const add=(ic,n,c,fn,key)=>{const b=h('button','dcard',`<span class="dic">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.dataset.act='o:'+key;b.onclick=()=>{sfx.pop(3);fn();};g.appendChild(b);};
-  const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&poolOf([b.id]).length);
-  if(gr)blds(gr).forEach(b=>add(b.icon(),b.name,b.color,()=>pickOther('b:'+b.id),'b:'+b.id));
+  /* #2208 a peer building (only a hub, no path missions) is not in the daily pool but is still a way in: it opens its hub straight away, back returns here */
+  const peer=b=>b.acts.length>0&&b.acts.every(a=>a.peer&&T.bState(b)==='on'&&!(T.S().set.offA||{})[a.id]),openPeer=(b,g)=>b.acts[0].run(()=>other(g));
+  const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
+  const pickB=(b,g)=>peer(b)?openPeer(b,g):pickOther('b:'+b.id);
+  if(gr)blds(gr).forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
-    otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickOther('b:'+bs[0].id),'g:'+x.id);});
+    otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
   s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');T.chLog(s);O.emit('other',s);}
@@ -15295,10 +15307,11 @@ const G={T:{
  'sky-order':'אֶת הַסֵּדֶר שֶׁל כּוֹכְבֵי הַלֶּכֶת מֵהַשֶּׁמֶשׁ','sky-astro':'אֵיךְ חַיִּים אַסְטְרוֹנָאוּטִים בֶּחָלָל',
  /* thinking, code and chess */
  'code-maze':'לְתַכְנֵת רוֹבּוֹט צַעַד אַחַר צַעַד','think-sudoku':'לְסַדֵּר כָּל תְּמוּנָה פַּעַם אַחַת בְּכָל שׁוּרָה',
- 'think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
+ 'games-hub':'לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ','think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
  'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד פֶּרֶץ וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
+ 'games-hub':'לְבַחֵר מִשְׂחָק שֶׁל חֲשִׁיבָה וְלִשְׂחֹק בּוֹ',
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',

@@ -66,6 +66,12 @@ const { chromium } = require('playwright');
       for (let r = 0; r < 8; r++) T.stepsOfRnd(g.id, 2, new Set()).forEach(x => { if ((S.tl[x] || {}).n && !bad.includes(g.id + ':' + x)) bad.push(g.id + ':' + x); }); });
     return bad; });
   ok(!rf.length, '#1601 random fill (stepsOfRnd alone): a played mission never goes before an unplayed one; broken: ' + (rf.join(', ') || 'none'), rf.join(', '));
+  /* #2214 the swap pickers (a mission left fast, a domain that hit its limit, a parent's plan slot) go through fitPick: a finished mission (also from an earlier day) never replaces a step while unplayed ones are in the pool */
+  const fp2 = await page.evaluate(() => { const T = window.TAL, S = T.S(), pool = T.dailyPool().filter(x => T.ACT[x] && !/^ln-/.test(x)), keep = pool.slice(-6), bad = new Set();
+    pool.filter(x => !keep.includes(x)).forEach(x => { S.tl[x] = { s: 3, n: 2, b: 0 }; });
+    for (let r = 0; r < 80; r++) { const x = T.fitPick(['math'], pool); if (!keep.includes(x)) bad.add(x); const y = T.fitPick([], pool.slice(0, 40).concat(keep)); if (!keep.includes(y)) bad.add(y); }
+    const only = T.fitPick([], pool.filter(x => !keep.includes(x)).slice(0, 3)); return { n: pool.length, bad: [...bad], onlyPlayedOk: !!only }; });
+  ok(fp2.n > 20 && !fp2.bad.length && fp2.onlyPlayedOk, '#2214 swap picker (fitPick): a finished mission is never taken while unplayed ones remain; when only finished ones are left one is still picked; broken: ' + (fp2.bad.join(',') || 'none'), JSON.stringify(fp2));
   /* stories: an unread story before a read one */
   const sy = await page.evaluate(() => { const T = window.TAL, S = T.S(); const C = (window.LEARN.cands('readg') || []).filter(c => /^a:story-/.test(c.skill)); if (C.length < 3) return { n: C.length, bad: [] };
     const ids = C.map(c => c.skill.slice(2)); const un = ids[ids.length - 1]; ids.slice(0, -1).forEach(x => { S.tl[x] = { s: 3, n: 2, b: 0 }; }); delete S.tl[un]; window.LEARN.state().k = {};
