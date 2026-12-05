@@ -27,7 +27,7 @@ auto_week_goal = 99            # #2412: owner target: the week ends at about thi
 auto_week_reserve = 3          # #2437: end-of-week reserve, points of the week kept free: the lane plan aims at auto_week_goal - this (99 - 3 = 96); the closer the week gets to it the fewer lanes, at it the floor. The hard stops (governor_week_stop) are separate. Your override goes in config.local.toml
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
-ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
+ai_governor = false             # #2479: off by default (24 of 24 AI decisions equalled the core plan; ~48 headless starts per 2.5 days). #1137: true = the AI overlay on the lane plan again (rollback); false = the core plan + your --lanes-mode override alone
 usage_pace_daily = 14           # #1337: THE daily pace target, points of the weekly meter per day, cumulative over the week; a pace, not a ceiling (ahead: fewer lanes, far ahead: only P0/express/main-red start, behind: speeds up again). 0 = off
 usage_pace_far = 7              # #1337: points ahead of the target = far ahead (half a day)
 usage_pace_limit = 100          # #1337: owner alert when the week is on course to end at/above this %

@@ -106,6 +106,7 @@ def clean():
     for f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl", "pace.json"): (r.RUNS / f).unlink(missing_ok=True)
 _old = (AG.maybe_start, AG.overlay, r.DRY, r.CFG.get("ai_governor"), P.DEFAULT_DAILY)
 AG.maybe_start = lambda *a: None
+r.CFG["ai_governor"] = True       # #2479: off by default; this test is about the overlay not setting the count
 try:
     for dry in (True, False):
         r.DRY = dry
