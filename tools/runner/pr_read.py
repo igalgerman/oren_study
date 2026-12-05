@@ -1,12 +1,14 @@
-"""#2438 (not #2274 pr_rest.py: that one is the runner raw-call path): `gh pr view|list` reads as REST calls (`gh api repos/<repo>/pulls...`), answered in the shape gh prints, like issue_rest.py (#2290).
-GraphQL has a node limit (a comments query with authors was refused) and its own rate limit; REST has neither problem here.
-Pure + one injected caller gh(["gh", "api", ...]) -> (rc, out). None = REST cannot do this call (checks, files, mergeable, a --search, any write):
-the caller keeps the old gh call. A failed REST read is (rc!=0, text): a failed read, never an absent PR."""
+"""#2438 (not #2274 pr_rest.py, which builds the view fields): `gh pr view|list` reads as REST calls (`gh api repos/<repo>/pulls...`), answered in the shape gh prints,
+like issue_rest.py (#2290). A view (also checks, files, mergeable, comments, commits) is built by pr_rest.view; a list here. Pure + one injected caller
+gh(["gh", "api", ...]) -> (rc, out). None = REST cannot do this call (a --search, autoMergeRequest on a view, any write): the caller keeps the old gh call.
+A failed REST read is (rc!=0, text): a failed read, never an absent PR."""
 import json, re, urllib.parse
 from issue_rest import _opts, _repo, _labels
 
-FIELDS = {"number", "title", "body", "state", "isDraft", "labels", "headRefName", "headRefOid", "createdAt", "updatedAt", "mergedAt", "closedAt", "url", "author", "comments", "commits", "autoMergeRequest"}
-LIST_FIELDS = FIELDS - {"comments", "commits"}      # one REST read per PR: a list keeps those on the old path
+import pr_rest
+FIELDS = pr_rest.LIGHT | pr_rest.HEAVY      # what a view can answer (#2274 builds every one of them from REST)
+LIST_ONLY = {"autoMergeRequest"}
+LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName", "isCrossRepository"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
 PAGES = 10
 
 def _state(p): return "MERGED" if p.get("merged_at") else str(p.get("state", "")).upper()
@@ -24,6 +26,7 @@ def _commits(cm):
 def _get(gh, path):
     rc, out = gh(["gh", "api", path])
     if rc: return rc, out
+    if not (out or "").strip() and ("?" in path or path.endswith(("/comments", "/commits"))): return 0, []      # an empty answer to a list read = an empty list (as `gh ... --json` did)
     try: return 0, json.loads(out)
     except ValueError: return 2, f"pr_read: not JSON from {path}"
 
@@ -53,21 +56,7 @@ def _read(cmd, gh, default_repo):
     if not repo: return None
     if c[2] == "view":
         if len(pos) != 1 or not pos[0].lstrip("#").isdigit() or set(fields) - FIELDS or {"--state", "-s", "--limit", "-L", "--head", "-H"} & set(o): return None
-        n = int(pos[0].lstrip("#"))
-        rc, d = _get(gh, f"repos/{repo}/pulls/{n}")
-        if rc: return rc, d
-        if not isinstance(d, dict) or d.get("number") != n: return None
-        out = _shape(d)
-        if "comments" in fields:
-            rc, cs = _pages(gh, f"repos/{repo}/issues/{n}/comments")
-            if rc: return rc, cs
-            out["comments"] = [{"author": {"login": (x.get("user") or {}).get("login", "")}, "body": x.get("body") or "", "createdAt": x.get("created_at", ""),
-                                "url": x.get("html_url", "")} for x in cs]
-        if "commits" in fields:
-            rc, cm = _pages(gh, f"repos/{repo}/pulls/{n}/commits")
-            if rc: return rc, cm
-            out["commits"] = _commits(cm)
-        return 0, json.dumps({k: out[k] for k in fields}, ensure_ascii=False)
+        return pr_rest.view(str(int(pos[0].lstrip("#"))), repo, fields, gh)      # light + checks/files/mergeable/comments/commits: one builder (#2274)
     if pos or set(fields) - LIST_FIELDS - {"commits"}: return None
     if "commits" in fields and not (o.get("--head") or o.get("-H")): return None      # commits cost one REST read per PR: only a one-branch list gets them
     state = (o.get("--state") or o.get("-s") or ["open"])[0].lower()

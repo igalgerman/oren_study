@@ -3,6 +3,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 os.environ["OREN_TEST"] = "1"
 import json
 from pathlib import Path
+import restfake
 import prune_branches as P, remote
 
 def pr(ref, state, body="", fork=False):
@@ -59,7 +60,7 @@ def gone(cmd, **kw):
     if cmd[:2] == ["gh", "pr"]: return 0, "[]"
     if cmd[:2] == ["gh", "api"]: return 1, "gh: Not Found (HTTP 404)"
     raise AssertionError(cmd)
-rows = remote.cloud(run=gone)                           # no PR, branch 404 -> empty commit date, no exception
+rows = remote.cloud(run=restfake.wrap(gone))                           # no PR, branch 404 -> empty commit date, no exception
 assert len(rows) == 1 and rows[0]["n"] == 7, rows
 import subprocess
 bare = tempfile.mkdtemp(prefix="bare-"); subprocess.run(["git", "init", "-q", "--bare", bare], check=True)

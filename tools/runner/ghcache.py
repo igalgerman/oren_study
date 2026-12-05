@@ -1047,11 +1047,11 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if hit: return hit
     if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
     if cmd[1] in ("issue", "label") and (hit := rest_issue(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2290: REST (ETag) instead of GraphQL
-    if cmd[1] == "pr" and not is_write(cmd) and (hit := rest_pr_read(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2438: PR reads by REST too
     res = resource_of(cmd)                                       # #2270: a GraphQL refusal does not block REST (and the other way round)
     if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
         hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
         if hit: return hit
+    if cmd[1] == "pr" and not is_write(cmd) and (hit := rest_pr_read(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2438: PR reads by REST too
     late = None
     if alt and who == "app" and not owner_allowed(cmd, now):     # #911: the owner login stays free for the sessions
         late = alt if (not is_write(cmd) and res == "graphql") else None   # #2270: ... until the app's GraphQL refuses a read: then the owner login answers at once
