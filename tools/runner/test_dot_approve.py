@@ -94,6 +94,149 @@ assert DR.request("q-dr020", "A", "Merge PR 9? Dummykid wants it.", "pr-9-aa", p
 del os.environ["KID_NAME"]
 src = (HERE / "dot_request.py").read_text(encoding="utf-8"); assert "gate" not in src.split('"""')[2], "dot_request opens no gate"
 
+# ---- #2087 one-time code route (class A only): the code goes to the private owner channel, the owner types it in the dot chat, the dot relays `ROY CODE <code> "<words>"` ----
+import re as _re, hashlib
+H_OLD = H
+OCH = "C0OWNERCH1"; ACT = "merge PR 123 head abc"; YES = "yes, merge PR 123 head abc"
+def mkc():
+    br, out, H = mk(); br.owner_channel = OCH; return br, out, H
+def code_of(out):
+    m = [_re.search(r"code ([A-Z2-9]{8})\b", p[1]) for p in out.posted if p[0] == OCH]; return m[-1].group(1) if m and m[-1] else None
+def line(code, words, ts="9.1", user=DOT): return msg(f'ROY CODE {code} "{words}"', user=user, ts=ts)
+
+# valid code + matching action: counts ONCE, with the quote; the code only went to the owner channel, never the dot channel
+br, out, H = mkc(); assert br.approvals.expect("q-code1", "A", action=ACT)
+code = code_of(out); assert code, "the code is posted to the private owner channel"
+assert all(code not in p[1] for p in out.posted if p[0] != OCH), "the code never goes to the dot channel"
+assert ACT in [p for p in out.posted if p[0] == OCH][0][1] and "30 min" in [p for p in out.posted if p[0] == OCH][0][1], "owner sees the exact action and the expiry"
+br.handle(line(code, YES)); c = counted(out)
+assert len(c) == 1 and "q-code1" in c[0][1] and YES in c[0][1] and "one-time code" in c[0][1], "a valid code with the matching action records the approval once"
+br.handle(line(code, YES, ts="9.2")); assert len(counted(out)) == 1, "a used code is refused"
+a = audit(H); line_ = [e for e in a if e["action"] == "dot_code" and e["why"].startswith("approved")]
+assert len(line_) == 1 and DOT in line_[0]["why"] and ACT in line_[0]["why"] and "at" in line_[0], "audit line: who, when, code (hash only), action"
+assert code not in json.dumps(a) and code not in json.dumps(br.state), "no code in the audit log or the saved state (hash only)"
+assert any("used" in e["why"] for e in a if e["result"] == "refused"), "the used code is refused with a reason"
+
+# every refusal: wrong code, expired, changed action, unverified sender, closed question, hard stop (each with its reason, nothing counted)
+def refused(H, word): return [e for e in audit(H) if e["action"] == "dot_code" and e["result"] == "refused" and word in e["why"]]
+br, out, H = mkc(); br.approvals.expect("q-code2", "A", action=ACT); code = code_of(out)
+br.handle(line("ZZZZZZZZ", YES)); assert not counted(out) and refused(H, "wrong code"), "wrong code"
+br.handle(line(code, YES, user=OTHER, ts="9.2")); assert not counted(out) and refused(H, "unverified"), "unverified sender"
+br.handle(line(code, YES, user=OWNER, ts="9.3")); assert not counted(out), "even the owner's own id is not the relay: only the verified dot id carries it"
+br.handle(line(code, "yes, merge PR 124 head abc", ts="9.4")); assert not counted(out) and refused(H, "action"), "changed action text"
+br.handle(line(code, "merge PR 123 head abc", ts="9.5")); assert not counted(out) and refused(H, "confirmation"), "no explicit yes"
+br.handle(line(code, "no, merge PR 123 head abc", ts="9.6")); assert not counted(out), "a no is not a yes"
+now[0] += 31 * 60; br.handle(line(code, YES, ts="9.7")); assert not counted(out) and refused(H, "expired"), "expired code (30 min)"
+br, out, H = mkc(); br.approvals.expect("q-code3", "A", action=ACT); code = code_of(out)
+br.approvals.close("q-code3"); br.handle(line(code, YES)); assert not counted(out) and refused(H, "closed"), "closing the question revokes the code"
+br, out, H = mkc(); br.approvals.expect("q-code4", "A", action=ACT); old = code_of(out)
+br.approvals.expect("q-code5", "A", action="merge PR 124 head def"); assert br.approvals.issue_code("q-code4", "merge PR 123 head zzz"); new = code_of(out)
+br.handle(line(old, YES)); assert not counted(out) and refused(H, "wrong code"), "a changed action replaces the code: the old one is refused"
+br.handle(line(new, "yes, merge PR 123 head zzz")); assert len(counted(out)) == 1, "the new code with the new action counts"
+br, out, H = mkc(); assert br.approvals.expect("q-hard2", "B", action=ACT) and code_of(out) is None, "hard stops get no code (script-only / old B route)"
+assert [e for e in audit(H) if e["action"] == "dot_code" and e["result"] == "refused" and "hard" in e["why"]], "hard stop refused with a reason"
+br.handle(line("ABCDEFGH", YES)); assert not counted(out)
+br, out, H = mk(); assert br.approvals.expect("q-noch1", "A", action=ACT) and not any(_re.search(r"[A-Z2-9]{8}", p[1]) for p in out.posted), "no private owner channel: no code anywhere else"
+assert br.approvals.s["q-noch1"]["state"] == "waiting", "the old route stays open"
+br, out, H = mkc(); br.approvals.expect("q-code6", "A", text="Merge PR 123? Recommended: yes.", action=ACT)
+# a plain relay without a code is not an approval (words alone, wrong shape, the old APPROVE line on a code question)
+for i, t in enumerate([YES, 'ROY CODE "' + YES + '"', f'ROY CODE {code_of(out)} {YES}', 'ROY CODE abc "' + YES + '"']):
+    br.handle(msg(t, ts=f"8.{i}")); assert not counted(out), t
+bad, ob, Hb = mkc(); assert not bad.approvals.expect("q-code7", "A", action='merge "it"') and code_of(ob) is None, "an action with a quote mark is refused"
+b9, o9, H9 = mkc(); assert b9.approvals.expect("q-code8", "A", action="token xoxb-123456789012-abcdefghijkl") is False and not o9.posted, "a secret in the action: nothing posted"
+
+# the inspector's ops reach it: approval_expect with an action issues the code, approval_close revokes it; dot_request --action queues the action
+br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-001", "cls": "A", "action": ACT}) == "queued" and code_of(out)
+cc = code_of(out); assert br.outbox({"by": "inspector", "op": "approval_close", "key": "q-op-001"}) == "queued"
+br.handle(line(cc, YES)); assert not counted(out), "approval_close revokes the code"
+import dot_request as DR2
+ops2 = []; assert DR2.request("q-dr101", "A", "Merge PR 123?", "pr-123-abc", post=lambda w, t: 1, queue=ops2.append, action=ACT) == "ok" and ops2[0]["action"] == ACT
+# ---- #2197 the route for every plain card kind: merge_ok (Tier R PR head), keep_question (options), design_override; hard-stop kinds refused with one line ----
+import dot_request as DR3
+PR_ACT = "merge PR 2197 head abc1234"
+KINDS = {      # kind -> (expect kwargs, the exact action a code is for, the words the owner types)
+    "merge_ok": (dict(ref="pr-2197-abc1234", action=PR_ACT), PR_ACT),
+    "keep_question": (dict(options=["use the small button", "keep the big button"]), "answer q-kind-keep_question option 2: keep the big button"),
+    "design_override": (dict(action="override notice d-12: use option B, opens a new issue"), "override notice d-12: use option B, opens a new issue"),
+}
+def owner_posts(out): return [p[1] for p in out.posted if p[0] == OCH]
+def code_for(out, action):
+    for t in owner_posts(out):
+        for m in _re.finditer(r"code ([A-Z2-9]{8}) for: (.*?)\.(?:\n|$| To )", t):
+            if m.group(2) == action: return m.group(1)
+for kind, (kw2, act) in KINDS.items():
+    key = f"q-kind-{kind}"; Y = f"yes, {act}"
+    def fresh():
+        br, out, H = mkc(); assert br.approvals.expect(key, "A", text="plain words", kind=kind, **kw2), kind
+        return br, out, H, code_for(out, act)
+    br, out, H, code = fresh()
+    assert code, f"{kind}: the owner channel shows a code for the exact action"
+    post = " ".join(owner_posts(out)); assert act in post and "30 min" in post and "one use" in post, f"{kind}: exact action, expiry and one-time use are shown"
+    assert all(code not in p[1] for p in out.posted if p[0] != OCH), f"{kind}: the code never goes to the dot channel"
+    br.handle(line(code, Y)); c = counted(out)
+    assert len(c) == 1 and key in c[0][1] and f"kind={kind}" in c[0][1] and act in c[0][1] and "not the answer record" in c[0][1], f"{kind}: approved once, the inspector gets kind and action"
+    aud = [e for e in audit(H) if e["action"] == "dot_code" and e["why"].startswith("approved")]
+    assert len(aud) == 1 and f"kind={kind}" in aud[0]["why"] and DOT in aud[0]["why"] and "at" in aud[0], f"{kind}: audit line with kind, who, when"
+    assert code not in json.dumps(audit(H)) and code not in json.dumps(br.state), f"{kind}: hash only"
+    br.handle(line(code, Y, ts="9.2")); assert len(counted(out)) == 1 and refused(H, "already used"), f"{kind}: reused code refused"
+    # each refusal: wrong code, unverified sender, owner id, changed action, no yes, expired, closed question
+    br, out, H, code = fresh()
+    br.handle(line("ZZZZZZZZ", Y)); assert not counted(out) and refused(H, "wrong code"), f"{kind}: wrong code"
+    br.handle(line(code, Y, user=OTHER, ts="9.2")); assert not counted(out) and refused(H, "unverified"), f"{kind}: unverified sender"
+    br.handle(line(code, Y, user=OWNER, ts="9.3")); assert not counted(out), f"{kind}: not the relay"
+    br.handle(line(code, Y + " now", ts="9.4")); assert not counted(out) and refused(H, "action"), f"{kind}: changed action"
+    br.handle(line(code, act, ts="9.5")); assert not counted(out) and refused(H, "confirmation"), f"{kind}: no explicit yes"
+    now[0] += 31 * 60; br.handle(line(code, Y, ts="9.6")); assert not counted(out) and refused(H, "expired"), f"{kind}: expired"
+    br, out, H, code = fresh(); br.approvals.close(key); br.handle(line(code, Y)); assert not counted(out) and refused(H, "closed"), f"{kind}: closed question"
+    br, out, H, code = fresh(); br.handle(msg(Y, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", ts="9.9"))
+    assert not counted(out), f"{kind}: a plain relay is never an approval (the old route only asks for the owner's confirm)"
+# the console card + queued op carry the kind; a plain kind must be class A and a merge-OK needs its PR head
+ops3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: 1, queue=ops3.append, action=PR_ACT, kind="merge_ok") == "ok" and ops3[0]["kind"] == "merge_ok"
+assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[1]["options"] == ["a", "b"]
+assert DR3.request("q-dr302", "B", "x", kind="merge_ok") == "refused" and DR3.request("q-dr303", "A", "x", kind="nonsense") == "refused", "plain kind is class A; unknown kind refused"
+br, out, H = mkc(); assert not br.approvals.expect("q-nohead", "A", action=PR_ACT, kind="merge_ok") and code_of(out) is None and refused(H, "no PR head"), "merge_ok without its PR head: no code"
+br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-kind", "cls": "A", "kind": "keep_question", "options": ["yes please", "no thanks"], "text": "t"}) == "queued"
+assert code_for(out, "answer q-op-kind option 1: yes please") and code_for(out, "answer q-op-kind option 2: no thanks"), "the inspector's op carries kind and options"
+# KEEP question: one code per option; the first used counts, the other options' codes die with the question
+br, out, H = mkc(); assert br.approvals.expect("q-keep-2", "A", kind="keep_question", options=["small", "big"])
+c1, c2 = code_for(out, "answer q-keep-2 option 1: small"), code_for(out, "answer q-keep-2 option 2: big"); assert c1 and c2 and c1 != c2
+br.handle(line(c1, "yes, answer q-keep-2 option 2: big")); assert not counted(out) and refused(H, "action"), "a code only approves its own option"
+br.handle(line(c2, "yes, answer q-keep-2 option 2: big", ts="9.2")); assert len(counted(out)) == 1 and "Approved action: answer q-keep-2 option 2: big" in counted(out)[0][1]
+br.handle(line(c1, "yes, answer q-keep-2 option 1: small", ts="9.3")); assert len(counted(out)) == 1 and refused(H, "closed"), "a second option never counts"
+assert not br.approvals.expect("q-keep-3", "A", kind="keep_question", options=["a"] * 5) and not br.approvals.expect("q-keep-4", "A", kind="keep_question", options=['say "hi"', "b"]) and not br.approvals.expect("q-keep-5", "A", kind="keep_question", options=["token xoxb-123456789012-abcdefghijkl", "b"]), "bad options refused"
+assert not br.approvals.expect("q-keep-6", "A", kind="merge_ok", ref="r6", options=["a", "b"]), "options only for a keep_question"
+# hard-stop kinds (and unknown kinds): refused from the dot with ONE line to the dot channel, no code, no card, audited
+for hk in ("secret", "key", "login", "money", "delete", "permission", "settings"):
+    for cls in ("A", "B"):
+        br, out, H = mkc(); n0 = len(out.posted)
+        assert not br.approvals.expect(f"q-hard-{hk}-{cls}", cls, text="t", action="do it now", kind=hk) and f"q-hard-{hk}-{cls}" not in br.approvals.s, hk
+        assert len(out.posted) == n0 + 1 and out.posted[-1][0] == DCH and "script or the console" in out.posted[-1][1] and hk in out.posted[-1][1], f"{hk}: one refusal line to the dot"
+        assert code_of(out) is None and not owner_posts(out) and refused(H, "hard stop"), f"{hk}: no code, refused and logged"
+        br.handle(line("ABCDEFGH", "yes, do it now")); assert not counted(out), f"{hk}: no relay approves it"
+br, out, H = mkc(); assert not br.approvals.expect("q-unk-1", "A", action="x y", kind="nonsense") and "script or the console" not in out.posted[-1][1] and refused(H, "unknown kind"), "an unknown kind is refused too"
+# the bridge itself never opens a gate or writes an owner_q record
+src2 = (HERE / "dot_approve.py").read_text(encoding="utf-8"); assert "import owner_q" not in src2 and "record_answer" not in src2 and "chat_answer_body" not in src2, "the route only tells the inspector"
+
+# ---- #2197 dry-run walkthrough (test chat, test key, fakes only; nothing real): one merge-OK and one KEEP question approved from the dot ----
+def walk():
+    br, out, H = mkc(); L = []
+    def say(who, t): L.append(f"{who}: {t}")
+    br.approvals.expect("q-walk-merge", "A", text="Merge PR 2197 (owner-merge)? Recommended: yes. It only changes a test.", ref="pr-2197-abc1234", action=PR_ACT, kind="merge_ok")
+    say("FACTORY -> private owner channel", owner_posts(out)[-1].replace("\n", " | "))
+    cm = code_for(out, PR_ACT); say("OWNER -> dot chat", f"{cm} yes, {PR_ACT}"); br.handle(line(cm, f"yes, {PR_ACT}"))
+    say("BRIDGE -> inspector", counted(out)[-1][1].split("\n")[-1][:230])
+    br.approvals.expect("q-walk-keep", "A", text="Which start screen? Recommended: the big button.", kind="keep_question", options=["small button", "big button"])
+    say("FACTORY -> private owner channel", owner_posts(out)[-1].replace("\n", " | "))
+    ck = code_for(out, "answer q-walk-keep option 2: big button"); say("OWNER -> dot chat", f"{ck} yes, answer q-walk-keep option 2: big button"); br.handle(line(ck, "yes, answer q-walk-keep option 2: big button", ts="9.2"))
+    say("BRIDGE -> inspector", counted(out)[-1][1].split("\n")[-1][:230])
+    br.handle(line(ck, "yes, answer q-walk-keep option 2: big button", ts="9.3")); say("OWNER reuses the code", "refused: " + [e for e in audit(H) if e["result"] == "refused"][-1]["why"].split(" (")[0])
+    for k in ("money", "settings"):
+        br.approvals.expect(f"q-walk-{k}", "A", kind=k); say(f"FACTORY -> dot ({k} card)", out.posted[-1][1])
+    say("AUDIT", f"{len([e for e in audit(H) if e['action'] == 'dot_code'])} dot_code lines, none holds a code")
+    return L
+W = walk(); assert any("approved q-walk" in l or "DOT APPROVAL COUNTS" in l for l in W) and len(W) == 10, W
+if os.environ.get("WALK"): print("\n".join(W))
+H = H_OLD
 # ---- every step audited; texts with secrets refused ----
 steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "owner_card_reaction"} <= steps, steps
 # ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
