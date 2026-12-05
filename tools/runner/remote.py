@@ -317,6 +317,11 @@ class ReadRefused(Exception):
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
 _sleep = time.sleep
 
+def retry_in(e, default=RETRY_GAP, cap=60):
+    """#2185: the seconds a refused read says to wait (the guard's 'retry in N s'), bounded; default RETRY_GAP when the text names none."""
+    m = re.search(r"retry in (\d+) s", str(e))
+    return max(1, min(int(m[1]), cap)) if m else default
+
 def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
     """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
     since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
@@ -366,7 +371,7 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
         if p:
             if "body" not in fields.split(","): p.pop("body", None)
             return p, rp
-    if failed: raise ReadRefused("GitHub read refused: %s" % (failed[0] or "no answer").strip()[:120])   # #2075
+    if failed: raise ReadRefused("GitHub read refused: %s" % (failed[0] or "no answer").strip()[:200])   # #2075; #2185: room for the guard's 'retry in N s'
     return None, None
 
 def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
@@ -388,7 +393,7 @@ def pr_where(n, run=sh, state="open", repo=None):
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
             if k == RETRIES - 1: log_line(f"#{n}: {e} ({RETRIES} tries)"); raise
-            _sleep(RETRY_GAP)
+            _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
 
 def pr_for(n, run=sh, state="open", repo=None):

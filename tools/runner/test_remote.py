@@ -455,3 +455,25 @@ def _view_refused(cmd, env=None):
 try: r.find_pr_repo(2108, run=_view_refused, line="RESULT: DONE https://github.com/%s/pull/2113" % r.REPO); raise AssertionError("a refused pr view must not say 'no open PR'")
 except r.ReadRefused: pass
 print("ok #381 refused pr view")
+
+# #2185: a refused read waits the stated 'retry in N s' (bounded), and two runner processes at once do not both fail on the shared slot
+import budget as _B, tempfile as _tf
+assert r.retry_in("GitHub budget guard: under 40% left (x), runner reads at most every 15 s, retry in 12 s") == 12
+assert r.retry_in("no hint") == r.RETRY_GAP and r.retry_in("retry in 900 s") == 60 and r.retry_in("retry in 0 s") == 1
+_sl = r._sleep; SLEPT = []; r._sleep = SLEPT.append
+_g = lambda s: (1, f"GitHub budget guard: under 40% left (app:graphql-answer), runner reads at most every 15 s, retry in {s} s")
+f = Seq(_g(7), GOT)
+assert r.pr_where(2051, run=f)[:2] == (2068, "lane/2051") and SLEPT == [7], SLEPT                # waits the stated 7 s, not the flat 15
+_B.RUNS = _P(_tf.mkdtemp()); _B.STATE = _B.RUNS / "gh_budget.json"
+_B.observe("app", 1500, 5000, now=1000.0)                                                        # 30 % left: slow mode, one runner read per gap
+_clock = [1000.0]
+def _proc():                                                                                     # one runner process: reads only when the guard allows
+    def run(cmd):
+        ok, why = _B.allow("runner", "app", _clock[0])
+        return (0, GOT[1]) if ok else (1, why)
+    return run
+r._sleep = lambda s: _clock.__setitem__(0, _clock[0] + s + 0.01)                                 # a process sleeps; the shared clock moves
+res = [r.pr_where(2051, run=_proc())[:2] for _ in range(3)]                                      # three processes starting in the same second
+assert res == [(2068, "lane/2051")] * 3, res
+r._sleep = _sl
+print("ok #2185 retry-in wait, shared slot")
