@@ -79,9 +79,9 @@ HANDOFF-ORCHESTRATOR:
 The run reads the private play summaries (`python3 tools/playlog.py day <date>`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
 (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key. No GitHub issue, no Slack with data (play data never goes to GitHub, #786).
 The inspector files the action items as neutral tasks (`tools/file.py`) and tells the owner or Roy only what they need. A failed run is retried every 6 h.
-No report in the drop 24 h after the last one (or after the watchdog first saw the step) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
+No report in the drop 26 h after the last report's 23:30 slot (or after the watchdog first saw the step; never while a run is going) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
 Evidence of a run: the watchdog.log line `game retro <date>: the report is in the private drop game-retro-<date>` and `tools/runner/.runs/game_retro.json` (`last_drop`, `last_date`).
-The weekly game health (#1851) uses the same route.
+The weekly game health (#1851) is meant to move to the same route; that is not built yet (its section below still describes a scheduled task).
 
 ## Game health weekly
 Scheduled task `Oren game health (weekly)` (#1069 G12): Opus, effort high, Sunday 20:30 Asia/Jerusalem, a fresh session. The PC side is `tools/runner/game_health_weekly.py`

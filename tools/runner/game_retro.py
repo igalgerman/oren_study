@@ -21,7 +21,7 @@ import israel_time as IT
 
 TITLE_PREFIX = "Game retro "
 SLOT_HOUR, SLOT_MIN = 23, 30
-IDLE_H = 24
+IDLE_H = 26      # hours after the last reported SLOT (23:30), not after the upload: a late tick and the run itself fit in the 2 h of grace
 MAX_RECS = 7
 EVERY_S = 1800
 RULE = "GAME-RETRO"
@@ -116,7 +116,7 @@ def idle_due(now, last_ts, st):
     """True once per missed day: IDLE_H hours (and each further 24 h) after the last game retro, or no retro ever."""
     base = last_ts if last_ts is not None else 0
     if now - base < IDLE_H * 3600: return False
-    k = int((now - base) // (IDLE_H * 3600)) if last_ts is not None else 1
+    k = int((now - base) // 86400) if last_ts is not None else 1
     key = f"{int(base)}:{k}"
     if st.get("idle") == key: return False
     st["idle"] = key
@@ -137,8 +137,9 @@ def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, 
                 try: run_once(now, st, ask, put, log)
                 finally: st["running_at"] = 0
             (launch or (lambda f: f()))(job)
-        if idle_due(now, st.get("last_drop") or st.setdefault("since", now), st):
-            alarm(RULE + "-IDLE", "game-retro", "GAME RETRO: no report reached the private drop 24 h after the last one (the nightly PC run at 23:30 failed or "
+        base = st.get("done_slot") or slot_ts(st.setdefault("since", now))     # the slot of the last report (stable), else the slot before the first sight
+        if now - st.get("running_at", 0) > TIMEOUT_S + 120 and idle_due(now, base, st):   # never while tonight's run is still going
+            alarm(RULE + "-IDLE", "game-retro", "GAME RETRO: no report reached the private drop 26 h after the last report slot (the nightly PC run at 23:30 failed or "
                   "did not start; see watchdog.log). The inspector checks it. No owner step.")
         import urllib.parse
         q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{TITLE_PREFIX.strip()}"')

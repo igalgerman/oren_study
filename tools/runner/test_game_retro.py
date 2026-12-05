@@ -23,7 +23,7 @@ m = re.search(r"^## Game retro.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
 assert m, "cloud-tasks.md has no section 'Game retro'"
 sec = m.group(1).lower()
 for must in ("23:30", "game-retro-<date>", "private drop", "play-review", "opus", "not a claude.ai scheduled task", "no github issue",
-             "inspector", "24 h", "game-retro-idle", "never the owner"):
+             "inspector", "26 h", "game-retro-idle", "never the owner"):
     assert must in sec, f"prompt lacks: {must}"
 print("ok prompt section (PC-side, drop only)")
 
@@ -61,10 +61,10 @@ print("ok neutral text")
 slot = G.slot_ts(il(2026, 12, 5, 12, 0)); assert IT.now_il(slot).strftime("%H:%M") == "23:30"
 last = slot
 st = {}
-assert G.idle_due(last + 23 * 3600, last, st) is False
-assert G.idle_due(last + 24 * 3600, last, st) is True
-assert G.idle_due(last + 25 * 3600, last, st) is False        # once per missed day
-assert G.idle_due(last + 49 * 3600, last, st) is True         # the next missed day alarms again
+assert G.idle_due(last + 25 * 3600, last, st) is False        # 26 h grace after the slot
+assert G.idle_due(last + 26 * 3600, last, st) is True
+assert G.idle_due(last + 27 * 3600, last, st) is False        # once per missed day
+assert G.idle_due(last + 51 * 3600, last, st) is True         # the next missed day alarms again
 assert G.idle_due(last + 30 * 3600, None, {}) is True         # never a retro: alarm too
 
 # ---- run_once: the report goes to the drop only (fake claude, fake drop) ----
@@ -94,9 +94,19 @@ assert G.tick(t, st, fake_gh([]), "o/r", lambda *a: alarms.append(a), ask=lambda
 assert ran == ["game-retro-2026-12-05"] and alarms == [], (ran, alarms)       # first sight of the step: no alarm yet
 assert G.tick(t + 60, st, fake_gh([]), "o/r", lambda *a: alarms.append(a)) == "gate"
 assert G.tick(t + 24 * 3600 + 120, st, fake_gh([]), "o/r", lambda *a: alarms.append(a), ask=lambda p: (False, "down"), put=lambda *a: 200) == "ok"
-assert any(a[0] == "GAME-RETRO-IDLE" for a in alarms), alarms                  # 24 h without a new report
+assert alarms == [], alarms      # one night is not missed yet (26 h grace)
+assert G.tick(t + 27 * 3600, st, fake_gh([]), "o/r", lambda *a: alarms.append(a), ask=lambda p: (False, "down"), put=lambda *a: 200) == "ok"
+assert any(a[0] == "GAME-RETRO-IDLE" for a in alarms), alarms                  # 26 h after the last slot with no new report
 n = len(alarms)
-assert G.tick(t + 24 * 3600 + 4000, st, fake_gh([]), "o/r", lambda *a: alarms.append(a)) == "ok" and len(alarms) == n   # once per missed day
+assert G.tick(t + 27 * 3600 + 4000, st, fake_gh([]), "o/r", lambda *a: alarms.append(a)) == "ok" and len(alarms) == n   # once per missed day
+# review FIX: a good night must not alarm: yesterday's report at 23:36, today's first tick 23:59 starts a DEFERRED job (a thread), the idle check runs at once
+alarms = []; stg = {}; deferred = []
+y = il(2026, 12, 5, 23, 36)
+assert G.tick(y, stg, fake_gh([]), "o/r", lambda *a: alarms.append(a), ask=lambda p: (True, "R"), put=lambda n, tx: 200) == "ok" and stg["last_drop"] == y
+assert G.tick(il(2026, 12, 6, 23, 59), stg, fake_gh([]), "o/r", lambda *a: alarms.append(a), launch=deferred.append, ask=lambda p: (True, "R"), put=lambda n, tx: 200) == "ok"
+assert alarms == [] and len(deferred) == 1, (alarms, len(deferred))
+deferred[0]()
+assert stg["done_slot"] == int(G.slot_ts(il(2026, 12, 6, 23, 59))) and alarms == []
 launched = []
 assert G.tick(t + 40 * 3600, {"last": 0}, fake_gh([]), "o/r", lambda *a: None, launch=launched.append) == "ok" and len(launched) == 1   # off the watchdog thread
 # old 'Game retro <date>' issues: unanswered lines still reported once
