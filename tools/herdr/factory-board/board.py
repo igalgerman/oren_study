@@ -248,6 +248,19 @@ def _projects(gh, r=None, running=None):
     if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
 
+def _split_check(gh, rows):
+    """#2416: one source of truth for the split (the labels core / game). -> {mismatch, game_labelled, alarm} or None without a cache.
+    mismatch = open issues with no game label whose title or body names a game path (oren2/): filed on the wrong side. alarm = the game row
+    shows fewer issues than the open game-labelled ones (counted again here straight from the labels)."""
+    if not isinstance(gh, dict) or not isinstance(gh.get("open"), list): return None
+    op = [i for i in gh["open"] if isinstance(i, dict)]
+    lab = [i for i in op if _names(i) & GAME_LABELS]
+    mis = sorted(i["number"] for i in op if isinstance(i.get("number"), int) and not _names(i) & GAME_LABELS
+                 and "oren2/" in f"{i.get('title') or ''} {i.get('body') or ''}")
+    g = next((x for x in rows or [] if x.get("kind") == "game"), None)
+    shown = g.get("issues") if g else None
+    return {"mismatch": mis, "game_labelled": len(lab), "alarm": isinstance(shown, int) and shown < len(lab)}
+
 def _side(r, names):
     """#1413: the project name an item belongs to (the game project with label core / game, else the registry's default); '' when no registry."""
     if not r: return ""
@@ -521,6 +534,9 @@ def build(runs, now=None, alive=None, windows=None):
     lanes = _lanes(runs, now, alive, windows)
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
+    split = _split_check(gh, proj_rows)
+    alarms = _alarms(runs, now)
+    if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes),
             "prs": prs, "merged": merged, "moving": moving,
@@ -528,7 +544,7 @@ def build(runs, now=None, alive=None, windows=None):
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
-            "alarms": _alarms(runs, now),
+            "alarms": alarms, "split_check": split,
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci),
             "usage": u,
