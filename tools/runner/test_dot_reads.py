@@ -56,6 +56,14 @@ OQ._state = lambda: {"texts": {"abcd12345678": {"text": "use the api key sk-ant-
 put(now, open=[q])
 t = DR.answer("owner_questions_open", now=now); check("withheld" in t and "playlog" not in t and "sk-ant" not in t, "secret / play data replaced: " + t)
 
+# 3b. the kid's name (a dummy one from the names file) in a question text and in a bug title: withheld
+import dot_request
+dot_request._names = lambda: ["Dummykid"]
+OQ._state = lambda: {"texts": {"abcd12345678": {"text": "Does Dummykid like this?"}}}
+put(now, open=[q, {"number": 11, "title": "Dummykid crash", "labels": [{"name": "P1"}, {"name": "bug"}], "createdAt": "2026-12-01T00:00:00Z", "body": "", "state": "OPEN"}])
+t = DR.answer("owner_questions_open", now=now); check("withheld" in t and "Dummykid" not in t, "kid name in question text withheld: " + t)
+check(DR._line("Dummykid crash") .startswith("withheld"), "kid name in an issue title withheld")
+
 # 4. no power over gates or merges: the module has no write path at all
 src = inspect.getsource(DR)
 check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "owner_q.gate", "record_answer", "write_text", "merge(")), "dot_reads has no subprocess, write, gate or merge call")

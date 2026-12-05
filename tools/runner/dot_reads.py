@@ -9,7 +9,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import ghcache, eta as E, owner_q as OQ, slack_bridge as B
 
-def _line(t): return "withheld (matched a privacy rule)" if B.scan(t) else B.clean(" ".join(str(t).split()), 160)
+def _kid_names():
+    import dot_request                                 # the one place that reads the kid names (private file + KID_NAME secret)
+    return dot_request._names()
+
+def _line(t, names=None): return "withheld (matched a privacy rule)" if B.scan(t, _kid_names() if names is None else names) else B.clean(" ".join(str(t).split()), 160)
 
 def _age(c, now): return int((now - c.get("ts", 0)) / 60)
 
@@ -68,7 +72,8 @@ def answer(op, number=None, now=None, cache=None):
     if state != "ok": return f"cache {state}" + (f" ({age // 60} min old)" if age else "") + ": the watchdog cache cannot answer now"
     c = ghcache.load()
     fn = {"ci_state": lambda: ci_state(c, number, now), "open_bugs": lambda: open_bugs(c, now), "owner_questions_open": lambda: owner_questions_open(c, now)}[op]
-    return "\n".join(_line(l) for l in fn())
+    nm = _kid_names()
+    return "\n".join(_line(l, nm) for l in fn())
 
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
