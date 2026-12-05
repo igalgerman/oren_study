@@ -9,6 +9,7 @@ Output: .runs/usage_report.txt (one line appended per day) + the line to the orc
 import json, os, time
 from pathlib import Path
 import usage_monitor as M
+import lane_cost   # #2437: the burn definition shared with the governor
 import pace   # #1337: the daily target lives in pace.py + config usage_pace_daily only
 
 HERE = Path(__file__).resolve().parent
@@ -19,6 +20,12 @@ def _cfg():
 
 DAY, DAILY_BUDGET = 86400, pace.daily(_cfg())   # the same value the governor's pace uses (config usage_pace_daily, default pace.DEFAULT_DAILY)
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")
+
+def burn_per_agent_h(hist, now, span):
+    """#2437: the SAME function the governor's cost uses (lane_cost.burn_per_agent_h). The old report number was all week points over all busy
+    hours of every pair of samples (gaps, the control use and stage runs left out of the divisor), which read about 0.14 against the governor's
+    0.31-0.62; both now count the same samples (no gap over 1 h, the control use taken out, stage runs as agents)."""
+    return lane_cost.burn_per_agent_h(hist, now, span)
 
 def window(week_reset, now):
     """pure (#1387): -> (start, label) of the window the week points are counted in: the pace day containing `now` (the SAME day boundary as the
@@ -33,7 +40,6 @@ def measures(hist, sess, now, week_reset=None):
     start, label = window(week_reset, now)
     pts = M.week_burn(hist, now, now - start)
     rows = sorted((h for h in hist if start <= h.get("at", 0) <= now), key=lambda h: h["at"])
-    hours = sum((b["at"] - a["at"]) / 3600 * (a.get("busy") or 0) for a, b in zip(rows, rows[1:]))
     day = [r for r in sess if r.get("ts", 0) >= start]       # every measure of the line uses the same window
     by = M.session_tokens(day)
     total = sum(t for _, t in by.values())
@@ -42,7 +48,7 @@ def measures(hist, sess, now, week_reset=None):
     for r in day: origin[r.get("session") or "?"] = r.get("origin") or origin.get(r.get("session") or "?", "")
     local = sum(t for s, (_, t) in by.items() if origin.get(s) == "local")
     return {"week_pts": pts, "window": label,
-            "pts_per_busy_h": pts / hours if pts is not None and hours > 0 else None,
+            "pts_per_busy_h": burn_per_agent_h(hist, now, now - start),
             "control_share": 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None,
             "inspector_share": 100.0 * sum(t for r, t in by.values() if r == "inspector") / total if total else None,   # #1338: target <= 10%
             "prompt_size": sum(ctx) / len(ctx) if ctx else None,
