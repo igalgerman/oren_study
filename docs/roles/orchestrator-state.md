@@ -28,6 +28,5 @@
 - Owner cards open: 3651be861b7c (merge OK PR 2343 head f286947, issue 2328; valid; older duplicate 09249aa4c2c5 closed with a not-an-owner-answer marker, may still need the watchdog to post it) and 32f12ca8b6ab (2330 Dot scope). Inspector asks the owner. PR 2343 is Tier R (tests.yml): only his OK; merge.py was denied by auto mode: do not retry.
 - Roy items: 5 packets 2387 2388 2389 2391 ready (no blocks), 2390 items 12-13 blocked by chess 2382, 2392 checkers, 2393 backgammon ready. Parent roadmap: new 2397 (catalog), 2398 (device receipts), 2399 (timed pause, topic next, plan preview), all blocked by 2330; Dot access to reminders/plan/next has NO issue (needs owner scope). Reply sent to inspector.
 - PR 2359 (2329): FIX round 2 running (idle alarm to Slack+Dot, fake-sender test), then re-review. PR 2364 (2354): fix round for test_head_moved running. PR 2376 (2274) merge armed. PR 2373 (2271) FIX. PR 2296 (2239): review PASS but conflict; blocked labels removed, cloud fix to merge main started 19:00; then re-review + TEST. 
-- Cap 8 stays until 2328 and 2329 merged. Slack bridge old code (#2008): do NOT restart until executor posts the 1963/2040 table (live run to 23:11); then kill pid in .runs/slack_bridge.beat.
 - gh GraphQL rate limited: use REST.
 - 19:10: PR 2296 (2239) cloud fix running (merge main, preview). Background handoff save was started 19:01.
