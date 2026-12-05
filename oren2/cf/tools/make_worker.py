@@ -691,7 +691,21 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  return new Response('Not found',{status:404});}};
 '''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
 js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
-js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8'))
+# #2397 tools/list = the typed catalog (oren2/parent_actions.json), built by the same rule as tools/parent_actions.py mcp_tools()
+_pa=json.loads((d.parent/'parent_actions.json').read_text(encoding='utf-8'))['actions']
+_tm={'str':'string','id':'string','int':'integer','enum':'string'}
+def _tool(k,e):
+  pr,rq={},[]
+  for n,sp in e['params'].items():
+    pr[n]={'type':_tm[sp['type']]}
+    if sp['type']=='enum': pr[n]['enum']=sp['values']
+    if sp.get('desc'): pr[n]['description']=sp['desc']
+    if not sp.get('optional'): rq.append(n)
+  sc={'type':'object','properties':pr}
+  if rq: sc['required']=rq
+  return {'name':k,'description':e['mcp']['desc'],'inputSchema':sc}
+MCPT=json.dumps([_tool(k,e) for k,e in _pa.items() if e.get('mcp')],ensure_ascii=False)
+js=js.replace('/*MCP_PART*/',(d/'tools'/'mcp_part.js').read_text(encoding='utf-8').replace('/*PA_TOOLS*/[]',MCPT))
 js=js.replace('/*PARENTPUSH_PART*/',(d/'tools'/'parentpush_part.js').read_text(encoding='utf-8'))
 # #1379 the owner console (page, api, github hook) lives in INFRA, tools/console/ (CONSOLE_DIR overrides). A game-only checkout has none: its worker
 # answers the console routes with 404 (tests and previews of the game); deploy.sh refuses to deploy such a build to production.

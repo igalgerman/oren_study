@@ -1,0 +1,240 @@
+{
+ "panel_actions": {
+  "reminder": {
+   "file": "oren2/health.js",
+   "needle": "k:'msg'",
+   "label": "תזכורת"
+  },
+  "plan": {
+   "file": "oren2/pday.js",
+   "needle": "k:'now'",
+   "label": "שינוי תוכנית"
+  },
+  "pause": {
+   "file": "oren2/talents.js",
+   "needle": "function stopNow",
+   "label": "עצירה להיום"
+  },
+  "limits": {
+   "file": "oren2/talents.js",
+   "needle": "function grant",
+   "label": "הגבלות זמן"
+  }
+ },
+ "actions": {
+  "get_day_summary": {
+   "tier": "read",
+   "enabled": false,
+   "reversible": false,
+   "undo": "none",
+   "params": {
+    "day": {
+     "type": "str",
+     "max": 10,
+     "optional": true,
+     "desc": "YYYY-MM-DD, default today"
+    }
+   },
+   "maps_to": "get_day_summary",
+   "mcp": {
+    "desc": "Summary of one day of {{KID_NAME_EN}}'s play: minutes, sessions, questions, right/wrong, per-mission results, help used, errors. Default today."
+   },
+   "note": "mcp read tool (whitelisted fields only)"
+  },
+  "get_play_log": {
+   "tier": "read",
+   "enabled": false,
+   "reversible": false,
+   "undo": "none",
+   "params": {
+    "day": {
+     "type": "str",
+     "max": 10,
+     "optional": true,
+     "desc": "YYYY-MM-DD, default: any day"
+    },
+    "limit": {
+     "type": "int",
+     "min": 1,
+     "max": 200,
+     "optional": true,
+     "desc": "1-200, default 50"
+    }
+   },
+   "maps_to": "get_play_log",
+   "mcp": {
+    "desc": "The newest raw play events (missions opened, questions, answers with right/wrong and time, help, errors), newest first. Optional day and limit (max 200)."
+   },
+   "note": "mcp read tool (whitelisted fields only)"
+  },
+  "get_progress": {
+   "tier": "read",
+   "enabled": false,
+   "reversible": false,
+   "undo": "none",
+   "params": {},
+   "maps_to": "get_progress",
+   "mcp": {
+    "desc": "{{KID_NAME_EN}}'s progress: gems, mission stars, minutes per day (last 14 days), learning levels."
+   },
+   "note": "mcp read tool (whitelisted fields only)"
+  },
+  "pause_today": {
+   "tier": "safe",
+   "enabled": true,
+   "reversible": true,
+   "undo": "resume_today",
+   "params": {},
+   "note": "mcp pause_today -> set.lim.today",
+   "maps_to": "pause_today",
+   "mcp": {
+    "desc": "Stop play for today (today's limit = what he has already played). Back to normal tomorrow, or call resume_today."
+   },
+   "label": "עצירה להיום"
+  },
+  "pause_timed": {
+   "tier": "safe",
+   "enabled": true,
+   "reversible": true,
+   "undo": "resume_today",
+   "params": {
+    "minutes": {
+     "type": "int",
+     "min": 1,
+     "max": 240
+    }
+   },
+   "note": "mcp pause_today + set.lim.resume_at",
+   "maps_to": "pause_today"
+  },
+  "next_by_topic": {
+   "tier": "confirm",
+   "enabled": true,
+   "reversible": true,
+   "undo": "change_plan(undo)",
+   "plan": true,
+   "params": {
+    "topic": {
+     "type": "id"
+    }
+   },
+   "note": "mcp change_plan add/up -> set.pc, chosen by topic",
+   "maps_to": "change_plan"
+  },
+  "resume_today": {
+   "tier": "safe",
+   "enabled": false,
+   "reversible": true,
+   "undo": "pause_today",
+   "params": {},
+   "note": "mcp resume_today -> set.lim.today",
+   "maps_to": "resume_today",
+   "mcp": {
+    "desc": "Undo pause_today: today's limit goes back to the regular daily limit."
+   },
+   "label": "חזרה לרגיל"
+  },
+  "send_message": {
+   "tier": "confirm",
+   "enabled": false,
+   "reversible": false,
+   "undo": "none",
+   "params": {
+    "text": {
+     "type": "str",
+     "max": 120
+    }
+   },
+   "note": "mcp send_message -> set.rem(k=msg)",
+   "maps_to": "send_message",
+   "mcp": {
+    "desc": "Parent message that the friend in the game says aloud to {{KID_NAME_EN}} (max 120 characters, Hebrew without nikud is fine). Same as the parent panel."
+   },
+   "label": "הודעה"
+  },
+  "send_reminder": {
+   "tier": "confirm",
+   "enabled": false,
+   "reversible": false,
+   "undo": "none",
+   "params": {
+    "kind": {
+     "type": "enum",
+     "values": [
+      "water",
+      "toilet",
+      "eat"
+     ]
+    },
+    "in_minutes": {
+     "type": "int",
+     "min": 0,
+     "max": 60,
+     "optional": true,
+     "desc": "0-60, default 0"
+    }
+   },
+   "note": "mcp send_reminder -> set.rem",
+   "maps_to": "send_reminder",
+   "mcp": {
+    "desc": "A reminder for {{KID_NAME_EN}}: water, toilet or eat, now or in up to 60 minutes. Same as the parent panel."
+   },
+   "label": "תזכורת"
+  },
+  "change_plan": {
+   "tier": "confirm",
+   "enabled": false,
+   "reversible": true,
+   "undo": "change_plan(undo)",
+   "params": {
+    "op": {
+     "type": "enum",
+     "values": [
+      "drop",
+      "add",
+      "up",
+      "down",
+      "off",
+      "know",
+      "reset",
+      "new"
+     ]
+    },
+    "mission": {
+     "type": "id",
+     "optional": true
+    }
+   },
+   "note": "mcp change_plan -> set.pc",
+   "maps_to": "change_plan",
+   "mcp": {
+    "desc": "Change today's mission plan like the parent panel: drop/add/up/down a mission, off (a topic not today), know (he knows this level), reset (back to the regular plan) or new (a new path). 'mission' = the mission/step id for drop, add, up, down, know; the topic id for off."
+   },
+   "label": "שינוי תוכנית"
+  },
+  "skip_now": {
+   "tier": "confirm",
+   "enabled": false,
+   "reversible": true,
+   "undo": "change_plan(undo)",
+   "params": {},
+   "note": "panel skip current mission -> set.pc(k=now), #614",
+   "maps_to": "plan"
+  },
+  "grant_time": {
+   "tier": "confirm",
+   "enabled": false,
+   "reversible": true,
+   "undo": "pause_today",
+   "params": {
+    "minutes": {
+     "type": "int",
+     "min": 1,
+     "max": 60
+    }
+   },
+   "note": "panel grant more time -> set.lim.today",
+   "maps_to": "limits"
+  }
+ }
+}

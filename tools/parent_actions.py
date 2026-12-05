@@ -1,7 +1,6 @@
 """#2204 first safe slice: a typed catalog of parent actions + a validator that executes nothing unknown.
 
-Design: docs/design/2204-parent-actions.md. Local and SYNTHETIC only: this module has no network, no key, no file
-access and imports nothing of the game; the "state" is a plain dict shaped like a family save (set.lim, time, set.audit).
+Design: docs/design/2204-parent-actions.md. Local and SYNTHETIC only: no network, no key; it reads only the one catalog file oren2/parent_actions.json (#2397); the "state" is a plain dict shaped like a family save (set.lim, time, set.audit).
 It is NOT wired to the Dot or to production. A future Dot write is a separately reviewed owner-only allow-list.
 
 Public seams:
@@ -13,7 +12,9 @@ A request is {id, action, params, owner, target}. Anything else (extra field, wr
 target, a repeated id, an action that is not enabled in this slice) is refused with a reason and changes nothing but the audit.
 """
 import copy
+import json
 import re
+from pathlib import Path
 
 SYNTH_OWNER = "synthetic-owner"     # the verified parent id of the test (a real run would read it from an owner-only allow-list)
 SYNTH_TARGET = "synthetic-kid"      # the one child profile the action may touch
@@ -25,35 +26,74 @@ ID_RE = re.compile(r"^[\w.:-]{1,40}$")
 #       owner_only = never through the Dot (money, secrets, deletes ...): not in this catalog at all
 # enabled: only what the first slice runs; the rest is the typed design, refused as not_enabled until a reviewed issue turns it on.
 # maps_to: the existing parent command it reuses (inventory in the design note).
-_CATALOG = {
-    "pause_today":  {"tier": "safe", "enabled": True, "reversible": True, "undo": "resume_today", "params": {},
-                     "maps_to": "mcp pause_today -> set.lim.today"},
-    # #2399: timed pause = pause_today that resumes by itself at now+minutes (tick), exact undo ends it early
-    "pause_timed":  {"tier": "safe", "enabled": True, "reversible": True, "undo": "resume_today",
-                     "params": {"minutes": {"type": "int", "min": 1, "max": 240}},
-                     "maps_to": "mcp pause_today + set.lim.resume_at"},
-    # #2399: next activity by topic name = move the first not-done mission of that topic to the front of the plan
-    "next_by_topic": {"tier": "confirm", "enabled": True, "reversible": True, "undo": "change_plan(undo)", "plan": True,
-                      "params": {"topic": {"type": "id"}}, "maps_to": "mcp change_plan add/up -> set.pc, chosen by topic"},
-    "resume_today": {"tier": "safe", "enabled": False, "reversible": True, "undo": "pause_today", "params": {},
-                     "maps_to": "mcp resume_today -> set.lim.today"},
-    "send_message": {"tier": "confirm", "enabled": False, "reversible": False, "undo": "none",
-                    "params": {"text": {"type": "str", "max": 120}}, "maps_to": "mcp send_message -> set.rem(k=msg)"},
-    "send_reminder": {"tier": "confirm", "enabled": False, "reversible": False, "undo": "none",
-                      "params": {"kind": {"type": "enum", "values": ["water", "toilet", "eat"]},
-                                 "in_minutes": {"type": "int", "min": 0, "max": 60}}, "maps_to": "mcp send_reminder -> set.rem"},
-    "change_plan":  {"tier": "confirm", "enabled": False, "reversible": True, "undo": "change_plan(undo)",
-                     "params": {"op": {"type": "enum", "values": ["drop", "add", "up", "down", "off", "know", "reset", "new"]},
-                                "mission": {"type": "id", "optional": True}}, "maps_to": "mcp change_plan -> set.pc"},
-    "skip_now":     {"tier": "confirm", "enabled": False, "reversible": True, "undo": "change_plan(undo)", "params": {},
-                     "maps_to": "panel skip current mission -> set.pc(k=now), #614"},
-    "grant_time":   {"tier": "confirm", "enabled": False, "reversible": True, "undo": "pause_today",
-                     "params": {"minutes": {"type": "int", "min": 1, "max": 60}}, "maps_to": "panel grant more time -> set.lim.today"},
-}
+_DATA = json.loads((Path(__file__).resolve().parent.parent / "oren2" / "parent_actions.json").read_text(encoding="utf-8"))
+_CATALOG = _DATA["actions"]            # #2397: ONE catalog file; the panel labels and the MCP tools/list are built from it too
+PANEL_ACTIONS = _DATA["panel_actions"]  # panel action key -> {file, needle, label}: where the panel does it (checked by check())
 
 
 def catalog():
     return {k: {**v, "params": dict(v["params"])} for k, v in _CATALOG.items()}
+
+
+def check(root=None):
+    """#2397: the list of mismatches (empty = fine). Every MCP tool the worker lists is a catalog entry (and the reverse);
+    every entry's maps_to is an MCP tool of the catalog or a panel action whose code really exists in its file."""
+    root = Path(root) if root else Path(__file__).resolve().parent.parent
+    bad = []
+    tools = {k for k, e in _CATALOG.items() if e.get("mcp")}
+    src = (root / "oren2" / "cf" / "tools" / "mcp_part.js").read_text(encoding="utf-8")
+    if "/*PA_TOOLS*/" not in src:
+        bad.append("mcp_part.js does not read the catalog (no /*PA_TOOLS*/)")
+    if re.search(r"\{name:'[a-z_]+',description:", src):
+        bad.append("mcp_part.js still lists a tool by hand")
+    for t in sorted(tools):
+        if not re.search(r"case '%s'|name==='%s'|'%s'" % (t, t, t), src):
+            bad.append("catalog MCP tool %s has no handler in mcp_part.js" % t)
+    for m in set(re.findall(r"name==='([a-z_]+)'", src)) | set(re.findall(r"case '([a-z_]+)'", src)):
+        if re.match(r"(get|send|change|pause|resume)_", m) and m not in tools:
+            bad.append("MCP handler %s is not a catalog entry" % m)
+    for k, e in _CATALOG.items():
+        m = e.get("maps_to")
+        if not m:
+            continue
+        if m in PANEL_ACTIONS:
+            pa = PANEL_ACTIONS[m]
+            f = root / pa["file"]
+            if not f.is_file() or pa["needle"] not in f.read_text(encoding="utf-8"):
+                bad.append("%s: panel action %s not found in %s" % (k, m, pa["file"]))
+        elif m not in tools:
+            bad.append("%s: maps_to %s is neither an MCP tool nor a panel action" % (k, m))
+    lab = (root / "oren2" / "health.js").read_text(encoding="utf-8")
+    if "/*PA_LABELS*/" not in lab:
+        bad.append("health.js panel log does not read the catalog labels (no /*PA_LABELS*/)")
+    return bad
+
+
+def mcp_tools():
+    """The MCP tools/list shape built from the catalog (mcp_part.js gets the same through /*PA_TOOLS*/)."""
+    out = []
+    tmap = {"str": "string", "id": "string", "int": "integer", "enum": "string"}
+    for k, e in _CATALOG.items():
+        if not e.get("mcp"):
+            continue
+        props, req = {}, []
+        for n, sp in e["params"].items():
+            props[n] = {"type": tmap[sp["type"]]}
+            if sp["type"] == "enum":
+                props[n]["enum"] = sp["values"]
+            if sp.get("desc"):
+                props[n]["description"] = sp["desc"]
+            if not sp.get("optional"):
+                req.append(n)
+        sch = {"type": "object", "properties": props}
+        if req:
+            sch["required"] = req
+        out.append({"name": k, "description": e["mcp"]["desc"], "inputSchema": sch})
+    return out
+
+
+def panel_labels():
+    return {k: e["label"] for k, e in _CATALOG.items() if e.get("label")}
 
 
 def _param_ok(spec, v):

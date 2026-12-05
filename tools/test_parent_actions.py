@@ -144,3 +144,22 @@ print("ok plan preview")
 # 11. nothing else got enabled by accident
 assert sorted(k for k, e in PA.catalog().items() if e["enabled"]) == ["next_by_topic", "pause_timed", "pause_today"]
 print("ALL OK")
+
+# 9. #2397 one typed catalog: every MCP tool is a catalog entry and the reverse; every maps_to is an MCP tool or a real panel action
+bad = PA.check()
+assert bad == [], "catalog mismatches: " + "; ".join(bad)
+import shutil, tempfile
+with tempfile.TemporaryDirectory() as td:       # the check really fails (with the list) when a tool or a panel action drifts
+    for rel in ("oren2/cf/tools/mcp_part.js", "oren2/health.js", "oren2/pday.js", "oren2/talents.js"):
+        dst = Path(td) / rel; dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(Path(__file__).resolve().parent.parent / rel, dst)
+    assert PA.check(td) == []
+    m = Path(td) / "oren2/cf/tools/mcp_part.js"
+    m.write_text(m.read_text(encoding="utf-8") + "\nif(name==='send_secret'){}\n", encoding="utf-8")
+    t = Path(td) / "oren2/pday.js"; t.write_text("// emptied", encoding="utf-8")
+    bad = PA.check(td)
+    assert any("send_secret" in b for b in bad) and any("panel action" in b for b in bad), bad
+names = [t["name"] for t in PA.mcp_tools()]
+assert sorted(names) == sorted(["get_day_summary", "get_play_log", "get_progress", "send_message", "send_reminder", "change_plan", "pause_today", "resume_today"]), names
+assert PA.panel_labels()["pause_today"] == "עצירה להיום"
+print("ok one catalog (MCP tools, panel labels, maps_to)")
