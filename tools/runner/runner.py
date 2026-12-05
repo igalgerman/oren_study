@@ -623,6 +623,7 @@ def _merge_ok_state(pr, head, issues):
     import merge_ok; return merge_ok.gate_state(pr, head, issues)
 MERGE_OK = _merge_ok_state          # tests swap in a fake (#904)
 
+# #1945 ONE exception: a .github/workflows/*.yml diff that only changes timeout-minutes / retry-attempt caps (numbers; no other line, step, secret, trigger or permission) is not Tier R (caps_only_patch); it still needs the review PASS.
 # #1390: paths that make a PR Tier R (owner-merge) with no label at all: the merge gate, the owner questions, the workflows, secrets
 TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/owner_q.py", "tools/runner/qwin.py",
                 "tools/runner/ghauth.py", "tools/split/guards.py",
@@ -632,6 +633,32 @@ def tier_r_path(path):
     """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
     p = (path or "").replace("\\", "/")
     return p.startswith(TIER_R_PATHS) or "secret" in p.lower()
+
+# #1945: the ONE exception to the workflow Tier R path: a patch whose every changed line is a timeout-minutes / retry cap with a number
+RE_CAP_LINE = re.compile(r"^\s*(timeout-minutes|max[-_]attempts|retries|retry[-_]count|attempts)\s*:\s*\d+\s*(#.*)?$", re.I)
+
+def caps_only_patch(patch):
+    """Pure (#1945): True when `patch` (a workflow's diff text) changes ONLY timeout-minutes values and retry/attempt caps (numbers) and has at
+    least one such change. Any other changed line, or a missing / empty patch -> False (stays Tier R)."""
+    if not patch: return False
+    add, rem = [], []
+    for l in patch.splitlines():
+        if l[:1] in "+-" and l[:3] not in ("+++", "---"):
+            m = RE_CAP_LINE.match(l[1:])
+            if not m: return False
+            (add if l[0] == "+" else rem).append(m.group(1).lower())
+    return bool(add) and all(add.count(k) >= rem.count(k) for k in set(rem))   # a cap may be changed or added, never only removed
+
+def tier_r_files(files, patches=None):
+    """Pure (#1945): True when any file is a Tier R path, except a workflow file whose patch is caps-only AND every file of the PR is a workflow (patches = {path: patch})."""
+    patches = patches or {}
+    paths = [(f.get("path", "") or "").replace("\\", "/") for f in files or []]
+    only_wf = bool(paths) and all(p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) for p in paths)   # a file outside the workflows: no exception
+    for p in paths:
+        if not tier_r_path(p): continue
+        if only_wf and "secret" not in p.lower() and caps_only_patch(patches.get(p)): continue
+        return True
+    return False
 
 def effective_labels(d, issue_labels, log=None):
     """Pure (#1390): the labels the merge guard judges = the PR's own + the Tier R labels of its issues + `owner-merge` for a Tier R path.
@@ -645,8 +672,17 @@ def effective_labels(d, issue_labels, log=None):
         if names is None: return labels, f"cannot read the PR issue labels of #{n}"
         for nm in names:
             if nm in ("no-automerge", "owner-merge"): add(nm)
-    if any(tier_r_path(f.get("path", "")) for f in d.get("files") or []): add("owner-merge")
+    if tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
     return labels, ""
+
+def with_patches(pr, d, log=None):
+    """#1945: when every file of the PR is a workflow, read the file patches so a caps-only diff can be told apart. A failed read leaves
+    d without patches (-> still Tier R)."""
+    fs = d.get("files") or []
+    if fs and all(f.get("path", "").startswith(".github/workflows/") for f in fs):
+        try: d["patches"] = _approver_files(pr, log)[1]
+        except (ValueError, AttributeError, TypeError, KeyError): pass
+    return d
 
 def _issue_labels(n, log=None):
     try: return [l.get("name") for l in json.loads(gh("issue", "view", str(n), "--json", "labels", log=log)[1] or "")["labels"]]
@@ -734,7 +770,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if not isinstance(d, dict):                                 # #932: a rate-limited / timed-out read is not an empty PR (it would skip the label and gate checks) and never BLOCKED
         return "cannot read PR body/labels (%s)" % unreadable_cause(js, rc_)   # #1610: a budget refusal says budget wait
     body = d.get("body") or ""
-    eff, bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
+    eff, bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad
     d["labels"] = eff; js = json.dumps(d)
     allow = False
@@ -859,7 +895,7 @@ def merge_ok_wait(pr, sha, log=None, update=None):
     except ValueError: d = None
     if not isinstance(d, dict):                                 # #1610: an unread label set is not 'no Tier R label': wait, never skip to the guard
         raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
-    d["labels"], bad = effective_labels(d, lambda n: ISSUE_LABELS(n, log), log)   # #1390
+    d["labels"], bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
     if not merge_ok.owner_labels(d.get("labels")): return
     issues = pr_issues(d.get("body"))
@@ -3315,6 +3351,9 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     try: pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
+    if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
+        text, why = fix_points(text, None if (text or "").strip() else failing_check_points(pr))
+        if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
         ok, why = fix_lock(n, pr, "cloud-fix by hand")[0]()
@@ -3394,7 +3433,39 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
         note_tokens(n, "tester", [st.get("body") or ""])           # #2051
         return st.get("body") or st["line"], st["line"]
 
+FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
+
+def fix_points(review_text, failing=None, max_lines=None):
+    """#1997: the points of a fix round. Reviewer points win; with none, the failing checks: [(name, log text)] -> each name + the last `max_lines` log
+    lines (through the secret and kid-name filter). -> (points, why): points '' = no fix round, `why` is the one log line."""
+    if (review_text or "").strip(): return review_text, ""
+    if not failing: return "", "no fix round sent: no reviewer points and no failing checks"
+    n = max_lines or FIX_TAIL_LINES
+    parts = []
+    for name, log in failing:
+        tail = "\n".join(redact(scrub.scrub(log or "")).splitlines()[-n:])
+        parts.append(f"CI check failed: {name}\n{tail}".rstrip())
+    return "No reviewer points; the CI checks failed. Fix their real cause:\n" + "\n\n".join(parts), ""
+
+def failing_check_points(pr, log=None):
+    """#1997: [(check name, log tail text)] of the failing checks of PR `pr` (`gh pr checks`, `gh run view --log-failed`); [] on any read problem."""
+    try: checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket,link", log=log)[1] or "[]")
+    except (ValueError, TypeError): return []
+    out, seen = [], {}
+    for c in checks:
+        if c.get("bucket") not in ("fail", "cancel"): continue
+        m = re.search(r"/runs/(\d+)", c.get("link") or "")
+        if m and m[1] not in seen: seen[m[1]] = (gh("run", "view", m[1], "--log-failed", log=log)[1] or "")[-20000:]
+        out.append((c.get("name", "?"), seen.get(m[1], "") if m else ""))
+    return out
+
+MISSING_LIST_RE = re.compile(r"(no|empty|missing|without|blank)\b.{0,40}\b(points?|list)\b|\b(points?|list)\b.{0,30}\b(empty|missing|blank)", re.I)
+def missing_list_question(line):
+    """#1997: a worker QUESTION that is about a missing fix point list: a runner defect for the orchestrator, never an owner card."""
+    return bool(MISSING_LIST_RE.search(line or ""))
+
 def remote_fix_prompt(n, review_text, br=None):
+    if not (review_text or "").strip(): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
@@ -3402,11 +3473,15 @@ def remote_fix_prompt(n, review_text, br=None):
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
             + review_text[-6000:] + "\n---" + TOKEN_NOTE)
 
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
     session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way."""
+    review_text, why = fix_points(review_text, failing() if failing and not (review_text or "").strip() else None)    # #1997: never an empty list
+    if not review_text:
+        log_line(f"{now()} #{n}: {why}")
+        return f"RESULT: STUCK {why}"
     mine = False
     if lock:
         mine, why = lock[0]()
@@ -3458,6 +3533,11 @@ def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep,
 
 def park_remote(n, line):
     """#135: the cloud session posted QUESTION: on the issue: park it (lane freed), the question goes to the owner, the orchestrator is told."""
+    if missing_list_question(line):                  # #1997: a runner defect (empty fix list): the orchestrator, never an owner card
+        set_labels(n, add=stuck_labels(), remove=["in-progress"])
+        gh("issue", "comment", str(n), "--body", "Runner: the cloud session asked about a missing fix point list; that is a runner defect, so it goes to the orchestrator, not the owner.")
+        tell_orchestrator(f"#{n}: its cloud session asks about a missing fix point list (runner defect, no owner card): {line[:300]}")
+        raise Parked(f"cloud session of #{n}: {line[:200]}")
     set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
     gh("issue", "comment", str(n), "--body", "Parked (cloud): the cloud session waits for the owner (its question is above). The lane is free.\n\n"
        "Answer here on the issue (or through the question window / the orchestrator): the runner sends the answer to the same session and the issue resumes.")
@@ -4249,7 +4329,7 @@ def process_locked(issue, where="local"):
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
-                                 life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped
+                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), failing=lambda: failing_check_points(pr))      # #1756: a fix session silent 60 min is stopped; #1997
                 remote_question(res)
             else:
                 out, res = agent(f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)
