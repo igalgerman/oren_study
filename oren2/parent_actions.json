@@ -3,7 +3,10 @@
   "reminder": {
    "file": "oren2/health.js",
    "needle": "k:'msg'",
-   "label": "תזכורת"
+   "label": "תזכורת",
+   "buttons": {
+    "title": "🔔 תזכורת {{KID_NAME|ל}}"
+   }
   },
   "plan": {
    "file": "oren2/pday.js",
@@ -13,12 +16,21 @@
   "pause": {
    "file": "oren2/talents.js",
    "needle": "function stopNow",
-   "label": "עצירה להיום"
+   "label": "עצירה להיום",
+   "buttons": {
+    "now": "⏹ לעצור עכשיו",
+    "end": "⏹ לסיים עכשיו"
+   }
   },
   "limits": {
    "file": "oren2/talents.js",
    "needle": "function grant",
-   "label": "הגבלות זמן"
+   "label": "הגבלות זמן",
+   "buttons": {
+    "g10": "+10 דק׳",
+    "g20": "+20 דק׳",
+    "g30": "+30 דק׳"
+   }
   }
  },
  "actions": {
