@@ -177,7 +177,7 @@ def execute(req, state, day, now, confirmed=False):
             lim["resume_to"] = prev["lim"]
             lim["resume_at"] = now + req["params"]["minutes"] * 60
     _audit(state, "run", rid, act, True, "ok", now)
-    state["set"]["audit"][-1]["prev"] = prev                                          # what undo puts back (synthetic data only)
+    state["set"].setdefault("prev", {})[rid] = prev                                   # what undo puts back: kept apart, the audit line stays free of values
     return _receipt(rid, act, True, "ok", undo=_CATALOG[act]["undo"])
 
 
@@ -193,14 +193,99 @@ def preview(req, state, day, now):
     return {"ok": rc["ok"], "reason": rc["reason"], "plan": cp["set"].get("plan") if rc["ok"] else None}
 
 
+# ---- #2398 device receipts: sent -> seen -> applied | expired (the parent sees action id and state only; the stored record also keeps the expiry time) ----
+CMD_TTL = 2 * 3600          # validity window (the old reminder 2 h rule): a command not taken by then is expired, never run late
+
+
+def _rc(state):
+    return state["set"].setdefault("rcpt", {})
+
+
+def send(req, state, now, confirmed=False, ttl=CMD_TTL):
+    """The parent side: validate, then queue the command for the kid's play device. Nothing changes yet: receipt state 'sent'."""
+    rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
+    act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
+    v = validate(req)
+    if v["ok"] and rid in _rc(state):
+        v = {"ok": False, "reason": "replay"}
+    if v["ok"] and v["tier"] != "safe" and not (v["tier"] == "confirm" and confirmed):
+        v = {"ok": False, "reason": "confirm_required"}
+    if not v["ok"]:
+        _audit(state, "send", rid, act, False, v["reason"], now)
+        return {"id": rid, "action": act, "state": "refused", "reason": v["reason"]}
+    state["set"].setdefault("cmd", []).append({"id": rid, "req": copy.deepcopy(req), "exp": now + ttl, "confirmed": bool(confirmed)})
+    _rc(state)[rid] = {"id": rid, "action": act, "state": "sent", "exp": now + ttl}
+    _audit(state, "send", rid, act, True, "sent", now)
+    return {"id": rid, "action": act, "state": "sent", "reason": "ok"}
+
+
+def _effect_visible(act, state, req, day, now):
+    """Observed effect: read the save back and compare it with the value the command must have written."""
+    lim, plan = state["set"].get("lim", {}), state["set"].get("plan", [])
+    if act in ("pause_today", "pause_timed"):
+        want = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}
+        if lim.get("today") != want:
+            return False
+        return act == "pause_today" or lim.get("resume_at") == now + req["params"]["minutes"] * 60
+    if act == "next_by_topic":
+        done = set(state["set"].get("done", []))
+        pick = next((m for m in state.get("topics", {}).get(req["params"]["topic"], []) if m not in done), None)
+        return pick is not None and bool(plan) and plan[0] == pick
+    return False
+
+
+def sweep(state, now):
+    """Expire every command whose window passed without the kid's device taking it. Changes nothing else."""
+    rc = _rc(state)
+    for c in list(state["set"].get("cmd", [])):
+        r = rc.get(c["id"])
+        if r and r["state"] == "sent" and now >= c["exp"]:
+            r["state"] = "expired"
+            state["set"]["cmd"].remove(c)
+            _audit(state, "expire", c["id"], r["action"], False, "expired", now)
+
+
+def kid_pull(state, day, now):
+    """The kid's play device (online): mark 'seen' BEFORE running, run, mark 'applied' only when the effect is visible in the save."""
+    sweep(state, now)
+    rc = _rc(state)
+    for c in list(state["set"].get("cmd", [])):
+        r = rc[c["id"]]
+        if r["state"] != "sent":
+            continue
+        r["state"] = "seen"
+        out = execute(c["req"], state, day, now, confirmed=c["confirmed"])
+        state["set"]["cmd"].remove(c)
+        if out["ok"] and _effect_visible(r["action"], state, c["req"], day, now):
+            r["state"] = "applied"
+        else:
+            r["state"] = "failed"
+
+
+def receipt(state, rid):
+    """What the parent sees: {id, action, state}. Never params, never kid data."""
+    r = _rc(state).get(rid)
+    return None if r is None else {"id": r["id"], "action": r["action"], "state": r["state"]}
+
+
 def undo(receipt_id, state, day, now):
+    r = _rc(state).get(receipt_id)
+    if r is not None and r["state"] != "applied":
+        return _receipt(receipt_id, r["action"], False, "not_applied")     # nothing ran (or already undone): nothing to put back
+    out = _undo(receipt_id, state, day, now)
+    if r is not None and out["ok"]:
+        r["state"] = "undone"
+    return out
+
+
+def _undo(receipt_id, state, day, now):
     aud = state["set"].get("audit", [])
     run = next((x for x in aud if x.get("id") == receipt_id and x.get("kind") == "run" and x.get("ok")), None)
     if run is None:
         return _receipt(receipt_id, "?", False, "no_such_receipt")
     if any(x.get("id") == receipt_id and x.get("kind") == "undo" for x in aud):
         return _receipt(receipt_id, run["action"], False, "already_undone")
-    prev = run.get("prev") or {}
+    prev = state["set"].get("prev", {}).get(receipt_id) or {}
     if "plan" in prev:
         state["set"]["plan"] = prev["plan"]
     else:
