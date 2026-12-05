@@ -639,7 +639,7 @@ function piano(back,songIdx){O.setScreen('sTal','final',back);const s=$('#sTal')
   const kb=h('div','piano');s.append(kb);
   /* #1022 free play: the first TUNE_NOTES notes are kept; one tap on שְׁמֹר puts them in the gallery (at most TUNE_MAX tunes, the oldest goes) */
   const rec=[];let sv=null;
-  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);s.append(row);
+  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);window.TAL_showBtn(row,()=>{const m=rec.length>=2?rec.slice():(T.S().tunes.slice(-1)[0]||[]);return m.length>=2?{k:'tune',m}:null;});s.append(row);
     sv.onclick=()=>{if(rec.length<2){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const L=T.S().tunes;L.push(rec.splice(0));while(L.length>T.TUNE_MAX)L.shift();O.persist();sfx.build&&sfx.build();O.floatText(sv,'נִשְׁמַר!');};}
   WHITE.forEach(m=>{const k=h('button','pw','');k.dataset.m=m;k.onpointerdown=e=>{e.preventDefault();press(m);};kb.appendChild(k);});
   Object.entries(BLACK).forEach(([m,i])=>{const k=h('button','pb2','');k.dataset.m=m;k.style.left=`calc(${(i+1)*10}% - 3%)`;k.onpointerdown=e=>{e.preventDefault();press(+m);};kb.appendChild(k);});
@@ -734,6 +734,10 @@ function artSVG(str,cls){if(!str)return '';let r='';for(let i=0;i<N*N;i++){const
   return `<svg class="${cls||'artsvg'}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect width="16" height="16" fill="#fffaf0"/>${r}</svg>`;}
 window.TAL_artSVG=s=>artSVG(s,'artsvg framed');
 const okArt=a=>typeof a==='string'&&/^[0-9a-f.]{256}$/.test(a);
+/* #2243 the show button on the draw and compose screens (same #679 flow as the building game): saves a copy for the parent panel; over the size cap the kid is told */
+function showBtn(row,make){const B=window.BW;if(!B||!B.send||O.isParentPlay)return null;const b=h('button','bigbtn blue bwshow',`<span aria-hidden="true">📤</span><span>${B.SHOWB}</span>`);
+  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}const r=B.send(it);if(r===true){b.disabled=true;b.classList.add('sent');O.floatText(b,B.SHOWSAID);O.sayNow=B.SHOWSAID;}else if(r==='big'){O.floatText(b,B.SHOWBIG);O.sayNow=B.SHOWBIG;}};row.append(b);return b;}
+window.TAL_showBtn=showBtn;
 /* --- pixel editor: 8 colours, 3 tools, one save (the saved picture hangs in the kingdom) --- */
 const EDPAL=[0,2,3,4,5,8,10,12];
 function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush',editing=null;
@@ -752,7 +756,7 @@ function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush'
   grid.onpointerdown=e=>{e.preventDefault();down=true;try{grid.setPointerCapture(e.pointerId);}catch(_){}const i=at(e);if(i>=0)paint(i);};
   grid.onpointermove=e=>{if(!down||tool==='fill')return;const i=at(e);if(i>=0)paint(i);};
   grid.onpointerup=grid.onpointercancel=()=>{down=false;};
-  const row=h('div','btnrow');const sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);
+  const row=h('div','btnrow');const sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);showBtn(row,()=>{const str=cells.join('');return /[^.]/.test(str)?{k:'art',p:str}:null;});
   sv.onclick=()=>{const str=cells.join('');if(!/[^.]/.test(str)){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const s=T.S();
     if(editing!=null&&s.art[editing]!=null)s.art[editing]=str;else{if(s.art.length>=12){s.art.shift();if(s.kpic!=null)s.kpic=s.kpic>0?s.kpic-1:null;}s.art.push(str);editing=s.art.length-1;}
     s.kpic=editing;s.artT=s.kpicT=Date.now();const first=!(s.tl['art-draw']);T.record('art-draw',3);if(first)O.addGems(10,sv);sfx.build&&sfx.build();O.burst(...O.center(grid),30);O.floatText(sv,'נִשְׁמַר!');};
