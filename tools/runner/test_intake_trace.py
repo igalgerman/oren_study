@@ -4,6 +4,7 @@ neither needs-triage nor ready-for-agent after 30 min. Synthetic data only. Run:
 import os, sys, tempfile
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="intake-runs-")   # ghcache.CACHE in a temp folder, never the live .runs
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import intake_trace as IT, dot_exec as X, dot_ops as D
@@ -35,7 +36,7 @@ check(IT.due({"open": [], "closed": []}, tr, {}, 1000 + 99 * 60) == [], "issue n
 
 # tick: Slack + dot both get the line, once; saved
 import ghcache, time
-if ghcache.CACHE.exists(): ghcache.CACHE.unlink()
+check(not str(ghcache.CACHE).startswith(str(HERE / ".runs")), "the test never touches the live .runs cache")
 H2 = tempfile.mkdtemp(prefix="intake2-"); now = time.time()
 IT.record("req009", "https://github.com/o/r/issues/77", "needs-triage", H2, now=now - 31 * 60)
 ghcache.CACHE.write_text(__import__("json").dumps({"ts": now, **cache([])}), encoding="utf-8")
