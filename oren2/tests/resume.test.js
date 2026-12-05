@@ -3,7 +3,7 @@
 const L = require('./lib'); const { chromium } = require('playwright'); const sleep = L.sleep; const path = require('path');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 (async () => { const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
-  await ctx.addInitScript(() => { window.__fast = true; });
+  await ctx.addInitScript(() => { window.__fast = true; const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} }; Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); });   // #2242 a voice log to see what the pause screen says
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await L.noCoach(p);
   await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
@@ -38,6 +38,13 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   await p.click('#btnPause'); await sleep(300);
   const pz = await p.evaluate(() => { const o = document.querySelector('.pzov'); const r = o && o.getBoundingClientRect(); return o ? { full: r.width >= innerWidth - 1 && r.height >= innerHeight - 1 && getComputedStyle(o).position === 'fixed', btn: o.querySelectorAll('button').length, txt: o.textContent, paused: document.body.classList.contains('paused') } : null; });
   ok('pause: one full-screen overlay with ONE button (continue)', pz && pz.full && pz.btn === 1 && pz.paused, JSON.stringify(pz));
+  // #2242 the kid's own pause screen says its line once when it opens (not silent, not in a loop); the line is in pregen
+  { const sp = await p.evaluate(() => { window.__fast = false; speechSynthesis.log = []; window.OREN.pauseOff(); window.OREN.pauseOn(); return 1; }); await sleep(2500);
+    const log = await p.evaluate(() => { window.__fast = true; return speechSynthesis.log.map(x => x.replace(/[\u0591-\u05C7]/g, '')); });
+    const n = log.filter(x => x.includes('עצרנו לרגע')).length;
+    ok('#2242 pause screen: the line is said once on open (not silent, not in a loop)', sp === 1 && n === 1, JSON.stringify(log));
+    const pg = require('fs').readFileSync(path.join(__dirname, '..', 'cf', 'tools', 'pregen.js'), 'utf8');
+    ok('#2242 pause screen: the line is in pregen', pg.includes("'עָצַרְנוּ לְרֶגַע.'")); }
   ok('pause: kid text with nikud', pz && /עָצַרְנוּ/.test(pz.txt) && /הַמְשֵׁךְ/.test(pz.txt), pz && pz.txt);
   await L.shot(p, { path: path.join(L.SHOTDIR, 'pause-' + L.variant + '.png') });
   ok('pause: saving the place does not touch the family save (no cloud write)', await p.evaluate(t => window.OREN.save.t === t && !('here' in JSON.parse(localStorage.getItem('oren4-v1'))), tFam));

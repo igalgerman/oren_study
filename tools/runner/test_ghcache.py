@@ -429,7 +429,9 @@ own_cache(80); G.LIMITED.unlink(missing_ok=True); G.mark_limited("app", "API rat
 a_, o_ = ident("app", []), ident("owner", [])
 assert G.call(["gh", "issue", "comment", "5", "--body", "x"], a_, sleep=fsleep, alt=o_, now=time.time()) == (0, "owner") and not a_.got, "owner at 80%: a write goes"
 a_, o_ = ident("app", []), ident("owner", [])
-assert G.call(["gh", "api", "graphql", "-f", "query=q"], a_, sleep=fsleep, alt=o_, now=time.time())[0] == 0 and not o_.got, "a plain read never uses the owner login"
+assert G.call(["gh", "api", "graphql", "-f", "query=q"], a_, sleep=fsleep, alt=o_, now=time.time()) == (0, "owner"), "#2270: a GraphQL read goes to the owner login at once while the app's GraphQL is refused"
+a_, o_ = ident("app", []), ident("owner", [])
+assert G.call(["gh", "api", f"repos/{R}/issues/5"], a_, sleep=fsleep, alt=o_, now=time.time()) == (0, "app") and not o_.got, "#2270: a REST read is not blocked by a GraphQL refusal"
 with G.gate_read():
     a_, o_ = ident("app", []), ident("owner", [])
     assert G.call(["gh", "api", "graphql", "-f", "query=q"], a_, sleep=fsleep, alt=o_, now=time.time()) == (0, "owner"), "a gate read may"
@@ -442,7 +444,7 @@ with G.gate_read():
 own_cache(80); c = G.load(); c["ts"] = time.time() - 400; G._save(c); G.LIMITED.unlink(missing_ok=True); G.mark_limited("app", "API rate limit already exceeded", now=time.time())
 assert G.call(["gh", "pr", "view", "30", "--json", "mergeable", "--repo", R], nogh, alt=nogh)[0] == 0, "a 400 s old cache serves a limited app's read"
 c["ts"] = time.time() - 700; G._save(c)
-a_ = ident("app", []); assert G.call(["gh", "pr", "view", "30", "--json", "mergeable", "--repo", R], a_, sleep=fsleep, alt=ident("owner", []))[0] == 0 and a_.got, "older than 10 min: a real call"
+a_, o_ = ident("app", []), ident("owner", []); assert G.call(["gh", "pr", "view", "30", "--json", "mergeable", "--repo", R], a_, sleep=fsleep, alt=o_)[0] == 0 and o_.got and not a_.got, "older than 10 min: a real call (#2270: the owner login at once)"
 G.LIMITED.unlink(missing_ok=True)
 print("ok #911 owner login: writes and gate reads only, above 50%")
 # 5. dashboard: a recent 'already exceeded' answer is the real state
@@ -1019,3 +1021,41 @@ assert B2.pct("app", NOW + 61) == 98 and B2.level("app", NOW + 61) == "normal", 
 B2.observe_gql("app", 1000, 5000, None, now=NOW + 70)            # a newer real answer is low again: it counts
 assert B2.pct("app", NOW + 71) == 20, B2.pct("app", NOW + 71)
 print("ok #2185 live remaining count")
+
+# ---------- #2270: per-resource limit, owner fallback for reads, CLI mode, caller log ----------
+G.LIMITED.unlink(missing_ok=True); G.RUNS.joinpath("gh_limited.log").unlink(missing_ok=True)
+own_cache(80)
+slept.clear()
+rd = ["gh", "issue", "list", "--json", "number", "--repo", R + "x"]          # not answerable from the cache
+# a GraphQL refusal on the first read: owner answers at once, no sleep, and the marker is graphql only
+a_, o_ = ident("app", [LIM]), ident("owner", [])
+assert G.call(rd, a_, sleep=fsleep, alt=o_, now=time.time()) == (0, "owner") and slept == [], (slept,)
+assert G.is_limited("app", res="graphql") and not G.is_limited("app", res="core") and G.is_limited("app"), "marker per resource"
+a_, o_ = ident("app", []), ident("owner", [])
+r_ = G.call(["gh", "api", f"repos/{R}/pulls"], a_, sleep=fsleep, alt=o_, now=time.time()); assert r_ == (0, "app"), (r_, G._limits())
+log_ = G.RUNS.joinpath("gh_limited.log").read_text(encoding="utf-8")
+assert "app graphql" in log_ and "caller=" in log_, log_
+# a REST refusal marks core only
+G.LIMITED.unlink(missing_ok=True)
+G.mark_limited("app", "API rate limit exceeded for user", now=time.time(), res="core", caller="x:y")
+assert G.is_limited("app", res="core") and not G.is_limited("app", res="graphql") and "caller=x:y" in G.RUNS.joinpath("gh_limited.log").read_text(encoding="utf-8")
+G.LIMITED.unlink(missing_ok=True)
+# cli_mode: no sleeps and a deadline
+assert G.waiting_allowed()
+with G.cli_mode():
+    assert not G.waiting_allowed() and G.quick_left() is not None and G.quick_left() <= G.CLI_S
+assert G.waiting_allowed() and G.quick_left() is None
+print("ok #2270 per-resource limit, owner fallback for reads, cli_mode, caller log")
+# #2304: a marker whose res entry is a string (older format) never raises: limited for everything until its time
+import json as _j
+G.LIMITED.write_text(_j.dumps({"until": {"app": time.time() + 60}, "res": {"app": "graphql"}}), encoding="utf-8")
+assert G.is_limited("app", None, "graphql") and G.is_limited("app", None, "core")
+G.LIMITED.write_text("", encoding="utf-8"); assert not G.is_limited("app", None, "graphql")
+G.LIMITED.unlink(missing_ok=True)
+print("ok #2304 malformed marker")
+# #2304: the writer repairs a string res entry
+G.LIMITED.write_text(_j.dumps({"until": {}, "res": {"app": "graphql"}}), encoding="utf-8")
+G.mark_limited("app", "GraphQL: API rate limit already exceeded", time.time(), "graphql")
+assert isinstance(_j.loads(G.LIMITED.read_text(encoding="utf-8"))["res"]["app"], dict)
+G.LIMITED.unlink(missing_ok=True)
+print("ok #2304 writer repairs string entry")

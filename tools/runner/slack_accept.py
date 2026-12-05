@@ -181,8 +181,8 @@ def slack_history(conf=None):
 
 WINDOW_S = 6 * 3600      # #2046 the dot answers only after the owner prompts it (its wake), so a row waits hours, not 120 s
 
-def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=120, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None):
-    """-> rows like run(). Every request goes through the bridge's own outbox in the REAL runs folder; the proof is ITS log and state, for THIS run's ids.
+def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=120, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None, on_row=None, on_start=None):
+    """-> rows like run(). #2085 on_start(n, name, until_ts) before a row waits, on_row(rows_so_far) as each row ends. Every request goes through the bridge's own outbox in the REAL runs folder; the proof is ITS log and state, for THIS run's ids.
     An unreadable or half-written state is 'unknown', never an answer. A step that needs the owner waits up to owner_wait_s.
     #2046 a late answer inside the window (after late_s) is WORKING and says 'answered late'; no answer when the window ends is NOT WORKING, 'never answered'."""
     runs = Path(runs or REAL_RUNS)
@@ -303,6 +303,7 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=1
     out = []
     for (n, name, _), fn in zip(SCENARIOS, (l1, l2, l3, l4, l5, l6, l7, l8)):
         t0 = clock(); row_end[0] = t0 + (owner_wait_s if n == 4 else wait_s)
+        if on_start: on_start(n, name, row_end[0])
         try: res, ev, why = fn()
         except Exception as e: res, ev, why = BAD, "", f"{type(e).__name__}: {e}"
         win = owner_wait_s if n == 4 else wait_s
@@ -310,6 +311,7 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=1
         if res == OK and dt > late_s and n <= 5: ev += f" (answered late, after {dt:.0f} s)"
         elif res == BAD and n <= 5 and re.search(r"within \d+ s", why): ev = (ev + "; " if ev else "") + f"posted, never answered in the {win // 3600 if win >= 3600 else win}{' h' if win >= 3600 else ' s'} window"
         out.append((n, name, res, round(dt, 2), ev, why))
+        if on_row: on_row(list(out))
     return out
 
 # ---------- the table ----------
@@ -359,7 +361,15 @@ def main(argv):
         c, s = deliver(text); print(f"delivered: console {'yes' if c else 'NO'}, Slack DM {s}")
         return 0 if c and s == "posted" else 1
     stamp = utf8run.run([sys.executable, str(HERE / "israel_time.py")], capture_output=True).stdout.strip() or "unknown"
-    res = live() if a.live else run()
+    on_row = on_start = None
+    if a.live:      # #2085: each row is on disk and on stdout as soon as it ends; a killed run keeps the rows so far
+        def on_row(rows):
+            n, name, r, s_, ev, why = rows[-1]; print(f"row {n} {name}: {r} {ev or why}", flush=True)
+            if a.report: p = Path(a.report); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(table(rows, stamp, "live, partial: run not finished"), encoding="utf-8", newline="\n")
+        def on_start(n, name, end):
+            until = time.strftime("%H:%M:%S", time.localtime(end)); print(f"row {n} {name}: waiting until {until}", flush=True)
+            if a.report: p = Path(a.report); p.parent.mkdir(parents=True, exist_ok=True); Path(str(p) + ".progress").write_text(f"waiting: row {n} {name}, until {until}\n", encoding="utf-8")
+    res = live(on_row=on_row, on_start=on_start) if a.live else run()
     t = table(res, stamp, "live" if a.live else "fake events, real bridge")
     if a.report: p = Path(a.report); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(t, encoding="utf-8", newline="\n")      # only on request: no stray file
     print(t)

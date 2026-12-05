@@ -87,6 +87,27 @@ def test_skips_and_limits():
     s["issues"][0]["labels"].remove("needs-orchestrator"); s["issues"][0]["labels"].remove("P0"); s["issues"][0]["labels"].append("P1")
     assert [a[0] for a in ob.label_rules(s, [])] == ["fix_labels"]
 
+def test_no_make_ready_with_open_blocker():     # #2225
+    blocked = issue(2156, "P2", "blocked", "needs-orchestrator", body="Blocked by: #1827")
+    blocked["touched_min_ago"] = 60
+    def S(*extra): return {**snap(blocked, *extra), "orchestrator": "idle", "orchestrator_idle_min": 40}
+    assert ob.rules(S(issue(1827, "P2", "in-progress"))) == []                 # blocker open: no make_ready
+    assert [a[0] for a in ob.rules(S())] == ["make_ready"]                      # blocker closed (not in the open snapshot)
+    assert [a[0] for a in ob.rules(S(issue(1827, "later")))] == ["make_ready"]  # 'later' blocker counts as done
+
+def test_single_start_refuses_open_blocker():   # #2225
+    logs, labels, ran = [], [], []
+    o = (R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels)
+    try:
+        R.ensure_labels = lambda: None
+        R.issue_by_number = lambda n: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": "Blocked by: #1827"}
+        R.blocker_open = lambda m: m == 1827
+        R.log_line = logs.append; R.set_labels = lambda *a, **k: labels.append(a); R.process = lambda *a: ran.append(a) or "ok"; R.DRY = False
+        assert R.run_issue(2156) == 0 and ran == [] and labels == [] and any("#2156 waits for #1827" in l for l in logs)
+        R.blocker_open = lambda m: False
+        R.run_issue(2156); assert len(ran) == 1                                 # blocker closed: starts
+    finally: R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels = o
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)

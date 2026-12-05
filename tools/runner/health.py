@@ -160,7 +160,8 @@ def _open_pr(p): return (p.get("state") in (None, "OPEN")) and not p.get("merged
 # ---------- H2: FLOW + THROUGHPUT ----------
 @metric("F1", "FLOW", "ready wait: oldest startable issue (min)", th=(60, 180))
 def f1(c):
-    seen, ages = c.get("ready_seen") or {}, []
+    # #1832: ready_free = first seen ready WITH a free lane; brake / full-lane time is not a wait
+    seen, ages = c["ready_free"] if "ready_free" in c else (c.get("ready_seen") or {}), []
     for n in c.get("ready") or []:
         if n in seen: ages.append((c["now"] - seen[n]) / 60)
     return max(ages) if ages else 0.0
@@ -182,11 +183,19 @@ def f4(c):
             xs.append((wait + p["merged"] - p["start"]) / 60)
     return _med(xs)
 
+def _chain(i, open_nums):
+    """True when the issue body has a `Blocked by: #n` line naming a still-open issue."""
+    for m in re.finditer(r"Blocked by:?([^\n]*)", i.get("body") or "", re.I):
+        if any(int(n) in open_nums for n in re.findall(r"#(\d+)", m[1])): return True
+    return False
+
 def _blocked_age(c):
     if "open" not in (c.get("cache") or {}): return None          # no issue list = no data (grey), not "nothing blocked"
-    seen, ages = c.get("blocked_seen") or {}, []
+    seen, ages = c["blocked_free"] if "blocked_free" in c else (c.get("blocked_seen") or {}), []   # #1832: same free-lane rule as F1
+    opn = {i["number"] for i in c["cache"]["open"] or []}
     for i in c["cache"]["open"] or []:
         l = labels(i)
+        if _chain(i, opn): continue    # #1833: waits behind an open blocker = a chain, not stuck
         if "blocked" in l and "ready-for-human" not in l: ages.append((c["now"] - seen.get(i["number"], c["now"])) / 60)
     return max(ages) if ages else 0.0
 
@@ -579,6 +588,11 @@ def flaky_text(st):
     if left: parts.append(f"{left} commit{'s' if left > 1 else ''}, cause not recorded")
     return "Q6 flaky causes: " + ", ".join(parts)
 
+def flaky_line_now(runs=None):
+    """#2246: the flaky-cause line (count by job + step) for the night report, read from the health state; '' when none."""
+    try: return flaky_text(load_state(hdir(runs)))
+    except Exception as e: return f"Q6 flaky causes: unavailable ({e!r})"
+
 def probe_site(st, now, url, http):
     """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
     that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). -> the probes, or None when not due."""
@@ -693,8 +707,23 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         busy = sum(1 for i in (ctx.get("cache") or {}).get("open") or [] if "in-progress" in labels(i) and "manual" not in labels(i))
         allowed = (R or __import__("runner")).total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
+        free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
+        rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
+        rdy = set(ctx.get("ready") or [])
+        for n in rdy:
+            if free: rf.setdefault(n, now)
+            else: rf.pop(n, None)
+        st["ready_free"] = {str(k): v for k, v in rf.items() if k in rdy}
+        ctx["ready_free"] = {k: v for k, v in rf.items() if k in rdy}
+        blk = {i["number"] for i in (ctx.get("cache") or {}).get("open") or [] if "blocked" in labels(i) and "ready-for-human" not in labels(i)}
+        bf = {int(k): v for k, v in (st.get("blocked_free") or {}).items()}
+        for n in blk:
+            if free: bf.setdefault(n, now)
+            else: bf.pop(n, None)
+        st["blocked_free"] = {str(k): v for k, v in bf.items() if k in blk}
+        ctx["blocked_free"] = {k: v for k, v in bf.items() if k in blk}
         idle = [t for t in st.get("idle_ticks") or [] if now - t <= DAY]
-        if allowed and busy < allowed and ctx.get("ready"): idle.append(now)
+        if free and ctx.get("ready"): idle.append(now)
         st["idle_ticks"] = ctx["idle_ticks"] = idle
     def p_hist():
         try: ctx["hist"] = [json.loads(l) for l in (runs / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]

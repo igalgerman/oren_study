@@ -11,6 +11,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dot_ops as D
 
+# #2356: an ADD TASK that names the owner, a priority, an approval or a decision is not a plain track-this ask: the inspector must see it (it is still filed).
+OWNER_WORDS = re.compile(r"\b(owner|priority|prioriti[sz]e|urgent|P[0-3]|approv\w*|decision|decide|decid\w*)\b", re.I)
 VERB = re.compile(r"(ASK|STATUS|ADD TASK)(?:\s+(\S.*))?", re.S)
 ANSWER_MAX = 500          # the snapshot text is a few short parts, #2279
 
@@ -21,9 +23,18 @@ def execute(body, call=None, alarm=None):
     if not m: return None
     verb, text = m[1], " ".join((m[2] or "").split())
     if verb == "ASK" and not text or verb == "ADD TASK" and not text: return None
+    if verb == "ASK":                                           # #2356: free text (analysis, why, plans) is never answered by the script: only the hard-stop refusal is; the rest goes to the inspector
+        kind = D.hard_stop("status", {"question": text})
+        if not kind: return None
+        (alarm or (lambda msg: D._run(["hc", "send", "inspector", msg])))(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
+        return "no", _line(D.DENIED_MSG.format(kind=kind))
     call = call or D.call
     alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", msg]))
-    if verb == "ADD TASK": r = call("add_task", {"title": text[:80], "body": text})
+    if verb == "ADD TASK":
+        if OWNER_WORDS.search(text) and not D.hard_stop("add_task", {"title": text[:80], "body": text}):
+            call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...
+            return None                                          # ... and the inspector still gets the request (#2356)
+        r = call("add_task", {"title": text[:80], "body": text})
     else:
         kind = D.hard_stop("status", {"question": text}) if text else None
         if kind:

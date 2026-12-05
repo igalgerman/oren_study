@@ -113,6 +113,54 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
   const rb = await p.evaluate(() => { localStorage.setItem('oren4-gmin', '99'); window.TAL.parentPanel('time'); return document.querySelector('#sPar .pstep .pnum').textContent; }); ok('stays within 1-60', rb === '60 דק׳', rb);
   await lim({ daily: 0, today: null }); await p.evaluate(() => document.querySelectorAll('.tlock').forEach(e => e.remove()));
   await ctx.close();
+  // ---------- #2264 regression: the limit holds across navigation, reload and resume; a transition nobody expected fails ----------
+  // synthetic only: a fresh browser context (own storage), fake clock = played seconds, no family sync, no live settings.
+  { const ctx2 = await b.newContext(L.VIEWPORT);
+    await ctx2.addInitScript(() => { window.__fast = true; window.__noFamily = true;
+      /* the lock screen's life, written down across reloads: '+' it came, '-' it left with no happy note, 'y' it left with the happy note (a grant), 'Y' the happy note came */
+      const J = () => { try { return JSON.parse(sessionStorage.getItem('tl2264') || '[]'); } catch (e) { return []; } }, W = e => { try { const a = J(); a.push(e); sessionStorage.setItem('tl2264', JSON.stringify(a)); } catch (x) { } };
+      const watch = () => { const has = () => !!document.querySelector('.tlock:not(.tyay)'), yay = () => !!document.querySelector('.tyay'); let was = has(), wasY = yay();
+        new MutationObserver(() => { const n = has(), y = yay(); if (n && !was) W('+'); if (!n && was) W(y ? 'y' : '-'); if (y && !wasY) W('Y'); was = n; wasY = y; }).observe(document.documentElement, { childList: true, subtree: true }); };
+      document.addEventListener('DOMContentLoaded', watch); });
+    const q = await ctx2.newPage(); q.setDefaultTimeout(5000); q.on('pageerror', e => errs.push('q ' + e.message));
+    const boot = async () => { await q.waitForFunction(() => window.TAL && window.TAL.limCheck); await L.noCoach(q); await sleep(150); };
+    const lockedQ = () => q.evaluate(() => { const e = document.querySelector('.tlock:not(.tyay)'); return e ? e.querySelector('h2').textContent : null; });
+    const yayQ = () => q.evaluate(() => !!document.querySelector('.tyay'));
+    const logQ = () => q.evaluate(() => JSON.parse(sessionStorage.getItem('tl2264') || '[]').join(''));
+    const clearLog = () => q.evaluate(() => sessionStorage.setItem('tl2264', '[]'));
+    const tuendQ = () => q.evaluate(() => window.OREN.evBuf().filter(x => x.k === 'tuend').length);
+    const check = () => q.evaluate(() => { window.OREN.showMap(); window.TAL.limCheck(); });
+    /* the expected life of one limit: '+' (comes), after a parent grant '+yY' (leaves with the happy note, once). Anything else is an unexpected transition. */
+    const unexpected = (log, want) => log === want ? '' : 'got "' + log + '" want "' + want + '"';
+    await q.goto('file://' + PAGE); await boot();
+    await q.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' };
+      T.S().time[O.today()] = 10 * 60; T.S().set.lim = { daily: 5 }; O.persist(); }); await clearLog(); await check(); await sleep(200);
+    ok('#2264 limit reached: the lock comes up once', !!(await lockedQ()) && !unexpected(await logQ(), '+'), await logQ());
+    // navigation: the child's screens, then the parent's panel and back
+    const navOk = []; for (const [n, f] of [['map', () => window.OREN.showMap()], ['hub', () => window.TAL.openHub()], ['map again', () => window.OREN.showMap()]]) { await q.evaluate(f); await sleep(150); await q.evaluate(() => window.TAL.limCheck()); await sleep(100); navOk.push(n + ':' + !!(await lockedQ())); }
+    ok('#2264 navigation under the lock: it stays on every screen, nothing leaves or comes twice', navOk.every(x => x.endsWith('true')) && !unexpected(await logQ(), '+'), navOk.join(' ') + ' log=' + await logQ());
+    await q.evaluate(() => window.TAL.parentPanel('time')); await sleep(250); await check(); await sleep(200);
+    ok('#2264 a visit to the parent panel and back does not lift the lock', !!(await lockedQ()) && !(await yayQ()) && !unexpected(await logQ(), '+'), await logQ());
+    // reload: the limit is still reached, the lock comes back once
+    await clearLog(); await q.reload(); await boot(); await check(); await sleep(250);
+    ok('#2264 reload at the limit: locked again, once, no happy note', !!(await lockedQ()) && !(await yayQ()) && !unexpected(await logQ(), '+'), await logQ());
+    // parent-approved extra time: resumes ONCE, and stays resumed through checks, navigation and reload
+    const t0 = await tuendQ();
+    await q.evaluate(() => { window.TAL.S().set.lim.today = { d: window.OREN.today(), min: 45 }; window.OREN.persist(); window.TAL.limCheck(); }); await sleep(250);
+    ok('#2264 parent-approved extra time: the lock goes and the happy note shows, once', !(await lockedQ()) && await yayQ() && !unexpected(await logQ(), '+yY'), await logQ());
+    ok('#2264 the resume is logged once as tuend', (await tuendQ()) - t0 === 1, String((await tuendQ()) - t0));
+    for (let i = 0; i < 4; i++) { await q.evaluate(() => window.TAL.limCheck()); await sleep(80); }
+    await q.evaluate(() => window.OREN.showMap()); await sleep(150); await q.evaluate(() => { window.TAL.openHub(); window.TAL.limCheck(); }); await sleep(150);
+    ok('#2264 after the resume: more checks and navigation do not lock him again', !(await lockedQ()) && !unexpected(await logQ(), '+yY'), await logQ());
+    await clearLog(); await q.reload(); await boot(); await check(); await sleep(250);
+    ok('#2264 reload after the resume: extra time kept, no lock, no second happy note', !(await lockedQ()) && !(await yayQ()) && (await logQ()) === '', await logQ());
+    await q.evaluate(() => { window.TAL.S().time[window.OREN.today()] = 46 * 60; window.TAL.limCheck(); }); await sleep(200);
+    ok('#2264 when the extra time is used up too, the lock comes back once', !!(await lockedQ()) && !unexpected(await logQ(), '+'), await logQ());
+    // the checker itself: a transition nobody expected must FAIL (the lock leaves with no parent grant)
+    await clearLog(); await q.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); }); await sleep(150);
+    ok('#2264 an unexpected transition after the limit (the lock leaves with no grant) is detected', unexpected(await logQ(), '+') !== '' && (await logQ()) === '-', await logQ());
+    ok('#2264 two locks, or two happy notes, for one limit are detected too', unexpected('++', '+') !== '' && unexpected('+yYyY', '+yY') !== '');
+    await ctx2.close(); }
   // ---------- two devices: the parent's phone grants, the kid's device unlocks ----------
   if (fs.existsSync(path.join(PUB, 'index.html'))) {
     const BASE = 'http://localhost:' + srv.address().port + '/';

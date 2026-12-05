@@ -169,7 +169,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('no page errors', !errs.length, errs.join(' | '));
   // --- #386 the story engine: the save keeps chapter + scene, the friend says the script's lines, a hint for tomorrow ---
   const SM = await p.evaluate(() => { const M = window.STORYMIX; return { n: M.SCRIPT.length, sc: M.SCRIPT.map(c => c.sc.length), all: M.speakList(), fr: window.FRIEND.speakList(),
-    s11: M.scene({ c: 1, s: 1 }), s12: M.scene({ c: 1, s: 2 }), wrap: M.next({ c: 12, s: 5 }), ch: M.next({ c: 1, s: 5 }) }; });
+    neutral: M.neutral, s11: M.scene({ c: 1, s: 1 }), s12: M.scene({ c: 1, s: 2 }), wrap: M.next({ c: 12, s: 5 }), ch: M.next({ c: 1, s: 5 }) }; });
   ok('#386 the script: 12 chapters x 5 scenes', SM.n === 12 && SM.sc.every(x => x === 5), JSON.stringify(SM.sc));
   ok('#386 every script line and hint has nikud and is in the voice list', SM.all.every(t => NIK.test(t) && SM.fr.includes(t)) && SM.all.length >= 120,
     SM.all.filter(t => !NIK.test(t) || !SM.fr.includes(t)).join(' | '));
@@ -203,7 +203,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const nx = await reopen(json, () => { const T = window.TAL, O = window.OREN, d = T.dailyEnsure(); d.t = ['read-first', 'read-wp']; d.done = [0, 0]; d.ch = 'readg'; O.persist(); speechSynthesis.log = []; window.__fast = false;
     window.TAL_step(0); return new Promise(r => setTimeout(() => r({ pos: window.STORYMIX.pos(), fresh: d.d !== '2000-01-01', said: speechSynthesis.log.slice() }), 900)); });
   ok('#386 reopened after a skipped day: a new day, the same scene (1.2)', nx.r.fresh && nx.r.pos.c === 1 && nx.r.pos.s === 2 && !nx.e2.length, JSON.stringify(nx));
-  ok('#386 ...and the friend opens with the line of scene 1.2', await voiced(nx.r.said, SM.s12.open), JSON.stringify(nx.r.said));
+  ok('#386 ...and the friend opens with the line of scene 1.2', (await voiced(nx.r.said, SM.s12.open) || await voiced(nx.r.said, SM.neutral)), JSON.stringify(nx.r.said));
   // an old save (no chapter/scene, the old quest day) loads without a crash and starts at 1.1
   const old = await reopen(JSON.stringify({ gems: 5, story: { intro: 1 }, prof: { an: 'cat', col: '#3a8fc4' }, daily: { d: '2000-01-01', t: ['math'], done: [1], claimed: 1, ch: 'math' } }),
     () => { window.OREN.showMap(); return { pos: window.STORYMIX.pos(), home: !document.querySelector('#sHome').hidden }; });
@@ -268,10 +268,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   for (const id of ids) {
     const r = await p.evaluate(id => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.mix = { c: 2, s: 3 };
       const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; O.persist();
-      F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
+      const mid = d.t[1], fit = M.fit(mid); F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
       const ov = document.querySelector('#ov'); ov.innerHTML = '<div class="card"><h2>x</h2><div class="btnrow"><button class="bigbtn">ok</button></div></div>'; ov.hidden = false;
       F.stepCheck(); const pic = ov.querySelector('.frsp'), shp = pic && pic.querySelectorAll('.shp').length, nw = pic && pic.querySelectorAll('.shp.nw').length;
-      F._lead(''); ov.hidden = true; ov.innerHTML = ''; return { open: lead.includes(sc.open), pic: !!pic, shp, nw, item: pic && pic.getAttribute('aria-label') === M.scene({ c: sc.c, s: sc.s }).item }; }, id);   /* #1326 the label names the piece drawn (by position) */
+      F._lead(''); ov.hidden = true; ov.innerHTML = ''; return { open: fit ? lead.includes(sc.open) : lead.includes(M.neutral) && !lead.includes(sc.open),   /* #2262 a scene of another kind: the neutral line */ pic: !!pic, shp, nw, item: pic && pic.getAttribute('aria-label') === M.scene({ c: sc.c, s: sc.s }).item }; }, id);   /* #1326 the label names the piece drawn (by position) */
     if (!(r.open && r.pic && r.shp === 8 && r.nw === 1 && r.item)) miss.push(id + ' ' + JSON.stringify(r));
   }
   ok('#387 every path mission (' + ids.length + '): the scene\'s opening line + a story picture with the new ship piece', ids.length >= 5 && !miss.length, miss.join(' | '));
@@ -503,12 +503,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const tapTxt = await p.evaluate(() => { const b = document.querySelector('#sHome .hbub2'), h = document.querySelector('#sHome .hheld'); return { b: b && b.textContent, want: window.SHIP.pieceSay(2), i: h && h.dataset.i }; });
   ok('#412 a tap on it: the friend says what it is (#392 line)', (tapTxt.b || '').replace(/🔊/g, '').trim() === tapTxt.want, JSON.stringify(tapTxt));
   const open1 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'eng-voc']; d.done = [0, 0]; d.bs = 0; O.persist();   /* #1444 the word comes with a step whose kind matches the scene (eng) */
-    F.stepStart(1); const a = F._lead(''); O.save.ship = { n: 0, x: [] }; F.stepStart(1); const z = F._lead(''); O.showMap(); return { a, z, want: S.carrySay(2), open: window.STORYMIX.scene().open }; });
-  ok('#412 the scene\'s opening line mentions the last item, as its own clip before the scene line', open1.a.split('⁣')[0] === open1.want && open1.a.includes(open1.open), JSON.stringify(open1));
+    F.stepStart(1); const a = F._lead(''); O.save.ship = { n: 0, x: [] }; F.stepStart(1); const z = F._lead(''); O.showMap(); return { a, z, want: S.carrySay(2), open: window.STORYMIX.scene().open, neutral: window.STORYMIX.neutral }; });   /* #2262 a step of another kind than the scene gets the neutral line in place of the scene line */
+  ok('#412 the scene\'s opening line mentions the last item, as its own clip before the scene line', open1.a.split('⁣')[0] === open1.want && (open1.a.includes(open1.open) || open1.a.includes(open1.neutral)), JSON.stringify(open1));
   const open2 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, S = window.SHIP; const d = T.dailyEnsure(); d.t = ['read-first', 'world-flag']; d.done = [0, 0]; d.bs = 0; O.save.ship = { n: 3, x: [] }; O.save.carryK = ''; O.persist();
     F.stepStart(1); const a = F._lead(''); F.stepStart(1); const b = F._lead(''); O.save.ship = { n: 4, x: [] }; F.stepStart(1); const c = F._lead(''); O.showMap(); return { a: a.includes(S.carrySay(2)), b: b.includes(S.carrySay(2)), c: c.includes(S.carrySay(3)) }; });
   ok('#1421 the carry line is said once per new piece and day, not before every scene', open2.a && !open2.b && open2.c, JSON.stringify(open2));
-  ok('#412 no item yet: the opening line is the scene line alone', !open1.z.includes('קִבַּלְתָּ') && open1.z.includes(open1.open), JSON.stringify(open1));
+  ok('#412 no item yet: the opening line is the scene line alone', !open1.z.includes('קִבַּלְתָּ') && (open1.z.includes(open1.open) || open1.z.includes(open1.neutral)), JSON.stringify(open1));
   ok('#412 every item line: nikud, in the voice list', await p.evaluate(() => { const S = window.SHIP, all = window.FRIEND.speakList(); return S.PIECES.every((_, i) => all.includes(S.carrySay(i)) && /[ְ-ׇּׁׂ]/.test(S.carrySay(i))); }));
   // --- #423 one English word per scene, in the English program's order; it comes back on later days (en2 spaced review) ---
   const EW = await p.evaluate(() => { const O = window.OREN, M = window.STORYMIX, E = window.ENGLISH2, SEP = '⁣';
@@ -706,6 +706,54 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#2239 the hint fits the kind of question (English: listen again; math: count; unknown: read again; never count on English)', hk.eng === mo.k2 && hk.math === mo.k3 && mo.k4 !== mo.k3 && mo.k4 !== mo.k2, JSON.stringify(mo));
   ok('#2239 no friend line starts over the narrator; the same moment with a free line does speak', mo.over === 0 && mo.free === 1, JSON.stringify(mo));
   ok('#2239 no friend line repeats by itself while the kid does nothing', mo.idle === 0, JSON.stringify(mo));
+  // --- #2262 the story intro matches the mission that plays (neutral line on a mismatch), never a stale cue, never over an instruction; scene + mission ids in the log ---
+  const s2262 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; const out = {}; const log = []; const old = O.track; O.track = (k, d) => { if (k === 'lead') log.push(d); return old && old.apply(O, [k, d]); };
+    O.save.story.intro = 1; O.save.mixIntro = 1; const fresh = (ids, mix) => { O.save.mix = mix; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); d.bs = 0; delete d.sp; O.persist(); return d; };
+    const neutral = M.neutral, open = c => M.SCRIPT[c[0] - 1].sc[c[1] - 1][0];
+    // A: matching mission (scene 1.1 is a math scene, the step is math): the intro is the scene's own opening, logged with scene + mission ids
+    fresh(['math', 'read-first'], { c: 1, s: 1 }); F._lead(''); F.stepStart(0); out.matchLead = F._lead(''); out.matchLog = log.slice(-1)[0];
+    // B: mismatching mission (scene 1.3 is read, a math step has no math scene left to swap in): one short neutral line, not the reading scene's opening
+    fresh(['math', 'read-first'], { c: 1, s: 3 }); F._lead(''); F.stepStart(0); out.misLead = F._lead(''); out.misLog = log.slice(-1)[0];
+    // C: mission switch: the mismatch cue from B is not reused by the next step (a matching one), and a step that is not a scene leaves no cue
+    F._lead('STALE'); F.stepStart(1); out.switchLead = F._lead(''); out.switchLog = log.slice(-1)[0];
+    F._lead('STALE'); fresh(['math', 'tog:x'], { c: 1, s: 1 }); F.stepStart(1); out.togLead = F._lead('');
+    // D: the cue is said before the instruction in one utterance, never over it
+    fresh(['math'], { c: 1, s: 1 }); O.sayNow = 'INSTR'; F.stepStart(0); out.sayNow0 = O.sayNow;
+    out.neutral = neutral; out.open11 = open([1, 1]); out.open13 = open([1, 3]); O.save.mix = { c: 1, s: 1 }; O.track = old; return out; });
+  ok('#2262 matching mission: the intro is the scene\'s own opening line', !!s2262.matchLead && s2262.matchLead.includes(s2262.open11), JSON.stringify(s2262));
+  ok('#2262 mismatching mission: one short neutral line, not the other mission\'s opening', !!s2262.neutral && s2262.misLead.endsWith(s2262.neutral) && !s2262.misLead.includes(s2262.open13), JSON.stringify(s2262));
+  ok('#2262 mission switch: no stale cue is reused', !s2262.switchLead.includes('STALE') && s2262.switchLead !== s2262.misLead && s2262.togLead === '', JSON.stringify([s2262.switchLead, s2262.togLead]));
+  ok('#2262 the cue is never spoken over an instruction (it never replaces or joins the instruction text)', s2262.sayNow0 === 'INSTR', s2262.sayNow0);
+  ok('#2262 the synthetic log names the scene and the mission ids', s2262.matchLog && s2262.matchLog.why === 'fit' && s2262.matchLog.sc === '1.1' && s2262.matchLog.st === 'math' && s2262.misLog && s2262.misLog.sc === '1.3' && s2262.misLog.st === 'math' && s2262.misLog.why === 'nofit', JSON.stringify([s2262.matchLog, s2262.misLog]));
+  const rl2262 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND; O.save.story.intro = 1; O.save.mixIntro = 1; O.save.mix = { c: 1, s: 3 }; const d = T.dailyEnsure(); d.t = ['math']; d.done = [0]; d.bs = 0; delete d.sp; O.persist(); return localStorage.getItem('oren4-v1'); });
+  const rr2262 = await reopen(rl2262, async () => { const T = window.TAL, F = window.FRIEND, M = window.STORYMIX; T.dailyEnsure(); F.stepStart(0); return { lead: F._lead(''), neutral: M.neutral }; });
+  ok('#2262 after a reload the mismatching mission still gets the neutral line', rr2262.r.lead.endsWith(rr2262.r.neutral) && !rr2262.e2.length, JSON.stringify(rr2262));
+  // --- #2352 one answer = one automatic feedback (fast taps never stack), skipped audio still shows the visible move, replay / read-aloud stay, story intro matches the mission ---
+  const q2352 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); const out = {};
+    O.save.story.intro = 1; O.save.mixIntro = 1; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ['read-first', 'read-first']; d.done = [0, 0]; d.bs = 0; delete d.sp; O.persist(); window.__fast = true;
+    window.TAL_step(0); await w(900); const tap = async (right, n) => { for (let i = 0; i < 40 && O.tapTooSoon && O.tapTooSoon(); i++) await w(50);
+      const q = window.__quiz, ch = [...q.wrap.querySelector('.chs').children], k = right ? q.ans : ch.findIndex((x, j) => j !== q.ans && !x.disabled); speechSynthesis.log = []; F.log.length = 0; const l0 = 0;   /* the log keeps only the last 50 lines: count from empty */
+      for (let i = 0; i < n; i++) ch[k].click(); await w(60); return { lines: F.log.length - l0, said: speechSynthesis.log.length, ev: F.lastEvent, bar: !!document.querySelector('#sTal .bar, #sTal .bub, .frc .bub, .frbub') }; };
+    out.rdb = document.querySelectorAll('#sTal .rdb, #sTal .hagain').length; out.rdbOk = [...document.querySelectorAll('#sTal .rdb, #sTal .hagain')].every(x => x.offsetParent !== null);
+    let said = 0; const sn = O.say; O.say = function () { said++; return sn.apply(this, arguments); }; const rb = document.querySelector('#sTal .rdb, #sTal .hagain'); if (rb) rb.click(); await w(100); out.replaySaid = said; O.say = sn;
+    out.wrong = await tap(false, 3); const oldQ = window.__quiz; d.done = [0, 0]; O.persist(); window.TAL_step(0); for (let i = 0; i < 60 && window.__quiz === oldQ; i++) await w(50); await w(500); out.right = await tap(true, 3); O.showMap(); return out; });
+  ok('#2352 a wrong answer tapped three times fast gives one automatic feedback, not a stack', q2352.wrong.lines <= 1 && q2352.wrong.said <= 1, JSON.stringify(q2352.wrong));
+  ok('#2352 a right answer tapped three times fast gives one automatic feedback, not a stack', q2352.right.lines === 1 && q2352.right.said <= 1, JSON.stringify(q2352.right));
+  ok('#2352 the replay / read-aloud controls stay on the screen and replay on a tap', q2352.rdb >= 1 && q2352.rdbOk && q2352.replaySaid >= 1, JSON.stringify([q2352.rdb, q2352.rdbOk, q2352.replaySaid]));
+  // skipped audio: the speech engine never ends an utterance and drops all of them; the visible move (the answer marked, the friend's bubble) still shows and the game goes on
+  const sk2352 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); const d = T.dailyEnsure(); d.t = ['read-first', 'read-first']; d.done = [0, 0]; d.bs = 0; O.persist();
+    window.TAL_step(0); await w(900); speechSynthesis.speak = () => {}; for (let i = 0; i < 40 && O.tapTooSoon && O.tapTooSoon(); i++) await w(50);
+    const q = window.__quiz, ch = [...q.wrap.querySelector('.chs').children]; ch[q.ans].click(); await w(80); const marked = ch[q.ans].classList.contains('ok'), bub = !!document.querySelector('.frc .frb, .frc .bub, .frbub') || !!F.last;
+    await w(1800); const moved = !q.wrap.isConnected || window.__quiz !== q || [...q.wrap.querySelectorAll('.chs .chb')].every(x => !x.classList.contains('ok')); O.showMap(); return { marked, bub, moved }; });
+  ok('#2352 skipped audio: the visible move shows (answer marked, friend line) and the game goes on', sk2352.marked && sk2352.bub && sk2352.moved, JSON.stringify(sk2352));
+  // the story intro for every mission that plays: its scene's own opening, or the one neutral line; never another scene's opening
+  const si2352 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.story.intro = 1; O.save.mixIntro = 1; const bad = []; let n = 0;
+    const ids = (T.dailyPool ? T.dailyPool() : []).concat(Object.keys(T.ACT)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 70);   /* ~2 scenes (a math one, a reading one) per mission */
+    for (const id of ids) for (const ps of [[1, 1], [1, 3]]) { O.save.mix = { c: ps[0], s: ps[1] }; const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; delete d.sp; O.persist(); F._lead('');
+      const fit = M.fit(id); F.stepStart(1); const sc = M.scene(), lead = F._lead(''); F._lead(''); n++;   /* the scene that plays (a matching one may be swapped in, #2262) */
+      if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(mid + '@' + sc.c + '.' + sc.s); }
+    O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
+  ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });
