@@ -167,10 +167,15 @@ const INIT = () => {
     await show('FLAKY שׁוּב'); await speak(p, 'FLAKY שׁוּב'); await sleep(500);
     let r = await st('FLAKY שׁוּב');
     ok('#404 case 1: the first try fails, the one retry plays the recording (no browser voice, nothing lit)', r.req === 2 && r.fx === 1 && r.played && !r.lit && !r.btn && !r.browser, JSON.stringify(r));
+    // #2353 the retry and its recovery are recorded with the build id (no kid data: only what + why + build)
+    { const ev = await p.evaluate(() => ({ e: window.OREN.evBuf().filter(e => e.k === 'retry' || e.k === 'rec').map(e => ({ k: e.k, what: e.what, bid: e.bid })), bid: window.__BUILD }));
+      ok('#2353 audio failure: one retry then recovery, both recorded with the build id', ev.e.filter(e => e.k === 'retry' && e.what === 'voice').length === 1 && ev.e.filter(e => e.k === 'rec' && e.what === 'voice').length === 1 && ev.e.every(e => e.bid === ev.bid), JSON.stringify(ev)); }
     // case 2: still missing after the one retry (online) -> the text lights up with a 🔊, no browser voice
     await show('MISSING חָסֵר'); await speak(p, 'MISSING חָסֵר'); await sleep(600);
     r = await st('MISSING חָסֵר');
     ok('#404 case 2 (offline false): exactly one retry, then the text lights up with a 🔊, no browser voice', r.req === 1 && r.fx === 1 && !r.played && r.lit && r.btn && !r.browser, JSON.stringify(r));
+    { const ev = await p.evaluate(() => ({ e: window.OREN.evBuf().filter(e => e.k === 'retry' || e.k === 'rec').map(e => ({ k: e.k, what: e.what, bid: e.bid })), bid: window.__BUILD }));
+      ok('#2353 audio still failing after the one retry: no second retry, no recovery record, retry carries the build id', ev.e.filter(e => e.k === 'retry').length === 2 && ev.e.filter(e => e.k === 'rec').length === 1 && ev.e.every(e => e.bid === ev.bid), JSON.stringify(ev)); }
     // #641 every audio failure carries the sentence id; the final miss also logs the HTTP status of that sentence's URL
     await sleep(300);
     { const au = await p.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'au' && e.src === 'google'));
