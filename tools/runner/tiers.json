@@ -150,6 +150,14 @@
     "usage_line": {
       "tier": "T0",
       "args": {}
+    },
+    "throughput": {
+      "tier": "T0",
+      "args": {}
+    },
+    "cutover_state": {
+      "tier": "T0",
+      "args": {}
     }
   },
   "t3_kinds": [

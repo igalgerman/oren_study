@@ -82,6 +82,64 @@ t = DR.answer("usage_line", now=now); check(t == " ".join(want.split()), "output
 rep.write_text(want + " sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA\n", encoding="utf-8")
 t = DR.answer("usage_line", now=now); check("withheld" in t and "sk-ant" not in t, "a secret in the line is replaced: " + t)
 
+# 6. #2191 throughput + cutover_state: T0 + audit, from caches only, honest when data is missing, no title/name/secret
+import stats as ST
+for op in ("throughput", "cutover_state"):
+    check(TI.rules()["dot_ops"][op]["tier"] == "T0", f"{op} is T0")
+    calls = []
+    r = D.call(op, {}, home=H, run=lambda c: calls.append(c) or (0, "x"), alarm=lambda m: None, repo="o/r")
+    check(r["ok"] and calls[0][1].endswith("dot_reads.py") and calls[0][2] == op, f"{op} runs dot_reads.py")
+    audit = [json.loads(l) for l in (Path(H) / "audit" / "dot_ops.jsonl").read_text().splitlines()]
+    check(audit[-1]["op"] == op and audit[-1]["result"] == "done", f"{op} has an audit line")
+ev = Path(RUNS) / "stats.jsonl"; ST.LOG = ev
+if ev.exists(): ev.unlink()
+log = Path(RUNS) / "runner.log"
+if log.exists(): log.unlink()
+t = DR.answer("throughput", now=now); check("no events" in t and "\n" not in t, "throughput without data: one honest line: " + t)
+ev.write_text("".join(json.dumps(e) + "\n" for e in [
+    {"ts": now - 600, "issue": 1, "event": "merged"}, {"ts": now - 7200, "issue": 2, "event": "merged"},
+    {"ts": now - 30 * 3600, "issue": 3, "event": "merged"},
+    {"ts": now - 100, "issue": 1, "event": "review_pass"}, {"ts": now - 90, "issue": 2, "event": "review_fix"}]), encoding="utf-8")
+lt = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now - 60))
+log.write_text(f"{lt} #5: BLOCKED: merge conflict\n{lt} #6: BLOCKED: merge conflict\n", encoding="utf-8")
+t = DR.answer("throughput", now=now)
+check("merges/h" in t and "reviews 1 pass / 1 fix" in t and "blocked" in t and "idle lane" in t, "throughput lines: " + t)
+check("2 merges in 6 h" in t, "merge count of the last 6 h: " + t)
+check("#5" not in t and "merge conflict x2" in t, "blocked by cause counts, no issue numbers: " + t)
+log.write_text(f"{lt} #5: BLOCKED: crash of Dummykid file\n", encoding="utf-8")
+t = DR.answer("throughput", now=now); check("Dummykid" not in t and "withheld" in t, "kid name in a blocked reason is withheld: " + t)
+put(now)
+t = DR.answer("cutover_state", now=now); check("three repos" in t and "owner to-do" in t, "cutover_state text: " + t)
+check(not ran, "still no subprocess (no gh)")
+
+# 7. #2191 digest: counts only, once a day, never in quiet hours
+import dot_digest as DG
+put(now, open=[{"number": 4242, "title": "Dummykid secret sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA playlog", "labels": [{"name": "P1"}, {"name": "bug"}, {"name": "blocked"}], "state": "OPEN"}],
+    prs=[{"number": 77, "state": "OPEN", "title": "Dummykid PR"}])
+d = DG.text(now)
+check(d.startswith("Morning digest:") and "1 open PRs" in d and "1 open P0/P1 bugs" in d and "1 blocked" in d, "digest counts: " + d)
+check(not any(w in d for w in ("Dummykid", "4242", "77", "sk-ant", "playlog", "secret")), "digest holds no title, number, name, play data or secret: " + d)
+check(not DG.B.scan(d, ["Dummykid"]), "digest passes the bridge privacy scan")
+check(DG.text(now + 7200) == "", "stale cache -> no digest (nothing guessed)")
+lt = time.localtime(now); noon = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, 0, 0, -1))
+put(noon)
+sp = Path(RUNS) / "digest_state.json"
+if sp.exists(): sp.unlink()
+posts = []
+check(DG.tick(noon - 5 * 3600, posts.append, sp, {}) == "quiet" and not posts and not sp.exists(), "inside quiet hours (default 22-8): nothing posted, day not marked")
+check(DG.tick(noon, posts.append, sp, {"digest_quiet_hours": "11-13"}) == "quiet" and not posts, "configured quiet hours respected")
+check(DG.tick(noon, posts.append, sp, {}) == "posted" and len(posts) == 1, "first call in daytime posts")
+check(DG.tick(noon + 600, posts.append, sp, {}) == "done today" and DG.tick(noon + 3 * 3600, posts.append, sp, {}) == "done today" and len(posts) == 1, "posted once a day")
+put(noon + 86400); check(DG.tick(noon + 86400, posts.append, sp, {}) == "posted" and len(posts) == 2, "next day posts again")
+sp.unlink(); check(DG.tick(noon, lambda t: False, sp, {}) == "failed" and not sp.exists(), "a failed post does not mark the day")
+
+# 8. the real post command: --as inspector, topic dot; exit 3 (NOT VERIFIED) counts as posted
+cmds = []
+check(DG.slack_post(lambda c, timeout=0: cmds.append(c) or (0, ""), "t") and "--as" in cmds[0] and cmds[0][cmds[0].index("--as") + 1] == "inspector" and cmds[0][cmds[0].index("--topic") + 1] == "dot", "post command has --as inspector and --topic dot")
+check(DG.slack_post(lambda c, timeout=0: (3, ""), "t") is True and DG.slack_post(lambda c, timeout=0: (2, ""), "t") is False, "exit 3 counts as posted, exit 2 as failed")
+if sp.exists(): sp.unlink()
+check(DG.tick(noon, lambda t: DG.slack_post(lambda c, timeout=0: (3, ""), t), sp, {}) == "posted" and DG.tick(noon + 900, posts.append, sp, {}) == "done today", "after exit 3 the day is marked: no second digest")
+
 # 4. no power over gates or merges: the module has no write path at all
 src = inspect.getsource(DR)
 check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "owner_q.gate", "record_answer", "write_text", "merge(")), "dot_reads has no subprocess, write, gate or merge call")

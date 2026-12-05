@@ -49,7 +49,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
   await L.noCoach(D); await D.evaluate(() => window.OREN.showMap()); await sleep(300);
   const kidTxt = await D.evaluate(() => document.body.innerText);
   ok('the kid\'s screen says nothing about devices', !/לא מחובר לשמירה|לחבר את המכשיר/.test(kidTxt));
-  await D.click('#sHome .parbtn'); await D.fill('#pw1', 'abcd'); await D.fill('#pw2', 'abcd'); await D.keyboard.press('Enter'); await sleep(300);
+  await D.evaluate(()=>window.TAL_parentGate()); await D.fill('#pw1', 'abcd'); await D.fill('#pw2', 'abcd'); await D.keyboard.press('Enter'); await sleep(300);
   await D.evaluate(() => window.TAL.parentPanel('day')); await sleep(300);
   const par = await D.textContent('#sPar');
   ok('the parent panel says this device is not connected, with a way to connect it', /המכשיר הזה לא מחובר/.test(par) && await D.locator('#sPar .pdfambtn').count() === 1, par.slice(0, 200));
