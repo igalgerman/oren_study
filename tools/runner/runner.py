@@ -1332,6 +1332,12 @@ def override_make(mode, now, dur_s=3 * 3600, until_reset=False, until_merged=Non
     if until_merged: return {**ov, "set": now, "until": None, "until_reset": False, "until_merged": [int(n) for n in until_merged]}   # #2358: ends when these issues are closed
     return {**ov, "set": now, "until": None if until_reset else now + (dur_s or 3 * 3600), "until_reset": bool(until_reset)}
 
+def governor_stamp_text():
+    """#2461: ' · governor <commit> loaded HH:MM' for the state line (the watchdog hot-reloads modules: this says which copy decides); '' on any error."""
+    try:
+        import governor as GL; return " · " + GL.stamp()
+    except Exception: return ""
+
 def override_apply(gv, ov, now):
     """Pure (#712, proposal 3.3): the owner's override moves ONLY the lane count, inside the core's bounds: never above N_hi, never below N_lo,
     never past a stop (week >= week_stop, hard bounds #703) and never a change of model or effort. fast = N_hi; save = 0.6 x N_week; lanes N = N;
@@ -1344,6 +1350,8 @@ def override_apply(gv, ov, now):
     hi, lo = int(gv["n_hi"]), int(gv.get("n_lo") or 0)
     want = {"fast": hi, "save": int(round(0.6 * max(0.0, gv.get("n_week") or 0.0))), "lanes": ov.get("n") or 0}[ov["mode"]]
     n = max(lo, min(int(want), hi))
+    if n > gv["lanes"] and not (ov.get("until") is not None or ov.get("until_reset") or ov.get("until_merged")):     # #2461: a cap without an expiry never raises the lanes above the formula
+        gv["cap_note"] = f"cap {override_text(gv['override'])} ignored: no expiry (it cannot raise lanes above the formula)"; return gv, None
     if n != gv["lanes"]: gv["why"] = f"override {override_text(gv['override'])}: {gv['lanes']} -> {n} lanes; " + gv["why"]
     gv["lanes"] = n
     return gv, None
@@ -1765,12 +1773,14 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text(), "at": now}), encoding="utf-8")
+        (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}), encoding="utf-8")
         try:                                         # #2414: ONE line per decision + one per change of the allowed lanes (governor.py log --last 2h)
             import governor as GL
             try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
             except Exception: ov = None
-            GL.log_decision(gv, now, running or {"n": remote_busy}, ov, RUNS)
+            try: import usage_entities as UE; burn = GL.burn_by_role((UE.load() or {}).get("rows"))
+            except Exception: burn = {}
+            GL.log_decision(gv, now, running or {"n": remote_busy}, ov, RUNS, burn=burn, express_lanes=int(CFG.get("express_lanes", 0)))
         except Exception: pass
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change

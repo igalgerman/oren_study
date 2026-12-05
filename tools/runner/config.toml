@@ -33,6 +33,7 @@ usage_pace_far = 7              # #1337: points ahead of the target = far ahead 
 usage_pace_limit = 100          # #1337: owner alert when the week is on course to end at/above this %
 usage_review = true             # #1483: weekly usage review by ONE Opus-medium cloud agent (usage_review.py), first run usage_review_first (2026-12-03), every usage_review_every_days (7) at usage_review_hour (9); false = off
 owner_round_week_min = 30      # #1079: weekly time cap (minutes) for the owner's judgment round in the console (voice, stories/texts, screens, weekly report); what does not fit waits for next week (owner_round.py)
+merge_ok_slots = "9,13,17,21"   # #2469: Israel hours at which ONE list of every open owner merge-OK card is sent (owner_todo.py); the gate itself is unchanged
 usage_report = true             # #1333: one daily usage line (week points vs 14, per busy hour, control share, start-up prompt, local per point); report only, false = off
 game_share = 50                # #1228: normal lanes about this % game work (labels core/game), the rest infra; soft, an empty side gives its slot away; P0/express first, not counted
 queue_split = true             # #1228: false = the old order (tier, bugs, priority, age)
