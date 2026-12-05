@@ -77,7 +77,7 @@ arcade-phone 140           # same on the phone viewport
 walk 100                  # #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
 famdev 60                 # #1614 family devices on the worker: connecting, the switch, the family table, test saves (worker + node:sqlite, no browser): ~2 s
-famconn 60                # #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages): ~20 s
+famconn 75                # #2353 sync failure + recovery record (~14 s more); #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages): ~20 s
 savesafe 120              # #1613 reload, full store, first-read retry, per-field merge round trip, tab close, damaged save: ~50 s
 typekeys 60               # #1666 real key presses (CDP) in the rain game and a lesson, English + Hebrew layout, 27 letters, odd keyboards, focus, overlay freeze, wrong key + #1729 typing course levels 1-11, invite, leave twice, parent day view: ~25 s
 norepeat-desktop 140              # #1618 plays each of the 12 lesson quizzes 4 rounds (again, synced second device, later day): ~70 s

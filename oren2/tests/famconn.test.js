@@ -5,13 +5,13 @@
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PUB = path.join(L.ROOT, 'cf', 'public'), FIX = 'a0'.repeat(16), KV = new Map();
-let DENY = false, DEVH = '1', gets = 0, puts = 0, logs = 0;   // the site sends x-fam-dev only with an answer it gives, never with a refusal (as the worker)
+let DENY = false, DEVH = '1', gets = 0, puts = 0, logs = 0, FAIL5 = false, puts5 = 0;   // FAIL5 (#2353): the family save answers 500   // the site sends x-fam-dev only with an answer it gives, never with a refusal (as the worker)
 const srv = http.createServer((q, r) => {
   const m = /^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
   if (m) { const h = { 'content-type': 'application/json' }; if (m[1] === FIX && DEVH && !DENY) h['x-fam-dev'] = DEVH;
     if (q.method === 'GET') { if (m[1] === FIX) gets++; if (DENY && m[1] === FIX) { r.writeHead(401, h); return r.end('{"error":"device"}'); }
       const v = KV.get(m[1]); r.writeHead(v ? 200 : 404, h); return r.end(v || '{}'); }
-    if (q.method === 'PUT') { let b = ''; q.on('data', c => b += c); q.on('end', () => { if (m[1] === FIX) puts++; if (DENY && m[1] === FIX) { r.writeHead(401, h); return r.end('{"error":"device"}'); } KV.set(m[1], b); r.writeHead(200, h); r.end('{"ok":true}'); }); return; } }
+    if (q.method === 'PUT') { let b = ''; q.on('data', c => b += c); q.on('end', () => { if (m[1] === FIX) puts++; if (FAIL5 && m[1] === FIX) { puts5++; r.writeHead(500, h); return r.end('{"error":"x"}'); } if (DENY && m[1] === FIX) { r.writeHead(401, h); return r.end('{"error":"device"}'); } KV.set(m[1], b); r.writeHead(200, h); r.end('{"ok":true}'); }); return; } }
   if (q.url === '/api/log' && q.method === 'POST') { logs++; q.resume(); r.writeHead(DENY ? 401 : 200, { 'content-type': 'application/json' }); return r.end(DENY ? '{"error":"device"}' : '{"ok":true}'); }
   const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0].split('#')[0]); if (fs.existsSync(f)) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); }
 }).listen(0);
@@ -58,6 +58,15 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
   await D.waitForFunction(() => window.OREN.family, null, { timeout: 20000 }).catch(() => {}); await sleep(1500);
   const rd2 = await D.evaluate(() => ({ f: window.OREN.family, g: window.OREN.save.gems, need: window.OREN.famNeed() }));
   ok('shown again after connecting: it syncs and the notice goes away', rd2.f === FIX && !rd2.need && rd2.g >= 300, JSON.stringify(rd2));
+  // ---------- #2353 a synthetic sync failure (server 500): the save is tried again, play goes on, failure and recovery carry the build id ----------
+  FAIL5 = true; puts5 = 0;
+  await D.evaluate(() => { const O = window.OREN; O.save.gems = 311; O.persist(); }); await sleep(6000);
+  const r5 = await D.evaluate(() => ({ g: window.OREN.save.gems, ls: JSON.parse(localStorage.getItem('oren4-v1')).gems, err: !!document.querySelector('.errscreen,#errScreen'), ev: window.OREN.evBuf().filter(e => e.k === 'sync' || e.k === 'retry' || e.k === 'rec').map(e => ({ k: e.k, what: e.what, bid: e.bid })), bid: window.__BUILD }));
+  ok('#2353 sync failure: play stays on the device, no error screen, the save is retried (not one try only)', r5.g === 311 && r5.ls === 311 && !r5.err && puts5 >= 2 && r5.ev.some(e => e.k === 'retry' && e.what === 'save'), JSON.stringify(Object.assign(r5, { puts5 })));
+  ok('#2353 sync failure is recorded with the build id', r5.ev.filter(e => e.k === 'retry').every(e => e.bid === r5.bid) && r5.ev.some(e => e.k === 'retry'), JSON.stringify(r5.ev));
+  FAIL5 = false; await sleep(8000);
+  const r6 = await D.evaluate(() => ({ ev: window.OREN.evBuf().filter(e => e.k === 'rec').map(e => ({ what: e.what, bid: e.bid, n: e.n })), bid: window.__BUILD, up: JSON.parse(localStorage.getItem('oren4-v1')).gems }));
+  ok('#2353 sync recovery is recorded once, with the build id', r6.ev.length === 1 && r6.ev[0].what === 'save' && r6.ev[0].bid === r6.bid && r6.ev[0].n >= 1 && JSON.parse(KV.get(FIX)).gems === 311, JSON.stringify(r6));
   ok('no page errors', !errs.length, errs.join(' | ').slice(0, 300));
   await b.close(); srv.close(); L.finish('famconn', res);
 })().catch(e => { console.log(res.join('\n')); console.log('FAIL crashed — ' + e.stack); console.log('RESULT famconn 0 1'); process.exitCode = 1; try { srv.close(); } catch (x) {} });
