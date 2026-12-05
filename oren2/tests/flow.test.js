@@ -57,9 +57,16 @@ const NIK = /[ְ-ׇ]/;
   ok('4 a tapped big button shows "loading" until the next screen', await p.evaluate(() => window.__ld === 'loading'));
 
   // 5. end card: one skill, one next action
-  await home(); await p.evaluate(() => { const T = window.TAL; const id = T.dailyPool()[0]; T.S().last = { id, d: window.OREN.today() }; T.result({ title: 'כָּל הַכָּבוֹד!', stars: 2, back: () => {} }); }); await sleep(300);
-  const ec = await p.evaluate(() => ({ sk: document.querySelectorAll('#ov .rskill').length, txt: (document.querySelector('#ov .rskill') || {}).textContent || '', next: document.querySelectorAll('#ov .bigbtn[data-act="next"]').length }));
-  ok('5 end card: one skill practiced (with nikud) and one next action', ec.sk === 1 && NIK.test(ec.txt) && ec.next === 1, JSON.stringify(ec));
+  const card = () => p.evaluate(() => ({ sk: document.querySelectorAll('#ov .rskill').length, txt: (document.querySelector('#ov .rskill') || {}).textContent || '', next: document.querySelectorAll('#ov .bigbtn[data-act="next"]').length }));
+  await home(); await p.evaluate(() => { const T = window.TAL; const id = T.dailyPool()[0]; window.__j = T.actName(id); T.S().last = { id, d: window.OREN.today() }; T.record(id, 2); T.result({ title: 'כָּל הַכָּבוֹד!', stars: 2, back: () => {} }); }); await sleep(300);
+  const ec = await card(); const nm = await p.evaluate(() => window.__j);
+  ok('5 end card: the skill just played (with nikud) and one next action', ec.sk === 1 && NIK.test(ec.txt) && ec.txt.includes(nm) && ec.next === 1, JSON.stringify(ec));
+  // a result that is not a recorded mission (arcade game) after another mission: no stale skill line
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.result({ title: 'כָּל הַכָּבוֹד!', stars: 1, back: () => {} }); }); await sleep(200);
+  const ea = await card();
+  ok('5 end card after a non-mission result (arcade): no skill line, still one next action', ea.sk === 0 && ea.next === 1, JSON.stringify(ea));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.record('arc-test', 1); window.TAL.result({ title: 'x', back: () => {} }); }); await sleep(200);
+  ok('5 end card after an id outside the missions: no skill line', (await card()).sk === 0);
 
   // 6. resume a creation from the album: saving makes a copy, the original is unchanged (also with a full album)
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL_invent(window.OREN.showMap); }); await sleep(400);
