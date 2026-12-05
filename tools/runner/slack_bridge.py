@@ -407,6 +407,7 @@ class Bridge:
     def answer(self, rid, verdict, reason="", detail=""):
         """The inspector's FACTORY OK|NO <id> for a known open request, once. The line is built here (never typed by Slack) and filtered. -> answered|dropped."""
         r = self.roy.get(rid)
+        if r and r.get("prescreen") and verdict in ("ok", "no", "eta", "blocked"): self.flag("out:answer-after-prescreen")      # #2231 never silent: the refusal stands, the drop is flagged for the inspector
         if not r or r.get("prescreen") or verdict not in ("ok", "no", "eta", "blocked"): return "dropped"      # #2044 a hard-stop refusal is final; any other answer may be corrected below
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
