@@ -97,3 +97,5 @@ typelog-desktop 60        # #2254 typing lesson log: start, finish, again, invit
 typelog-phone 60          # same file on the phone viewport
 timelimit-desktop 90        # #2264 adds a reload/resume regression block (second browser context): ~40 s alone
 timelimit-phone 90          # same file on the phone viewport
+flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
+flow-phone 60              # same file on the phone viewport
