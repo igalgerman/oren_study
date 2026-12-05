@@ -1,6 +1,6 @@
 """#2204 first safe slice: a typed catalog of parent actions + a validator that executes nothing unknown.
 
-Design: docs/design/2204-parent-actions.md. Local and SYNTHETIC only: no network, no key; it reads only the one catalog file oren2/parent_actions.json (#2397); the "state" is a plain dict shaped like a family save (set.lim, time, set.audit).
+Design: docs/design/2204-parent-actions.md. Local and SYNTHETIC only: no network, no key; it reads only the one catalog file the game's parent_actions.json catalog file (#2397); the "state" is a plain dict shaped like a family save (set.lim, time, set.audit).
 It is NOT wired to the Dot or to production. A future Dot write is a separately reviewed owner-only allow-list.
 
 Public seams:
@@ -26,7 +26,9 @@ ID_RE = re.compile(r"^[\w.:-]{1,40}$")
 #       owner_only = never through the Dot (money, secrets, deletes ...): not in this catalog at all
 # enabled: only what the first slice runs; the rest is the typed design, refused as not_enabled until a reviewed issue turns it on.
 # maps_to: the existing parent command it reuses (inventory in the design note).
-_DATA = json.loads((Path(__file__).resolve().parent.parent / "oren2" / "parent_actions.json").read_text(encoding="utf-8"))
+GAME_DIR = "oren2"  # game-tree-optional: the catalog file lives in the game; without the game tree the catalog is empty and check() has nothing to compare
+_CAT_FILE = Path(__file__).resolve().parent.parent / GAME_DIR / "parent_actions.json"
+_DATA = json.loads(_CAT_FILE.read_text(encoding="utf-8")) if _CAT_FILE.is_file() else {"actions": {}, "panel_actions": {}}
 _CATALOG = _DATA["actions"]            # #2397: ONE catalog file; the panel labels and the MCP tools/list are built from it too
 PANEL_ACTIONS = _DATA["panel_actions"]  # panel action key -> {file, needle, label}: where the panel does it (checked by check())
 
@@ -40,8 +42,10 @@ def check(root=None):
     every entry's maps_to is an MCP tool of the catalog or a panel action whose code really exists in its file."""
     root = Path(root) if root else Path(__file__).resolve().parent.parent
     bad = []
+    if not (root / GAME_DIR / "parent_actions.json").is_file():
+        return bad                      # no game tree (INFRA only): nothing to compare
     tools = {k for k, e in _CATALOG.items() if e.get("mcp")}
-    src = (root / "oren2" / "cf" / "tools" / "mcp_part.js").read_text(encoding="utf-8")
+    src = (root / GAME_DIR / "cf" / "tools" / "mcp_part.js").read_text(encoding="utf-8")
     if "/*PA_TOOLS*/" not in src:
         bad.append("mcp_part.js does not read the catalog (no /*PA_TOOLS*/)")
     if re.search(r"\{name:'[a-z_]+',description:", src):
@@ -52,6 +56,13 @@ def check(root=None):
     for m in set(re.findall(r"name==='([a-z_]+)'", src)) | set(re.findall(r"case '([a-z_]+)'", src)):
         if re.match(r"(get|send|change|pause|resume)_", m) and m not in tools:
             bad.append("MCP handler %s is not a catalog entry" % m)
+    # the values the worker checks a call against must be the catalog's enums
+    for const, tool, par in (("MCP_REM", "send_reminder", "kind"), ("MCP_PLAN", "change_plan", "op")):
+        mm = re.search(const + r"=\[([^\]]*)\]", src)
+        have = re.findall(r"'([^']+)'", mm.group(1)) if mm else []
+        want = _CATALOG.get(tool, {}).get("params", {}).get(par, {}).get("values")
+        if have != want:
+            bad.append("%s in mcp_part.js %s differs from the catalog %s.%s %s" % (const, have, tool, par, want))
     for k, e in _CATALOG.items():
         m = e.get("maps_to")
         if not m:
@@ -63,37 +74,10 @@ def check(root=None):
                 bad.append("%s: panel action %s not found in %s" % (k, m, pa["file"]))
         elif m not in tools:
             bad.append("%s: maps_to %s is neither an MCP tool nor a panel action" % (k, m))
-    lab = (root / "oren2" / "health.js").read_text(encoding="utf-8")
+    lab = (root / GAME_DIR / "health.js").read_text(encoding="utf-8")
     if "/*PA_LABELS*/" not in lab:
         bad.append("health.js panel log does not read the catalog labels (no /*PA_LABELS*/)")
     return bad
-
-
-def mcp_tools():
-    """The MCP tools/list shape built from the catalog (mcp_part.js gets the same through /*PA_TOOLS*/)."""
-    out = []
-    tmap = {"str": "string", "id": "string", "int": "integer", "enum": "string"}
-    for k, e in _CATALOG.items():
-        if not e.get("mcp"):
-            continue
-        props, req = {}, []
-        for n, sp in e["params"].items():
-            props[n] = {"type": tmap[sp["type"]]}
-            if sp["type"] == "enum":
-                props[n]["enum"] = sp["values"]
-            if sp.get("desc"):
-                props[n]["description"] = sp["desc"]
-            if not sp.get("optional"):
-                req.append(n)
-        sch = {"type": "object", "properties": props}
-        if req:
-            sch["required"] = req
-        out.append({"name": k, "description": e["mcp"]["desc"], "inputSchema": sch})
-    return out
-
-
-def panel_labels():
-    return {k: e["label"] for k, e in _CATALOG.items() if e.get("label")}
 
 
 def _param_ok(spec, v):
