@@ -60,7 +60,16 @@ assert real == [], "a test never reaches the real filer"
 os.environ.pop("OREN_TEST"); tc = {}
 for i in range(3): n = C.record("t_tick", E, T0 + 800000 + i, state_file=Fake().state, counts=tc)
 os.environ["OREN_TEST"] = "1"
-assert n == 999 and len(real) == 1, (n, real)
+import time as _t
+for _ in range(100):
+    if real: break
+    _t.sleep(0.05)
+assert n is None and len(real) == 1, (n, real)                  # with the real filer the filing runs in its own thread (review of PR 2159): record() returns at once
+assert "t_tick" in real[0][0] and not C._filing, "the filing thread is done and cleared"
+# no thread for a crash that files nothing (fewer than 3 in a row, or filed lately)
+import threading; before = threading.active_count(); tc = {}; os.environ.pop("OREN_TEST")
+C.record("q_tick", E, T0 + 900000, state_file=Fake().state, counts=tc); C.record("q_tick", E, T0 + 900001, state_file=Fake().state, counts=tc)
+os.environ["OREN_TEST"] = "1"; assert threading.active_count() == before and len(real) == 1
 # the watchdog hook: _step_failed calls record, step() success calls ok (source check: no live watchdog here)
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "crash_issue" in src and src.count("crash_issue") >= 2, "watchdog wires record() into _step_failed and ok() into step()"

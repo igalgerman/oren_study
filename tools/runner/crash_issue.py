@@ -15,6 +15,7 @@ FAILS = 3                       # crashes in a row before an issue
 REPEAT_S = 24 * 3600            # the same crash is filed again only after this long
 LABELS = ("P1", "bug", "ready-for-agent", "pack", "model:sonnet", "effort:high")
 _lock = globals().get("_lock") or threading.Lock()   # record() runs in a background thread, ok() in the watchdog loop: the count is changed under this lock
+_filing = globals().get("_filing") or set()
 _counts = globals().get("_counts") or {}          # kept across a watchdog reload of this module (same trick as the other modules)
 
 def sig(name, e): return f"{name}: {type(e).__name__}"
@@ -54,8 +55,10 @@ def real_file(title, body, labels):
     r = subprocess.run(file_cmd(title, body, labels), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NOWIN)
     return main_red.issue_number(r.stdout) if r.returncode == 0 else None
 
-def record(name, e, now=None, file=None, state_file=None, counts=None):
-    """One crash of step `name`. -> the issue number when this call filed one, else None. Never raises."""
+def record(name, e, now=None, file=None, state_file=None, counts=None, log=None):
+    """One crash of step `name`. Counting is quick and happens in the caller's thread; only the FILING (a subprocess, up to 2 min) goes to a background
+    thread when `file` is the real filer (so a tick never waits and no thread starts for a crash that files nothing). With an injected `file` (tests) it is
+    synchronous. -> the issue number when this call filed one (synchronous mode), else None. Never raises."""
     try:
         now, counts, state_file = now or time.time(), counts if counts is not None else _counts, state_file or RUNS / "crash_issue.json"
         with _lock:
@@ -65,9 +68,24 @@ def record(name, e, now=None, file=None, state_file=None, counts=None):
         if file is None and os.environ.get("OREN_TEST") == "1": return None   # #2148: a test crashes steps on purpose; it never reaches the real filer (it filed #2147-#2158)
         st = _load(state_file); key = sig(name, e)
         if now - float(st.get(key) or 0) < REPEAT_S: return None
-        n = (file or real_file)(title_of(name, e), body_of(name, e, n_now), list(LABELS))
-        if not n: return None                                # not filed: no mark, the next crash tries again
-        st[key] = now; _save(state_file, st)
-        return n
+        if file is None:
+            with _lock:
+                if key in _filing: return None                     # one filing at a time per crash
+                _filing.add(key)
+            threading.Thread(target=_file_now, args=(name, e, n_now, key, now, state_file, log), daemon=True).start()
+            return None
+        return _file_now(name, e, n_now, key, now, state_file, log, file)
     except Exception:
         return None
+
+def _file_now(name, e, n, key, now, state_file, log=None, file=None):
+    try:
+        num = (file or real_file)(title_of(name, e), body_of(name, e, n), list(LABELS))
+        if not num: return None                                  # not filed: no mark, the next crash tries again
+        st = _load(state_file); st[key] = now; _save(state_file, st)
+        if log: log(f"step {name} keeps crashing -> filed #{num} (#1827)")
+        return num
+    except Exception:
+        return None
+    finally:
+        with _lock: _filing.discard(key)

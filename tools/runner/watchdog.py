@@ -1092,9 +1092,8 @@ def _step_failed(name, e, now):
     key = (name, repr(e))
     if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
         _step_err[key] = now; log(f"step {name} failed: {e!r}")
-    try:                                                   # #1827 (4): the 3rd crash in a row files ONE worker issue (own thread: filing may take a while)
-        import crash_issue
-        threading.Thread(target=lambda: (n := crash_issue.record(name, e, now)) and log(f"step {name} keeps crashing -> filed #{n} (#1827)"), daemon=True).start()
+    try:                                                   # #1827 (4): the 3rd crash in a row files ONE worker issue (the filing runs in its own thread inside record())
+        import crash_issue; crash_issue.record(name, e, now, log=log)
     except Exception: pass
     return None
 

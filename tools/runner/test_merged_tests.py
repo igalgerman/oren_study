@@ -80,7 +80,7 @@ assert MG.fair_deadline(100, 400, 3) == 200 and MG.fair_deadline(100, 400, 1) ==
 assert MG.fair_deadline(100, 400, 0) == 400
 PRS = {"7": "a" * 40, "8": "b" * 40, "9": "c" * 40}
 def gh(*a):
-    if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "isDraft": a[2] == "9", "headRefOid": PRS[a[2]]})
+    if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "isDraft": a[2] == "9", "headRefOid": PRS[a[2]], "author": {"login": "igalgerman"}, "isCrossRepository": False})
     return 1, ""
 clock = [1000.0]; seen = []
 def slow_red(sha, dl):                                   # each red PR burns everything its share allows
@@ -96,6 +96,15 @@ clock[0] = 1300.0; res = MG.merged_results(["7", "8"], gh=gh, test=lambda s, d: 
 # a passing PR is not in the result; closed PRs are skipped
 assert MG.merged_results(["7"], gh=gh, test=lambda s, d: "", deadline=2000.0, now=lambda: 1000.0) == {}
 assert MG.merged_results(["7"], gh=lambda *a: (0, json.dumps({"state": "CLOSED", "headRefOid": "a" * 40})), test=lambda s, d: 1 / 0, deadline=2000.0, now=lambda: 1000.0) == {}
+# review of PR 2159: a stranger's PR or a fork is never fetched or run (the tests are the PR's own code, run in the repo's context)
+PRS["10"] = "d" * 40; PRS["11"] = "e" * 40; PRS["12"] = "f" * 40
+who = {"10": ({"login": "stranger"}, False), "11": ({"login": "igalgerman"}, True), "12": ({}, False), "7": ({"login": "app/oren-study-bot"}, False)}
+def gh_who(*a):
+    if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "isDraft": False, "headRefOid": PRS[a[2]], "author": who[a[2]][0], "isCrossRepository": who[a[2]][1]})
+    return 1, ""
+ran = []
+res = MG.merged_results(["10", "11", "12", "7"], gh=gh_who, test=lambda sha, dl: ran.append(sha[0]) or "tools tests fail on the PR merged with main: tools/test_n.py", deadline=5000.0, now=lambda: 1000.0)
+assert ran == ["a"] and set(res) == {"7"}, (ran, res)      # only the App bot's PR 7 ran: a stranger, a fork and a PR with no author never did (no test(), so never fetched)
 # the CLI: --merged-tests lists the PRs and prints one `result=<json>` line (pc mode: nothing)
 MG.merge_where = lambda: "actions"; MG.open_prs = lambda gh=None: ["7"]; MG.R.gh = gh
 import merged_tests as _mt; _mt.refusal = lambda sha, deadline=None, **k: "tools tests fail on the PR merged with main: tools/test_n.py"

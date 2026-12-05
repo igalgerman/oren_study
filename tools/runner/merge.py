@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import runner as R
 import merge_rules as MR
+import trust
 
 PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup"
 def merge_where(): return MR.where(R.CFG)
@@ -81,7 +82,7 @@ def fair_deadline(now, deadline, left):
     return min(deadline, now + max(0.0, deadline - now) / max(1, left))
 
 def merged_results(prs, gh=None, test=None, deadline=None, now=None):
-    """#1827 (3), run by the token-free `merged-tools` job (merge.py --merged-tests): the tools tests on each open non-draft PR merged with main -> {pr: {sha, why}} for
+    """#1827 (3), run by the token-free `merged-tools` job (merge.py --merged-tests): the tools tests on each open non-draft PR of a TRUSTED author (#800: the owner login or the App bot; never a fork, never a stranger: the tests are the PR's own code) merged with main -> {pr: {sha, why}} for
     the ones that FAIL. ONE deadline for the whole call, shared fairly (fair_deadline), so many PRs never pass the job limit and a red PR cannot starve the later ones.
     `test(sha, deadline)` -> '' | why (default merged_tests.refusal)."""
     import time, merged_tests
@@ -89,11 +90,13 @@ def merged_results(prs, gh=None, test=None, deadline=None, now=None):
     end = deadline if deadline is not None else now() + merged_tests.BUDGET_S
     out = {}
     for i, pr in enumerate(prs):
-        rc, o = gh("pr", "view", pr, "--json", "state,isDraft,headRefOid")
+        rc, o = gh("pr", "view", pr, "--json", "state,isDraft,headRefOid,author,isCrossRepository")
         try: p = json.loads(o) if rc == 0 else {}
         except ValueError: p = {}
         sha = p.get("headRefOid") or ""
         if (p.get("state") or "").upper() != "OPEN" or p.get("isDraft") or not re.fullmatch(r"[0-9a-f]{40}", sha): continue
+        if p.get("isCrossRepository") or not trust.ok(p):      # review of PR 2159: this job runs the PR's code in the repo's own context: only the #800 trusted authors, never a fork or a stranger
+            print(f"::notice::merged tools tests: PR #{pr} is from an untrusted author or a fork; not fetched, not run"); continue
         if now() >= end: print(f"::notice::merged tools tests: no time left for PR #{pr}; not run (the tools CI job runs them)"); continue
         why = test(sha, fair_deadline(now(), end, len(prs) - i))
         if why: out[str(pr)] = {"sha": sha, "why": why}
