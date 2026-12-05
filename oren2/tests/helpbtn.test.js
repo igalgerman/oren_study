@@ -153,6 +153,20 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
   for (let k = 0; k < 2; k++) { await p.keyboard.type(String(ans + 1)); await p.keyboard.press('Enter'); await L.sleep(700); }
   const mathAuto = await p.evaluate(() => window.__clue());
   ok(heNik(mathAuto), 'math: after 2 wrong answers the help comes by itself: ' + mathAuto.slice(0, 50));
+  /* #2263 the three-digit place-value bridge through the REAL help button: the clue is a short line in the friend's bubble, the bridge stays in the
+     hint box (tappable, does not close) and a real click on the three parts finishes the guided attempt */
+  const pv = await p.evaluate(async () => { const O = window.OREN, G = window.__oren4; const lv = O.ALLLV.find(l => l.id === 'num-pv3-1') || O.ALLLV.find(l => /^num-pv3/.test(l.id));
+    if (!lv) return { err: 'no num-pv3 level' }; G.playLevel(lv); await new Promise(r => setTimeout(r, 40)); const pl = G.play; window.HELP.stop(); pl.help = false;
+    let q = pl.qs[pl.i]; for (let k = 0; k < 20 && !q.pv; k++) { pl.i = (pl.i + 1) % pl.qs.length; q = pl.qs[pl.i]; } return { pv: q.pv || 0 }; });
+  ok(!pv.err && pv.pv >= 100, 'a num-pv3 question carries its number for the bridge ' + JSON.stringify(pv));
+  await p.evaluate(() => { window.FRIEND.hinted = ''; });
+  const hbtn = p.locator('.helpbtn:visible').first(); await hbtn.click(); await L.sleep(150);
+  const pvb = p.locator('#hint .pvb'); ok(await pvb.count() === 1 && await pvb.isVisible(), 'help button tap 1: the bridge is shown in the hint box');
+  const line = await p.evaluate(() => window.FRIEND && window.FRIEND.hinted ? window.FRIEND.hinted.replace(/<[^>]+>/g, '') : '');
+  ok(heNik(line) && !/\d/.test(line), 'help button tap 1: the friend says one short line: ' + line.slice(0, 40));
+  await L.sleep(1200); ok(await pvb.isVisible(), 'the bridge stays after the friend bubble is gone');
+  const chips = p.locator('#hint .pvc'); for (let k = 0; k < 3; k++) await chips.nth(k).click({ timeout: 3000 });
+  ok(await p.locator('#hint .pvb.done').count() === 1, 'real clicks on hundreds, tens, ones finish the guided attempt');
   ok(!errs.length, 'no page errors ' + errs.slice(0, 3).join(' | '));
   await b.close(); L.finish('helpbtn', res);
 })();
