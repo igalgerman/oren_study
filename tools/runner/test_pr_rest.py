@@ -1,6 +1,7 @@
 """#2274: the heavy `gh pr view --json commits,comments,files,statusCheckRollup` reads go over REST (gh's own GraphQL query asks for >500,000 nodes);
 the GraphQL queries we write ourselves stay under the node limit. Run: python3 tools/runner/test_pr_rest.py"""
-import json, re, sys
+import json, os, re, sys
+os.environ["OREN_TEST"] = "1"   # test_watchdog_guard: before any runner module is imported
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
