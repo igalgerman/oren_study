@@ -87,7 +87,7 @@ function nikMixQ(i){const cur=level('nik',RUNG.length)-1,r=Math.floor(Math.rando
   if(i%2){const os=sylOpts(w,learned);return {pr:`<div class="bigw">${hi(w)}</div><div class="qq">בְּאֵיזוֹ הֲבָרָה מַתְחִילָה הַמִּלָּה?</div>`,opts:os.map(o=>o.s),ans:os.findIndex(o=>o.s===w.s1.s),cls:'tx big2',
     play:()=>sayW(w),playLbl:'שְׁמַע',say:'באיזו הברה מתחילה המילה',bank:'gp-nik',bkey:w.w,key:'mv'+w.w,chk:{t:'syl',w:w.w}};}
   const diff=pool.filter(x=>x!==w&&!sameSound(x.f,w.f)),ds=shuffle(diff).slice(0,2),os=shuffle([w,...ds]);
-  return {pr:`<div class="qq">אֵיזוֹ מִלָּה מַתְחִילָה כָּךְ?</div><div class="bigw gp-syl">${w.s1.s}</div>`,opts:os.map(x=>x.w),ans:os.indexOf(w),cls:'tx',
+  return {pr:`<div class="qq">אֵיזוֹ מִלָּה מַתְחִילָה כָּךְ?</div><div class="bigw gp-syl">${w.s1.s}</div>`,opts:os.map(x=>x.w),ans:os.indexOf(w),cls:'tx',say:'איזו מילה מתחילה כך',
     play:()=>sayW(w),playLbl:'שְׁמַע',reveal:()=>sayW(w),explain:`<span class="bigw">${hi(w)}</span>`,bank:'gp-nik',bkey:w.w,key:'ms'+w.s1.s,chk:{t:'start',syl:w.s1.s,w:w.w}};}
 function nikMixRound(back){T.quiz({id:'nik-mix',title:'חוֹזְרִים עַל הַנִּקּוּד',bg:'city',back,n:5,gen:nikMixQ,doneTitle:'כָּל הַכָּבוֹד!'});}
 function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const R=RUNG[r];const s=$('#sTal');s.innerHTML='';
