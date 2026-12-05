@@ -56,3 +56,15 @@ with tempfile.TemporaryDirectory() as d:
 wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "kidname.yml").read_text(encoding="utf-8")
 assert "lane/**" in wf and "tools/name_guard.py" in wf and "fetch-depth: 0" in wf and "secrets.KID_NAME" in wf, "kidname.yml misses the branch guard"
 print("name_guard: ok")
+
+# strict (CI): a non-JSON secret, no name, or no game tree fail instead of warning
+def _strict():
+    import io, contextlib, name_guard as G
+    def run(**kw):
+        with contextlib.redirect_stdout(io.StringIO()): return G.main(["--strict"], **kw)
+    assert run(env={"KID_NAME": "not json"}, names=[], count=lambda *a: 0) == 1
+    assert run(env={}, names=[], count=lambda *a: 0) == 1
+    assert run(env={"KID_NAME": '{"he":"x"}'}, names=[]) in (0, 1)
+    assert G.main([], env={}, names=[]) == 0   # not strict: still a warning
+    print("ok strict")
+_strict()

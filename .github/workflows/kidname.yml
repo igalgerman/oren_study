@@ -38,7 +38,7 @@ jobs:
         run: |
           test -n "$KID_NAME" || { echo "name guard: the KID_NAME secret is not set"; exit 1; }
           git fetch --no-tags origin main
-          python3 tools/name_guard.py "origin/main..$HEAD_SHA"
+          python3 tools/name_guard.py --strict "origin/main..$HEAD_SHA"
       - name: Sentence list of the real build = the recorded one
         if: hashFiles('oren2/ci/kidname_check.py') != ''
         env:
