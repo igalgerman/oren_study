@@ -1633,6 +1633,25 @@ def credit_step(gv, plan_busy, now):
         return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}
     except Exception: return gv
 
+def behind_step(gv, hist, now, ready):
+    """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
+    (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
+    try:
+        import behind_fix, usage_alarms, budget
+        w, reset = gv.get("week_pct"), gv.get("week_reset")
+        if w is None or reset is None or reset <= now: return gv
+        burn = usage_alarms.burn_3h(hist, now, w, reset, usage_alarms.CFG)
+        out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.pool(now=now), CFG)
+        if note and not DRY:
+            st = {}
+            try: st = json.loads((RUNS / "behind_fix.json").read_text(encoding="utf-8"))
+            except Exception: pass
+            if behind_fix.once("guard", st, now):
+                (RUNS / "behind_fix.json").write_text(json.dumps(st), encoding="utf-8")
+                log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {note}")
+        return out
+    except Exception: return gv
+
 def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
     now = now or time.time()
@@ -1658,7 +1677,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return floor_clamp(override_step(pace_step(cost_step(gv, core_lanes, hist, now, prev), now), now), ready)
+    if DRY: return floor_clamp(override_step(pace_step(behind_step(cost_step(gv, core_lanes, hist, now, prev), hist, now, ready), now), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1668,6 +1687,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
     gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour (the AI governor only orders issues); the core's count when nothing is measured yet
+    gv = behind_step(gv, hist, now, ready)           # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
     gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
