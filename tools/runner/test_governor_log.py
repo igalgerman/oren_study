@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.argv.append("--dry-run")
 import governor as G
-import runner as R
+import runner as R; R.CFG["auto_lanes"] = False      # #2412: this suite tests the old measured-cost + override rules (auto_lanes = false), like test_pace.py
 import ci_gate as CG
 
 T = 1_800_000_000.0
