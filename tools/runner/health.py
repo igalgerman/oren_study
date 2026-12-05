@@ -535,13 +535,49 @@ def fetch_runs(st, now, repo, gh, allow, every=RUNS_EVERY_S):
     except Exception as e: st["runs_err"] = repr(e)[:200]
     return st.get("runs") or []
 
-def flaky_update(st, runs, now):
-    """A commit whose tests passed only on a re-run (run_attempt >= 2, success) counts once; kept 7 days. -> {sha: ts}."""
+FLAKY_LOOKUPS = 5      # jobs-API reads per tick at most (the 14-commit backlog fills over a few ticks)
+
+def flaky_cause(gh, repo, run):
+    """The job + step that failed in attempt 1 of a re-run `tests` run (job and step NAMES only, no logs, no play data). A real job wins over the final
+    gate job `tests` (it only echoes another job's result); nothing failed -> '?'. -> {"job", "step"}; raises when the read fails."""
+    jobs = (json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/attempts/1/jobs")) or {}).get("jobs") or []
+    bad = [j for j in jobs if j.get("conclusion") == "failure"]
+    j = next((j for j in bad if j.get("name") != TEST_WORKFLOW), bad[0] if bad else None)
+    if not j: return {"job": "?", "step": "?"}
+    step = next((x.get("name") for x in j.get("steps") or [] if x.get("conclusion") == "failure"), None)
+    return {"job": j.get("name") or "?", "step": step or "?"}
+
+def flaky_update(st, runs, now, gh=None, repo=None, allow=None):
+    """A commit whose tests passed only on a re-run (run_attempt >= 2, success) counts once; kept 7 days. -> {sha: ts}.
+    #2160: with `gh` the failed job + step of attempt 1 is kept per commit in st["flaky_why"] {sha: {job, step}} (once per commit, budget-guarded,
+    a failed read is retried next tick), dropped with its commit after 7 days, so the next retro can name the cause."""
     fl = {k: v for k, v in (st.get("flaky") or {}).items() if now - v <= 7 * DAY}
     for r in runs or []:
         if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success" and r.get("head_sha") not in fl: fl[r["head_sha"]] = now
     st["flaky"] = fl
+    why = {k: v for k, v in (st.get("flaky_why") or {}).items() if k in fl}
+    st["flaky_why"] = why
+    if gh and repo:
+        todo = [r for r in runs or [] if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"
+                and r.get("head_sha") in fl and r["head_sha"] not in why and r.get("id")]
+        for r in todo[:FLAKY_LOOKUPS]:
+            if allow and not allow("health")[0]: break
+            try: why[r["head_sha"]] = flaky_cause(gh, repo, r)
+            except Exception: continue
     return fl
+
+def flaky_text(st):
+    """One line for the retro: how many flaky commits failed in which job / step. '' when none."""
+    fl, why = st.get("flaky") or {}, st.get("flaky_why") or {}
+    if not fl: return ""
+    n, left = {}, 0
+    for k in fl:
+        w = why.get(k)
+        if w: n[f"{w['job']} / {w['step']}"] = n.get(f"{w['job']} / {w['step']}", 0) + 1
+        else: left += 1
+    parts = [f"{c}x {k}" for k, c in sorted(n.items(), key=lambda x: (-x[1], x[0]))]
+    if left: parts.append(f"{left} commit{'s' if left > 1 else ''}, cause not recorded")
+    return "Q6 flaky causes: " + ", ".join(parts)
 
 def probe_site(st, now, url, http):
     """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
@@ -714,7 +750,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         else: al = allow
         gh_ = gh or (lambda path: (lambda rc_out: rc_out[1] if rc_out[0] == 0 else (_ for _ in ()).throw(RuntimeError(rc_out[1][:120])))(R_.run(["gh", "api", path])))
         ctx["runs"] = fetch_runs(st, now, R_.REPO, gh_, al)
-        ctx["flaky"] = flaky_update(st, ctx["runs"], now)
+        ctx["flaky"] = flaky_update(st, ctx["runs"], now, gh=gh_, repo=R_.REPO, allow=al)
     def p_deploy():
         """Q8, G2, G3 from gh_cache `deploys` (no extra call) + the deploy-workflow runs; G2 = game commits after the deployed sha (git)."""
         deps = (ctx.get("cache") or {}).get("deploys") or {}
@@ -785,6 +821,8 @@ def text(runs=None):
         for id, spec in SPECS.items():
             if spec["group"] == g and id in ms:
                 m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}")
+    fx = flaky_text(st)
+    if fx: lines.append(fx)
     return "\n".join(lines)
 
 if __name__ == "__main__":
