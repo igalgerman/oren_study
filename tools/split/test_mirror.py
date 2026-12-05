@@ -27,11 +27,14 @@ subprocess.run(["git", "clone", "-q", str(gbare), str(gw)], check=True, capture_
 calls = []
 def fake_gh(cmd, input=None):
     calls.append(cmd)
-    if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"state": pr_state[0]})
+    if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"state": pr_state[0], "autoMergeRequest": {"mergeMethod": "SQUASH"} if armed[0] else None})
+    if cmd[:3] == ["gh", "pr", "merge"]:
+        if refuse_arm[0]: return 1, "GraphQL refused"
+        armed[0] = True; return 0, ""
     if "pulls" in " ".join(cmd):
         prs.append(cmd); return 0, json.dumps({"html_url": f"https://example.test/o/g/pull/{len(prs)}"})
     return 0, ""
-prs, pr_state, alarms = [], ["OPEN"], []
+prs, pr_state, alarms, armed, refuse_arm = [], ["OPEN"], [], [False], [False]
 E.RUN = fake_gh
 with contextlib.redirect_stdout(io.StringIO()): assert E.sync(infra, gw, "o/g") == 0          # first import
 assert sh(gbare, "for-each-ref", "--format=%(refname:short)").split() == ["main"]             # #1370: the first import IS main, no rename step
@@ -82,6 +85,18 @@ reset_gw(); out = "\n".join(M.status_lines(infra, gw)); assert "0 INFRA commits 
 commit_infra({"oren2/talents.js": "// t3\n"}); out = "\n".join(M.status_lines(infra, gw)); assert "1 INFRA commits behind" in out and "(lag 0)" not in out, out
 tick(); merge_pr(); tick(); reset_gw(); out = "\n".join(M.status_lines(infra, gw)); assert "0 INFRA commits behind" in out, out
 print("ok status")
+
+# ---- #2273: a refused auto-merge arm is re-armed by the next tick; a stuck mirror PR gives exactly one alert
+commit_infra({"oren2/other2273.js": "// x\n"}); prs.clear(); alarms.clear(); refuse_arm[0] = True; armed[0] = False; pr_state[0] = "OPEN"
+T0 = 50000.0; r = tick(T0); assert r.startswith("mirror PR") and not armed[0], r
+refuse_arm[0] = False; r = tick(T0 + 60); assert armed[0] and "still open" in r and "refused" not in r, r   # next tick re-armed it
+n = len(calls); tick(T0 + 120); assert not any(c[:3] == ["gh", "pr", "merge"] for c in calls[n:])             # armed: no more arm calls
+armed[0] = False; refuse_arm[0] = True; r = tick(T0 + 180); assert "refused" in r and not armed[0], r          # an arm that fails again is reported, not hidden
+assert not alarms
+tick(T0 + 31 * 60); tick(T0 + 40 * 60); tick(T0 + 90 * 60)
+assert len(alarms) == 1 and "stuck" in alarms[0], alarms                                                       # lag alarm even with the PR open: exactly one
+refuse_arm[0] = False; merge_pr(); armed[0] = False; reset_gw(); assert "no allowlisted" in tick(T0 + 100 * 60)
+print("ok re-arm + stuck PR alert (#2273)")
 
 # ---- conflict: nothing half-applied, ONE alarm, mirror pauses, no new PR
 sh(gw, "checkout", "-q", "-B", "w", "origin/main"); put(gw, {"oren2/talents.js": "// GAME wins\n"}); C.git(gw, "add", "-A"); C.commit(gw, "game edits same line"); C.git(gw, "push", "-q", "origin", "w:main"); reset_gw()
