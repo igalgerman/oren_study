@@ -547,7 +547,7 @@ const SCI=[
      <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
     if(d===2&&!done){done=1;k.later(1500,k.fin);}};
   draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);},
- again:{chg:'עַכְשָׁו מְשַׁנִּים דָּבָר אֶחָד: הָעַכְבָּר נִהְיֶה כָּבֵד יוֹתֵר. הַפִּיל נִשְׁאָר אוֹתוֹ דָּבָר.',q:'הֵיכָן יֵשֵׁב הָעַכְבָּר עַכְשָׁו כְּדֵי לְאַזֵּן?',a:'קָרוֹב יוֹתֵר לָאֶמְצַע',ds:['רָחוֹק יוֹתֵר מֵהָאֶמְצַע','בְּדִיּוּק בַּקָּצֶה'],
+ again:{chg:'עַכְשָׁו מְשַׁנִּים דָּבָר אֶחָד: הָעַכְבָּר נַעֲשָׂה כָּבֵד יוֹתֵר. הַפִּיל נִשְׁאָר אוֹתוֹ דָּבָר.',q:'הֵיכָן יֵשֵׁב הָעַכְבָּר עַכְשָׁו כְּדֵי לְאַזֵּן?',a:'קָרוֹב יוֹתֵר לָאֶמְצַע',ds:['רָחוֹק יוֹתֵר מֵהָאֶמְצַע','בְּדִיּוּק בַּקָּצֶה'],
   cap:'מַזִּיזִים אֶת הָעַכְבָּר הַכָּבֵד עַד שֶׁהַנַּדְנֵדָה יְשָׁרָה.',
   sim:(b,k)=>{let done=0;const draw=d=>{const ang=(2-d)*9,mx=160-d*34;
     b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>

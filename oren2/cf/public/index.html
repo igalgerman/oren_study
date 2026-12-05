@@ -12392,7 +12392,7 @@ const SCI=[
      <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
     if(d===2&&!done){done=1;k.later(1500,k.fin);}};
   draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);},
- again:{chg:'עַכְשָׁו מְשַׁנִּים דָּבָר אֶחָד: הָעַכְבָּר נִהְיֶה כָּבֵד יוֹתֵר. הַפִּיל נִשְׁאָר אוֹתוֹ דָּבָר.',q:'הֵיכָן יֵשֵׁב הָעַכְבָּר עַכְשָׁו כְּדֵי לְאַזֵּן?',a:'קָרוֹב יוֹתֵר לָאֶמְצַע',ds:['רָחוֹק יוֹתֵר מֵהָאֶמְצַע','בְּדִיּוּק בַּקָּצֶה'],
+ again:{chg:'עַכְשָׁו מְשַׁנִּים דָּבָר אֶחָד: הָעַכְבָּר נַעֲשָׂה כָּבֵד יוֹתֵר. הַפִּיל נִשְׁאָר אוֹתוֹ דָּבָר.',q:'הֵיכָן יֵשֵׁב הָעַכְבָּר עַכְשָׁו כְּדֵי לְאַזֵּן?',a:'קָרוֹב יוֹתֵר לָאֶמְצַע',ds:['רָחוֹק יוֹתֵר מֵהָאֶמְצַע','בְּדִיּוּק בַּקָּצֶה'],
   cap:'מַזִּיזִים אֶת הָעַכְבָּר הַכָּבֵד עַד שֶׁהַנַּדְנֵדָה יְשָׁרָה.',
   sim:(b,k)=>{let done=0;const draw=d=>{const ang=(2-d)*9,mx=160-d*34;
     b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>
@@ -14482,12 +14482,12 @@ function mathRound(back){const st=ST();
   const ask=(q,j,n,title,cb,mode)=>{askQ(wrap,q,j,n,title,cb);if(window.__learn)window.__learn.mode=mode||'';};
   /* a lesson was shown just now: a short game of 3 on that same skill comes before the round (#2388) */
   const fresh=LS&&window.__lessons!==false?lids.filter(id=>!LS.seen(id)):[];let gameSk=fresh.length?(parts.find(p=>MLS[p.sk]===fresh[0])||{}).sk:null;
-  const game=sk=>{const gq=C.gameQs(sk,parts.find(p=>p.sk===sk).lv,3);let j=0;const gg=()=>ask(gq[j],j,3,'🎮 מִשְׂחָק קָצָר · '+KID[sk],r=>{if(r){C.record(sk,r.ok,r.first,r.ms);O.persist();return;}j++;if(j<3)gg();else go();},'game');gg();};
+  const game=sk=>{const gq=C.gameQs(sk,parts.find(p=>p.sk===sk).lv,3);let j=0;const gg=()=>ask(gq[j],j,gq.length,'🎮 מִשְׂחָק קָצָר · '+KID[sk],r=>{if(r){C.record(sk,r.ok,r.first,r.ms);O.persist();return;}j++;if(j<gq.length)gg();else go();},'game');gg();};
   const start=()=>{i=0;err=0;O.setScreen('sTal','mount',back);s=$('#sTal');s.innerHTML='';wrap=h('div','tq lnr');s.appendChild(wrap);if(LS&&lids.length)s.appendChild(LS.againBtn(lids,back,start));if(KN)KN.begin('math',()=>wrap.isConnected&&!s.hidden);if(gameSk){const g=gameSk;gameSk=null;return game(g);}go();};
   const ttl=()=>qs[i].extra?qs[i].title:`${parts.length>2?title:KID[qs[i].sk]} · שָׁלָב ${qs[i].lv}`;
   const go=()=>ask(qs[i],i,N,ttl(),(r)=>{if(r){if(qs[i].extra){O.persist();return;}C.record(qs[i].sk,r.ok,r.first,r.ms);if(KN)KN.hit(kid(qs[i].sk,qs[i].klv),r.ok);if(!r.ok)err++;O.persist();return;}i++;if(i<N)go();else after();});
   /* #2388 transfer: after a round with no mistake ONE more question in a new context (story <-> bare sum); it does not change the skill record */
-  function after(){if(err===0&&!xfer){xfer=true;const t=C.transferQ(parts[0].sk,parts[0].lv);t.extra=true;t.title='עוֹד אֶחָד, בְּהֶקְשֵׁר חָדָשׁ';qs.push(t);N++;go();return;}end();}
+  function after(){if(err===0&&!xfer){xfer=true;const t=C.transferQ(parts[0].sk,parts[0].lv);t.extra=true;t.title='עוֹד אֶחָד, בְּדֶרֶךְ אַחֶרֶת';qs.push(t);N++;go();return;}end();}
   /* #2388 optional puzzle after mastery: offered once a day, skippable; one sum, two ways */
   function offerPuzzle(fin){T.hudT('🧩 אֶתְגָּר',T.progressBar(N,N));wrap.innerHTML='';const txt='אֶתְגָּר: אֶפְשָׁר לִפְתֹּר סְכוּם אֶחָד בִּשְׁתֵּי דְּרָכִים. רוֹצֶה לְנַסּוֹת?';
     const box=h('div','prq tqc pzoffer',`<div class="qq">${txt}</div>`);const go1=h('button','bigbtn pzgo','<span>🧩 בּוֹא נְנַסֶּה</span>');const sk=h('button','pzskip','לֹא עַכְשָׁו');
