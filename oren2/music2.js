@@ -68,8 +68,10 @@ function memSeqs(lv,rnd=Math.random){const n0=1+Math.min(3,Math.max(1,lv)),out=[
   for(let k=0;k<4;k++){let x;do x=rint(rnd,0,MEMKEYS.length-1);while(s.length&&x===s[s.length-1]&&rnd()<.7);s=s.concat(x);out.push(s);}return out;}
 /* my song played back: notes [{m, t (ms)}] -> [{m, at (s from the start)}], pauses kept between 0.25 and 0.9 s */
 function songPlan(notes){let at=0;return notes.map((n,k)=>{if(k)at+=Math.min(.9,Math.max(.25,(n.t-notes[k-1].t)/1000));return {m:n.m,at};});}
+/* #1078 ear training, the high/low levels: the pitch gap (semitones) of the second sound; the first level is the easiest (nearly an octave), the later one is fine */
+const EARGAP={'hl-big':[10,12],'hl-small':[2,4]};
 const GOOD=3;   /* good play rounds that open the theory */
-const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,COPY,copyJudge,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
+const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.MUSIC2={ENG};
@@ -275,7 +277,7 @@ function readQs(){const L0=READ[ST().read-1];const qs=[];let last=null;
   return qs;}
 function earQs(){const kind=EAR[ST().ear-1];const qs=[];
   for(let n=0;n<QN;n++){
-    if(kind==='hl-big'||kind==='hl-small'){const a=rand(60,67);const b=a+(Math.random()<.5?-1:1)*(kind==='hl-big'?rand(7,12):rand(2,4));const opts=['גָּבוֹהַּ יוֹתֵר ⬆️','נָמוּךְ יוֹתֵר ⬇️'];
+    if(kind==='hl-big'||kind==='hl-small'){const a=rand(60,67);const b=a+(Math.random()<.5?-1:1)*rand(...EARGAP[kind]);const opts=['גָּבוֹהַּ יוֹתֵר ⬆️','נָמוּךְ יוֹתֵר ⬇️'];
       qs.push({k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַקְשֵׁב לִשְׁנֵי צְלִילִים. הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר אוֹ נָמוּךְ יוֹתֵר?</div>`,opts,ans:b>a?0:1,explain:b>a?HM.hi:HM.lo,clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.hlClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הקשב לשני צלילים. השני גבוה יותר או נמוך יותר?',a,b});}
     else if(kind==='same'){const a=rand(60,69);const same=n%2===0?Math.random()<.5:Math.random()<.5;const b=same?a:a+(Math.random()<.5?-1:1)*rand(2,5);const opts=['אוֹתוֹ צְלִיל','צְלִיל אַחֵר'];
       qs.push({k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַקְשֵׁב לִשְׁנֵי צְלִילִים. אוֹתוֹ צְלִיל אוֹ צְלִיל אַחֵר?</div>`,opts,ans:same?0:1,explain:same?HM.same:HM.diff,clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.sameClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הקשב לשני צלילים. אותו צליל או צליל אחר?',a,b});}
@@ -314,6 +316,10 @@ if(LN){LN.add('mus-len',{title:'כַּמָּה זְמַן נִמְשָׁךְ ת�
     {art:()=>staffSVG([],{minW:240}),t:'אֵלֶּה חֲמִשָּׁה קַוִּים, וְקוֹרְאִים לָהֶם הַחֲמֻשָּׁה. כָּל תָּו יוֹשֵׁב עַל קַו אוֹ בֵּין שְׁנֵי קַוִּים.'},
     {art:()=>staffSVG([{i:0}],{minW:240}),t:'זֶה דּוֹ. הוּא יוֹשֵׁב מִתַּחַת לַחֲמֻשָּׁה, עַל קַו קָטָן מִשֶּׁלּוֹ.'},
     {art:()=>staffSVG([{i:0},{i:1},{i:2}],{minW:240}),t:'כָּל צַעַד לְמַעְלָה הוּא הַתָּו הַבָּא: דּוֹ, רֶה, מִי. מִי יוֹשֵׁב עַל הַקַּו הַתַּחְתּוֹן.'}]});}
+/* #1078 the ear task, gentle first entry: the voice explains, ONE example plays (low, then high), then the first question; shown once */
+if(LN)LN.add('mus-ear',{title:'מַקְשִׁיבִים לַצְּלִילִים',bg:'final',cards:[
+    {art:()=>'<span class="lcpic">👂</span>',t:'בַּמִּשְׂחָק הַזֶּה מַקְשִׁיבִים לִשְׁנֵי צְלִילִים. אַחַר כָּךְ אוֹמְרִים אִם הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר אוֹ נָמוּךְ יוֹתֵר.'},
+    {art:()=>'<span class="lcpic">🎵 ⬆️ 🎵</span>',t:'דֻּגְמָה: הַצְּלִיל הָרִאשׁוֹן נָמוּךְ, וְהַשֵּׁנִי גָּבוֹהַּ יוֹתֵר. הַקְשֵׁב!',after:()=>{play(60,.6);play(72,.8,1,.9);}}]});
 /* what the kid knows (#57): reading notes and rhythm, each a ladder of skills over the activity's levels (lv = [from, to]) */
 const KN=window.KNOW;
 const skAt=(key,lvl)=>KN?KN.track('music',key).find(x=>lvl>=x.lv[0]&&lvl<=x.lv[1])||null:null;
@@ -332,7 +338,7 @@ const rhyLessons=()=>['mus-len',...(RHY[ST().rhy-1].vals.includes('e')?['mus-len
 const rhyRun=back=>lesson('rhy',rhyQs(),back);
 const readRun=back=>lesson('read',readQs(),back);
 const THEORY=['mus2-read','mus2-ear','mus2-rhythm','mus2-melody','mus-rhythm'];   /* mus-rhythm: the older drum round reads note symbols */
-const START={hl:back=>lesson('hl',hlQs(),back),cp:back=>lesson('cp',cpQs(),back),mem:back=>lesson('mem',memQs(),back),song:back=>lesson('song',[{k:'song'}],back),read:back=>LN?LN.first('mus-staff',back,()=>readRun(back)):readRun(back),ear:back=>lesson('ear',earQs(),back),rhy:back=>LN?LN.first(rhyLessons(),back,()=>rhyRun(back)):rhyRun(back),mel:back=>lesson('mel',melQs(),back)};
+const START={hl:back=>lesson('hl',hlQs(),back),cp:back=>lesson('cp',cpQs(),back),mem:back=>lesson('mem',memQs(),back),song:back=>lesson('song',[{k:'song'}],back),read:back=>LN?LN.first('mus-staff',back,()=>readRun(back)):readRun(back),ear:back=>LN&&/^hl-/.test(EAR[ST().ear-1])?LN.first('mus-ear',back,()=>lesson('ear',earQs(),back)):lesson('ear',earQs(),back)/* #1078 the explanation is about high / low: only on those levels */,rhy:back=>LN?LN.first(rhyLessons(),back,()=>rhyRun(back)):rhyRun(back),mel:back=>lesson('mel',melQs(),back)};
 
 /* ---------- registration + parent info ---------- */
 const ICONS={hl:()=>'<span style="font-size:34px">🐦🐻</span>',cp:()=>'<span style="font-size:34px">🥁</span>',mem:()=>`<span class="m2ico">${MEMKEYS.map(st=>`<i style="background:${NCOL[st]}"></i>`).join('')}</span>`,song:()=>'<span style="font-size:34px">🎹</span>',read:()=>staffSVG([{i:4,d:'q'}],{minW:96,cls:'mini'}),ear:()=>'<span style="font-size:34px">👂</span>',rhy:()=>staffSVG([{i:0,d:'e',beam:'s'},{i:0,d:'e',beam:'e'},{i:0,d:'q'}],{one:true,cls:'mini'}),mel:()=>staffSVG([{i:0,d:'q'},{i:2,d:'q'},{i:4,d:'q'}],{cls:'mini'})};
@@ -351,7 +357,7 @@ function register(building){if(reg)return;reg=true;const acts=actList();const ha
 /* for the parent panel: one row per skill (plain text, no nikud) */
 function skills(){const tl=T.S().tl,m2=ST();const lv={'קריאת תווים':m2.read,'שמיעה':m2.ear,'קצב':m2.rhy};
   return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:lv[name]}));}
-Object.assign(window.MUSIC2,{register,skills,SKILLS,START,ST,READ,EAR,RHY,MEL,play,rhyQs,readQs,PLAY,THEORY,theoryOpen,
+Object.assign(window.MUSIC2,{register,skills,SKILLS,START,ST,READ,EAR,RHY,MEL,play,rhyQs,readQs,earQs,PLAY,THEORY,theoryOpen,
   KIND,setLevel:(k,n)=>{ST()[k]=n;O.persist();},solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.MUSIC2,'cur',{get:()=>CUR});
 })();
