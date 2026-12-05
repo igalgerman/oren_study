@@ -268,7 +268,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   for (const id of ids) {
     const r = await p.evaluate(id => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.mix = { c: 2, s: 3 };
       const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; O.persist();
-      const fit = M.fit(id); F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
+      const mid = d.t[1], fit = M.fit(mid); F.stepStart(1); const sc = M.scene(); const lead = F._lead(); d.done[1] = 1;
       const ov = document.querySelector('#ov'); ov.innerHTML = '<div class="card"><h2>x</h2><div class="btnrow"><button class="bigbtn">ok</button></div></div>'; ov.hidden = false;
       F.stepCheck(); const pic = ov.querySelector('.frsp'), shp = pic && pic.querySelectorAll('.shp').length, nw = pic && pic.querySelectorAll('.shp.nw').length;
       F._lead(''); ov.hidden = true; ov.innerHTML = ''; return { open: fit ? lead.includes(sc.open) : lead.includes(M.neutral) && !lead.includes(sc.open),   /* #2262 a scene of another kind: the neutral line */ pic: !!pic, shp, nw, item: pic && pic.getAttribute('aria-label') === M.scene({ c: sc.c, s: sc.s }).item }; }, id);   /* #1326 the label names the piece drawn (by position) */
@@ -671,6 +671,67 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const nd = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, w = ms => new Promise(r => setTimeout(r, ms)); O.save.mix = { c: 2, s: 3 };
     O.save.daily.d = '2000-01-01'; const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [0, 0]; d.bs = 0; const before = M.idx(M.pos()); F.stepStart(0); d.done[0] = 1; O.emit('levelDone', { id: 'x', type: 'learn' }, 2); await w(900); const after = M.idx(M.pos()); O.save.mix = { c: 1, s: 1 }; return { before, after, today: d.d !== '2000-01-01' }; });
   ok('#2215 next day: the story stays on the same scene until a step finishes, then moves exactly one', nd.today && nd.after === nd.before + 1, JSON.stringify(nd));
+  // --- #2239 wrong attempts: short first line, a DIFFERENT hint on the second, then silence; rapid taps never repeat a line ---
+  const wr = await p.evaluate(async () => { const F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); F._own(); const seq = [];
+    F.question({ word: '' }, document.body, { id: 'math', i: 0 }); await w(50);
+    for (let t = 1; t <= 4; t++) { F.said.length = 0; const n0 = 0; F.onWrong({ tries: t, m: 'math' }); await w(1700); seq.push(F.said.slice(n0)); }
+    F.said.length = 0; const n1 = 0; F.question({ word: '' }, document.body, { id: 'math', i: 1 }); for (let k = 0; k < 3; k++) { F.reset(); F.onWrong({ tries: 1, m: 'math' }); } await w(100);
+    return { seq, rapid: F.said.slice(n1) }; });
+  ok('#2239 wrong attempt 1 and 2 speak two DIFFERENT lines, attempt 3 and 4 are silent', wr.seq[0].length === 1 && wr.seq[1].length === 1 && wr.seq[0][0] !== wr.seq[1][0] && !wr.seq[2].length && !wr.seq[3].length, JSON.stringify(wr.seq));
+  ok('#2239 rapid wrong taps never say the same line twice in a row', wr.rapid.length <= 1, JSON.stringify(wr.rapid));
+  ok('#2239 the hint lines all have nikud and are in the pregen list', await p.evaluate(() => { const F = window.FRIEND, sl = F.speakList(); return F.HINTS.length >= 3 && F.HINTS.every(t => /[\u05b0-\u05c7]/.test(t) && sl.includes(t)); }));
+  // --- #2239 the four moments on question activities, each cue at most once; never over the narrator; never on its own ---
+  const mo = await p.evaluate(async () => { const F = window.FRIEND, O = window.OREN, w = ms => new Promise(r => setTimeout(r, ms)), kind = F.KINDS.find(k => k.k === 'eng');
+    const cnt = t => F.log.filter(x => x === t).length;
+    O.save.frk = {}; F._own(); F.log.length = 0; const q = { word: '' };
+    F.question(q, document.body, { id: 'eng-x', i: 0 }); await w(400); F.question(q, document.body, { id: 'eng-x', i: 1 }); await w(400);
+    const start = cnt(kind.intro);                                                      /* start: said once, not again on the next question */
+    F.log.length = 0; F.said.length = 0; const a = F.onWrong({ tries: 1, m: 'eng-x' }), b = F.onWrong({ tries: 2, m: 'eng-x' }); F.onWrong({ tries: 3, m: 'eng-x' }); await w(1700);
+    const hints = F.log.filter(x => x !== a);                                          /* stuck: one hint on the 2nd miss, nothing after */
+    const kindHint = b !== F.HARD && F.HINTS.includes(b);
+    /* a next question of the same mission: the hint now fits the kind (English: listen again), not the picture / counting lines */
+    F.question(q, document.body, { id: 'eng-x', i: 1 }); F.onWrong({ tries: 1, m: 'eng-x' }); const k2 = F.onWrong({ tries: 2, m: 'eng-x' });
+    F.question(q, document.body, { id: 'math', i: 1 }); F.onWrong({ tries: 1, m: 'math' }); const k3 = F.onWrong({ tries: 2, m: 'math' });
+    F.question(q, document.body, { id: 'zzz-unknown', i: 1 }); F.onWrong({ tries: 1 }); const k4 = F.onWrong({ tries: 2 });
+    /* never over the narrator: with the speech line busy no friend line of its own is started; once free it is */
+    O.save.frk = {}; O.sayNow = ''; F._own(); F.log.length = 0; window.__sq = { cur: {}, list: [] };
+    F.question(q, document.body, { id: 'zzz-unknown', i: 0 }); await w(300); const over = F.log.length; window.__sq = null;
+    F._own(); O.sayNow = ''; F.question(q, document.body, { id: 'zzz-unknown2', i: 0 }); await w(300); const free = F.log.filter(x => x === F.START).length;
+    /* never on its own: nothing is said by itself while the kid does nothing */
+    const n0 = F.log.length, s0 = F.said.length; await w(1500);
+    return { start, hints: hints.length, kindHint, k2, k3, k4, over, free, idle: F.log.length - n0 + F.said.length - s0, hintK: F.HINTS.length }; });
+  const hk = await p.evaluate(() => window.FRIEND.HINT_K);
+  ok('#2239 start cue: said once for a new kind, not again on the next question', mo.start === 1, JSON.stringify(mo));
+  ok('#2239 stuck: one hint on the 2nd miss, nothing on the 3rd', mo.hints === 1, JSON.stringify(mo));
+  ok('#2239 the hint fits the kind of question (English: listen again; math: count; unknown: read again; never count on English)', hk.eng === mo.k2 && hk.math === mo.k3 && mo.k4 !== mo.k3 && mo.k4 !== mo.k2, JSON.stringify(mo));
+  ok('#2239 no friend line starts over the narrator; the same moment with a free line does speak', mo.over === 0 && mo.free === 1, JSON.stringify(mo));
+  ok('#2239 no friend line repeats by itself while the kid does nothing', mo.idle === 0, JSON.stringify(mo));
+  // --- #2239 core math (playLevel, which never calls FRIEND.question): the miss count is per question, not per level ---
+  const cm = await p.evaluate(async () => { const O4 = window.__oren4, O = window.OREN, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms));
+    const lv = O4.ALLLV.find(l => l.id === 'add-2-0'); if (!lv) return { nolv: 1 };
+    const q = () => ({ k: 'bin', l: 8, op: '+', r: 5, res: 13, miss: 'res', ans: 13 }); const outs = [], orig = F.onWrong;
+    F.onWrong = c => { const r = orig(c); outs.push({ r, final: !!(c && c.final) }); return r; };
+    const guard = async () => { for (let k = 0; k < 80 && O.tapTooSoon && O.tapTooSoon(); k++) await w(50); };
+    const ans = async v => { await guard(); O4.play.boxes[0].val = String(v); document.querySelector('#sPlay .key[data-k="go"]').click(); await w(150); };
+    try { if (window.HELP) HELP.cfg.idle = 600000; O4.playLevel(lv, [q(), q(), q()]); await w(300);
+      await ans(5); await ans(13); for (let k = 0; k < 60 && O4.play.i < 1; k++) await w(50); const i1 = O4.play.i;   /* question 1: one miss, then right */
+      await ans(5); await ans(4);                                                                                    /* question 2: two misses */
+      return { i1, outs, hints: F.HINTS }; } finally { F.onWrong = orig; if (window.HELP) HELP.stop(); O.showMap(); } });
+  await sleep(300);
+  const cmo = cm.outs || [], WL = FX.ev.wrong;
+  ok('#2239 core math: a miss on the NEXT question gets the short first line again, not the hint and not silence', cm.i1 === 1 && cmo.length === 3 && cmo[0].r === WL && cmo[1].r === WL, JSON.stringify(cm));
+  ok('#2239 core math: the 2nd miss on that question gets the different hint', cmo.length === 3 && cmo[2].r !== WL && (cm.hints || []).includes(cmo[2].r), JSON.stringify(cm));
+  // --- #2239 the return moment (back after RX.BREAK) on a question activity: welcome at most once, never over the narrator ---
+  const rb = await p.evaluate(async () => { const F = window.FRIEND, O = window.OREN, T = window.TAL, w = ms => new Promise(r => setTimeout(r, ms)), B = F.react.lines.back, sp = T.spk(B);
+    const row = () => { const r = document.createElement('div'); r.className = 'chs'; r.innerHTML = '<button class="chb">1</button>'; document.body.appendChild(r); return r; };
+    const nA = window.__noAuto, rows = []; window.__noAuto = 0; F.react.log.length = 0; F.said.length = 0; O.sayNow = 'Q'; O.save.frt = Date.now() - 3 * 3600e3;
+    rows.push(row()); await w(60); const first = { log: F.react.log.slice(), front: String(O.sayNow).startsWith(sp), friendVoice: F.said.filter(s => s === sp).length };
+    O.sayNow = 'Q'; rows.push(row()); await w(60); const again = { log: F.react.log.slice(), front: String(O.sayNow).startsWith(sp) };
+    F.react.log.length = 0; O.sayNow = 'Q'; O.save.frt = Date.now(); rows.push(row()); await w(60); const noBreak = F.react.log.slice();
+    rows.forEach(r => r.remove()); window.__noAuto = nA; O.sayNow = ''; return { first, again, noBreak }; });
+  ok('#2239 return after a break: one welcome, put in front of the question in the narrator\'s line (never over it, not in the friend\'s own voice)', rb.first.log.join() === 'back' && rb.first.front && rb.first.friendVoice === 0, JSON.stringify(rb));
+  ok('#2239 return after a break: the welcome is at most once (the next question has none)', rb.again.log.join() === 'back' && !rb.again.front, JSON.stringify(rb));
+  ok('#2239 no break: no welcome', !rb.noBreak.length, JSON.stringify(rb));
   // --- #2262 the story intro matches the mission that plays (neutral line on a mismatch), never a stale cue, never over an instruction; scene + mission ids in the log ---
   const s2262 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; const out = {}; const log = []; const old = O.track; O.track = (k, d) => { if (k === 'lead') log.push(d); return old && old.apply(O, [k, d]); };
     O.save.story.intro = 1; O.save.mixIntro = 1; const fresh = (ids, mix) => { O.save.mix = mix; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); d.bs = 0; delete d.sp; O.persist(); return d; };
@@ -693,6 +754,32 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const rl2262 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND; O.save.story.intro = 1; O.save.mixIntro = 1; O.save.mix = { c: 1, s: 3 }; const d = T.dailyEnsure(); d.t = ['math']; d.done = [0]; d.bs = 0; delete d.sp; O.persist(); return localStorage.getItem('oren4-v1'); });
   const rr2262 = await reopen(rl2262, async () => { const T = window.TAL, F = window.FRIEND, M = window.STORYMIX; T.dailyEnsure(); F.stepStart(0); return { lead: F._lead(''), neutral: M.neutral }; });
   ok('#2262 after a reload the mismatching mission still gets the neutral line', rr2262.r.lead.endsWith(rr2262.r.neutral) && !rr2262.e2.length, JSON.stringify(rr2262));
+  // --- #2352 one answer = one automatic feedback (fast taps never stack), skipped audio still shows the visible move, replay / read-aloud stay, story intro matches the mission ---
+  const q2352 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); const out = {};
+    O.save.story.intro = 1; O.save.mixIntro = 1; O.save.mix = { c: 1, s: 1 }; const d = T.dailyEnsure(); d.t = ['read-first', 'read-first']; d.done = [0, 0]; d.bs = 0; delete d.sp; O.persist(); window.__fast = true;
+    window.TAL_step(0); await w(900); const tap = async (right, n) => { for (let i = 0; i < 40 && O.tapTooSoon && O.tapTooSoon(); i++) await w(50);
+      const q = window.__quiz, ch = [...q.wrap.querySelector('.chs').children], k = right ? q.ans : ch.findIndex((x, j) => j !== q.ans && !x.disabled); speechSynthesis.log = []; F.log.length = 0; const l0 = 0;   /* the log keeps only the last 50 lines: count from empty */
+      for (let i = 0; i < n; i++) ch[k].click(); await w(60); return { lines: F.log.length - l0, said: speechSynthesis.log.length, ev: F.lastEvent, bar: !!document.querySelector('#sTal .bar, #sTal .bub, .frc .bub, .frbub') }; };
+    out.rdb = document.querySelectorAll('#sTal .rdb, #sTal .hagain').length; out.rdbOk = [...document.querySelectorAll('#sTal .rdb, #sTal .hagain')].every(x => x.offsetParent !== null);
+    let said = 0; const sn = O.say; O.say = function () { said++; return sn.apply(this, arguments); }; const rb = document.querySelector('#sTal .rdb, #sTal .hagain'); if (rb) rb.click(); await w(100); out.replaySaid = said; O.say = sn;
+    out.wrong = await tap(false, 3); const oldQ = window.__quiz; d.done = [0, 0]; O.persist(); window.TAL_step(0); for (let i = 0; i < 60 && window.__quiz === oldQ; i++) await w(50); await w(500); out.right = await tap(true, 3); O.showMap(); return out; });
+  ok('#2352 a wrong answer tapped three times fast gives one automatic feedback, not a stack', q2352.wrong.lines <= 1 && q2352.wrong.said <= 1, JSON.stringify(q2352.wrong));
+  ok('#2352 a right answer tapped three times fast gives one automatic feedback, not a stack', q2352.right.lines === 1 && q2352.right.said <= 1, JSON.stringify(q2352.right));
+  ok('#2352 the replay / read-aloud controls stay on the screen and replay on a tap', q2352.rdb >= 1 && q2352.rdbOk && q2352.replaySaid >= 1, JSON.stringify([q2352.rdb, q2352.rdbOk, q2352.replaySaid]));
+  // skipped audio: the speech engine never ends an utterance and drops all of them; the visible move (the answer marked, the friend's bubble) still shows and the game goes on
+  const sk2352 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); const d = T.dailyEnsure(); d.t = ['read-first', 'read-first']; d.done = [0, 0]; d.bs = 0; O.persist();
+    window.TAL_step(0); await w(900); speechSynthesis.speak = () => {}; for (let i = 0; i < 40 && O.tapTooSoon && O.tapTooSoon(); i++) await w(50);
+    const q = window.__quiz, ch = [...q.wrap.querySelector('.chs').children]; ch[q.ans].click(); await w(80); const marked = ch[q.ans].classList.contains('ok'), bub = !!document.querySelector('.frc .frb, .frc .bub, .frbub') || !!F.last;
+    await w(1800); const moved = !q.wrap.isConnected || window.__quiz !== q || [...q.wrap.querySelectorAll('.chs .chb')].every(x => !x.classList.contains('ok')); O.showMap(); return { marked, bub, moved }; });
+  ok('#2352 skipped audio: the visible move shows (answer marked, friend line) and the game goes on', sk2352.marked && sk2352.bub && sk2352.moved, JSON.stringify(sk2352));
+  // the story intro for every mission that plays: its scene's own opening, or the one neutral line; never another scene's opening
+  const si2352 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.story.intro = 1; O.save.mixIntro = 1; const bad = []; let n = 0;
+    const ids = (T.dailyPool ? T.dailyPool() : []).concat(Object.keys(T.ACT)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 70);   /* ~2 scenes (a math one, a reading one) per mission */
+    for (const id of ids) for (const ps of [[1, 1], [1, 3]]) { O.save.mix = { c: ps[0], s: ps[1] }; const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; delete d.sp; O.persist(); F._lead('');
+      const fit = M.fit(id); F.stepStart(1); const sc = M.scene(), lead = F._lead(''); F._lead(''); n++;   /* the scene that plays (a matching one may be swapped in, #2262) */
+      if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(mid + '@' + sc.c + '.' + sc.s); }
+    O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
+  ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

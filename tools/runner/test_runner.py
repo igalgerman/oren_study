@@ -157,6 +157,17 @@ _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01
 assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
 assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["bl8"], "later removed: alarm again"
 print("ok #1410 later raises no blocked alarm")
+# #2329: runs past PR open (off) hold no lane: the idle alarm counts lanes running, not PRs waiting
+_o = [{"number": n, "labels": ["in-progress"], "updatedAt": "2026-11-26T05:59:00Z"} for n in (21, 22, 23)]
+assert W.idle_alarms(_o, [], _now, None, 3) == [] and "0 lane(s) free" in W.idle_alarms(_o, [], _now, _now - 20 * 60, 3)[0][1]
+assert [k for k, _ in W.idle_alarms(_o, [], _now, _now - 20 * 60, 3, off={21, 22})] == ["free"]
+assert "2 lane(s) free" in W.idle_alarms(_o, [], _now, _now - 20 * 60, 3, off={21, 22})[0][1]
+import tempfile as _tf, json as _js, os as _os
+_ip = _os.path.join(_tf.mkdtemp(), "idle.jsonl"); W.record_idle(_now, 1, 4, 10, _ip); W.record_idle(_now, 4, 4, 10, _ip); W.record_idle(_now, 1, 4, 1, _ip)
+assert [_js.loads(l)["idle"] for l in open(_ip)] == [3, 0, 1]
+_src = open(W.R.__file__, encoding="utf-8").read(); _k = _src.index("worker said DONE but no open PR")
+assert "mark_pass(n)" in _src[_k:_k + 700], "#2329: the lane is released right after the PR is open"
+print("ok #2329 idle alarm counts lanes, samples recorded")
 # #148: the idle alarm notes a runner finish rate under 50% (24 h)
 _fa = W.idle_alarms([], [], _now, None, 3, finish=(2, 5))
 assert _fa == [("finish", "runner finished on its own only 2 of 5 issues in 24 h (40%, goal 80%)")], _fa
@@ -2195,11 +2206,24 @@ try:
     # #1930: a PR body without the Fixes line gets it appended (no false STUCK); a PR known only from the RESULT line is used
     _g.clear(); _body = ["Summary only"]
     r.find_pr = lambda n: None
-    r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": _body[0], "isDraft": False})) if a[:2] == ("pr", "view") else (0, ""))[1]
+    r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": _body[0], "isDraft": False, "state": "OPEN"})) if a[:2] == ("pr", "view") else (0, ""))[1]
     assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") == 42
     assert any(x[:3] == ("pr", "edit", "42") and "Fixes #7" in x[-1] and "Summary only" in x[-1] for x in _g)
     _g.clear(); _body[0] = "Fixes #7\nok"
     assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") == 42 and not any(x[:2] == ("pr", "edit") for x in _g)   # line present: untouched
+    # #2303: a DONE line naming a MERGED or CLOSED PR is not used: no PR (so merged_elsewhere ends the run), nothing edited, nothing opened
+    for _st in ("MERGED", "CLOSED", ""):
+        _g.clear(); r.run = lambda cmd, **k: (0, "")
+        r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": "Refs #7", "isDraft": False, "state": _st})) if a[:2] == ("pr", "view") else (0, ""))[1]
+        assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") is None, _st
+        assert not any(x[:2] in (("pr", "edit"), ("pr", "ready"), ("pr", "create")) for x in _g), (_st, _g)
+    # #2303: and merged_elsewhere then ends that run as merged (the #2249 case: PR on lane/<n>, body says Refs, issue stays open): no fix round, no precheck
+    _fs = (r.find_pr_merged, r.issue_state_live)
+    try:
+        r.find_pr_merged = lambda n, since=None: False; r.issue_state_live = lambda n: "OPEN"
+        r.gh = lambda *a, **k: (0, json.dumps({"state": "MERGED", "body": "Refs #7", "headRefName": "lane/7"}))
+        assert r.merged_elsewhere(7, "RESULT: DONE https://github.com/example/repo/pull/42", since=None)
+    finally: r.find_pr_merged, r.issue_state_live = _fs
 finally: r.gh, r.run, r.find_pr = _sv
 print("ok #747 draft PR resume + runner opens PR")
 
@@ -3030,3 +3054,14 @@ _got = r.read_ok_each("fresh-work", [{"number": 1}, {"number": 2}, {"number": 3}
 assert [c["number"] for c in _got] == [1, 3] and r.SKIPPED == ["fresh-work"]
 r.SKIPPED.clear()
 print("ok #2185 read_ok_each")
+# #2329: the idle-lane alarm is pushed to Slack + Dot through the existing path (dot_digest.slack_post); fake sender proves it
+_sent = []
+assert W.push_idle_slack(["2 lane(s) free for 20 min while work is ready"], post=lambda t: _sent.append(t) or True) is True
+assert len(_sent) == 1 and "IDLE ALARM" in _sent[0] and "2 lane(s) free" in _sent[0], _sent
+assert W.push_idle_slack(["x"], post=lambda t: False) is False                    # a refused post is reported, never raises
+assert W.push_idle_slack(["x"], post=lambda t: 1 / 0) is False                    # a crashing sender never breaks the alarm tick
+_real = []; _w_run = W.R.run; W.R.run = lambda cmd, timeout=0: (_real.append(cmd), (0, ""))[1]
+try:
+    assert W.push_idle_slack(["y"]) is True and "slack_io.py" in " ".join(map(str, _real[0])) and "dot" in _real[0] and "--as" in _real[0], _real
+finally: W.R.run = _w_run
+print("ok #2329 idle alarm pushed to Slack/Dot")

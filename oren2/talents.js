@@ -102,9 +102,12 @@ addEventListener('keydown',e=>{if($('#sTal').hidden||!KEY||!$('#ov').hidden||!$(
 const hudT=(title,extra='')=>O.hud(`<div class="chip">${title}</div>${extra}`);
 const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`<i class="pb${k<i?' on':k===i?' cur':''}"></i>`).join('')}</div>`;
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
-function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+let JUST=null;O.on('screen',()=>{JUST=null;});/* #2387 the mission recorded just now: the end card names only this one */
+function record(id,st,extra){JUST=id;const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+/* #2387 end card: ONE skill practiced (the mission just played); the one next action is the big continue button */
+function skillLine(){const id=JUST;JUST=null;const n=id&&window.TAL&&window.TAL.actName?window.TAL.actName(id):'';return n?`<div class="rskill">תִּרְגַּלְתָּ: <b>${n}</b></div>`:'';}
 function result(o){const ov=$('#ov');ov.hidden=false;
-  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
+  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}${skillLine()}</div>`;
   O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
@@ -528,7 +531,9 @@ const fingerOf=t=>t===' '?8:(t==='Enter'||t==='Backspace')?7:FINGER[t];
 function handHTML(t){const f=fingerOf(t),H=[34,44,50,44,44,50,44,34];const fg=(k,hh)=>`<i class="fg${k===f?' on':''}" data-f="${k}" style="height:${hh}px;--f:${FCOL[k%8]}"></i>`;
   return `<div class="thand">${[0,1,2,3].map(k=>fg(k,H[k])).join('')}${fg(8,26)}<b></b>${fg(8,26)}${[4,5,6,7].map(k=>fg(k,H[k])).join('')}</div>`;}
 function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,t0=0,done=0;
-  const leave=()=>{if(!done){noteLeave();T.setKey(null);}back();};
+  /* #2254 the level's real start goes to the play log and the day log (also from the invite and "again", which skip run()); leaving before the end ends the line as an exit, never a finish */
+  {const D=window.DAYLOG;if(D&&D.start('type-lessons')&&O.evMission)O.evMission('type-lessons');}
+  const leave=()=>{if(!done){noteLeave();T.setKey(null);const D=window.DAYLOG;if(D&&D.cur()&&D.cur().id==='type-lessons')D.end('q',0,O.navBack?'back':'screen');}back();};
   O.setScreen('sTal','city',leave);T.hudT(`שָׁלָב ${n+1}: ${L.t}`);const s=$('#sTal');s.innerHTML='';
   const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
   const draw=()=>{const t=seq[i];
@@ -1665,6 +1670,7 @@ function checkRW(){const S0=T.S();const seed=!S0.rw;S0.rw=S0.rw||{};let any=0;
   const doneB=b=>{const a=b.acts.filter(x=>!x.avail||x.avail());return a.length&&a.every(x=>((S0.tl[x.id]||{}).s|0)>0);};
   [...O.WORLDS.filter(doneW),...T.BUILD.filter(doneB)].forEach(x=>{if(!RW[x.id]||S0.rw[x.id])return;S0.rw[x.id]=1;any=1;if(!seed&&!S0.set.noDaily)addStep('rw:'+x.id);});
   if(any&&!seed)O.persist();}
+T.actName=id=>ACT[id]?ACT[id].name:'';/* #2387 */
 O.on('levelDone',checkRW);O.on('tlDone',checkRW);setTimeout(()=>{if(!T.S().rw)checkRW();},0);
 /* what the kid learned last (for "teach your parent") */
 function learned(){const l=T.S().last;if(!l)return '';if(l.id==='math'){const lv=nextLevel();return lv?lv.u.name:'';}return ACT[l.id]?ACT[l.id].name:'';}
@@ -1754,7 +1760,14 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
-  s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');T.chLog(s);O.emit('other',s);}
+  s.appendChild(g);
+  /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
+  if(!gr){const t3=h('button','dmore','⏱️ <span>שָׁלוֹשׁ דַּקּוֹת</span>');t3.dataset.act='o:three';t3.onclick=()=>{sfx.pop(2);T.three();};s.appendChild(h('div','dpick')).appendChild(t3);}/* #2387 the 3-minute choice: not a tile (the tile limit), one short mission, no timer */
+  {const d=T.S().set.noDaily?null:T.dailyEnsure(),k=d?d.done.findIndex(x=>!x):-1;const pd=d&&k<0&&!d.ch;if(!gr&&(k>=0||pd)){const rb=h('div','btnrow'),b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='o:return';b.onclick=()=>{sfx.pop(3);if(k>=0)runStep(k);else startDay();};rb.appendChild(b);s.appendChild(rb);}}
+  O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b,.bigbtn span');T.chLog(s);O.emit('other',s);}
+/* #2387 the 3-minute choice: ONE short mission outside the path, no timer, no lock; its own result card goes back here (the free choice) */
+T.three=function(){const d=T.dailyEnsure(),pl=id=>((T.S().tl[id]||{}).n|0)>0;let c=T.dailyPool().filter(x=>ACT[x]&&!d.t.includes(x)&&!(d.q||[]).includes(x));const f=c.filter(x=>!pl(x));if(f.length)c=f;
+  if(!c.length){home();return;}const id=pick(c);window.__three=id;ACT[id].run(()=>other());};
 /* #678 #1019 two big pictures and the friend: both are read aloud ("a, or b"), one tap starts, nothing else on the screen */
 const TWO_SAY='מָה נַעֲשֶׂה עַכְשָׁו?';
 function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=$('#sTal');s.innerHTML='';const pr=T.S().prof||{};
@@ -1926,7 +1939,7 @@ function doorsEl(){const doors=h('div','doors2');
 window.TAL_home=function(g){const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
-function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();
+function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
   uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;
   const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=target.getBoundingClientRect();const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
     hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,innerWidth-24);bub.style.width=bw+'px';
@@ -1966,4 +1979,11 @@ O.on('synced',()=>{if(!$('#sHome').hidden&&$('#ov').hidden&&!document.querySelec
 /* a home button that is always in the same place */
 (()=>{const bb=$('#btnBack');if(!bb)return;const hb=h('button','ibtn','');hb.id='btnHome';hb.innerHTML=ICON.home;hb.setAttribute('aria-label','בית');hb.title='הַבַּיִת';hb.hidden=true;hb.onclick=()=>{(O.hushSoft||O.hush)();sfx.pop(1);O.showMap();};($('#btnFwd')||bb).after(hb);/* #356: back, forward, home */
   O.on('screen',(id,back)=>{hb.hidden=id==='sStart'||id==='sHome'||back===O.showMap;});})();
+
+/* #2387 every ambiguous control shows a state: tapped (pressed), loading (until the next screen), na (locked / disabled: a short shake, no action) */
+(()=>{const SEL='.dcard,.door,.dmore,.bigbtn,.cab,.bld,.gdoor';const set=(el,v)=>{el.dataset.state=v;};const clr=()=>document.querySelectorAll('[data-state]').forEach(e=>{if(e.dataset.state!=='na')delete e.dataset.state;});
+  const na=el=>el.disabled||el.classList.contains('lockb')||el.getAttribute('aria-disabled')==='true';
+  addEventListener('pointerdown',ev=>{const el=ev.target.closest&&ev.target.closest(SEL);if(!el)return;if(na(el)){set(el,'na');setTimeout(()=>{if(el.dataset.state==='na')delete el.dataset.state;},600);return;}set(el,'tapped');},true);
+  addEventListener('click',ev=>{const el=ev.target.closest&&ev.target.closest(SEL);if(el&&!na(el)){set(el,'loading');setTimeout(()=>{if(el.dataset.state==='loading')delete el.dataset.state;},1500);}},true);
+  O.on('screen',clr);})();
 })();
