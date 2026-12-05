@@ -294,6 +294,13 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   await qopen('chess-play'); await L.sleep(120);
   await q.evaluate(() => document.querySelectorAll('#sTal .czresume button')[1].click()); await L.sleep(150);
   ok('resume: "new game" starts from the start position and clears the save', await q.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos) === window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(window.CHESS.ENG.START)) && !window.CHESS.ST().rs));
+  // the cloud save merge (core.html mergeIn) must not turn the saved game into a number (#2382 tester): the local save stays, a missing one is taken from the other copy
+  const mg = await q.evaluate(() => { const O = window.OREN, E = window.CHESS.ENG, cz = window.CHESS.ST(); const mine = { fen: E.START, n: 4 }, theirs = { fen: E.toFEN(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])), n: 1 };
+    cz.mv = 3; cz.rs = mine; O.mergeIn({ v: 4, t: 1, cz: { mv: 5, rs: theirs } }); const a = JSON.stringify([cz.mv, O.save.cz.rs]);
+    O.mergeIn({ v: 4, t: 1, cz: { mv: 2 } }); const b = JSON.stringify(O.save.cz.rs);
+    delete O.save.cz.rs; O.mergeIn({ v: 4, t: 1, cz: { rs: theirs } }); const c = JSON.stringify(O.save.cz.rs);
+    return { a, b, c, mine: JSON.stringify(mine), theirs: JSON.stringify(theirs) }; });
+  ok('merge: a remote cloud copy never wipes the local saved game; a missing one is taken; the numbers still take the larger', mg.a === `[5,${mg.mine}]` && mg.b === mg.mine && mg.c === mg.theirs, JSON.stringify(mg));
   // #745 every screen of this slice: practice board, the resume offer, the result card: no horizontal scroll, one main action, no JS error
   const SCR = ['practice', 'resume offer', 'resume game', 'result card'];
   const wk = await W.walkScreens(SCR, async id => {
