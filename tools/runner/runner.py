@@ -1323,12 +1323,13 @@ def parse_for(txt):
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([hm]?)", str(txt or "").strip().lower())
     return None if not m or float(m.group(1)) <= 0 else float(m.group(1)) * (60 if m.group(2) == "m" else 3600)
 
-def override_make(mode, now, dur_s=3 * 3600, until_reset=False):
+def override_make(mode, now, dur_s=3 * 3600, until_reset=False, until_merged=None):
     """Pure (#712): the .runs/override.json record for `fast|normal|save|<N>`; None for a bad mode. lanes N = an int >= 0."""
     mode = str(mode).strip().lower()
     if mode in ("fast", "normal", "save"): ov = {"mode": mode}
     elif mode.isdigit(): ov = {"mode": "lanes", "n": int(mode)}
     else: return None
+    if until_merged: return {**ov, "set": now, "until": None, "until_reset": False, "until_merged": [int(n) for n in until_merged]}   # #2358: ends when these issues are closed
     return {**ov, "set": now, "until": None if until_reset else now + (dur_s or 3 * 3600), "until_reset": bool(until_reset)}
 
 def override_apply(gv, ov, now):
@@ -1358,7 +1359,15 @@ def override_step(gv, now):
     f = RUNS / "override.json"
     try: ov = json.loads(f.read_text(encoding="utf-8"))
     except Exception: return gv
-    gv, ex = override_apply(gv, ov, now)
+    done = False
+    if isinstance(ov, dict) and ov.get("until_merged"):          # #2358: a condition-based cap: gone when its issues are closed (read from the watchdog's signal file, no gh here)
+        import ci_gate
+        sig = _read_json("ci_signals.json").get("closed") or {}
+        done = ci_gate.merged_done(ov, lambda n: "CLOSED" if sig.get(str(n)) else None)
+        if done and not DRY: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {ci_gate.expired_text(ov)}")
+    gv, ex = (gv, "expired") if done else override_apply(gv, ov, now)
+    if not ex and isinstance(ov, dict) and ov.get("until_merged"):
+        import ci_gate; gv = {**gv, "cap_note": ci_gate.cap_text(ov, now)}
     if ex and not DRY:
         try: f.unlink()
         except OSError: pass
@@ -1405,6 +1414,8 @@ def governor_text(gv):
     if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
     if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', GOV['cap_5h']):.0f}%)"
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
+    if gv.get("cap_note"): s += " · " + gv["cap_note"]          # #2358: the manual cap says when it ends
+    if (gv.get("ci_gate") or {}).get("allowed") is not None and "CI gate" in str(gv.get("why")): s += " · CI gate: " + gv["ci_gate"]["reason"]
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
     return s + (" · STOP" if gv["stop"] else "")
 
@@ -1638,6 +1649,22 @@ def credit_step(gv, plan_busy, now):
         return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}
     except Exception: return gv
 
+def _read_json(name):
+    try:
+        d = json.loads((RUNS / name).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def ci_step(gv, now):
+    """#2358: CI health and the merge backlog lower the lane count (ci_gate.py); signals from .runs/ci_signals.json (the watchdog reads GitHub). Never raises."""
+    try:
+        import ci_gate
+        sig = _read_json("ci_signals.json")
+        if not sig or now - float(sig.get("at") or 0) > 1800: return gv          # no fresh signals: the core's count
+        out, st = ci_gate.apply(gv, _read_json("ci_gate.json"), sig, now)
+        if not DRY and st != _read_json("ci_gate.json"): (RUNS / "ci_gate.json").write_text(json.dumps(st), encoding="utf-8")
+        return out
+    except Exception: return gv
+
 def use_it_step(gv, now, ready):
     """#2282: 'use it or lose it' (use_it.py): budget left and the reset under 3 h away -> lanes up to the ceiling for ready work. Never raises."""
     try:
@@ -1689,7 +1716,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return floor_clamp(override_step(use_it_step(pace_step(behind_step(cost_step(gv, core_lanes, hist, now, prev), hist, now, ready), now), now, ready), now), ready)
+    if DRY: return floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1699,6 +1726,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
             AI_ORDER.clear(); AI_ORDER.update({n: k for k, n in enumerate((gv.get("ai") or {}).get("order", []))})
     except Exception: pass
     gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour (the AI governor only orders issues); the core's count when nothing is measured yet
+    gv = ci_step(gv, now)                            # #2358: CI health + merge backlog lower the count (before the pace and the owner override)
     gv = behind_step(gv, hist, now, ready)           # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
     gv = override_step(use_it_step(pace_step(gv, now), now, ready), now)      # #2282: use it or lose it after the pace (it lifts the brake), before the owner override. #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
@@ -4606,8 +4634,9 @@ def do_override():
     a = sys.argv; i = a.index("--lanes-mode")
     mode = a[i + 1] if i + 1 < len(a) else ""
     dur = parse_for(a[a.index("--for") + 1]) if "--for" in a and a.index("--for") + 1 < len(a) else 3 * 3600
-    ov = override_make(mode, time.time(), dur, "--until-reset" in a) if dur else None
-    if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset]"); return 2
+    um = [int(x) for x in a[a.index("--until-merged") + 1].replace("#", "").split(",") if x.strip().isdigit()] if "--until-merged" in a and a.index("--until-merged") + 1 < len(a) else None
+    ov = override_make(mode, time.time(), dur, "--until-reset" in a, um) if dur else None
+    if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset|--until-merged 2328,2329]"); return 2
     RUNS.mkdir(exist_ok=True)
     (RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
     print("override written:", override_text({**ov, "until": ov["until"]})); return 0
