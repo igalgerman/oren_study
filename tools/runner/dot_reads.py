@@ -121,6 +121,7 @@ def answer(op, number=None, now=None, cache=None):
     """-> one short text. Stale/missing cache: one line, nothing else is read."""
     now = now or time.time()
     if op == "usage_line": return usage_line(now)      # #2190: reads the usage report file, not the gh cache
+    if op == "snapshot": import dot_snapshot; return dot_snapshot.snapshot(now)      # #2276: local files only (board, usage, main_ci, card), no gh cache
     if op == "throughput": return "\n".join(_line(l) for l in throughput(now))      # #2191: stats + runner log files
     state, age = ghcache.freshness(now)
     if state != "ok": return f"cache {state}" + (f" ({age // 60} min old)" if age else "") + ": the watchdog cache cannot answer now"
@@ -131,7 +132,7 @@ def answer(op, number=None, now=None, cache=None):
 
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
-    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "task_card", "usage_line", "throughput", "cutover_state") or len(a) > 2 or a[0] == "task_card" and not (len(a) == 2 and a[1].isdigit()): print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|task_card <number>|usage_line|throughput|cutover_state"); return 2
+    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "task_card", "usage_line", "throughput", "cutover_state", "snapshot") or len(a) > 2 or a[0] == "task_card" and not (len(a) == 2 and a[1].isdigit()): print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|task_card <number>|usage_line|throughput|cutover_state|snapshot"); return 2
     print(answer(a[0], a[1] if len(a) > 1 else None)); return 0
 
 if __name__ == "__main__": sys.exit(main())

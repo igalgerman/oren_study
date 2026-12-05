@@ -4803,6 +4803,8 @@ def run_pass():
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     if not started: line += " | starts nothing: " + ("; ".join(f"step {s} skipped (GitHub read refused)" for s in SKIPPED) or gv.get("why") or "no ready issue could start")   # #2185
     log_line(f"{now()} {line}")
+    if not DRY:
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, gv.get("why") or "no ready issue could start")      # #2276: ready count + idle cause for board.json
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
