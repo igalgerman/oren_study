@@ -3487,6 +3487,13 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 /* #2216 K3: friendly signal for a tap on a dead area of the hub */
 .gdoors.nudge .gdoor{animation:dnudge .5s ease-in-out}@keyframes dnudge{0%,100%{transform:none}25%{transform:translateY(-8px)}50%{transform:none}75%{transform:translateY(-4px)}}
 
+/* #2387 control states: tapped / loading / not available */
+[data-state=tapped]{transform:scale(.96);filter:brightness(.92)}
+[data-state=loading]{opacity:.7;cursor:progress}
+[data-state=na]{opacity:.55;animation:fshake .3s}
+@keyframes fshake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.rskill{margin:6px 0;font-size:20px}
+
 /* ===== 🕹️ arcade ===== */
 .arc{width:min(980px,100%);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 16px 22px;color:#fff;
   background:radial-gradient(ellipse at 50% 0%,#3a1670 0%,#1a0b3d 55%,#0b0620 100%);border:4px solid #ff4fd8;
@@ -4928,9 +4935,12 @@ addEventListener('keydown',e=>{if($('#sTal').hidden||!KEY||!$('#ov').hidden||!$(
 const hudT=(title,extra='')=>O.hud(`<div class="chip">${title}</div>${extra}`);
 const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`<i class="pb${k<i?' on':k===i?' cur':''}"></i>`).join('')}</div>`;
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
-function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+let JUST=null;O.on('screen',()=>{JUST=null;});/* #2387 the mission recorded just now: the end card names only this one */
+function record(id,st,extra){JUST=id;const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+/* #2387 end card: ONE skill practiced (the mission just played); the one next action is the big continue button */
+function skillLine(){const id=JUST;JUST=null;const n=id&&window.TAL&&window.TAL.actName?window.TAL.actName(id):'';return n?`<div class="rskill">תִּרְגַּלְתָּ: <b>${n}</b></div>`:'';}
 function result(o){const ov=$('#ov');ov.hidden=false;
-  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
+  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}${skillLine()}</div>`;
   O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
@@ -6482,6 +6492,7 @@ function checkRW(){const S0=T.S();const seed=!S0.rw;S0.rw=S0.rw||{};let any=0;
   const doneB=b=>{const a=b.acts.filter(x=>!x.avail||x.avail());return a.length&&a.every(x=>((S0.tl[x.id]||{}).s|0)>0);};
   [...O.WORLDS.filter(doneW),...T.BUILD.filter(doneB)].forEach(x=>{if(!RW[x.id]||S0.rw[x.id])return;S0.rw[x.id]=1;any=1;if(!seed&&!S0.set.noDaily)addStep('rw:'+x.id);});
   if(any&&!seed)O.persist();}
+T.actName=id=>ACT[id]?ACT[id].name:'';/* #2387 */
 O.on('levelDone',checkRW);O.on('tlDone',checkRW);setTimeout(()=>{if(!T.S().rw)checkRW();},0);
 /* what the kid learned last (for "teach your parent") */
 function learned(){const l=T.S().last;if(!l)return '';if(l.id==='math'){const lv=nextLevel();return lv?lv.u.name:'';}return ACT[l.id]?ACT[l.id].name:'';}
@@ -6571,7 +6582,14 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
-  s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');T.chLog(s);O.emit('other',s);}
+  s.appendChild(g);
+  /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
+  if(!gr){const t3=h('button','dmore','⏱️ <span>שָׁלוֹשׁ דַּקּוֹת</span>');t3.dataset.act='o:three';t3.onclick=()=>{sfx.pop(2);T.three();};s.appendChild(h('div','dpick')).appendChild(t3);}/* #2387 the 3-minute choice: not a tile (the tile limit), one short mission, no timer */
+  {const d=T.S().set.noDaily?null:T.dailyEnsure(),k=d?d.done.findIndex(x=>!x):-1;const pd=d&&k<0&&!d.ch;if(!gr&&(k>=0||pd)){const rb=h('div','btnrow'),b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='o:return';b.onclick=()=>{sfx.pop(3);if(k>=0)runStep(k);else startDay();};rb.appendChild(b);s.appendChild(rb);}}
+  O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b,.bigbtn span');T.chLog(s);O.emit('other',s);}
+/* #2387 the 3-minute choice: ONE short mission outside the path, no timer, no lock; its own result card goes back here (the free choice) */
+T.three=function(){const d=T.dailyEnsure(),pl=id=>((T.S().tl[id]||{}).n|0)>0;let c=T.dailyPool().filter(x=>ACT[x]&&!d.t.includes(x)&&!(d.q||[]).includes(x));const f=c.filter(x=>!pl(x));if(f.length)c=f;
+  if(!c.length){home();return;}const id=pick(c);window.__three=id;ACT[id].run(()=>other());};
 /* #678 #1019 two big pictures and the friend: both are read aloud ("a, or b"), one tap starts, nothing else on the screen */
 const TWO_SAY='מָה נַעֲשֶׂה עַכְשָׁו?';
 function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=$('#sTal');s.innerHTML='';const pr=T.S().prof||{};
@@ -6783,6 +6801,13 @@ O.on('synced',()=>{if(!$('#sHome').hidden&&$('#ov').hidden&&!document.querySelec
 /* a home button that is always in the same place */
 (()=>{const bb=$('#btnBack');if(!bb)return;const hb=h('button','ibtn','');hb.id='btnHome';hb.innerHTML=ICON.home;hb.setAttribute('aria-label','בית');hb.title='הַבַּיִת';hb.hidden=true;hb.onclick=()=>{(O.hushSoft||O.hush)();sfx.pop(1);O.showMap();};($('#btnFwd')||bb).after(hb);/* #356: back, forward, home */
   O.on('screen',(id,back)=>{hb.hidden=id==='sStart'||id==='sHome'||back===O.showMap;});})();
+
+/* #2387 every ambiguous control shows a state: tapped (pressed), loading (until the next screen), na (locked / disabled: a short shake, no action) */
+(()=>{const SEL='.dcard,.door,.dmore,.bigbtn,.cab,.bld,.gdoor';const set=(el,v)=>{el.dataset.state=v;};const clr=()=>document.querySelectorAll('[data-state]').forEach(e=>{if(e.dataset.state!=='na')delete e.dataset.state;});
+  const na=el=>el.disabled||el.classList.contains('lockb')||el.getAttribute('aria-disabled')==='true';
+  addEventListener('pointerdown',ev=>{const el=ev.target.closest&&ev.target.closest(SEL);if(!el)return;if(na(el)){set(el,'na');setTimeout(()=>{if(el.dataset.state==='na')delete el.dataset.state;},600);return;}set(el,'tapped');},true);
+  addEventListener('click',ev=>{const el=ev.target.closest&&ev.target.closest(SEL);if(el&&!na(el)){set(el,'loading');setTimeout(()=>{if(el.dataset.state==='loading')delete el.dataset.state;},1500);}},true);
+  O.on('screen',clr);})();
 })();
 
 /* ===== 🕹️ THE ARCADE: short, bright mini-games, just for fun (stars only, no currency or records, #426) ===== */
@@ -7251,7 +7276,9 @@ const svg=(p,eyes)=>`<svg viewBox="0 0 80 80" aria-hidden="true"><g fill="#4a3a6
 /* the saved creations: plain id lists, cleaned and capped on every read (an old or broken save never breaks the screen) */
 const clean=l=>(Array.isArray(l)?l:[]).map(a=>(Array.isArray(a)?a:[]).filter(id=>P(id)).slice(0,MAXP)).filter(a=>a.length>=2).slice(-MAX);
 const store=()=>{const s=T.S();if(!s.inv||typeof s.inv!=='object'||Array.isArray(s.inv))s.inv={};s.inv.list=clean(s.inv.list);return s.inv;};
-const keep=ids=>{const v=store(),k=ids.join();v.list=v.list.filter(a=>a.join()!==k);v.list.push(ids.slice());v.list=v.list.slice(-MAX);O.persist();};
+/* #2387 a resumed creation (tapped in the album, then changed) is saved as a NEW copy; the original is never overwritten or pushed out by that copy */
+const keep=(ids,src)=>{const v=store(),k=ids.join();v.list=v.list.filter(a=>a.join()!==k);v.list.push(ids.slice());
+  while(v.list.length>MAX){const j=v.list.findIndex(a=>!src||a.join()!==src);v.list.splice(j<0?0:j,1);}O.persist();};
 const snd=()=>(O.save.snd|0)>=1&&O.audio&&O.audio();
 const playSound=(ids)=>{if(!snd())return;const NT=O.NT,t0=O.A?O.A.ctx.currentTime:0;ids.forEach((id,i)=>{let t=t0+i*.4;P(id).snd.forEach(n=>{try{O.tone(NT(n.f),t,n.d,{type:n.t,vol:n.v,slide:n.s?NT(n.s):0,vib:n.vib,lp:n.lp});}catch(e){}t+=n.d+.03;});});};
 let cur=null;O.on('screen',()=>{if(cur)cur();});
@@ -7264,23 +7291,23 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   const grid=h('div','iv-parts');
   const clear=h('button','iv-clear','🔄');clear.setAttribute('aria-label','מַתְחִילִים מֵחָדָשׁ');clear.hidden=true;stage.appendChild(clear);
   box.append(stage,hint,grid,saved);s.appendChild(box);
-  let mine=[],alive=true,vt=null,pt=null;
+  let mine=[],alive=true,vt=null,pt=null,from='';/* #2387 the album creature being changed */
   const stop=()=>{alive=false;clearTimeout(vt);clearTimeout(pt);if(cur===stop)cur=null;};
   const draw=()=>{slots.innerHTML='';mine.forEach((id,i)=>{const p=P(id),el=h('div','iv-p mv-'+p.mv,svg(p,i===0));el.style.setProperty('--d',(i*.3)+'s');slots.appendChild(el);});
     for(let i=mine.length;i<MAXP;i++)slots.appendChild(h('div','iv-empty'));
     stage.classList.toggle('has',mine.length>0);clear.hidden=!mine.length;hint.textContent=mine.length===1?MORE:mine.length?'':RULE;hint.hidden=mine.length>1;};
   const showSaved=()=>{saved.innerHTML='';const l=store().list;saved.hidden=!l.length;l.slice().reverse().forEach(ids=>{const b=h('button','iv-mini');b.setAttribute('aria-label','הַמְצָאָה');
-    b.innerHTML=ids.map((id,i)=>`<span class="iv-m">${svg(P(id),i===0)}</span>`).join('');b.onclick=()=>{if(locked())return;mine=ids.slice();draw();perform();};saved.appendChild(b);});};
+    b.innerHTML=ids.map((id,i)=>`<span class="iv-m">${svg(P(id),i===0)}</span>`).join('');b.onclick=()=>{if(locked())return;mine=ids.slice();from=ids.join();draw();perform();};saved.appendChild(b);});};
   /* the creature moves, makes its sounds and says its silly words (each word its own clip, after the sounds) */
   /* #1603 one waiting voice: a new tap replaces the word (or words) still waiting, so fast taps never fill the voice line; the page keeps one timer, not one per tap */
   const spk=(ids,ms)=>{clearTimeout(vt);vt=O.later(ms,()=>{if(!alive||!box.isConnected)return;O.hush();ids.forEach(id=>O.say(T.spk?T.spk(P(id).w):P(id).w));},'word');};
   const perform=()=>{stage.classList.remove('play');void stage.offsetWidth;stage.classList.add('play');playSound(mine);const ms=mine.length*400+250;
     clearTimeout(pt);pt=setTimeout(()=>{if(alive)stage.classList.remove('play');},ms);spk(mine.slice(),ms-150);};
   const add=id=>{if(locked())return;if(mine.length>=MAXP)mine.shift();mine.push(id);draw();
-    if(mine.length>=2){keep(mine);showSaved();perform();}else{sfx.pop(3);spk([id],60);}};
+    if(mine.length>=2){keep(mine,from);showSaved();perform();}else{sfx.pop(3);spk([id],60);}};
   PARTS.forEach(p=>{const b=h('button','iv-part',svg(p));b.setAttribute('aria-label',p.w);b.onclick=()=>add(p.id);grid.appendChild(b);});
   stage.onclick=()=>{if(mine.length>=2&&!locked())perform();};
-  clear.onclick=()=>{mine=[];draw();sfx.pop(1);};
+  clear.onclick=()=>{mine=[];from='';draw();sfx.pop(1);};
   draw();showSaved();O.sayNow=T.spk?T.spk(RULE):RULE;cur=stop;
   window.__invent={get mine(){return mine.slice();},add,perform,get saved(){return store().list;},MAX,MAXP,PARTS};}
 window.TAL_invent=open;T.invent=open;
