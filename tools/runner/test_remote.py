@@ -203,6 +203,20 @@ assert r.pr_for(1614, run=f) == (1600, "lane/1614")                 # plain lane
 r.log_line = _ll
 print("ok #1811 lane/<n>-<k>")
 
+# #2245: a reopened issue's older merged PR is not done; a PR merged after the run started is
+OLD = {"number": 90, "headRefName": "lane/2245", "mergedAt": "2026-11-20T10:00:00Z", "createdAt": "2026-11-20T09:00:00Z"}
+NEW = {"number": 95, "headRefName": "lane/2245", "mergedAt": "2026-12-05T10:00:00Z", "createdAt": "2026-12-05T09:00:00Z"}
+RUN0 = "2026-12-01T00:00:00Z"
+f = Fake(("--head lane/2245", 0, json.dumps([OLD])), ("issue view", 0, json.dumps({"comments": []})), ("pr list", 0, "[]"))
+assert r.pr_for(2245, run=f, state="merged") == (90, "lane/2245")                        # no since: as before
+f = Fake(("--head lane/2245", 0, json.dumps([OLD])), ("issue view", 0, json.dumps({"comments": []})), ("pr list", 0, "[]"))
+assert r.pr_for(2245, run=f, state="merged", merged_since=RUN0) == (None, None)          # merged before this run: not done
+assert "mergedAt" in " ".join(map(str, f.calls[0][0]))                                   # the lookup asks for mergedAt
+f = Fake(("--head lane/2245", 0, json.dumps([NEW])))
+assert r.pr_for(2245, run=f, state="merged", merged_since=RUN0) == (95, "lane/2245")     # merged after: done
+print("ok #2245 merged_since")
+
+
 # #297: a worker that opened a PR but never posted RESULT: DONE -> done once the PR head is quiet 10 min (log it)
 assert r.QUIET_MIN == 10
 NOW297 = calendar.timegm((2026, 11, 26, 14, 40, 0, 0, 0, 0))
