@@ -62,4 +62,31 @@ def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 gv = r.governor_pass(2, now=now, ready=20, models={"sonnet": 2})
 assert gv["rule"] == "auto lanes" and gv["lanes"] < 8 and "override" not in gv, gv
 assert "soft limit" in r.governor_text(gv) and "auto lanes" in r.decision_line(gv, 2), (r.governor_text(gv), r.decision_line(gv, 2))
+
+# ---- #2437 v2 ----
+# (1) ONE burn definition: the governor's cost and usage_report's per-busy-agent-hour number come from the same function on the same week
+import usage_report as UR
+wk_now = START + 3 * D
+wk = [S(START + k * H, round(0.1 * k + 0.2 * k * (1 if k % 2 else 0.5), 2), 2 if k % 3 else 0) for k in range(72)]
+span = wk_now - START
+gov_cost = A.lane_cost.measure(wk, wk_now, span)["cost"]
+assert gov_cost is not None
+assert A.lane_cost.burn_per_agent_h(wk, wk_now, span) == gov_cost and UR.burn_per_agent_h(wk, wk_now, span) == gov_cost, gov_cost
+# a week with idle gaps and stage runs: the report line number is that same cost (one definition), not points over busy hours of every pair
+assert UR.measures(wk, [], wk_now + 10, wk_now + 1)["pts_per_busy_h"] == UR.burn_per_agent_h(wk, wk_now + 10, 86400)
+# (2) the end-of-week reserve: config key auto_week_reserve with a default; target = goal - reserve; lanes shrink as it is approached
+assert A.RESERVE_DEFAULT == 3.0 and A.target_of({"target": 99}) == 96.0 and A.target_of({"target": 99, "reserve": 10}) == 89.0
+t = START + 5 * D + 2 * H; h5 = [S(START + 5 * D - 60, 80.0)]
+def lanes_at(week, reserve):
+    return A.apply(core(week, t, n_hi=12), 3, h5, t, {**G, "reserve": reserve}, prev=None)["lanes"]
+seq = [lanes_at(w, 3) for w in (80.5, 84.0, 88.0, 92.0, 96.0)]
+assert seq == sorted(seq, reverse=True) and seq[-1] == 1 and seq[0] > seq[-1], seq      # the closer to the reserve, the fewer lanes; at it, the floor
+assert lanes_at(88.0, 10) <= lanes_at(88.0, 0), (lanes_at(88.0, 10), lanes_at(88.0, 0))
+g = A.apply(core(88.0, t), 3, h5, t, {**G, "reserve": 3}, prev=None)
+assert g["auto"]["reserve"] == 3 and "reserve 3%" in g["why"] and "burn" in g["why"], g["why"]
+# (3) startup.py: one plain line with burn, reserve, lanes, reason
+import startup, tempfile, pathlib
+rd = pathlib.Path(tempfile.mkdtemp()); (rd / "governor.json").write_text(json.dumps(g))
+line = [l for l in startup.live_state(cache={}, gh=lambda *a: (1, ""), runs=rd).split("\n") if l.startswith("governor")][0]
+assert "burn" in line and "reserve 3%" in line and "lanes" in line and "\n" not in line and "auto lanes" in line, line
 print("ok #2412 auto lanes: band, burst day slowed, catch-up, override ignored")
