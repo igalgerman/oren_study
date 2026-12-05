@@ -1053,3 +1053,9 @@ assert G.is_limited("app", None, "graphql") and G.is_limited("app", None, "core"
 G.LIMITED.write_text("", encoding="utf-8"); assert not G.is_limited("app", None, "graphql")
 G.LIMITED.unlink(missing_ok=True)
 print("ok #2304 malformed marker")
+# #2304: the writer repairs a string res entry
+G.LIMITED.write_text(_j.dumps({"until": {}, "res": {"app": "graphql"}}), encoding="utf-8")
+G.mark_limited("app", "GraphQL: API rate limit already exceeded", time.time(), "graphql")
+assert isinstance(_j.loads(G.LIMITED.read_text(encoding="utf-8"))["res"]["app"], dict)
+G.LIMITED.unlink(missing_ok=True)
+print("ok #2304 writer repairs string entry")

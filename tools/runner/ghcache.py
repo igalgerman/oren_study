@@ -160,7 +160,8 @@ def mark_limited(who, text, now=None, res=None, caller=None):
         if r: w = max(1, min(3600, int(r - now) + 1))
     d.setdefault("until", {})[who] = now + w
     rs = "graphql" if re.search(r"graphql", text or "", re.I) else (res or "both")
-    d.setdefault("res", {}).setdefault(who, {})[rs] = now + w
+    rd = d.setdefault("res", {}); rd[who] = rd[who] if isinstance(rd.get(who), dict) else {}      # #2304: a string entry (older format) is replaced, never crashes the writer
+    rd[who][rs] = now + w
     kind = "secondary" if re.search(r"secondary|abuse", text or "", re.I) else "primary"
     d["hits"] = (d.get("hits") or [])[-19:] + [[now, who, kind]]
     caller = caller or caller_of(["gh"])
