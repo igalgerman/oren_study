@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#2276 dot op `snapshot`: ONE neutral text from the local cached files (board.json, usage.json, main_ci.json, health/card.json), never gh, never network.
 Synthetic data only (fake numbers, ids 9001-9003). Run: python3 tools/runner/test_dot_snapshot.py"""
-import json, os, socket, subprocess, sys, tempfile, time
+import json, os, re, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 RUNS = Path(tempfile.mkdtemp(prefix="snap-runs-")); os.environ["RUNNER_RUNS"] = str(RUNS)
@@ -91,5 +91,10 @@ check((b.get("pass") or {}).get("ready") == 4 and (b["pass"] or {}).get("idle_ca
 S.write_pass(RUNS, ready=4, started=1, why="x", now=now)
 check(BD.build(RUNS, now)["pass"]["idle_cause"] == "", "a pass that started work has no idle cause")
 check(BD.build(Path(tempfile.mkdtemp()), now)["pass"] is None, "no pass file = None (unknown)")
+
+# 2413: PRs line names first, number after; no title says so
+board(prs=[{"n": 9002, "why": "owner", "title": "Calm the board"}, {"n": 9003, "why": "ci-red"}])
+t = S.snapshot(now=now); line = next(l for l in t.split("\n") if l.startswith("PRs:"))
+check("Calm the board (#9002) owner merge-OK" in line and "name not cached (#9003)" in line and not re.search(r"(^|; |: )#\d", line), "snapshot PRs: name first: " + line)
 
 print("FAIL" if fails else "OK dot_snapshot", len(fails)); sys.exit(1 if fails else 0)

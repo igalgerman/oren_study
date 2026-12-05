@@ -74,7 +74,7 @@ R.run(["gh", "api", "-X", "POST", "repos/o/r/issues", "-f", f"title=About {LAT}"
 a = last()["argv"]
 assert "title=About the kid" in a and "body=הילד here" in a and f"labels[]={LAT.lower()}-x" in a, a
 R.run(["gh", "label", "create", "pack", "--description", f"for {LAT}"])
-assert "for the kid" in last()["argv"]
+assert any("for the kid" in x for x in last()["argv"]) and not any(LAT in x for x in last()["argv"]), last()   # #2290: the label goes by REST now (description=...), still scrubbed
 n = len(rec.read_text(encoding="utf-8").splitlines())
 rc, _ = R.gh("issue", "list", "--search", f"{LAT} in:title", "--json", "number")
 c = last(); assert len(rec.read_text(encoding="utf-8").splitlines()) == n + 1 and f"{LAT} in:title" in c["argv"], "a read is not scrubbed"

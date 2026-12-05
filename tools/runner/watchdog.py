@@ -1195,7 +1195,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
@@ -1775,6 +1775,9 @@ def ci_gate_tick():
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
     live = live_idle_data()
+    import governor as GL
+    try: GL.tick(now, R.RUNS, {"n": live[1] if live else 0})      # #2414: at least one governor.log line every 5 min
+    except Exception as e: log(f"governor log tick failed: {e!r}")
     running, allowed = (live[1] if live else 0), int(gv.get("lanes") or 0)
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
     _cig["idle"] = (_cig["idle"] or now) if far else None
@@ -1782,7 +1785,7 @@ def ci_gate_tick():
         alarm(rule, "governor", "ALARM (governor): " + text)
     if now // 3600 != _cig["hour"]:
         _cig["hour"] = now // 3600
-        log("governor hourly: " + ci_gate.hourly_line(running, allowed, str(gv.get("why", ""))[:200]))
+        log("governor hourly: " + (GL.hourly(now, R.RUNS) or ci_gate.hourly_line(running, allowed, str(gv.get("why", ""))[:200])))     # #2414: from the governor log
 
 def use_it_tick():
     """#2282: every minute: while 'use it or lose it' holds (use_it.py) a skipped pass is retried within 60 s (owner login for its GitHub reads), and ONE alarm when
@@ -2000,11 +2003,27 @@ def game_retro_tick():
         try: f.write_text(json.dumps(_gr), encoding="utf-8")
         except OSError: pass
 
+_rr = {}
+def report_registry_tick():
+    """#2435: every report in reports.toml has a producer and a consumer proof; a miss = ONE alarm per report and period (alerts.raise_alarm, never an owner question). Own step (#445)."""
+    import report_registry as RG, health_act, alerts; importlib.reload(RG)
+    f = R.RUNS / "report_registry.json"
+    if not _rr:
+        try: _rr.update(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError): pass
+    r = RG.tick(time.time(), _rr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), runs=R.RUNS, log=log)
+    if r != "gate":
+        try: f.write_text(json.dumps(_rr), encoding="utf-8")
+        except OSError: pass
+
 _ow = {}
 def owner_weekly_tick():
     """#1084: the ONE weekly owner page (system health, game health, play-report link, what fixed itself) pushed to the console as project `weekly`. Plain script, no model, no GitHub. Own step (#445)."""
     import owner_weekly as OW; importlib.reload(OW)
     r = OW.tick(time.time(), st=_ow)
+    if r in ("pushed", "same"):
+        try: (R.RUNS / "owner_weekly.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")      # #2435 producer proof
+        except OSError: pass
     if r == "failed": log("owner_weekly_tick: push failed, retried next tick")
 
 _slack = {"last": 0.0}
@@ -2056,6 +2075,13 @@ def _windows_or_none():
     except Exception: return None   # #1802: no herdr window list = the board counts locks and lanes.json only
 
 _bd = {"last": 0.0}
+def names_alarm_send(text):
+    """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
+    if alarm("NAMES-MISSING", "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
+        try:
+            import dot_digest
+            dot_digest.slack_post(R.run, text)
+        except Exception as e: log(f"names alarm to Slack/Dot failed: {e!r}")
 def board_tick():
     """#1119: every minute write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
     if time.time() - _bd["last"] < 60: return
@@ -2063,7 +2089,7 @@ def board_tick():
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
     import owner_push
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none())   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():

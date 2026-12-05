@@ -1,0 +1,10 @@
+# Governor: log and knobs (#2414)
+
+**Log:** `tools/runner/.runs/governor.log` (one JSON line per decision, at least every 5 min; an extra `change` line whenever the allowed lanes change, with old, new and the rule).
+**Read it in plain words:** `python3 tools/runner/governor.py log --last 2h` (spans like `30m`, `2h`, `1d`; no GitHub access needed).
+Each line: week % used, hours left, needed %/h, measured cost per busy lane-hour (and its source: measured / fit / prior), lanes the formula wants, active cap + its expiry, CI/merge gate, lanes allowed, lanes running (numbers, and by type new / review / fix / express), and why allowed differs from the formula.
+Running lanes are split by type from the lane's own stage: a cloud review, fix or resolve step writes `.runs/stage-<n>` while it runs (review / fix); an express label counts as express; the rest are new. The change line names the step that moved the count (CI gate, behind, pace, use it or lose it, owner override, floor); "formula" is the count before those steps.
+
+**Knobs (owner override, `tools/runner/config.toml`):** `governor_floor` (lowest lanes while work is ready), `governor_ceiling` (highest), `usage_pace_daily` (the target, points of the week meter per day).
+A manual cap (`override.json`: lanes N / fast / save) always has an expiry (`until`, `until_reset` or `until_merged`); the log prints "NO EXPIRY" if one lacks it.
+The hourly lanes line (Slack + Dot, `governor hourly:`) is built from this log: allowed, running, reason, week projection.
