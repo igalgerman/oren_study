@@ -85,3 +85,10 @@ The dot reads the play log and reports with its OWN key `DOT_READ_KEY` (a Pages 
 
 ## Automatic push of owner questions to Roy (#2281)
 `tools/runner/roy_push.py` (watchdog `roy_push_tick`) posts every new open owner question (merge-OK / KEEP card; never a test card) once as a top-level `FACTORY CONFIRM oq-<key>-<rev> ...` with a decision brief: scope and revision, background, options incl. defer/no change, trade-offs, recommendation, answer route. No link, no dollar amount, no secret. Again only when the PR head changes; two cards for one PR head push once; a closed or answered card posts nothing and its code is revoked; a card open over 10 min and not pushed raises one alarm. Works on the older route; with the private owner channel the code route (#2087) is queued too. A push is not an approval. Test: `tools/runner/test_roy_push.py`.
+
+## Reports reach the Dot through the private Slack channel (#2440)
+The Dot has NO plain HTTPS GET, so there is no drop read tool (`/api/drop` is not read by the Dot). The Factory posts a finished report into the PRIVATE channel (the verified allow-list of #2425; kid data is allowed there, never on GitHub or a public channel). Code: `tools/runner/report_delivery.py`, test `tools/runner/test_report_delivery.py` (synthetic `dummy-delivery-*` only).
+- One `REPORT <id> READY: N part(s)` notification per report, then `REPORT <id> part N of M` posts (each <= 900 characters, no silent cut, any M). Every part is read back.
+- Missing part: only that part is posted again. Part blocked by the privacy scan (for example a long file name read as a secret): not posted, not dropped; a `BLOCKED` line gives part number and reason, never the text.
+- Anything missing or blocked: one `INCOMPLETE: missing [...]; blocked [...]` line and NO receipt. When every part is read back: one `RECEIPT` line. A marker file per report makes a second send post nothing.
+- The Dot's reply to the dummy proof: only the first line of the report, in the private channel.
