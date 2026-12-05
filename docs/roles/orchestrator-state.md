@@ -9,3 +9,6 @@
 ## UPDATE 2026-12-05 06:50
 - OAuth revoked: cloud starts refused (owner to-do claude-ba85cfdb: /login). Issues run local if a lane is free. Usage BEHIND alarm = this + GitHub rate limit, add no lanes.
 - Inspector asked: refresh executor. Executor-state.md (05:13, 25 lines) has fresh content under a stale 21:45 header; recover.py refresh executor said busy (background task). Not killed. Tell inspector: content is fresh, header stale, refresh refused because executor busy; retry when idle. Executor open items: 796 preview 8h clock (flip Sat 17-18), 2110 dot key, slack acceptance rows 5/6.
+
+## UPDATE 2026-12-05 08:06
+- 2142 (sha bug) and 2127 (tools cap) labelled ready; cloud starts still refused until the owner runs /login (to-do claude-ba85cfdb). 2156 blocked by PR 2159 (owner card). Inspector usage alarm repeats: soft, its own restart handles it; file a governor issue if it persists.
