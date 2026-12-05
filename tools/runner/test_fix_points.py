@@ -26,6 +26,15 @@ res = r.remote_fix(7, "s1", "", lambda s, t: started.append("send") or {"ok": Tr
                    lambda s: None, lambda: 0, failing=lambda: [])
 r.log_line = real_log
 assert res.startswith("RESULT: STUCK") and started == [] and any("no fix round" in l for l in logs), (res, started, logs)
+# the points come from the PR's latest VERDICT: FIX comment before the failing checks; a PASS verdict gives none
+assert r.fix_points("", [("x", "t")], latest="VERDICT: FIX wrong colour; no test") == ("VERDICT: FIX wrong colour; no test", "")
+real_gh = r.gh
+r.gh = lambda *a, **k: (0, '{"comments":[{"body":"VERDICT: FIX wrong colour; no test","createdAt":"2026-01-01T00:00:00Z","author":{"login":"igalgerman"}}]}')
+fx = r.latest_fix_verdict(5)
+r.gh = lambda *a, **k: (0, '{"comments":[{"body":"VERDICT: PASS","createdAt":"2026-01-01T00:00:00Z","author":{"login":"igalgerman"}}]}')
+ps = r.latest_fix_verdict(5)
+r.gh = real_gh
+assert "wrong colour" in fx and ps == "", (fx, ps)
 # remote_fix with no reviewer text builds the points from the failing checks
 sent = []
 res = r.remote_fix(7, "s1", "", lambda s, t: sent.append(t) or {"ok": True}, None, lambda: {"state": "done", "line": "RESULT: DONE https://p"}, lambda s: None, lambda: 0,
