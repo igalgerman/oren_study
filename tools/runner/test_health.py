@@ -225,6 +225,28 @@ st2 = {}; out = H.fetch_runs(st2, T0, "o/r", fake_gh, lambda r: lowb.append(r) o
 assert "budget" in st2["runs_skip"]
 st3 = {}; assert H.fetch_runs(st3, T0, "o/r", lambda p: (_ for _ in ()).throw(OSError("net")), lambda r: (True, "")) == [], "a failing read is no data, not a crash"
 st4 = {}; assert H.flaky_update(st4, [run(att=2, sha="x"), run(att=1, sha="y"), run(att=2, sha="w", conc="failure")], T0) == {"x": T0}
+# #2160: a flaky commit record holds the failed job + step of attempt 1 (no play data), kept in step with the 7-day window, read from the jobs API once per commit
+jobs1 = {"jobs": [{"name": "shard (2)", "conclusion": "failure", "steps": [{"name": "Checkout", "conclusion": "success"}, {"name": "Run suites", "conclusion": "failure"}]},
+                  {"name": "tools", "conclusion": "success", "steps": []}, {"name": "tests", "conclusion": "failure", "steps": [{"name": "gate", "conclusion": "failure"}]}]}
+jcalls = []
+def fake_jobs(path): jcalls.append(path); return json.dumps(jobs1)
+ok_ = lambda r: (True, "")
+rx = dict(run(att=2, sha="x"), id=77)
+st6 = {}; H.flaky_update(st6, [rx], T0, gh=fake_jobs, repo="o/r", allow=ok_)
+assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs"], (st6, jcalls)
+H.flaky_update(st6, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert len(jcalls) == 1, "one lookup per commit"
+st7 = {"flaky": {"x": T0}}; H.flaky_update(st7, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert st7["flaky_why"]["x"]["job"] == "shard (2)", "a commit already counted gets its cause too"
+st8 = {}; H.flaky_update(st8, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][2]]}), repo="o/r", allow=ok_)
+assert st8["flaky_why"]["x"] == {"job": "tests", "step": "gate"}, "only the gate job failed: the gate is named"
+st9 = {}; H.flaky_update(st9, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][1]]}), repo="o/r", allow=ok_)
+assert st9["flaky_why"]["x"] == {"job": "?", "step": "?"}, "no failed job recorded"
+st10 = {}; assert H.flaky_update(st10, [rx], T0, gh=lambda p: (_ for _ in ()).throw(OSError("net")), repo="o/r", allow=ok_) == {"x": T0} and not st10.get("flaky_why"), "a failing read keeps the count, retries next tick"
+n_ = len(jcalls); st11 = {}; H.flaky_update(st11, [rx], T0, gh=fake_jobs, repo="o/r", allow=lambda r: (False, "low")); assert not st11.get("flaky_why") and len(jcalls) == n_, "no lookup on a low budget"
+st12 = {"flaky": {"x": T0 - 8 * 86400}, "flaky_why": {"x": {"job": "a", "step": "b"}, "gone": {"job": "c", "step": "d"}}}
+H.flaky_update(st12, [], T0); assert st12["flaky_why"] == {}, "old causes dropped with their commit"
+assert H.flaky_text({"flaky": {"x": T0, "y": T0}, "flaky_why": {"x": {"job": "shard (2)", "step": "Run suites"}, "y": {"job": "shard (2)", "step": "Run suites"}}}) == "Q6 flaky causes: 2x shard (2) / Run suites"
+assert H.flaky_text({"flaky": {"x": T0}}) == "Q6 flaky causes: 1 commit, cause not recorded", H.flaky_text({"flaky": {"x": T0}})
+assert H.flaky_text({}) == ""
 pr_ = H.probe_site(st5 := {}, T0, "http://x/", lambda u: 200); assert pr_ and st5["probes"][-1]["ok"]
 H.probe_site(st5, T0 + 60, "http://x/", lambda u: 200); assert len(st5["probes"]) == 1, "one probe per 5 min"
 H.probe_site(st5, T0 + 301, "http://x/", lambda u: (_ for _ in ()).throw(OSError("down"))); assert st5["probes"][-1]["ok"] is False
