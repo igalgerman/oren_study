@@ -6659,8 +6659,13 @@ function lastLeft(){const e=((O.save.alog||{})[O.today()]||{}).e||[],x=e[e.lengt
 function resumeLast(){const id=lastLeft();if(!id)return false;const d=T.dailyEnsure();
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);if(k>=0){runStep(k);return true;}O.startLevel(lv);return true;}
   const a=ACT[id];if(!a||T.bState(a.b)!=='on'||(T.S().set.offA||{})[id])return false;
-  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){runStep(k);return true;}
-  const back=()=>O.showMap();back.home=1;a.run(back);return true;}
+  /* #2256 left early: the big play offers the OTHER choice, never the same mission at once. The next other open step goes first (the left one stays open after it);
+     with none, a fresh mission that fits takes its place. Outside the path nothing is resumed: the path goes on. A deliberate replay is its own button. */
+  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k<0)return false;
+  const j=d.t.findIndex((x,i)=>!d.done[i]&&i!==k&&i>=(d.bs|0));
+  if(j>=0){if(j>k){const x=d.t.splice(j,1)[0];d.done.splice(j,1);d.t.splice(k,0,x);d.done.splice(k,0,0);O.persist();runStep(k);}else runStep(j);return true;}
+  const alt=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x));
+  if(alt.length){d.t[k]=T.fitPick(d.t.slice(0,k),alt);O.persist();}runStep(k);return true;}
 const FIRST_HINT='לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּדוֹל, וְהוֹלְכִים צַעַד אַחַר צַעַד.';/* #1077 the first start of home */
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
