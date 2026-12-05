@@ -42,5 +42,5 @@ for bad in ("random", "general", "tasks", "dot", "3repos2"):
     assert not T.can_post("factory-" + bad, a) and not T.can_read("factory-" + bad, a), bad
 n = len(out.posted); assert br.outbox({"op": "post", "topic": "random", "text": "x", "by": "inspector"}) != "posted" and len(out.posted) == n, "an unknown topic posts nothing"
 # no channel id in a flag or a message to the inspector
-assert not any("CSYN" in x for x in out.flags) and not any("CSYN" in t for _, t in out.sent), "no channel id in a log line"
+assert not any("CSYN" in x for x in out.flags) and not any("CSYN" in t for _, t in out.sent if not t.startswith(B.HEADER)), "no channel id in a log line or an alarm (the owner-text forward is the hc message to the inspector)"
 print("ok")
