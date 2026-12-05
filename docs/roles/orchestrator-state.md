@@ -20,3 +20,6 @@
 - Slack bridge old code: kill pid in .runs/slack_bridge.beat after executor reports 1963/2040.
 - Cap 8 still on until 2328 (needs owner OK on 2343) and 2329 (PR 2359 review) merged.
 - gh GraphQL rate limit was hit: use gh api (REST) for label edits.
+## 18:50 update (HANDOFF NOW 3)
+- Roy 20 items DONE as 5 packets: 2387 (items 1-6 flow: resume, 3-min choice, one-tap return, loading feedback, end card, resume drawing; ETA ~21:44), 2388 (6,7,8,11,17 learning: transfer, number line, multi-method, mini-lesson, predict again; ~21:44), 2389 (9,10 nikud review, story why; ~22:17), 2390 (12-15 compare boards, replay, checkers, backgammon; blocked by 2382; ~21:15), 2391 (16,18,20 arcade practice, music repeat, parent view; ~22:33). Chess resume = 2382. All P2 sonnet. Reply to inspector sent? see below.
+- Fix rounds out: PR 2359 (2329) and 2364 (2354) test_head_moved; 2376 merge armed. Card 2328 stale per inspector: re-post only after PR 2343 passes again; card 2330 open.
