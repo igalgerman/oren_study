@@ -81,27 +81,25 @@ The run reads the private play summaries (`python3 tools/playlog.py day <date>`,
 The inspector files the action items as neutral tasks (`tools/file.py`) and tells the owner or Roy only what they need. A failed run is retried every 6 h.
 No report in the drop 26 h after the last report's 23:30 slot (or after the watchdog first saw the step; never while a run is going) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
 Evidence of a run: the watchdog.log line `game retro <date>: the report is in the private drop game-retro-<date>` and `tools/runner/.runs/game_retro.json` (`last_drop`, `last_date`).
-The weekly game health (#1851) is meant to move to the same route; that is not built yet (its section below still describes a scheduled task).
+The weekly game health (#1851) runs the same way, see the next section.
 
 ## Game health weekly
-Scheduled task `Oren game health (weekly)` (#1069 G12): Opus, effort high, Sunday 20:30 Asia/Jerusalem, a fresh session. The PC side is `tools/runner/game_health_weekly.py`
-(relay and the silent note). The design is `docs/design/1069-game-health.md` section 9. Play data never goes to GitHub (#786).
-If this file is not on main: stop at once.
-You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only except the one comment below (and, only if it is missing, the rolling issue of step 5 and the filer hand-off of step 6). Never edit, merge, label, close or open anything else.
-1. Run the "Play log" check above (`python3 tools/runner/logkey_check.py`); the read key is added by the proxy, never ask for it. No key: stop and say so in your output.
-2. Read the weekly page json: `GET https://oren-game.pages.dev/api/log/health?fmt=json` (no key header). Take every red or yellow check and every flagged session in it.
-3. For each flag read its raw events (`GET https://oren-game.pages.dev/api/log/raw?sid=<sid>`) and answer ONE question per flag: is this a real problem in the game,
+(#1851, owner decision 5 Dec: A) NOT a claude.ai scheduled task, no GitHub issue. The watchdog (`tools/runner/game_health_weekly.py`, step `game_health_weekly_tick`) starts ONE headless
+read-only Opus run (effort high, a fresh session) on the PC every Sunday 20:30 Asia/Jerusalem; this section is its prompt (the design is `docs/design/1069-game-health.md` section 9).
+The FULL report goes ONLY to the private drop `game-health-<date>` (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment) for the inspector. Play data never goes to GitHub (#786).
+A failed run is retried every 6 h. No report in the drop by Monday 12:00 = ONE alarm `GAME-HEALTH-WEEKLY-MISSING` to the orchestrator/inspector (never the owner, #899); a week with a report sends no 'silent' note.
+Evidence of a run: the watchdog.log line `game health weekly <week>: the report is in the private drop game-health-<date>` and the runner state file `game_health_weekly.json` in `.runs` (`last_drop`, `last_date`).
+You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit, merge, label, close or open anything. Say 'the kid', never the real name.
+1. Read the weekly page json the health step wrote on this PC: `~/.oren/game_health/page.json` (the Read tool; the private folder, outside the repo). Take every red or yellow check and every flagged session in it.
+2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all`, the private play log) and answer ONE question per flag: is this a real problem in the game,
    or an artefact (a test device, a parent playing, a sleeping tab)? Answer `confirmed` or `dismissed`.
-4. Your report is your own session output (never GitHub): English, and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
+3. Your output is the report: English, with details allowed (it goes only to the private drop), and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
    recommendation, proposals NOT filed).
-5. Post exactly ONE GitHub line: a comment on the rolling issue `Game health (weekly)` (missing: create it once with
-   `python3 tools/file.py issue --project game --title 'Game health (weekly)' --body 'Rolling issue of the weekly game-health verification (#1069).' --label P3`, #956),
-   the single line
+4. Include exactly ONE line, on its own line:
    `RESULT: GAME HEALTH <ISO week, e.g. 2026-W49> confirmed: <ids>; dismissed: <ids>`
    Ids only: a check id (`E1`) or `check/area` (`E1/sHome`), separated by `, `; the word `none` for an empty list. Never a number, a percentage, a time, a session id,
-   a family id, a word the kid said or a sentence: the PC drops and flags any line that is not ids only.
-6. A confirmed flag whose neutral issue does not exist yet is handed to the filer by the same ids (`tools/game_health_file.py`), never by free text. Nothing else.
-The PC relays the line to the orchestrator once; no RESULT line 26 h after the slot = ONE note to the orchestrator (never the owner, #899).
+   a family id, a word the kid said or a sentence: the PC tells ONLY this line to the orchestrator and flags any line that is not ids only.
+5. A confirmed flag whose neutral issue does not exist yet is handed to the filer by the inspector or orchestrator by the same ids (`tools/game_health_file.py`), never by free text. Nothing else.
 
 ## Report registry (#2435)
 `tools/runner/reports.toml` lists every scheduled report: period, producer proof (issue title or file + age), the consumer (owner of the action) and the consumer proof (issue closed, answer lines, or a read marker). The watchdog step `report_registry_tick` checks both; a miss = ONE alarm per report and period through `alerts.raise_alarm` (orchestrator / inspector; a watchdog finding never becomes an owner question), never Telegram. `pending = "#n"` lists a report whose job is not built yet (`game_health_weekly`, #1851: PC-side runner job per the owner decision of 5 Dec); the PC-side jobs write `last_drop` into their `.runs/*.json`. After acting on a marker report the consumer runs `python3 tools/runner/report_registry.py read <name>`. A new scheduled report gets its block in the same PR. Generalizes `GAME-RETRO-IDLE` / `GAME-RETRO-ANSWERS`.
