@@ -547,6 +547,13 @@ const SCI=[
      <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
     if(d===2&&!done){done=1;k.later(1500,k.fin);}};
   draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);},
+ again:{chg:'עַכְשָׁו מְשַׁנִּים דָּבָר אֶחָד: הָעַכְבָּר נַעֲשָׂה כָּבֵד יוֹתֵר. הַפִּיל נִשְׁאָר אוֹתוֹ דָּבָר.',q:'הֵיכָן יֵשֵׁב הָעַכְבָּר עַכְשָׁו כְּדֵי לְאַזֵּן?',a:'קָרוֹב יוֹתֵר לָאֶמְצַע',ds:['רָחוֹק יוֹתֵר מֵהָאֶמְצַע','בְּדִיּוּק בַּקָּצֶה'],
+  cap:'מַזִּיזִים אֶת הָעַכְבָּר הַכָּבֵד עַד שֶׁהַנַּדְנֵדָה יְשָׁרָה.',
+  sim:(b,k)=>{let done=0;const draw=d=>{const ang=(2-d)*9,mx=160-d*34;
+    b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>
+     <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="42" text-anchor="middle">🐭</text></g></svg>`;
+    if(d===2&&!done){done=1;k.later(1500,k.fin);}};
+  draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);}},
  why:'נַדְנֵדָה הִיא מֶנֶף. מִי שֶׁקַּל צָרִיךְ לָשֶׁבֶת רָחוֹק יוֹתֵר מֵהָאֶמְצַע, וּמִי שֶׁכָּבֵד קָרוֹב יוֹתֵר. אָז שְׁנֵיהֶם מְאֻזָּנִים.'},
 {tr:'phys',k:'ramp',name:'מִדְרוֹן',art:em('📦 ⛰️'),
  q:'רוֹצִים לְהַעֲלוֹת קֻפְסָה כְּבֵדָה לְמַעְלָה. מָה קַל יוֹתֵר?',a:'לִדְחֹף אוֹתָהּ עַל מִדְרוֹן',ds:['לְהָרִים אוֹתָהּ יָשָׁר לְמַעְלָה','אֵין הֶבְדֵּל'],
@@ -636,16 +643,16 @@ const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: 
  ['bio','sci-bio','בִּיּוֹלוֹגְיָה','🧬','forest','מדע: ביולוגיה (לב, ריאות, עצמות, צמחים, מחזור חיים, שרשרת מזון)'],
  ['chem','sci-chem','כִימְיָה','⚗️','valley','מדע: כימיה (מצבי צבירה, המסה, ערבוב צבעים, ניסויים עם הורה)']];
 /* one play = one lesson: predict → see → why (→ a home experiment with a parent) */
-function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false;
+function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false,X=ls;/* X: the lesson now played; #2388 a lesson with `again` is played a second time with ONE changed variable */
   O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
-  const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,ls.k,ok,false);}catch(e){}};
-  const predict=()=>{if(O.evQ)O.evQ('x2-'+id+'|'+ls.k,{m:id,lv:0});bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
-    const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
-    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
+  const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,X.k,ok,false);}catch(e){}};
+  const predict=()=>{if(O.evQ)O.evQ('x2-'+id+'|'+X.k,{m:id,lv:0});bar(0);O.sayNow=spk((X.chg?X.chg+' ':'')+'מָה אַתָּה חוֹשֵׁב? '+X.q);s.innerHTML='';const opts=shuffle([X.a,...X.ds]);
+    const card=h('div','prq tqc e2pred',`<div class="e2art sm">${X.art}</div>${X.chg?`<div class="e2change hintbox">${X.chg}</div>`:''}<div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${X.q}</div>`);const chs=h('div','chs');
+    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===X.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
       O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
-    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
-    setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};
-  const see=()=>{bar(1);O.sayNow=spk(ls.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${ls.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
+    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===X.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:X.why,reveal:()=>{},first:()=>true});
+    setStep(()=>{const b=[...chs.children].find(x=>x.textContent===X.a);if(b)b.click();});};
+  const see=()=>{bar(1);O.sayNow=spk(X.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${X.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
     let fin=false,cur=null;const live=()=>card.isConnected;
     const k={later:(ms,f)=>O.later(D(ms),()=>{if(live())f();},'q'),
       btn:(lb,f)=>{if(cur)cur.remove();const b=h('button','bigbtn e2simbtn',`<span>${lb}</span>`);cur=b;b.onclick=()=>{if(b.disabled)return;b.disabled=true;sfx.pop(2);setStep(null);f();};card.appendChild(b);setStep(()=>b.click());return b;},
@@ -654,8 +661,8 @@ function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};c
         let j=0;const vals=[];for(let x=mn;x<=mx;x+=st)vals.push(x);setStep(()=>{j=(j+1)%vals.length;r.value=vals[j===0?1:j];r.dispatchEvent(new Event('input'));});return r;},
       fin:()=>{if(fin||!live())return;fin=true;if(cur)cur.remove();setStep(null);const g=right?2:1;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(2);
         card.appendChild(h('div','hintbox e2verdict',right?'נִחַשְׁתָּ נָכוֹן! כָּל הַכָּבוֹד.':'הַפַּעַם זֶה הִפְתִּיעַ! עַכְשָׁו אֲנַחְנוּ יוֹדְעִים.'));
-        const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');nx.onclick=()=>{sfx.pop(2);why();};s.appendChild(nx);setStep(()=>nx.click());}};
-    ls.sim(box,k);};
+        const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');nx.onclick=()=>{sfx.pop(2);if(ls.again&&X===ls){X=Object.assign({},ls,ls.again,{k:ls.k+'-2'});predict();}else why();};s.appendChild(nx);setStep(()=>nx.click());}};
+    X.sim(box,k);};
   const why=()=>{const cards=[{art:ls.art,t:ls.why}];if(ls.par){cards.push({art:em('🧑‍🍳'),t:ls.par[0]});cards.push({art:em('👀'),t:ls.par[1]});}
     lesson({title:ls.name,bg,back,cards,then:()=>{E.e2.sci[tr]=n+1;O.persist();T.finishAct(id,right?0:1,3,right?2:1,back,()=>sciRun(tr,def,back));}});};
   predict();}
@@ -683,7 +690,7 @@ function register(buildingFn,groups,opt){if(done)return;done=true;const bf=build
 function kidTexts(){const out=[];const add=s=>{if(s)out.push(String(s));};
   BLD.forEach(b=>{add(b.name);add(b.blurb);b.acts.forEach(a=>{add(a.name);(a.cards||[]).forEach(c=>add(c.t));(a.bank||[]).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});});});
   for(let L=1;L<=3;L++){NAT_GRP.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});YR_HOL.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);});}
-  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});add('עַרְבֵּב');SCI_ACTS.forEach(a=>add(a.name));
+  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);if(l.again){add(l.again.chg);add(l.again.q);add(l.again.a);l.again.ds.forEach(add);add(l.again.cap);}(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});add('עַרְבֵּב');SCI_ACTS.forEach(a=>add(a.name));
   PLANETS.forEach(p=>add(p.n));Object.values(CYC).forEach(c=>{add(c.t);add(c.q);c.items.forEach(i=>add(i[1]));});INV.forEach(x=>{add(x.lbl);add(x.t);});HOL.forEach(x=>{add(x.n);add(x.t);add(x.q);});
   [CITIES,SEAS,REGIONS,CONT,OCEANS,HOOD].forEach(m=>Object.values(m).forEach(v=>add(v[0])));Object.values(MYFL).forEach(v=>add(v[0]));Object.values(BN).forEach(add);return out;}
 window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,
