@@ -4,11 +4,16 @@ Design: docs/design/2204-parent-actions.md. Local and SYNTHETIC only: this modul
 access and imports nothing of the game; the "state" is a plain dict shaped like a family save (set.lim, time, set.audit).
 It is NOT wired to the Dot or to production. A future Dot write is a separately reviewed owner-only allow-list.
 
+#2330 Dot write path (first step, still synthetic): dot_run(req, state, day, now, approvals) runs ONLY pause_today / resume_today and ONLY after the owner
+one-time code (#2087 / #2197, tools/runner/dot_approve.py, kind `parent_action`) was counted for that request id and that exact action. No live route, no key.
+
 Public seams:
   catalog()                      -> a copy of the typed catalog
   validate(req)                  -> {ok, reason, tier, reversible}   (pure; executes nothing)
   execute(req, state, day, now)  -> receipt {id, action, ok, reason, undo}   (also appends one audit line)
   undo(receipt_id, state, day, now) -> receipt
+  dot_run(req, state, day, now, approvals) -> receipt (+ status sent|applied|expired|refused); the only entry the Dot route may use
+  receipt_status(audit, id)      -> applied | refused | unknown
 A request is {id, action, params, owner, target}. Anything else (extra field, wrong type, unknown action, unverified owner or
 target, a repeated id, an action that is not enabled in this slice) is refused with a reason and changes nothing but the audit.
 """
@@ -35,7 +40,7 @@ _CATALOG = {
     # #2399: next activity by topic name = move the first not-done mission of that topic to the front of the plan
     "next_by_topic": {"tier": "confirm", "enabled": True, "reversible": True, "undo": "change_plan(undo)", "plan": True,
                       "params": {"topic": {"type": "id"}}, "maps_to": "mcp change_plan add/up -> set.pc, chosen by topic"},
-    "resume_today": {"tier": "safe", "enabled": False, "reversible": True, "undo": "pause_today", "params": {},
+    "resume_today": {"tier": "safe", "enabled": True, "reversible": True, "undo": "pause_today", "params": {},
                      "maps_to": "mcp resume_today -> set.lim.today"},
     "send_message": {"tier": "confirm", "enabled": False, "reversible": False, "undo": "none",
                     "params": {"text": {"type": "str", "max": 120}}, "maps_to": "mcp send_message -> set.rem(k=msg)"},
@@ -105,8 +110,14 @@ def _audit(state, kind, req_id, action, ok, reason, now):
     state["set"].setdefault("audit", []).append({"kind": kind, "id": req_id, "action": action, "ok": ok, "reason": reason, "t": now})
 
 
-def _receipt(req_id, action, ok, reason, undo="none"):
-    return {"id": req_id, "action": action, "ok": ok, "reason": reason, "undo": undo}
+def _receipt(req_id, action, ok, reason, undo="none", status=None):
+    return {"id": req_id, "action": action, "ok": ok, "reason": reason, "undo": undo, "status": status or ("applied" if ok else "refused")}
+
+
+def receipt_status(audit, req_id):
+    """applied / refused from the audit alone (the sent / expired states are only in the receipt of a request still waiting for its code)."""
+    rows = [x for x in audit if x.get("id") == req_id and x.get("kind") == "run"]
+    return "unknown" if not rows else ("applied" if rows[-1].get("ok") else "refused")
 
 
 def tick(state, day, now):
@@ -130,6 +141,8 @@ def execute(req, state, day, now, confirmed=False):
     if v["tier"] != "safe" and not (v["tier"] == "confirm" and confirmed):
         _audit(state, "run", rid, act, False, "confirm_required", now)
         return _receipt(rid, act, False, "confirm_required")
+    if act == "resume_today":
+        return _resume(rid, state, now)
     lim = state["set"].setdefault("lim", {"daily": 0, "bed": 0, "today": None})
     prev = {}
     if act == "next_by_topic":
@@ -152,9 +165,28 @@ def execute(req, state, day, now, confirmed=False):
         if act == "pause_timed":
             lim["resume_to"] = prev["lim"]
             lim["resume_at"] = now + req["params"]["minutes"] * 60
+    state["set"].setdefault("pa_prev", {})[rid] = prev                                  # what undo puts back: exact value, kept OUT of the audit line
     _audit(state, "run", rid, act, True, "ok", now)
-    state["set"].setdefault("prev", {})[rid] = prev                                   # what undo puts back: kept apart, the audit line stays free of values
     return _receipt(rid, act, True, "ok", undo=_CATALOG[act]["undo"])
+
+
+def _undone(aud, rid):
+    return any(x.get("id") == rid and x.get("kind") == "undo" for x in aud)
+
+
+def _resume(rid, state, now):
+    """resume_today = undo of every pause_today run not undone yet: puts back the value that was there before the first of them; a further resume is already_undone."""
+    aud = state["set"].get("audit", [])
+    pauses = [x["id"] for x in aud if x.get("kind") == "run" and x.get("ok") and x.get("action") in ("pause_today", "pause_timed")]
+    open_ = [i for i in pauses if not _undone(aud, i)]
+    if not open_:
+        why = "already_undone" if pauses else "nothing_to_resume"
+        _audit(state, "run", rid, "resume_today", False, why, now)
+        return _receipt(rid, "resume_today", False, why)
+    for i in reversed(open_):          # newest first, so the oldest open pause is applied last: the limit goes back to the value from before the FIRST pause (as MCP set.mcpPrev)
+        undo(i, state, None, now)
+    _audit(state, "run", rid, "resume_today", True, "ok", now)
+    return _receipt(rid, "resume_today", True, "ok", undo=_CATALOG["resume_today"]["undo"])
 
 
 def preview(req, state, day, now):
@@ -259,15 +291,46 @@ def _undo(receipt_id, state, day, now):
     run = next((x for x in aud if x.get("id") == receipt_id and x.get("kind") == "run" and x.get("ok")), None)
     if run is None:
         return _receipt(receipt_id, "?", False, "no_such_receipt")
-    if any(x.get("id") == receipt_id and x.get("kind") == "undo" for x in aud):
+    if _undone(aud, receipt_id):
         return _receipt(receipt_id, run["action"], False, "already_undone")
-    prev = state["set"].get("prev", {}).get(receipt_id) or {}
+    prev = state["set"].get("pa_prev", {}).pop(receipt_id, None) or {}
     if "plan" in prev:
         state["set"]["plan"] = prev["plan"]
     else:
-        lim = state["set"]["lim"]
+        lim = state["set"].setdefault("lim", {"daily": 0, "bed": 0, "today": None})
         lim["today"] = prev.get("lim")
         lim.pop("resume_at", None)
         lim.pop("resume_to", None)
     _audit(state, "undo", receipt_id, run["action"], True, "ok", now)
     return _receipt(receipt_id, run["action"], True, "ok")
+
+
+def dot_run(req, state, day, now, approvals):
+    """The Dot route (#2330). Static checks first (unknown / malformed / confirm tier / unverified owner or target change nothing), then the code gate:
+    the request id must have a counted one-time code (approvals = Approvals state: state done, dot_ok, owner_ok, kind parent_action, answer = this exact action).
+    Receipt status: sent (code asked, not typed yet), applied, expired (code not used in time or the question closed), refused. Every call appends one audit line."""
+    rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
+    act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
+    v = validate(req)
+    if v["ok"] and any(x.get("id") == rid and x.get("kind") == "run" and x.get("ok") for x in state["set"].get("audit", [])):
+        v = {"ok": False, "reason": "replay"}
+    if v["ok"] and v["tier"] != "safe":
+        v = {"ok": False, "reason": "confirm_required"}
+    if not v["ok"]:
+        _audit(state, "run", rid, act, False, v["reason"], now)
+        return _receipt(rid, act, False, v["reason"])
+    rec = (approvals or {}).get(rid) if isinstance(approvals, dict) else None
+    why, status = "code_required", "refused"
+    if isinstance(rec, dict) and rec.get("kind") == "parent_action" and rec.get("cls") == "A":
+        st = rec.get("state")
+        if st == "done" and rec.get("dot_ok") is True and rec.get("owner_ok") is True:
+            why, status = ("ok", "applied") if rec.get("answer") == act else ("code_mismatch", "refused")
+        elif st == "waiting":
+            late = all(now > c.get("exp", 0) for c in rec.get("codes") or [{"exp": 0}])
+            why, status = ("expired", "expired") if late else ("awaiting_code", "sent")
+        elif st in ("closed", "failed"):
+            why, status = "expired", "expired"
+    if why != "ok":
+        _audit(state, "run", rid, act, False, why, now)
+        return _receipt(rid, act, False, why, status=status)
+    return execute(req, state, day, now)
