@@ -1281,7 +1281,7 @@ function nowTop(el){const DL=window.DAYLOG,PD=window.PDAY;el.innerHTML=DL?DL.now
     if(st&&st.s!=='done'){const b=h('button','pchip pdskipwait',st.s==='late'?'⏭ המשחק לא קיבל עדיין · בטל':'⏭ נשלח… בטל');b.onclick=()=>{PD.undo(st.c.i);nowTop(el);};row.appendChild(b);
       clearTimeout(nowPull);nowPull=setTimeout(()=>{if(el.isConnected)parPull();},st.s==='late'?(window.__parPullLate||30000):(window.__parPull||5000));}
     else{if(st)row.appendChild(h('span','pchip pdskipped','דולג ✓'));if(!st||st.c.a!==nw){const b=h('button','pchip pdskipnow','⏭ דלג עכשיו');b.onclick=()=>{PD.send('now',nw);sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);}}}
-  const b=h('button','pchip bad','⏹ לעצור עכשיו');b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);
+  const b=h('button','pchip bad',PAB.pause.now);b.onclick=()=>{stopNow();sfx.yes&&sfx.yes(1);nowTop(el);};row.appendChild(b);
   marksRow(el);}
 /* #1080 watch-along marks: while he plays, three one-tap marks (bored / did not understand / loved it) from the parent's phone. A mark is ONE 'pmark' event in
    the private event log (D1 evlog): w = which, ks = the activity he is on, kt = when he last moved (his clock), t = the tap. Never written to the save (the kid's
@@ -1384,6 +1384,8 @@ T.timeLeft=()=>{const x=T.limLeft();return x&&x.min!=null?x.min:null;};
 /* more minutes for today, on top of what is left */
 const pnow=()=>{O.persist();O.famNow&&O.famNow();};
 /* "he has 0 more minutes" (#132): his device shows the gentle stop screen on its next sync */
+/* #2397 the panel buttons read their text from the parent-action catalog (parent_actions.json panel_actions.*.buttons) */
+const PAB=/*PA_PANEL*/{};
 function stopNow(){LIM().today={d:O.today(),min:usedMin()};limLog('stop',0);pnow();}
 /* #1927 play log: the limit was changed (w: daily, grant, none, stop, reset; min: the minutes, 0 without), numbers only */
 function limLog(w,min){O.track&&O.track('limset',{w,min:min|0});}
@@ -1408,7 +1410,7 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   const more=pdet(ts,'tmore','עוד אפשרויות');
   const pr=h('div','popt');
   mk(pr,'ללא הגבלה',()=>{l.today={d:O.today(),none:1};limLog('none',0);pnow();},t&&t.none);if(t)mk(pr,'↺ כמו כל יום',()=>{l.today=null;limLog('reset',0);pnow();});
-  mk(pr,'⏹ לסיים עכשיו',stopNow).classList.add('bad');more.appendChild(pr);
+  mk(pr,PAB.pause.end,stopNow).classList.add('bad');more.appendChild(pr);
   const ds=sec(pdet(box,'tdaily','🗓️ הגבלה קבועה לכל יום'),'הגבלה קבועה לכל יום','<div class="pnote">נספר רק זמן פעיל. {{KID_NAME}} רואה למעלה כמה נשאר. בסוף הזמן — מסך "נתראה מחר"; אם {{KID_NAME}} באמצע פעילות, הוא מסיים אותה (עד 5 דקות). שינוי מהטלפון שלכם מגיע למכשיר של {{KID_NAME}} תוך כדקה.</div>');
   const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;limLog('daily',v);O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
   const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
@@ -1424,7 +1426,7 @@ function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 pl
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
       const give=f=>{f();if(kind==='bed')LIM().bedOff=O.today();if(kind==='done')LIM().doneOff=O.today();pnow();ov.hidden=true;parentOn=false;unlock(false,'parent');};
       if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
-      else[[10,'+10 דק׳'],[20,'+20 דק׳'],[30,'+30 דק׳']].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
+      else[[10,PAB.limits.g10],[20,PAB.limits.g20],[30,PAB.limits.g30]].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
   row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}! נִתְרָאֶה מָחָר.'));}
 /* "finish what you started": a gentle banner, then the lock when the activity ends (at most 5 minutes) */

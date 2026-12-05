@@ -11,15 +11,8 @@ function mcpHit(k,lim){const now=Date.now();for(const [a,v] of mcpCnt)if(v.e<now
 const mcpR=(id,result)=>J({jsonrpc:'2.0',id:id==null?null:id,result});
 const mcpE=(id,code,message)=>J({jsonrpc:'2.0',id:id==null?null:id,error:{code,message}});
 const mcpT=(o,err)=>({content:[{type:'text',text:typeof o==='string'?o:JSON.stringify(o)}],isError:!!err});
-const MCP_TOOLS=[
- {name:'get_day_summary',description:"Summary of one day of {{KID_NAME_EN}}'s play: minutes, sessions, questions, right/wrong, per-mission results, help used, errors. Default today.",inputSchema:{type:'object',properties:{day:{type:'string',description:'YYYY-MM-DD, default today'}}}},
- {name:'get_play_log',description:"The newest raw play events (missions opened, questions, answers with right/wrong and time, help, errors), newest first. Optional day and limit (max 200).",inputSchema:{type:'object',properties:{day:{type:'string',description:'YYYY-MM-DD, default: any day'},limit:{type:'integer',description:'1-200, default 50'}}}},
- {name:'get_progress',description:"{{KID_NAME_EN}}'s progress: gems, mission stars, minutes played per day (last 14 days), learning levels.",inputSchema:{type:'object',properties:{}}},
- {name:'send_message',description:'Parent message that the friend in the game says aloud to {{KID_NAME_EN}} (max 120 characters, Hebrew without nikud is fine). Same as the parent panel.',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text']}},
- {name:'send_reminder',description:'A reminder for {{KID_NAME_EN}}: water, toilet or eat, now or in up to 60 minutes. Same as the parent panel.',inputSchema:{type:'object',properties:{kind:{type:'string',enum:MCP_REM},in_minutes:{type:'integer',description:'0-60, default 0'}},required:['kind']}},
- {name:'change_plan',description:"Change today's mission plan like the parent panel: drop/add/up/down a mission, off (a topic not today), know (he knows this level), reset (back to the regular plan) or new (a new path). 'mission' = the mission/step id for drop, add, up, down, know; the topic id for off.",inputSchema:{type:'object',properties:{op:{type:'string',enum:MCP_PLAN},mission:{type:'string'}},required:['op']}},
- {name:'pause_today',description:"Stop play for today (today's limit = what he has already played). Back to normal tomorrow, or call resume_today.",inputSchema:{type:'object',properties:{}}},
- {name:'resume_today',description:"Undo pause_today: today's limit goes back to the regular daily limit.",inputSchema:{type:'object',properties:{}}}];
+/* #2397 the tool list is the typed catalog (oren2/parent_actions.json, one source with the parent panel): make_worker.py fills the token */
+const MCP_TOOLS=/*PA_TOOLS*/[];
 async function mcpAuth(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');const t=env.MCP_TOKEN;
  if(!m||typeof t!=='string'||t.length<20)return null;const a=await sha(m[1]);return a===(await sha(t))?a:null;}
 async function mcpTz(env){try{const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();return r?+r.tz||0:0;}catch(e){return 0;}}
