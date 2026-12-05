@@ -1916,7 +1916,7 @@ const CLIP={rep:{},last:null};window.__clip=CLIP;
 addEventListener('pointerdown',e=>{const b=e.target&&e.target.closest&&e.target.closest('button');
   if(b&&(b.id==='btnSay'||b.getAttribute('aria-label')==='הקראה'||b.querySelector('.say-ico')))MISS.clear();},true);
 /* #1715 one clip event per started clip: at its end, or cut:1 when hush / error / timeout / a newer line stops it (a.__c is cleared so it is sent once) */
-function clipLog(a,cut){const k=a&&a.__c;if(!k)return;a.__c=null;const o={sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep};if(cut)o.cut=1;track('clip',o);}
+function clipLog(a,cut){const k=a&&a.__c;if(!k)return;a.__c=null;const o={sn:k.sn,exp:k.exp,real:Date.now()-k.p0,wait:k.wait,rep:k.rep};if(cut){o.cut=1;if(CUTBY)o.by=CUTBY;}track('clip',o);}
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){clipLog(GV.audio,1);GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
   const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(done.it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
@@ -1965,16 +1965,17 @@ function vmMark(t,lang,slow){const k=vmN(t);let el=null;const again=()=>{vmClear
    back, pause, a new question). The same sentence twice in a row is said once; at most 3 wait (older waiting ones are dropped). */
 const SQ={list:[],cur:null,max:3,scr:0};window.__sq=SQ;
 /* #399 each line carries the screen id (SQ.scr, +1 on every setScreen): a line of an older screen is dropped, never spoken on a newer one */
-const sqOld=it=>!!(it&&it.scr!==SQ.scr);
+const sqOld=it=>!!(it&&it.scr!==SQ.scr&&!it.keep);
 /* #1444 every line says what kind it is (lead = story line, q = the screen's question or instruction, word = a word that plays by itself, choice = an answer read aloud, coach, help, now = said right away)
    and the mission that asked for it (am); the voice and au events carry both. later(ms,fn,kind): a delayed line, dropped (and logged) once the kid left the screen it was asked on */
 function sayAs(k,fn,m,ld){const pk=SQ.ctx;SQ.ctx={k,m:m==null?EV.m:m,ld:ld?evHash(ld):''};/* #1925 ld = id of the story lead line alone (never the screen text joined to it) */try{fn();}finally{SQ.ctx=pk;}}
 function later(ms,fn,k){const s0=SQ.scr,m0=EV.m;k=k||'later';return setTimeout(()=>{if(SQ.scr!==s0){track('au',{ev:'drop',why:'left',lk:k,am:m0});return;}sayAs(k,fn,m0);},ms);}
 const sqTag=it=>it?Object.assign({lk:it.k||'now',am:it.am||''},it.ld?{ld:it.ld}:{}):{};
 /* a line that is not spoken is one 'au' event too: ev drop (why old = of an older screen, full = more than SQ.max waiting, hush = emptied, left = later() after the screen changed) or ev cut (stopped by hush while it was said) */
-function sqDrop(it,why,ev){if(it)track('au',Object.assign({ev:ev||'drop',why,sn:evHash(it.t)},sqTag(it)));}
+function sqDrop(it,why,ev){if(it)track('au',Object.assign({ev:ev||'drop',why,sn:evHash(it.t)},ev==='cut'&&CUTBY?{by:CUTBY}:{},sqTag(it)));}
 /* keep (#1000): words said exactly as typed, with their nikud (the parent's words panel 🔊; his saved words are kept always, ownKeep) */
 function say(t,lang,slow,voice,keep){if(!t||window.__fast)return;window.__autoSaid=Date.now();lang=lang||'he';slow=!!slow;voice=voice||'';
+  if(SQ.cur&&SQ.cur.keep&&SQ.cur.scr!==SQ.scr)hush();/* #2172 the next screen speaks: only now the sentence of the old screen is cut (log: by screen) */
   const last=SQ.list.length?SQ.list[SQ.list.length-1]:SQ.cur;if(last&&last.t===t&&last.lang===lang&&last.slow===slow&&(last.voice||'')===voice)return;
   SQ.list.push({t,lang,slow,voice,scr:SQ.scr,k:SQ.ctx?SQ.ctx.k:'now',am:SQ.ctx?SQ.ctx.m:EV.m,ld:SQ.ctx?SQ.ctx.ld:'',keep:Array.isArray(keep)&&keep.length?keep:undefined});if(SQ.list.length>SQ.max)sqDrop(SQ.list.shift(),'full');if(!SQ.cur)sayNext();}
 function sayNext(){while(SQ.list.length&&SQ.list[0].scr!==SQ.scr)sqDrop(SQ.list.shift(),'old');const it=SQ.cur=SQ.list.shift()||null;if(!it)return;let over=false;
@@ -2008,7 +2009,11 @@ setInterval(()=>{if(sayNow!==AUTO.cur||AUTO.gen!==AUTO.seen){AUTO.cur=sayNow;AUT
   if(window.__fast||window.__noAuto||(window.__autoSaid||0)>=AUTO.at||(save.set&&save.set.autoRead===0)||!$('#sPar').hidden||$('#hud').hidden)return;
   hush();const lt=leadTxt;leadTxt='';sayAs(lt&&sayNow.startsWith(lt)?'lead':'q',()=>say(sayNow),undefined,lt&&sayNow.startsWith(lt)?lt:'');},100);
 let leadTxt='';/* #1444 the story lead friend.js put in front of the screen's line */
-const hush=()=>{duck(false);vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){clipLog(GV.audio,1);GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
+let CUTBY='';/* #2172 who cut the sentence that was playing: 'screen' (it belongs to an older screen) or 'tap' (same screen); written to the play log only */
+const hush=()=>{const c0=SQ.cur;CUTBY=c0&&c0.scr!==SQ.scr?'screen':'tap';try{hush0();}finally{CUTBY='';}};
+/* #2172 a screen change or a tap does not cut a sentence that is playing: it plays on, and is cut only when the next line is said (say()). Not playing yet: the old hush. */
+const hushSoft=()=>{const it=SQ.cur;if(!it||!VO.k)return hush();SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];it.keep=true;vmClear();try{emit('vpart','');}catch(e){}};
+const hush0=()=>{duck(false);vmClear();try{emit('vpart','');}catch(e){}const it=SQ.cur;SQ.list.forEach(x=>sqDrop(x,'hush'));SQ.list=[];SQ.cur=null;if(it){clearTimeout(it.wd);sqDrop(it,'hush','cut');}try{speechSynthesis.cancel();}catch(e){}try{if(GV.audio){clipLog(GV.audio,1);GV.audio.pause();GV.audio=null;}}catch(e){}if(VO.k)vo(0,VO.k,1);if(TTS.ns&&!TTS.blocked)TTS.ns.stop().catch(()=>{});};
 
 /* ---------- animated pixel background: cached static layer + live elements ---------- */
 const bg=$('#bg');let bx=bg.getContext('2d');let BW=192,BH=108,bgW='meadow',bgTimer=0,bgCache={key:'',cv:null};
@@ -2097,7 +2102,7 @@ const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*8)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,400);}/* #1015 the one transition of a screen change is under half a second (last tile: 120 ms delay + 240 ms), never covers a tap (pointer-events none) and never touches the speech */
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
-function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hush();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -2109,7 +2114,7 @@ $('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();am
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
 /* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
 let navBack=0;const navGo=()=>{navBack=1;try{backTo&&backTo();}finally{navBack=0;}};
-$('#btnBack').onclick=()=>{hush();herePut(null);navGo();};
+$('#btnBack').onclick=()=>{hushSoft();herePut(null);navGo();};
 /* #356: forward ‹ beside back, always in the same place (its slot stays, like back's, so home never moves). It shows when the screen has its own next step ('▶ הַמְשֵׁךְ') and a tap does that step;
    none on a question (answering is the step), on a popup or a story dialog (they have their own button) */
 (()=>{/* forward matches only this exact text; a button with other wording gets no forward (give it this text, or add it here) */
@@ -2119,16 +2124,16 @@ $('#btnBack').onclick=()=>{hush();herePut(null);navGo();};
     for(const b of s.querySelectorAll('button'))if(!b.disabled&&b.offsetParent&&b.textContent.trim()===GO)return b;return null;};
   let q=0;const sync=()=>{q=0;fb.style.visibility=find()?'visible':'hidden';};
   new MutationObserver(()=>{if(!q){q=1;requestAnimationFrame(sync);}}).observe(app,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','disabled']});
-  fb.onclick=()=>{const b=find();if(b){hush();b.click();}};})();
+  fb.onclick=()=>{const b=find();if(b){hushSoft();b.click();}};})();
 $('#btnPause').innerHTML=ICON.pause;$('#btnPause').onclick=()=>{sfx.pop(1);pauseOn();};
 /* the phone's back gesture / the browser's back button do what ‹ does (one guard entry, re-armed each time; at home nothing happens, so the game is never left by accident) */
 (()=>{let armed=false;const arm=()=>{if(armed)return;try{history.pushState({oren:1},'');armed=true;}catch(e){}};/* browsers skip entries added without a tap, so (re)arm on taps */
   arm();addEventListener('pointerdown',()=>{if(!armed||!(history.state&&history.state.oren))armed=false,arm();},true);addEventListener('keydown',arm,true);
   addEventListener('popstate',()=>{armed=false;arm();const t=document.querySelector('.tour');if(t&&t._end){t._end();return;}
     const x=!$('#ov').hidden&&$('#ov .tpx');if(x){x.click();return;}/* #356: a popup with ✕ closes first, the screen stays */
-    if(!$('#ov').hidden&&!backTo){$('#ov').hidden=true;return;}if(backTo){hush();navGo();}});})();
+    if(!$('#ov').hidden&&!backTo){$('#ov').hidden=true;return;}if(backTo){hushSoft();navGo();}});})();
 /* a button in a pop-up card (close, continue, reply) stops the reading first; its own new speech still plays */
-$('#ov').addEventListener('click',e=>{if(e.target.closest&&e.target.closest('button'))hush();},true);
+$('#ov').addEventListener('click',e=>{if(e.target.closest&&e.target.closest('button'))hushSoft();},true);
 function animTitle(){const t=$('.title');if(!t||t.dataset.a)return;t.dataset.a=1;const gs=graphemes(t.textContent);t.innerHTML=gs.map((g,i)=>g===' '?'<span class="tl sp"> </span>':`<span class="tl" style="animation-delay:${i*55}ms,${900+i*90}ms">${g}</span>`).join('');}
 function renderStart(){$('#startScene').innerHTML=`<div class="s-av bob">${AV()}</div><div class="s-castle">${castle(revealedFor(pts()))}</div><div class="s-mix bob" style="animation-delay:-.8s">${SPR.mixer}</div><div class="s-pet bob" style="animation-delay:-1.4s">${PET().s()}</div>`;}
 renderStart();animTitle();
@@ -2146,7 +2151,7 @@ function story(panels,done){const box=$('#dlg');let i=0,tw=0;
     const finish=()=>{clearInterval(tw);tw=0;spans.forEach(s2=>s2.classList.add('on'));const sp=box.querySelector('.sp');if(sp)sp.classList.add('still');};
     if(window.__fast||RM())finish();else tw=setInterval(()=>{if(k>=spans.length)return finish();spans[k].classList.add('on');if(k%3===0&&spans[k].textContent.trim())sfx.blip(pitch+((k*37)%60));k++;},30);
     sayNow=txt;AUTO.gen++;$('#dSay').onclick=()=>say(txt);
-    $('#dNext').onclick=()=>{if(tw){finish();return;}hush();sfx.pop(i+1);i++;if(i<panels.length)show();else{box.hidden=true;box.innerHTML='';done&&done();}};setTimeout(()=>{const b=$('#dNext');b&&b.focus();},50);};
+    $('#dNext').onclick=()=>{if(tw){finish();return;}hushSoft();sfx.pop(i+1);i++;if(i<panels.length)show();else{box.hidden=true;box.innerHTML='';done&&done();}};setTimeout(()=>{const b=$('#dNext');b&&b.focus();},50);};
   show();}
 
 /* ---------- AVATAR STUDIO (the kid designs his hero) ---------- */
