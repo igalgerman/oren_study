@@ -10,9 +10,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};O.showMap();});await sleep(1200);
  ok('tour starts on the first home visit',await p.locator('.tour').count()===1);
  let n=0;while(await p.locator('.tour').count()&&n<30){await p.locator('.tour').click({position:{x:5,y:5}});n++;await sleep(120);}
- ok('tour: 3 short steps, one tap each, then gone',n===3&&await p.locator('.tour').count()===0,'taps '+n);
+ ok('#1077 tour on the very first start: ONE step (the big button), one tap, then gone',n===1&&await p.locator('.tour').count()===0,'taps '+n);
  await home();await sleep(1200);ok('tour shows only once',await p.locator('.tour').count()===0&&await p.evaluate(()=>window.TAL.S().coach.tour===1));
  await p.locator('#sHome .hpair').click();await sleep(300);ok('tapping the friend opens two choices',await p.locator('#ov .tpch .bigbtn').count()===2);await p.locator('#ov .tpch .bigbtn').first().click();await sleep(300);ok('the first choice replays the tour',await p.locator('.tour').count()===1);
+ n=0;while(await p.locator('.tour').count()&&n<30){await p.locator('.tour').click({position:{x:5,y:5}});n++;await sleep(120);}ok('the replayed tour keeps its 3 short steps (friend, big button, something else)',n===3,'taps '+n);
  await p.evaluate(()=>window.OREN.showMap());await sleep(200);ok('leaving home ends the tour',await p.locator('.tour').count()===0);
  await L.noCoach(p);
  // --- #677 home is a level map along the story: the levels are the story's chapters (save.mix); one big play starts the glowing current level ---

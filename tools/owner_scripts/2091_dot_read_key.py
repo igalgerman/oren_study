@@ -2,6 +2,8 @@
 """Owner script (#2091): create the dot's own key DOT_READ_KEY (a Pages secret of oren-game), redeploy, verify, print the key ONCE. Agents never run it.
 The dot key is its own secret (not LOG_READ_KEY, not DIAG_KEY, not MCP_TOKEN): header only, read routes only (summary, raw, review, digest, health),
 refused on every write route and on /api/mcp, every use audited, no expiry. Revoke it alone with --revoke (rotate = --revoke, then run again).
+Retry-safe (#2192): after the secret is set a pending marker (no key) is written in HOME; it is removed only after the key is shown. If the redeploy failed, a plain rerun
+(secret exists + marker pending) makes a NEW key, sets it, redeploys, verifies and prints it once. A failed redeploy prints the Cloudflare status and error text (never a key).
   --check   = dry run: only reads the Pages project (secret NAMES), changes NOTHING (no secret, no file, no deploy) and prints what it would do.
   --revoke  = delete the DOT_READ_KEY secret and redeploy: the key stops working (the undo of a normal run).
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit) in the environment or in <repo>/.env.
@@ -64,31 +66,43 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
     have = names_of(d) if st == 200 else None
     if have is None: out("Cannot read the Pages project %s (token or access). Nothing changed." % PROJECT); return 1
     exists = NAME in have
+    pend = marker(home); pending = pend.exists()
     if revoke:
         if not exists: out("%s is not set: already revoked. Nothing changed." % NAME); return 0
         if check: out("CHECK: would delete the secret %s and redeploy (the key stops working). Nothing changed." % NAME); return 0
         out("Backup (secret names): %s" % backup(home, have, out))
         st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: None}}}})
+        if st == 200: pend.unlink(missing_ok=True)
         if st != 200: out("Could not delete the secret. Nothing changed."); return 1
         ok = redeploy(cf, wait, tries, out)
         out("%s deleted%s. The old key is dead once the deployment is live. To make a new one: run this script again." % (NAME, "" if ok else " (REDEPLOY FAILED: redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main)")); return 0 if ok else 2
-    if exists: out("%s already exists (its value cannot be read back). To replace it: run with --revoke, then again. Nothing changed." % NAME); return 1
+    if exists and not pending: out("%s already exists (its value cannot be read back). To replace it: run with --revoke, then again. Nothing changed." % NAME); return 1
     if check:
-        out("CHECK: the Pages project is readable and %s is missing. Would: back up the secret names, create a fresh key, set it as a Pages secret, redeploy production, "
-            "verify (read 200, write 403, /api/mcp 403) and print the key once. Nothing changed." % NAME); return 0
+        out("CHECK: the Pages project is readable and %s is %s. Would: back up the secret names, create a fresh key, set it as a Pages secret, redeploy production, "
+            "verify (read 200, write 403, /api/mcp 403) and print the key once. Nothing changed." % (NAME, "set but a PENDING run is marked (an earlier redeploy failed): a plain run makes a new key" if exists else "missing")); return 0
     out("Backup (secret names): %s" % backup(home, have, out))
     key = (gen or newkey)()
-    st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
-    if st != 200: out("Could not set the secret. Nothing changed."); return 1
+    st, d = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
+    if st != 200: out("Could not set the secret (HTTP %s%s). Nothing changed." % (st, err_text(d))); return 1
+    pend.parent.mkdir(parents=True, exist_ok=True); pend.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "note": "secret set, key not yet shown; a plain rerun makes a new key"}), encoding="utf-8")
     if not redeploy(cf, wait, tries, out):
-        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main, then run --check). The key was NOT shown."); return 2
+        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or redeploy production by hand: GitHub > Actions > the deploy workflow > Run workflow on main, then run --check). The key was NOT shown. Or just run this script again: it makes a new key and tries the redeploy again."); return 2
     bad = verify(live, key)
     if bad:
         out("VERIFY FAILED: %s. The key was NOT shown. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke" % bad); return 2
     out("Verified on the live site: read 200, write refused 403, /api/mcp refused 403, key in the URL refused 401.")
     out("-" * 60); out("DOT_READ_KEY (shown ONCE; paste it into the dot tool settings, header Authorization: Bearer <key> or x-dot-key):"); out(key); out("-" * 60)
+    pend.unlink(missing_ok=True)
     out("Not in Slack, not in a file, not in the repo. Undo / revoke: python3 tools/owner_scripts/2091_dot_read_key.py --revoke")
     return 0
+
+def marker(home): return Path(home or HOME) / "pending" / "2091_dot_read_key.pending"
+
+def err_text(d):
+    """', <first API error message>' (never a secret; cut to 200 chars) or ''."""
+    try: m = d["errors"][0]["message"]
+    except Exception: return ""
+    return ", " + re.sub(r"\s+", " ", str(m))[:200]
 
 def backup(home, have, out):
     """Secret NAMES before the change (values cannot be read back), outside the repo. -> the path."""
@@ -104,7 +118,12 @@ def redeploy(cf, wait, tries, out):
     if not old: out("No production deployment found to redeploy."); return False
     st, d = cf("POST", "/deployments/%s/retry" % old)
     new = (d or {}).get("result", {}).get("id") if st == 200 else ""
-    if not new: out("Could not start the redeploy."); return False
+    if not new:
+        out("Redeploy by retry refused: HTTP %s%s. Trying a new deployment from the production branch." % (st, err_text(d)))
+        st, d = cf("POST", "/deployments", {"branch": "main"})
+        new = (d or {}).get("result", {}).get("id") if st == 200 else ""
+        if not new:
+            out("Could not start the redeploy: HTTP %s%s. By hand: GitHub > Actions > the deploy workflow > Run workflow on main." % (st, err_text(d))); return False
     for _ in range(tries):
         st, d = cf("GET", "/deployments/%s" % new)
         s = (((d or {}).get("result") or {}).get("latest_stage") or {}).get("status") if st == 200 else ""

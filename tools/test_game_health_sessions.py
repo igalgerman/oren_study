@@ -75,6 +75,22 @@ def test_automated_sessions_are_left_out():
     d = Day("bot", auto=1).add("scr", s="sHome").end()
     assert rows_of(d)["sessions"] == []
 
+def _pc(sid, os_, plat):
+    d = Day(sid).add("scr", s="sHome").add("retry", what="save", n=1).end()
+    d.ev[0].update(os=os_, plat=plat, dev="desktop", scw=1920, sch=1080, dpr=1); return d
+
+def test_scripted_browser_with_a_mismatched_platform_is_left_out():
+    # #2173 E2 fired on desktop browsers that call themselves Windows while navigator.platform says Linux (a scripted browser with a spoofed user agent,
+    # no auto flag): their failed uploads are not the kid's devices. A real PC, a real Linux PC and an Android phone (platform Linux armv8l) stay.
+    bad = _pc("spoof", "Windows", "Linux x86_64")
+    assert playlog.device_class(bad.ev[0]) == "automated" and "spoof" in playlog.automated(bad.ev)
+    assert rows_of(bad)["sessions"] == []
+    for sid, os_, plat in (("win", "Windows", "Win32"), ("lin", "Linux", "Linux x86_64"), ("mac", "Mac", "MacIntel"), ("and", "Android", "Linux armv8l"), ("old", "Windows", None)):
+        d = _pc(sid, os_, plat)
+        assert playlog.device_class(d.ev[0]) != "automated", sid
+        assert [r["sid"] for r in rows_of(d)["sessions"]] == [sid], sid
+        assert rows_of(d)["sessions"][0]["save_fail"] == 1
+
 def test_rollup_confusion_inputs():
     d = Day("c1").add("scr", s="sQuiz").add("mis", m="m1", s="sQuiz").add("q", q="a", m="m1", s="sQuiz")
     for _ in range(4): d.add("ans", q="a", ok=0, m="m1", s="sQuiz")          # 4 wrong in a row: 2 beyond the 2nd

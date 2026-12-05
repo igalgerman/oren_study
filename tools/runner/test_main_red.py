@@ -139,4 +139,13 @@ assert M.issue_number("https://github.com/o/r/issues/512\n") == 512 and M.issue_
 rows = [{"number": 1, "title": "x", "labels": [{"name": "main-red"}]}, {"number": 2, "title": M.TITLE + ": tests (abc)", "labels": []},
         {"number": 3, "title": "other", "labels": [{"name": "P0"}]}, {"number": 4, "title": "pr", "labels": [{"name": "main-red"}], "pull_request": {}}]
 assert M.open_main_red(rows) == [1, 2]
+# #2154: under OREN_TEST=1 the watchdog step must never reach the real gh (runner.real_gh_blocked raised RuntimeError and the step crashed every pass)
+class _Boom:
+    REPO = "o/r"; CFG = {}; ROOT = "/r"
+    @staticmethod
+    def run(cmd): raise RuntimeError("BLOCKED (#1161): a test reached the real gh")
+assert os.environ.get("OREN_TEST") == "1"
+assert M.run(_Boom, print, now=T0 + 10_000, state_file=str(Path(tempfile.mkdtemp()) / "mr.json")) is None   # no injected io, test mode: no gh call, no crash
+import watchdog as W
+assert W.main_red_tick() is None                                                                    # the real step, real runner.run: no RuntimeError
 print("test_main_red: ok")

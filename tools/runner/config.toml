@@ -129,6 +129,7 @@ live_tries = 3                  # #1343: the post-deploy live check that could n
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 ci_timeout_minutes = 60
+fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 
 # #363 step A: the bots' gh calls use a GitHub App installation token (own rate limits); Claude sessions keep the owner login.
 # Not secret: the ids. The key file stays OUTSIDE the repo (never commit, print or copy it). Remove/0 the id = owner login again.
@@ -279,3 +280,19 @@ T3 = [5, 15]
 # #1069 game health: one line per check overrides tools/game_health.py DEFAULTS, `ID = [yellow_at, red_at]` (N4 is [red_below, yellow_below, yellow_above, red_above] in percent).
 # Empty = the initial numbers of docs/design/1069-game-health.md. Tune after 14 days of history: `python3 tools/game_health.py --calibrate` prints each metric's p75/p95 (private output).
 # The orchestrator tunes inside the bounds (one PR); a check with too little data is grey, never red.
+
+[mission.topics.credit]
+# #2021 owner topics for mission.py (stall step + progress lines): per topic its step issues; add or drop a number here, nothing else.
+name = "Credit lane"
+issues = [1988, 2005, 2006]
+owner = "orchestrator"
+
+[mission.topics.repos]
+name = "3 repos"
+issues = [796, 797, 1636, 1637, 2011, 2012]
+owner = "orchestrator"
+
+[mission.topics.dot-slack]
+name = "Dot and Slack"
+issues = [1963, 1982, 2008, 2010, 2013, 2014]
+owner = "orchestrator"
