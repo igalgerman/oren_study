@@ -46,7 +46,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const aim=(x,y)=>{const dx=x-M.tx,dy=y-M.ty,d=Math.hypot(dx,dy),st=Math.min(d,V*8);if(d>0){M.tx+=dx/d*st;M.ty+=dy/d*st;}};
    for(let i=0;i<45000/8&&goalAt<0;i++){
     if(P.y>s.Hh-s.W*.2)aim(s.W/2,s.Hh*.62);/* puck on the own wall: let it go, it drifts out by itself */
-    else if(P.y>s.Hh/2+s.W*.05){/* get behind the puck on the line to the goal, then push along that line */const dx=s.W/2-P.x,dy=-P.y,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d,bx=P.x-ux*s.W*.2,by=P.y-uy*s.W*.2;
+    else if(P.y>s.Hh/2+s.W*.05){/* get behind the puck on the line to the goal, then push along that line */const dx=s.W/2-P.x,dy=-P.y,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d,bx=Math.max(s.W*.1,Math.min(s.W*.9,P.x-ux*s.W*.2)),by=Math.min(s.Hh-s.W*.1,P.y-uy*s.W*.2);/* #2206 the spot behind the puck stays on the rink (a puck at a side wall has no 'behind' off the rink) */
      if(Math.hypot(M.x-bx,M.y-by)>s.W*.06&&!(Math.hypot(M.x-P.x,M.y-P.y)<s.W*.2&&(P.x-M.x)*ux+(P.y-M.y)*uy>0))aim(bx,by);else aim(P.x+ux*s.W*.1,P.y+uy*s.W*.1);}
     else aim(s.W/2,s.Hh*.8);
     c.step(8);t+=8;if(c.score>0)goalAt=t;}
