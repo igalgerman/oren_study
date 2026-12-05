@@ -12,6 +12,7 @@ Public seams:
 A request is {id, action, params, owner, target}. Anything else (extra field, wrong type, unknown action, unverified owner or
 target, a repeated id, an action that is not enabled in this slice) is refused with a reason and changes nothing but the audit.
 """
+import copy
 import re
 
 SYNTH_OWNER = "synthetic-owner"     # the verified parent id of the test (a real run would read it from an owner-only allow-list)
@@ -27,6 +28,13 @@ ID_RE = re.compile(r"^[\w.:-]{1,40}$")
 _CATALOG = {
     "pause_today":  {"tier": "safe", "enabled": True, "reversible": True, "undo": "resume_today", "params": {},
                      "maps_to": "mcp pause_today -> set.lim.today"},
+    # #2399: timed pause = pause_today that resumes by itself at now+minutes (tick), exact undo ends it early
+    "pause_timed":  {"tier": "safe", "enabled": True, "reversible": True, "undo": "resume_today",
+                     "params": {"minutes": {"type": "int", "min": 1, "max": 240}},
+                     "maps_to": "mcp pause_today + set.lim.resume_at"},
+    # #2399: next activity by topic name = move the first not-done mission of that topic to the front of the plan
+    "next_by_topic": {"tier": "confirm", "enabled": True, "reversible": True, "undo": "change_plan(undo)", "plan": True,
+                      "params": {"topic": {"type": "id"}}, "maps_to": "mcp change_plan add/up -> set.pc, chosen by topic"},
     "resume_today": {"tier": "safe", "enabled": False, "reversible": True, "undo": "pause_today", "params": {},
                      "maps_to": "mcp resume_today -> set.lim.today"},
     "send_message": {"tier": "confirm", "enabled": False, "reversible": False, "undo": "none",
@@ -101,7 +109,16 @@ def _receipt(req_id, action, ok, reason, undo="none"):
     return {"id": req_id, "action": action, "ok": ok, "reason": reason, "undo": undo}
 
 
-def execute(req, state, day, now):
+def tick(state, day, now):
+    """The synthetic clock: a timed pause ends by itself once `now` reaches its resume time."""
+    lim = state["set"].get("lim", {})
+    if "resume_at" in lim and now >= lim["resume_at"]:
+        lim["today"] = lim.pop("resume_to", None)
+        del lim["resume_at"]
+
+
+def execute(req, state, day, now, confirmed=False):
+    """confirmed=True stands for the owner's one-time-code confirm (#2087); a confirm-tier action never runs without it."""
     rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
     act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
     v = validate(req)
@@ -110,15 +127,46 @@ def execute(req, state, day, now):
     if not v["ok"]:
         _audit(state, "run", rid, act, False, v["reason"], now)
         return _receipt(rid, act, False, v["reason"])
-    if v["tier"] != "safe":      # defence in depth: nothing above the allow-list tier runs without the confirm route (not built yet)
+    if v["tier"] != "safe" and not (v["tier"] == "confirm" and confirmed):
         _audit(state, "run", rid, act, False, "confirm_required", now)
         return _receipt(rid, act, False, "confirm_required")
     lim = state["set"].setdefault("lim", {"daily": 0, "bed": 0, "today": None})
-    prev = lim.get("today")
-    lim["today"] = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}   # today's limit = what he already played
+    prev = {}
+    if act == "next_by_topic":
+        topic = req["params"]["topic"]
+        ids = state.get("topics", {}).get(topic)
+        if not ids:
+            _audit(state, "run", rid, act, False, "unknown_topic", now)
+            return _receipt(rid, act, False, "unknown_topic")
+        done = set(state["set"].get("done", []))
+        pick = next((m for m in ids if m not in done), None)
+        if pick is None:
+            _audit(state, "run", rid, act, False, "no_mission_left", now)
+            return _receipt(rid, act, False, "no_mission_left")
+        plan = state["set"].setdefault("plan", [])
+        prev = {"plan": list(plan)}
+        state["set"]["plan"] = [pick] + [m for m in plan if m != pick]
+    else:
+        prev = {"lim": lim.get("today")}
+        lim["today"] = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}   # today's limit = what he already played
+        if act == "pause_timed":
+            lim["resume_to"] = prev["lim"]
+            lim["resume_at"] = now + req["params"]["minutes"] * 60
     _audit(state, "run", rid, act, True, "ok", now)
     state["set"]["audit"][-1]["prev"] = prev                                          # what undo puts back (synthetic data only)
     return _receipt(rid, act, True, "ok", undo=_CATALOG[act]["undo"])
+
+
+def preview(req, state, day, now):
+    """What today's plan will be after a plan change, before it is applied. Runs on a copy: `state` is never touched."""
+    v = validate(req)
+    if not v["ok"]:
+        return {"ok": False, "reason": v["reason"], "plan": None}
+    if not _CATALOG[req["action"]].get("plan"):
+        return {"ok": False, "reason": "not_a_plan_change", "plan": None}
+    cp = copy.deepcopy(state)
+    rc = execute(req, cp, day, now, confirmed=True)
+    return {"ok": rc["ok"], "reason": rc["reason"], "plan": cp["set"].get("plan") if rc["ok"] else None}
 
 
 def undo(receipt_id, state, day, now):
@@ -128,6 +176,13 @@ def undo(receipt_id, state, day, now):
         return _receipt(receipt_id, "?", False, "no_such_receipt")
     if any(x.get("id") == receipt_id and x.get("kind") == "undo" for x in aud):
         return _receipt(receipt_id, run["action"], False, "already_undone")
-    state["set"]["lim"]["today"] = run.get("prev")
+    prev = run.get("prev") or {}
+    if "plan" in prev:
+        state["set"]["plan"] = prev["plan"]
+    else:
+        lim = state["set"]["lim"]
+        lim["today"] = prev.get("lim")
+        lim.pop("resume_at", None)
+        lim.pop("resume_to", None)
     _audit(state, "undo", receipt_id, run["action"], True, "ok", now)
     return _receipt(receipt_id, run["action"], True, "ok")
