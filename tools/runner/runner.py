@@ -3338,7 +3338,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
                   "re-run tests and screenshots:\n---\n" + review_text[-6000:] + "\n---")
     return base + steps
 
-# #618: the reviewer picks how much live testing the PR needs (FLOW.md, Reviewer section); the Tester runs after a PASS for T1+.
+# #618: the reviewer picks how much live testing the PR needs (FLOW.md, Reviewer section); the Tester runs after a PASS for T2+.
 TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST: T0|T1|T2|T3` by risk: "
                "T0 none (docs/tooling only); T1 smoke (one kid screen, no shared code); "
                "T2 flows (voice/sound, help, the mission picker, a screen used by many activities, or kid-facing text at scale); "
@@ -4463,13 +4463,13 @@ def process_locked(issue, where="local"):
         if step == "merge":
             try: hi = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
             except (ValueError, TypeError, AttributeError): hi = {}
-            if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T1+ head without a TEST: PASS (auto-resume, #295)
+            if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T2+ head without a TEST: PASS (auto-resume, #295)
                 since = utc()
                 go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: remote_tester(
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", level=level, tester_model=tester_model(level), **me)
+                stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", level=level, tester_model=tester_model(level), **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
@@ -4516,13 +4516,13 @@ def process_locked(issue, where="local"):
                 stat_purple(n, lane, extra, {**me, "review_model": plan["model"]})
                 ask_owner(n, pr, text, extra)
                 if extra != "merge-safe": raise Parked(f"owner question: {text[:200]}")
-            if kind in ("pass", "notes", "purple"):  # #618: review -> test (T1+, cloud tester on the preview) -> merge
+            if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
                 since = utc()
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: remote_tester(
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "merge":
-                    stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, tester_model=tester_model(level), **me); break
+                    stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, tester_model=tester_model(level), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
                 stat(n, lane, "test_fail", level=level, tester_model=tester_model(level), **me); tfail = True
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")

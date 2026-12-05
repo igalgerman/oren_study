@@ -4,7 +4,7 @@ Otherwise it marks `gh pr merge <pr> --auto --squash` (GitHub merges when the ch
 Usage: python tools/runner/merge.py <pr>
 #862 the merge workflow (.github/workflows/merge.yml) runs `merge.py --pr <n>` (or `--issue <n>`: every open PR that names the issue, after an
 owner answer): with config `merge_where = "actions"` it applies the runner's rules (merge_rules.review_refusal: VERDICT PASS for the head, TEST: PASS
-for T1+, tests green, not draft; then runner.merge_block: no-automerge / blocked / owner-merge unless the owner's merge-OK, owner gate, trusted
+for T2+, tests green, not draft; then runner.merge_block: no-automerge / blocked / owner-merge unless the owner's merge-OK, owner gate, trusted
 authors) and squash-merges with --match-head-commit (the workflow's App token, so the push workflows start). `merge_where = "pc"` (default): does nothing.
 `--all` (the 15-minute schedule backstop) tries every open, non-draft PR.
 #1827 (3): the merge job never runs PR code. `merge.py --merged-tests <--all | --pr n | --issue n ...>` runs in the separate `merged-tools` job (no App token, no secrets) and prints

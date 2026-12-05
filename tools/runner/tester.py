@@ -1,6 +1,6 @@
 """#618: test levels and the Tester role (FLOW.md, Reviewer + Tester sections).
 
-The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a review PASS, T1+ gets a cloud Tester session
+The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a review PASS, T2+ gets a cloud Tester session
 `test-<n>` (Sonnet; Opus for T3) that plays the changed flows + the regression tour on the PR's Cloudflare Pages preview
 and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
 After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> the commit status `deploy-tour`, and the watchdog
@@ -140,7 +140,7 @@ def fail_red(line, body="", level=""):
     return f"VERDICT: FIX tester{f' ({level})' if level else ''} found: {parse_result(line)[1]}\n\n{(body or '')[-3000:]}"
 
 def gate(review, run_tester, diff=""):
-    """Pure order after a review PASS: T0 -> merge; T1+ -> run_tester(level) -> (body, line); PASS -> merge,
+    """Pure order after a review PASS: T0 and T1 -> merge; T2+ -> run_tester(level) -> (body, line); PASS -> merge,
     FAIL -> fix (the red text for the #303 loop), no line -> blocked. -> (step, level, text)."""
     level = effective_level(review, diff)   # #746 + #1478: no oren2/ file in the diff -> T0
     if not needs_test(level): return ("merge", level, "")

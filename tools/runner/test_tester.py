@@ -17,7 +17,7 @@ assert T.parse_level("TEST: T1\nTEST: T3") == "T3"              # the last line 
 assert T.parse_level("the tester posts `TEST: PASS`\nVERDICT: PASS") == "T2"   # a tester result is no level
 print("ok level")
 
-# who tests: T0 nobody; T1/T2 Sonnet; T3 Opus with two browsers
+# who tests: T0 nobody; T2 Sonnet; T3 Opus with two browsers
 assert not T.needs_test("T0") and not T.needs_test("T1") and all(T.needs_test(l) for l in ("T2", "T3"))   # #2481: T1 is CI only
 assert T.model_for("T2") == "sonnet" and T.model_for("T3") == "opus"
 import runner as _R
@@ -60,7 +60,7 @@ assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "
 assert T.status(640, run=f, since="2026-11-27T11:00:00Z")["state"] == "working"
 print("ok status")
 
-# the order review -> test -> merge (T1+), T0 skips the tester; FAIL goes back like a RED review (same FIX loop)
+# the order review -> test -> merge (T2+), T0 skips the tester; FAIL goes back like a RED review (same FIX loop)
 ran = []
 def tester(level): ran.append(level); return ("shots + TEST: PASS", "TEST: PASS")
 assert T.gate("TEST: T0\nVERDICT: PASS", tester) == ("merge", "T0", "") and ran == []
