@@ -217,6 +217,16 @@ console_balance_usd = 201.18       # #2005 owner console note (4 Dec): credits l
 console_month_spend_usd = 28.03    # #2005 owner console note: spend this month of the credit_monthly_usd limit (resets with the cycle)
 console_note_date = "2026-12-04"   # #2005 the day the owner read the two numbers; update all three together (owner script 1951 sets the balance)
 
+# #2478 credit cap (credit_cap.py): daily cap, plan first, pause after errors, 80 percent alarm. Rollback: enabled = false
+[credit_cap]
+enabled = true
+daily_mult = 1.5          # daily cap = this x the linear pace (credit_monthly_usd / days of the cycle), and never above this x the pace still needed (balance / days left)
+plan_first = true         # no credit run while the plan is under its pace (.runs/pace.json level behind)
+alarm_pct = 80            # ONE alarm a day at this share of the cap
+max_fail_streak = 3       # failed runs in a row (error / unread / incomplete) that pause the lane
+pause_minutes = 120
+
+
 # #1870 credit lane extra jobs (credit_jobs.py): when no review waits and the pace is "behind", the lane runs the next READ-ONLY Opus job (prompt files in
 # tools/runner/credit_jobs/); output is a proposal only (issues via tools/file.py, or ONE comment on a rolling issue). Same safety switches as the credit review table above.
 [credit_jobs]

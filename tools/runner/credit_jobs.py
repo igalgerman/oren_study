@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import credit_review as A, credit_pace as CPACE
+import credit_review as A, credit_pace as CPACE, credit_cap, pace as PLANPACE
 
 ROOT = HERE.parents[1]
 LOCK = "credit-job"
@@ -152,6 +152,7 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
     try:
         s = settings(cfg)
         if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env) or A.limit_active(cfg, now, runs): return None      # #1983: paused until the date of the usage-limit message
+        if credit_cap.skip_reason(cfg, runs, now, PLANPACE.load(runs), None, s["max_budget_usd"]): return None      # #2478: daily cap, plan first, pause after errors: no job starts
         st = _state(runs)
         live = live_jobs(runs, max_slots(cfg))
         if len(live) >= max(1, int(lanes or 1)) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
@@ -285,8 +286,10 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
     why = A.off_reason(cfg, env)
     if why or job not in JOBS: return {"status": "off", "found": 0, "filed": 0, "cost": None, "why": why}
     s = settings(cfg); key = A.read_key(A.key_file(env))
+    why, tok = credit_cap.reserve(cfg, runs, t, PLANPACE.load(runs), None, s["max_budget_usd"])      # #2478: the same hard daily cap as the reviews
+    if why: return {"status": "off", "found": 0, "filed": 0, "cost": None, "why": why}
     k = next((k for k in range(1, max_slots(cfg) + 1) if not _live(runs, k)), None)      # #2053: the first free job slot
-    if k is None: return {"status": "busy", "found": 0, "filed": 0, "cost": None}
+    if k is None: credit_cap.release(runs, tok); return {"status": "busy", "found": 0, "filed": 0, "cost": None}
     lock = Path(runs) / f"{slot_name(k)}.lock"
     try:
         Path(runs).mkdir(parents=True, exist_ok=True); lock.write_text(f"{os.getpid()}\ncredit job {job}\n{t}", encoding="utf-8")
@@ -304,6 +307,7 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
         if r["status"] == "error" and r.get("note"):                           # #1952: the cause of an 'error' row, in the ledger, in credit_errors.log and (main) in the job log
             row["note"] = r["note"]; A.log_error(f"job {job}", "error", r["note"], runs, t)
         row = A.ledger(row, runs); r["cost"] = row.get("cost_usd")             # #2053: never None in the job log: the estimate when the SDK gave none
+        credit_cap.release(runs, tok); credit_cap.note_run(r["status"], runs, t, cfg)       # #2478: the real cost is booked; 3 failed jobs in a row pause the lane
         st = _state(runs); found = filed = 0
         if r["status"] == "limit": A.note_limit(r.get("note") or "", t, runs, log=_log)     # #1983: pause the lane until the date, one alarm
         elif r["status"] in ("credit", "key"):                                    # the same marks as the review lane: it stops / alerts there
@@ -327,6 +331,7 @@ def run_job(job, target, cfg, runs=None, env=None, query_fn=None, file=None, now
         _save(st, runs)
         return {"status": r["status"], "found": found, "filed": filed, "cost": r.get("cost"), **({"note": r["note"]} if r.get("note") else {})}
     finally:
+        credit_cap.release(runs, tok)
         try: lock.unlink()
         except OSError: pass
 

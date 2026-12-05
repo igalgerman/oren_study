@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1654,6 +1654,10 @@ def credit_step(gv, plan_busy, now):
             d = credit_lane._json(RUNS / "credit_lane.json"); d["bottleneck_at"] = now; (RUNS / "credit_lane.json").write_text(json.dumps(d), encoding="utf-8")
             log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {text}")
         pace = {}
+        try:                                    # #2478: ONE alarm a day at 80 percent of the daily credit cap (orchestrator / owner push / Dot, never GitHub, no dollars)
+            if not DRY and info.get("state") != "off":
+                credit_cap.check_alarm(CFG, RUNS, now, lambda t: __import__("alerts").raise_alarm("CREDIT-CAP", "daily-80", t, every=1440))
+        except Exception: pass
         try:                                    # #1868: the credit pace: lanes up while behind, back by itself; alerts go to the orchestrator once a day
             if not DRY and info.get("state") != "off":
                 pace = credit_pace.tick(CFG, RUNS, now, send=tell_orchestrator, prs_waiting=_open_prs())
@@ -3402,6 +3406,11 @@ def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, 
     """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
     any incomplete run, another API review running: one at a time). The comment goes on the PR only here, after a complete verdict."""
     got = None; taken = False
+    try:                                                                # #2478: a PR with nothing to read (no file but the built copies) never goes to the credit lane
+        rc, out = run(["gh", "pr", "diff", str(pr), "--repo", cur_repo(), "--name-only"], log=log)[:2]
+        if rc == 0 and credit_cap.nothing_to_read([l.strip() for l in (out or "").splitlines()]):
+            log_to(log, f"[credit_review] #{n}: nothing to read in the diff; this review runs the normal way on the plan"); return None
+    except Exception: pass
     for k in range(1, max(1, credit_pace.lanes(RUNS, CFG)) + 1):       # #1868: 1 credit lane, more while the governor sees the credit behind pace
         try:
             with FileLock(credit_lane.slot_name(k), note=f"#{n} API review"):
