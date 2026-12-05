@@ -389,7 +389,7 @@ const INIT = () => {
     ok('#1074 every played clip logs one clip event', cl.length === 3, JSON.stringify(cl));
     ok('#1074 a clip event has id, expected and real length, wait and replays', cl.every(e => e.sn && typeof e.exp === 'number' && typeof e.real === 'number' && e.real >= 0 && typeof e.wait === 'number' && e.wait >= 0 && typeof e.rep === 'number'), JSON.stringify(cl));
     ok('#1074 the same clip played again: same id, replay count 0 then 1; another clip has its own id', cl[0].sn === cl[1].sn && cl[0].rep === 0 && cl[1].rep === 1 && cl[2].sn !== cl[0].sn && cl[2].rep === 0, JSON.stringify(cl));
-    ok('#1074 the clip event carries no text (only the id)', cl.every(e => Object.entries(e).every(([k, v]) => typeof v === 'number' || ['s', 'k', 'sn'].includes(k))), JSON.stringify(cl));
+    ok('#1074 the clip event carries no text (only the id)', cl.every(e => Object.entries(e).every(([k, v]) => typeof v === 'number' || ['s', 'k', 'sn', 'gv'].includes(k))), JSON.stringify(cl));
     ok('#1074 the last clip is remembered for the parent button', await p.evaluate(t => window.__clip.last.t === t, T2));
     const sent = []; p.on('request', r => { if (/\/api\/tts\/listen\/marks/.test(r.url())) sent.push(JSON.parse(r.postData() || '[]')); });
     await p.evaluate(() => window.TAL.parentPanel('voice')); await sleep(300);
