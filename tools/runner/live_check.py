@@ -50,7 +50,7 @@ def _load(path):
 
 def fetch_live(url=LIVE_URL):
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"user-agent": "oren-live-check"}), timeout=30) as r: return r.read().decode("utf-8", "replace")
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"user-agent": "live-check"}), timeout=30) as r: return r.read().decode("utf-8", "replace")
     except Exception: return None
 
 def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
