@@ -896,3 +896,15 @@ assert OQ.merge_state(70, [mk], [dq]) == "closed", "a lone marker with no record
 assert OQ.merge_state(70, [{"body": OQ.answer_body(RK, "כן")}, mk], [rq, dq]) == "open", "#2096: answered + duplicate closed without record = open"
 assert OQ.merge_state(71, [], [rq]) == "none", "the reviewer question alone is still no merge gate"
 print("ok owner_q #2096 gate counts any question of the gate")
+
+# #2114: the real 2092 shape: the answered reviewer question has only the '**#n**' header (no gates marker), the duplicate has the marker and no answer
+RK2, DK2 = "c3" * 6, "d4" * 6
+rq2 = {"body": OQ.body(RK2, "review-72", "QUESTION: merge ok?"), "reactionGroups": []}
+dq2 = {"body": OQ.body(DK2, "orchestrator", "QUESTION: merge ok?", gates=[72]), "reactionGroups": []}
+chat2 = {"body": OQ.chat_answer_body(RK2, "כן", "כן"), "author": _bot}; fin2 = {"body": f"<!-- owner-answer-final:{RK2} -->", "author": _bot}
+assert "gates:" not in rq2["body"] and "**#72**" in rq2["body"], rq2["body"]
+assert OQ.gate(72, [chat2, fin2], [rq2, dq2]), "gate() sees the answer"
+assert OQ.merge_state(72, [chat2, fin2], [rq2, dq2]) == "open", "#2114: answer on a header-only reviewer question + unanswered duplicate gate = open"
+assert OQ.merge_state(72, [], [rq2, dq2]) == "closed", "#2114: unanswered stays closed"
+assert OQ.merge_state(72, [], [rq2]) == "none", "#2114: a header-only reviewer question alone is no merge gate"
+print("ok owner_q #2114 merge_state matches questions like gate()")

@@ -126,6 +126,38 @@
         "title": "text",
         "steps": "text"
       }
+    },
+    "ci_state": {
+      "tier": "T0",
+      "args": {
+        "number": "int"
+      }
+    },
+    "task_card": {
+      "tier": "T0",
+      "args": {
+        "number": "int"
+      }
+    },
+    "open_bugs": {
+      "tier": "T0",
+      "args": {}
+    },
+    "owner_questions_open": {
+      "tier": "T0",
+      "args": {}
+    },
+    "usage_line": {
+      "tier": "T0",
+      "args": {}
+    },
+    "throughput": {
+      "tier": "T0",
+      "args": {}
+    },
+    "cutover_state": {
+      "tier": "T0",
+      "args": {}
     }
   },
   "t3_kinds": [

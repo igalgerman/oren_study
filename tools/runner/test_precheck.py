@@ -53,6 +53,16 @@ try:   # live state: pending -> waits (sleeps), then green -> None; red -> FIX t
     R.gh = lambda *a, **k: (0, json.dumps(T_PENDING)); sl = []
     assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=300, step_s=60) == "timeout" and len(sl) == 5
     R.gh = lambda *a, **k: (1, ""); assert R.wait_tools_green(7, 5, sleep=lambda s: None) == "green", "unreadable: the review starts as before"
+    # #2162: under a low budget the wait does not poll at all (no gh read, no sleep); back to normal it polls again
+    calls = []; R.gh = lambda *a, **k: (calls.append(1), (0, json.dumps(T_PENDING)))[1]; sl = []
+    ob = R.ghcache.budget.level
+    try:
+        for lv in ("slow", "critical"):
+            R.ghcache.budget.level = lambda lv=lv: lv; calls.clear(); sl.clear()
+            assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=600, step_s=60) == "green" and not calls and not sl, lv
+        R.ghcache.budget.level = lambda: "normal"
+        assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls
+    finally: R.ghcache.budget.level = ob
 finally: R.gh = orig
 assert src.index("wait_tools_green(n, pr, log=log)") < src.index("precheck_text(n, pr, log))[1] is not None"), "the wait comes before the pre-check"
 for t in ("test_localcfg_readers", "test_no_gh_bypass", "test_quiet", "test_utf8run", "test_owner_scripts_flags"):

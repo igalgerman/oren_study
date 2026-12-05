@@ -1730,6 +1730,28 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
   s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');T.chLog(s);O.emit('other',s);}
+/* #678 #1019 two big pictures and the friend: both are read aloud ("a, or b"), one tap starts, nothing else on the screen */
+const TWO_SAY='מָה נַעֲשֶׂה עַכְשָׁו?';
+function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=$('#sTal');s.innerHTML='';const pr=T.S().prof||{};
+  s.appendChild(h('div','hstage',`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${TWO_SAY}</div><div class="hrow"><div class="hpair"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span></div></div>`));
+  const g=h('div','two');shuffle(opts.slice()).forEach(o=>{const b=h('button','dcard',`<span class="dic">${o.ic}</span><b>${o.n}</b>`);b.style.setProperty('--dc',o.c);b.dataset.act=o.key;b.onclick=()=>{sfx.pop(3);o.fn();};g.appendChild(b);});
+  s.appendChild(g);O.sayNow=T.spk(TWO_SAY)+T.choiceSay(g,'.dcard b');T.chLog(s);}
+const mOpt=id=>({ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color});
+/* #678 after a finished mission: the next mission of the path or another one. The other one is a real mission that fits (#358: not the kind just played,
+   the path mission still fits after it, a different building, never a second English a day); it takes the place of the path mission, so the path does not
+   grow. A parent's step (real-world, together, break) and the math level are never offered against another mission. false = no choice, the caller goes on as before. */
+function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* the math level is the journey's own step: never swapped */
+  const pre=d.t.slice(0,k),en=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),hasEn=d.t.some(en),pl=id=>((T.S().tl[id]||{}).n|0)>0;
+  let c=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
+  const far=c.filter(x=>ACT[x].b.id!==ACT[A].b.id);if(far.length)c=far;const fresh=c.filter(x=>!pl(x));if(fresh.length)c=fresh;
+  if(!c.length)return false;const B=pick(c);
+  twoPick([{...mOpt(A),key:'nx:'+A,fn:()=>runStep(k)},{...mOpt(B),key:'nx:'+B,fn:()=>{const dd=T.dailyEnsure();if(dd.t[k]===A&&!dd.done[k]){dd.t[k]=B;O.persist();}runStep(k);}}],O.showMap);return true;}
+/* #1019 once a day the first tap on "something else" is two big pictures instead of the list: two kinds of mission (the quiet balancing picks, a kind not
+   played for a while weighs more; never the kind he just played); a tap starts a mission of that kind at once. Back, and a second tap: the list, as before. */
+function twoDay(){const d=T.dailyEnsure();if(d.f2||T.S().set.noDaily)return false;
+  const last=d.t.filter((x,i)=>d.done[i]===1).pop(),ld=last?domOf(last):null;let ds=doms().filter(x=>x.id!==ld);if(ds.length<2)ds=doms();
+  const two=wpick(ds,2);if(two.length<2)return false;d.f2=1;O.persist();/* once a day: used up only when the two are shown */
+  twoPick(two.map(g=>({ic:`<span>${g.e}</span>`,n:g.n,c:g.c,key:'d:'+g.id,fn:()=>pickOther(g.id)})),O.showMap);return true;}
 /* ---------- path steps ---------- */
 function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i,id);return;}const isT=kind==='tog';const a=isT?TOG.find(x=>x.k===k):RW[k];
   const fin=()=>{const d=T.dailyEnsure();const j=i>=0&&d.t[i]===id?i:d.t.findIndex((x,n)=>x===id&&!d.done[n]);if(j>=0)d.done[j]=1;O.persist();};
@@ -1749,14 +1771,14 @@ function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=QUICK_MS)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=T.dailyPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=T.fitPick(dd.t.slice(0,j),alt);O.persist();};
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
-  const back=()=>{if(nDone()>n0&&!O.navBack)nextStep();else{quick();O.showMap();}};back.home=1;a.run(back);}
+  const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;a.run(back);}
 window.TAL_step=runStep;
 /* #388: the next path mission, straight away. A break / meal / topic screen that is due comes first; home only at the end of
    the path, when today's time is up (the time-up screen follows), or when he taps something else on that screen. */
 let scrN=0;O.on('screen',()=>{scrN++;});
-function nextStep(){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
+function nextStep(choice){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
   if(T.S().set.noDaily||d.done.every(Boolean)||(left&&left.min<=0)){O.showMap();return;}
-  const go0=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else runStep(k);};
+  const go0=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else if(!(choice&&twoNext(k)))runStep(k);};/* #678 after a mission: two to choose from */
   const go=()=>{if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(go0);else go0();};/* #1729 the friend invites him to type, up to 3 times a day, between missions */
   const H=T.health;if(!H||!H.check){go();return;}if(H.endNow)H.endNow();H.check();if(!H.blocking()){go();return;}
   const s0=scrN;let calm=0;const iv=setInterval(()=>{if(scrN!==s0){clearInterval(iv);return;}if(H.blocking()){calm=0;return;}if(++calm>=3){clearInterval(iv);go();}},250);}
@@ -1765,7 +1787,7 @@ T.nextStep=nextStep;
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
 T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד',MIXED_CREATE,'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
-T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER]));
+T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER,TWO_SAY]));
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);if(k==='ask')return '🏠 הפסקה מהמסך: '+((ASK.find(x=>x.k===v)||{p:''}).p);
@@ -1823,6 +1845,15 @@ function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;co
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
   m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${i<top?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
   return m;}
+/* #1018 the big play returns to exactly the last activity he left in the middle (today's day log: only its LAST line counts, and only when it is 'left in the middle' and the
+   mission is not in daily.q; so a finish, an accidental tap, a parent skip / new day, a break or a quick exit (#732) goes on with the path). An open path step runs as a
+   path step (the story and the friend as always); one outside the path (a building, a replay) opens as it was; a math level starts again. */
+function lastLeft(){const e=((O.save.alog||{})[O.today()]||{}).e||[],x=e[e.length-1];return x&&x[6]==='q'&&!(T.dailyEnsure().q||[]).includes(x[1])?x[1]:null;}
+function resumeLast(){const id=lastLeft();if(!id)return false;const d=T.dailyEnsure();
+  if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);if(k>=0){runStep(k);return true;}O.startLevel(lv);return true;}
+  const a=ACT[id];if(!a||T.bState(a.b)!=='on'||(T.S().set.offA||{})[id])return false;
+  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){runStep(k);return true;}
+  const back=()=>O.showMap();back.home=1;a.run(back);return true;}
 const FIRST_HINT='לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּדוֹל, וְהוֹלְכִים צַעַד אַחַר צַעַד.';/* #1077 the first start of home */
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
@@ -1844,16 +1875,16 @@ function home(){const S0=T.S();
   /* #677 the level map along the story and one big play: it starts the glowing current level (the next mission of the day's path; before a path is chosen,
      a new one); the free choice stays one tap away in "something else" */
   if(d){const card=h('div','today');card.appendChild(levelMap(d));const row=h('div','btnrow');
-    if(pickDay||nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.dataset.act='go';go.onclick=()=>{sfx.pop(3);const run=()=>{if(pickDay)startDay();else runStep(nx);};if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(run);else run();};/* #1729 the typing invite can open the session too */row.appendChild(go);}
+    if(pickDay||nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.dataset.act='go';go.onclick=()=>{sfx.pop(3);const run=()=>{if(resumeLast())return;if(pickDay)startDay();else runStep(nx);};if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(run);else run();};/* #1729 the typing invite can open the session too */row.appendChild(go);}
     else if(!d.claimed&&d.t.length){const c=h('button','bigbtn gold huge',`${q.e} <span>סוֹף הַסִּפּוּר</span>`);c.dataset.act='finale';c.onclick=()=>finale(d,q);row.appendChild(c);}
     if(row.children.length)card.appendChild(row);s.appendChild(card);
-    if(!first){const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.dataset.act='more';more.onclick=()=>{sfx.pop(2);other();};s.appendChild(h('div','dpick')).appendChild(more);}}
+    if(!first){const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.dataset.act='more';more.onclick=()=>{sfx.pop(2);if(!twoDay())other();};/* #1019 once a day: two big pictures instead of the list */s.appendChild(h('div','dpick')).appendChild(more);}}
   /* the round doors live inside "something else"; on home only when there is no daily path */
   if(!d)s.appendChild(doorsEl());
   if(window.AGAIN)window.AGAIN.button(s);
   O.sayNow=first?T.spk(say||'')+' '+T.spk(FIRST_HINT):say?T.spk(say)+T.choiceSay(s,'.dcard b,.dmore span,.door b,.bigbtn span,.againbtn b'):'';
   T.chLog(s);
-  const pb=h('button','parbtn','🔒');pb.title='כניסת הורים';pb.setAttribute('aria-label','כניסת הורים');pb.onclick=()=>window.TAL_parentGate();s.appendChild(pb);
+  /* #1005 no parent button on the kid's home: the parent enters from the first screen (the start screen's parent card; a reload brings it back mid-day) */
 }
 function doorsEl(){const doors=h('div','doors2');
   const DOORS=[['journey','מַסָּע',SPR.mount||SPR.tree,'#d99a2b',()=>O.showJourney()],['city','עִיר',X.portal,'#6c4fc1',()=>T.openHub()],['king','מַמְלָכָה',SPR.tower,'#3a8fc4',()=>O.kingdom()]];

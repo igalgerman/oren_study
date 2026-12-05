@@ -4,6 +4,7 @@ Run: python3 tools/runner/test_dot_ops.py"""
 import json, os, sys, tempfile
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
+import tempfile as _t0; os.environ["RUNNER_RUNS"] = _t0.mkdtemp(prefix="dotops-runs-")   # before dot_ops loads ghcache: the real cache is never touched
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import dot_ops as D, tiers as TI
@@ -63,4 +64,60 @@ check(all(isinstance(x, str) for c in calls for x in c) and calls[0][0] != "sh",
 raw = (Path(H) / "audit" / "dot_ops.jsonl").read_text()
 check("please look" not in raw and "api key" not in raw and len(audit()) > 20, "audit has hashes only")
 check(D.main(["status", "--bogus"]) == 2, "unknown flag exits 2")
+
+# ---- #2195 task_card (T0, cache only) and the reminder for dot-created tasks
+import subprocess, time, tempfile as _tf
+check(str(ghcache_runs := __import__("ghcache").CACHE).startswith(os.environ["RUNNER_RUNS"]), "test cache is in the temp folder")
+import ghcache, dot_reads as DR, dot_reminder as RM
+check(table["task_card"]["tier"] == "T0" and table["task_card"]["args"] == {"number": "int"}, "task_card is T0 with one int arg")
+calls.clear(); r = go("task_card", {"number": 5}); check(r["ok"] and calls[0][1].endswith("dot_reads.py") and calls[0][2:] == ["task_card", "5"], "task_card runs dot_reads.py task_card <n>")
+check(any(a["op"] == "task_card" for a in audit()), "task_card leaves an audit line")
+ran = []; real_run = subprocess.run
+subprocess.run = lambda *a, **k: ran.append(a) or (_ for _ in ()).throw(AssertionError("gh called"))
+now = time.time()
+def put(**x): ghcache.CACHE.write_text(json.dumps({"ts": now, "open": [], "closed": [], "prs": [], **x}), encoding="utf-8")
+if ghcache.CACHE.exists(): ghcache.CACHE.unlink()
+t = DR.answer("task_card", 5, now=now); check("missing" in t and "\n" not in t, "no cache: one honest line: " + t)
+put(open=[{"number": 5, "title": "x", "labels": [{"name": "in-progress"}], "body": "", "state": "OPEN"},
+          {"number": 6, "title": "y", "labels": [], "body": "Blocked by: #5", "state": "OPEN"},
+          {"number": 7, "title": "z", "labels": [{"name": "ready-for-human"}], "body": "", "state": "OPEN"},
+          {"number": 8, "title": "w", "labels": [{"name": "ready-for-agent"}], "body": "", "state": "OPEN"}],
+    closed=[{"number": 9, "title": "d", "labels": [], "body": "", "state": "CLOSED", "comments": [{"body": "RESULT: DONE https://x/pull/3"}]}],
+    prs=[{"number": 3, "state": "MERGED", "body": "Fixes #9", "url": "https://x/pull/3", "title": "t"}])
+t = DR.answer("task_card", 5, now=now); check(t.startswith("#5: active") and "\n" in t, "active: " + t)
+t = DR.answer("task_card", 6, now=now); check("blocked" in t and "#5" in t, "blocked by: " + t)
+t = DR.answer("task_card", 7, now=now); check("blocked" in t and "owner" in t, "owner step: " + t)
+t = DR.answer("task_card", 8, now=now); check("queued" in t, "queued: " + t)
+t = DR.answer("task_card", 9, now=now); check("done" in t and "pull/3" in t, "done with PR link: " + t)
+t = DR.answer("task_card", 999, now=now); check("not in the cache" in t and "\n" not in t, "missing issue: one line: " + t)
+check(not ran, "task_card never called gh")
+subprocess.run = real_run
+
+# reminder: first after 4 h blocked/waiting, then at most one per 24 h, none in quiet hours, stops when done/unblocked; only dot-created tasks
+H4 = 4 * 3600; D1 = 24 * 3600
+iss = {"number": 6, "state": "OPEN", "labels": [], "body": "Blocked by: #5"}; five = {"number": 5, "state": "OPEN", "labels": [], "body": ""}
+cache = {"open": [iss, five], "closed": []}
+def seq(cache, tasks, steps, quiet=lambda t: False):
+    st = {}; return [RM.due(cache, tasks, st, t, quiet(t)) for t in steps], st
+r, st = seq(cache, {"6": 0}, [100, 100 + H4 - 60, 100 + H4 + 60, 100 + H4 + 3600, 100 + H4 + 60 + D1])
+check(r[0] == [] and r[1] == [] and len(r[2]) == 1 and "#6" in r[2][0] and r[3] == [] and len(r[4]) == 1, "4 h after first seen blocked, not 24 h, again after 24 h: " + str(r))
+r, _ = seq(cache, {"6": 0}, [10 * D1], ); check(r == [[]], "active 2 days then blocked just now: no reminder")
+r, _ = seq(cache, {"6": 0}, [100, 100 + H4 + 60, 100 + H4 + 120], quiet=lambda t: t < 100 + H4 + 100)
+check(r[1] == [] and len(r[2]) == 1, "quiet hours hold the line, it goes when they end")
+check(RM.due(cache, {}, {}, H4 + 60, False) == [], "a task not created from the dot gets no reminder")
+st = {}; RM.due(cache, {"6": 0}, st, 100, False); RM.due({"open": [dict(iss, body=""), five], "closed": []}, {"6": 0}, st, 200, False)
+check("6" not in st["since"], "unblocked: the clock is cleared")
+r, _ = seq({"open": [], "closed": [dict(iss, state="CLOSED")]}, {"6": 0}, [100, 100 + H4 + 60]); check(r == [[], []], "done: no reminder")
+own = {"open": [{"number": 7, "state": "OPEN", "labels": [{"name": "ready-for-human"}], "body": ""}], "closed": []}
+r, _ = seq(own, {"7": 0}, [100, 100 + H4 + 60]); check(len(r[1]) == 1 and "http" not in r[1][0], "waiting for the owner counts; ids and counts only")
+
+# tick: stale cache sends nothing; fresh cache sends once and saves; a closed task is forgotten
+HM = _tf.mkdtemp(prefix="dothome-"); RM.save({"tasks": {"6": 0, "9": 0}, "since": {"6": now - H4 - 60}, "sent": {}}, HM)
+sent_l = []; RM.progress_alarm.quiet_now = lambda spec, hour: False
+if ghcache.CACHE.exists(): ghcache.CACHE.unlink()
+check(RM.tick(sent_l.append, HM, now) == [] and not sent_l, "tick: no cache, nothing sent")
+put(open=[iss, five], closed=[{"number": 9, "state": "CLOSED", "labels": [], "body": ""}])
+RM.tick(sent_l.append, HM, now); RM.tick(sent_l.append, HM, now + 60)
+d = RM.load(HM); check(len(sent_l) == 1 and "9" not in d["tasks"] and "6" in d["sent"], "tick: sent once, saved, closed task forgotten")
+check(RM.record("created https://github.com/o/r/issues/42", HM, now) == 42 and RM.record("duplicate of #7", HM, now) is None, "record takes the new issue link only")
 print("OK" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)

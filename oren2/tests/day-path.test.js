@@ -162,6 +162,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   await ctx2.close();}
  // --- something else (#677: one tap from the map) ---
  await p.evaluate(()=>{const T=window.TAL;delete T.S().daily;T.S().set.offW={};});await home();await sleep(200);
+ await p.evaluate(()=>{window.TAL.dailyEnsure().f2=1;});/* #1019: the first tap of the day is two big pictures (choices.test.js); this checks the list */
  await p.locator('#sHome .dmore').click();await sleep(300);
  const o=await p.evaluate(()=>({names:[...document.querySelectorAll('#sTal .dall .dcard b')].map(x=>x.textContent)}));
  const exp=await p.evaluate(()=>{const T=window.TAL;return new Set(T.GROUPS.filter(g=>g.ids.some(id=>T.dailyPool().some(a=>T.ACT[a].b.id===id))).map(g=>g.id==='calm'?'create':g.id)).size+3;});/* #1002: math + together + the arcade; the calm door sits inside the create tile */
@@ -198,7 +199,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const cl=await p.evaluate(()=>{const d=window.TAL.S().daily,i=d.done.findIndex(x=>!x);return {home:!document.querySelector('#sHome').hidden,first:d.t[i]};});
  ok('#657 pick -> close -> it stays the first mission of the path',cl.home&&cl.first===op.first,JSON.stringify({cl,op}));
  // --- parent: "I have time now" ---
- await L.parentLogin(p,()=>p.click('#sHome .parbtn'),'.pchoice .ucard.tog');   /* #1736 wait for the screen, not a fixed sleep */
+ await L.parentLogin(p,()=>p.evaluate(()=>window.TAL_parentGate()),'.pchoice .ucard.tog');   /* #1736 wait for the screen, not a fixed sleep */
  await p.locator('.pchoice .ucard.tog').click();await sleep(200);
  const chips=await p.locator('#ov .togp .pchip').count();ok('parent sees ~10 joint activities + surprise',chips>=11,String(chips));
  const nx0=await p.evaluate(()=>window.TAL.S().daily.done.findIndex(x=>!x));
@@ -557,6 +558,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__started=[];const a=window.__nx=T.dailyPool().find(id=>!/^(write-trace|math)$/.test(id)&&!/^story-/.test(id));const r=T.ACT[a].run;T.ACT[a].run=bk=>{window.__started.push(a);return r(bk);};
    T.S().daily={d:O.today(),t:['story-0',a],done:[0,0],claimed:0,ch:'plan',cr:[]};O.showMap();window.TAL_step(0);});await sleep(400);
  await answerStory();await p.evaluate(()=>{const b=document.querySelector('#ov .bigbtn:not(.plain)');if(b)b.click();});await sleep(600);
+ await p.evaluate(()=>{const c=document.querySelector('#sTal .two .dcard[data-act="nx:'+window.__nx+'"]');if(c&&c.offsetParent)c.click();});await sleep(500);/* #678 two big pictures after a mission: the path mission is one of them */
  const s1=await p.evaluate(()=>({st:window.__started.slice(),nx:window.__nx,d:window.TAL.S().daily.done.slice(),list:!!document.querySelector('#sTal .acts .actc')&&/סִפּוּרֵי עֶרֶב/.test(document.querySelector('#hudT,.hudt')?.textContent||'')}));
  ok('#832 a path story: continue after its questions starts the next path mission (not the stories list)',s1.st[0]===s1.nx&&s1.d[0]===1&&!s1.list,JSON.stringify(s1));
  await p.evaluate(()=>{const O=window.OREN;document.getElementById('ov').hidden=true;O.showMap();window.TAL.ACT['story-0'].run(()=>window.OREN.showMap());});await sleep(400);
@@ -580,6 +582,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const b2=await st833();
  ok('#833 the phone back gesture after a finished path mission goes home',b2.home&&b2.n===1&&b2.d[0]===1,JSON.stringify(b2));
  await start833();await done833();await p.locator('#ov .bigbtn:not(.plain)').click();await sleep(500);
+ await p.evaluate(()=>{const c=document.querySelector('#sTal .two .dcard[data-act^="nx:"]');if(c&&c.offsetParent){const nx=window.TAL.S().daily;const own=[...document.querySelectorAll('#sTal .two .dcard')].find(x=>nx.t.includes(x.dataset.act.slice(3))&&!nx.done[nx.t.indexOf(x.dataset.act.slice(3))]);(own||c).click();}});await sleep(500);/* #678 two big pictures after a mission: the path mission is one of them */
  const b3=await st833();
  ok('#833 the result card continue still opens the next path mission',!b3.home&&b3.n===2&&b3.d[0]===1,JSON.stringify(b3));
  await start833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(400);

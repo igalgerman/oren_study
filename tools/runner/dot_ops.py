@@ -59,6 +59,13 @@ def commands(op, a, repo):
     n, g = a.get("number"), "repos/" + repo
     return {
         "status": [py, f"{R}/startup.py", "state"],
+        "ci_state": [py, f"{R}/dot_reads.py", "ci_state"] + ([str(n)] if n else []),   # #2189 T0 reads from the watchdog cache, never gh
+        "task_card": [py, f"{R}/dot_reads.py", "task_card", str(n)],   # #2195 T0, cache only
+        "open_bugs": [py, f"{R}/dot_reads.py", "open_bugs"],
+        "owner_questions_open": [py, f"{R}/dot_reads.py", "owner_questions_open"],
+        "usage_line": [py, f"{R}/dot_reads.py", "usage_line"],   # #2190 T0: the daily usage_report line, no key, no money action
+        "throughput": [py, f"{R}/dot_reads.py", "throughput"],   # #2191 T0: merges/h, review pass/fix, blocked by cause, from the stats + runner logs
+        "cutover_state": [py, f"{R}/dot_reads.py", "cutover_state"],   # #2191 T0: three-repos line + owner to-do count, from caches
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],

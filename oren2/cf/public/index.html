@@ -2883,8 +2883,6 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 .dt .dc{width:24px;height:24px;display:grid;place-items:center;background:#fff;box-shadow:inset 0 0 0 3px var(--ink);font-weight:900;color:var(--ok-d)}
 .dt.ok{background:#d9f2d0}.dt .di svg{width:28px;height:28px}.dt .di>span{font-size:22px}
 .dok{font-weight:800;color:var(--ok-d)}
-.parbtn{font-size:12px;color:var(--ink-soft);opacity:.7;padding:5px 9px;background:rgba(255,255,255,.45);position:relative;overflow:hidden}
-.parbtn.hold::after{content:"";position:absolute;inset:0;background:rgba(79,191,99,.5);transform-origin:right;animation:hold 1.5s linear forwards}
 @keyframes hold{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .kpic{position:absolute;top:8px;inset-inline-start:8px;padding:6px;background:#94613a;box-shadow:inset 0 0 0 4px #6b4423,0 6px 0 rgba(0,0,0,.25)}
 .kpic svg{width:72px;height:72px;display:block}
@@ -3192,7 +3190,6 @@ body.pplay #screens{padding-bottom:52px}
 .pdet[open]>summary{border-bottom:2px solid #eee}.pdin{display:flex;flex-direction:column;gap:12px;padding:10px;align-items:center}.pdin .psec{box-shadow:none;background:#fbfaf6}
 .edgehint{font-size:15px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.85);padding:6px 12px;text-decoration:none;box-shadow:0 3px 0 rgba(0,0,0,.15)}
 .kmine{display:flex;gap:10px;justify-content:center;margin-bottom:8px}.kmine .ti{font-size:28px;line-height:1}.kmine .ti svg{width:34px;height:34px}
-#sHome .parbtn{opacity:.45;font-size:11px}
 /* ===== parent area: same game look, just uncluttered ===== */
 #sPar .ptabs{display:flex;flex-wrap:nowrap;gap:6px;background:rgba(255,255,255,.55);padding:5px;width:min(620px,100%);box-sizing:border-box;box-shadow:0 4px 0 rgba(0,0,0,.15)}
 #sPar .ptab{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;background:transparent;box-shadow:none;font-size:16px;font-weight:900;padding:10px 4px}
@@ -3246,7 +3243,6 @@ body.pplay #screens{padding-bottom:52px}
 .doors2 .door{width:120px;height:120px;border-radius:50%;padding:0;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#fff 0 30%,var(--birch) 70%);
   box-shadow:inset 0 -8px 0 var(--dc),0 0 0 5px var(--dc),0 8px 0 5px rgba(0,0,0,.22)}
 .doors2 .door .dico svg{width:56px;height:56px}.doors2 .door>b{font-size:19px}
-#sHome .parbtn{position:fixed;bottom:10px;inset-inline-start:10px;opacity:.5;font-size:14px;padding:6px 9px}
 /* city doors: just icon + name */
 .gdoor{min-height:170px}.gdoor .gem2{font-size:64px}
 @media (max-width:760px){.hbub2{font-size:19px;padding:10px 14px}.hpair .hav svg{width:76px}.hpair .hpet2 svg{width:50px;height:50px}
@@ -3257,8 +3253,6 @@ body.pplay #screens{padding-bottom:52px}
 @media (min-width:761px){#sHome{gap:12px;padding-top:4px}.hpair .hav svg{width:104px}.hpair .hpet2 svg{width:70px;height:70px}.hbub2{font-size:25px;padding:12px 22px}
   #sHome .bigbtn.huge{font-size:30px;padding:13px 40px}.doors2 .door{width:128px;height:128px}.doors2 .door .dico svg{width:58px;height:58px}}
 @media (min-width:761px) and (max-height:700px){.hpair .hav svg{width:80px}.doors2 .door{width:110px;height:110px}}
-#sHome .parbtn{z-index:40}
-#sHome .parbtn{position:static;margin-top:4px}
 /* parent trial bar must not cover dialogs */
 body.pplay .dlg,body.pplay .overlay{padding-bottom:78px}
 /* ===== screen review fixes ===== */
@@ -3359,6 +3353,12 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .dall .dcard{width:auto;min-height:150px}
 @media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
   .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
+/* ---- #678 #1019 two big pictures ---- */
+.two{display:flex;gap:16px;justify-content:center;width:min(720px,100%)}
+.two .dcard{width:min(300px,44vw);min-height:230px;gap:14px}
+.two .dcard .dic{height:104px}.two .dcard .dic svg{width:96px;height:96px}.two .dcard .dic>span{font-size:88px}
+.two .dcard b{font-size:26px}
+@media (max-width:760px){.two{gap:12px}.two .dcard{width:calc((100vw - 52px)/2);min-height:190px}.two .dcard .dic{height:80px}.two .dcard .dic svg{width:76px;height:76px}.two .dcard .dic>span{font-size:68px}.two .dcard b{font-size:20px}}
 /* ---- together / real-world step ---- */
 .tspec{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(680px,100%);box-sizing:border-box;margin:0 auto;text-align:center;background:rgba(255,255,255,.93);padding:20px 22px;box-shadow:0 6px 0 rgba(0,0,0,.18)}
 .tspec .tse{font-size:84px;line-height:1}.tspec h1{margin:0}.tspec .lsent{font-size:26px;line-height:1.6}
@@ -6520,6 +6520,28 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
   s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');T.chLog(s);O.emit('other',s);}
+/* #678 #1019 two big pictures and the friend: both are read aloud ("a, or b"), one tap starts, nothing else on the screen */
+const TWO_SAY='מָה נַעֲשֶׂה עַכְשָׁו?';
+function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=$('#sTal');s.innerHTML='';const pr=T.S().prof||{};
+  s.appendChild(h('div','hstage',`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${TWO_SAY}</div><div class="hrow"><div class="hpair"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span></div></div>`));
+  const g=h('div','two');shuffle(opts.slice()).forEach(o=>{const b=h('button','dcard',`<span class="dic">${o.ic}</span><b>${o.n}</b>`);b.style.setProperty('--dc',o.c);b.dataset.act=o.key;b.onclick=()=>{sfx.pop(3);o.fn();};g.appendChild(b);});
+  s.appendChild(g);O.sayNow=T.spk(TWO_SAY)+T.choiceSay(g,'.dcard b');T.chLog(s);}
+const mOpt=id=>({ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color});
+/* #678 after a finished mission: the next mission of the path or another one. The other one is a real mission that fits (#358: not the kind just played,
+   the path mission still fits after it, a different building, never a second English a day); it takes the place of the path mission, so the path does not
+   grow. A parent's step (real-world, together, break) and the math level are never offered against another mission. false = no choice, the caller goes on as before. */
+function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* the math level is the journey's own step: never swapped */
+  const pre=d.t.slice(0,k),en=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),hasEn=d.t.some(en),pl=id=>((T.S().tl[id]||{}).n|0)>0;
+  let c=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
+  const far=c.filter(x=>ACT[x].b.id!==ACT[A].b.id);if(far.length)c=far;const fresh=c.filter(x=>!pl(x));if(fresh.length)c=fresh;
+  if(!c.length)return false;const B=pick(c);
+  twoPick([{...mOpt(A),key:'nx:'+A,fn:()=>runStep(k)},{...mOpt(B),key:'nx:'+B,fn:()=>{const dd=T.dailyEnsure();if(dd.t[k]===A&&!dd.done[k]){dd.t[k]=B;O.persist();}runStep(k);}}],O.showMap);return true;}
+/* #1019 once a day the first tap on "something else" is two big pictures instead of the list: two kinds of mission (the quiet balancing picks, a kind not
+   played for a while weighs more; never the kind he just played); a tap starts a mission of that kind at once. Back, and a second tap: the list, as before. */
+function twoDay(){const d=T.dailyEnsure();if(d.f2||T.S().set.noDaily)return false;
+  const last=d.t.filter((x,i)=>d.done[i]===1).pop(),ld=last?domOf(last):null;let ds=doms().filter(x=>x.id!==ld);if(ds.length<2)ds=doms();
+  const two=wpick(ds,2);if(two.length<2)return false;d.f2=1;O.persist();/* once a day: used up only when the two are shown */
+  twoPick(two.map(g=>({ic:`<span>${g.e}</span>`,n:g.n,c:g.c,key:'d:'+g.id,fn:()=>pickOther(g.id)})),O.showMap);return true;}
 /* ---------- path steps ---------- */
 function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i,id);return;}const isT=kind==='tog';const a=isT?TOG.find(x=>x.k===k):RW[k];
   const fin=()=>{const d=T.dailyEnsure();const j=i>=0&&d.t[i]===id?i:d.t.findIndex((x,n)=>x===id&&!d.done[n]);if(j>=0)d.done[j]=1;O.persist();};
@@ -6539,14 +6561,14 @@ function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=QUICK_MS)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=T.dailyPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=T.fitPick(dd.t.slice(0,j),alt);O.persist();};
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
-  const back=()=>{if(nDone()>n0&&!O.navBack)nextStep();else{quick();O.showMap();}};back.home=1;a.run(back);}
+  const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;a.run(back);}
 window.TAL_step=runStep;
 /* #388: the next path mission, straight away. A break / meal / topic screen that is due comes first; home only at the end of
    the path, when today's time is up (the time-up screen follows), or when he taps something else on that screen. */
 let scrN=0;O.on('screen',()=>{scrN++;});
-function nextStep(){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
+function nextStep(choice){const d=T.dailyEnsure(),left=T.limLeft?T.limLeft():null;
   if(T.S().set.noDaily||d.done.every(Boolean)||(left&&left.min<=0)){O.showMap();return;}
-  const go0=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else runStep(k);};
+  const go0=()=>{const k=T.dailyEnsure().done.findIndex(x=>!x);if(k<0)O.showMap();else if(!(choice&&twoNext(k)))runStep(k);};/* #678 after a mission: two to choose from */
   const go=()=>{if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(go0);else go0();};/* #1729 the friend invites him to type, up to 3 times a day, between missions */
   const H=T.health;if(!H||!H.check){go();return;}if(H.endNow)H.endNow();H.check();if(!H.blocking()){go();return;}
   const s0=scrN;let calm=0;const iv=setInterval(()=>{if(scrN!==s0){clearInterval(iv);return;}if(H.blocking()){calm=0;return;}if(++calm>=3){clearInterval(iv);go();}},250);}
@@ -6555,7 +6577,7 @@ T.nextStep=nextStep;
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
 T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד',MIXED_CREATE,'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
-T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', נוֹעַם! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם נוֹעַם! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER]));
+T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', נוֹעַם! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם נוֹעַם! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER,TWO_SAY]));
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);if(k==='ask')return '🏠 הפסקה מהמסך: '+((ASK.find(x=>x.k===v)||{p:''}).p);
@@ -6613,6 +6635,15 @@ function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;co
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
   m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${i<top?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
   return m;}
+/* #1018 the big play returns to exactly the last activity he left in the middle (today's day log: only its LAST line counts, and only when it is 'left in the middle' and the
+   mission is not in daily.q; so a finish, an accidental tap, a parent skip / new day, a break or a quick exit (#732) goes on with the path). An open path step runs as a
+   path step (the story and the friend as always); one outside the path (a building, a replay) opens as it was; a math level starts again. */
+function lastLeft(){const e=((O.save.alog||{})[O.today()]||{}).e||[],x=e[e.length-1];return x&&x[6]==='q'&&!(T.dailyEnsure().q||[]).includes(x[1])?x[1]:null;}
+function resumeLast(){const id=lastLeft();if(!id)return false;const d=T.dailyEnsure();
+  if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);if(k>=0){runStep(k);return true;}O.startLevel(lv);return true;}
+  const a=ACT[id];if(!a||T.bState(a.b)!=='on'||(T.S().set.offA||{})[id])return false;
+  const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){runStep(k);return true;}
+  const back=()=>O.showMap();back.home=1;a.run(back);return true;}
 const FIRST_HINT='לוֹחֲצִים עַל הַכַּפְתּוֹר הַגָּדוֹל, וְהוֹלְכִים צַעַד אַחַר צַעַד.';/* #1077 the first start of home */
 function home(){const S0=T.S();
   if(O.save.story.intro&&!S0.prof){T.profile(O.showMap);return;}
@@ -6634,16 +6665,16 @@ function home(){const S0=T.S();
   /* #677 the level map along the story and one big play: it starts the glowing current level (the next mission of the day's path; before a path is chosen,
      a new one); the free choice stays one tap away in "something else" */
   if(d){const card=h('div','today');card.appendChild(levelMap(d));const row=h('div','btnrow');
-    if(pickDay||nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.dataset.act='go';go.onclick=()=>{sfx.pop(3);const run=()=>{if(pickDay)startDay();else runStep(nx);};if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(run);else run();};/* #1729 the typing invite can open the session too */row.appendChild(go);}
+    if(pickDay||nx>=0){const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.dataset.act='go';go.onclick=()=>{sfx.pop(3);const run=()=>{if(resumeLast())return;if(pickDay)startDay();else runStep(nx);};if(T.typeInviteDue&&T.typeInviteDue())T.typeInvite(run);else run();};/* #1729 the typing invite can open the session too */row.appendChild(go);}
     else if(!d.claimed&&d.t.length){const c=h('button','bigbtn gold huge',`${q.e} <span>סוֹף הַסִּפּוּר</span>`);c.dataset.act='finale';c.onclick=()=>finale(d,q);row.appendChild(c);}
     if(row.children.length)card.appendChild(row);s.appendChild(card);
-    if(!first){const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.dataset.act='more';more.onclick=()=>{sfx.pop(2);other();};s.appendChild(h('div','dpick')).appendChild(more);}}
+    if(!first){const more=h('button','dmore','🔍 <span>מַשֶּׁהוּ אַחֵר</span>');more.dataset.act='more';more.onclick=()=>{sfx.pop(2);if(!twoDay())other();};/* #1019 once a day: two big pictures instead of the list */s.appendChild(h('div','dpick')).appendChild(more);}}
   /* the round doors live inside "something else"; on home only when there is no daily path */
   if(!d)s.appendChild(doorsEl());
   if(window.AGAIN)window.AGAIN.button(s);
   O.sayNow=first?T.spk(say||'')+' '+T.spk(FIRST_HINT):say?T.spk(say)+T.choiceSay(s,'.dcard b,.dmore span,.door b,.bigbtn span,.againbtn b'):'';
   T.chLog(s);
-  const pb=h('button','parbtn','🔒');pb.title='כניסת הורים';pb.setAttribute('aria-label','כניסת הורים');pb.onclick=()=>window.TAL_parentGate();s.appendChild(pb);
+  /* #1005 no parent button on the kid's home: the parent enters from the first screen (the start screen's parent card; a reload brings it back mid-day) */
 }
 function doorsEl(){const doors=h('div','doors2');
   const DOORS=[['journey','מַסָּע',SPR.mount||SPR.tree,'#d99a2b',()=>O.showJourney()],['city','עִיר',X.portal,'#6c4fc1',()=>T.openHub()],['king','מַמְלָכָה',SPR.tower,'#3a8fc4',()=>O.kingdom()]];
