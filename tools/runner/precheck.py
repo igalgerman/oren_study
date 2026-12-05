@@ -1,7 +1,7 @@
 """#1755: a cheap deterministic pre-check that runs BEFORE the Opus review (no model, never approves anything).
 A failing PR goes back to the worker as a `VERDICT: FIX ...` text without a review being started; a pass changes nothing about the review that follows.
 Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`):
-  1. no CI check of the PR has failed already (a pending one is fine: the review does not wait for it)
+  1. no CI check of the PR has failed already (#2061: the runner waits for a pending `tools` check before this, runner.wait_tools_green; red = FIX at once)
   2. size cap: added+deleted lines, built index.html copies left out (config `precheck_max_lines`, default 6000; 0 = off)
   3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
   4. the PR body names its issue (`Fixes #n` / `Closes #n`)
@@ -13,6 +13,26 @@ BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: pat
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
+TOOLS_CHECK = "tools"       # #2061: the CI job of the python tool tests (.github/workflows/tests.yml); the review waits for it
+DONE = {"COMPLETED", "SUCCESS", "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "STALE", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+
+def tools_pending(pr):
+    """Pure (#2061): True while the `tools` check of the head has not finished (queued or running). A red one is not pending: check() sends it back at once."""
+    for c in pr.get("statusCheckRollup") or []:
+        if (c.get("name") or c.get("context")) == TOOLS_CHECK:
+            return (c.get("status") or c.get("state") or "").upper() not in DONE
+    return False
+
+def ci_rule_fix(text):
+    """Pure (#2061): is this FIX text a failed CI check (the share the daily FIX-SHARE line counts)?"""
+    return "CI check failed" in (text or "")
+
+def fix_share_line(events):
+    """Pure (#2061): the daily line from stats events: how many review FIX rounds came from a CI rule (event review_fix with ci_rule)."""
+    fixes = [e for e in events if e.get("event") == "review_fix"]
+    if not fixes: return "FIX-SHARE: none: no review FIX rounds in 24 h (target under 30 for 3 days, #2061)"
+    n = sum(1 for e in fixes if e.get("ci_rule"))
+    return f"FIX-SHARE: {n} of {len(fixes)} review FIX rounds came from a CI rule ({round(100 * n / len(fixes))} percent; target under 30 for 3 days, #2061)"
 
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""

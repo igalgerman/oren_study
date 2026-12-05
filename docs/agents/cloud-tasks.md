@@ -63,6 +63,8 @@ Else create it (labels `retro`, `P2`) with exactly this body:
 ```
 Nightly retro (cloud scheduled task, #289). Nothing was applied: the orchestrator turns the accepted ones into tickets.
 
+SYMPTOM: <symptom of last night's retro> | NOW: gone|still there | COUNT: <last night> -> <now>
+(#1826: first, one SYMPTOM line per RETRO line of the previous `Daily retro`, counts only (issues, PRs, alarms), never play data; gone = count 0; `python3 tools/runner/retro_answers.py` helpers build the line)
 RETRO: <proposal, one line> | EVIDENCE: <#n / HH:MM>
 (at most 7 RETRO lines, most valuable first)
 HANDOFF-INSPECTOR:

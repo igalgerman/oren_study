@@ -168,6 +168,7 @@ assert R.pass_choice(cdone, 0, R.MAX_CORE + 2, GV9, 0, nolock, lambda n: "remote
 assert [i["number"] for i, _ in R.pass_choice(cdone, 0, R.MAX_CORE + 2, GV9, 0, nolock, lambda n: "remote", off=lambda n: n == 10)] == [3]
 # governor_now reads governor.json without a new sample; stale -> config the floor (#1220)
 import json as _j
+_real_pr_waits = R.pr_waits; R.pr_waits = lambda n, *a, **k: False     # #2001: the older checks below start from 'no PR waits' (no gh lookups); the real one is tested at the end
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time(), "lanes": 5, "stop": False, "pct": 40}))
 assert R.governor_now()["lanes"] == 5 and not R.governor_now()["stop"]
 (R.RUNS / "governor.json").write_text(_j.dumps({"at": time.time() - 3600, "lanes": 5, "stop": True}))
@@ -395,3 +396,40 @@ assert _seen and _seen[0].get("creationflags") == R.no_window(), "#2031: run-pas
 _wsrc = (HERE / "watchdog.py").read_text(encoding="utf-8")
 assert "R.pythonw()" in _wsrc and "creationflags=R.no_window()" in _wsrc.split("def restart_self")[1].split("def sync_tick")[0]
 print("run-pass + self-restart hidden ok (#2031)")
+
+# #2001: an issue whose PR waits (open PR with no step to resume, or head held for the merge-OK) is no candidate of a pass: no lane slot, no failed run-pass, no backoff
+_info_nostep = {"pr": 7, "mergeable": "MERGEABLE", "verdict": "", "sha": "a"}
+_sv = (R.resume_lookup, R.held_refuse, R.pending_answer, R.resume_of, R.pr_waits)
+try:
+    R.pr_waits = _real_pr_waits
+    R.held_refuse = lambda gate=None, lookup=None: (lambda n: n == 5)                  # #5 held for the owner's merge-OK
+    R.pending_answer = lambda n: False; R.resume_of = lambda info: ("", "")           # an open PR with nothing to resume
+    R.resume_lookup = lambda n: {"pr": 7} if n == 6 else None
+    assert R.pr_waits(5) is True and R.pr_waits(6) is True and R.pr_waits(8) is False    # held / open PR no step / no PR
+    R.resume_of = lambda info: ("merge", "")
+    assert R.pr_waits(6) is False                                                      # a step to resume is real work
+finally: R.resume_lookup, R.held_refuse, R.pending_answer, R.resume_of, R.pr_waits = _sv
+_sv = (R.gh, R.run, R.hc_json, R.pr_waits, W.tell, W.pass_decision, W.log, R.pass_now)
+told_w, spawned_w, _gov = [], [], {"lanes": 1, "stop": False}
+R.gh = lambda *a, **k: (0, _j.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in [iss(3, "ready-for-agent", "pack"), iss(4, "ready-for-agent", "pack")]]))
+R.run = lambda cmd, **k: (spawned_w.append(cmd), (0, "run-pass live"))[1]
+R.hc_json = lambda *a, **k: {"address": "orch1"}
+W.tell = told_w.append; W.pass_decision = lambda *a, **k: (True, ""); W.log = lambda *a: None
+_real_pass_now = R.pass_now
+R.pass_now = lambda issues, gv=None, refuse=None: _real_pass_now(issues, _gov, refuse)
+(R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
+try:
+    R.pr_waits = lambda n: n in (3, 4)                                                  # every ready issue waits at its PR
+    for _ in range(4): W.check_lanes([])
+    assert spawned_w == [] and told_w == [] and W.last_pass_start() is None, (spawned_w, told_w)   # no pass, no failure, no backoff
+    R.pr_waits = lambda n: n == 3                                                       # #3 waits, #4 is free: the pass starts for #4 in the same pass
+    W.check_lanes([])
+    assert len(spawned_w) == 1 and W.last_pass_start()["key"] == [4], W.last_pass_start()
+    R.pr_waits = lambda n: False                                                        # nothing waits: a pass that starts nothing is still a failure with backoff
+    (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
+    R.run = lambda cmd, **k: (0, "")
+    W.check_lanes([]); W.check_lanes([]); assert told_w and "run-pass" in told_w[0], told_w
+finally:
+    R.gh, R.run, R.hc_json, R.pr_waits, W.tell, W.pass_decision, W.log, R.pass_now = _sv
+    (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
+print("pr-waiting issues are no pass candidates ok (#2001)")

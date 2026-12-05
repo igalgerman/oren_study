@@ -253,7 +253,7 @@ def check_lanes(ts):
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
-    ready = [i for i, _ in R.pass_now(issues)]     # #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+    ready = [i for i, _ in R.pass_now(issues, refuse=R.pr_waits)]     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
     ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last_pass_start(), now)   # #284/#250: one pass alive at a time
@@ -545,7 +545,8 @@ def handoff_tick(ts):
             p = handoff.live_path(role, R.RUNS); return p.stat().st_mtime if p.exists() else None
         def spawn(role):
             with R.FileLock("recover"):      # the sid is read inside the lock, right after the start, and kept in the role's overlap state
-                recover.start_control(R, role, as_name=role + "-next"); return recover.start_control.last_sid
+                recover.start_control(R, role, as_name=role + "-next"); sid = recover.start_control.last_sid
+                recover.note_pending(R.RUNS, role, sid); return sid      # #2082: the waiting copy's tokens count for the role from the start
         def record(role, sid):      # promotion: the watchdog now follows the new copy's transcript (the sid saved at spawn)
             if sid: recover.record_session(R.RUNS, role, sid, recover.control_argv(role, mc2, "", model_dir=None)[0])
         def rename(addr, name): R.hc("rename", addr, name, timeout=30)

@@ -8,6 +8,8 @@ The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executo
 - Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR). Never a review, a fix, tests or a browser.
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
 - The AI observer and nightly retro are cloud scheduled tasks (docs/agents/cloud-tasks.md); the watchdog relays their findings to you.
+- Retro loop (#1826): after each daily retro, answer EVERY RETRO line with one comment line on the retro issue: `ANSWER <n>: #<issue>` or `ANSWER <n>: declined: reason`;
+  `python3 tools/runner/retro_answers.py <retro issue>` lists the ones with no answer yet (exit 1). The next retro opens with a `SYMPTOM:` line per last night's symptom (gone or still there, counts only).
 
 ## Testing (#618)
 Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T1+ the cloud Tester runs on the PR preview after the PASS; `TEST: FAIL` goes back to the worker. Never merge a T1+ PR by hand without `TEST: PASS` for its head. After each deploy the tour runs on production; a fail opens a P0 `Live tour failed after deploy <sha>`; with `express` it is the automatic undo (let it run), otherwise fix forward.
