@@ -1046,3 +1046,10 @@ with G.cli_mode():
     assert not G.waiting_allowed() and G.quick_left() is not None and G.quick_left() <= G.CLI_S
 assert G.waiting_allowed() and G.quick_left() is None
 print("ok #2270 per-resource limit, owner fallback for reads, cli_mode, caller log")
+# #2304: a marker whose res entry is a string (older format) never raises: limited for everything until its time
+import json as _j
+G.LIMITED.write_text(_j.dumps({"until": {"app": time.time() + 60}, "res": {"app": "graphql"}}), encoding="utf-8")
+assert G.is_limited("app", None, "graphql") and G.is_limited("app", None, "core")
+G.LIMITED.write_text("", encoding="utf-8"); assert not G.is_limited("app", None, "graphql")
+G.LIMITED.unlink(missing_ok=True)
+print("ok #2304 malformed marker")
