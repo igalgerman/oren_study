@@ -1691,7 +1691,7 @@ def behind_step(gv, hist, now, ready):
         return out
     except Exception: return gv
 
-def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
+def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, running=None):
     """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
     now = now or time.time()
     try: usage = json.loads((RUNS / "usage.json").read_text(encoding="utf-8"))
@@ -1741,6 +1741,12 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
         (RUNS / "governor.json").write_text(json.dumps({**gv, **eff_fields(wins), "line": decision_line(gv, remote_busy), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text(), "at": now}), encoding="utf-8")
+        try:                                         # #2414: ONE line per decision + one per change of the allowed lanes (governor.py log --last 2h)
+            import governor as GL
+            try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
+            except Exception: ov = None
+            GL.log_decision(gv, prev, now, running or {"n": remote_busy}, ov, RUNS)
+        except Exception: pass
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change
         if prev is not None and gv["lanes"] != prev:
@@ -4148,6 +4154,14 @@ def stage_runs(issues):
     try: return sum("in-progress" in i["labels"] and remote.waiting_core(i["number"], RUNS, "post_pass") for i in issues) if FREE_AT_PASS else 0
     except Exception: return 0
 
+def running_info(issues, busy):
+    """#2414 (pure): the in-progress issues for the governor log: their numbers and the count by type. 'express' = an express label, else 'new'
+    (a worker on an issue); review / fix runs hold no in-progress issue of their own, so they are counted 0 here."""
+    lab = {i["number"]: i["labels"] for i in issues}
+    types = {"new": 0, "review": 0, "fix": 0, "express": 0}
+    for n in busy: types["express" if "express" in lab.get(n, []) else "new"] += 1
+    return {"labels": list(busy), "types": types}
+
 def remote_busy(busy):
     """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
     #1220: local lanes count too (they burn usage as well; the governor's busy is every lane really running)."""
@@ -4840,7 +4854,7 @@ def run_pass():
     if GOV["fix_inputs"] and not DRY:
         try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
         except Exception: pass
-    gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues), stages=stage_runs(issues))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
+    gv = governor_pass(remote_busy(busy), ready=ready_count(issues), models=busy_models(issues), stages=stage_runs(issues), running=running_info(issues, busy))         # #239: remote lane count from the 5h usage (#277: a run waiting for a core slot holds no cloud lane)
     core_limit_pass(issues, gv, core_held_n=0 if DRY else core_held())   # #903: the core limit rule, one step per pass (once an hour inside)
     for r in (gv.get("ai") or {}).get("raise", []):          # #707: raises only add model:/effort: labels above the inbox ones
         for i in issues:

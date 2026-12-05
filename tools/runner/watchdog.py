@@ -1774,6 +1774,7 @@ def ci_gate_tick():
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
     live = live_idle_data()
+    import governor as GL; GL.tick(now, R.RUNS, {"n": live[1] if live else 0})      # #2414: at least one governor.log line every 5 min
     running, allowed = (live[1] if live else 0), int(gv.get("lanes") or 0)
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
     _cig["idle"] = (_cig["idle"] or now) if far else None
@@ -1781,7 +1782,7 @@ def ci_gate_tick():
         alarm(rule, "governor", "ALARM (governor): " + text)
     if now // 3600 != _cig["hour"]:
         _cig["hour"] = now // 3600
-        log("governor hourly: " + ci_gate.hourly_line(running, allowed, str(gv.get("why", ""))[:200]))
+        log("governor hourly: " + (GL.hourly(now, R.RUNS) or ci_gate.hourly_line(running, allowed, str(gv.get("why", ""))[:200])))     # #2414: from the governor log
 
 def use_it_tick():
     """#2282: every minute: while 'use it or lose it' holds (use_it.py) a skipped pass is retried within 60 s (owner login for its GitHub reads), and ONE alarm when
