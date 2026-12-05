@@ -3308,6 +3308,8 @@ REVIEW_START_RETRY_S = (60, 300)                   # #322: waits before the 2nd 
 
 def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
+    if not old:                                                  # #2142: no recorded sha: one review of the current head, not a diff against nothing
+        return remote_review_prompt(n, pr, "", plan) + f"\nThis is a review of the current head {new} (no earlier reviewed head was recorded)."
     return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
             f"{old[:7]} (`gh api repos/{cur_repo()}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
 
@@ -3857,7 +3859,7 @@ def ci_integrate(n, wt, log, over=None, sha=""):
         return _ci_integrate(n, wt, log, over, sha, pr, br)      # #1610: the whole merge path (merge-OK, guard, head, checks, state) is never held by slow mode
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
-    if not sha: return 7, f"PR #{pr}: no reviewed head sha, refusing to merge"
+    if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
     try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
     except MergeOkUpdated as u:                                  # #1252: main merged in / a conflict BEFORE the question
         if u.rc: return u.rc, u.out                              # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
@@ -4286,7 +4288,9 @@ def process_locked(issue, where="local"):
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
-            if kind in ("pass", "notes", "purple"): mark_pass(n)     # #1219: past PASS the run holds no lane
+            if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
+                mark_pass(n)
+                if not reviewed["sha"]: reviewed["sha"] = head_oid(pr)   # #2142: the sha was unreadable before the review: record the head at the verdict at once (a later move is caught by the head check)
             if kind == "pass":
                 stat(n, lane, "review_pass", **me, review_model=plan["model"])
             if kind == "notes":                    # BLUE: merge now, notes go to the rolling polish issue
@@ -4371,7 +4375,7 @@ def process_locked(issue, where="local"):
             o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, branch_of(n)) if kind["ci"] else resolve_prompt(n, files, branch_of(n)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1])
             return r_.startswith("RESULT: DONE")
         outcome = integrate_with_resolve(integrate, resolve, 2)
-        if outcome[0] == "failed" and outcome[1] == 8:            # #344: new code after the PASS -> one quick cloud re-review of the new head, never STUCK for it
+        if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it
             pr = find_pr(n)
             new = head_oid(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))

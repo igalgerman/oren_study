@@ -926,10 +926,11 @@ print("ok #185 auto-merge after PASS")
 assert r.merge_refusal('{"isDraft":false,"labels":[{"name":"core"}]}') == "" and r.merge_refusal('{"isDraft":true,"labels":[]}') == "PR is a draft"
 assert "no-automerge" in r.merge_refusal('{"isDraft":false,"labels":[{"name":"no-automerge"}]}') and "blocked" in r.merge_refusal('{"isDraft":false,"labels":[{"name":"x"},{"name":"blocked"}]}')
 assert r.merge_refusal("not json")                                                           # unreadable state: refuse
-def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123"):
+def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123", head=None):
     calls = []
     def g(*a, **k):
         calls.append(a)
+        if head and a[:2] == ("pr", "view") and "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % head
         if a[:2] == ("pr", "view"):
             return (0, pr_json) if any(str(x).startswith("isDraft,labels") for x in a) else (0, "MERGEABLE") if "mergeable" in a else (0, '{"state":"OPEN","mergeable":"MERGEABLE"}')
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
@@ -950,7 +951,19 @@ assert _res[0] == 0 and any(x[:4] == ("pr", "merge", "251", "--squash") and x[4:
 for _bad in ('{"isDraft":true,"labels":[]}', '{"isDraft":false,"labels":[{"name":"no-automerge"}]}', '{"isDraft":false,"labels":[{"name":"blocked"}]}'):
     _res, _c = _ci_int(_bad)
     assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c) and ("pr", "merge", "251", "--disable-auto") in [tuple(x[:4]) for x in _c], _res
-assert _ci_int(_ok, sha="")[0][0] == 7                                                        # no reviewed sha: never merge
+_res, _c = _ci_int(_ok, sha="")                                                              # #2142: no reviewed sha: never merge, rc 9 = one re-review (not 7 = STUCK)
+assert _res[0] == 9 and "no reviewed head sha" in _res[1] and not any("--auto" in x or "--squash" in x for x in _c)
+assert r.integrate_with_resolve(lambda: (9, "x"), lambda f: True)[:2] == ("failed", 9)       # rc 9 is not a resolve round
+# #2142: the process() wiring: the verdict records the head when it was unreadable, rc 9 shares the one re-review of rc 8 (which records the new sha, so once per head)
+_src = open(r.__file__, encoding="utf-8").read()
+_pi = _src[_src.index("def process("):]
+assert 'if not reviewed["sha"]: reviewed["sha"] = head_oid(pr)' in _pi and 'outcome[1] in (8, 9)' in _pi and 'reviewed["sha"] = new' in _pi
+assert "no earlier reviewed head" in r.rereview_prompt(7, 8, "", "b" * 40) and "quick re-review" in r.rereview_prompt(7, 8, "a" * 40, "b" * 40)
+_hm = r.head_moved; r.head_moved = lambda *a, **k: "other"
+try: _res, _c = _ci_int(_ok, sha="a" * 40, head="b" * 40)
+finally: r.head_moved = _hm
+# a verdict for an older head is not used: new head -> rc 8 (re-review), no merge
+assert _res[0] == 8 and not any("--squash" in x for x in _c), _res
 print("ok #185 head-tied merge + draft/label guard")
 
 # #636: PR #557 had blocked + no-automerge + owner-merge and its issue's owner gate was CLOSED, yet it was merged.
