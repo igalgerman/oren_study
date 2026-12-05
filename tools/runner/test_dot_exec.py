@@ -13,7 +13,7 @@ calls, alarms = [], []
 def run(cmd):
     calls.append(cmd)
     return 0, ("https://github.com/o/r/issues/77" if "file.py" in " ".join(cmd) else "STATE: 2 open PRs, 1 lane running")
-def go(body): return X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run, alarm=alarms.append, repo="o/r"))
+def go(body, rid=None): return X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run, alarm=alarms.append, repo="o/r"))
 
 assert go("ASK what is the status?") is None and go("ASK why is the queue slow?") is None, "#2356: free-text ASK is never answered by the script (the inspector decides)"
 r = go("STATUS"); assert r[0] == "ok" and "STATE" in r[1], "STATUS = the same script answer"
@@ -86,7 +86,7 @@ H2 = tempfile.mkdtemp(prefix="dotexec2-"); (Path(H2) / "slack").mkdir()
 replies2 = []
 br2 = B.Bridge("U0OWNER01", send=lambda r_, m: 0, flag=lambda m: None, names=["Dummy"], clock=lambda: 1000.0, roy_id="U0DOT0001", reply=lambda ch, th, t: replies2.append(t))
 br2.roy_channels = lambda: {"C0TEST"}
-br2.dot_run = lambda body: X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H2, alarm=alarms.append, repo="o/r"))
+br2.dot_run = lambda body, rid=None: X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H2, alarm=alarms.append, repo="o/r"))
 br2.tiers = TI.Tiers(H2, {"owner": "U0OWNER01", "dot": "U0DOT0001", "roy": "U0DOT0001"}, alarm=alarms.append, clock=lambda: 1000.0)
 br2.handle({"envelope_id": "Esyn", "type": "events_api", "payload": {"event": {"type": "message", "user": "U0DOT0001", "text": "ROY REQUEST syn001 STATUS", "channel": "C0TEST", "ts": "5.1"}}})
 assert replies2 and replies2[0].startswith("FACTORY OK syn001 snapshot observed_at="), f"the snapshot text comes back: {replies2}"
