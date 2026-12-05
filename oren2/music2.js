@@ -137,14 +137,14 @@ function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];l
 
 /* question kinds: each draws itself into wrap and calls done(errors, firstTry, element) once */
 const KIND={
-  choice(q,wrap,done){let tries=0,lock=false;const card=h('div','prq tqc',q.pr);
-    if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
+  choice(q,wrap,done){let tries=0,lock=false,wait=!!(q.play&&q.auto);/* #2351 the sound comes first: no answer counts before it has played */const card=h('div','prq tqc',q.pr);
+    if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=()=>{wait=false;q.play();};card.appendChild(pb);}
     wrap.appendChild(card);O.sayNow=q.say||T.plainHe(q.pr);if(T.rdQ&&!q.play)T.rdQ(q,card);
     const row=h('div','chs'+(q.opts.length===4?' g4':''));q.opts.forEach((op,k)=>{const b=h('button','chb tx '+(q.cls||''),op);b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
-    if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected)q.play();},'word');
+    if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected){q.play();wait=false;}},'word');
     /* #1561 the help ladder: 1 a clue, 2 one option goes away, 3 a similar one, 4 the answer with a short explanation; the question ends there */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,reveal:()=>{if(lock)return;lock=true;if(q.after)q.after();done(2,false,null);}}):null;
-    function pickA(k,b){if(lock||b.disabled)return;
+    function pickA(k,b){if(lock||b.disabled||wait)return;
       if(k===q.ans){if(T.rdA&&!q.play)T.rdA(q,tries,b);lock=true;b.classList.add('ok');sfx.ok(tries);if(q.after)q.after();done(tries,!tries&&!(HB&&HB.step),b);return;}
       tries++;b.classList.add('bad');b.disabled=true;sfx.no();
       if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(q.after)q.after();/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first, so its right card just lights up */if(HB&&tries>=2)HB.answer();done(Math.max(tries,2),false,null);}}
@@ -286,7 +286,7 @@ function earQs(){const kind=EAR[ST().ear-1];const qs=[];
   return qs;}
 function rhyQs(){const L0=RHY[ST().rhy-1];const qs=[];
   for(let n=0;n<L0.nq;n++){const rv=rev('rhy'),L=rv?RHY[rv.lv[1]-1]:L0;const v=L.vals[n%L.vals.length];const byBeats=n>=L.vals.length;const opts=shuffle(L.vals.map(x=>byBeats?VALB[x]:VALN[x]));const right=byBeats?VALB[v]:VALN[v];
-    qs.push({k:'choice',pr:`${staffSVG([{i:0,d:v}],{one:true,minW:160})}<div class="qq">${byBeats?'כַּמָּה פְּעָמוֹת נִמְשָׁךְ הַתָּו הַזֶּה?':'אֵיזֶה תָּו זֶה?'}</div>`,opts,ans:opts.indexOf(right),explain:HM[v],cls:byBeats?'m2num':'',key:'v'+n,rv:rv&&rv.id});}
+    qs.push({k:'choice',pr:`${staffSVG([{i:0,d:v}],{one:true,minW:160})}<div class="qq">${byBeats?'כַּמָּה פְּעָמוֹת נִמְשָׁךְ הַתָּו הַזֶּה?':'אֵיזֶה תָּו זֶה?'}</div>`,opts,ans:opts.indexOf(right),explain:HM[v],cls:byBeats?'m2num':'',key:'v'+n,rv:rv&&rv.id,play:()=>play(60,({w:4,h:2,q:1,e:.5}[v]||1)*.83),auto:1,playLbl:'שׁוּב'});}
   shuffle(L0.pats.slice()).slice(0,Math.max(0,QN-L0.nq)).forEach(p=>qs.push({k:'tap',pat:p}));
   return qs;}
 /* #615 the play games' rounds: 5 high/low pairs, 4 rhythms to copy, 4 growing melodies, one song */
@@ -348,7 +348,7 @@ let reg=false;
 /* the new activities replace the hall's older note-name / note-length / ear quizzes (they stay in T.ACT, so old records still count) */
 const RETIRE=['mus-notes','mus-dur','mus-ear'];
 function register(building){if(reg)return;reg=true;const acts=actList();const hall=T.BUILD.find(b=>b.id==='music');
-  if(hall){hall.acts=hall.acts.filter(a=>!RETIRE.includes(a.id));const add=acts.filter(a=>!T.ACT[a.id]);add.forEach(a=>{T.ACT[a.id]=a;a.b=hall;});
+  if(hall){hall.acts=hall.acts.filter(a=>!RETIRE.includes(a.id));RETIRE.forEach(id=>{if(T.ACT[id])T.ACT[id].noDaily=1;});/* #2351 not offered by the daily path either */const add=acts.filter(a=>!T.ACT[a.id]);add.forEach(a=>{T.ACT[a.id]=a;a.b=hall;});
     /* #615 play games first, then the rest; theory last, closed until GOOD good play rounds */
     const old=T.ACT['mus-rhythm'];if(old&&!old.avail)old.avail=theoryOpen;
     const play=add.filter(a=>!THEORY.includes(a.id)),rest=hall.acts.filter(a=>!THEORY.includes(a.id)),th=[...add.filter(a=>THEORY.includes(a.id)),...hall.acts.filter(a=>THEORY.includes(a.id))];
