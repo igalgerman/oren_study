@@ -51,6 +51,7 @@ def command(model="opus", effort="medium"):
 def ask_claude(prompt, cwd=None):
     """-> (ok, text). One headless read-only run on the PC (the subscription, like nightly.py)."""
     import runner as R
+    import usage_entities as UE; UE.log_start("game_retro", "opus")   # #1482
     try:
         p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(cwd or R.ROOT), creationflags=R.no_window())
     except subprocess.TimeoutExpired: return False, "timeout"
