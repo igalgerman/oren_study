@@ -509,6 +509,13 @@ class Bridge:
                 if self.dot is None: self.flag("dot:ids-missing"); return "refused"
                 rid = self.dot.request(item.get("text") or ""); self.save()
                 return "queued" if rid else "dropped"
+            if op == "report":                                                  # #2440 a finished report -> the PRIVATE dot channel as numbered parts, read back, one notice + one receipt
+                ch = self.dot_channel
+                if not ch or not self.post or not self.history or not self.data_ok(ch): self.flag("out:report-no-private-channel"); return "refused"      # private allow-listed channel only
+                import report_delivery as RD
+                r = RD.deliver(str(item.get("id") or ""), str(item.get("text") or ""), lambda t: self.post(ch, t), lambda: [m.get("text", "") for m in self.history(ch) if isinstance(m, dict)],
+                               self.state.setdefault("reports", {}), scan=lambda t: scan(t, self.names, private=True), save=self.save)      # a secret is blocked even here
+                self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
                 if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); return "refused"
