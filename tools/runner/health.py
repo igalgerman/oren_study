@@ -579,6 +579,11 @@ def flaky_text(st):
     if left: parts.append(f"{left} commit{'s' if left > 1 else ''}, cause not recorded")
     return "Q6 flaky causes: " + ", ".join(parts)
 
+def flaky_line_now(runs=None):
+    """#2246: the flaky-cause line (count by job + step) for the night report, read from the health state; '' when none."""
+    try: return flaky_text(load_state(hdir(runs)))
+    except Exception as e: return f"Q6 flaky causes: unavailable ({e!r})"
+
 def probe_site(st, now, url, http):
     """One GET of the site root per 5 min; the last 3 probes are kept (G1). `http(url)` returns the status, or (status, ttfb_s, total_s): the timing of
     that SAME request is kept in `site_hist` (last 12 = 1 h) for the game-health check S3 (#1069 G7: no second request). -> the probes, or None when not due."""

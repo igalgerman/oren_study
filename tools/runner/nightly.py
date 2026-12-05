@@ -496,6 +496,10 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import churn; text += "\n" + churn.line_now(now)      # #2052: top causes of conflict-resolve runs
     except Exception as e: text += f"\nCONFLICTS: unavailable ({e!r})"
     try:
+        import health; fx = health.flaky_line_now()      # #2246: flaky commits by failed job + step
+        if fx: text += "\n" + fx
+    except Exception as e: text += f"\nQ6 flaky causes: unavailable ({e!r})"
+    try:
         import precheck, stats; text += "\n" + precheck.fix_share_line([e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 86400])      # #2061
     except Exception as e: text += f"\nFIX-SHARE: unavailable ({e!r})"
     try:
