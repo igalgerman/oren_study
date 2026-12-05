@@ -12,3 +12,17 @@
 
 ## UPDATE 2026-12-05 08:06
 - 2142 (sha bug) and 2127 (tools cap) labelled ready; cloud starts still refused until the owner runs /login (to-do claude-ba85cfdb). 2156 blocked by PR 2159 (owner card). Inspector usage alarm repeats: soft, its own restart handles it; file a governor issue if it persists.
+
+## UPDATE 2026-12-05 08:50
+- Merge-OK owner cards (he must approve; I cannot): 2179 (first: unblocks main red 2177, then rerun failed jobs on 2180 and 2165), 2115 (then merge.py 2092, unblock 2087, close 2114), 2159 (then 2156 restarts by itself, close it), 2138, 2141. 2156 stays blocked by 1827 (decided).
+- Alarms seen: nothing running 16 min with 14 ready (cloud refused until owner /login, to-do claude-ba85cfdb); watchdog run-pass backoff; game health E2 red on PC; executor-state.md over its 4000 cap (executor's job).
+
+## UPDATE 2026-12-05 (context 102k handoff)
+- Merged: 2138, 2141, 2115, 2179. Open owner steps: card for 2159 head 3e93a89 (posted via merge_ok.ensure_item, owner must answer; then merge.py 2159, 2156 restarts, close 2156); console question owner-q:0026ebf80760 gates 2087 (answer -> merge.py 2092, unblock 2087, close 2114).
+- 2193 = fix for 2192 (dot key script, owner reran 2091: secret set, no redeploy; owner must NOT --revoke/rerun until 2193 merged). Cloud review started on 2192; merge.py 2193 on PASS+green, tell inspector (t75v) at once; may need merge-OK card.
+- Filed: 2185 (run-pass crash on budget-guard ReadRefused, P1), 2188 epic dot helper + 2189/2190/2191 (chain by dot_ops.py), executor filed 2194/2195 (labelled). 2160 back to ready (flaky job+step in health.py). 2161/2162 ready. 2127: owner chose b, cloud review of PR 2187 posted, runner restarts fix. 2156 blocked by 1827 (decided). Cloud starts need owner /login (to-do claude-ba85cfdb).
+- Never record owner answers myself; inspector records. GH budget guard under 20% blocks reads at times.
+
+## UPDATE 2026-12-05 HANDOFF NOW
+- 2193 MERGED: told inspector (new address t7cj) the owner can rerun 2091 plain. 2180 and 2165 branches updated to main (old red tools/tests); 2165 has PASS; 2180 is owner-merge (needs card after green). Check both next turn, then merge.py.
+- Still waiting: owner card 2159 (head 3e93a89), console question owner-q:0026ebf80760 (gates 2087, then merge.py 2092, unblock 2087, close 2114), 2040 not looked at, 2185 runner crash fix, 2188 epic chain 2189-2191, 2194/2195. Inspector address changes after restart: hc ls.
