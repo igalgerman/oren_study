@@ -35,7 +35,7 @@ def execute(body, call=None, alarm=None, rid=None, home=None):
             r0 = call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...
             try:
                 if r0["ok"]: import intake_trace as IT; IT.record(rid, r0["out"], "needs-triage", home)      # #2354 the chain is recorded here too
-            except Exception: pass
+            except Exception as e: (alarm)(f"INTAKE RECORD FAILED (#2354): {type(e).__name__}")      # flagged, never silent
             return None                                          # ... and the inspector still gets the request (#2356)
         r = call("add_task", {"title": text[:80], "body": text})
     else:
@@ -51,6 +51,6 @@ def execute(body, call=None, alarm=None, rid=None, home=None):
         try:                                                         # #2354 request id -> issue -> label state, and the receipt line for the sender
             import intake_trace as IT; n = IT.record(rid, r["out"], "needs-triage", home)
             if n: return "ok", _line(r["out"] or "done")[:ANSWER_MAX - 80].rstrip() + " | " + IT.receipt(rid, n, "needs-triage")
-        except Exception: pass
+        except Exception as e: (alarm)(f"INTAKE RECORD FAILED (#2354): {type(e).__name__}")      # flagged, never silent
     if r["ok"]: return "ok", _line(r["out"] or "done")
     return "no", _line(r["out"] or r["reason"])
