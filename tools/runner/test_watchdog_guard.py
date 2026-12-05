@@ -111,3 +111,9 @@ r = subprocess.run([sys.executable, "-c", "import sys; sys.argv.append('--dry-ru
                    capture_output=True, text=True, timeout=60, cwd=str(HERE), env={**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-test-")})
 assert r.returncode == 0, ("#2157 merge_ok_sweep_tick crashed in a test run", r.stderr[-400:])
 print("ok #2157 merge_ok_sweep_tick: no crash in a test run")
+
+# #2153: review_gap_tick must never reach the real gh in a test run either (same RuntimeError, the step crashed every pass).
+r = subprocess.run([sys.executable, "-c", "import sys; sys.argv.append('--dry-run'); import watchdog as W; assert W.review_gap_tick() is None"],
+                   capture_output=True, text=True, timeout=60, cwd=str(HERE), env={**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-test-")})
+assert r.returncode == 0, ("#2153 review_gap_tick crashed in a test run", r.stderr[-400:])
+print("ok #2153 review_gap_tick: no crash in a test run")
