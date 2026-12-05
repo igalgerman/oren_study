@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""#2108: the nightly GAME retro (docs/agents/cloud-tasks.md, section 'Game retro'). The cloud task `Nightly game retro` (daily 23:30 Israel, after the
-Factory retro) reads the private play summaries and opens ONE issue `Game retro <date>` with at most 7 lines
+"""#2108 / #2434: the nightly GAME retro, PC side. No claude.ai scheduled task (it cannot be created from a session, owner decision 5 Dec: A) and no cloud
+play-log key: the watchdog starts ONE headless read-only run at 23:30 Israel (`tick` -> `run_once`) that reads the private play summaries (tools/playlog.py,
+its HOME), and the FULL report goes ONLY to the private drop `game-retro-<date>` (tools/runner/dot_drop.py) for the inspector. No GitHub issue, no Slack.
+The inspector files the action items (neutral tasks, `tools/file.py`) and tells the owner or Roy only what they need. Alarm `GAME-RETRO-IDLE` when no report
+reached the drop 24 h after the last one. Older `Game retro <date>` issues (the first design, #2108) still get the neutral-text and answer-line checks:
   GAME-RETRO: <recommendation, neutral> | EVIDENCE: <#n> [| ANSWER: <#issue | declined: reason>]
-This module is the PC side. It touches NO play data and writes NO GitHub (the retro loop of #1826: every recommendation gets an answer line):
+Helpers:
   parse_recs / unanswered / over_cap   the recommendation lines and the ones with no answer yet
   neutral_problems(body, forms)        the kid-name guard + no play numbers (percent, minutes, quoted words) in the public text
   slot_ts / idle_due                   the slot 23:30 Israel; no game retro 24 h after the last one = ONE alarm per missed day
-  tick(...)                            the watchdog step: idle alarm, neutral-text alarm, unanswered list once the next run is due
+  due / run_once / tick                the watchdog step: start the run when the slot is due, write the drop, idle alarm; old-issue checks
 """
-import re, sys
+import re, subprocess, sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -23,6 +26,61 @@ MAX_RECS = 7
 EVERY_S = 1800
 RULE = "GAME-RETRO"
 REC = re.compile(r"^GAME-RETRO:\s*(.*?)\s*(?:\|\s*EVIDENCE:\s*(.*?))?\s*(?:\|\s*ANSWER:\s*(.*?))?\s*$", re.M)
+
+PROMPT = """You are the GAME RETRO of the study game ({date}): how the game plays and where it fails. Read-only: you change nothing.
+Use the play-review skill: read the last 24 h of private play summaries with `python3 tools/playlog.py day {date}` (and the game checks if they exist).
+Output ONLY the report, in English, then ONE short paragraph in plain Hebrew for the owner (findings, recommendation, proposals NOT filed). At most 7 lines
+  GAME-RETRO: <recommendation as a task> | EVIDENCE: <check id or what you saw>
+The report goes ONLY to the private drop for the inspector, so details are allowed here, but never copy the kid's real name. Say 'the kid'."""
+TOOLS = ["Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"]
+TIMEOUT_S = 900
+RETRY_S = 6 * 3600
+RUN = subprocess.run         # tests swap in a fake claude
+
+def drop_name(date):
+    return "game-retro-" + date
+
+def build_prompt(date):
+    return PROMPT.format(date=date)
+
+def command(model="opus", effort="medium"):
+    import shutil
+    return [shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--no-session-persistence",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS]
+
+def ask_claude(prompt, cwd=None):
+    """-> (ok, text). One headless read-only run on the PC (the subscription, like nightly.py)."""
+    import runner as R
+    try:
+        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(cwd or R.ROOT), creationflags=R.no_window())
+    except subprocess.TimeoutExpired: return False, "timeout"
+    except OSError: return False, "could not start claude"
+    if p.returncode or not (p.stdout or "").strip(): return False, f"claude exit {p.returncode}"
+    return True, p.stdout.strip()
+
+def date_of(now):
+    return IT.now_il(now).strftime("%Y-%m-%d")
+
+def due(now, st):
+    """True when the latest 23:30 slot has no report in the drop yet and the last failed try is older than RETRY_S."""
+    slot = slot_ts(now)
+    if st.get("done_slot") == int(slot): return False
+    return now - st.get("tried", 0) >= RETRY_S
+
+def run_once(now, st, ask=None, put=None, log=lambda m: None):
+    """The report of the slot's day -> the private drop. Logs ONE neutral line (no content). -> 'dropped' | 'failed'."""
+    if put is None:
+        import dot_drop; put = lambda n, t: dot_drop.call("PUT", n, t)[0]
+    slot = slot_ts(now); date = date_of(slot); st["tried"] = now
+    ok, text = (ask or ask_claude)(build_prompt(date))
+    if not ok:
+        log(f"game retro {date}: the run failed ({text[:60]})"); return "failed"
+    status = put(drop_name(date), text)
+    if status != 200:
+        log(f"game retro {date}: the drop did not take the report (HTTP {status})"); return "failed"
+    st["done_slot"] = int(slot); st["last_drop"] = now; st["last_date"] = date
+    log(f"game retro {date}: the report is in the private drop {drop_name(date)} ({len(text)} chars)")
+    return "dropped"
 
 def parse_recs(body):
     return [{"n": i, "text": m.group(1), "evidence": m.group(2) or "", "answer": (m.group(3) or "").strip()}
@@ -67,19 +125,25 @@ def idle_due(now, last_ts, st):
 def _ts(iso):
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(timezone.utc).timestamp()
 
-def tick(now, st, gh, repo, alarm, forms=None):
-    """Watchdog step, at most every 30 min. `gh(path)` = REST read, `alarm(rule, subject, text)` injected. Never raises. -> 'gate' | 'ok' | 'error'."""
+def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, log=lambda m: None):
+    """Watchdog step, at most every 30 min. `gh(path)` = REST read, `alarm(rule, subject, text)` injected; `launch(fn)` runs the report off the watchdog
+    thread (default: inline). Never raises. -> 'gate' | 'ok' | 'error'."""
     if now - st.get("last", 0) < EVERY_S: return "gate"
     st["last"] = now
     try:
+        if due(now, st) and now - st.get("running_at", 0) > TIMEOUT_S + 120:     # a stale flag (crash) frees itself
+            st["running_at"] = now
+            def job():
+                try: run_once(now, st, ask, put, log)
+                finally: st["running_at"] = 0
+            (launch or (lambda f: f()))(job)
+        if idle_due(now, st.get("last_drop") or st.setdefault("since", now), st):
+            alarm(RULE + "-IDLE", "game-retro", "GAME RETRO: no report reached the private drop 24 h after the last one (the nightly PC run at 23:30 failed or "
+                  "did not start; see watchdog.log). The inspector checks it. No owner step.")
         import urllib.parse
         q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{TITLE_PREFIX.strip()}"')
         found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if str(i.get("title", "")).startswith(TITLE_PREFIX)]
         found.sort(key=lambda i: _ts(i.get("created_at")), reverse=True)
-        last = _ts(found[0]["created_at"]) if found else None
-        if idle_due(now, last, st):
-            alarm(RULE + "-IDLE", "game-retro", "GAME RETRO: no 'Game retro <date>' issue 24 h after the last one. The scheduled task `Nightly game retro` "
-                  "did not run or failed; check it (docs/agents/cloud-tasks.md, Game retro). No owner step.")
         if found:
             top = found[0]
             if forms is None:
