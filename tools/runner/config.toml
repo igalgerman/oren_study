@@ -82,6 +82,8 @@ ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
+pool_wait_p90_min = 5            # #2468: job wait p90 (minutes) over this ...
+pool_wait_for_min = 30           # ... for this many minutes -> ONE alarm (Slack dot + orchestrator, no owner tag; pool_wait.py)
 cloud_idle_min = 30               # #866: cloud idle alarm (cloud_idle.py, workflow every 15 min): ready work + no progress this many minutes -> ONE console push
 cloud_idle_again_h = 3           # #866: reminder at most this often while it lasts
 cloud_idle_beat_fresh_s = 600    # #866: PC watchdog beat (repo variable PC_BEAT_TS) younger than this, or never published = this job stays silent (#891 speaks)
