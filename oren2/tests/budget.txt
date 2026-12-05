@@ -2,6 +2,8 @@
 # default 60; a slower suite needs a line here with a '# why'. Measured 26 Nov 2026 in a 4-core cloud box, 3 suites at once (like a CI shard).
 default 60
 activities 195            # opens and finishes all ~47 Talents City activities one by one: 128 s even alone ; #1924 +rhythm run, +event checks (~10 s)
+loops-desktop 60            # #2388 learning loops: pure checks (< 1 s) + 6 rounds on the real page (transfer, line, puzzle, game, science again) + 6-screen walk: ~25 s
+loops-phone 60              # same file on the phone viewport
 explore2-desktop 140      # 99 checks over every explore world: ~70 s under load; #1743 +3 science tracks (9 level plays) + all 17 lessons played (~25 s) ; #1924 +event check over 13 pack games (~8 s)
 family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
 explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s (science lessons) ; #1924 same +8 s
@@ -100,5 +102,7 @@ typelog-desktop 60        # #2254 typing lesson log: start, finish, again, invit
 typelog-phone 60          # same file on the phone viewport
 timelimit-desktop 90        # #2264 adds a reload/resume regression block (second browser context): ~40 s alone
 timelimit-phone 90          # same file on the phone viewport
+checkers-desktop 60        # #2392 checkers: engine on synthetic positions (node) + tutorial and small game in the browser, every screen walked: ~15 s
+checkers-phone 60          # same file on the phone viewport
 flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
 flow-phone 60              # same file on the phone viewport

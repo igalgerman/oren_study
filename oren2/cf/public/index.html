@@ -1339,7 +1339,7 @@ const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union'};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
 function dailyFinished(a,b){const ids=new Set();for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i])ids.add(x);});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);if(i>=0)d.done[i]=1;d.q=d.q||[];if(!d.q.includes(x))d.q.push(x);});}
@@ -4273,6 +4273,22 @@ button.shake{animation:holdshake .5s}
 @media (max-width:760px){.czstone{width:78px}.czstone .czsi .czp{width:36px;height:36px}.czstone .czsn{font-size:12px}.czih{font-size:20px}}
 @media (prefers-reduced-motion:reduce){.czstone.next{animation:none}}
 
+/* ===== CHECKERS (checkers.js) ===== */
+.ck{display:flex;flex-direction:column;align-items:center;gap:12px}
+.cksay{font-family:var(--read);font-size:22px;color:#4a3a2a;text-align:center;max-width:92vw}
+.ckb{position:relative;display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);flex:none;width:min(92vw,calc(100vh - 300px),480px);min-width:240px;aspect-ratio:1;direction:ltr;border:6px solid #6b4f3a;box-shadow:0 8px 0 rgba(0,0,0,.3);background:#6b4f3a;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.ckb .cq{position:relative;display:grid;place-items:center;cursor:pointer;min-width:0;min-height:0}
+.ckb .cq.lt{background:#f3e2c0}.ckb .cq.dk{background:#c08a55}
+.ckb .cq .ckp{width:82%;height:82%;pointer-events:none;filter:drop-shadow(0 2px 0 rgba(0,0,0,.25))}
+.ckb .cq .dot{position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(40,120,60,.75);pointer-events:none}
+.ckb .cq.sel{background:#f6d860}.ckb .cq.last{box-shadow:inset 0 0 0 100px rgba(255,214,0,.28)}
+.ckb .cq.must{animation:ckm .9s ease-in-out infinite}
+.ckb .cq.bad{animation:ckx .6s}
+@keyframes ckm{50%{box-shadow:inset 0 0 0 100px rgba(58,143,196,.55)}}
+@keyframes ckx{0%,60%{box-shadow:inset 0 0 0 100px rgba(228,87,46,.7)}100%{box-shadow:none}}
+.ckn{font-family:var(--read);font-size:24px;padding:10px 28px;min-height:48px;border:0;border-radius:16px;background:#3a8fc4;color:#fff;box-shadow:0 4px 0 #24607f;cursor:pointer}
+.ckn[hidden]{display:none}
+
 /* ===== EXPLORE 2 (space · nature · maps · calendar · blocks) ===== */
 .e2em{font-size:64px;line-height:1.1;display:inline-block;letter-spacing:6px}
 .e2em.sm{font-size:44px;letter-spacing:0}
@@ -4623,6 +4639,16 @@ svg.tl{width:60px;height:60px;display:block}
 /* answer options: a row of 2–3, or 2×2 — never 3+1 */
 .lnr .chs{display:grid;grid-template-columns:repeat(2,minmax(96px,auto));justify-content:center}
 .lnr .chs:not(:has(>.chb:nth-child(4))){grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(96px,auto)}
+/* #2388 learning loops: near-hundred number line, the optional puzzle */
+.nl100{position:relative;width:min(560px,84vw);height:84px;margin:10px auto 4px;direction:ltr}
+.nl100 .nlrule{position:absolute;left:0;right:0;top:34px;height:6px;border-radius:3px;background:#8a7a5a}
+.nl100 i{position:absolute;top:30px;width:0;height:14px;border-left:3px solid #8a7a5a}
+.nl100 i b{position:absolute;top:18px;left:0;transform:translateX(-50%);font-size:16px;font-style:normal}
+.nl100 u{position:absolute;top:18px;width:26px;height:26px;margin-left:-13px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 3px #0005;text-decoration:none}
+.nl100 u.da{background:#3a8fc4}.nl100 u.db{background:#e08a2b}
+.pzoffer{text-align:center}.pzoffer .bigbtn{margin:12px auto}
+.pzskip{display:block;margin:6px auto;min-height:44px;min-width:120px;padding:6px 18px;border:0;border-radius:22px;background:#0000000f;font:inherit;font-size:18px;cursor:pointer}
+.pzway{margin:8px 0;padding:6px 10px;border-radius:10px;background:#fff8}.pzway b{display:block;margin-bottom:2px}
 
 /* #682 the harbor shop: a stall, the ship, the coin board (#418) and one check button */
 .shop{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
@@ -5039,7 +5065,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
     const ex=h('div','hintbox');ex.hidden=true;wrap.appendChild(ex);card.classList.add('flashin');
     /* #54 one help button: clue, then the answer with its explanation (the question ends like after two mistakes) */
-    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
+    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap,q);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
   /* #616 the kid skipped this question: not a failure (no wrong count, no level note, no gems); a bank item is due again in 1 day (#360), and it was asked today (dayQ) */
   const skipQ=q=>{if(lock||qs[i]!==q||!wrap.isConnected)return false;lock=true;if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,false,false);}catch(e){}if(window.HELP&&HELP.stop)HELP.stop();next();};
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
@@ -5255,6 +5281,11 @@ const storyHelp=lv=>{const r=O.readHelp?O.readHelp():{m:'try',w:25};
   if(r.m==='alone')return {band:'alone',line:null,all:null,wrong:['line','all']};
   const b=helpOf(lv);return b.all==null?b:Object.assign({},b,{line:b.line&&r.w,all:b.band==='low'?Math.round(r.w*.4):r.w});};
 /* #731 story chapters: n lines -> [[from,to],...]; up to 4 lines stay one chapter, longer ones are cut in pieces of at most 3 lines */
+/* #2389 the sentence of a story that answers a why-question: the line sharing the most words with the right answer (nikud, tags and a one-letter prefix ignored); -1 = none shares a word */
+const WPL=s=>String(s).replace(/<[^>]*>/g,' ').replace(/[\u0591-\u05C7]/g,'');
+T.isWhy=pr=>/^\s*(לָמָּה|מַדּוּעַ|מדוע)(\s|$)/.test(String(pr).replace(/<[^>]*>/g,' '));
+T.whyJump=(lines,ans)=>{const W=s=>WPL(s).split(/[^א-ת]+/).filter(x=>x.length>1),pre=w=>w.length>3&&/^[הובכלמש]/.test(w)?w.slice(1):w,STOP=new Set(['כי','של','עם','את','לא','על','אל','הוא','היא','הם','גם','כדי']);
+  const aw=new Set(W(ans).filter(x=>!STOP.has(x)).flatMap(x=>[x,pre(x)]));let best=-1,bs=0;lines.forEach((l,i)=>{const s=[...new Set(W(l).map(pre))].filter(x=>aw.has(x)).length;if(s>bs){bs=s;best=i;}});return best;};
 T.storyChapters=n=>{if(n<=4)return [[0,n]];const k=Math.ceil(n/3),out=[];let a=0;for(let i=0;i<k;i++){const b=a+Math.ceil((n-a)/(k-i));out.push([a,b]);a=b;}return out;};
 const STORY_SAY='קְרָא אֶת הַסִּפּוּר, וְאַחַר כָּךְ עוֹנִים עַל שְׁאֵלוֹת.';
 const storyLv=()=>{try{const R=window.READBANK2;return R&&R.level?R.level('story')|0||1:1;}catch(e){return 1;}};
@@ -5288,11 +5319,14 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
     const upd=()=>{if(!pg.isConnected)return;pg.classList.toggle('noline',!shows('line'));rd.hidden=!shows('all');};
     upd();[help.line,help.all].forEach(sec=>{if(sec==null)return;const left=D(sec*1000)-(Date.now()-ss.t0);if(left>0)setTimeout(upd,left+30);});
     return pg;}
-  const peek=wrap=>{const s=wrap.parentNode,say0=O.sayNow;try{O.track&&O.track('peek',{m:o.id});}catch(e){}/* #1926 */O.hush();wrap.hidden=true;const box=h('div','stpeek');s.appendChild(box);O.sayNow='';
+  /* #2389 the story's why-question (the first "why?", once per story): the 📖 opens the story with the sentence that answers it lit and in view (no new button); other questions open the story as before */
+  const peek=(wrap,qq)=>{const s=wrap.parentNode,say0=O.sayNow;try{O.track&&O.track('peek',{m:o.id});}catch(e){}/* #1926 */O.hush();wrap.hidden=true;const box=h('div','stpeek');s.appendChild(box);O.sayNow='';
     const bk=h('button','bigbtn stback',ICON.play+'<span>הַמְשֵׁךְ</span>');bk.onclick=()=>{T.readStop&&T.readStop();box.remove();wrap.hidden=false;O.sayNow=say0;};
-    page(box,bk);s.scrollTop=0;};
+    const pg=page(box,bk);s.scrollTop=0;
+    if(qq&&qq.jump>=0){const ln=pg.querySelector('.sl[data-i="'+qq.jump+'"]');if(ln){ln.classList.add('cur');pg.dataset.jump=qq.jump;try{ln.scrollIntoView({block:'center'});}catch(e){}}}};
+  const wj=o.q.findIndex(q=>T.isWhy(q.pr)),wjLine=wj<0?-1:o.q[wj].ev>=0?o.q[wj].ev:T.whyJump(o.vl||o.lines,o.q[wj].a);
   const questions=()=>{O.hush();T.readStop&&T.readStop();quiz({id:o.id,title:o.name,bg:'final',back:o.qback||o.back,n:o.q.length,
-    gen:i=>{const q=o.q[i];/* the index, not a counter: "again" restarts at 0 (#350) */const opts=shuffle([q.a,...q.ds]);return {pr:`<div class="sent">${q.pr}</div>`,opts,ans:opts.indexOf(q.a),cls:'tx',say:q.say,key:q.pr};},
+    gen:i=>{const q=o.q[i];/* the index, not a counter: "again" restarts at 0 (#350) */const opts=shuffle([q.a,...q.ds]);return {pr:`<div class="sent">${q.pr}</div>`,opts,ans:opts.indexOf(q.a),cls:'tx',say:q.say,key:q.pr,jump:wj===i?wjLine:-1};},
     onWrong:()=>{ss.wrong=true;},end:err=>{if(o.end)o.end(err,ss.heard);},side:{lbl:'📖 <span>לַסִּפּוּר</span>',open:peek}});};
   O.setScreen('sTal','final',o.back);T.hudT('סִפּוּר');const s=$('#sTal');s.innerHTML='';
   /* #420: "words we will meet": 2-3 hard words of the story with a picture, a tap says the word */
@@ -5468,7 +5502,7 @@ function piano(back,songIdx){O.setScreen('sTal','final',back);const s=$('#sTal')
   const kb=h('div','piano');s.append(kb);
   /* #1022 free play: the first TUNE_NOTES notes are kept; one tap on שְׁמֹר puts them in the gallery (at most TUNE_MAX tunes, the oldest goes) */
   const rec=[];let sv=null;
-  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);s.append(row);
+  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);window.TAL_showBtn(row,()=>{const m=rec.length>=2?rec.slice():(T.S().tunes.slice(-1)[0]||[]);return m.length>=2?{k:'tune',m}:null;});s.append(row);
     sv.onclick=()=>{if(rec.length<2){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const L=T.S().tunes;L.push(rec.splice(0));while(L.length>T.TUNE_MAX)L.shift();O.persist();sfx.build&&sfx.build();O.floatText(sv,'נִשְׁמַר!');};}
   WHITE.forEach(m=>{const k=h('button','pw','');k.dataset.m=m;k.onpointerdown=e=>{e.preventDefault();press(m);};kb.appendChild(k);});
   Object.entries(BLACK).forEach(([m,i])=>{const k=h('button','pb2','');k.dataset.m=m;k.style.left=`calc(${(i+1)*10}% - 3%)`;k.onpointerdown=e=>{e.preventDefault();press(+m);};kb.appendChild(k);});
@@ -5563,6 +5597,10 @@ function artSVG(str,cls){if(!str)return '';let r='';for(let i=0;i<N*N;i++){const
   return `<svg class="${cls||'artsvg'}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect width="16" height="16" fill="#fffaf0"/>${r}</svg>`;}
 window.TAL_artSVG=s=>artSVG(s,'artsvg framed');
 const okArt=a=>typeof a==='string'&&/^[0-9a-f.]{256}$/.test(a);
+/* #2243 the show button on the draw and compose screens (same #679 flow as the building game): saves a copy for the parent panel; over the size cap the kid is told */
+function showBtn(row,make){const B=window.BW;if(!B||!B.send||O.isParentPlay)return null;const b=h('button','bigbtn blue bwshow',`<span aria-hidden="true">📤</span><span>${B.SHOWB}</span>`);
+  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}const r=B.send(it);if(r===true){b.disabled=true;b.classList.add('sent');O.floatText(b,B.SHOWSAID);O.sayNow=B.SHOWSAID;}else if(r==='big'){O.floatText(b,B.SHOWBIG);O.sayNow=B.SHOWBIG;}};row.append(b);return b;}
+window.TAL_showBtn=showBtn;
 /* --- pixel editor: 8 colours, 3 tools, one save (the saved picture hangs in the kingdom) --- */
 const EDPAL=[0,2,3,4,5,8,10,12];
 function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush',editing=null;
@@ -5581,7 +5619,7 @@ function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush'
   grid.onpointerdown=e=>{e.preventDefault();down=true;try{grid.setPointerCapture(e.pointerId);}catch(_){}const i=at(e);if(i>=0)paint(i);};
   grid.onpointermove=e=>{if(!down||tool==='fill')return;const i=at(e);if(i>=0)paint(i);};
   grid.onpointerup=grid.onpointercancel=()=>{down=false;};
-  const row=h('div','btnrow');const sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);
+  const row=h('div','btnrow');const sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);showBtn(row,()=>{const str=cells.join('');return /[^.]/.test(str)?{k:'art',p:str}:null;});
   sv.onclick=()=>{const str=cells.join('');if(!/[^.]/.test(str)){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const s=T.S();
     if(editing!=null&&s.art[editing]!=null)s.art[editing]=str;else{if(s.art.length>=12){s.art.shift();if(s.kpic!=null)s.kpic=s.kpic>0?s.kpic-1:null;}s.art.push(str);editing=s.art.length-1;}
     s.kpic=editing;s.artT=s.kpicT=Date.now();const first=!(s.tl['art-draw']);T.record('art-draw',3);if(first)O.addGems(10,sv);sfx.build&&sfx.build();O.burst(...O.center(grid),30);O.floatText(sv,'נִשְׁמַר!');};
@@ -5853,7 +5891,8 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
   window.__maze={solve:()=>{const prev=new Map([[0,null]]);const q=[0];const DD=[['U',0,-1,0],['R',1,0,1],['D',0,1,2],['L',-1,0,3]];while(q.length){const c=q.shift();for(const [d,dx,dy,wi] of DD){if(W[c][wi])continue;const id=c+dx+dy*n;if(!prev.has(id)){prev.set(id,[c,d]);q.push(id);}}}
     const path=[];let c=goal;while(prev.get(c)){path.unshift(prev.get(c)[1]);c=prev.get(c)[0];}path.forEach(mv);},n};}
 /* --- #2208 Thinking Games World: a new peer of the thinking tower; a hub of game tiles, nothing starts by itself. Chess is the first tile (the existing chess course map). */
-const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null}];
+const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null},
+  {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null}];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
   GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
@@ -9114,9 +9153,9 @@ const NEWB=b=>`כָּל הַכָּבוֹד! פָּתַחְתָּ קֻבִּיָ�
 const NEWA=a=>`פָּתַחְתָּ מָקוֹם חָדָשׁ: ${a.in}!`;
 const GO='הַמְשֵׁךְ';
 /* #679: show Dad or Mom what he built */
-const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500;
+const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500,SHOWBIG='זֶה גָּדוֹל מִדַּי לִשְׁלֹחַ. נַסֵּה לַעֲשׂוֹת קָטָן יוֹתֵר.';/* #2243: said when a creation is over SHOW_BYTES (never silence) */
 BW.speakList=()=>{const gaps=new Set();const us=[...new Set(BLOCKS.map(b=>b.u))].sort((a,b)=>a-b);for(let i=1;i<us.length;i++)for(let n=1;n<=us[i]-us[i-1];n++)gaps.add(n);
-  return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
+  return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,SHOWBIG,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
 BW.BLOCKS=BLOCKS;BW.AREAS=AREAS;
 
 /* ---------- save ---------- */
@@ -9159,7 +9198,7 @@ function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=ope
   root.appendChild(bb);const s=bb.querySelector('.sel');if(s&&s.scrollIntoView&&bb.scrollWidth>bb.clientWidth)try{s.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){}
   const nx=BLOCKS.filter(b=>b.u>st).sort((a,b)=>a.u-b.u)[0];
   if(nx){const n=nx.u-st,l=h('button','bwnext',`<span class="bwsil">${nx.svg}</span><span>⭐ עוֹד ${n} לַקֻּבִּיָּה הַבָּאָה</span>`);l.onclick=()=>say(NEXT(n));root.appendChild(l);}
-  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{if(BW.show()){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}};root.appendChild(sb);}}
+  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{const r=BW.show();if(r===true){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}else if(r==='big'){say(SHOWBIG);O.floatText&&O.floatText(sb,SHOWBIG);}};root.appendChild(sb);}}
 function tap(x,y,c){const w=W(),A=area(cur),k=x+','+y,id=A[k];
   if(id){delete A[k];const back=(B[id]||{c:0}).c;S().gems=(S().gems|0)+back;O.updateGems(true);sfx.pop&&sfx.pop(1);O.floatText(c,'+'+back);persist();draw();return;}
   const b=B[sel];if(!b)return;
@@ -9193,14 +9232,17 @@ function cards(list){const ov=$('#ov');let i=0;const friend=()=>{try{return T&&T
 /* how many cells differ from the starter ground */
 const diff=(A,id)=>{const s0=starter(id);let n=0;for(const k of new Set([...Object.keys(A||{}),...Object.keys(s0)]))if((A||{})[k]!==s0[k])n++;return n;};
 /* #679: one tap saves a small copy of this area for the parent panel (set.show, newest 5, each at most SHOW_BYTES; synced with the family save) */
-BW.show=()=>{const st=S();if(O.isParentPlay)return false;const A=area(cur),a={};for(const [k,id] of Object.entries(A))if(B[id])a[k]=id;
-  const it={i:Date.now().toString(36),t:Date.now(),ar:cur,a};if(JSON.stringify(it).length>SHOW_BYTES)return false;
+/* #2243: returns true (saved), 'big' (over SHOW_BYTES: the kid is told, never silence) or false (parent play) */
+BW.send=extra=>{const st=S();if(O.isParentPlay)return false;const it=Object.assign({i:Date.now().toString(36),t:Date.now()},extra);if(JSON.stringify(it).length>SHOW_BYTES)return 'big';
   st.set=st.set||{};st.set.show=[...(st.set.show||[]),it].slice(-SHOW_MAX);persist();try{O.famNow&&O.famNow();}catch(e){}return true;};
+BW.SHOWB=SHOWB;BW.SHOWSAID=SHOWSAID;BW.SHOWBIG=SHOWBIG;
+BW.show=()=>{if(O.isParentPlay)return false;const A=area(cur),a={};for(const [k,id] of Object.entries(A))if(B[id])a[k]=id;return BW.send({ar:cur,a});};
 const pic=(A,id)=>{const bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[id]||'#bfe6f5';
   return `<svg viewBox="0 0 128 128" role="img" aria-label="מה נועם בנה"><rect width="128" height="128" fill="${bg}"/>${Object.entries(A).filter(([,b])=>B[b]).map(([k,b])=>{const [x,y]=k.split(',').map(Number);return B[b].svg.replace('<svg ',`<svg x="${x*16}" y="${y*16}" width="16" height="16" `);}).join('')}</svg>`;};
+const tuneSVG=m=>{m=Array.isArray(m)?m:[];const w=96/Math.max(m.length,1);return `<svg viewBox="0 0 96 30" role="img" aria-label="שיר">${m.map((n,k)=>`<rect x="${(k*w).toFixed(1)}" y="${(28-(n-48)*.55).toFixed(1)}" width="${Math.min(w*.8,5).toFixed(1)}" height="2.5" fill="#23303b"/>`).join('')}</svg>`;};
 /* the parent day tab: what he showed (newest 3), a heart or "well done" goes back to his device only (HEALTH.reply = the #413/#617 message) */
 BW.parentShows=()=>{const rs=O.realSave||O.save,L=((rs&&rs.set)||{}).show;if(!Array.isArray(L)||!L.length)return null;
-  const box=h('div','bwshows');L.slice(-3).reverse().forEach(it=>{const r=h('div','bwshow-row');r.dataset.i=it.i;r.innerHTML=pic(it.a||{},it.ar)+'<div class="bwcap">נועם הראה לכם</div>';
+  const box=h('div','bwshows');L.slice(-3).reverse().forEach(it=>{const r=h('div','bwshow-row');r.dataset.i=it.i;r.innerHTML=(it.k==='art'?(window.TAL_artSVG&&/^[0-9a-f.]{256}$/.test(it.p)?window.TAL_artSVG(it.p):''):it.k==='tune'?tuneSVG(it.m):pic(it.a||{},it.ar))+'<div class="bwcap">נועם הראה לכם</div>';
     const row=h('div','bwreply');const H=window.HEALTH;
     if(it.r){const d=h('span','pchip on',it.r==='h'?'❤️ נשלח':'נשלח ✓');row.appendChild(d);}
     else[['h','❤️'],['w','כל הכבוד']].forEach(([k,n])=>{const b=h('button','pchip bwrb',n);b.onclick=()=>{if(H&&H.reply&&H.reply(k==='h'?2:3)){it.r=k;persist();row.innerHTML='';row.appendChild(h('span','pchip on',k==='h'?'❤️ נשלח':'נשלח ✓'));}};row.appendChild(b);});
@@ -9456,6 +9498,14 @@ function nikQ(r,i,n){const learned=learnedAt(r);const kind=i<n*.4?'hs':i<n*.75?'
   const os=shuffle([w,...ds]);return {pr:`<div class="gp-ear">👂</div><div class="qq">אֵיזוֹ מִלָּה שָׁמַעְתָּ?</div>`,opts:os.map(x=>x.w),ans:os.indexOf(w),cls:'tx',
     play:()=>sayW(w),auto:1,playLbl:'שׁוּב',say:'איזו מילה שמעת',explain:`${pic(w)}<span class="bigw">${w.w}</span>`,bank:'gp-nik',bkey:w.w,key:'rw'+w.w,chk:{t:'word',w:w.w}};}
 function nikRound(r,back){const n=5;T.quiz({id:'nik-'+(r+1),title:RUNG[r].n,bg:'city',back,n,gen:i=>nikQ(r,i,n),doneTitle:'עָלִיתָ בַּסֻּלָּם!'});}
+/* #2389 a short mixed review of the nikud learned so far (rungs up to the current one, mixed): the word is SHOWN with its nikud and the kid reads it; the 🔊 is optional (never automatic), the voice is the game's fixed one */
+function nikMixQ(i){const cur=level('nik',RUNG.length)-1,r=Math.floor(Math.random()*(cur+1)),learned=learnedAt(r),pool=poolAt(r).filter(w=>w.s1),w=lword('gp-nik',pool,focusAt(r).filter(x=>x.s1));
+  if(i%2){const os=sylOpts(w,learned);return {pr:`<div class="bigw">${hi(w)}</div><div class="qq">בְּאֵיזוֹ הֲבָרָה מַתְחִילָה הַמִּלָּה?</div>`,opts:os.map(o=>o.s),ans:os.findIndex(o=>o.s===w.s1.s),cls:'tx big2',
+    play:()=>sayW(w),playLbl:'שְׁמַע',say:'באיזו הברה מתחילה המילה',bank:'gp-nik',bkey:w.w,key:'mv'+w.w,chk:{t:'syl',w:w.w}};}
+  const diff=pool.filter(x=>x!==w&&!sameSound(x.f,w.f)),ds=shuffle(diff).slice(0,2),os=shuffle([w,...ds]);
+  return {pr:`<div class="qq">אֵיזוֹ מִלָּה מַתְחִילָה כָּךְ?</div><div class="bigw gp-syl">${w.s1.s}</div>`,opts:os.map(x=>x.w),ans:os.indexOf(w),cls:'tx',say:'איזו מילה מתחילה כך',
+    play:()=>sayW(w),playLbl:'שְׁמַע',reveal:()=>sayW(w),explain:`<span class="bigw">${hi(w)}</span>`,bank:'gp-nik',bkey:w.w,key:'ms'+w.s1.s,chk:{t:'start',syl:w.s1.s,w:w.w}};}
+function nikMixRound(back){T.quiz({id:'nik-mix',title:'חוֹזְרִים עַל הַנִּקּוּד',bg:'city',back,n:5,gen:nikMixQ,doneTitle:'כָּל הַכָּבוֹד!'});}
 function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const R=RUNG[r];const s=$('#sTal');s.innerHTML='';
   const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כמו במילים: '+ex.map(w=>plainHe(w.w)).join(', ');
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
@@ -9638,7 +9688,7 @@ function rhyRound(back){const used=new Set();T.quiz({id:'read-rhyme',title:'מִ
 const speakList=()=>[...new Set(RHY.flatMap(s=>[RHY_ASK+s.w,s.w,...s.r,...s.r.map(a=>s.w+', '+a)]))];
 
 /* ---------- names for the parents' skills view (no nikud) ---------- */
-const SKILLS={'read-nik':'סולם הניקוד: הברות ומילים','nik-1':'ניקוד: קמץ ופתח (אַ)','nik-2':'ניקוד: חיריק (אִי)','nik-3':'ניקוד: חולם (אוֹ)','nik-4':'ניקוד: שורוק וקובוץ (אוּ)','nik-5':'ניקוד: צירי וסגול (אֶ)','nik-6':'ניקוד: שווא',
+const SKILLS={'nik-mix':'ניקוד: חזרה מעורבת על מה שלמדנו (שמיעה רשות)','read-nik':'סולם הניקוד: הברות ומילים','nik-1':'ניקוד: קמץ ופתח (אַ)','nik-2':'ניקוד: חיריק (אִי)','nik-3':'ניקוד: חולם (אוֹ)','nik-4':'ניקוד: שורוק וקובוץ (אוּ)','nik-5':'ניקוד: צירי וסגול (אֶ)','nik-6':'ניקוד: שווא',
  'read-sound':'מודעות פונולוגית: הצליל הפותח (שמיעה בלבד)','snd-1':'צליל פותח: אות (3 אפשרויות)','snd-2':'צליל פותח: אות (4 אפשרויות)','snd-3':'צליל פותח: הברה',
  'write-spell':'כתיב: שומעים מילה וכותבים מאותיות','spell-1':'כתיב: מילים של 2-3 אותיות','spell-2':'כתיב: מילים של 4 אותיות','spell-3':'כתיב: מילים של 5+ אותיות',
  'read-flu':'שטף קריאה: מילים ב-45 שניות (שיא אישי)','read-rhyme':'מודעות פונולוגית: חרוזים (שומעים מילה ובוחרים מילה שמתחרזת)','write-trace':'כתיבת אותיות (כולל אותיות סופיות)',
@@ -9647,14 +9697,15 @@ const SKILLS={'read-nik':'סולם הניקוד: הברות ומילים','nik-1
 
 /* ---------- registration ---------- */
 const ACTS={
- read:[{id:'read-nik',name:'סֻלַּם הַנִּקּוּד',icon:()=>'<span class="gp-ic">בָּ</span>',run:nikMenu},
+ read:[{id:'nik-mix',name:'חוֹזְרִים עַל הַנִּקּוּד',icon:()=>'<span class="gp-ic">אֶ</span>',run:nikMixRound},
+  {id:'read-nik',name:'סֻלַּם הַנִּקּוּד',icon:()=>'<span class="gp-ic">בָּ</span>',run:nikMenu},
   {id:'read-sound',name:'מָה שׁוֹמְעִים בַּהַתְחָלָה?',icon:()=>'<span style="font-size:34px">👂</span>',run:back=>sndRound(back)},
   {id:'read-flu',name:'מֵרוֹץ מִלִּים',icon:()=>'<span style="font-size:34px">⏱️</span>',noMenu:true,run:race},
   {id:'read-rhyme',name:'מִלִּים מִתְחָרְזוֹת',icon:()=>'<span style="font-size:34px">🎵</span>',run:rhyRound}],
  write:[{id:'write-spell',name:'כּוֹתְבִים מִלִּים',icon:()=>T.X.abc,run:back=>spell(back)}]};
 function addAct(bid,a){const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;b.acts.push(a);T.ACT[a.id]=a;a.b=b;}
 function register(){Object.entries(ACTS).forEach(([bid,as])=>as.forEach(a=>addAct(bid,a)));}
-window.GAPS={register,ACTS,WD,parse,hi,level,nikMenu,nikRound,nikIntro,nikQ,RUNG,sndQ,sndRound,spell,race,raceRun,RHY,rhyQ,rhyRound,speakList,FINALS,finNote,STORIES,STORY_Q,SKILLS,sameSound,
+window.GAPS={register,ACTS,WD,parse,hi,level,nikMixQ,nikMixRound,nikMenu,nikRound,nikIntro,nikQ,RUNG,sndQ,sndRound,spell,race,raceRun,RHY,rhyQ,rhyRound,speakList,FINALS,finNote,STORIES,STORY_Q,SKILLS,sameSound,
   set dict(v){dict=v;dictTried=true;}};
 })();
 
@@ -10166,7 +10217,7 @@ const FIRST='אֵיזֶה מֵאֵלֶּה קָרָה קֹדֶם?',FIRSTP='אי�
 const FIRSTS=[[FIRST,FIRSTP],['מָה מִכָּל אֵלֶּה קָרָה רִאשׁוֹן?','מה מכל אלה קרה ראשון?'],['מִבֵּין שְׁלוֹשֶׁת אֵלֶּה, מָה קָרָה קֹדֶם?','מבין שלושת אלה, מה קרה קודם?']];
 /* #1457 the three choices are the events to put in order, so every wording says "of these" (the old "the first thing in the story" / "before everyone" were wrong: in 11 of 13 stories the answer is not the story's first line) */
 let STN=0;
-const ST=(lv,t,tp,spr,s,p,q,g)=>{const n=STN++,f=FIRSTS[n%3];return {lv,t,tp,spr,s,p,gk:g&&g[0],goal:g&&g[1],q:q.map(x=>x[0]==='seq'?['seq',f[0],f[1],x[1],x[2]]:(n%2&&/^לָמָּה /.test(x[1]))?[x[0],x[1].replace(/^לָמָּה /,'מַדּוּעַ '),x[2].replace(/^למה /,'מדוע '),x[3],x[4]]:x)};};
+const ST=(lv,t,tp,spr,s,p,q,g)=>{const n=STN++,f=FIRSTS[n%3];return {lv,t,tp,spr,s,p,gk:g&&g[0],goal:g&&g[1],q:q.map(x=>x[0]==='seq'?['seq',f[0],f[1],x[1],x[2]]:(n%2&&/^לָמָּה /.test(x[1]))?[x[0],x[1].replace(/^לָמָּה /,'מַדּוּעַ '),x[2].replace(/^למה /,'מדוע '),x[3],x[4],x[5]]:x)};};
 const stories=[
 /* level 1: 4 sentences */
 ST(1,'הַכַּדּוּר שֶׁל נוֹעַם','הכדור של נועם',['ball','🥅'],
@@ -10209,7 +10260,7 @@ ST(1,'אַרְמוֹן בַּחוֹל','ארמון בחול',['🏖️','wave'],
  ['נוֹעַם וְאַבָּא הָלְכוּ לַחוֹף.','הֵם בָּנוּ אַרְמוֹן מֵחוֹל רָטֹב.','גַּל גָּדוֹל הִגִּיעַ וְהָרַס אֶת הָאַרְמוֹן.','נוֹעַם צָחַק: "נִבְנֶה אַרְמוֹן חָדָשׁ, רָחוֹק מֵהַמַּיִם!"'],
  ['נועם ואבא הלכו לחוף.','הם בנו ארמון מחול רטוב.','גל גדול הגיע והרס את הארמון.','נועם צחק: "נבנה ארמון חדש, רחוק מהמים!"'],
  [['lit','מִמָּה בָּנוּ אֶת הָאַרְמוֹן?','ממה בנו את הארמון?','מֵחוֹל',['מִקֻּבִּיּוֹת','מִקַּרְטוֹן']],['seq','הֵם בָּנוּ אַרְמוֹן',['גַּל הָרַס אֶת הָאַרְמוֹן','נוֹעַם צָחַק']],
-  ['les','לָמָּה הָאַרְמוֹן הֶחָדָשׁ יִהְיֶה רָחוֹק מֵהַמַּיִם?','למה הארמון החדש יהיה רחוק מהמים?','כְּדֵי שֶׁהַגַּלִּים לֹא יַהַרְסוּ אוֹתוֹ',['כְּדֵי שֶׁיִּהְיֶה חַם','כְּדֵי לִרְאוֹת דָּגִים']]],
+  ['les','לָמָּה הָאַרְמוֹן הֶחָדָשׁ יִהְיֶה רָחוֹק מֵהַמַּיִם?','למה הארמון החדש יהיה רחוק מהמים?','כְּדֵי שֶׁהַגַּלִּים לֹא יַהַרְסוּ אוֹתוֹ',['כְּדֵי שֶׁיִּהְיֶה חַם','כְּדֵי לִרְאוֹת דָּגִים'],2]],
  ['value','לומדים מטעות: בונים שוב, רחוק מהגלים']),
 ST(1,'הַסַּל הָרִאשׁוֹן','הסל הראשון',['🏀','🧺'],
  ['דָּנִי זָרַק כַּדּוּר לַסַּל, וְהַכַּדּוּר נָפַל.','הוּא זָרַק שׁוּב, וְשׁוּב לֹא הִצְלִיחַ.','אַבָּא אָמַר: "תִּסְתַּכֵּל עַל הַסַּל וְתִזְרֹק."','דָּנִי זָרַק, וְהַכַּדּוּר נִכְנַס!'],
@@ -10289,7 +10340,7 @@ ST(3,'גֶּשֶׁר לַמְּכוֹנִיּוֹת','גשר למכוניות',[
  ['לְנוֹעַם יֵשׁ הַרְבֵּה מְכוֹנִיּוֹת קְטַנּוֹת.','הוּא רָצָה שֶׁהֵן יַעַבְרוּ מֵעַל "נָהָר" שֶׁל שָׁטִיחַ כָּחֹל.','קֹדֶם הוּא בָּנָה גֶּשֶׁר מִנְּיָר, אֲבָל הַגֶּשֶׁר נִקְרַע.','אַחַר כָּךְ הוּא בָּנָה גֶּשֶׁר מִסְּפָרִים וְקֶרֶשׁ.','הַמְּכוֹנִיּוֹת עָבְרוּ עַל הַגֶּשֶׁר, אַחַת אַחֲרֵי הַשְּׁנִיָּה.','נוֹעַם אָמַר: "אֲנִי מְהַנְדֵּס!"'],
  ['לנועם יש הרבה מכוניות קטנות.','הוא רצה שהן יעברו מעל "נהר" של שטיח כחול.','קודם הוא בנה גשר מנייר, אבל הגשר נקרע.','אחר כך הוא בנה גשר מספרים וקרש.','המכוניות עברו על הגשר, אחת אחרי השנייה.','נועם אמר: "אני מהנדס!"'],
  [['lit','מִמָּה הָיָה הַגֶּשֶׁר הָרִאשׁוֹן?','ממה היה הגשר הראשון?','מִנְּיָר',['מִסְּפָרִים','מִקֻּבִּיּוֹת']],['seq','הַגֶּשֶׁר מִנְּיָר נִקְרַע',['נוֹעַם בָּנָה גֶּשֶׁר מִסְּפָרִים','הַמְּכוֹנִיּוֹת עָבְרוּ']],
-  ['les','לָמָּה הַגֶּשֶׁר הַשֵּׁנִי הָיָה טוֹב יוֹתֵר?','למה הגשר השני היה טוב יותר?','כִּי הוּא הָיָה חָזָק יוֹתֵר',['כִּי הוּא הָיָה כָּחֹל','כִּי הוּא הָיָה קָטָן']]],
+  ['les','לָמָּה הַגֶּשֶׁר הַשֵּׁנִי הָיָה טוֹב יוֹתֵר?','למה הגשר השני היה טוב יותר?','כִּי הוּא הָיָה חָזָק יוֹתֵר',['כִּי הוּא הָיָה כָּחֹל','כִּי הוּא הָיָה קָטָן'],2]],
  ['sci','גשר צריך חומר חזק: נייר נקרע, קרש מחזיק']),
 ST(3,'חֲבֵרִים לֹא רְגִילִים','חברים לא רגילים',['dog','cat'],
  ['בַּבַּיִת שֶׁל אָבִיב גָּרִים כֶּלֶב וַחֲתוּלָה.','בַּהַתְחָלָה הֵם לֹא אָהֲבוּ זֶה אֶת זֶה.','הַכֶּלֶב נָבַח, וְהַחֲתוּלָה בָּרְחָה.','לַיְלָה אֶחָד הָיָה קַר מְאוֹד.','בַּבֹּקֶר אָבִיב מָצָא אוֹתָם יְשֵׁנִים יַחַד עַל הַשָּׁטִיחַ.','מֵאָז הֵם חֲבֵרִים.'],
@@ -10381,7 +10432,7 @@ ST(5,'הַדּוֹלְפִין בָּרֶשֶׁת','הדולפין ברשת',['�
  ['בַּבֹּקֶר נוֹעַם וְאַבָּא הָלְכוּ לְטַיֵּל עַל שְׂפַת הַיָּם.','פִּתְאוֹם הֵם רָאוּ דּוֹלְפִין קָטָן לְיַד הַחוֹף.','הַדּוֹלְפִין הִסְתַּבֵּךְ בְּרֶשֶׁת דַּיָּגִים יְשָׁנָה.','אַבָּא אָמַר: "לֹא מוֹשְׁכִים אוֹתוֹ בְּעַצְמֵנוּ. צָרִיךְ לִקְרֹא לְעֶזְרָה."','הוּא הִתְקַשֵּׁר לְמַצִּילִים.','אַחֲרֵי זְמַן קָצָר הִגִּיעוּ שְׁנֵי מַצִּילִים בְּסִירָה.','הֵם חָתְכוּ אֶת הָרֶשֶׁת בִּזְהִירוּת.','הַדּוֹלְפִין שָׂחָה לַמַּיִם הָעֲמֻקִּים וְקָפַץ גָּבוֹהַּ.','נוֹעַם אָמַר: "זֹאת הָיְתָה הַתּוֹדָה שֶׁלּוֹ!"'],
  ['בבוקר נועם ואבא הלכו לטייל על שפת הים.','פתאום הם ראו דולפין קטן ליד החוף.','הדולפין הסתבך ברשת דייגים ישנה.','אבא אמר: "לא מושכים אותו בעצמנו. צריך לקרוא לעזרה."','הוא התקשר למצילים.','אחרי זמן קצר הגיעו שני מצילים בסירה.','הם חתכו את הרשת בזהירות.','הדולפין שחה למים העמוקים וקפץ גבוה.','נועם אמר: "זאת הייתה התודה שלו!"'],
  [['lit','בַּמֶּה הִסְתַּבֵּךְ הַדּוֹלְפִין?','במה הסתבך הדולפין?','בְּרֶשֶׁת',['בְּחֶבֶל','בִּשְׂמִיכָה']],['seq','אַבָּא הִתְקַשֵּׁר לְמַצִּילִים',['הַמַּצִּילִים חָתְכוּ אֶת הָרֶשֶׁת','הַדּוֹלְפִין קָפַץ']],
-  ['les','לָמָּה אַבָּא לֹא מָשַׁךְ אֶת הַדּוֹלְפִין בְּעַצְמוֹ?','למה אבא לא משך את הדולפין בעצמו?','כְּדֵי לֹא לִפְגֹּעַ בּוֹ',['כִּי הוּא פָּחַד מִמַּיִם','כִּי הוּא רָצָה לָלֶכֶת הַבַּיְתָה']]],
+  ['les','לָמָּה אַבָּא לֹא מָשַׁךְ אֶת הַדּוֹלְפִין בְּעַצְמוֹ?','למה אבא לא משך את הדולפין בעצמו?','כְּדֵי לֹא לִפְגֹּעַ בּוֹ',['כִּי הוּא פָּחַד מִמַּיִם','כִּי הוּא רָצָה לָלֶכֶת הַבַּיְתָה'],3]],
  ['value','חיה שנתקעה: לא מושכים, קוראים לעזרה']),
 ST(5,'הַתִּזְמֹרֶת שֶׁל הַכִּתָּה','התזמורת של הכיתה',['🥁','🎸'],
  ['הַכִּתָּה שֶׁל נוֹעַם הֵכִינָה הוֹפָעָה לַהוֹרִים.','כָּל יֶלֶד קִבֵּל כְּלִי נְגִינָה.','נוֹעָה קִבְּלָה חָלִיל, אִיתַי קִבֵּל גִּיטָרָה, וְנוֹעַם קִבֵּל תֹּף.','הַמּוֹרָה אָמְרָה: "הַתֹּף שׁוֹמֵר עַל הַקֶּצֶב שֶׁל כֻּלָּם."','בַּהוֹפָעָה נוֹעַם הִתְרַגֵּשׁ וְתוֹפֵף מַהֵר יוֹתֵר מִכֻּלָּם.','כָּל הַתִּזְמֹרֶת הִתְבַּלְבְּלָה.','נוֹעַם נָשַׁם עָמֹק וְהִקְשִׁיב לַגִּיטָרָה.','הוּא חָזַר לְתוֹפֵף לְאַט, וְכֻלָּם נִגְּנוּ שׁוּב יַחַד.','בַּסּוֹף הַהוֹרִים מָחֲאוּ כַּפַּיִם חָזָק.'],
@@ -10689,7 +10740,7 @@ function nextStory(){const L=level('story');const at=R.stories.filter(x=>x.lv===
 function story(back,k){const sto=k!=null?R.stories[k]:nextStory();
   /* the shared story screen (talents.js, #355): read first, listen later; 📖 back to the story from every question */
   T.storyScreen({act:'story-new',id:'rb2-st-'+sto.id,title:nk(sto.t,sto.tp),name:sto.t,tp:sto.tp,goal:sto.goal,spr:sto.spr.map(x=>pic(x)),lines:sto.s.map((x,i)=>nk(x,sto.p[i])),vl:sto.s,hw:sto.hw,
-    q:sto.q.map(([,q,qp,a,ds])=>({pr:nk(q,qp,1),say:T.spk(q),a,ds})),back,end:(err,heard)=>{if(window.LEARN)try{LEARN.seen('rb-story',sto.t,!err,heard);}catch(e){}}});}
+    q:sto.q.map(([,q,qp,a,ds,ev])=>({pr:nk(q,qp,1),say:T.spk(q),a,ds,ev})),back,end:(err,heard)=>{if(window.LEARN)try{LEARN.seen('rb-story',sto.t,!err,heard);}catch(e){}}});}
 
 /* ---- writing: a mixed graded session (copy, dictation, missing letter, sentence order) ---- */
 const mixKey=(kind,it)=>kind+':'+(it.w||it.t);
@@ -11330,9 +11381,9 @@ function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
 let CUR=null;
-function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;O.setScreen('sTal','valley',back);const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);if(opts.coach)coach(opts.coach);
-  const show=()=>{T.hudT(title,T.progressBar(i,tasks.length));wrap.innerHTML='';CUR=tasks[i](wrap,done);};
-  function done(e,el){err+=e;const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
+function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;EVM.md='lesson';EVM.ls=id;O.setScreen('sTal','valley',back);const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);if(opts.coach)coach(opts.coach);
+  const show=()=>{T.hudT(title,T.progressBar(i,tasks.length));wrap.innerHTML='';EVM.po='';EVM.t0=Date.now();CUR=tasks[i](wrap,done);};
+  function done(e,el){err+=e;if(e>0)ev('cwrong',{q:i,n:e});const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<tasks.length)show();else finish();},D(e>=2?2200:1400));}
   function finish(){CUR=null;const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
     const was=fin(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);
@@ -11354,12 +11405,12 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 
 /* #1561 the help ladder on a board: 1-2 the generic hints, 3 o.clue() marks the moving piece (never a target square) and returns the text
    (o.sim: a similar one solved together instead, under that header), 4 answer() shows the move and ends the task */
-const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',exHead:o.sim?HELP.BT.same:HELP.BT.clue,example:o.clue,answer:o.answer}):null;if(a)a.wrong=o.wrong;return a;};
+let HAUTO=0;const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',exHead:o.sim?HELP.BT.same:HELP.BT.clue,example:o.clue&&((...x)=>{ev('chint',{k:'c',sec:evSec(),po:EVM.po});return o.clue(...x);}),answer:o.answer&&((...x)=>{ev('chint',{k:HAUTO?'u':'a',sec:evSec(),po:EVM.po});return o.answer(...x);})}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
   const el=boardEl(null);el.classList.add('mini');paint(el,b,{sel:s2,dots:reach(b,s2)});return el.outerHTML;}
 /* after a wrong try: the 2nd one offers the help by itself, the last one shows the answer */
-const helpAfter=(hb,errs,max,end)=>{if(errs>=max){if(hb&&hb.el.isConnected)hb.answer();else end();}else if(errs===2&&hb)hb.offer();};
+const helpAfter=(hb,errs,max,end)=>{if(errs>=max){if(hb&&hb.el.isConnected){HAUTO=1;try{hb.answer();}finally{HAUTO=0;}}else end();}else if(errs===2&&hb)hb.offer();};
 const helped=hb=>hb&&hb.step?1:0;
 /* how each piece looks (a clue for finding it) */
 const LOOKS={K:'לַמֶּלֶךְ יֵשׁ צְלָב קָטָן לְמַעְלָה.',Q:'לַמַּלְכָּה יֵשׁ כֶּתֶר עִם כַּדּוּרִים קְטַנִּים.',R:'הַצְּרִיחַ נִרְאֶה כְּמוֹ מִגְדָּל.',B:'לָרָץ יֵשׁ כּוֹבַע מְחֻדָּד.',
@@ -11471,11 +11522,19 @@ function captureTask(n){return (wrap,done)=>{let su=captureSetup(n);while(!su)su
 function runCapture(back){lesson('chess-capture','מָה אֶפְשָׁר לֶאֱכֹל?',[0,1,2,3,4,5].map(n=>captureTask(n)),back,{coach:COACH.capture,done:'צַיָּד אַלּוּף!',again:()=>runCapture(back)});}
 
 /* ---------- move input shared by check / mate / game: tap a piece, then a square ---------- */
+/* #2268 play events (ids and numbers only, never kid text): cshow = a position shown (po), cmove = a tap that makes (or tries) a move: ok legal or not, by k kid / a adult / f friend, pc piece, fr/to squares, po position;
+   cwrong = a wrong answer for a question (q, n); chint = a hint asked (k, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
+const EVM={md:'lesson',ls:'',po:'',t0:0};
+const ev=(k,d)=>{try{if(O.track)O.track(k,Object.assign({md:EVM.md,ls:EVM.ls},d));}catch(e){}};
+const evSec=()=>Math.max(0,Math.round((Date.now()-(EVM.t0||Date.now()))/1000));
+const evShow=po=>{EVM.po=po;EVM.t0=Date.now();ev('cshow',{po});};
+/* a game screen left before its end: one 'leave' event (the screen is gone or hidden) */
+function evLeave(el,over,d){const t=setInterval(()=>{if(over()){clearInterval(t);return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){clearInterval(t);ev('cgame',Object.assign({a:'leave'},d()));}},500);}
 function mover(el,getPos,o){let sel=null;const draw=extra=>paint(el,getPos().b,Object.assign({sel,dots:sel!=null&&o.dots?new Set(legal(getPos(),sel).map(m=>m.t)):null,chk:inCheck(getPos())?kingSq(getPos().b,getPos().t):null,last:o.last&&o.last(),hint:o.hint&&o.hint()},extra||{}));
   el.onclick=e=>{const c=e.target.closest('.cq');if(!c||o.locked())return;const s=+c.dataset.s,p=getPos();
     if(side(p.b[s])===p.t){sel=s;sfx.pop(1);draw();return;}
     if(sel==null){if(o.dead)o.dead(s);return;}const ps=pseudo(p,sel).filter(m=>m.t===s);const lg=legal(p,sel).filter(m=>m.t===s);
-    const m=lg.find(x=>!x.pr||x.pr.toUpperCase()==='Q');const from=sel;sel=null;o.onMove(m||null,ps.length>0,from,s);};
+    const m=lg.find(x=>!x.pr||x.pr.toUpperCase()==='Q');const from=sel;sel=null;ev('cmove',{ok:m?1:0,by:EVM.md==='duo'&&p.t!=='w'?'a':'k',pc:(p.b[from]||'').toLowerCase(),fr:sqName(from),to:sqName(s),po:EVM.po});EVM.t0=Date.now();o.onMove(m||null,ps.length>0,from,s);};
   return {draw,select:s=>{sel=s;draw();},get sel(){return sel;}};}
 
 /* ---------- 4. check: is the king attacked? then: save him ---------- */
@@ -11504,7 +11563,7 @@ function escapeTask(withHelp){return (wrap,done)=>{let su=null;for(let t=0;t<50&
 function runCheck(back){lesson('chess-check','שַׁח!',[isCheckTask(),isCheckTask(),escapeTask(0),escapeTask(0),escapeTask(1)],back,{coach:COACH.check,done:'שׁוֹמֵר הַמֶּלֶךְ!',again:()=>runCheck(back)});}
 
 /* ---------- 5. mate in one (hand-made puzzles) ---------- */
-function mateTask(fen){return (wrap,done)=>{let p=fromFEN(fen);const sol=mates(p);prompt(wrap,'תֵּן מָט בְּמַהֲלָךְ אֶחָד!');const msg=note(wrap);let errs=0,lock=false,hs=null;
+function mateTask(fen){return (wrap,done)=>{evShow(fen);let p=fromFEN(fen);const sol=mates(p);prompt(wrap,'תֵּן מָט בְּמַהֲלָךְ אֶחָד!');const msg=note(wrap);let errs=0,lock=false,hs=null;
   const [,def,fem]=NM[sol[0].pc];
   const end=()=>{if(lock)return;lock=true;paint(el,p.b,{sel:sol[0].f,good:new Set([sol[0].t])});msg.textContent='הִנֵּה הַמָּט.';done(2,null);};
   const miss=m=>{errs++;sfx.no();msg.textContent=m&&status(make(p,m))==='check'?'זֶה שַׁח, אֲבָל לֹא מָט. נַסֵּה שׁוּב.':m?'זֶה לֹא מָט. נַסֵּה שׁוּב.':'הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);};
@@ -11553,7 +11612,7 @@ function miniTask(sp){return (wrap,done)=>{const u=sp.u;const wk=sp.min2?sp.min2
 function runMini(back){lesson('chess-mini','מִשְׂחָקֵי הַכֵּלִים',MINI.map(miniTask),back,{coach:COACH.mini,done:'אוֹסֵף כּוֹכָבִים אַלּוּף!',again:()=>runMini(back)});}
 
 /* ---------- #1742 the opening ideas in kid words: the centre, bring out the horses and bishops, the castle ---------- */
-function goalTask(fen,txt,okPred,wrongTxt,helpTxt){return (wrap,done)=>{let p=fromFEN(fen);prompt(wrap,txt);const msg=note(wrap);let errs=0,lock=false,hs=null;
+function goalTask(fen,txt,okPred,wrongTxt,helpTxt,po){return (wrap,done)=>{evShow(po||fen);let p=fromFEN(fen);prompt(wrap,txt);const msg=note(wrap);let errs=0,lock=false,hs=null;
   const goods=legal(p).filter(okPred);const g0=goods[0];const [,def,fem]=NM[g0.pc.toUpperCase()];
   const end=()=>{if(lock)return;lock=true;paint(el,p.b,{sel:g0.f,good:new Set([g0.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
   const miss=()=>{errs++;sfx.no();msg.textContent=wrongTxt;mv.draw();helpAfter(hb,errs,3,end);};
@@ -11568,7 +11627,7 @@ const OPEN=[[START,'הַתְחֵל בָּאֶמְצַע! הָזֵז אֶת הָ�
   [OPEN_FENS.e4,'הוֹצֵא פָּרָשׁ לַמִּשְׂחָק! הוּא קוֹפֵץ מֵעַל הָרַגְלִיִּים.',m=>m.pc==='N','נַסֵּה אֶת אֶחָד הַפָּרָשִׁים.','סִמַּנְתִּי פָּרָשׁ. הוּא יָכוֹל לִקְפֹּץ אֶל הַחוּץ.'],
   [OPEN_FENS.nc6,'עַכְשָׁו הוֹצֵא רָץ! הוּא צָרִיךְ מָקוֹם לְהַחְלִיק.',m=>m.pc==='B','נַסֵּה אֶת אֶחָד הָרָצִים.','סִמַּנְתִּי רָץ. הָרַגְלִי זָז, אָז יֵשׁ לוֹ דֶּרֶךְ.'],
   [OPEN_FENS.castle,'עֲשֵׂה צְרִיחָה! הַמֶּלֶךְ זָז שְׁתַּיִם הַצִּדָּה, וְהַצְּרִיחַ קוֹפֵץ מֵעָלָיו, וְכָךְ הוּא מוּגָן.',m=>!!m.cs,'הַמֶּלֶךְ צָרִיךְ לָזוּז שְׁתַּיִם הַצִּדָּה, לְכִוּוּן הַצְּרִיחַ.','סִמַּנְתִּי אֶת הַמֶּלֶךְ. הוּא זָז שְׁתַּיִם הַצִּדָּה.']];
-function runOpen(back){lesson('chess-open','אֵיךְ מַתְחִילִים מִשְׂחָק',OPEN.map(o=>goalTask(...o)),back,{coach:COACH.open,done:'יוֹדֵעַ לְהַתְחִיל!',again:()=>runOpen(back)});}
+function runOpen(back){lesson('chess-open','אֵיךְ מַתְחִילִים מִשְׂחָק',OPEN.map((o,i)=>goalTask(...o,'o'+i)),back,{coach:COACH.open,done:'יוֹדֵעַ לְהַתְחִיל!',again:()=>runOpen(back)});}
 
 /* ---------- 6. a game against the friend's gentle bot, at levels (#1742) ---------- */
 const botMove=(p,lvl=1)=>botPick(p,lvl);
@@ -11582,9 +11641,9 @@ const TIP={mate:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּ
   cap:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּשׂ כְּלִי שֶׁאֶפְשָׁר לֶאֱכֹל בְּחִנָּם.',dev:'בַּפַּעַם הַבָּאָה נַסֵּה לְהוֹצִיא אֶת הַפָּרָשִׁים וְהָרָצִים, וְלַעֲשׂוֹת צְרִיחָה.'};
 function runGame(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים!');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
   const cz=ST(),lvl=Math.max(1,Math.min(BOT_MAX,cz.gl|0||1));coach(COACH.game);
-  let p=fromFEN(START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];const msg=h('div','lcap czmsg','אַתָּה הַלְּבָנִים. הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
+  let p=fromFEN(START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];EVM.md='game';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'game',lv:lvl,mv:rec.length,hn:hints,sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',lv:lvl});const msg=h('div','lcap czmsg','אַתָּה הַלְּבָנִים. הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
   const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);const arrow=hintArrow(el,sqOf('e2'),sqOf('e4'));litShow(el,[sqOf('e2'),sqOf('e4')]);
-  const end=res=>{over=true;lock=true;CUR=null;const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record('chess-play',st);
+  const end=res=>{if(over)return;over=true;lock=true;CUR=null;ev('cgame',Object.assign({a:'end',res},gd()));const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record('chess-play',st);
     Object.assign(cz,levelAfter(cz,res));countGame(cz,res);O.persist();
     const lv=cz.gl>lvl?LVL_UP:cz.gl<lvl?LVL_DOWN:'';
     const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הֶחָבֵר נִצֵּחַ הַפַּעַם.',sub:lv||(res==='lose'?'נְשַׂחֵק שׁוּב?':''),stars:st,gems:g,back,again:()=>runGame(back)});
@@ -11593,11 +11652,11 @@ function runGame(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲ�
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock||p.t!=='w',last:()=>last,hint:()=>hs,onMove:(m)=>{if(!m){sfx.no();mv.draw();return;}
     const p0=p,kind=goodKind(p0,m);rec.push({p:p0,m});hs=null;
     p=make(p,m);last=[m.f,m.t];arrow.remove();sfx.pop(m.cap?4:2);mv.draw();if(kind)coachSay(PRAISE[kind]);if(after())return;lock=true;msg.textContent='הֶחָבֵר חוֹשֵׁב…';
-    setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';},D(700));}});
+    setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;ev('cmove',{ok:1,by:'f',pc:b.pc.toLowerCase(),fr:sqName(b.f),to:sqName(b.t),po:''});EVM.t0=Date.now();mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';},D(700));}});
   /* the hint: the friend points at ONE of the kid's pieces ("maybe look at your knight?"); it never plays the move */
-  const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
+  const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{k:'g',sec:evSec(),n:hints});hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
   hb.onclick=()=>{sfx.pop(1);giveHint();};
-  mv.draw();
+  evLeave(el,()=>over,gd);mv.draw();
   CUR={get pos(){return p;},get lvl(){return lvl;},get hints(){return hints;},get rec(){return rec;},hint:giveHint,play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();},end};}
 /* after the game: the kid's best move of the game on its board, with the friend's one positive line */
 const bestLine=pc=>{const [,def,fem]=NM[pc.toUpperCase()];return `זֶה הַמַּהֲלָךְ הַכִּי יָפֶה שֶׁלְּךָ: ${def} שֶׁלְּךָ ${fem?'הָלְכָה':'הָלַךְ'} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה!`;};
@@ -11674,7 +11733,7 @@ function tdemo(ch,back,go){O.setScreen('sTal','valley',back);T.hudT(ch.name);con
   litShow(el,sqs,()=>setTimeout(()=>{if(!el.isConnected)return;const a=make(p,m);paint(el,a.b,{last:[m.f,m.t],chk:inCheck(a)?kingSq(a.b,a.t):null});},D(300)));
   const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);go();};wrap.appendChild(bt);CUR={solve:()=>bt.click(),demo:{p,m,sqs},coached:ch.id};}
 /* one puzzle: tap a piece, then a square. The engine decides: the intended move or any move that wins the same is right; a puzzle flagged save is "save your piece" (the prompt comes from the data, not from the engine) */
-function tactTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen);let p=p0;const G=tactGood(p0);const g0=G.good.find(g=>sqPair(g)===pz.sol)||G.good[0];const win=!pz.save;const [,def,fem]=NM[g0.pc.toUpperCase()];
+function tactTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.fen);let p=p0;const G=tactGood(p0);const g0=G.good.find(g=>sqPair(g)===pz.sol)||G.good[0];const win=!pz.save;const [,def,fem]=NM[g0.pc.toUpperCase()];
   const dang=win?-1:p0.b.findIndex((x,k)=>x&&x!=='K'&&isW(x)&&attacked(p0.b,k,'b'));
   prompt(wrap,win?ch.ask:(ch.askSave||ch.ask));const msg=note(wrap);let errs=0,lock=false,hs=null;
   const okM=m=>!!m&&G.good.some(g=>g.f===m.f&&g.t===m.t);
@@ -11743,7 +11802,7 @@ const ENDG=[
   puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/2K5/8/8/8/8/1Q6','b1b7'],['8/8/8/8/8/2K5/3Q4/k7','d2b2'],['8/8/2K5/8/k7/3Q4/8/8','c6c5'],['8/8/k1K5/6Q1/8/8/8/8','g5b5']]}];
 ENDG.forEach(t=>{COACH[t.id]=t.story;t.puz=(t.puz[0]&&t.puz[0].fen?t.puz:EP(t.puz));t.demo.fen+=' w - -';});
 /* one practice position against the defending bot: the kid moves white; only a move that still forces the goal in the moves left is accepted (so the technique is needed); a stalemate is shown and explained gently, then the move is taken back */
-function endTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen),goal=ch.goal||'mate',K=winIn(p0,6,goal);let p=p0,moves=0,errs=0,lock=false,hs=null,lastM=null,nst=0;
+function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.fen),goal=ch.goal||'mate',K=winIn(p0,6,goal);let p=p0,moves=0,errs=0,lock=false,hs=null,lastM=null,nst=0;
   const left=()=>Math.max(1,K-moves),good=()=>winMoves(p,left(),goal);
   const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
   prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
@@ -11785,7 +11844,7 @@ function dailyPick(){const cz=ST(),day=dayNo(),items=dailyItems();if(!items.leng
   if(cz.dp&&cz.dp.d<day&&!cz.dp.r&&L&&L.seen)L.seen(DBANK,cz.dp.k,false);
   const r=L&&L.pickItem?L.pickItem(DBANK,items):null;const it=r?items.find(y=>y.k===r.item.k):pick(items);cz.dp={d:day,k:it.k};O.persist();return it;}
 const dailyDone=()=>{const dp=ST().dp;return !!(dp&&dp.d===dayNo()&&dp.r);};
-function runDaily(back){const it=dailyPick();if(!it){back();return;}let e0=0;const inner=dailyTask(it);
+function runDaily(back){const it=dailyPick();if(!it){back();return;}EVM.md='lesson';EVM.ls='chess-daily';let e0=0;const inner=dailyTask(it);
   const task=(wrap,done)=>inner(wrap,(e,el)=>{e0=e;done(e,el);});
   lesson('chess-daily','הַחִידָה הַיּוֹמִית',[task],back,{coach:'הַחִידָה שֶׁל הַיּוֹם! הִיא מִפֶּרֶק שֶׁכְּבָר סִיַּמְתָּ.',done:'פָּתַרְתָּ אֶת הַחִידָה הַיּוֹמִית!',
     onEnd:()=>{const cz=ST();if(window.LEARN&&LEARN.seen)LEARN.seen(DBANK,it.k,e0===0,false);cz.dp={d:dayNo(),k:it.k,r:1};O.persist();return e0?'נִפְגֹּשׁ אֶת הַחִידָה הַזֹּאת שׁוּב בְּיוֹם אַחֵר.':'';}});
@@ -11793,16 +11852,16 @@ function runDaily(back){const it=dailyPick();if(!it){back();return;}let e0=0;con
 /* ---- two players on one device: the kid (white) and Dad or Mom (black); no bot. The friend gives a hint only when the kid asks, only on his turn ---- */
 const DUO_HI='מְשַׂחֲקִים בִּשְׁנַיִם! אַתָּה הַלְּבָנִים, וְאַבָּא אוֹ אִמָּא הַשְּׁחֹרִים. רוֹצֶה רֶמֶז? לְחַץ עַל ״רֶמֶז״.';
 function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים בִּשְׁנַיִם');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
-  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0;
+  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start'});
   const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
   const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
-  const end=res=>{over=true;hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
+  const end=res=>{if(over)return;over=true;ev('cgame',Object.assign({a:'end',res},gd()));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
     setTimeout(()=>{CUR=null;T.result({title:res==='w'?'מָט! נִצַּחְתָּ!':res==='b'?'מָט! הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});},D(900));};
   const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
-    p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
+    if(p.t==='w')kmv++;p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
     if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=200||onlyKings(p.b))return end('draw');turn();}});
-  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
-  hb.onclick=()=>{sfx.pop(1);giveHint();};mv.draw();turn();
+  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{k:'g',sec:evSec(),n:hints});hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
+  hb.onclick=()=>{sfx.pop(1);giveHint();};evLeave(el,()=>over,gd);mv.draw();turn();
   CUR={duo:true,get pos(){return p;},get hints(){return hints;},get over(){return over;},hint:giveHint,tap:sq=>el.querySelector(`[data-s="${sq}"]`).click(),
     play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();}};}
 /* ---- the chess world: the course as a path of islands; each stone = a step with its stars and sticker; the next step glows ---- */
@@ -11903,6 +11962,118 @@ Object.assign(window.CHESS,{SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyIte
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
 Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});
+})();
+
+/* ===== CHECKERS (#2392): מִשְׂחַק הַדָּמָה =====
+   A guided capture tutorial (a forced-capture demo, two guided captures), then a short game on a small 6x6 board.
+   The rules engine is pure (tested in node with synthetic positions). Roadmap: issue 2265; the games hub tile is in talents.js. */
+(()=>{'use strict';
+/* ---------- rules engine: 6x6, men step/jump diagonally forward, kings both ways, a jump is a MUST ---------- */
+const N=6;
+const START_ROWS=['.b.b.b','b.b.b.','......','......','.w.w.w','w.w.w.'];
+function fromRows(rows,t='w'){const b=[];rows.forEach(r=>[...r].forEach(c=>b.push(c==='.'?'':c)));return {b,t};}
+const mine=(pc,t)=>!!pc&&pc.toLowerCase()===t;
+const at=(r,c)=>r>=0&&r<N&&c>=0&&c<N?r*N+c:-1;
+const isKing=pc=>pc==='W'||pc==='B';
+const farRow=t=>t==='w'?0:N-1;
+function dirs(pc){const t=pc.toLowerCase(),fw=t==='w'?-1:1;return isKing(pc)?[[1,1],[1,-1],[-1,1],[-1,-1]]:[[fw,1],[fw,-1]];}
+function chains(b,s,pc,taken,start){const out=[],t=pc.toLowerCase(),r=Math.floor(s/N),c=s%N;
+  for(const [dr,dc] of dirs(pc)){const o=at(r+dr,c+dc),l=at(r+2*dr,c+2*dc);if(o<0||l<0)continue;const ob=b[o];
+    if(ob&&!mine(ob,t)&&!taken.includes(o)&&(b[l]===''||l===start)){const caps=[...taken,o];
+      const promoted=!isKing(pc)&&Math.floor(l/N)===farRow(t);
+      const deeper=promoted?[]:chains(b,l,pc,caps,start);
+      if(deeper.length)out.push(...deeper);else out.push({f:start,t:l,caps});}}
+  return out;}
+function moves(p){const b=p.b,t=p.t,jumps=[],steps=[];
+  b.forEach((pc,s)=>{if(!mine(pc,t))return;chains(b,s,pc,[],s).forEach(m=>jumps.push(m));
+    const r=Math.floor(s/N),c=s%N;for(const [dr,dc] of dirs(pc)){const d=at(r+dr,c+dc);if(d>=0&&b[d]==='')steps.push({f:s,t:d,caps:[]});}});
+  return jumps.length?jumps:steps;}
+function make(p,m){const b=p.b.slice(),pc=b[m.f];b[m.f]='';m.caps.forEach(s=>{b[s]='';});
+  b[m.t]=!isKing(pc)&&Math.floor(m.t/N)===farRow(pc.toLowerCase())?pc.toUpperCase():pc;return {b,t:p.t==='w'?'b':'w'};}
+const status=p=>moves(p).length?'':'stuck';
+/* the gentle bot: must jump when it can; otherwise avoids a step that is jumped right away; a little random */
+function botPick(p,rnd=Math.random){const ms=moves(p);if(!ms.length)return null;let best=[],bs=-1e9;
+  for(const m of ms){const a=make(p,m);const lost=moves(a).some(x=>x.caps.length);const s=m.caps.length*5-(lost?8:0)+rnd()*3;if(s>bs){bs=s;best=[m];}}
+  return best[0];}
+const ENG={N,START_ROWS,fromRows,moves,make,status,botPick};
+if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
+if(typeof window==='undefined')return;
+const O=window.OREN,T=window.TAL;if(!O||!T){return;}
+const {h,$}=O;const sfx=O.sfx,D=O.D;
+const GAME_ID='ck-game';
+/* ---------- kid text (Hebrew with nikud, no digits) ---------- */
+const TEXT={
+  demo:'אִם אֶפְשָׁר לִקְפֹּץ – חַיָּבִים לִקְפֹּץ!',
+  demo2:'קָפַצְנוּ מֵעַל הַחַיָּל וְלָקַחְנוּ אוֹתוֹ!',
+  cap1:'עַכְשָׁו אַתָּה! הַחַיָּל הַזּוֹהֵר חַיָּב לִקְפֹּץ. לִחְצוּ עָלָיו.',
+  cap1b:'יָפֶה! עַכְשָׁו לִחְצוּ עַל הַמָּקוֹם שֶׁבּוֹ הוּא נוֹחֵת.',
+  nope:'הַחַיָּל הַזֶּה לֹא יָכוֹל לָזוּז עַכְשָׁו. הַחַיָּל הַזּוֹהֵר חַיָּב לִקְפֹּץ.',
+  cap2:'עוֹד קְפִיצָה, הַפַּעַם מִצַּד אַחֵר! לִחְצוּ עַל הַחַיָּל הַזּוֹהֵר.',
+  game:'תּוֹרְךָ! זָזִים בַּאֲלַכְסוֹן קָדִימָה, צַעַד אֶחָד.',
+  blocked:'הַחַיָּל הַזֶּה לֹא יָכוֹל לָזוּז. בַּחֲרוּ חַיָּל אַחֵר.',
+  must:'יֵשׁ קְפִיצָה – חַיָּבִים לִקְפֹּץ!',
+  wait:'תּוֹר הַמַּחְשֵׁב…',
+  win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
+  end:'שִׂחַקְתָּ יָפֶה מְאֹד!'};
+/* ---------- tutorial positions (synthetic) ---------- */
+const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
+  cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
+  cap2:{rows:['.b....','......','......','....b.','...w..','..w...'],jumper:4*N+3,landing:2*N+5,decoy:5*N+2}};
+/* ---------- art ---------- */
+const piece=pc=>{const w=pc.toLowerCase()==='w';return `<svg class="ckp ${w?'w':'b'}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="52" r="40" fill="${w?'#fff8ea':'#5a3a2a'}" stroke="${w?'#b9a074':'#2a1810'}" stroke-width="6"/><circle cx="50" cy="52" r="26" fill="none" stroke="${w?'#d8c79c':'#8a6048'}" stroke-width="5"/>${isKing(pc)?`<path d="M30 60 L34 38 L44 50 L50 34 L56 50 L66 38 L70 60 Z" fill="#f2b632" stroke="#8a5a00" stroke-width="3"/>`:''}</svg>`;};
+const icon=()=>piece('w');
+function boardEl(onTap){const el=h('div','ckb');for(let r=0;r<N;r++)for(let c=0;c<N;c++){const q=h('div','cq '+((r+c)%2?'dk':'lt'));q.dataset.s=r*N+c;el.appendChild(q);}
+  el.onclick=e=>{const q=e.target.closest('.cq');if(q&&onTap)onTap(+q.dataset.s);};return el;}
+function paint(el,b,mk={}){el.querySelectorAll('.cq').forEach(q=>{const s=+q.dataset.s,pc=b[s];
+  q.className='cq '+(q.classList.contains('dk')?'dk':'lt')+(mk.sel===s?' sel':'')+(mk.must&&mk.must.has(s)?' must':'')+(mk.last&&mk.last.includes(s)?' last':'');
+  q.innerHTML=(pc?piece(pc):'')+((mk.dots&&mk.dots.has(s))?'<i class="dot"></i>':'');});}
+const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
+const ST=()=>{const s=T.S();s.ck=s.ck||{};return s.ck;};
+/* ---------- one screen: a sentence, a board, at most one button ---------- */
+let CUR=null;
+function run(back,screen){
+  const id=screen||'demo';const s=$('#sTal');O.setScreen('sTal','valley',back);T.hudT('מִשְׂחַק הַדָּמָה');s.innerHTML='';
+  const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0;const guided=id==='cap1'||id==='cap2';
+  const setText=t=>{sent.textContent=t;say(t);};
+  const bd=boardEl(tap);wrap.append(sent,bd);s.appendChild(wrap);
+  const st={screen:id,tapSq:tap,turn:()=>p.t,errs:()=>err,jumper:null,landing:null,decoy:null};CUR=st;
+  const mustSet=()=>new Set(moves(p).filter(m=>m.caps.length).map(m=>m.f));
+  const show=(mk={})=>paint(bd,p.b,Object.assign({must:p.t==='w'?mustSet():null},mk));
+  function pickMoves(sq){return moves(p).filter(m=>m.f===sq);}
+  function tap(sq){if(over||id==='demo'||p.t!=='w'||st.busy)return;const ms=moves(p);
+    if(sel!==null){const m=ms.find(x=>x.f===sel&&x.t===sq);if(m){sel=null;return doMove(m);}}
+    const mine1=pickMoves(sq);
+    if(mine1.length){sel=sq;show({sel,dots:new Set(mine1.map(m=>m.t))});sfx.pop&&sfx.pop(1);if(id==='cap1')setText(TEXT.cap1b);return;}
+    sel=null;show();if(p.b[sq]&&p.b[sq].toLowerCase()==='w'){const q=bd.querySelector(`.cq[data-s="${sq}"]`);q&&(q.classList.add('bad'),setTimeout(()=>q.classList.remove('bad'),D(600)));
+      if(guided){err++;setText(TEXT.nope);}else if(mustSet().size){err++;setText(TEXT.must);}else setText(TEXT.blocked);}}
+  function doMove(m){st.busy=true;p=make(p,m);show({last:[m.f,m.t]});sfx.pop&&sfx.pop(2);if(m.caps.length)sfx.ok&&sfx.ok(0);
+    if(p.t==='b')kidMoves++;
+    setTimeout(()=>{st.busy=false;after(m);},D(450));}
+  function after(m){if(!bd.isConnected)return;
+    if(guided){if(id==='cap1'){return setTimeout(()=>bd.isConnected&&run(back,'cap2'),D(500));}
+      return setTimeout(()=>bd.isConnected&&run(back,'game'),D(500));}
+    if(id==='demo')return;
+    if(status(p)==='stuck'||kidMoves>=24)return finish(status(p)==='stuck'&&p.t==='b');
+    if(p.t==='b'){setText(TEXT.wait);st.busy=true;setTimeout(()=>{st.busy=false;if(!bd.isConnected)return;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
+    else{setText(mustSet().size?TEXT.must:TEXT.game);}}
+  function finish(won){if(over)return;over=true;ST().done=1;sfx.build&&sfx.build();
+    setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),D(600));}
+  if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
+    const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
+    setTimeout(()=>{if(!bd.isConnected)return;const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
+  else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
+  else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);}
+}
+/* ---------- test hook: plays the right next move ---------- */
+function solve(){const c=CUR;if(!c)return;
+  if(c.screen==='demo'){const b=document.querySelector('#sTal .ckn');if(b&&!b.hidden)b.click();return;}
+  if(c.screen==='cap1'||c.screen==='cap2'){c.tapSq(c.jumper);c.tapSq(c.landing);return;}
+  if(c.busy||c.turn()!=='w')return;
+  const bd=document.querySelector('#sTal .ckb');if(!bd)return;
+  const must=[...bd.querySelectorAll('.cq.must')].map(q=>+q.dataset.s);
+  const pcs=[...bd.querySelectorAll('.cq')].filter(q=>q.querySelector('.ckp.w')).map(q=>+q.dataset.s);
+  for(const f of (must.length?must:pcs)){c.tapSq(f);const d=bd.querySelector('.cq .dot');if(d){c.tapSq(+d.parentElement.dataset.s);return;}}}
+window.CHECKERS={ENG,TEXT,run,solve,icon,get cur(){return CUR;}};
 })();
 
 /* ===== EXPLORE 2: מִצְפֵּה הַכּוֹכָבִים · גַּן הַטֶּבַע · חֲדַר הַמַּפּוֹת · לוּחַ הַשָּׁנָה · אֲתַר הַבְּנִיָּה =====
@@ -12454,6 +12625,13 @@ const SCI=[
      <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
     if(d===2&&!done){done=1;k.later(1500,k.fin);}};
   draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);},
+ again:{chg:'עַכְשָׁו מְשַׁנִּים דָּבָר אֶחָד: הָעַכְבָּר נַעֲשָׂה כָּבֵד יוֹתֵר. הַפִּיל נִשְׁאָר אוֹתוֹ דָּבָר.',q:'הֵיכָן יֵשֵׁב הָעַכְבָּר עַכְשָׁו כְּדֵי לְאַזֵּן?',a:'קָרוֹב יוֹתֵר לָאֶמְצַע',ds:['רָחוֹק יוֹתֵר מֵהָאֶמְצַע','בְּדִיּוּק בַּקָּצֶה'],
+  cap:'מַזִּיזִים אֶת הָעַכְבָּר הַכָּבֵד עַד שֶׁהַנַּדְנֵדָה יְשָׁרָה.',
+  sim:(b,k)=>{let done=0;const draw=d=>{const ang=(2-d)*9,mx=160-d*34;
+    b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>
+     <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="42" text-anchor="middle">🐭</text></g></svg>`;
+    if(d===2&&!done){done=1;k.later(1500,k.fin);}};
+  draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);}},
  why:'נַדְנֵדָה הִיא מֶנֶף. מִי שֶׁקַּל צָרִיךְ לָשֶׁבֶת רָחוֹק יוֹתֵר מֵהָאֶמְצַע, וּמִי שֶׁכָּבֵד קָרוֹב יוֹתֵר. אָז שְׁנֵיהֶם מְאֻזָּנִים.'},
 {tr:'phys',k:'ramp',name:'מִדְרוֹן',art:em('📦 ⛰️'),
  q:'רוֹצִים לְהַעֲלוֹת קֻפְסָה כְּבֵדָה לְמַעְלָה. מָה קַל יוֹתֵר?',a:'לִדְחֹף אוֹתָהּ עַל מִדְרוֹן',ds:['לְהָרִים אוֹתָהּ יָשָׁר לְמַעְלָה','אֵין הֶבְדֵּל'],
@@ -12543,16 +12721,16 @@ const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: 
  ['bio','sci-bio','בִּיּוֹלוֹגְיָה','🧬','forest','מדע: ביולוגיה (לב, ריאות, עצמות, צמחים, מחזור חיים, שרשרת מזון)'],
  ['chem','sci-chem','כִימְיָה','⚗️','valley','מדע: כימיה (מצבי צבירה, המסה, ערבוב צבעים, ניסויים עם הורה)']];
 /* one play = one lesson: predict → see → why (→ a home experiment with a parent) */
-function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false;
+function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};const L=SCI.filter(x=>x.tr===tr),n=(E.e2.sci[tr]|0)%L.length,ls=L[n],id=def.id,bg=def.bg;let right=false,X=ls;/* X: the lesson now played; #2388 a lesson with `again` is played a second time with ONE changed variable */
   O.setScreen('sTal',bg,back);const s=$('#sTal');const bar=p=>T.hudT(ls.name,T.progressBar(p,3));
-  const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,ls.k,ok,false);}catch(e){}};
-  const predict=()=>{if(O.evQ)O.evQ('x2-'+id+'|'+ls.k,{m:id,lv:0});bar(0);O.sayNow=spk('מָה אַתָּה חוֹשֵׁב? '+ls.q);s.innerHTML='';const opts=shuffle([ls.a,...ls.ds]);
-    const card=h('div','prq tqc e2pred',`<div class="e2art sm">${ls.art}</div><div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${ls.q}</div>`);const chs=h('div','chs');
-    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===ls.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
+  const seen=ok=>{try{if(window.LEARN)window.LEARN.seen('x2-'+id,X.k,ok,false);}catch(e){}};
+  const predict=()=>{if(O.evQ)O.evQ('x2-'+id+'|'+X.k,{m:id,lv:0});bar(0);O.sayNow=spk((X.chg?X.chg+' ':'')+'מָה אַתָּה חוֹשֵׁב? '+X.q);s.innerHTML='';const opts=shuffle([X.a,...X.ds]);
+    const card=h('div','prq tqc e2pred',`<div class="e2art sm">${X.art}</div>${X.chg?`<div class="e2change hintbox">${X.chg}</div>`:''}<div class="e2think">מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?</div><div class="qq">${X.q}</div>`);const chs=h('div','chs');
+    opts.forEach(o=>{const b=h('button','chb tx e2o',o);b.onclick=()=>{if(card.dataset.d)return;card.dataset.d=1;right=o===X.a;if(O.evAns)O.evAns(right,{m:id,lv:0,tr:0});seen(right);sfx.pop(2);b.classList.add('e2pick');setStep(null);
       O.later(D(900),()=>{if(card.isConnected)see();},'q');};chs.appendChild(b);});
-    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===ls.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:ls.why,reveal:()=>{},first:()=>true});
-    setStep(()=>{const b=[...chs.children].find(x=>x.textContent===ls.a);if(b)b.click();});};
-  const see=()=>{bar(1);O.sayNow=spk(ls.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${ls.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
+    card.appendChild(chs);s.appendChild(card);card.classList.add('flashin');if(T.rdQ)T.rdQ({},card);if(window.HELP&&HELP.mc)HELP.mc(s,{row:chs,ans:()=>[...chs.children].findIndex(x=>x.textContent===X.a),clue:'תַּחְשֹׁב עַל דְּבָרִים דּוֹמִים שֶׁרָאִיתָ בַּבַּיִת אוֹ בַּחוּץ.',explain:X.why,reveal:()=>{},first:()=>true});
+    setStep(()=>{const b=[...chs.children].find(x=>x.textContent===X.a);if(b)b.click();});};
+  const see=()=>{bar(1);O.sayNow=spk(X.cap);s.innerHTML='';const card=h('div','prq tqc e2simc',`<div class="lcap">${X.cap}</div>`),box=h('div','e2sim');card.appendChild(box);s.appendChild(card);card.classList.add('flashin');
     let fin=false,cur=null;const live=()=>card.isConnected;
     const k={later:(ms,f)=>O.later(D(ms),()=>{if(live())f();},'q'),
       btn:(lb,f)=>{if(cur)cur.remove();const b=h('button','bigbtn e2simbtn',`<span>${lb}</span>`);cur=b;b.onclick=()=>{if(b.disabled)return;b.disabled=true;sfx.pop(2);setStep(null);f();};card.appendChild(b);setStep(()=>b.click());return b;},
@@ -12561,8 +12739,8 @@ function sciRun(tr,def,back){const E=T.S();E.e2=E.e2||{};E.e2.sci=E.e2.sci||{};c
         let j=0;const vals=[];for(let x=mn;x<=mx;x+=st)vals.push(x);setStep(()=>{j=(j+1)%vals.length;r.value=vals[j===0?1:j];r.dispatchEvent(new Event('input'));});return r;},
       fin:()=>{if(fin||!live())return;fin=true;if(cur)cur.remove();setStep(null);const g=right?2:1;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(2);
         card.appendChild(h('div','hintbox e2verdict',right?'נִחַשְׁתָּ נָכוֹן! כָּל הַכָּבוֹד.':'הַפַּעַם זֶה הִפְתִּיעַ! עַכְשָׁו אֲנַחְנוּ יוֹדְעִים.'));
-        const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');nx.onclick=()=>{sfx.pop(2);why();};s.appendChild(nx);setStep(()=>nx.click());}};
-    ls.sim(box,k);};
+        const nx=h('button','bigbtn e2next',ICON.play+'<span>הַמְשֵׁךְ</span>');nx.onclick=()=>{sfx.pop(2);if(ls.again&&X===ls){X=Object.assign({},ls,ls.again,{k:ls.k+'-2'});predict();}else why();};s.appendChild(nx);setStep(()=>nx.click());}};
+    X.sim(box,k);};
   const why=()=>{const cards=[{art:ls.art,t:ls.why}];if(ls.par){cards.push({art:em('🧑‍🍳'),t:ls.par[0]});cards.push({art:em('👀'),t:ls.par[1]});}
     lesson({title:ls.name,bg,back,cards,then:()=>{E.e2.sci[tr]=n+1;O.persist();T.finishAct(id,right?0:1,3,right?2:1,back,()=>sciRun(tr,def,back));}});};
   predict();}
@@ -12590,7 +12768,7 @@ function register(buildingFn,groups,opt){if(done)return;done=true;const bf=build
 function kidTexts(){const out=[];const add=s=>{if(s)out.push(String(s));};
   BLD.forEach(b=>{add(b.name);add(b.blurb);b.acts.forEach(a=>{add(a.name);(a.cards||[]).forEach(c=>add(c.t));(a.bank||[]).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});});});
   for(let L=1;L<=3;L++){NAT_GRP.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});YR_HOL.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);});}
-  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});add('עַרְבֵּב');SCI_ACTS.forEach(a=>add(a.name));
+  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);if(l.again){add(l.again.chg);add(l.again.q);add(l.again.a);l.again.ds.forEach(add);add(l.again.cap);}(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});add('עַרְבֵּב');SCI_ACTS.forEach(a=>add(a.name));
   PLANETS.forEach(p=>add(p.n));Object.values(CYC).forEach(c=>{add(c.t);add(c.q);c.items.forEach(i=>add(i[1]));});INV.forEach(x=>{add(x.lbl);add(x.t);});HOL.forEach(x=>{add(x.n);add(x.t);add(x.q);});
   [CITIES,SEAS,REGIONS,CONT,OCEANS,HOOD].forEach(m=>Object.values(m).forEach(v=>add(v[0])));Object.values(MYFL).forEach(v=>add(v[0]));Object.values(BN).forEach(add);return out;}
 window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,
@@ -14300,6 +14478,28 @@ function paperQ(kind,lv,item){if(kind==='write'){const t=item||pk(PW);return Obj
 
 /* one question of any engine skill */
 function gen(sk,lv){lv=Math.max(1,Math.min(maxLv(sk),lv|0||1));if(MM[sk])return MM[sk](lv);if(sk==='wp')return wordQ(lv);if(sk==='ch')return chalQ(lv);if(sk==='pp-math')return paperQ('math',lv);if(sk==='pp-write')return paperQ('write',lv);throw new Error('no generator '+sk);}
+/* ---------- learning loops (#2388), all pure: the screens are in mathRound below ----------
+   transfer: after a round with no mistake, ONE extra question in a new context (a story for a bare sum, a bare sum for a story)
+   line: which of two near-hundred numbers is bigger, on a drawn number line (default = the close pairs: not lowered)
+   puzzle: after mastery, once a day, optional: one sum solved in two ways
+   game: a short game of 3 questions of the skill a lesson just taught */
+const ctxOf=sk=>sk==='wp'?'story':sk==='ch'?'puzzle':'bare';
+function transferQ(sk,lv){const t=sk==='wp'?'mm-dbl':'wp';const q=gen(t,Math.min(lv|0||1,maxLv(t)));return Object.assign({},q,{transfer:true,ctx:ctxOf(t),from:sk});}
+const LINE_DEFAULT=2;
+function lineQ(lv){lv=lv||LINE_DEFAULT;let a,b;do{a=ri(90,110);b=lv>=2?a+pk([-1,1])*ri(1,4):a+pk([-1,1])*ri(5,12);}while(b<90||b>110||a===b);
+  const tk=[90,95,100,105,110].map(v=>`<i style="left:${(v-88)/24*100}%"><b>${v}</b></i>`).join('');
+  const dot=(v,c)=>`<u class="${c}" style="left:${(v-88)/24*100}%"></u>`;
+  const opts=a<b?[a,b]:[b,a],sw=rnd()<.5?opts:[opts[1],opts[0]];
+  return {sk:'cmp-line',lv,key:'cl'+opts.join('_'),v:Math.max(a,b),opts:sw,ans:sw.indexOf(Math.max(a,b)),
+    html:`<div class="nl100" dir="ltr"><span class="nlrule"></span>${tk}${dot(a,'da')}${dot(b,'db')}</div>`,text:'מִי גָּדוֹל יוֹתֵר?',tip:'הַמִּסְפָּר שֶׁיוֹתֵר יָמִינָה עַל הַקַּו הוּא הַגָּדוֹל יוֹתֵר.',ex:`${Math.max(a,b)} יוֹתֵר יָמִינָה מִ-${Math.min(a,b)}, אָז הוּא גָּדוֹל יוֹתֵר.`};}
+function puzzleOffer(st,t){st=ensure(st);const d=t==null?today():t;if((st.pz|0)===d)return null;return DRILL_IDS.filter(sk=>sk!=='ch').find(sk=>zone(st.k[sk],d)==='mastered')||null;}
+function puzzleDone(st,t){st=ensure(st);st.pz=t==null?today():t;return st;}
+function puzzleQ(){let a,b;do{a=ri(6,9);b=ri(5,9);}while(a===b||a+b<=10);const v=a+b,lo=Math.min(a,b),hi=Math.max(a,b);
+  const ways=[{name:'דֶּרֶךְ הָעֶשֶׂר',lines:[`${a} + ${10-a} = 10`,`10 + ${b-(10-a)} = ?`]},{name:'דֶּרֶךְ הַכָּפוּל',lines:[`${lo} + ${lo} = ${2*lo}`,`${2*lo} + ${hi-lo} = ?`]}];
+  const exw=ways.map(w=>`<div class="pzway"><b>${w.name}</b>${w.lines.map(l=>`<div>${L(l)}</div>`).join('')}</div>`).join('');
+  return Object.assign({sk:'puzzle',lv:0,key:'pz'+a+'_'+b,ways,html:`<div class="lnx">${L(`${a} + ${b} = ?`)}</div>`,text:'אֶפְשָׁר לִפְתֹּר בִּשְׁתֵּי דְּרָכִים. מָה הַתְּשׁוּבָה?',ex:exw},numOpts(v,[v-1,v+1,v-2]),{v});}
+function gameQs(sk,lv,n){const out=[],seen=new Set();for(let g=0;g<60&&out.length<(n||3);g++){const q=gen(sk,lv);if(seen.has(q.key))continue;seen.add(q.key);out.push(q);}return out;}
+
 /* math placement ladder: easy → hard */
 const MATH_LADDER=[['mm-ten',1],['mm-dbl',1],['mm-skip',1],['mm-ten',2],['mm-dbl',2],['mm-pv',1],['mm-dbl',3],['mm-skip',2],['mm-comp',1],['mm-ten',3],['wp',2],['mm-pv',2],['mm-ten',4],['mm-comp',2],['mm-skip',3],['wp',3],['mm-pv',3],['mm-dbl',4],['mm-comp',3],['mm-ten',5],['mm-pv',4],['wp',4],['mm-comp',4],['mm-dbl',5],['mm-skip',4],['mm-pv',5],['wp',5],['mm-comp',5],['mm-skip',5]];
 
@@ -14373,6 +14573,7 @@ return {core,
   seen:(bank,key,ok,helped)=>{if(HELD[bank])HELD[bank].delete(key);const r=seen(S(),bank,key,ok,helped);BIND.after&&BIND.after();return r;},
   pickItem:(bank,items,o)=>{const hd=held(bank);const r=pickItem(S(),bank,items,Object.assign({},o,{held:new Set([...hd.keys(),...((o&&o.held)||[])])}));if(r)hd.set(r.item.k,nowFn());return r;},hash,
   merge,zone,eff,acc,isDue,placeStart,placeStep,placeDone,placeResult,
+  transferQ,ctxOf,lineQ,LINE_DEFAULT,puzzleOffer,puzzleDone,puzzleQ,gameQs,
   MM,MM_IDS,DRILL_IDS,PW,WT,SCN,WT_BY_LV,wordQ,solve,CH,CH_BY_LV,chalQ,PM,PW,paperQ,gen,count,NOUN,NAMES_M,NAMES_F,lp,vav,MATH_LADDER,KID,PAR,IV,QUICK,maxLv,dayNum,
   setMax:(sk,n)=>{MAXLV[sk]=Math.max(1,n|0);},/* #395 a mission's own top level */
   setRandom:f=>{rnd=f||Math.random;},setNow:f=>{nowFn=f||(()=>Date.now());}};})();
@@ -14480,7 +14681,7 @@ function askQ(wrap,q,i,n,title,onAns){T.hudT(title,T.progressBar(i,n));wrap.inne
     reveal:()=>{if(lock)return;lock=true;if(tries===0)onAns({ok:false,first:true,ms:Date.now()-t0},true);tries++;showEx(true);}}):null;
   function pickA(k,b){if(lock||b.disabled)return;const ms=Date.now()-t0;
     if(k===q.ans){lock=true;if(tries===0)onAns({ok:true,first:true,ms},true);b.classList.add('ok');sfx.ok(i);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);
-      if(tries){showEx();}else{if(q.chart){const c=card.querySelector('.lnhc');if(c)c.outerHTML=hundred(q.chart,true);}setTimeout(()=>onAns(null),D(q.chart?1500:900));}return;}
+      if(tries||q.ways){showEx();}else{if(q.chart){const c=card.querySelector('.lnhc');if(c)c.outerHTML=hundred(q.chart,true);}setTimeout(()=>onAns(null),D(q.chart?1500:900));}return;}
     if(tries===0)onAns({ok:false,first:true,ms},true);tries++;b.classList.add('bad');b.disabled=true;sfx.no();
     if(tries>=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected){HB.answer();showEx(true);}else showEx();}}
   T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const b=row.children[+e.key-1];if(b)b.click();}});
@@ -14503,17 +14704,31 @@ function mathRound(back){const st=ST();
   if(due.length>=2){parts=due.slice(0,3).map(c=>({sk:c.skill,lv:(st.k[c.skill]||{}).l||1}));title=KID.mix;}
   else{const a=K.pick(st,dc,{t});const b=K.pick(st,dc,{t,exclude:new Set([a.skill]),review:due.length?true:undefined});parts=[{sk:a.skill,lv:a.lv}];if(b)parts.push({sk:b.skill,lv:b.lv});title=KID[a.skill];}
   parts.forEach(p=>{p.lv=K.start(st,p.sk,p.lv);});
-  const N=6;const order=parts.length===1?Array(N).fill(0):parts.length===2?[0,0,1,0,1,0]:[0,1,2,0,1,2];
+  let N=6;const order=parts.length===1?Array(N).fill(0):parts.length===2?[0,0,1,0,1,0]:[0,1,2,0,1,2];
   /* about 1 question in 10: a quick review one level easier (a level he already passed) */
   const qs=[],seen=new Set();for(let i=0;i<N;i++){const p=parts[order[i]];const lv=p.lv>1&&KN&&Math.random()<KN.core.REVIEW?p.lv-1:p.lv;let q;for(let k=0;k<30;k++){q=C.gen(p.sk,lv);if(!seen.has(q.key))break;}seen.add(q.key);q.klv=lv;qs.push(q);}
+  /* #2388 near-hundred line: when he works on the hundred (mm-pv or mm-comp from level 3) the last question is one close pair on a number line */
+  if(parts.some(p=>(p.sk==='mm-pv'||p.sk==='mm-comp')&&p.lv>=3))qs[N-1]=Object.assign(C.lineQ(),{extra:true,title:'קַו הַמִּסְפָּרִים'});
   /* the lesson of each strategy in the round, the first time (#258) */
   const LS=window.LESSONS,lids=[...new Set(parts.map(p=>MLS[p.sk]).filter(Boolean))];
-  let i=0,err=0,s,wrap;
-  const start=()=>{i=0;err=0;O.setScreen('sTal','mount',back);s=$('#sTal');s.innerHTML='';wrap=h('div','tq lnr');s.appendChild(wrap);if(LS&&lids.length)s.appendChild(LS.againBtn(lids,back,start));if(KN)KN.begin('math',()=>wrap.isConnected&&!s.hidden);go();};
-  const ttl=()=>`${parts.length>2?title:KID[qs[i].sk]} · שָׁלָב ${qs[i].lv}`;
-  const go=()=>askQ(wrap,qs[i],i,N,ttl(),(r)=>{if(r){C.record(qs[i].sk,r.ok,r.first,r.ms);if(KN)KN.hit(kid(qs[i].sk,qs[i].klv),r.ok);if(!r.ok)err++;O.persist();return;}i++;if(i<N)go();else end();});
+  let i=0,err=0,s,wrap,xfer=false;
+  const ask=(q,j,n,title,cb,mode)=>{askQ(wrap,q,j,n,title,cb);if(window.__learn)window.__learn.mode=mode||'';};
+  /* a lesson was shown just now: a short game of 3 on that same skill comes before the round (#2388) */
+  const fresh=LS&&window.__lessons!==false?lids.filter(id=>!LS.seen(id)):[];let gameSk=fresh.length?(parts.find(p=>MLS[p.sk]===fresh[0])||{}).sk:null;
+  const game=sk=>{const gq=C.gameQs(sk,parts.find(p=>p.sk===sk).lv,3);let j=0;const gg=()=>ask(gq[j],j,gq.length,'🎮 מִשְׂחָק קָצָר · '+KID[sk],r=>{if(r){C.record(sk,r.ok,r.first,r.ms);O.persist();return;}j++;if(j<gq.length)gg();else go();},'game');gg();};
+  const start=()=>{i=0;err=0;O.setScreen('sTal','mount',back);s=$('#sTal');s.innerHTML='';wrap=h('div','tq lnr');s.appendChild(wrap);if(LS&&lids.length)s.appendChild(LS.againBtn(lids,back,start));if(KN)KN.begin('math',()=>wrap.isConnected&&!s.hidden);if(gameSk){const g=gameSk;gameSk=null;return game(g);}go();};
+  const ttl=()=>qs[i].extra?qs[i].title:`${parts.length>2?title:KID[qs[i].sk]} · שָׁלָב ${qs[i].lv}`;
+  const go=()=>ask(qs[i],i,N,ttl(),(r)=>{if(r){if(qs[i].extra){O.persist();return;}C.record(qs[i].sk,r.ok,r.first,r.ms);if(KN)KN.hit(kid(qs[i].sk,qs[i].klv),r.ok);if(!r.ok)err++;O.persist();return;}i++;if(i<N)go();else after();});
+  /* #2388 transfer: after a round with no mistake ONE more question in a new context (story <-> bare sum); it does not change the skill record */
+  function after(){if(err===0&&!xfer){xfer=true;const t=C.transferQ(parts[0].sk,parts[0].lv);t.extra=true;t.title='עוֹד אֶחָד, בְּדֶרֶךְ אַחֶרֶת';qs.push(t);N++;go();return;}end();}
+  /* #2388 optional puzzle after mastery: offered once a day, skippable; one sum, two ways */
+  function offerPuzzle(fin){T.hudT('🧩 אֶתְגָּר',T.progressBar(N,N));wrap.innerHTML='';const txt='אֶתְגָּר: אֶפְשָׁר לִפְתֹּר סְכוּם אֶחָד בִּשְׁתֵּי דְּרָכִים. רוֹצֶה לְנַסּוֹת?';
+    const box=h('div','prq tqc pzoffer',`<div class="qq">${txt}</div>`);const go1=h('button','bigbtn pzgo','<span>🧩 בּוֹא נְנַסֶּה</span>');const sk=h('button','pzskip','לֹא עַכְשָׁו');
+    go1.onclick=()=>{sfx.pop(2);ask(C.puzzleQ(),0,1,'🧩 שְׁתֵּי דְּרָכִים',r=>{if(r){O.persist();return;}fin();},'puzzle');};sk.onclick=()=>{sfx.pop(1);fin();};
+    box.append(go1,sk);wrap.appendChild(box);O.sayNow=plain(txt);T.setKey(e=>{if(e.key==='Enter')go1.click();});}
   function end(){T.setKey(null);let msg='';parts.forEach(p=>{const r=C.done(p.sk);if(r&&r.up>=2)msg='🚀 קָפַצְתָּ שְׁנֵי שְׁלַבִּים!';else if(r&&r.up===1&&!msg)msg='🎉 עָלִיתָ שָׁלָב!';});if(KN)KN.end('math');
-    T.finishAct('ln-math',err,N,0,back,()=>mathRound(back),msg||undefined);}
+    const fin=()=>T.finishAct('ln-math',err,N,0,back,()=>mathRound(back),msg||undefined);
+    if(C.puzzleOffer(st)){C.puzzleDone(st);O.persist();offerPuzzle(fin);}else fin();}
   if(LS&&lids.length)return LS.first(lids,back,start);start();}
 /* lesson cards (lessoncard.js, #258): each mental-math strategy is taught once, with an example, before its first question */
 const MLS={'mm-ten':'math-ten','mm-dbl':'math-dbl','mm-comp':'math-comp','mm-skip':'math-skip','mm-pv':'math-pv'};
@@ -15437,7 +15652,7 @@ const G={T:{
  /* reading and writing */
  'read-first':'לִמְצֹא אֶת הָאוֹת הָרִאשׁוֹנָה בַּמִּלָּה','read-pw':'לִקְרֹא מִלָּה וְלִמְצֹא אֶת הַתְּמוּנָה שֶׁלָּהּ',
  'read-wp':'לִרְאוֹת תְּמוּנָה וְלִמְצֹא אֶת הַמִּלָּה שֶׁלָּהּ','read-build':'לִבְנוֹת מִלָּה מֵאוֹתִיּוֹת','read-sent':'לִקְרֹא מִשְׁפָּט שָׁלֵם',
- 'read-voice':'לִקְרֹא מִלִּים בְּקוֹל רָם','read-rc':'לִקְרֹא וּלְהָבִין מָה קָרָה','read-nik':'לִקְרֹא אוֹתִיּוֹת עִם נִקּוּד',
+ 'read-voice':'לִקְרֹא מִלִּים בְּקוֹל רָם','read-rc':'לִקְרֹא וּלְהָבִין מָה קָרָה','read-nik':'לִקְרֹא אוֹתִיּוֹת עִם נִקּוּד','nik-mix':'לַחֲזֹר עַל כָּל הַנִּקּוּד שֶׁלָּמַדְנוּ',
  'read-sound':'לִשְׁמֹעַ אֶת הַצְּלִיל הָרִאשׁוֹן בַּמִּלָּה','read-flu':'לִקְרֹא מִלִּים מַהֵר וְנָכוֹן','read-rhyme':'אֵילוּ מִלִּים מִתְחָרְזוֹת',
  'write-trace':'לִכְתֹּב אוֹתִיּוֹת בַּדֶּרֶךְ הַנְּכוֹנָה','write-mix':'לִכְתֹּב מִלִּים וּמִשְׁפָּטִים','write-paper':'לִכְתֹּב עַל דַּף אֲמִתִּי',
  'write-spell':'לִכְתֹּב מִלִּים בְּלִי טָעֻיּוֹת',

@@ -127,7 +127,7 @@ const { chromium } = require('playwright');
   ok('P2.1 typing: that is the only button', (await btns()).length === 1, JSON.stringify(await btns()));
   // P2.2 pixel editor: 8 colours, 3 tools, one "שְׁמֹר"
   r = await p.evaluate(() => { window.TAL.ACT['art-draw'].run(() => window.OREN.showMap()); const s = document.querySelector('#sTal');
-    return { sw: s.querySelectorAll('.pxpal .sw').length, tools: [...s.querySelectorAll('.pxtools .tbtn')].map(b => b.textContent.trim()), big: [...s.querySelectorAll('.btnrow button')].map(b => b.textContent.trim()) }; });
+    return { sw: s.querySelectorAll('.pxpal .sw').length, tools: [...s.querySelectorAll('.pxtools .tbtn')].map(b => b.textContent.trim()), big: [...s.querySelectorAll('.btnrow button:not(.bwshow)')].map(b => b.textContent.trim()) }; });
   ok('P2.2 pixel editor: 8 colours', r.sw === 8, JSON.stringify(r));
   ok('P2.2 pixel editor: 3 tools', r.tools.length === 3, JSON.stringify(r.tools));
   ok('P2.2 pixel editor: one "שְׁמֹר" button', r.big.length === 1 && r.big[0] === 'שְׁמֹר', JSON.stringify(r.big));
@@ -144,7 +144,7 @@ const { chromium } = require('playwright');
     return { modes: [...s.querySelectorAll('.pmode')].map(b => b.textContent.trim()), keys: s.querySelectorAll('.piano').length, all: [...s.querySelectorAll('button')].filter(b => b.textContent.trim() !== '🔊').length }; });
   ok('P2.4 piano: a choice screen with two big buttons 🎹 / 🎵', r.modes.length === 2 && r.modes[0].includes('🎹') && r.modes[1].includes('🎵') && r.keys === 0 && r.all === 2, JSON.stringify(r));
   r = await p.evaluate(() => { document.querySelectorAll('#sTal .pmode')[0]?.click(); const s = document.querySelector('#sTal');
-    return { keys: s.querySelectorAll('.piano .pw').length, rec: /הַקְלָטָה|הַשְׁמָעָה/.test(s.textContent), songs: s.querySelectorAll('.acts .actc').length, extra: [...s.querySelectorAll('button')].filter(b => !b.closest('.piano') && b.textContent.trim() !== '🔊').length }; });
+    return { keys: s.querySelectorAll('.piano .pw').length, rec: /הַקְלָטָה|הַשְׁמָעָה/.test(s.textContent), songs: s.querySelectorAll('.acts .actc').length, extra: [...s.querySelectorAll('button')].filter(b => !b.closest('.piano') && !b.classList.contains('bwshow') && b.textContent.trim() !== '🔊').length }; });
   ok('P2.4 piano free play: keys + one save button (#1022), no recording, no song list', r.keys >= 8 && !r.rec && !r.songs && r.extra === 1, JSON.stringify(r));
   r = await p.evaluate(() => { window.TAL.ACT['mus-piano'].run(() => window.OREN.showMap()); document.querySelectorAll('#sTal .pmode')[1]?.click(); const s = document.querySelector('#sTal'); const P = window.__piano;
     const lit = [...s.querySelectorAll('.piano .next')].map(k => +k.dataset.m); const names = ['דּוֹ', 'רֶה', 'מִי', 'פָה', 'סוֹל', 'לָה', 'סִי']; return { song: !!P.song, lit, want: P.song && P.song[1][P.pos], noteText: names.filter(n => s.textContent.includes(n)) }; });
@@ -156,7 +156,7 @@ const { chromium } = require('playwright');
     r = await p.evaluate(() => { const T = window.TAL, s = T.S(); s.art = []; s.tunes = []; delete s.kpic; T.ACT['art-draw'].run(() => window.OREN.showMap());
       window.__art.paint(0, 2); window.__art.paint(17, 5); window.__art.save();
       T.ACT['mus-piano'].run(() => window.OREN.showMap()); document.querySelectorAll('#sTal .pmode')[0].click();
-      const sv = [...document.querySelectorAll('#sTal button')].filter(b => !b.closest('.piano') && b.textContent.trim() !== '🔊');
+      const sv = [...document.querySelectorAll('#sTal button')].filter(b => !b.closest('.piano') && !b.classList.contains('bwshow') && b.textContent.trim() !== '🔊');
       sv[0].click(); const empty = s.tunes.length;   // nothing played yet: nothing saved
       [60, 62, 64, 60].forEach(m => window.__piano.press(m)); sv[0].click();
       return { saveBtns: sv.length, empty, tunes: JSON.parse(JSON.stringify(s.tunes)), art: s.art.length }; });

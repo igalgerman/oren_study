@@ -12,6 +12,7 @@ import pace, lane_cost
 
 TARGET = 99.0           # owner target: the week ends at about 99 %
 BAND_LO, BAND_HI = 16.0, 18.0   # soft daily limit, points of the week per day (owner 5 Dec)
+RESERVE_DEFAULT = 3.0   # #2437: end-of-week reserve, points of the week kept free (config auto_week_reserve); the plan aims at goal - reserve
 PRIOR_COST = 0.20       # %/h per busy agent until a cost is measured
 DAY = 86400
 
@@ -29,6 +30,10 @@ def soft_limit(w0, week_reset, day_start, target=TARGET):
     """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included), inside the band."""
     days_left = max(1.0, (week_reset - day_start) / DAY)
     return max(0.0, min(max(BAND_LO, min(BAND_HI, (target - w0) / days_left)), target - w0))      # inside the band, never past the target
+
+def target_of(g):
+    """pure: the week % the plan aims at: the goal minus the end-of-week reserve (never below 0)."""
+    return max(0.0, float(g.get("target", TARGET)) - float(g.get("reserve", RESERVE_DEFAULT)))
 
 def status(week_pct, week_reset, hist, now, target=TARGET):
     """pure: {limit, used, w0, room, hours_left} for today, or None without a week reading."""
@@ -52,7 +57,7 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
     try:
         gv = dict(gv); gv["lanes"] = core_lanes
         if gv.get("stop") or gv.get("n_hi") is None: return gv
-        st = status(gv.get("week_pct"), gv.get("week_reset"), hist, now, g.get("target", TARGET))
+        st = status(gv.get("week_pct"), gv.get("week_reset"), hist, now, target_of(g))
         if st is None: return gv
         lo = int(gv.get("n_lo") or 0); hi = min(int(gv["n_hi"]), int(g.get("ceiling") or gv["n_hi"]))
         m = lane_cost.measure(hist, now)
@@ -61,8 +66,8 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
         if prev is not None and st["room"] > 0:             # a burst day (no room) drops to the floor at once; otherwise at most `step` per pass
             s = int(g.get("step", 2)); n = max(int(prev) - s, min(int(prev) + s, n))
         n = max(lo, min(n, max(hi, lo)))
-        why = (f"auto lanes: today {st['used']:.1f}% of the soft limit {st['limit']:.1f}% (day start {st['w0']:.0f}%, week {gv['week_pct']:.0f}%, target {g.get('target', TARGET):.0f}%), "
-               f"{st['hours_left']:.1f} h left, cost {cost:.2f}%/h per agent{'' if m['cost'] else ' (prior)'} -> {n} lanes (core plan {core_lanes}, was {prev})")
-        return {**gv, "lanes": n, "rule": "auto lanes", "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "cost": cost, "core": core_lanes}}
+        why = (f"auto lanes: today {st['used']:.1f}% of the soft limit {st['limit']:.1f}% (day start {st['w0']:.0f}%, week {gv['week_pct']:.0f}%, target {g.get('target', TARGET):.0f}% minus reserve {float(g.get('reserve', RESERVE_DEFAULT)):g}%), "
+               f"{st['hours_left']:.1f} h left, burn {cost:.2f}%/h per agent{'' if m['cost'] else ' (prior)'} -> {n} lanes (core plan {core_lanes}, was {prev})")
+        return {**gv, "lanes": n, "rule": "auto lanes", "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
     except Exception:
         return {**gv, "lanes": core_lanes} if isinstance(gv, dict) else gv
