@@ -1601,10 +1601,10 @@ try:
     r.live_proof_retry = lambda: (None, "LIVE check could not run (2026-12-01): rc 2")
     r.finish_issue = lambda n, text, live=None: _fin.append((n, text, live)) and False
     try:
-        r.find_pr_merged = lambda n: True
+        r.find_pr_merged = lambda n, since=None: True
         _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
         assert _res.startswith("DONE closed or merged elsewhere") and len(_fin) == 1 and _fin[0][0] == 7 and _fin[0][2][0] is None and "Merged to" in _fin[0][1], (_res, _fin)
-        _fin.clear(); r.find_pr_merged = lambda n: False
+        _fin.clear(); r.find_pr_merged = lambda n, since=None: False
         _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
         assert _res.startswith("DONE closed or merged elsewhere") and _fin == [], (_res, _fin)   # closed by hand, no merge: no gate
     finally:
@@ -1620,7 +1620,7 @@ def _pr_view(state, body, head="claude/x"):
     return lambda *a, **k: (0, json.dumps({"state": state, "body": body, "headRefName": head}))
 try:
     r.cur_repo = lambda: r.REPO
-    r.find_pr_merged = lambda n: False; r.issue_state_live = lambda n: "OPEN"
+    r.find_pr_merged = lambda n, since=None: False; r.issue_state_live = lambda n: "OPEN"
     r.gh = _pr_view("MERGED", "Fixes #2002\nFixes #2004")
     assert r.merged_elsewhere(2004, "RESULT: DONE https://github.com/%s/pull/77" % r.REPO), "merged PR with Fixes for the issue: done"
     r.gh = _pr_view("MERGED", "Fixes #5")
@@ -1628,15 +1628,15 @@ try:
     r.gh = _pr_view("OPEN", "Fixes #2004")
     assert not r.merged_elsewhere(2004, "RESULT: DONE https://github.com/%s/pull/77" % r.REPO), "an open PR is not merged"
     assert not r.merged_elsewhere(2004, "RESULT: DONE"), "DONE with no PR at all stays blocked"
-    r.find_pr_merged = lambda n: True
+    r.find_pr_merged = lambda n, since=None: True
     assert r.merged_elsewhere(2004, "RESULT: DONE"), "a merged lane/<n> PR"
-    r.find_pr_merged = lambda n: False; r.issue_state_live = lambda n: "CLOSED"
+    r.find_pr_merged = lambda n, since=None: False; r.issue_state_live = lambda n: "CLOSED"
     assert r.merged_elsewhere(1861, ""), "closed issue (1861/1862): no 'no open PR'"
 finally:
     for k, v in _sv.items(): setattr(r, k, v)
 assert issubclass(r.EndedMerged, r.Ended)
 _s = Path(r.__file__).read_text(encoding="utf-8")
-assert _s.count("merged_elsewhere(n, res)") == 2 and "isinstance(e, EndedMerged)" in _s, "both 'no open PR' sites and the Ended handler use it"
+assert _s.count("merged_elsewhere(n, res, since=started)") == 2 and "isinstance(e, EndedMerged)" in _s, "both 'no open PR' sites and the Ended handler use it"
 # batch PR with 3 Fixes + the batch issue: GitHub closes all four at merge (the runner appends the batch issue's own Fixes line)
 assert r.pr_issues("Fixes #2002\nFixes #1983\nFixes #1841\nFixes " + r.REPO + "#2004") == [2002, 1983, 1841, 2004]
 print("ok #1841 merged batch re-run is done")
@@ -1852,7 +1852,7 @@ def _ci_nopr(merged):
     saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where
     r.gh, r.run = (lambda *a, **k: (0, "")), (lambda *a, **k: (0, ""))
     r.remote.pr_where = lambda n, run=None, state="open", repo=None: (None, None, None)
-    r.remote.pr_for = lambda n, run=None, state="open": (345, "x") if (state == "merged" and merged) else (None, None)
+    r.remote.pr_for = lambda n, run=None, state="open", **kw: (345, "x") if (state == "merged" and merged) else (None, None)
     try: return r.ci_integrate(344, "wt", None, None, "abc")
     finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where = saved
 assert _ci_nopr(True)[0] == 0 and "already merged" in _ci_nopr(True)[1]
@@ -1963,7 +1963,7 @@ assert 'finish_issue(n, merge_close_text(' in _src and 'gh("issue", "close", str
 _i = _src.index('finish_issue(n, merge_close_text(')
 assert _src.rindex("deploy_main(log)", 0, _i) < _i                                     # closes only after the merge + deploy step
 _e = _src.index("    except Ended as e:", _i); _e2 = _src.index("    except Parked", _e)   # #1343: the Ended (GitHub closed it at merge) path runs the same gate
-assert "if find_pr_merged(n) or isinstance(e, EndedMerged):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
+assert "if find_pr_merged(n, started) or isinstance(e, EndedMerged):" in _src[_e:_e2] and "finish_issue(n, " in _src[_e:_e2] and "live=live_proof_retry()" in _src[_e:_e2], _src[_e:_e2]
 print("ok #652 close on merge + deploy, #744 only with a LIVE line")
 assert _pregen_popens == [], _pregen_popens          # #325: no test path launched the real pregen.js
 print("ok #325 no real pregen under tests")

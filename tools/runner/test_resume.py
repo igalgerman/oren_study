@@ -159,7 +159,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     r.remote_task = lambda n, text, *a, **k: calls["cloud"].append(text) or "RESULT: STUCK cannot"     # #289: a cloud lane resolves in the cloud
     ig = list(integ)
     r.ci_integrate = lambda *a, **k: calls.__setitem__("ci", calls["ci"] + 1) or ig.pop(0)
-    r.find_pr_merged = lambda n: True; r.deploy_main = lambda log: "deployed"; r.sync_main = lambda log=None: ""
+    r.find_pr_merged = lambda n, since=None: True; r.deploy_main = lambda log: "deployed"; r.sync_main = lambda log=None: ""
     r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
     r.live_proof = lambda *a, **k: (False, "LIVE check FAILED (test: never the real site, never a retry wait, #1378)")   # was a real smoke call into oren2/ci
     r.set_resume(n, step, stored, sha)

@@ -322,10 +322,11 @@ def retry_in(e, default=RETRY_GAP, cap=60):
     m = re.search(r"retry in (\d+) s", str(e))
     return max(1, min(int(m[1]), cap)) if m else default
 
-def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):
+def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None, merged_since=None):
     """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
     since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
     repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
+    merged_since (ISO UTC, #2245): a MERGED PR counts only when it merged at/after it (a reopened issue's older merged PR is not this run's).
     lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
     where = [repo] if repo else repos.both(REPO)
     failed = []
@@ -333,8 +334,10 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
         rc, out = run(cmd)
         if rc != 0: failed.append(out)
         return _json(rc, out, default)
+    if merged_since and "mergedAt" not in fields.split(","): fields += ",mergedAt"
     fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "")
     def fresh(p):
+        if merged_since and (p.get("mergedAt") or "") < merged_since: return False       # #2245: merged before this run = an earlier run's PR
         if not since: return True
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
@@ -385,10 +388,10 @@ def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", sin
     except ValueError as e:
         log_line(f"#{n}: {e}"); return None
 
-def pr_where(n, run=sh, state="open", repo=None):
+def pr_where(n, run=sh, state="open", repo=None, merged_since=None):
     """#792: (number, headRefName, repo) of issue n's PR, or (None, None, None)."""
     for k in range(RETRIES):                      # #2075: a refused read is retried with the guard's gap, then ReadRefused (transient, no 'no open PR')
-        try: p, rp = find_pr_repo(n, run, state, repo=repo); break
+        try: p, rp = find_pr_repo(n, run, state, repo=repo, merged_since=merged_since); break
         except ValueError as e:
             log_line(f"#{n}: {e}"); return None, None, None
         except ReadRefused as e:
@@ -396,10 +399,10 @@ def pr_where(n, run=sh, state="open", repo=None):
             _sleep(retry_in(e))                   # #2185: wait the stated seconds, not a flat gap (two processes share the slot)
     return (p["number"], p.get("headRefName"), rp) if p and p.get("number") else (None, None, None)
 
-def pr_for(n, run=sh, state="open", repo=None):
+def pr_for(n, run=sh, state="open", repo=None, merged_since=None):
     """#246: (number, headRefName) of issue n's PR, or (None, None). Use the returned branch wherever lane/<n> was assumed.
     #792: the PR may be in GAME; pr_where also returns the repo."""
-    num, br, _ = pr_where(n, run, state, repo)
+    num, br, _ = pr_where(n, run, state, repo, merged_since)
     return (num, br) if num else (None, None)
 
 def answer_after_question(comments):
