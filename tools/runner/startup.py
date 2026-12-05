@@ -95,10 +95,12 @@ def archive_role(role, is_closed, runs=None):
     return len(gone)
 
 # ---------- 1: live state by script (reads the one GitHub reader, #329: the shared cache; a gap is read through R.gh, never a raw gh call) ----------
+CACHE_MAX_AGE = 3600     # #2270: the live state reads the shared cache up to this old (s): a status line, not a gate; never 8 live gh calls
+
 def _cache():
     try:
         import ghcache
-        return ghcache.load() if ghcache.freshness()[0] == "ok" else None
+        return ghcache.load() if ghcache.freshness(max_age=CACHE_MAX_AGE)[0] == "ok" else None
     except Exception: return None
 
 def _gh(*a):
@@ -172,9 +174,14 @@ def main(argv):
     if cmd == "check":
         o = over(); print("\n".join(o) if o else "start-up files within caps"); return 1 if o else 0
     if cmd == "report": print(report()); return 0
-    if cmd == "state": print(live_state()); return 0
+    if cmd == "state":
+        import ghcache
+        with ghcache.cli_mode(): print(live_state())      # #2270: no rate-limit sleeps, GitHub waits end within ghcache.CLI_S: it finishes in seconds even while the limit marker is set
+        return 0
     if cmd == "archive":
-        c = closed_checker(); print("archived lines:", {r: archive_role(r, c) for r in ROLES}); return 0
+        import ghcache
+        with ghcache.cli_mode(): c = closed_checker()
+        print("archived lines:", {r: archive_role(r, c) for r in ROLES}); return 0
     print(__doc__); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

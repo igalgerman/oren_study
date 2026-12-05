@@ -807,4 +807,12 @@ assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg)
 st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
 assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"
 print("ok #2194")
+# ---- #2270: code-change restarts of the bridge at most once per 30 min ----
+w, st = W(), {}; CT0 = NOW - 100; old0 = fresh | {"started": CT0 - 50}
+B.watch(NOW, old0, st, alarm=w.alarm, restart=w.restart, code_ts=CT0); assert w.restarts == 1
+B.watch(NOW + 60, {**old0, **hb(60)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT0 + 30); assert w.restarts == 1, "a newer commit 1 min later waits (throttle)"
+B.watch(NOW + 1000, {**old0, **hb(1000)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT0 + 30); assert w.restarts == 1, "still inside 30 min"
+B.watch(NOW + 1900, {**old0, **hb(1900)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT0 + 30); assert w.restarts == 2, "30 min passed: the waiting commit restarts it once"
+B.watch(NOW + 1960, {**old0, **hb(1960)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT0 + 30); assert w.restarts == 2
+print("ok #2270 bridge code restart throttle")
 print("OK slack_bridge")

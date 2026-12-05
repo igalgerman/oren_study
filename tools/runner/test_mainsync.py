@@ -289,7 +289,7 @@ assert not M.restart_due({"tried": NOW}, files, NOW + 60) and M.restart_due({"tr
 # #2031: coalesced: one self-restart per 30 min unless the change is marked bug-fix
 assert not M.restart_due({}, files, NOW + 600, last_restart=NOW), "10 min after a restart: held"
 assert M.restart_due({}, files, NOW + 1801, last_restart=NOW), "30 min later: due"
-assert M.restart_due({}, files, NOW + 600, last_restart=NOW, bugfix=True), "bug-fix: at once"
+assert not M.restart_due({}, files, NOW + 600, last_restart=NOW, bugfix=True), "#2270: bug-fix waits the 30 min too"
 assert M.is_bugfix(["#1 Bug-fix: x"]) and M.is_bugfix(["bugfix y"]) and not M.is_bugfix(["add feature", ""])
 # code_tick with fakes
 diffs = {("BOOT", "HEAD"): ["tools/runner/runner.py", "FLOW.md"], ("BOOT", "origin/main"): ["tools/runner/runner.py"]}
@@ -308,7 +308,7 @@ assert M.code_tick(NOW + 16 * 60, said.append, logs.append, lambda: False) is Fa
 assert any("waits" in l and "#2031" in l for l in logs), logs
 assert M.code_tick(NOW + 46 * 60, said.append, logs.append, lambda: False) is False and any("CODE OLD" in t for t in said), said   # restart still not done after 45 min: alarm
 subj.append("Bug-fix: watchdog")
-assert M.code_tick(NOW + 52 * 60, said.append, logs.append, lambda: restarts.append(1) or True) is True and len(restarts) == 2, "bug-fix restarts inside 30 min"
+assert M.code_tick(NOW + 52 * 60, said.append, logs.append, lambda: restarts.append(1) or True) is True and len(restarts) == 2, "bug-fix restarts once the 30 min gap has passed (#2270)"
 subj.clear()
 diffs.clear()
 assert M.code_tick(NOW + 99999, said.append, logs.append, lambda: restarts.append(1)) is False and M.load()["code"] == {}, "up to date again"
