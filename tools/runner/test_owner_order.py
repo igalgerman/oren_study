@@ -95,7 +95,7 @@ import stats
 assert "OWNER-ORDER: 3 done" in stats.report([], now=T0, orders=os_) and "OWNER-ORDER" not in stats.report([], now=T0), "the status output (stats.py) shows it"
 assert "OWNER-ORDER: 3 done" in nightly.owner_order_line(cache, T0 + 100 * M), "the nightly retro shows it"
 
-# --- Alarm: an owner order open over 2 h goes to the orchestrator and the inspector, and fires once ---
+# --- Alarm: an owner order open over 2 h goes to the orchestrator only (#2356), and fires once ---
 open_ = O.orders({"open": [issue(1, 0), issue(2, 100), issue(3, 119, labels=(OO, "pack")), issue(4, 0, labels=("pack",))], "closed": []})
 assert O.overdue(open_, T0 + 119 * M) == [], "before 2 h nothing is overdue"
 assert O.overdue(open_, T0 + 121 * M) == [1] and O.overdue(open_, T0 + 221 * M) == [1, 2]
@@ -104,21 +104,22 @@ def tick(now, orders):
     return O.alarm_tick(orders, now, st, lambda w, t: sent.append((w, t)))
 assert tick(T0 + 119 * M, open_) == [] and not sent
 assert tick(T0 + 121 * M, open_) == [1]
-assert [w for w, _ in sent] == ["orchestrator", "inspector"] and all("#1" in t and "2 h" in t for _, t in sent), sent
-assert tick(T0 + 130 * M, open_) == [] and tick(T0 + 219 * M, open_) == [] and len(sent) == 2, "fires once (order 2 is not yet 2 h old)"
-assert tick(T0 + 221 * M, open_) == [2] and len(sent) == 4, "a second order alarms by itself, once"
-assert tick(T0 + 900 * M, open_) == [3] and len(sent) == 6, "the third order alarms by itself"
-assert tick(T0 + 901 * M, open_) == [] and tick(T0 + 5000 * M, open_) == [] and len(sent) == 6, "and never again"
+assert [w for w, _ in sent] == ["orchestrator"] and all("#1" in t and "2 h" in t for _, t in sent), sent
+assert tick(T0 + 130 * M, open_) == [] and tick(T0 + 219 * M, open_) == [] and len(sent) == 1, "fires once (order 2 is not yet 2 h old)"
+assert tick(T0 + 221 * M, open_) == [2] and len(sent) == 2, "a second order alarms by itself, once"
+assert tick(T0 + 900 * M, open_) == [3] and len(sent) == 3, "the third order alarms by itself"
+assert tick(T0 + 901 * M, open_) == [] and tick(T0 + 5000 * M, open_) == [] and len(sent) == 3, "and never again"
 O.save_state(st, os.path.join(os.environ["RUNNER_RUNS"], "oo.json")); assert O.load_state(os.path.join(os.environ["RUNNER_RUNS"], "oo.json")) == st, "the state survives a restart"
 assert O.load_state(os.path.join(os.environ["RUNNER_RUNS"], "none.json")) == {}
 # a hc failure is not "sent": it is tried again next time
-sent2 = []; st3 = {}
+st3 = {}; fail = [True]; got3 = []
 def bad_send(w, t):
-    if w == "inspector": raise OSError("hc down")
-    sent2.append(w)
-assert O.alarm_tick(open_, T0 + 125 * M, st3, bad_send) == [1] and sent2 == ["orchestrator"]
-assert O.alarm_tick(open_, T0 + 126 * M, st3, bad_send) == [] and sent2 == ["orchestrator"], "the orchestrator is not told twice; only the failed inspector send is retried"
-st3_ok = []; assert O.alarm_tick(open_, T0 + 127 * M, st3, lambda w, t: st3_ok.append(w)) == [1] and st3_ok == ["inspector"], "the retry reaches the inspector once"
+    if fail[0]: raise OSError("hc down")
+    got3.append(w)
+assert O.alarm_tick(open_, T0 + 125 * M, st3, bad_send) == [] and got3 == []
+fail[0] = False
+assert O.alarm_tick(open_, T0 + 127 * M, st3, bad_send) == [1] and got3 == ["orchestrator"], "the retry reaches the orchestrator once (#2356: never the inspector)"
+assert O.alarm_tick(open_, T0 + 128 * M, st3, bad_send) == [] and got3 == ["orchestrator"]
 # the watchdog runs the tick
 import watchdog
 assert callable(watchdog.owner_order_tick) and '("owner_order_tick", owner_order_tick)' in open(os.path.join(os.path.dirname(__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog runs the tick as its own step"

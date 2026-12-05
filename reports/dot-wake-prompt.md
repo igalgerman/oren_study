@@ -13,8 +13,8 @@ What each run does, in this order:
 - `FACTORY SYNC <id>` -> `ROY ACK <id>` plus the time of the run.
 - `FACTORY TASK <id> <kind> <text>` -> `ROY ACK <id>`, do the work, then `ROY RESULT <id> <short result>`.
 - Anything you need from the factory goes to `factory-from-dot` as ONE top-level line, no thread:
-  - `ROY REQUEST <id> ASK <question>` (the factory answers from live state in the thread: `FACTORY OK <id> <answer>`),
-  - `ROY REQUEST <id> ADD TASK <text>` (the factory opens an issue and answers with its link),
+  - `ROY REQUEST <id> ASK <question>` (a question, analysis or plan: the inspector answers it in the thread, not a script; for a plain status use STATUS),
+  - `ROY REQUEST <id> ADD TASK <text>` (the factory opens an issue and answers with its link; a text naming the owner, a priority, an approval or a decision also reaches the inspector),
   - `ROY REQUEST <id> STATUS` (the factory answers with the live state; a bare `ROY STATUS <id>` is NOT run).
   The <id> is 4-40 letters, digits, - or _. Read the answer from `FACTORY OK|NO <id>` in the thread of your request.
 - Never put secrets, names or play data in a line. Money, secrets, force push, merge, approvals and settings are refused by the factory: do not ask for them.
