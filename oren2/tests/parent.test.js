@@ -28,9 +28,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('after grant: all-approved note',(await p.textContent('#sPar')).includes('כל ההרשאות מאושרות'));
  // exit and wrong password
  await p.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await sleep(300);
- ok('exit lands on home with parent button',await p.evaluate(()=>!document.querySelector('#sHome').hidden)&&await p.locator('#sHome .parbtn').count()===1);
+ ok('#1005 exit lands on home, and the home has NO parent button (the parent enters from the first screen)',await p.evaluate(()=>!document.querySelector('#sHome').hidden)&&await p.locator('#sHome .parbtn').count()===0);
  await p.evaluate(()=>window.OREN.showJourney());ok('the math world screen has no reset button (#1003: no journey screen)',await p.locator('#sWorld .reset').count()===0&&await p.locator('#sMap').count()===0);await p.evaluate(()=>window.OREN.showMap());
- await p.click('#sHome .parbtn');await sleep(150);await p.fill('#pw1','nope');await p.keyboard.press('Enter');await sleep(150);ok('wrong password refused',(await p.textContent('#pgErr')).includes('שגויה')&&await p.evaluate(()=>document.querySelector('#sPar').hidden));
+ await p.evaluate(()=>window.TAL_parentGate());await sleep(150);await p.fill('#pw1','nope');await p.keyboard.press('Enter');await sleep(150);ok('wrong password refused',(await p.textContent('#pgErr')).includes('שגויה')&&await p.evaluate(()=>document.querySelector('#sPar').hidden));
  // forgot
  await p.click('.plink');await sleep(100);await p.fill('#fq','100');await p.keyboard.press('Enter');ok('forgot: wrong answer refused',(await p.textContent('#pgErr')).includes('לא'));
  await p.fill('#fq','888');await p.keyboard.press('Enter');await sleep(100);ok('forgot: back to create password',(await p.textContent('#ov h2')).includes('יצירת'));
@@ -231,5 +231,23 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const t2=await p.evaluate(()=>{const T=window.TAL;return [T.stepName('ask:round'),T.stepName('ask:nope')];});
    ok('#685 the parent\'s plan names the break in plain Hebrew',/הפסקה מהמסך/.test(t2[0])&&!/[ְ-ּ]/.test(t2[0]),t2.join(' | '));
  }
+ /* #1005 the parent comes in from the FIRST screen, also in the middle of a play day: same password, no button on the kid's home */
+ { const c2=await b.newContext(VP);await c2.addInitScript(()=>{try{if(!sessionStorage.getItem('__f1005')){sessionStorage.setItem('__f1005','1');localStorage.clear();}}catch(e){};window.__fast=true;});
+   const q=await c2.newPage();const e2=[];q.on('pageerror',e=>e2.push(e.message));
+   await q.goto(URL);await L.noCoach(q);await sleep(400);
+   await q.click('.ucard.par');await q.waitForSelector('#pw1');await q.fill('#pw1','abcd');await q.fill('#pw2','abcd');await q.press('#pw2','Enter');await q.waitForSelector('.pchoice .ucard.par');await q.click('.pchoice .ucard.par');await q.waitForSelector('#sPar:not([hidden])');
+   await q.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await sleep(300);
+   await q.evaluate(()=>window.OREN.showMap());await sleep(300);
+   ok('#1005 home of the kid: no parent button anywhere on the screen',await q.locator('#sHome .parbtn, #sHome [aria-label="כניסת הורים"]').count()===0);
+   const go=q.locator('#sHome [data-act=go]');if(await go.count()){await go.first().evaluate(e=>e.click());await sleep(500);}   /* mid-day: a mission of the day's path is open */
+   const mid=await q.evaluate(()=>({scr:(document.querySelector('.screen:not([hidden])')||{}).id,day:!!(window.TAL.S().daily&&window.TAL.S().daily.t)}));
+   await q.reload();await q.waitForSelector('#sStart:not([hidden])');await sleep(300);
+   ok('#1005 mid-day reload: the first screen shows the parent card',await q.locator('#sStart .ucard.par').count()===1,JSON.stringify(mid));
+   await q.click('#sStart .ucard.par');await q.waitForSelector('#pw1');
+   ok('#1005 mid-day: the same password is asked (login, not create)',await q.locator('#pw2').count()===0);
+   await q.fill('#pw1','abcd');await q.press('#pw1','Enter');
+   await q.waitForSelector('.pchoice .ucard',{timeout:8000});await q.locator('.pchoice .ucard.par').first().click();
+   ok('#1005 mid-day: the parent panel opens from the first screen with the same password',await q.evaluate(()=>!document.querySelector('#sPar').hidden));
+   ok('#1005 no JS errors on the first-screen entry',!e2.length,e2.slice(0,3).join(' | '));await c2.close(); }
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));
  await b.close();L.finish('parent-'+L.variant,res);})();
