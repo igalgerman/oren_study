@@ -580,6 +580,9 @@ t('1772: credit fold has spend x/y, today, reviews ok/unread, last review, balan
   for (const x of ['Credit spent 11.25 / 40 USD', 'Today 2.25 USD, 3 reviews (2 ok, 1 unread)', 'Last review: unread at 13:51', 'Balance left: about 28.75 USD (estimate)']) assert.ok(body.includes(x), x)
   const none = flat(fold(L({ ...full, credit: { ...credit, cap: null, spent_of_cap: null, balance: null, grants: null, last: null, today_usd: 0, today_ok: 0, today_unread: 0 } }), 'credit').body)
   for (const x of ['Credit spent 11.25 USD (cap unknown)', 'Today 0.00 USD, 0 reviews (0 ok, 0 unread)', 'Last review: none yet', 'Balance left: unknown']) assert.ok(none.includes(x), x)
+  // #2226 days left at pace: number, null (zero burn), and a bad value never prints infinity
+  assert.ok(flat(fold(L({ ...full, credit: { ...credit, days_left_at_pace: 14 } }), 'credit').body).includes('Runs out in about 14.0 days at the last 24 h pace (estimate)'))
+  for (const v of [null, undefined, Infinity]) { const b = flat(fold(L({ ...full, credit: { ...credit, days_left_at_pace: v } }), 'credit').body); assert.ok(b.includes('Runs out in: no estimate') && !b.includes('Infinity')) }
   assert.ok(flat(fold(L({ ...full, credit: { ...credit, last: { status: 'ok', at_local: '09:00', today: false } } }), 'credit').body).includes('Last review: ok at 09:00 (earlier day)'))
   assert.ok(flat(fold(L({ ...full, credit: { ...credit, snapshot_age_h: 30 } }), 'credit').body).includes('Balance snapshot is 30 h old (set by hand): refresh it (owner script 1951_credit_snapshot.py)'))   // #1951
 })
