@@ -493,6 +493,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     import alerts
     text = parked.night_report(*d, now) + "\n" + models_line_now(now) + "\n" + owner_order_line(None, now) + "\n" + R.silence_line(now) + "\n" + alerts.night_line()      # #844: alarm count per rule
     try:
+        import ghcache; text += "\n" + ghcache.pr_list_line(now)      # #2289: the real `gh pr list` calls per hour against the 90% drop goal
+    except Exception as e: text += f"\nPR-LIST: unavailable ({e!r})"
+    try:
         import churn; text += "\n" + churn.line_now(now)      # #2052: top causes of conflict-resolve runs
     except Exception as e: text += f"\nCONFLICTS: unavailable ({e!r})"
     try:

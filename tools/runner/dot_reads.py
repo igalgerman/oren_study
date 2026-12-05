@@ -93,6 +93,13 @@ def usage_line(now=None):
     except (OSError, IndexError): return "usage line unavailable: no daily usage report recorded yet"
     return "withheld (matched a privacy rule)" if B.scan(last, _kid_names()) else " ".join(last.split())
 
+def idle_lanes(now, path=None):
+    """#2329: idle lane-hours of the last 24 h from .runs/idle_lanes.jsonl (the watchdog writes one sample per 10 min: free lanes while ready work waits)."""
+    try: rows = [json.loads(l) for l in (path or ghcache.RUNS / "idle_lanes.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    except (OSError, ValueError): return "idle lane-hours: not recorded"
+    rows = [r for r in rows if r.get("ts", 0) >= now - 86400]
+    return f"idle lane-hours (24 h): {sum(r.get('idle', 0) for r in rows) / 6:.1f}" if rows else "idle lane-hours: not recorded"
+
 def throughput(now=None):
     """#2191 the trends numbers as counts (no issue number, title or name): merges/h (6 h), reviews and blocked-by-cause (24 h), from stats.jsonl + runner.log.
     Idle lane minutes are not recorded anywhere yet: said plainly, never guessed."""
@@ -106,7 +113,7 @@ def throughput(now=None):
     by = collections.Counter(k for _, k in trends.blocked_lines(log, now - 86400))
     return [f"merges/h: {m6 / 6:.1f} ({m6} merges in 6 h)", f"reviews {ps} pass / {fx} fix (24 h)",
             "blocked by cause (24 h): " + ("; ".join(f"{k} x{n}" for k, n in by.most_common(3)) if by else "none"),
-            "idle lane minutes: not recorded"]
+            idle_lanes(now)]
 
 def cutover_state(c, now=None):
     """#2191 the three-repos line (from the gh cache, never gh) + how many owner to-do items the watchdog last saw open."""
