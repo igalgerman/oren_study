@@ -1,0 +1,51 @@
+"""#2472: a cause code on every start and fix event, the daily CAUSES line, and the start-limit park that first checks 'already merged'.
+Run: python3 tools/runner/test_causes.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-causes-"); os.environ["OREN_TEST"] = "1"
+import causes as C
+
+# start cause: from the issue's earlier events (independent literals, not recomputed)
+ev = lambda *names: [{"issue": 7, "event": e} for e in names]
+assert C.start_cause(0, [], None) == "first"
+assert C.start_cause(2, ev("start", "worker_done"), None) == "restart"
+assert C.start_cause(2, ev("start", "review_fix", "fix_done"), None) == "review_fix"
+assert C.start_cause(2, ev("start", "resolve"), None) == "review_fix"
+assert C.start_cause(3, ev("start", "parked"), None) == "limit_park"
+assert C.start_cause(3, ev("start", "blocked"), None) == "blocked"
+assert C.start_cause(3, ev("start", "waiting"), None) == "retry"
+assert C.start_cause(3, ev("start", "retry"), None) == "retry"
+assert C.start_cause(3, ev("start", "merged"), None) == "already_merged"
+assert C.start_cause(1, ev("start"), "blocked restart") == "blocked", "an upgrade after a blocked run"
+assert C.start_cause(None, [], None) == "first"
+
+# every fix event carries a cause
+assert C.fix_cause(tfail=True, ci_rule=False) == "test"
+assert C.fix_cause(tfail=False, ci_rule=True) == "ci_rule"
+assert C.fix_cause(tfail=False, ci_rule=False) == "review"
+
+# the daily line: top causes of starts and of fix events, % of fix events with a cause
+E = [{"ts": 5, "issue": 1, "event": "start", "cause": "first"}, {"ts": 5, "issue": 2, "event": "start", "cause": "first"},
+     {"ts": 5, "issue": 3, "event": "start", "cause": "retry"}, {"ts": 5, "issue": 3, "event": "start"},
+     {"ts": 5, "issue": 1, "event": "review_fix", "cause": "review"}, {"ts": 5, "issue": 1, "event": "resolve", "cause": "conflict"},
+     {"ts": 5, "issue": 2, "event": "fix_done"}, {"ts": 0, "issue": 9, "event": "start", "cause": "first"}]
+got = C.line(E, since=1)
+assert got == "CAUSES: starts 4 (first 2, none 1, retry 1); fix events 3 (conflict 1, none 1, review 1), recorded 67%", got
+assert C.line([], 0).startswith("CAUSES: none"), C.line([], 0)
+
+# the park after the start limit checks 'already merged' first: no label, no alarm, an 'ended' event
+import fakegh; fakegh.install()
+import sys; sys.argv.append("--dry-run")
+import repos; repos.GAME = ""
+import runner as r
+seen = []
+r.remote.pr_for = lambda n, **k: (55, "lane/%d" % n) if k.get("state") == "merged" else (None, None)
+r.set_labels = lambda *a, **k: seen.append(("labels", a))
+r.tell_all = lambda *a, **k: seen.append(("tell", a))
+r.stat = lambda n, lane, event, **x: seen.append((event, x))
+r.limit_park(77, 10, "worker")
+assert not [s for s in seen if s[0] in ("labels", "tell")], seen
+assert ("ended", {"cause": "already_merged"}) in seen, seen
+seen.clear()
+r.remote.pr_for = lambda n, **k: (None, None)
+r.limit_park(78, 10, "worker")
+assert [s for s in seen if s[0] == "labels"] and [s for s in seen if s[0] == "tell"], "not merged: parked as before"
+print("test_causes OK")
