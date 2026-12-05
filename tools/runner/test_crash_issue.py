@@ -51,6 +51,16 @@ assert len(g2.filed) == 1, "a failed filing leaves no mark: the next crash files
 # a filing that itself raises never raises out of the watchdog
 h = Fake(); h.file = lambda *a: 1 / 0
 for i in range(4): h.rec("w_tick", E, T0 + i)
+# #2148: under a test (OREN_TEST=1) the default filer is never the real one: test_tick_steps crashes steps on purpose and filed junk issues #2147-#2158
+real = []; C.real_file = lambda *a: real.append(a) or 999
+tc = {}
+for i in range(5): assert C.record("t_tick", E, T0 + 700000 + i, state_file=Fake().state, counts=tc) is None
+assert real == [], "a test never reaches the real filer"
+# outside a test the default filer is the real one (the rule itself still works)
+os.environ.pop("OREN_TEST"); tc = {}
+for i in range(3): n = C.record("t_tick", E, T0 + 800000 + i, state_file=Fake().state, counts=tc)
+os.environ["OREN_TEST"] = "1"
+assert n == 999 and len(real) == 1, (n, real)
 # the watchdog hook: _step_failed calls record, step() success calls ok (source check: no live watchdog here)
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "crash_issue" in src and src.count("crash_issue") >= 2, "watchdog wires record() into _step_failed and ok() into step()"

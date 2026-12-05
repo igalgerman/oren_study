@@ -62,6 +62,7 @@ def record(name, e, now=None, file=None, state_file=None, counts=None):
             counts[name] = counts.get(name, 0) + 1
             n_now = counts[name]
         if n_now < FAILS: return None
+        if file is None and os.environ.get("OREN_TEST") == "1": return None   # #2148: a test crashes steps on purpose; it never reaches the real filer (it filed #2147-#2158)
         st = _load(state_file); key = sig(name, e)
         if now - float(st.get(key) or 0) < REPEAT_S: return None
         n = (file or real_file)(title_of(name, e), body_of(name, e, n_now), list(LABELS))
