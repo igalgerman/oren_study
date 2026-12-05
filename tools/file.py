@@ -73,6 +73,15 @@ def add_blocked_by(repo, title, body, run=None):
     import churn
     return churn.with_blocked_by(title, body, open_issues(repo, run))
 
+_DRY_N = 0
+def dry_report(kind, pl, title, body, head, dups):
+    """#2196: the one JSON object a dry run prints: a synthetic id (dry-0001 ... per run, never an issue number), what would be filed, and the duplicate check. Only GET calls ran."""
+    global _DRY_N
+    _DRY_N += 1
+    d = {"id": f"dry-{_DRY_N:04d}", "kind": kind, "repo": pl["repo"], "project": pl["project"], "labels": pl["labels"],
+         "payload": {"title": title, "body": body, **({"head": head or current_branch()} if kind == "pr" else {})}, "duplicates": dups}
+    return json.loads(scrub.scrub(json.dumps(d, ensure_ascii=False)))
+
 def main(argv=None):
     a = argparse.ArgumentParser(prog="file.py")
     a.add_argument("kind", choices=["issue", "pr", "question"])
@@ -90,13 +99,16 @@ def main(argv=None):
     if warn: print(warn, file=sys.stderr)
     pl = plan(o.kind, proj, o.title, o.body, o.label, o.head)
     if o.kind != "pr":
-        try: d = duplicates(pl["repo"], o.title) if not o.dry_run else []
-        except DuplicateCheckError as e: print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
+        try: d = duplicates(pl["repo"], o.title)
+        except DuplicateCheckError as e:
+            if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, []), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
+            print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
+        if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d]), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.kind == "issue" and not o.dry_run:
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
         if bl: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head); print(f"overlaps open {', '.join(f'#{n}' for n in bl)}: Blocked by added", file=sys.stderr)
-    if o.dry_run: print(json.dumps(pl)); return 0
+    if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")

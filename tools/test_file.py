@@ -88,4 +88,31 @@ assert lab[:3] == ["api", "-X", "POST"] and lab[3].endswith("/issues/55/labels")
 F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 0, json.dumps([{"number": 3, "title": "dup", "state": "open"}]), "")
 with contextlib.redirect_stderr(io.StringIO()):
     assert F.main(["issue", "--title", "dup", "--body", "b"]) == 2
+
+# 7 (#2196): --dry-run prints ONE JSON object (synthetic id, payload, repo, project, labels, duplicates) and calls no write command
+def dry(kind, title, existing):
+    calls = []
+    def g(args, **kw):
+        calls.append(list(args)); return subprocess.CompletedProcess(args, 0, json.dumps(existing), "")
+    F.gh = g; F._DRY_N = 0
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = F.main([kind, "--title", title, "--body", "b", "--path", "tools/file.py", "--label", "P2", "--dry-run"])
+    return rc, out.getvalue(), calls
+rc, out, calls = dry("issue", "dup", [{"number": 3, "title": "dup", "state": "closed"}])
+d = json.loads(out)                                                                              # exactly one JSON object
+assert rc == 0 and d["id"] == "dry-0001" and d["repo"] and d["project"] and "P2" in d["labels"], d
+assert d["payload"]["title"] == "dup" and d["duplicates"] == [{"number": 3, "state": "CLOSED"}], d
+assert all(c[0] == "api" and "-X" not in c for c in calls), calls                                # no write: GET only
+rc, out, calls = dry("question", "fresh", [])
+assert json.loads(out)["duplicates"] == [] and "question" in json.loads(out)["labels"]
+F._DRY_N = 0; seen = []
+for _ in range(2):
+    with contextlib.redirect_stdout(io.StringIO()) as o: F.main(["issue", "--title", "t", "--body", "b", "--dry-run"])
+    seen.append(json.loads(o.getvalue())["id"])
+assert seen == ["dry-0001", "dry-0002"], seen
+# a failing duplicate check in a dry run is reported in the object, never a write
+F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 1, "", "boom")
+with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", "t", "--body", "b", "--dry-run"]) == 0
+assert "error" in json.loads(o.getvalue())["duplicates_check"]
 print("ok")

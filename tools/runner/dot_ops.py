@@ -70,7 +70,7 @@ def commands(op, a, repo):
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],
-        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage",],
+        "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage"] + (["--dry-run"] if a.get("dry") == 1 else []),   # #2196
         "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", "")],
         "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],
         "task_executor": ["hc", "send", "executor", "[from the dot] " + a.get("text", "")],
@@ -90,15 +90,16 @@ def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, 
         return {"ok": ok, "out": out, "reason": why}
     spec = table.get(op) if isinstance(op, str) else None
     if not spec: return done(False, "op not on the allow-list")
-    if not isinstance(args, dict) or set(args) != set(spec["args"]): return done(False, "arguments do not match the allow-list entry")
-    for k, kind in spec["args"].items():
+    opt = spec.get("optional", {})
+    if not isinstance(args, dict) or not (set(spec["args"]) <= set(args) <= set(spec["args"]) | set(opt)): return done(False, "arguments do not match the allow-list entry")
+    for k, kind in {**spec["args"], **{k: v for k, v in opt.items() if k in args}}.items():
         if not TI._typed(kind, args[k]): return done(False, f"argument {k} is not a valid {kind}")
     kind = hard_stop(op, args)
     if kind:
         alarm(f"DOT OPS DENIED (#2022): op {op} hits hard stop {kind}; see the private audit log")
         msg = DENIED_MSG.format(kind=kind); return done(False, msg, out=msg, result="denied")
     rc, out = run(commands(op, args, repo or _repo()))
-    return done(rc == 0, "ok" if rc == 0 else f"exit {rc}", out[:4000])
+    return done(rc == 0, "ok" if rc == 0 else f"exit {rc}", out[:4000], result="dry" if args.get("dry") == 1 else None)
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
