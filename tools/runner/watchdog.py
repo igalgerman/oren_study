@@ -1955,9 +1955,10 @@ def credit_watch_tick():
     credit_watch.snapshot_tick(time.time(), owner_push.send, runs=R.RUNS, log=log)      # #1951: stale hand snapshot of the balance
 
 def digest_tick():
-    """#2191: the dot's morning digest, counts only, once a day outside quiet hours; posted through the bridge outbox (slack_io.py post --topic dot)."""
+    """#2191: the dot's morning digest, counts only, once a day outside quiet hours; posted through the bridge outbox (dot_digest.slack_post). A failed or refused day is logged."""
     import dot_digest; importlib.reload(dot_digest)
-    dot_digest.tick(post=lambda t: R.run([sys.executable, str(Path(__file__).resolve().parent / "slack_io.py"), "post", "--topic", "dot", "--text", t], timeout=30)[0] == 0)
+    r = dot_digest.tick(post=lambda t: dot_digest.slack_post(R.run, t))
+    if r in ("failed", "refused"): log(f"digest: {r}")
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

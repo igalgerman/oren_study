@@ -133,6 +133,13 @@ check(DG.tick(noon + 600, posts.append, sp, {}) == "done today" and DG.tick(noon
 put(noon + 86400); check(DG.tick(noon + 86400, posts.append, sp, {}) == "posted" and len(posts) == 2, "next day posts again")
 sp.unlink(); check(DG.tick(noon, lambda t: False, sp, {}) == "failed" and not sp.exists(), "a failed post does not mark the day")
 
+# 8. the real post command: --as inspector, topic dot; exit 3 (NOT VERIFIED) counts as posted
+cmds = []
+check(DG.slack_post(lambda c, timeout=0: cmds.append(c) or (0, ""), "t") and "--as" in cmds[0] and cmds[0][cmds[0].index("--as") + 1] == "inspector" and cmds[0][cmds[0].index("--topic") + 1] == "dot", "post command has --as inspector and --topic dot")
+check(DG.slack_post(lambda c, timeout=0: (3, ""), "t") is True and DG.slack_post(lambda c, timeout=0: (2, ""), "t") is False, "exit 3 counts as posted, exit 2 as failed")
+if sp.exists(): sp.unlink()
+check(DG.tick(noon, lambda t: DG.slack_post(lambda c, timeout=0: (3, ""), t), sp, {}) == "posted" and DG.tick(noon + 900, posts.append, sp, {}) == "done today", "after exit 3 the day is marked: no second digest")
+
 # 4. no power over gates or merges: the module has no write path at all
 src = inspect.getsource(DR)
 check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "owner_q.gate", "record_answer", "write_text", "merge(")), "dot_reads has no subprocess, write, gate or merge call")

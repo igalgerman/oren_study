@@ -27,6 +27,10 @@ def text(now=None):
     return (f"Morning digest: {merged} merged in 24 h, reviews {ps} pass / {fx} fix, {prs} open PRs, {len(labs)} open issues, "
             f"{bugs} open P0/P1 bugs, {sum('blocked' in l for l in labs)} blocked, {sum('ready-for-human' in l for l in labs)} waiting for the owner.")
 
+def slack_post(run, text):
+    """The real post: slack_io.py post --topic dot --as inspector (only the inspector may post). Exit 3 = NOT VERIFIED: it may still arrive, so it counts as posted (never a second digest)."""
+    return run([sys.executable, str(HERE / "slack_io.py"), "post", "--topic", "dot", "--as", "inspector", "--text", text], timeout=30)[0] in (0, 3)
+
 def tick(now=None, post=print, state=None, cfg=None):
     """-> 'posted' | 'quiet' | 'done today' | 'no data' | 'refused' | 'failed'. Never raises."""
     now = now or time.time(); path = Path(state or ghcache.RUNS / "dot_digest.json")
