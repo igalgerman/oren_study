@@ -234,19 +234,21 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  /* #1005 the parent comes in from the FIRST screen, also in the middle of a play day: same password, no button on the kid's home */
  { const c2=await b.newContext(VP);await c2.addInitScript(()=>{try{if(!sessionStorage.getItem('__f1005')){sessionStorage.setItem('__f1005','1');localStorage.clear();}}catch(e){};window.__fast=true;});
    const q=await c2.newPage();const e2=[];q.on('pageerror',e=>e2.push(e.message));
-   await q.goto(URL);await L.noCoach(q);await sleep(400);
+   await q.goto(URL);await L.noCoach(q);await q.waitForSelector('#sStart .ucard.par');
    await q.click('.ucard.par');await q.waitForSelector('#pw1');await q.fill('#pw1','abcd');await q.fill('#pw2','abcd');await q.press('#pw2','Enter');await q.waitForSelector('.pchoice .ucard.par');await q.click('.pchoice .ucard.par');await q.waitForSelector('#sPar:not([hidden])');
-   await q.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await sleep(300);
-   await q.evaluate(()=>window.OREN.showMap());await sleep(300);
+   await q.locator('#sPar .bigbtn',{hasText:'יציאה'}).click();await q.waitForSelector('#sHome:not([hidden])');
+   await q.evaluate(()=>window.OREN.showMap());await q.waitForSelector('#sHome [data-act=go]');
    ok('#1005 home of the kid: no parent button anywhere on the screen',await q.locator('#sHome .parbtn, #sHome [aria-label="כניסת הורים"]').count()===0);
-   const go=q.locator('#sHome [data-act=go]');if(await go.count()){await go.first().evaluate(e=>e.click());await sleep(500);}   /* mid-day: a mission of the day's path is open */
+   await q.locator('#sHome [data-act=go]').first().evaluate(e=>e.click());   /* mid-day: a mission of the day's path is open */
+   await q.waitForFunction(()=>{const s=document.querySelector('.screen:not([hidden])');return s&&s.id!=='sHome'&&s.id!=='sStart';},null,{timeout:15000}).catch(()=>{});
    const mid=await q.evaluate(()=>({scr:(document.querySelector('.screen:not([hidden])')||{}).id,day:!!(window.TAL.S().daily&&window.TAL.S().daily.t)}));
-   await q.reload();await q.waitForSelector('#sStart:not([hidden])');await sleep(300);
+   ok('#1005 a day mission was open before the reload (the middle of a play day)',mid.day&&mid.scr!=='sHome'&&mid.scr!=='sStart',JSON.stringify(mid));
+   await q.reload();await q.waitForSelector('#sStart:not([hidden]) .ucard.par');
    ok('#1005 mid-day reload: the first screen shows the parent card',await q.locator('#sStart .ucard.par').count()===1,JSON.stringify(mid));
    await q.click('#sStart .ucard.par');await q.waitForSelector('#pw1');
    ok('#1005 mid-day: the same password is asked (login, not create)',await q.locator('#pw2').count()===0);
-   await q.fill('#pw1','abcd');await q.press('#pw1','Enter');
-   await q.waitForSelector('.pchoice .ucard',{timeout:8000});await q.locator('.pchoice .ucard.par').first().click();
+   await L.parentLogin(q,()=>q.click('#sStart .ucard.par'),'.pchoice .ucard.par');   /* #1736 the shared login helper (waits for the screen, retries once, prints the state if it fails) */
+   await q.locator('.pchoice .ucard.par').first().click();
    ok('#1005 mid-day: the parent panel opens from the first screen with the same password',await q.evaluate(()=>!document.querySelector('#sPar').hidden));
    ok('#1005 no JS errors on the first-screen entry',!e2.length,e2.slice(0,3).join(' | '));await c2.close(); }
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));
