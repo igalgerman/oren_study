@@ -184,8 +184,13 @@ class T(unittest.TestCase):
             self.assertEqual([(p["name"], p["issues"]) for p in b["projects"]], [("main", 5), ("toy", 3)])
             self.assertEqual(b["split_check"]["mismatch"], [20])
             self.assertEqual(b["split_check"]["game_labelled"], 3)
-            self.assertFalse(b["split_check"]["alarm"])
-            self.assertEqual(b["alarms"] or [], [])
+            self.assertTrue(b["split_check"]["alarm"])   # the mismatch is the real wrong-side case
+            self.assertIn("SPLIT", [a["name"] for a in b["alarms"]])
+            self.assertIn("#20", B.split_alarm(b))
+            got = []; runs = mk({"gh_cache.json": {"ts": NOW, "open": op, "prs": []}}); B.write(runs, runs / "board.json", NOW, None, None, None, got.append)
+            self.assertEqual(len(got), 1); self.assertIn("SPLIT MISMATCH", got[0])   # sent through the alarm hook (Slack/Dot like names_alarm)
+            clean = B.build(mk({"gh_cache.json": {"ts": NOW, "open": op[:-1], "prs": []}}), NOW)
+            self.assertFalse(clean["split_check"]["alarm"]); self.assertEqual(B.split_alarm(clean), "")
         finally: os.environ.pop("PROJECTS_TOML", None)
     def test_2416_alarm_when_game_row_below_labelled(self):
         """#2416: the game row shows fewer issues than the open game-labelled ones -> alarm."""

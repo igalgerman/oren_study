@@ -2077,7 +2077,8 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
-    if alarm("NAMES-MISSING", "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
+    rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
+    if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:
             import dot_digest
             dot_digest.slack_post(R.run, text)
