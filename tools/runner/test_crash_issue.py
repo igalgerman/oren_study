@@ -1,0 +1,57 @@
+"""#1827 (4): an agent-owned watchdog step that keeps crashing goes to a worker lane as ONE issue by itself. Fake clock, fake filing.
+Run: python3 tools/runner/test_crash_issue.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json
+from pathlib import Path
+import crash_issue as C
+
+T0 = 1_800_000_000; H = 3600
+class Fake:
+    def __init__(s): s.filed = []; s.state = Path(tempfile.mkdtemp(prefix="ci-")) / "crash_issue.json"; s.c = {}; s.next = 700
+    def file(s, title, body, labels): s.filed.append((title, body, labels)); s.next += 1; return s.next
+    def rec(s, name, exc, t): return C.record(name, exc, t, file=s.file, state_file=s.state, counts=s.c)
+
+def boom():
+    raise KeyError("secret-play-detail")
+try: boom()
+except KeyError as e: E = e
+
+f = Fake()
+# fewer than 3 crashes in a row: nothing filed (a one-off error is logged by the watchdog, not an issue)
+assert f.rec("x_tick", E, T0) is None and f.rec("x_tick", E, T0 + 60) is None and f.filed == []
+# a success in between resets the count
+C.ok("x_tick", counts=f.c); assert f.rec("x_tick", E, T0 + 120) is None and f.rec("x_tick", E, T0 + 180) is None and f.filed == []
+# the 3rd in a row files ONE issue
+n = f.rec("x_tick", E, T0 + 240); assert n == 701 and len(f.filed) == 1, f.filed
+title, body, labels = f.filed[0]
+assert "x_tick" in title and "KeyError" in title, title
+assert "secret-play-detail" not in title + body, "the exception text never goes to GitHub (it may hold play data, #786)"
+assert "test_crash_issue.py" in body and "boom" in body, "the crash site (file and function) is named"
+assert "## Acceptance" in body and "Out of scope" in body
+assert {"ready-for-agent", "pack", "bug"} <= set(labels) and any(l.startswith("P") for l in labels), labels
+# not again for the same crash within 24 h, also not after more crashes
+for i in range(5): assert f.rec("x_tick", E, T0 + 300 + i * 60) is None
+assert len(f.filed) == 1
+# a watchdog reload keeps the filed mark (state file): a fresh counter still does not file again
+f2 = Fake(); f2.state = f.state
+for i in range(4): f2.rec("x_tick", E, T0 + 600 + i)
+assert f2.filed == []
+# after 24 h the same crash is filed again (the first issue was not enough)
+for i in range(3): r = f.rec("x_tick", E, T0 + 25 * H + i)
+assert len(f.filed) == 2
+# another step / another exception type = its own issue
+for i in range(3): f.rec("y_tick", E, T0 + 25 * H + 10 + i)
+assert len(f.filed) == 3 and "y_tick" in f.filed[2][0]
+# a filing failure is retried on the next crash (not marked)
+g = Fake(); g.file = lambda *a: None
+for i in range(4): g.rec("z_tick", E, T0 + i)
+g2 = Fake(); g2.state = g.state
+for i in range(3): g2.rec("z_tick", E, T0 + 100 + i)
+assert len(g2.filed) == 1, "a failed filing leaves no mark: the next crash files it"
+# a filing that itself raises never raises out of the watchdog
+h = Fake(); h.file = lambda *a: 1 / 0
+for i in range(4): h.rec("w_tick", E, T0 + i)
+# the watchdog hook: _step_failed calls record, step() success calls ok (source check: no live watchdog here)
+src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+assert "crash_issue" in src and src.count("crash_issue") >= 2, "watchdog wires record() into _step_failed and ok() into step()"
+print("ok #1827 a crashing step becomes one worker issue")

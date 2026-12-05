@@ -8,6 +8,7 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 sys.argv.append("--dry-run")
 import tester
 import runner as R, merge as MG, merge_rules as MR, mergegap
+import merged_tests; merged_tests.refusal = lambda *a, **k: ""      # #1827 (3): the merged-tools-tests step has its own test (test_merged_tests.py); here the fake PRs have no real commits
 
 H = "a" * 40
 T0DIFF = "diff --git a/oren2/x.js b/oren2/x.js\n+++ b/oren2/x.js\n+let a = 1\n"

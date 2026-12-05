@@ -1,0 +1,69 @@
+"""#1827 (4): an agent-owned script that keeps crashing goes to a worker lane by itself, as ONE issue. The watchdog runs its checks as steps
+(watchdog.step); a step that raises is logged (once per error per hour, #445) but nobody was told to fix it. Now the 3rd crash in a row of the
+same step files an issue through tools/file.py (P1 bug, pack lane, ready-for-agent: the runner starts it; the duplicate check there refuses an
+exact twin), at most once per step+exception type per 24 h; a success resets the count. State: counts in memory (a reload restarts the count), the
+filed marks in .runs/crash_issue.json (so a reload never files twice).
+Privacy (#786): the issue names the step, the exception TYPE and the crash site (file:line, function) only, never the exception text (it may
+hold play data). Never raises out of the watchdog."""
+import json, os, subprocess, sys, time, traceback
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+NOWIN = 0x08000000 if os.name == "nt" else 0       # no console window flashes (#284, test_quiet)
+FAILS = 3                       # crashes in a row before an issue
+REPEAT_S = 24 * 3600            # the same crash is filed again only after this long
+LABELS = ("P1", "bug", "ready-for-agent", "pack", "model:sonnet", "effort:high")
+_counts = globals().get("_counts") or {}          # kept across a watchdog reload of this module (same trick as the other modules)
+
+def sig(name, e): return f"{name}: {type(e).__name__}"
+
+def site(e):
+    """The crash site of the exception: 'file.py:LINE in function' of the innermost frame, never the message."""
+    fr = traceback.extract_tb(e.__traceback__)
+    return f"{Path(fr[-1].filename).name}:{fr[-1].lineno} in {fr[-1].name}" if fr else "unknown"
+
+def _load(path):
+    try: return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def _save(path, st):
+    try: Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+
+def ok(name, counts=None):
+    """A step that ran fine: its crash count starts again."""
+    (counts if counts is not None else _counts).pop(name, None)
+
+def title_of(name, e): return f"Watchdog step {name} keeps crashing: {type(e).__name__}"
+
+def body_of(name, e, n):
+    return (f"The watchdog step `{name}` raised `{type(e).__name__}` {n} times in a row (crash site: {site(e)}). Nothing else was told to fix it, so it is filed here "
+            f"by the watchdog (#1827). The exception text is left out on purpose (it may hold play data).\n\n"
+            f"## Acceptance\n\n- [ ] 1. The cause of the crash at the site above is fixed (find it from the site and the step's code in tools/runner/watchdog.py).\n"
+            f"- [ ] 2. A test in tools/runner/test_*.py fails before the fix and passes after it (the input that crashed the step).\n"
+            f"- [ ] 3. tools CI green.\n\nOut of scope: other steps, new features.\n")
+
+def file_cmd(title, body, labels):
+    import main_red                                         # the ONE way to file (#956): tools/file.py, its duplicate check included
+    return main_red.file_cmd(title, body, labels, root=HERE.parent.parent)
+
+def real_file(title, body, labels):
+    import main_red
+    r = subprocess.run(file_cmd(title, body, labels), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NOWIN)
+    return main_red.issue_number(r.stdout) if r.returncode == 0 else None
+
+def record(name, e, now=None, file=None, state_file=None, counts=None):
+    """One crash of step `name`. -> the issue number when this call filed one, else None. Never raises."""
+    try:
+        now, counts, state_file = now or time.time(), counts if counts is not None else _counts, state_file or RUNS / "crash_issue.json"
+        counts[name] = counts.get(name, 0) + 1
+        if counts[name] < FAILS: return None
+        st = _load(state_file); key = sig(name, e)
+        if now - float(st.get(key) or 0) < REPEAT_S: return None
+        n = (file or real_file)(title_of(name, e), body_of(name, e, counts[name]), list(LABELS))
+        if not n: return None                                # not filed: no mark, the next crash tries again
+        st[key] = now; _save(state_file, st)
+        return n
+    except Exception:
+        return None

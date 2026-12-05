@@ -46,8 +46,9 @@ def merge_pr(pr, gh=None, block=None, direct=False, sha=None):
             return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
-def merge_in_actions(pr, gh=None):
-    """#862: (rc, line) for one PR in the merge workflow. 'pc' mode: nothing (the runner on the PC merges)."""
+def merge_in_actions(pr, gh=None, tests=None):
+    """#862: (rc, line) for one PR in the merge workflow. 'pc' mode: nothing (the runner on the PC merges).
+    #1827 (3): after the review rules and before the squash, the tools tests run on the PR MERGED with main (merged_tests.refusal); `tests(pr, sha)` -> '' | why (injectable)."""
     if merge_where() != "actions": return 0, f"PR #{pr}: merge_where is pc, the runner on the PC merges; nothing to do"
     gh = gh or R.gh
     rc, out = gh("pr", "view", pr, "--json", PR_FIELDS)
@@ -57,6 +58,10 @@ def merge_in_actions(pr, gh=None):
     if (p.get("state") or "OPEN").upper() != "OPEN": return 0, f"PR #{pr}: already {p['state'].lower()}; nothing to do"
     drc, diff = gh("pr", "diff", pr)
     why = MR.review_refusal(p, diff if drc == 0 else "")
+    if why: return 1, f"REFUSED: PR #{pr}: {why}"
+    if tests is None:
+        import merged_tests; tests = lambda n, sha: merged_tests.refusal(sha)
+    why = tests(pr, p.get("headRefOid") or "")
     if why: return 1, f"REFUSED: PR #{pr}: {why}"
     rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"))
     return (1 if line.startswith("REFUSED") else rc), line

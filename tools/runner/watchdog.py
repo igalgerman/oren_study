@@ -1076,7 +1076,10 @@ def step(name, fn, *a, now=None, limit=None, **k):
     if box.get("down"): R.ghcache._TICK.gh_down = True
     if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s")
     e = box.get("e")
-    if e is None: return box.get("v")
+    if e is None:
+        try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
+        except Exception: pass
+        return box.get("v")
     if not isinstance(e, Exception): raise e
     return _step_failed(name, e, now)
 
@@ -1086,6 +1089,10 @@ def _step_failed(name, e, now):
     key = (name, repr(e))
     if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
         _step_err[key] = now; log(f"step {name} failed: {e!r}")
+    try:                                                   # #1827 (4): the 3rd crash in a row files ONE worker issue (own thread: filing may take a while)
+        import crash_issue
+        threading.Thread(target=lambda: (n := crash_issue.record(name, e, now)) and log(f"step {name} keeps crashing -> filed #{n} (#1827)"), daemon=True).start()
+    except Exception: pass
     return None
 
 def api_credit_tick():
@@ -1141,7 +1148,8 @@ def tick():
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("usage_alarm_tick", usage_alarm_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
-                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick)):
+                         ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
+                         ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
     except Exception: pass
@@ -1785,6 +1793,34 @@ def main_red_tick():
     import main_red; importlib.reload(main_red)
     r = main_red.run(R, log)
     if r in ("filed", "closed"): log(f"main_red_tick: {r}")
+
+def live_check_tick():
+    """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
+    import live_check, ghcache; importlib.reload(live_check)
+    live_check.tick(ghcache.load(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log)
+
+def automerge_check_tick():
+    """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
+    import automerge_check, merge_rules; importlib.reload(automerge_check)
+    automerge_check.tick(R.gh, alarm, R.RUNS / "automerge_check.json", where=merge_rules.where(R.CFG), log=log)
+
+_red_stale = {"last": 0}
+def red_stale_tick(now=None):
+    """#1827 (a): a PR with a RED head and no new commit for 6 h goes back to a worker at `fix` (once), then is closed for a re-split after 6 h more (red_stale.py). Every 10 min."""
+    import freeze
+    now = now or time.time()
+    if freeze.is_frozen(R.RUNS) or now - _red_stale["last"] < 600: return
+    _red_stale["last"] = now
+    import red_stale; importlib.reload(red_stale)
+    rc, out = R.gh("pr", "list", "--state", "open", "--limit", "100", "--json", red_stale.FIELDS)
+    try: prs = json.loads(out) if rc == 0 else None
+    except ValueError: prs = None
+    if prs is None: return
+    got = red_stale.tick(prs, now, red_stale.real_io(R.gh, log, tell), R.RUNS / "red_stale.json")
+    if any(k == "picked" for _, k in got) and not R.FileLock("pass").held_by_other():       # the pass brings the lanes poller up for the queued issue (as orphan_tick does)
+        orch = R.hc_json("get", "orchestrator", "--json").get("address", "")
+        rc, out = R.run(R.pass_cmd(f"run-pass-{int(time.time()) % 100000}", orch), timeout=60)
+        log(f"red_stale: picked up {', '.join('PR #' + str(n) for n, k in got if k == 'picked')} -> runner pass started (rc {rc})")
 
 def health_tick():
     """#1222 (H1, #1068): one health pass (metrics only, 5 min gate inside). Own step so a failing health pass never skips the others (#445)."""

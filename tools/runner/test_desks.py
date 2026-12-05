@@ -13,6 +13,10 @@ for need in ("open AND closed", "## Acceptance", "ready-for-agent", "P0", "pack"
     assert need in p, need
 for need in ("tier-1", "tier-2", "tier-3", "unsure", "one-line reason"):   # #437: the inbox picks the tier and says why
     assert need in p, need
+# #1827 (5): the inbox P-level rule, in the prompt and in the triage doc (two lines)
+assert "a feature issue is P1 by default" in p and "P0 only for a broken live game, a leak or a safety issue" in p
+_doc = (Path(__file__).resolve().parents[2] / "docs/agents/triage-labels.md").read_text(encoding="utf-8")
+assert "Inbox P-level rule (#1827)" in _doc and "feature issue is `P1` by default" in _doc and "broken live game, a leak" in _doc
 a = D.prompt("ask", 777)
 for need in ("effort:", "split", "600 lines"):   # #718: the inbox sets model + effort and splits big tasks
     assert need in p, need

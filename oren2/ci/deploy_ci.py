@@ -335,11 +335,26 @@ def post_screens(env, run=subprocess.run):
     p = run(["gh", "api", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", f"context={ctx}", "-f", f"description={desc}", "-f", f"target_url={env.get('RUN_URL', '')}"], capture_output=True, text=True)
     return not p.returncode
 
-def statuses(job_status, tour, repro, prev):
+BUILD_RE = __import__("re").compile(r"const B0='([0-9a-f]{7})'")
+
+def build_id(html):
+    """#1827 (2): the build id (#1456) a served page carries: 7 hex in `const B0='...'`; '' = none (a page without the id, e.g. a dummy build)."""
+    m = BUILD_RE.search(html or ""); return m[1] if m else ""
+
+def deployed_build(env, fetch=None):
+    """#1827 (2): the build id of the DEPLOYMENT this job just made (its own unique URL from deploy.log, not the production alias), so the `deploy`
+    status says what was deployed and tools/runner/live_check.py can later compare it with the live site. '' when unknown (never an error)."""
+    try:
+        r = parse(open(os.path.join(env.get("RUNNER_TEMP", ""), "deploy.log"), encoding="utf-8", errors="replace").read())
+        if not r["url"]: return ""
+        code, text = (fetch or _req)("GET", r["url"] + "/"); return build_id(text) if code == 200 else ""
+    except Exception: return ""
+
+def statuses(job_status, tour, repro, prev, build=""):
     """#815: pure -> [(context, state, description)]. The workflow writes no issue: these commit statuses on the deployed sha are read by the
     watchdog's one batched read, which opens `Deploy failed` / the tour bug in INFRA. Tour description: 'prev=<pass|fail|->; <repro>'."""
     out = [(STATUS_DEPLOY, "success" if job_status == "success" else "failure",
-            "deployed" if job_status == "success" else "deploy or live smoke check failed")]
+            ("deployed" + (f" build={build}" if build else "")) if job_status == "success" else "deploy or live smoke check failed")]
     if tour == "pass": out.append((STATUS_TOUR, "success", "PASS"))
     elif tour == "fail": out.append((STATUS_TOUR, "failure", scrub(f"prev={prev or '-'}; {repro or '?'}")[:140]))
     return out
@@ -350,7 +365,8 @@ def post_statuses(env, run=subprocess.run):
     sha, repo, url = env.get("SHA", ""), env.get("GITHUB_REPOSITORY", ""), env.get("RUN_URL", "")
     if not sha or not repo: return [], []                    # nothing to post on (the deploy job always has both)
     done, bad = [], []
-    for ctx, state, desc in statuses(env.get("JOB_STATUS", ""), env.get("TOUR", ""), env.get("REPRO", ""), env.get("PREV", "")):
+    build = deployed_build(env) if env.get("JOB_STATUS") == "success" else ""      # #1827 (2)
+    for ctx, state, desc in statuses(env.get("JOB_STATUS", ""), env.get("TOUR", ""), env.get("REPRO", ""), env.get("PREV", ""), build):
         p = run(["gh", "api", f"repos/{repo}/statuses/{sha}", "-f", f"state={state}", "-f", f"context={ctx}", "-f", f"description={desc}", "-f", f"target_url={url}"],
                 capture_output=True, text=True)
         (bad if p.returncode else done).append(ctx)
