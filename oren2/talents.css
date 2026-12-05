@@ -496,6 +496,12 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .dall .dcard{width:auto;min-height:150px}
 @media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
   .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
+/* ---- #678 #1019 two big pictures ---- */
+.two{display:flex;gap:16px;justify-content:center;width:min(720px,100%)}
+.two .dcard{width:min(300px,44vw);min-height:230px;gap:14px}
+.two .dcard .dic{height:104px}.two .dcard .dic svg{width:96px;height:96px}.two .dcard .dic>span{font-size:88px}
+.two .dcard b{font-size:26px}
+@media (max-width:760px){.two{gap:12px}.two .dcard{width:calc((100vw - 52px)/2);min-height:190px}.two .dcard .dic{height:80px}.two .dcard .dic svg{width:76px;height:76px}.two .dcard .dic>span{font-size:68px}.two .dcard b{font-size:20px}}
 /* ---- together / real-world step ---- */
 .tspec{display:flex;flex-direction:column;align-items:center;gap:12px;width:min(680px,100%);box-sizing:border-box;margin:0 auto;text-align:center;background:rgba(255,255,255,.93);padding:20px 22px;box-shadow:0 6px 0 rgba(0,0,0,.18)}
 .tspec .tse{font-size:84px;line-height:1}.tspec h1{margin:0}.tspec .lsent{font-size:26px;line-height:1.6}

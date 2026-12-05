@@ -234,6 +234,7 @@ async function mission731(p) {
     let n = 0, secs = 0;
     while (n < 3) { secs += await story(); n++;
       await p.evaluate(() => document.querySelector('#ov .bigbtn:not(.plain)').click()); await L.sleep(500);
+      await p.evaluate(() => { const c = document.querySelector('#sTal .two .dcard[data-act="nx:read-pw"]'); if (c && c.offsetParent) c.click(); }); await L.sleep(300);   /* #678 two big pictures after a mission: the path mission is one of them */
       /* a screen that offers more stories is still the same mission: he picks the next one */
       const more = await p.evaluate(i => { const c = document.querySelectorAll('#sTal:not([hidden]) .acts .actc'); if (window.__next || !c.length) return false; c[i % c.length].click(); return true; }, k + n);
       if (!more) break; await L.sleep(150); }

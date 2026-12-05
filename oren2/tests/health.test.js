@@ -315,6 +315,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     const s1 = await p.evaluate(() => window.__st.length);
     ok('#388 path: the break comes before the next mission', l && /hbrk/.test(l.cls) && s1 === 1, JSON.stringify({ l, s1 }));
     await clock(31000); await sleep(400); await pressBack(); await sleep(1500);
+    { const c1 = p.locator('#sTal .two .dcard[data-act="nx:' + acts[1] + '"]'); if (await c1.count()) { await c1.click(); await sleep(500); } }   /* #678 after a mission: two big pictures, the path mission is one of them */
     const s2 = await p.evaluate(() => ({ st: window.__st.slice(), home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock') }));
     ok('#388 path: after "I\'m back" the next mission starts (no home)', s2.st.length === 2 && s2.st[1] === acts[1] && !s2.home && !s2.lock, JSON.stringify(s2));
     await home(); await sleep(200);
@@ -342,6 +343,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     ok('#834 a card runs a mission of another domain, put first among the open steps (a path step)', !c.lock && c.n === 2 && c.inPath && c.first === c.id && c.dm !== pre.dm, JSON.stringify(c));
     const nx = await p.evaluate(() => { window.TAL.finishAct(window.__s834[window.__s834.length - 1], 0, 5, 0, window.__bk834); const d = window.TAL.S().daily; return d.t[d.done.findIndex(x => !x)]; }); await sleep(150);   /* a finished mission can add a special step (rw:...), which is then the next one */
     await p.locator('#ov .bigbtn:not(.plain)').click(); await sleep(1500);
+    { const c1 = p.locator('#sTal .two .dcard[data-act="nx:' + nx + '"]'); if (await c1.count()) { await c1.click(); await sleep(500); } }   /* #678 two big pictures after a mission */
     const c2 = await p.evaluate(() => ({ n: window.__s834.length, home: !document.getElementById('sHome').hidden, lock: !!document.querySelector('.hlock'), scr: ['sTal', 'sPlay'].filter(x => { const e = document.getElementById(x); return e && !e.hidden; }) }));
     ok('#834 continue after the card mission goes on along the path (the next open step starts, not home)', !c2.home && !c2.lock && (c2.n === 3 || (/:/.test(nx) && c2.scr.length)), JSON.stringify({ c2, nx }));
     await home(); await sleep(200);

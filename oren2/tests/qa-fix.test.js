@@ -316,6 +316,7 @@ let b = null;
   await p.evaluate(() => { const T = window.TAL; T.S().coach = { tour: 1 }; T.chooseDay('math'); window.OREN.showMap(); }); await sleep(300);
   const hm = await p.evaluate(() => ({ big: document.querySelectorAll('#sHome .bigbtn').length, doors: document.querySelectorAll('#sHome .door').length, stepBtns: document.querySelectorAll('#sHome .lmap button,#sHome .lmap .lvl[role=button]:not(.lock)').length, more: !!document.querySelector('#sHome .dmore') }));
   ok('home: one big button, no doors, level map: no step buttons (#677; a locked level only explains, #996), "something else"', hm.big === 1 && hm.doors === 0 && hm.stepBtns === 0 && hm.more, JSON.stringify(hm));
+  await p.evaluate(() => { window.TAL.dailyEnsure().f2 = 1; }); /* #1019: the first tap of the day is two big pictures; this checks the list */
   await p.locator('#sHome .dmore').click(); await sleep(200);
   ok('"something else" has no round doors (#1002), the arcade is a tile', await p.evaluate(() => document.querySelectorAll('#sTal .door').length === 0 && [...document.querySelectorAll('#sTal .dcard b')].some(b => b.textContent.includes('אַרְקֵייד'))));
   // --- coach: remembered after a reload ---
