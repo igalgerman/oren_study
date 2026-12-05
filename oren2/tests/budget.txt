@@ -88,6 +88,8 @@ chess3-phone 120           # same file on the phone viewport
 lockask 90               # #1727 lock request: two devices (kid laptop + parent phone) through a fake save server: the hook, push (stub), no answer = no lock, the 3 answers, the day cap, subscribe/unsubscribe, a tap on the notification (~40 s)
 chess4-desktop 120         # #1750 chess part 4: 6 bot levels play legal games + a short level-6 vs level-1 match (node, ~15 s) + the map, the daily puzzle, two players, level up/down in the browser: ~40 s
 chess4-phone 120           # same file on the phone viewport
+backgammon-desktop 60      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s
+backgammon-phone 60        # same file on the phone viewport
 hebrew-only-desktop 200      # #1818 (en-US browser locale, the owner's PC) walks all ~150 screens (home, other day, hub, groups, every activity with 3 answers; ~0.5 s each) checking visible text and clip voices for English where Hebrew is due + the translate=no checks: ~150 s alone, ~200 s under load
 universe 60               # #1225 G2: three short page loads (the id lists, no walk): ~8 s
 moments-desktop 30         # #680 surprise + #1011 riddle: 33 faked play days (home redrawn each), the card, the evening clock, 7 broken saves: ~12 s alone
