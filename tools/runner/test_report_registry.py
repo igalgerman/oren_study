@@ -22,7 +22,7 @@ sent = []
 note = lambda rule, subj, t: sent.append((rule + "|" + subj, t))
 one = {"game_retro": reg["game_retro"]}
 gh_none = lambda p: {"items": []}
-assert reg["game_health_weekly"].get("pending") == "#1851"
+assert not reg["game_health_weekly"].get("pending"), "#1851 built: the weekly game health is checked"
 st = {}
 assert RR.tick(now, st, gh_none, "o/r", note, reg=one, root=tmp, runs=tmp) == "ok"
 assert len(sent) == 1 and "MISSING" in sent[0][1], sent

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""#1069 G12: the weekly Opus verification of game health (docs/design/1069-game-health.md section 9; the prompt is in docs/agents/cloud-tasks.md,
-section 'Game health weekly'). This module holds only the PC side, and it touches NO play data and writes NO GitHub:
-  parse_result(text)        the ONE GitHub line of the cloud task: `RESULT: GAME HEALTH <week> confirmed: <ids>; dismissed: <ids>`, ids only
-  slot_ts / week_of_slot    the task's slot: Sunday 20:30 Israel
-  silent_due(...)           True ONCE per week when 26 h passed after the slot with no RESULT line (ONE note to the orchestrator, never the owner, #899)
-  relay(comments, st, tell) like the retro relay: a new RESULT line is told once to the orchestrator; a line that is not ids only is told once as invalid, never copied
-The watchdog (not this file) reads the rolling issue `Game health (weekly)` and calls these; `tell` is an injected function.
+"""#1069 G12 / #1851: the weekly Opus verification of game health (docs/design/1069-game-health.md section 9; the prompt is the section 'Game health weekly' of
+docs/agents/cloud-tasks.md). PC side, like the nightly game retro (game_retro.py, #2434; owner choice A, no claude.ai scheduled task): the watchdog starts ONE headless
+read-only run on Sunday 20:30 Israel; the FULL report goes ONLY to the private drop `game-health-<date>` (dot_drop.py) for the inspector. No GitHub issue, no Slack with data.
+  parse_result(text)        the ids-only line of the report: `RESULT: GAME HEALTH <week> confirmed: <ids>; dismissed: <ids>` (told to the orchestrator, ids only)
+  slot_ts / week_of_slot    the slot: Sunday 20:30 Israel;  missing_at(slot) = Monday 12:00 Israel
+  due / run_once / tick     the watchdog step: start the run when the slot is due, write the drop, ONE alarm `GAME-HEALTH-WEEKLY-MISSING` when no report by Monday 12:00
+This replaces the old 'silent' note: a week with a report sends no note at all.
 """
-import re, sys
+import re, subprocess, sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -16,12 +16,15 @@ sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import israel_time as IT
 import game_health_file as F   # only its closed lists (CHECKS, AREA): it never reads play data
 
-ISSUE_TITLE = "Game health (weekly)"
 SLOT_WEEKDAY, SLOT_HOUR, SLOT_MIN = 6, 20, 30     # Sunday 20:30 Israel
-SILENT_H = 26
+MISSING_H = 15.5     # Sunday 20:30 -> Monday 12:00
+TIMEOUT_S = 1800
+RETRY_S = 6 * 3600
+EVERY_S = 1800
+RULE = "GAME-HEALTH-WEEKLY-MISSING"
+RUN = subprocess.run         # tests swap in a fake claude
 WEEK = r"\d{4}-W\d{2}"
 LINE = re.compile(rf"^RESULT: GAME HEALTH ({WEEK}) confirmed: ([^;]*); dismissed: ([^;]*?)\s*$", re.M)
-MARK = re.compile(r"^RESULT: GAME HEALTH\b", re.M)
 
 def _ids(field, areas=None):
     """'E1/sHome, C2' | 'none' -> list of ids, or None when anything is not an id (free text, a number, a time, an unknown check or area)."""
@@ -55,60 +58,86 @@ def slot_ts(now):
 def week_of_slot(slot):
     return IT.now_il(slot).strftime("%G-W%V")
 
-def silent_due(now, last_result_ts, slot, st=None):
-    """True once per week: SILENT_H hours after the slot and no RESULT line at or after the slot. `st` (a dict) remembers the week it fired for."""
-    if now - slot < SILENT_H * 3600: return False
-    if last_result_ts is not None and last_result_ts >= slot: return False
-    st = {} if st is None else st
-    wk = week_of_slot(slot)
-    if st.get("silent_week") == wk: return False
-    st["silent_week"] = wk
-    return True
+def missing_at(slot):
+    """Epoch of the Monday 12:00 Israel after the Sunday slot: no report by then = the alarm."""
+    return slot + MISSING_H * 3600
 
-def relay(comments, st, tell, areas=None):
-    """comments = [{id, body, ...}] of the rolling issue. A new valid RESULT line -> ONE note to the orchestrator; an invalid one -> ONE note
-    (it names no content). Each comment id is handled once (st['seen']). -> the number of valid results told."""
-    seen = st.setdefault("seen", []); told = 0
-    for c in comments or []:
-        cid, body = c.get("id"), c.get("body") or ""
-        if cid in seen or not MARK.search(body): continue
-        seen.append(cid)
-        r = parse_result(body, areas)
-        if r is None:
-            tell(f"GAME HEALTH WEEKLY: a RESULT line on '{ISSUE_TITLE}' is not ids only (comment {cid}); the verification must post ids, never numbers or words (docs/agents/cloud-tasks.md, Game health weekly).")
-            continue
-        told += 1
-        tell(f"GAME HEALTH WEEKLY {r['week']}: confirmed {', '.join(r['confirmed']) or 'none'}; dismissed {', '.join(r['dismissed']) or 'none'}. "
-             f"A confirmed flag with no neutral issue yet goes to tools/game_health_file.py by the same ids.")
-    return told
+def drop_name(date):
+    return "game-health-" + date
 
-EVERY_S = 1800
+def prompt_section():
+    """The prompt = the section 'Game health weekly' of docs/agents/cloud-tasks.md (the doc is the single source)."""
+    text = (HERE.parents[1] / "docs" / "agents" / "cloud-tasks.md").read_text(encoding="utf-8")
+    m = re.search(r"^## Game health weekly.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
+    if not m: raise ValueError("cloud-tasks.md has no section 'Game health weekly'")
+    return m.group(1).strip()
 
-def _ts(iso):
-    from datetime import datetime, timezone
-    return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).replace(tzinfo=None).replace(tzinfo=timezone.utc).timestamp() if iso and str(iso).endswith("Z") else datetime.fromisoformat(str(iso)).timestamp()
+def build_prompt(week, date):
+    return f"Week {week}, Sunday {date}.\n" + prompt_section()
 
-def tick(now, st, gh, repo, tell, areas=None):
-    """The watchdog step (G12), at most every 30 min: read the comments of the rolling issue (`gh(path)` = a REST read, injected), relay a new RESULT line,
-    and send the ONE 'silent' note when the Sunday 20:30 slot is 26 h behind with no RESULT line. Never raises. -> 'gate' | 'no issue' | 'ok' | 'error'."""
+def command():
+    import shutil
+    return [shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "high", "--no-session-persistence",
+            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"]
+
+def ask_claude(prompt, cwd=None):
+    """-> (ok, text). One headless read-only run on the PC (the subscription, like game_retro.py)."""
+    import runner as R
+    import usage_entities as UE; UE.log_start("game_health_weekly", "opus")   # #1482
+    try:
+        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(cwd or R.ROOT), creationflags=R.no_window())
+    except subprocess.TimeoutExpired: return False, "timeout"
+    except OSError: return False, "could not start claude"
+    if p.returncode or not (p.stdout or "").strip(): return False, f"claude exit {p.returncode}"
+    return True, p.stdout.strip()
+
+def due(now, st):
+    """True when the latest Sunday slot has no report in the drop yet and the last failed try is older than RETRY_S."""
+    slot = slot_ts(now)
+    if st.get("done_slot") == int(slot): return False
+    return now - st.get("tried", 0) >= RETRY_S
+
+def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=None):
+    """The report of the slot's week -> the private drop. Logs ONE neutral line (no content). The ids-only RESULT line (if valid) is told to the
+    orchestrator, a line that is not ids only is told once as invalid and never copied. -> 'dropped' | 'failed'."""
+    if put is None:
+        import dot_drop; put = lambda n, t: dot_drop.call("PUT", n, t)[0]
+    slot = slot_ts(now); date = IT.now_il(slot).strftime("%Y-%m-%d"); week = week_of_slot(slot); st["tried"] = now
+    ok, text = (ask or ask_claude)(build_prompt(week, date))
+    if not ok:
+        log(f"game health weekly {week}: the run failed ({text[:60]})"); return "failed"
+    status = put(drop_name(date), text)
+    if status != 200:
+        log(f"game health weekly {week}: the drop did not take the report (HTTP {status})"); return "failed"
+    st["done_slot"] = int(slot); st["last_drop"] = now; st["last_date"] = date
+    log(f"game health weekly {week}: the report is in the private drop {drop_name(date)} ({len(text)} chars)")
+    if tell:
+        r = parse_result(text, areas)
+        if r:
+            tell(f"GAME HEALTH WEEKLY {r['week']}: confirmed {', '.join(r['confirmed']) or 'none'}; dismissed {', '.join(r['dismissed']) or 'none'}. "
+                 f"The full report is in the private drop {drop_name(date)}. A confirmed flag with no neutral issue yet goes to tools/game_health_file.py by the same ids.")
+        else:
+            tell(f"GAME HEALTH WEEKLY {week}: the report in the private drop {drop_name(date)} has no valid ids-only RESULT line (not ids only); the inspector reads the report.")
+    return "dropped"
+
+def tick(now, st, alarm, tell=None, launch=None, ask=None, put=None, log=lambda m: None, areas=None):
+    """Watchdog step, at most every 30 min. `alarm(rule, subject, text)` and `tell(text)` injected; `launch(fn)` runs the report off the watchdog thread
+    (default: inline). Never raises. -> 'gate' | 'ok' | 'error'."""
     if now - st.get("last", 0) < EVERY_S: return "gate"
     st["last"] = now
     try:
-        import urllib.parse
-        q = urllib.parse.quote(f'repo:{repo} is:issue in:title "{ISSUE_TITLE}"')
-        found = [i for i in (gh(f"search/issues?q={q}") or {}).get("items") or [] if i.get("title") == ISSUE_TITLE]
-        slot = slot_ts(now)
-        if not found:
-            last = None
-        else:
-            n = max(found, key=lambda i: int(i.get("number", 0)))["number"]
-            comments = gh(f"repos/{repo}/issues/{n}/comments?per_page=100") or []
-            relay([{"id": c.get("id"), "body": c.get("body")} for c in comments], st, tell, areas)
-            stamps = [_ts(c.get("created_at")) for c in comments if parse_result(c.get("body") or "", areas)]
-            last = max(stamps) if stamps else None
-        if silent_due(now, last, slot, st):
-            tell(f"GAME HEALTH WEEKLY {week_of_slot(slot)}: no RESULT line on '{ISSUE_TITLE}' 26 h after the Sunday 20:30 slot. "
-                 f"The scheduled task `Oren game health (weekly)` did not run or failed; check it (no owner step).")
-        return "ok" if found else "no issue"
+        running = now - st.get("running_at", 0) <= TIMEOUT_S + 120     # a stale flag (crash) frees itself
+        if due(now, st) and not running:
+            st["running_at"] = now; running = True
+            def job():
+                try: run_once(now, st, ask, put, tell, log, areas)
+                finally: st["running_at"] = 0
+            (launch or (lambda f: f()))(job)
+        slot = slot_ts(now); wk = week_of_slot(slot)
+        if st.get("done_slot") != int(slot) and now >= missing_at(slot) and not running and st.get("missing_week") != wk:
+            st["missing_week"] = wk
+            alarm(RULE, "game-health-weekly", f"GAME HEALTH WEEKLY {wk}: no report reached the private drop by Monday 12:00 (the Sunday 20:30 PC run failed or did not start; "
+                  f"see watchdog.log). The inspector checks it. No owner step.")
+        return "ok"
     except Exception:
         return "error"

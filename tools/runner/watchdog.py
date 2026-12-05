@@ -1995,13 +1995,14 @@ def game_health_tick():
 
 _ghw = {}
 def game_health_weekly_tick():
-    """#1069 (G12): the weekly Opus verification's RESULT line is relayed once to the orchestrator; silent 26 h after its Sunday slot = ONE note (never the owner, #899). Own step (#445)."""
-    import game_health_weekly as GW, health_act; importlib.reload(GW)
-    f = R.RUNS / "game_health_weekly.json"      # the relayed comment ids and the silent week survive a watchdog restart
+    """#1069 (G12) / #1851: the weekly game health: a PC run on Sunday 20:30 Israel, the report goes to the private drop only; ids line told to the orchestrator; no report by Monday 12:00 = ONE alarm. Own step (#445)."""
+    import game_health_weekly as GW, alerts; importlib.reload(GW)
+    f = R.RUNS / "game_health_weekly.json"      # done_slot, last_drop and the alarm week survive a watchdog restart
     if not _ghw:
         try: _ghw.update(json.loads(f.read_text(encoding="utf-8")))
         except (OSError, ValueError): pass
-    r = GW.tick(time.time(), _ghw, health_act._gh_rest, R.REPO, _send_orch)
+    def launch(fn): threading.Thread(target=fn, daemon=True).start()   # the headless run takes minutes, never on the watchdog thread
+    r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log)
     if r != "gate":
         try: f.write_text(json.dumps(_ghw), encoding="utf-8")
         except OSError: pass
