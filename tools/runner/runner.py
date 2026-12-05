@@ -1356,6 +1356,7 @@ def override_text(o):
 
 def override_step(gv, now):
     """Read .runs/override.json and apply it; an expired one is deleted and logged ('back to normal'). Never raises."""
+    if auto_on() and gv.get("rule") == "auto lanes": return gv      # #2412: nobody sets the lane count; an old override.json (cap 8) is ignored
     f = RUNS / "override.json"
     try: ov = json.loads(f.read_text(encoding="utf-8"))
     except Exception: return gv
@@ -1411,8 +1412,9 @@ def governor_text(gv):
     if gv.get("need") is None: return f"governor: {n} lanes ({gv['why']})" + (" · STOP" if gv["stop"] else "")
     s = f"governor: {n} lanes: {gv['why']}"
     if gv.get("b") is not None: s += f" · b̂ {gv['b']:.2f}%/h" + ("" if gv.get("fit") else " (prior)")
-    if gv.get("week_projected") is not None: s += f" · week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
+    if gv.get("week_projected") is not None: s += f" · will reach about {gv['week_projected']:.0f}% at reset: week -> {gv['week_projected']:.0f}% ({gv.get('week_slope') or 'slope'}, b0 {gv['b0']:.2f}%/h)"
     if gv.get("pct") is not None: s += f" · 5h {gv['pct']:.0f}% (cap {gv.get('target', GOV['cap_5h']):.0f}%)"
+    if gv.get("auto"): a = gv["auto"]; s += f" · today {a['used']:.1f}% of soft limit {a['limit']:.1f}%"      # #2412
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("cap_note"): s += " · " + gv["cap_note"]          # #2358: the manual cap says when it ends
     if (gv.get("ci_gate") or {}).get("allowed") is not None and "CI gate" in str(gv.get("why")): s += " · CI gate: " + gv["ci_gate"]["reason"]
@@ -1604,10 +1606,17 @@ def override_on(now, wr=None):
     if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "save", "lanes"): return False
     return not ((ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now))
 
+def auto_on():
+    """#2412: automatic week-only lanes (config `auto_lanes`, default true): the owner/inspector/orchestrator override of the lane count is ignored, the pace brake does not stop lanes."""
+    return bool(CFG.get("auto_lanes", True))
+
 def cost_step(gv, core_lanes, hist, now, prev):
     """#1342: the lane count from the measured cost of an agent hour (lane_cost.py), AFTER the AI overlay: this step alone sets the count, the AI's lanes
     are ignored (its order stays). `core_lanes` = the core plan's count before the AI step. Never raises; any error = the core's count."""
     try:
+        if auto_on():                                # #2412: lanes are automatic and week-only (auto_lanes.py); lane_cost.py is the old step
+            import auto_lanes
+            return auto_lanes.apply(gv, core_lanes, hist, now, {"step": GOV["step"], "ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99))}, prev)
         import lane_cost, pace
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
     except Exception: return {**gv, "lanes": core_lanes}
@@ -1675,6 +1684,7 @@ def use_it_step(gv, now, ready):
 def behind_step(gv, hist, now, ready):
     """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
     (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
+    if auto_on() and gv.get("rule") == "auto lanes": return gv      # #2412: the soft daily limit sets the count
     try:
         import behind_fix, usage_alarms, budget
         w, reset = gv.get("week_pct"), gv.get("week_reset")

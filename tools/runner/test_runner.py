@@ -13,7 +13,7 @@ class _NoPregenPopen(_real_popen):                 # #325: fail if any test path
 _sp.Popen = _NoPregenPopen
 import sys; sys.argv.append("--dry-run")
 import repos; _GAME = repos.GAME; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
-import runner as r
+import runner as r; r.CFG["auto_lanes"] = False      # #2412: this suite tests the old governor rules (auto_lanes = false); test_auto_lanes.py covers the automatic ones
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
 def nums(x): return [i["number"] for i in x]
