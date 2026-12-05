@@ -233,6 +233,7 @@ const path = require('path');
   ok('fix: a failing KV write gives JSON 503 with the reason', fl.status === 503 && flj && flj.ok === false && /limit/.test(flj.why), fl.status + ' ' + JSON.stringify(flj));
   const vl = await f('/api/tts/ver', { method: 'POST', headers: { 'x-admin-key': 'sekret' } }); const vlj = await vl.json().catch(() => null);
   ok('voicecheck sends the key as a header', /x-admin-key[^\n]*DIAG_KEY/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')) && !/tts\/ver\?/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')));
+  ok('deploy voice-check step passes DIAG_KEY (#2088)', /DIAG_KEY: \$\{\{ secrets\.DIAG_KEY \}\}/.test(require('fs').readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8')));
   ok('ver: a failing KV write gives JSON 503 with the reason', vl.status === 503 && vlj && vlj.ok === false && /limit/.test(vlj.why), vl.status);
   env.SAVES.put = realPut;
   // /api/tts/try: made fresh with the dictionary, never stored
