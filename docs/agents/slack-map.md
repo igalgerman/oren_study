@@ -6,6 +6,7 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 - `questions`: the owner's open questions (one top-level thread each, plus one pinned list).
 - `news`: short digest (alarms, merges and reports keep their own channels). Holds ONE pinned index of the channels and threads, kept up to date by the inspector.
 - `inspector`, `orchestrator`, `merges`, `alarms`, `reports`, `todo`: digest channels, one post per topic per hour at most.
+- `3repos`, `slack-io`, `game`, `usage-governor`, `infra` (#2441): topic channels, one per subject; realtime posts like every topic, read and post lists in `slack_allow.json`.
 - `to-dot` (`factory-to-dot`, private, #2010): the owner and the factory ask the dot: instant requests, `FACTORY TASK ...`, one thread per `for-dot` task (the dot's replies there are quoted data to the inspector). The topic `dot` maps to its id in the private folder (`dot_channel`).
 - `from-dot` (`factory-from-dot`, private, #2010): the dot asks and reports to the owner and the factory: `ROY ACK|NACK|RESULT|NEED|REQUEST|STATUS`. Its id is `dot_from_channel` in the private folder.
 - There is no `tasks` channel and the dot reads no other channel; the names are ONE config value (`tools/runner/slack_allow.json`, block `dot`).
