@@ -184,6 +184,14 @@ const shots = !!process.env.SHOTS;
       await p.locator('#sKing .bwc[data-x="3"][data-y="5"]').click(); await sleep(60); a = await p.evaluate(() => ({ g: window.OREN.save.gems, n: Object.keys(window.OREN.save.bw.a.meadow).length }));
       return (a.g === 5 && a.n === 16) || 'undo does not return the gems ' + JSON.stringify(a); });
     res.push(W.walkLine('#2372 reward/home flow: entry to my build, gems-vs-stars line, undoable first block', w));
+    // #2372 round 2: on a fresh day the my-build button still shows the day's one-time 'play with Dad or Mom' card first; 'later' opens my build
+    await p.evaluate(() => { const T = window.TAL, O = window.OREN; delete T.S().daily; T.chooseDay('math'); const d = T.S().daily; d.t = d.t.filter(x => !/^tog:/.test(x)); d.done = d.t.map(() => 1); d.claimed = 0; d.sg = 0; O.save.gems = 0; document.querySelector('#ov').hidden = true; O.showMap(); }); await sleep(200);
+    await p.locator('#sHome [data-act="finale"]').click({ force: true }); await sleep(250);
+    await p.locator('#ov .qwin .mybuild').click({ force: true }); await sleep(250);
+    const sg = await p.evaluate(() => ({ card: !document.querySelector('#ov').hidden && /אַבָּא אוֹ אִמָּא/.test(document.querySelector('#ov').textContent), sg: window.TAL.S().daily.sg }));
+    ok('#2372 fresh day: my-build shows the play-with-a-parent suggestion first (d.sg set)', sg.card && sg.sg === 1, JSON.stringify(sg));
+    await p.locator('#ov .bigbtn.plain').click({ force: true }); await sleep(250);
+    ok('#2372 the suggestion\'s \'later\' opens my build', await p.locator('#sKing .bwc').count() === 64 && await p.locator('#sKing').isVisible());
     await p.context().close();
   }
   ok('no page errors', !errs.length, errs.join(' | '));
