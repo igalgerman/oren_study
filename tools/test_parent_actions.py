@@ -143,4 +143,57 @@ print("ok plan preview")
 
 # 11. nothing else got enabled by accident
 assert sorted(k for k, e in PA.catalog().items() if e["enabled"]) == ["next_by_topic", "pause_timed", "pause_today"]
+# 12. #2398 device receipts: sent -> seen -> applied (only after the effect), expired offline, exact undo once, no params in audit
+def dev(s):
+    return s["set"]
+s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}
+r = PA.send(req("pause_today", id="c1"), s, now=100)
+assert r["state"] == "sent" and PA.receipt(s, "c1")["state"] == "sent"
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 99}, "sent changes nothing yet"
+seen = []
+orig = PA.execute
+def spy(*a, **k):
+    seen.append(PA.receipt(s, "c1")["state"]); return orig(*a, **k)
+PA.execute = spy
+PA.kid_pull(s, DAY, now=200)
+PA.execute = orig
+assert seen == ["seen"], "marked seen BEFORE it runs"
+assert PA.receipt(s, "c1") == {"id": "c1", "action": "pause_today", "state": "applied"}
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 7}
+# exact undo: previous value back, second undo refused
+assert PA.undo("c1", s, DAY, 300)["ok"] is True and s["set"]["lim"]["today"] == {"d": DAY, "min": 99}
+assert PA.undo("c1", s, DAY, 301)["ok"] is False
+# applied only after the effect is visible: a command whose effect does not show stays out of 'applied'
+s = fresh(); s["topics"] = {"add": ["a1"]}; s["set"]["plan"] = ["x"]; s["set"]["done"] = ["a1"]
+PA.send(req("next_by_topic", {"topic": "add"}, id="c2"), s, now=1, confirmed=True)
+PA.kid_pull(s, DAY, now=2)
+assert PA.receipt(s, "c2")["state"] == "failed" and s["set"]["plan"] == ["x"]
+assert PA.undo("c2", s, DAY, 3)["reason"] == "not_applied"
+# offline device: the window passes, state expired, nothing changed, and a late pull never runs it
+s = fresh(); before = snap(s)
+PA.send(req("pause_today", id="c3"), s, now=0)
+PA.sweep(s, now=PA.CMD_TTL - 1); assert PA.receipt(s, "c3")["state"] == "sent"
+PA.sweep(s, now=PA.CMD_TTL); assert PA.receipt(s, "c3")["state"] == "expired"
+PA.kid_pull(s, DAY, now=PA.CMD_TTL + 5)
+assert PA.receipt(s, "c3")["state"] == "expired" and s["set"]["lim"] == before["set"]["lim"] and not s["set"]["cmd"]
+assert PA.undo("c3", s, DAY, PA.CMD_TTL + 6)["reason"] == "not_applied"
+# a refused send (confirm tier without confirm, replay, bad owner) queues nothing
+s = fresh()
+assert PA.send(req("next_by_topic", {"topic": "add"}, id="c4"), s, now=1)["reason"] == "confirm_required"
+PA.send(req("pause_today", id="c5"), s, now=1)
+assert PA.send(req("pause_today", id="c5"), s, now=2)["reason"] == "replay"
+assert PA.send(req("pause_today", id="c6", owner="x"), s, now=2)["state"] == "refused" and len(s["set"]["cmd"]) == 1
+# audit and receipts hold no params and no kid data
+s = fresh(); s["topics"] = {"secret-topic-zz": ["m-private-1"]}; s["set"]["plan"] = ["x"]
+PA.send(req("pause_timed", {"minutes": 37}, id="c7"), s, now=1)
+PA.send(req("next_by_topic", {"topic": "secret-topic-zz"}, id="c8"), s, now=1, confirmed=True)
+PA.kid_pull(s, DAY, now=2)
+for line in s["set"]["audit"]:
+    assert set(line) <= {"kind", "id", "action", "ok", "reason", "t"}, line
+    assert "37" not in repr(line) and "secret-topic-zz" not in repr(line), line
+for rid in ("c7", "c8"):
+    assert set(PA.receipt(s, rid)) == {"id", "action", "state"}
+    assert "secret-topic-zz" not in repr(s["set"]["rcpt"][rid]) and "37" not in repr(s["set"]["rcpt"][rid]).replace("exp", "")
+print("ok device receipts")
+
 print("ALL OK")
