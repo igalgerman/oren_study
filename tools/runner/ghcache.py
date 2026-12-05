@@ -143,7 +143,7 @@ def is_limited(who, now=None, res=None):
     d = _limits(); u = (d.get("until") or {}).get(who, 0)
     if res is None: return u > now
     r = (d.get("res") or {}).get(who)
-    if not r: return u > now                      # an old marker without resources: limited for everything
+    if not r or not isinstance(r, dict): return u > now      # an old or malformed marker (#2304: a string entry): limited for everything
     return max(r.get(res, 0), r.get("both", 0)) > now
 
 def resource_of(cmd):
