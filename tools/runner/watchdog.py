@@ -1741,7 +1741,8 @@ def use_it_tick():
     def retry():
         log("use it or lose it: retrying the pass")
         R.spawn_out([])
-    _useit["st"] = use_it.retry_tick(now, gv, live, st, retry, R.CFG)
+    is_new, st = use_it.new_read(read_at, st, now)       # a new usage read: act at once (the tick runs every 60 s, so within 2 min)
+    _useit["st"] = use_it.retry_tick(now, gv, live, st, retry, R.CFG, new_read=is_new)
     _useit["st"] = use_it.idle_tick(now, gv, live, read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
 
 _fwatch = {"last": 0.0}

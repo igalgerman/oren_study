@@ -2,7 +2,7 @@
 `use_it_h` hours away (config, default 3; 0 = off), ready work gets lanes up to the config ceiling at once (also above the core plan's N_hi, also against the
 pace brake): apply() runs in runner.governor_pass after the pace and before the owner override (his override still wins). Never sets a stop, never raises.
 retry_tick(): a pass skipped by a rate limit or the budget guard is retried within 60 s (not at the next normal pass) while the window is open, ready work waits
-and lanes are free; the retry runs the pass with the owner login for its GitHub reads (ghauth OWNER marker). idle_tick(): ONE alarm when lanes allowed > 3,
+and lanes are free; the retried pass reads ONLY its launch issue list with the owner login (ghcache.use_it_read, #911 percentage guard stays). idle_tick(): ONE alarm when lanes allowed > 3,
 ready > 5 and busy = 0 for over 10 min; the text names the age of the usage read. fresh_read(): a usage read younger than 2 min is acted on at once."""
 import time
 
@@ -34,14 +34,15 @@ def apply(gv, now, ready, cfg=None):
                 "why": f"use it or lose it: {100 - float(gv['week_pct']):.0f}% of the week left, {left:.0f} min to the reset, {ready} ready: {n} -> {to} lanes; {gv.get('why', '')}"}
     except Exception: return gv
 
-def retry_tick(now, gv, live, st, retry, cfg=None):
-    """-> new state. live = (ready, busy, lanes) or None. Calls retry() at most once per RETRY_S while the window is open, ready work waits and lanes are free."""
+def retry_tick(now, gv, live, st, retry, cfg=None, new_read=False):
+    """-> new state. live = (ready, busy, lanes) or None. Calls retry() at most once per RETRY_S (a NEW usage read skips the wait) while the window is open and
+    the lanes the rule would allow (apply(), not the old governor.json count) are not all busy."""
     st = dict(st or {})
     try:
         if not live: return st
         ready, busy, _ = live
-        if not window(gv, now, ready, cfg) or busy >= int(gv.get("lanes") or 0): return st
-        if now - st.get("retry_at", 0) < RETRY_S: return st
+        if not window(gv, now, ready, cfg) or busy >= int(apply(gv, now, ready, cfg).get("lanes") or 0): return st
+        if not new_read and now - st.get("retry_at", 0) < RETRY_S: return st
         st["retry_at"] = now
         retry()
     except Exception: pass
@@ -50,6 +51,19 @@ def retry_tick(now, gv, live, st, retry, cfg=None):
 def fresh_read(read_at, now):
     """pure: a usage read younger than 2 min."""
     return isinstance(read_at, (int, float)) and 0 <= now - read_at <= READ_FRESH_S
+
+def new_read(read_at, st, now):
+    """-> (is_new, state): a usage read younger than 2 min that this state has not acted on yet (the retry then runs at once)."""
+    st = dict(st or {})
+    if fresh_read(read_at, now) and read_at != st.get("read_seen"):
+        st["read_seen"] = read_at; return True, st
+    return False, st
+
+def owner_route(runs, now):
+    """True while the watchdog marked the window open (.runs/use_it_owner.json, valid 2 min): run_pass reads its launch issue list with the owner login (REST)."""
+    import json
+    try: return json.loads((runs / "use_it_owner.json").read_text(encoding="utf-8")).get("until", 0) > now
+    except (OSError, ValueError, AttributeError): return False
 
 def idle_tick(now, gv, live, read_at, st, alarm):
     """-> new state. alarm(rule, text) once per idle spell: lanes allowed > 3, ready > 5, busy = 0 for over 10 min."""

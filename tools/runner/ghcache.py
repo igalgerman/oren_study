@@ -99,6 +99,11 @@ class gate_read:
     def __enter__(self): self.prev = getattr(_TICK, "gate", False); _TICK.gate = True; return self
     def __exit__(self, *a): _TICK.gate = self.prev
 
+class use_it_read:
+    """#2282: inside, ONE read (the pass's launch issue list) may use the owner login when the app is limited; the OWNER_MIN_PCT guard (#911) still applies."""
+    def __enter__(self): self.prev = getattr(_TICK, "use_it", False); _TICK.use_it = True; return self
+    def __exit__(self, *a): _TICK.use_it = self.prev
+
 def owner_pct():
     """Owner login GraphQL left in % from the cache, None when unknown."""
     r = ((load() or {}).get("rate_owner") or {}).get("graphql")
@@ -107,7 +112,7 @@ def owner_pct():
 def owner_allowed(cmd):
     """#911: may a bot fall back to the owner login for this call? Only a write or a gate read, and only above OWNER_MIN_PCT
     (unknown budget counts as allowed: a question to the owner must not wait)."""
-    if not (is_write(cmd) or getattr(_TICK, "gate", False)): return False
+    if not (is_write(cmd) or getattr(_TICK, "gate", False) or getattr(_TICK, "use_it", False)): return False
     p = owner_pct()
     return p is None or p > OWNER_MIN_PCT
 

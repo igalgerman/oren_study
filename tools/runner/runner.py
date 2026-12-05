@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Issue runner: one pass = pick ready GitHub issues, run each in its own headless Claude session
 (worker -> reviewer -> integrate -> deploy -> close). Config: config.toml. Usage: runner.py [<issue>] [--dry-run]; no number = one pass over the ready queue."""
-import json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
+import contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, time, tomllib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -4741,7 +4741,12 @@ def dprint(*a):
 
 def run_pass():
     SKIPPED.clear()
-    rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
+    try:
+        import use_it
+        owner_read = use_it.owner_route(RUNS, time.time())      # #2282: the window is open: the launch read may use the owner login (REST), nothing else does
+    except Exception: owner_read = False
+    with (ghcache.use_it_read() if owner_read else contextlib.nullcontext()):
+        rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
     if rc: print("gh failed:", out); log_pass_exit(out); return 1
     issues = untrusted_not_ready([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # #800
     issues, refused = gate(issues)                          # #186: no Acceptance section -> not started

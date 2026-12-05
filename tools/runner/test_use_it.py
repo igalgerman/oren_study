@@ -28,6 +28,17 @@ st = U.retry_tick(T + 30, gv(lanes=17), lv, st, retry, CFG); assert len(calls) =
 st = U.retry_tick(T + 61, gv(lanes=17), lv, st, retry, CFG); assert len(calls) == 2
 U.retry_tick(T + 200, gv(lanes=17), (27, 17, 17), st, retry, CFG); assert len(calls) == 2  # all lanes busy: nothing to retry
 U.retry_tick(T + 200, gv(week_reset=T + 5 * 3600, lanes=17), lv, {}, retry, CFG); assert len(calls) == 2   # window not open
+# the old governor.json says 0 lanes (pace brake) and 27 are ready: the rule would allow 17 -> retry (gated by the would-be lanes, not the old count)
+U.retry_tick(T + 300, gv(lanes=0, pace_brake=True), (27, 0, 0), {}, retry, CFG); assert len(calls) == 3
+U.retry_tick(T + 300, gv(lanes=2), (27, 2, 2), {}, retry, CFG); assert len(calls) == 4                       # 2 busy of 2 old lanes, the rule allows 17
+# a NEW usage read skips the 60 s wait
+st = U.retry_tick(T + 400, gv(lanes=17), lv, {"retry_at": T + 390}, retry, CFG); assert len(calls) == 4
+U.retry_tick(T + 400, gv(lanes=17), lv, {"retry_at": T + 390}, retry, CFG, new_read=True); assert len(calls) == 5
+isn, st = U.new_read(T - 30, {}, T); assert isn and st["read_seen"] == T - 30
+isn, st = U.new_read(T - 30, st, T + 10); assert not isn                                                     # the same read is not new twice
+isn, st = U.new_read(T + 20, st, T + 25); assert isn
+isn, _ = U.new_read(T - 300, {}, T); assert not isn                                                          # an old read is not acted on
+assert not U.owner_route(Path(os.environ["RUNNER_RUNS"]), T)
 
 # alarm: lanes allowed > 3, ready > 5, busy = 0 for over 10 min; the text has the usage read age
 al = []
@@ -35,7 +46,7 @@ def alarm(rule, text): al.append((rule, text))
 st = U.idle_tick(T, gv(lanes=17), (27, 0, 17), T - 70 * 60, {}, alarm)
 assert not al                                                                   # the clock starts
 st = U.idle_tick(T + 11 * 60, gv(lanes=17), (27, 0, 17), T - 59 * 60, st, alarm)
-assert len(al) == 1 and "70 min" in al[0][1] or "59 min" in al[0][1], al        # age of the usage read is in the text
+assert len(al) == 1 and "70 min old" in al[0][1], al                               # age of the usage read is in the text
 assert "27 ready" in al[0][1] and "17 lanes" in al[0][1], al
 st = U.idle_tick(T + 12 * 60, gv(lanes=17), (27, 0, 17), T, st, alarm); assert len(al) == 1      # once, not every tick
 for lv_, x in [((27, 1, 17), gv(lanes=17)), ((5, 0, 17), gv(lanes=17)), ((27, 0, 3), gv(lanes=3))]:   # busy, ready too low, lanes too low: clock resets
@@ -44,13 +55,31 @@ for lv_, x in [((27, 1, 17), gv(lanes=17)), ((5, 0, 17), gv(lanes=17)), ((27, 0,
 assert U.fresh_read(T - 100, T) and not U.fresh_read(T - 130, T)
 print("test_use_it: ok")
 
-# wiring: one simulated governor pass, synthetic usage with 5% left and 60 min to the reset -> lanes started in that ONE pass (even from the pace brake)
+# wiring: ONE simulated governor_pass (dry) with a synthetic usage.json: 5% of the week left, 60 min to the reset, 27 ready, the pace brake on -> lanes started in that ONE pass
 sys.argv.append("--dry-run")
-import runner as R, ghauth, json, time
-g = R.use_it_step(gv(lanes=0, pace_brake=True), T, 27); assert g["lanes"] == R.CFG.get("governor_ceiling", 16) or g["lanes"] == 16 or g["lanes"] == min(27, int(R.CFG.get("governor_ceiling", 16))), g
-# the owner-login route for the launch read: on while .runs/use_it_owner.json is valid
-ghauth.RUNS = Path(os.environ["RUNNER_RUNS"]); (ghauth.RUNS / "use_it_owner.json").write_text(json.dumps({"until": time.time() + 100}))
-env = {"GH_TOKEN": "x"}; ghauth.apply(["gh", "api"], env, tok=lambda: "app"); assert "GH_TOKEN" not in env, env
-(ghauth.RUNS / "use_it_owner.json").write_text(json.dumps({"until": time.time() - 1}))
-env = {}; ghauth.apply(["gh", "api"], env, tok=lambda: "app"); assert env["GH_TOKEN"] == "app", env
+import runner as R, ghcache, json, time
+from datetime import datetime, timezone
+def iso(t): return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+now = time.time()
+R.RUNS.mkdir(exist_ok=True)
+(R.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 95.0, "at": iso(now - 30), "week_reset": iso(now + 3600)}))
+R.CFG["governor_ceiling"] = 17
+_pace = R.pace_step
+R.pace_step = lambda gv, now: {**gv, "lanes": 0, "pace_brake": True, "why": "pace brake"}     # the daily pace brake is ON (the stuck case of the owner report)
+g = R.governor_pass(0, now=now, ready=27, models={})
+assert g["lanes"] == 17 and g.get("rule") == "use it or lose it", g
+R.CFG["use_it_h"] = 0                                                                  # switched off: the same input gets the normal plan, not 17 by this rule
+R.pace_step = lambda gv, now: {**gv, "lanes": 0, "pace_brake": True, "why": "pace brake"}
+g0 = R.governor_pass(0, now=now, ready=27, models={}); assert g0.get("rule") != "use it or lose it" and g0["lanes"] == 0, g0
+R.CFG.pop("use_it_h"); R.pace_step = _pace
+# the owner login is NOT global: ghauth does not know the window, only the launch read (ghcache.use_it_read) may use it, and the #911 guard still holds
+import ghauth
+assert not hasattr(ghauth, "use_it_owner")
+env = {"GH_TOKEN": "x"}; ghauth.apply(["gh", "api"], env, tok=lambda: "app"); assert env["GH_TOKEN"] == "app", env
+cmd = ["gh", "issue", "list"]
+assert not ghcache.owner_allowed(cmd)
+with ghcache.use_it_read(): assert ghcache.owner_allowed(cmd)
+assert not ghcache.owner_allowed(cmd)
+(R.RUNS / "use_it_owner.json").write_text(json.dumps({"until": now + 100}))
+assert U.owner_route(R.RUNS, now) and not U.owner_route(R.RUNS, now + 200)
 print("test_use_it wiring: ok")

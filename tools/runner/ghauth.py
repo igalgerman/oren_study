@@ -147,16 +147,10 @@ def active(now=None):
     d, now = _read(), time.time() if now is None else now
     return bool(app_cfg(_cfg()) and d.get("token") and d.get("expires_at", 0) > now)
 
-def use_it_owner(now=None):
-    """#2282: while the 'use it or lose it' window is open (.runs/use_it_owner.json, written by the watchdog's use_it_tick, valid 2 min) the pass reads GitHub as the owner
-    (his own rate limit pool: the App's pool is the one that refused the launch read). '' when not set."""
-    try: return "1" if json.loads((RUNS / "use_it_owner.json").read_text(encoding="utf-8")).get("until", 0) > (time.time() if now is None else now) else ""
-    except (OSError, ValueError, AttributeError): return ""
-
 def apply(cmd, env, tok=None):
     """Set GH_TOKEN in env (in place) for a `gh` command; other commands (claude, git, bash) keep the owner login.
     env[OWNER] = '1' -> this gh call runs as the owner (GH_TOKEN removed)."""
-    owner = env.pop(OWNER, None) or use_it_owner()
+    owner = env.pop(OWNER, None)
     if not cmd or os.path.basename(str(cmd[0])).lower() not in ("gh", "gh.exe"): return env
     if owner:
         env.pop("GH_TOKEN", None); env.pop("GITHUB_TOKEN", None); return env
