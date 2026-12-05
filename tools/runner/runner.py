@@ -1744,7 +1744,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
     if DRY: return floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
-        if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
+        if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
             import ai_governor as AG
             AG.maybe_start(gv, now)
