@@ -1,6 +1,7 @@
 """#2054: the daily EFFICIENCY line (tokens per merged issue batch vs single, reviews bounced by the pre-check, rounds per merge Sonnet-first vs Opus-first).
 Run: python3 tools/runner/test_efficiency.py"""
-import sys
+import os, sys
+os.environ["OREN_TEST"] = "1"
 import efficiency as E
 
 def run(i, ev, ts, tok=0, **k): return {"ts": ts, "issue": i, "event": ev, "role": "worker", "input": tok, "output": 0, "cache_read": 0, **k}
