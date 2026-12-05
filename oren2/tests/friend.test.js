@@ -680,6 +680,32 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#2239 wrong attempt 1 and 2 speak two DIFFERENT lines, attempt 3 and 4 are silent', wr.seq[0].length === 1 && wr.seq[1].length === 1 && wr.seq[0][0] !== wr.seq[1][0] && !wr.seq[2].length && !wr.seq[3].length, JSON.stringify(wr.seq));
   ok('#2239 rapid wrong taps never say the same line twice in a row', wr.rapid.length <= 1, JSON.stringify(wr.rapid));
   ok('#2239 the hint lines all have nikud and are in the pregen list', await p.evaluate(() => { const F = window.FRIEND, sl = F.speakList(); return F.HINTS.length >= 3 && F.HINTS.every(t => /[\u05b0-\u05c7]/.test(t) && sl.includes(t)); }));
+  // --- #2239 the four moments on question activities, each cue at most once; never over the narrator; never on its own ---
+  const mo = await p.evaluate(async () => { const F = window.FRIEND, O = window.OREN, w = ms => new Promise(r => setTimeout(r, ms)), kind = F.KINDS.find(k => k.k === 'eng');
+    const cnt = t => F.log.filter(x => x === t).length;
+    O.save.frk = {}; F._own(); F.log.length = 0; const q = { word: '' };
+    F.question(q, document.body, { id: 'eng-x', i: 0 }); await w(400); F.question(q, document.body, { id: 'eng-x', i: 1 }); await w(400);
+    const start = cnt(kind.intro);                                                      /* start: said once, not again on the next question */
+    F.log.length = 0; F.said.length = 0; const a = F.onWrong({ tries: 1, m: 'eng-x' }), b = F.onWrong({ tries: 2, m: 'eng-x' }); F.onWrong({ tries: 3, m: 'eng-x' }); await w(1700);
+    const hints = F.log.filter(x => x !== a);                                          /* stuck: one hint on the 2nd miss, nothing after */
+    const kindHint = b !== F.HARD && F.HINTS.includes(b);
+    /* a next question of the same mission: the hint now fits the kind (English: listen again), not the picture / counting lines */
+    F.question(q, document.body, { id: 'eng-x', i: 1 }); F.onWrong({ tries: 1, m: 'eng-x' }); const k2 = F.onWrong({ tries: 2, m: 'eng-x' });
+    F.question(q, document.body, { id: 'math', i: 1 }); F.onWrong({ tries: 1, m: 'math' }); const k3 = F.onWrong({ tries: 2, m: 'math' });
+    F.question(q, document.body, { id: 'zzz-unknown', i: 1 }); F.onWrong({ tries: 1 }); const k4 = F.onWrong({ tries: 2 });
+    /* never over the narrator: with the speech line busy no friend line of its own is started; once free it is */
+    O.save.frk = {}; O.sayNow = ''; F._own(); F.log.length = 0; window.__sq = { cur: {}, list: [] };
+    F.question(q, document.body, { id: 'zzz-unknown', i: 0 }); await w(300); const over = F.log.length; window.__sq = null;
+    F._own(); O.sayNow = ''; F.question(q, document.body, { id: 'zzz-unknown2', i: 0 }); await w(300); const free = F.log.filter(x => x === F.START).length;
+    /* never on its own: nothing is said by itself while the kid does nothing */
+    const n0 = F.log.length, s0 = F.said.length; await w(1500);
+    return { start, hints: hints.length, kindHint, k2, k3, k4, over, free, idle: F.log.length - n0 + F.said.length - s0, hintK: F.HINTS.length }; });
+  const hk = await p.evaluate(() => window.FRIEND.HINT_K);
+  ok('#2239 start cue: said once for a new kind, not again on the next question', mo.start === 1, JSON.stringify(mo));
+  ok('#2239 stuck: one hint on the 2nd miss, nothing on the 3rd', mo.hints === 1, JSON.stringify(mo));
+  ok('#2239 the hint fits the kind of question (English: listen again; math: count; unknown: read again; never count on English)', hk.eng === mo.k2 && hk.math === mo.k3 && mo.k4 !== mo.k3 && mo.k4 !== mo.k2, JSON.stringify(mo));
+  ok('#2239 no friend line starts over the narrator; the same moment with a free line does speak', mo.over === 0 && mo.free === 1, JSON.stringify(mo));
+  ok('#2239 no friend line repeats by itself while the kid does nothing', mo.idle === 0, JSON.stringify(mo));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

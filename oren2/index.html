@@ -8108,7 +8108,13 @@ const taskKind=id=>KINDS.find(x=>x.re.test(String(id||'')))||null;
 const HARD='גַּם לִי זֶה קָשֶׁה. בּוֹא נְנַסֶּה יַחַד!';   /* #1013 after 2 misses on a question: one calm line, once per mission */
 let hardSaid=0;
 /* #2239 the second miss on one question gets a hint that is NOT the first line; the next ones are silent (help and replay stay on tap) */
-const HINTS=[HARD,'נַסֵּה לִקְרֹא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, לְאַט.','הִסְתַּכֵּל טוֹב, אוּלַי יֵשׁ רֶמֶז בַּתְּמוּנָה.','בּוֹא נִסְפֹּר לְאַט, אַחַת אַחַת.'];
+const HINT_GEN='נַסֵּה לִקְרֹא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, לְאַט.';   /* kind unknown */
+const HINT_K={first:'אִמְרוּ אֶת הַמִּלָּה לְאַט, וְהַקְשִׁיבוּ לַצְּלִיל הָרִאשׁוֹן.',pw:'הִסְתַּכֵּל טוֹב בַּתְּמוּנָה, וּמְצָא אֶת הַמִּלָּה שֶׁמַּתְאִימָה לָהּ.',wp:'קְרָא אֶת הַמִּלָּה לְאַט, וּמְצָא אֶת הַתְּמוּנָה שֶׁמַּתְאִימָה.',
+  sent:'קְרָא אֶת הַמִּשְׁפָּט עוֹד פַּעַם, מִלָּה אַחַר מִלָּה.',snd:'הַקְשֵׁב שׁוּב לַצְּלִיל הָרִאשׁוֹן שֶׁל הַמִּלָּה.',rhyme:'אִמְרוּ אֶת הַמִּלִּים לְאַט, וְהַקְשִׁיבוּ לַסּוֹף שֶׁלָּהֶן.',
+  nik:'הִסְתַּכֵּל עַל הַנִּקּוּד שֶׁמְּתַּחַת לָאוֹת.',eng:'הַקְשֵׁב שׁוּב לַמִּלָּה בְּאַנְגְּלִית.',notes:'בּוֹא נִזָּכֵר אֵיפֹה הַתָּו יוֹשֵׁב עַל הַחֲמִשִּׁיָּה.',
+  dur:'הַקְשֵׁב שׁוּב, כַּמָּה זְמַן הַתָּו נִשְׁמַע.',ear:'הַקְשֵׁב שׁוּב לַצְּלִילִים, אֶחָד אֶחָד.',pat:'מָה חוֹזֵר שׁוּב וְשׁוּב? הִסְתַּכֵּל עַל הַסֵּדֶר.',
+  flag:'הִסְתַּכֵּל עַל הַצְּבָעִים שֶׁל הַדֶּגֶל.',know:'קְרָא אֶת הַשְּׁאֵלָה עוֹד פַּעַם, וְחַשֵּׁב לְאַט.',math:'בּוֹא נִסְפֹּר לְאַט, אַחַת אַחַת.'};
+const HINTS=[HARD,HINT_GEN,...Object.values(HINT_K)];
 let hintN=0,missN=0;
 const START='יוֹצְאִים לַדֶּרֶךְ!';                     /* a mission starts (a kind he knows, and no story or goal line before it) */
 const SHOWN='זֶה בְּסֵדֶר! עַכְשָׁו אַתָּה יוֹדֵעַ.';        /* the answer is shown now (bubble only: the help box says the answer) */
@@ -8174,7 +8180,7 @@ function posFor(ctx,k,f){const tries=ctx.tries|0,c=f&&k&&f.c[k.k],p=f&&k&&f.p[k.
   posUsed[key]=1;posAt=ownAt=Date.now();return POSL[key];}
 /* wrong: the friend hands over to the help button (it lights up, as in #408); when the answer is shown now, a calm bubble only */
 FR.onWrong=ctx=>{ctx=ctx||{};if(!FR.shown()&&onAct())FR.mount();streak=0;if(ctx.final)weekStat(ctx.m?taskKind(ctx.m):task,0,true);const x=hk(kindOf(ctx));if(x)x.n++;anim('sad');
-  missN++;if(missN===2){const t=ctx.hint||HINTS[hintN++%HINTS.length];hardSaid=1;return event('wrong',t,Object.assign({},ctx,{force:1,ms:4000}));}
+  missN++;if(missN===2){const kk=taskKind(kindOf(ctx)),t=ctx.hint||(hintN++===0?HARD:(kk&&HINT_K[kk.k])||HINT_GEN);hardSaid=1;return event('wrong',t,Object.assign({},ctx,{force:1,ms:4000}));}
   if(missN>2&&!ctx.final){pointHelp();return '';}   /* #2239 third miss and on: silent, the help button lights up */   /* #1013 voiced, in his voice; the help box (its answer step) follows in the speech line */
   if(ctx.final)return event('wrong',SHOWN,Object.assign({},ctx,{quiet:1}));
   pointHelp();return event('wrong',null,ctx);};
@@ -8222,7 +8228,7 @@ function missionStart(card,hasLead,q){const k=task;let line='',ev=null;
   const here=O.sameScr();setTimeout(()=>{if(!here()||card&&!card.isConnected||!ev&&String(O.sayNow||'').includes(GSEP)){window.__autoSaid=0;if(here()&&(!card||card.isConnected)&&O.autoAgain)O.autoAgain();/* #1528 the 300 ms check may have run while he held the claim: ask it again, or the question is never read */return;}   /* a goal / story clip came meanwhile: that is the sentence; #1444 he left the screen: nothing */
     ownAt=Date.now();if(ev)event(ev,line,{ms:4000});else talk(line,{ms:3000});
     if(O.sayNow&&!window.__noAuto&&!(q&&q.auto&&q.play))O.say(O.sayNow);},D(150));}   /* a question that plays itself (q.auto) does so, after him */
-FR.HINTS=HINTS;FR.START=START;FR.HARD=HARD;FR.SHOWN=SHOWN;FR.HELPTAP=HELPTAP;FR.task=()=>task&&task.k;FR._own=t=>{ownAt=t==null?-1e9:t;};
+FR.HINTS=HINTS;FR.HINT_K=HINT_K;FR.START=START;FR.HARD=HARD;FR.SHOWN=SHOWN;FR.HELPTAP=HELPTAP;FR.task=()=>task&&task.k;FR._own=t=>{ownAt=t==null?-1e9:t;};
 
 /* ---------- the day's path ---------- */
 let cur=null;                                  /* {i, d: the day, done: announced} while inside a path step */

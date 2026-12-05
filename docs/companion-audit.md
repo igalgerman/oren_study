@@ -15,3 +15,6 @@ Moments: start / stuck (repeated wrong) / return after a break / help on demand.
 ## Decision (Simplicity first)
 Only the stuck moment on question activities is built in #2239. The gaps above for arcade, building and story screens
 are not filled: a cue there would be a new feature on screens where the kid plays freely; filing them as follow-ups needs an owner-visible choice.
+
+## Follow-up
+Cues for the arcade, building and story screens: #2384. Tests for the moments that exist on question activities: `oren2/tests/friend.test.js` (#2239).
