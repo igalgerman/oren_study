@@ -66,7 +66,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
   (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
-  [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוד דקה אחת לסיום היום', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוד ${n} דקות לסיום היום`)].forEach(add);
+  [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוד דקה אחת לסיום היום', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוד ${n} דקות לסיום היום`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
   /* the content packs: their own lists of what they say */
