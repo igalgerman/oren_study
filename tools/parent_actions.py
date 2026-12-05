@@ -169,7 +169,7 @@ def preview(req, state, day, now):
     return {"ok": rc["ok"], "reason": rc["reason"], "plan": cp["set"].get("plan") if rc["ok"] else None}
 
 
-# ---- #2398 device receipts: sent -> seen -> applied | expired (a receipt holds the action id and a state only) ----
+# ---- #2398 device receipts: sent -> seen -> applied | expired (the parent sees action id and state only; the stored record also keeps the expiry time) ----
 CMD_TTL = 2 * 3600          # validity window (the old reminder 2 h rule): a command not taken by then is expired, never run late
 
 
@@ -195,13 +195,18 @@ def send(req, state, now, confirmed=False, ttl=CMD_TTL):
     return {"id": rid, "action": act, "state": "sent", "reason": "ok"}
 
 
-def _effect_visible(act, state, req):
-    """Observed effect: read the save back, do not trust that the code ran."""
+def _effect_visible(act, state, req, day, now):
+    """Observed effect: read the save back and compare it with the value the command must have written."""
     lim, plan = state["set"].get("lim", {}), state["set"].get("plan", [])
     if act in ("pause_today", "pause_timed"):
-        return isinstance(lim.get("today"), dict)
+        want = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}
+        if lim.get("today") != want:
+            return False
+        return act == "pause_today" or lim.get("resume_at") == now + req["params"]["minutes"] * 60
     if act == "next_by_topic":
-        return bool(plan) and plan[0] in state.get("topics", {}).get(req["params"]["topic"], [])
+        done = set(state["set"].get("done", []))
+        pick = next((m for m in state.get("topics", {}).get(req["params"]["topic"], []) if m not in done), None)
+        return pick is not None and bool(plan) and plan[0] == pick
     return False
 
 
@@ -227,7 +232,7 @@ def kid_pull(state, day, now):
         r["state"] = "seen"
         out = execute(c["req"], state, day, now, confirmed=c["confirmed"])
         state["set"]["cmd"].remove(c)
-        if out["ok"] and _effect_visible(r["action"], state, c["req"]):
+        if out["ok"] and _effect_visible(r["action"], state, c["req"], day, now):
             r["state"] = "applied"
         else:
             r["state"] = "failed"

@@ -144,8 +144,6 @@ print("ok plan preview")
 # 11. nothing else got enabled by accident
 assert sorted(k for k, e in PA.catalog().items() if e["enabled"]) == ["next_by_topic", "pause_timed", "pause_today"]
 # 12. #2398 device receipts: sent -> seen -> applied (only after the effect), expired offline, exact undo once, no params in audit
-def dev(s):
-    return s["set"]
 s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}
 r = PA.send(req("pause_today", id="c1"), s, now=100)
 assert r["state"] == "sent" and PA.receipt(s, "c1")["state"] == "sent"
@@ -169,6 +167,19 @@ PA.send(req("next_by_topic", {"topic": "add"}, id="c2"), s, now=1, confirmed=Tru
 PA.kid_pull(s, DAY, now=2)
 assert PA.receipt(s, "c2")["state"] == "failed" and s["set"]["plan"] == ["x"]
 assert PA.undo("c2", s, DAY, 3)["reason"] == "not_applied"
+# a run that reports ok while the save stays unchanged is 'failed', never 'applied'
+for r_ in (req("pause_today", id="c9"), req("pause_timed", {"minutes": 5}, id="c9")):
+    s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}; before = snap(s)
+    PA.send(r_, s, now=1)
+    orig = PA.execute
+    PA.execute = lambda *a, **k: {"id": "c9", "action": r_["action"], "ok": True, "reason": "ok", "undo": "x"}
+    PA.kid_pull(s, DAY, now=2)
+    PA.execute = orig
+    assert PA.receipt(s, "c9")["state"] == "failed" and s["set"]["lim"] == before["set"]["lim"], PA.receipt(s, "c9")
+s = plan_state(); PA.send(req("next_by_topic", {"topic": "add"}, id="c9"), s, now=1, confirmed=True)
+PA.execute = lambda *a, **k: {"id": "c9", "action": "next_by_topic", "ok": True, "reason": "ok", "undo": "x"}
+PA.kid_pull(s, DAY, now=2); PA.execute = orig
+assert PA.receipt(s, "c9")["state"] == "failed"
 # offline device: the window passes, state expired, nothing changed, and a late pull never runs it
 s = fresh(); before = snap(s)
 PA.send(req("pause_today", id="c3"), s, now=0)
@@ -193,7 +204,7 @@ for line in s["set"]["audit"]:
     assert "37" not in repr(line) and "secret-topic-zz" not in repr(line), line
 for rid in ("c7", "c8"):
     assert set(PA.receipt(s, rid)) == {"id", "action", "state"}
-    assert "secret-topic-zz" not in repr(s["set"]["rcpt"][rid]) and "37" not in repr(s["set"]["rcpt"][rid]).replace("exp", "")
+    assert "secret-topic-zz" not in repr(s["set"]["rcpt"][rid]) and "37" not in repr(s["set"]["rcpt"][rid])
 print("ok device receipts")
 
 print("ALL OK")
