@@ -237,7 +237,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   // ---- E. #2382 small practice positions and the game in progress (resume) ----
   await reset(); await p.evaluate(() => { const C = window.CHESS; ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); C.ST().mv = 6; });
   const fenOf = () => p.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos));
-  const pr0 = await p.evaluate(() => { const C = window.CHESS; const a = C.TAL ? 0 : 0; return { ch: C.practiceCh(), open: window.TAL.ACT['chess-practice'].avail(), isl: C.ISL[3].ids.join(), name: window.TAL.ACT['chess-practice'].name }; });
+  const pr0 = await p.evaluate(() => { const C = window.CHESS; return { ch: C.practiceCh(), open: window.TAL.ACT['chess-practice'].avail(), isl: C.ISL[3].ids.join(), name: window.TAL.ACT['chess-practice'].name }; });
   ok('practice: opens after the opening lesson, sits on the games island, nothing on the daily path', pr0.open && pr0.isl === 'chess-play,chess-practice,chess-duo' && await p.evaluate(() => !window.TAL.dailyPool().includes('chess-practice')), JSON.stringify(pr0));
   ok('practice: with no endgame chapter finished it starts with king and pawn vs king', pr0.ch === 'chess-pawn', pr0.ch);
   ok('practice: the kid text has nikud and no digits', (await p.evaluate(() => [window.TAL.ACT['chess-practice'].name, ...window.CHESS.PRACTICE_TXT])).every(t => !/\d/.test(t) && !hebBad(t)));
@@ -267,7 +267,10 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     const E = window.CHESS.ENG; let pos = E.fromFEN(E.START); for (const m of ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'g8f6']) pos = E.make(pos, E.legal(pos).find(x => E.sqName(x.f) + E.sqName(x.t) === m));
     window.CHESS.ST().rs = E.toSave(pos); window.__fen = E.toFEN(pos); window.OREN.persist(); });
   const want = await q.evaluate(() => window.__fen);
-  for (let k = 0; k < 40 && !(await q.evaluate(() => Object.keys(localStorage).some(x => (localStorage.getItem(x) || '').includes('"rs":{')))); k++) await L.sleep(100);   // the save is written (persist is not instant)
+  let stored = false;   // the save must be in storage before the reload: wait for it (up to 10 s), persisting again, and fail here with a clear message if it never arrives
+  for (let k = 0; k < 100 && !stored; k++) { stored = await q.evaluate(w => { window.OREN.persist(); return Object.keys(localStorage).some(x => (localStorage.getItem(x) || '').replace(/\s/g, '').includes('"rs":{"fen":"' + w.replace(/\s/g, '') + '"')); }, want); if (!stored) await L.sleep(100); }
+  ok('resume: the saved game reached storage before the reload', stored, 'no stored save with the expected FEN after 10 s');
+  await L.sleep(200);
   await q.reload(); await L.noCoach(q);
   const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
   ok('resume: the saved game survives a reload and is only the FEN and the move count', q0.rs === JSON.stringify({ fen: want, n: 6 }), q0.rs);
@@ -303,7 +306,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   }, async id => {
     const r = await q.evaluate(() => { const vis = [...document.querySelectorAll((document.querySelector('#ov').hidden ? '#sTal' : '#ov') + ' button')].filter(x => x.offsetParent && !x.hidden);
       const big = vis.filter(x => x.classList.contains('bigbtn') && !x.classList.contains('plain')); return { sx: document.documentElement.scrollWidth <= innerWidth + 1, big: big.length, txt: vis.map(x => x.textContent) }; });
-    if (!r.sx) return 'horizontal scroll'; if (id !== 'result card' && id !== 'practice' && r.big > 1) return 'more than one main action (' + r.big + ')'; if (r.txt.some(hebBad)) return 'a button without nikud'; return true; });
+    if (!r.sx) return 'horizontal scroll'; if (id !== 'result card' && r.big > 1) return 'more than one main action (' + r.big + ')'; if (r.txt.some(hebBad)) return 'a button without nikud'; return true; });
   res.push(W.walkLine('#745 #2382 every screen of practice and resume: no side scroll, one main action, nikud on the buttons', wk));
   ok('no JS errors in the resume context', errs2.length === 0, errs2.slice(0, 5).join(' | '));
   await ctx2.close();
