@@ -8,6 +8,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-dot-ids (#1899: dot_id, bot_id and dot_channel are all in the private slack folder on the PC = the flag dot:ids-missing is gone)
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
+  drop-key-stored (#2420: the marker file in the private folder exists)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -156,6 +157,8 @@ def run_check(check, repo, ctx):
             try: since = float((ctx.main / "tools" / "runner" / ".runs" / "watchdog.lock").read_text(encoding="utf-8").split("\n")[2])
             except (OSError, IndexError, ValueError): return None
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
+        if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
+            return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
         if name == "repo-exists":
             rc, d = ctx.gh(f"repos/{repo}")
             return True if not rc and isinstance(d, dict) else None if rc and d is not None else False
