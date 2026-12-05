@@ -1739,6 +1739,7 @@ def use_it_tick():
         try: (R.RUNS / "use_it_owner.json").write_text(json.dumps({"until": now + 120}), encoding="utf-8")
         except OSError: pass
     def retry():
+        if R.FileLock("pass").held_by_other(): return    # BLUE (#2282): a pass is alive, do not start a second one
         log("use it or lose it: retrying the pass")
         R.spawn_out([])
     is_new, st = use_it.new_read(read_at, st, now)       # a new usage read: act at once (the tick runs every 60 s, so within 2 min)
