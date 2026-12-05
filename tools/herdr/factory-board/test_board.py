@@ -718,11 +718,29 @@ class TopicsT(unittest.TestCase):
         finally: W.R.RUNS = old
         self.assertEqual(json.loads((self.runs / "topics" / "console.json").read_text(encoding="utf-8"))["status"], "mirror working")
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
-        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none())", src)
+        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send)", src)
     def test_skill_explains_add_change_remove(self):
         s = (Path(__file__).resolve().parents[2].parent / ".claude" / "skills" / "board-topics" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(s.startswith("---\nname: board-topics"))
         for w in ("topics.json", "board_topics.json", "Add a topic", "Change a topic", "Remove a topic", "Reorder", "board_topics.py push", "folder", "stale"): self.assertIn(w, s, w)
 
+    def test_missing_names_alarm_after_30_min(self):
+        """#2413: a listed issue with no cached title is counted; the alarm text comes only after 30 min of the gap; the since-time is kept between writes."""
+        runs = mk({"lanes.json": {"at": NOW, "issues": [5]}})
+        out = runs / "board.json"
+        b = B._name_gap(out, B.build(runs, NOW))
+        self.assertEqual(b["names"]["missing"], 1); self.assertEqual(b["names"]["since"], NOW); self.assertEqual(B.names_alarm(b), "")
+        out.write_text(json.dumps(b), encoding="utf-8")
+        (runs / "lanes.json").write_text(json.dumps({"at": NOW + 1900, "issues": [5]}), encoding="utf-8")
+        later = B._name_gap(out, {**B.build(runs, NOW + 1900), "at": NOW + 1900})
+        self.assertEqual(later["names"]["since"], NOW)
+        self.assertIn("NAMES MISSING", B.names_alarm(later)); self.assertEqual(B.names_alarm(later, NOW + 600), "")
+        later["running"] = []; self.assertEqual(B._name_gap(out, later)["names"], {"missing": 0, "since": None})
+    def test_write_sends_names_alarm(self):
+        runs = mk({"lanes.json": {"at": NOW, "issues": [5]}}); out = runs / "board.json"; got = []
+        old = {"at": NOW - 4000, "names": {"missing": 1, "since": NOW - 4000}}
+        out.write_text(json.dumps(old), encoding="utf-8")
+        B.write(runs, out, NOW, None, None, None, got.append)
+        self.assertEqual(len(got), 1); self.assertIn("NAMES MISSING", got[0])
 
 if __name__ == "__main__": unittest.main()
