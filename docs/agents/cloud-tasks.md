@@ -107,6 +107,9 @@ You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only except the 
 6. A confirmed flag whose neutral issue does not exist yet is handed to the filer by the same ids (`tools/game_health_file.py`), never by free text. Nothing else.
 The PC relays the line to the orchestrator once; no RESULT line 26 h after the slot = ONE note to the orchestrator (never the owner, #899).
 
+## Report registry (#2435)
+`tools/runner/reports.toml` lists every scheduled report: period, producer proof (issue title or file + age), the consumer (owner of the action) and the consumer proof (issue closed, answer lines, or a read marker). The watchdog step `report_registry_tick` checks both; a miss = ONE alarm per report and period through `alerts.raise_alarm` (orchestrator / inspector; a watchdog finding never becomes an owner question), never Telegram. `pending = "#n"` lists a report whose job is not built yet (`game_health_weekly`, #1851: PC-side runner job per the owner decision of 5 Dec); the PC-side jobs write `last_drop` into their `.runs/*.json`. After acting on a marker report the consumer runs `python3 tools/runner/report_registry.py read <name>`. A new scheduled report gets its block in the same PR. Generalizes `GAME-RETRO-IDLE` / `GAME-RETRO-ANSWERS`.
+
 ## Where things go (#956)
 File issues, PRs and questions with `python3 tools/file.py issue|pr|question` (the registry `projects.toml` decides the repo). Never raw `gh issue create -R`.
 
