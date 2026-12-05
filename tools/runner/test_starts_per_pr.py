@@ -1,0 +1,50 @@
+"""#1825 model starts per merged PR (after batch 1797 vs the baseline before it) + the once-a-day usage comment on the daily retro issue.
+No model, counts only. Run: python3 tools/runner/test_starts_per_pr.py"""
+import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
+import json, time
+from pathlib import Path
+import starts_per_pr as S
+
+D = 86400; B = 1_800_000_000      # B = the batch merge
+def put(n, count):
+    p = Path(RUNS) / str(n); p.mkdir(parents=True, exist_ok=True); (p / "model_starts.json").write_text(json.dumps({"count": count}))
+ev = [{"ts": B - 2 * D, "event": "merged", "issue": 1}, {"ts": B - D, "event": "merged", "issue": 2},      # baseline: 4 + 2 starts / 2 PRs = 3.0
+      {"ts": B + D, "event": "merged", "issue": 3}, {"ts": B + 2 * D, "event": "merged", "issue": 4}, {"ts": B + 2 * D, "event": "merged", "issue": 5},   # after: 1+2+3 / 3 = 2.0
+      {"ts": B + 2 * D, "event": "start", "issue": 6}, {"ts": B + 9 * D, "event": "merged", "issue": 7}]      # outside both windows / not a merge
+for n, c in ((1, 4), (2, 2), (3, 1), (4, 2), (5, 3), (7, 9)): put(n, c)
+
+after = S.compute(ev, B, B + 3 * D); base = S.compute(ev, B - 3 * D, B)
+assert (after["prs"], after["starts"]) == (3, 6) and after["per_pr"] == 2.0, after
+assert (base["prs"], base["starts"]) == (2, 6) and base["per_pr"] == 3.0, base
+assert S.compute([], B, B + D)["per_pr"] is None                      # no merges = unknown, never 0
+assert S.compute(ev, B + 3 * D, B + 4 * D)["per_pr"] is None
+l = S.line(ev, B + 3 * D, batch_ts=B)
+assert "2.0" in l and "3.0" in l and "3 PRs" in l and "unknown" not in l, l
+assert "unknown" in S.line([], B + 3 * D, batch_ts=B)
+# before the batch merged: the line says so
+assert "not merged" in S.line(ev, B, batch_ts=None)
+
+# daily comment: once per date (marker in an existing comment or in the state file), only when the retro issue exists, no play data
+calls = []
+def fake_gh(*a):
+    calls.append(a)
+    if a[0] == "issue" and a[1] == "list": return 0, json.dumps([{"number": 77, "title": "Daily retro 2026-12-05"}])
+    if a[0] == "api" and "-X" not in a: return 0, "[]"
+    return 0, "ok"
+(Path(RUNS) / "usage_report.txt").write_text("USAGE 2026-12-04: old\nUSAGE 2026-12-05: week points since 12-05 00:00 3.0/14 | wasted-run minutes 5\n")
+r = S.comment_once("2026-12-05", fake_gh, ev, B + 3 * D, batch_ts=B)
+posts = [c for c in calls if "-X" in c and "POST" in c]
+assert r and len(posts) == 1, (r, calls)
+body = " ".join(posts[0]); assert "<!-- usage-line 2026-12-05 -->" in body and "week points" in body and "old" not in body and "per merged PR" in body, body
+calls.clear(); assert S.comment_once("2026-12-05", fake_gh, ev, B + 3 * D, batch_ts=B) is None and not calls      # state: same date, nothing
+os.remove(Path(RUNS) / "starts_per_pr.json")
+def gh_has(*a):
+    if a[0] == "api" and "-X" not in a: return 0, json.dumps([{"body": "x <!-- usage-line 2026-12-05 --> y"}])
+    return fake_gh(*a)
+calls.clear(); assert S.comment_once("2026-12-05", gh_has, ev, B + 3 * D, batch_ts=B) is None      # marker on the issue: deduplicated
+assert not [c for c in calls if "POST" in c]
+def gh_none(*a): return 0, "[]"
+os.remove(Path(RUNS) / "starts_per_pr.json")
+assert S.comment_once("2026-12-06", gh_none, ev, B, batch_ts=B) is None                              # no retro issue yet: retry later
+assert not (Path(RUNS) / "starts_per_pr.json").exists()
+print("OK")

@@ -67,6 +67,10 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   const lsn = k => SC.find(x => x.k === k) || {};
   ok(/לְפִי הַגֹּדֶל/.test(lsn('float').why) && !/דְּבָרִים כְּבֵדִים, כְּמוֹ/.test(lsn('float').why), 'science: the float lesson teaches heavy for its size (a big log floats, a small key sinks)');
   ok(/רֹאשָׁן/.test(lsn('butterfly').why) && /צְפַרְדֵּעַ/.test(lsn('butterfly').why), 'science: the life cycle lesson tells the frog (egg → tadpole → frog) too');
+  const allSci = JSON.stringify(SC);
+  ok(/מְעַרְבְּבִים/.test(lsn('dissolve').q) && !/בלבל|בַּלְבֵּל|בְּלְבְּל|בַלְבֵּל/.test(allSci.replace(/[֑-ׇ]/g, '')), 'science: the dissolve lesson uses the usual stirring word (מְעַרְבְּבִים), no בלבל left');
+  ok(/אִם הַשֶּׁמֶשׁ חֲזָקָה/.test((lsn('rainbow').par || []).join(' ')), 'science: the rainbow home experiment says "if the sun is bright"');
+  ok(d.kid.some(t => /עַרְבֵּב/.test(t)), 'science: the stirring button word is in kidTexts for the voice');
   ok(JSON.stringify(d.planets) === JSON.stringify(['mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']), 'planet order Mercury→Neptune');
   ok(['mercury', 'mars', 'venus', 'earth', 'neptune', 'uranus', 'saturn', 'jupiter'].every((k, i, A) => !i || d.psz[A[i - 1]] < d.psz[k]), 'planet pictures: sizes in the true order (Mercury smallest, Jupiter biggest)');
   ok(JSON.stringify(d.hol) === JSON.stringify(['rh', 'yk', 'suk', 'han', 'tu', 'pur', 'pes', 'atz', 'lag', 'shav']), 'holidays in calendar order from Rosh Hashana');
@@ -184,6 +188,14 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
   ok(nFlags === 3 && !flagOut.length, `map-flags: every flag inside its card (${nFlags} intro flags) ` + flagOut.slice(0, 3).join(' | '));
   // #1743 play every science lesson: prediction screen → simulation (runs: its box fills and a main control exists) → verdict + continue → why card → result
   // the simulation box stays in its card while and after the sim runs (a state class on .e2sim must not hit a global rule: the race game's .run{position:absolute} did)
+  // #1799 lever: every slider value keeps the mouse on the plank and clear of the elephant
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2 = s.e2 || {}; s.e2.sci = s.e2.sci || {}; s.e2.sci.phys = 4; window.TAL.ACT['sci-phys'].run(() => window.TAL.openHub()); });
+  await sleep(120);
+  for (let st = 0; st < 10 && !(await p.evaluate(() => !!document.querySelector('#sTal .e2simc input[type=range]'))); st++) { await p.evaluate(() => window.EXPLORE2.step()); await sleep(120); }
+  const lev = await p.evaluate(async () => { const S = document.querySelector('#sTal'), r = S.querySelector('.e2simc input[type=range]'); if (!r) return null; const out = [], mn = +r.min, mx = +r.max, stp = +r.step || 1;
+    for (let v = mn; v <= mx + 1e-9; v += stp) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); const t = [...S.querySelectorAll('.e2sim svg text')].find(x => x.textContent.includes('🐭')); out.push([v, t ? +t.getAttribute('x') : -1]); }
+    return out; });
+  ok(lev && lev.length >= 2 && lev.every(([, x]) => x >= 35 && x <= 172), 'science: every lever slider value keeps the mouse on the plank ' + JSON.stringify(lev));
   const sciRes = [], simOut = new Set();
   for (const tr of ['phys', 'bio', 'chem']) for (let i = 0; i < d.sci.filter(x => x.tr === tr).length; i++) {
     await p.evaluate(([tr, i]) => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2 = s.e2 || {}; s.e2.sci = s.e2.sci || {}; s.e2.sci[tr] = i; window.TAL.ACT['sci-' + tr].run(() => window.TAL.openHub()); }, [tr, i]);
