@@ -81,6 +81,29 @@ const { chromium } = require('playwright');
     ok('#1226 a seeded broken screen fails the walk and is named (opener throws, screen not shown)', seeded.broken.length === 2 && seeded.broken.some(x => x === 'sKing: seeded') && seeded.broken.some(x => /^sTal: did not open/.test(x)), seeded.broken.join(' | '));
     ok('#1226 the walk line names the broken screens', /^FAIL .*2 break it: .*sKing.*sTal/.test(W.walkLine('r', seeded)), W.walkLine('r', seeded));
     errs.length = e0; }
+  // #2170: every talents-city screen (the hub, each door, each building, 'something else') has ONE clear back control: visible, at least 44x44, labelled, the same place as everywhere, and a tap on it goes one level up
+  { const SAME = { x: 330, y: 5 };
+    const TC = await p.evaluate(() => ['hub', 'other', ...window.TAL.GROUPS.map((g, i) => 'g' + i), ...window.TAL.BUILD.map(x => 'b:' + x.id)]);
+    const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; const T = window.TAL; if (id === 'hub') T.openHub(); else if (id === 'other') T.otherDay(); else if (/^g\d/.test(id)) T.openGroup(T.GROUPS[+id.slice(1)]); else T.openBuilding(T.BUILD.find(x => 'b:' + x.id === id)); }, id);
+    const here = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .whead'));
+    const w5 = await W.walkScreens(TC, async id => { await open(id); await L.sleep(120); }, async id => {
+      if (!(await here())) return true;   // a building with one activity opens it straight away: the activity screens are walked above
+      const r = await p.evaluate(() => { const e = document.getElementById('btnBack'), q = e.getBoundingClientRect(); const t = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+        return { vis: !e.hidden && getComputedStyle(e).visibility === 'visible', w: q.width, h: q.height, x: Math.round(q.x), y: Math.round(q.y), hit: !!t && (t === e || e.contains(t)), lab: (e.getAttribute('aria-label') || '').trim() }; });
+      if (!r.vis || !r.hit) return 'no visible back control';
+      if (r.w < 44 || r.h < 44) return 'back control too small ' + r.w + 'x' + r.h;
+      if (!r.lab) return 'back control has no label';
+      return r.x === SAME.x && r.y === SAME.y ? true : 'back control in another place ' + r.x + ',' + r.y; });
+    res.push(W.walkLine('#2170 every talents screen has one clear back control', w5));
+    // a tap on it: door -> hub, hub -> home map
+    await open('g0'); await L.sleep(120); await p.click('#btnBack'); await L.sleep(150);
+    ok('#2170 back from a door goes to the talents hub', await p.evaluate(() => !!document.querySelector('#sTal .gdoors') && !document.querySelector('#sTal').hidden));
+    await p.click('#btnBack'); await L.sleep(200);
+    ok('#2170 back from the hub goes home', await p.evaluate(() => document.querySelector('#sTal').hidden));
+    // voice and forward still work from the hub: it has its spoken line and no stray forward button
+    await open('hub'); await L.sleep(150);
+    ok('#2170 the hub still has its spoken line and no stray forward button', await p.evaluate(() => /עִיר/.test(window.OREN.sayNow || '') && getComputedStyle(document.getElementById('btnFwd')).visibility === 'hidden'));
+  }
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('walk', res);
