@@ -169,6 +169,23 @@ const shots = !!process.env.SHOTS;
       await p.context().close();
     }
   }
+  { // #2372 rewards -> my build: walk the reward/home screens with a synthetic save; the list of screens that break the rule
+    const W = require('./walk');
+    const p = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await p.evaluate(() => { window.OREN.save.gems = 5; });
+    const SCR = { 'day-end reward card': () => { document.querySelector('#ov').hidden = true; window.TAL.dayDone(); }, 'my build (first visit)': () => { document.querySelector('#ov').hidden = true; window.OREN.save.bw = null; window.OREN.kingdom(); } };
+    const w = await W.walkScreens(Object.keys(SCR), async id => { await p.evaluate(f => (new Function('return ' + f))()(), SCR[id].toString()); await sleep(150); }, async id => {
+      if (id === 'day-end reward card') { const n = await p.locator('#ov .qwin .mybuild').count(); if (!n) return 'no entry to my build'; await p.locator('#ov .qwin .mybuild').click(); await sleep(150);
+        return (await p.locator('#sKing .bwc').count()) === 64 || 'the entry does not open my build'; }
+      const r = await p.evaluate(() => ({ gs: (document.querySelector('#sKing .bwgs') || {}).textContent || '', sug: document.querySelectorAll('#sKing .bwc.bwsug').length, sel: (document.querySelector('#sKing .bwb.sel') || {}).dataset && document.querySelector('#sKing .bwb.sel').dataset.b }));
+      if (!(NIK.test(r.gs) && r.gs.includes('💎') && r.gs.includes('⭐'))) return 'no gems-vs-stars line'; if (r.sug !== 1 || r.sel !== 'grass') return 'no suggested first block';
+      await p.locator('#sKing .bwc.bwsug').click(); await sleep(60); let a = await p.evaluate(() => ({ g: window.OREN.save.gems, n: Object.keys(window.OREN.save.bw.a.meadow).length }));
+      if (a.g !== 4 || a.n !== 17) return 'suggested block not placed ' + JSON.stringify(a);
+      await p.locator('#sKing .bwc[data-x="3"][data-y="5"]').click(); await sleep(60); a = await p.evaluate(() => ({ g: window.OREN.save.gems, n: Object.keys(window.OREN.save.bw.a.meadow).length }));
+      return (a.g === 5 && a.n === 16) || 'undo does not return the gems ' + JSON.stringify(a); });
+    res.push(W.walkLine('#2372 reward/home flow: entry to my build, gems-vs-stars line, undoable first block', w));
+    await p.context().close();
+  }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('build', res);
 })().catch(e => { console.error(e); process.exit(1); });
