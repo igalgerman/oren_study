@@ -1,19 +1,15 @@
 # inspector state (rolling handoff, #923)
-Neutral public text only: issue and PR numbers, short decisions, no copies of issue text, no play data, no names. Private notes go to ~/.oren/roles/<role>-private.md. At most 80 lines.
+Neutral public text only. After a restart say one short line.
 
-## 2026-12-05 early (replaces ALL earlier notes). After a restart say one short line.
-- Owner in this chat, English (sometimes Hebrew), SHORT plain words. Update him; ask only real risk or options, ONE question at a time with recommendation and count left; plain "yes" = yes to all. He said: do not complicate, solve the problem.
-- RULE (he caught me 4 Dec): before saying "no open questions" ALWAYS run owner_q.py open. Never answer from notes. Memory file check-open-cards-before-answering.
-- Slack: post for owner = quote question + link in chat; read back every slack_io post (FOUND) before saying sent; real mention only when a reply is needed. Answers to Roy: slack_io.py post --topic dot --instant --as inspector "text". Record owner decisions: qwin.py chat-answer <key> <option> --quote "exact words" (merge-OK option = merge_ok.OK via python subprocess; card must be OPEN).
-- hc ls by name (addresses change on restart: last orchestrator t74x, executor t73s, me t721). Send: MSYS_NO_PATHCONV=1 hc send <addr> "..." then hc keys <addr> enter.
-- PC memory was critically low: do not start heavy commands; handoff save once timed out (120 s) and was killed.
-- OPEN OWNER QUESTION (asked, unanswered): dot NACKed test dq-7109ab: no more owner-facing acceptance tests without direct owner direction. I asked: tell executor+orchestrator to stop owner-facing acceptance tests (rows 5/6)? Recommended yes. On yes: tell both; on no: answer the dot.
-- DONE 4 Dec: merged 2100, 2063, 2083, 2102 (watchdog false stuck from reply text), 2094 (dot read key), 2109 (2067 owner script), 2106 (2098); owner approved merge 2104 (2096 page fix), 2099 (2093), 2016 (freeze old repo script: do NOT run freeze before Saturday flip gate). Owner ran 2067 script: checkout synced.
-- IN FLIGHT: 2114 then merge 2092 (dot approvals; gate counts question without gates marker); 2116 (tick runs owner_todo seed; item dot-read-key missing until it merges); 2117 (expire dq pending 6 h, close roy_req on posted answer; alarms for 43 no-ACK and 13 no-answer were noise, all answered/test posts); 2123 (watchdog false frozen when idle with background shell, express); 2108 nightly game retro (owner order); 2107 owner scripts write config.local.toml; 2112 duplicate of 2067.
-- DOT KEY: routes LIVE (executor 2110: dot-audit/summary/health 401 without key, DEPLOY_ENABLED untouched). Owner should run in C:\work\Oren_study\a: C:\Users\97254\miniforge3\python.exe tools/owner_scripts/2091_dot_read_key.py --check, then without flag; --revoke undo; prints key once, never in chat. Owner has NOT reported a result. After it: tell Roy the key exists (no key in text), close 2110. Issue 2110 order timer is a false stall (comment posted).
-- ROY: channels factory-to-dot C0CPM2YK91P (we post), factory-from-dot C0CPNT0DCQL. Roy awake, dot chat open. r-retro-2000 paused. Read-only design: answered "not sent privately yet".
-- THREE REPOS: flip earliest Sat 5 Dec ~17-18, 24 h watch, then 1636, 1637 (script PR 2016). Owner OK cards due: flip, 797, 1636, 1637.
-- USAGE: pace ON TRACK (week 87 pct, ~97 at reset Sat 5 Dec 18:00; credit 147 USD to spend by 29 Dec, 5.88/day, ahead). Executor must use OPUS medium sub-agents for reviews/designs.
-- OPEN WITH EXECUTOR: nightly-403-triage (20:38 nightly not identified, asked Roy); acceptance rows 5/6.
-- Open merge-OK cards: none at last check (4 approved).
-- No automatic checkpoint exists: orchestrator/executor message me.
+## 2026-12-05 ~09:10 Israel (replaces ALL earlier notes)
+- Owner in this chat, English, SHORT plain words. Questions ONE BY ONE with recommendation + count; plain "yes" = yes to all. Before "no open questions" ALWAYS run owner_q.py open.
+- Addresses change: hc ls by name (last orch t7b9, executor t73s, me t75v). Send: MSYS_NO_PATHCONV=1 hc send <addr> "..." then hc keys <addr> enter.
+- Slack: slack_io.py answer <id> ok|eta|blocked ... --as inspector; read back FOUND before saying sent.
+- OWNER DECISIONS 5 Dec: merge OK yes for PRs 2115, 2141, 2138, 2159, 2179 (quote: "1 yes 2 yes 3 yes 4 yes 5 yes"). 2138 recorded+merged, 2141 armed. NOT YET RECORDED: 2115 (card abd659972f6b), 2159 (47a89f53c5e1), 2179 (6e2ea70cd8a5): GitHub budget guard blocks qwin chat-answer. Background retry script scratchpad rec.py (every 5 min, 3 h). When recorded: tell orchestrator, it merges 2179, 2115, 2092, 2159.
+- Owner: private channel test YES (A), stop owner-facing acceptance tests YES (B, told both). Wants dot to approve merges/cards and analyze factory. Epic 2188 (tasks 2189, 2190, 2191), step 1 = PR 2092 + owner to-do 1972.
+- Private test: executor posts FACTORY PING private-1 in C0CPKTMFVH9; Roy PONG seen 1796454172.839099. Need ping ts from executor, then answer r-private-ping-0901 ok with both timestamps.
+- DOT KEY: owner ran 2091 script: secret set, redeploy did not start (budget guard), key not shown, backup 20261205-090232.json. Orchestrator asked: issue+retry-safe script+safe command. Owner told to wait, not revoke. After success: tell Roy key exists (no key), executor read proof, close 2110.
+- OPEN with Roy: r-private-ping-0901 (above). Answered: overnight, backlog, usage (90 pct, reset Sat 18:00), private-poc BLOCKED then replaced by owner yes. r-ops-logs-0845 declined by bridge, I offered executor investigation (owner not answered; dot helper epic covers it).
+- THREE REPOS: DEPLOY_ENABLED flip Sat 5 Dec ~17-18 owner rule, 24 h watch. 796 preview proof passed. Owner step 1837 config script pending.
+- Executor refresh failed twice earlier (alarm), orchestrator retries when idle.
+- No automatic checkpoint except rec.py retry; others message me.
