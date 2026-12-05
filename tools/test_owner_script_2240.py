@@ -1,0 +1,65 @@
+"""#2240: the owner script that makes DROP_WRITE_KEY. Fake Cloudflare + fake live site, no network, no real key.
+--check changes nothing; a run backs up first, sets the secret, redeploys, verifies, prints the key ONCE (never in the backup, never on failure); an existing key / no DOT_READ_KEY /
+unreadable project / no token = nothing changed; --revoke deletes the secret; unknown flag = exit 2. Run: python3 tools/test_owner_script_2240.py"""
+import importlib.util, json, subprocess, sys, tempfile
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "owner_scripts" / "2240_drop_write_key.py"
+spec = importlib.util.spec_from_file_location("owner2240", SCRIPT); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+KEY = "dropw_FAKEKEY_" + "x" * 30
+
+class Fake:
+    def __init__(self, names=("DOT_READ_KEY",), read_ok=True, patch_ok=True, final="success"):
+        self.names, self.read_ok, self.patch_ok, self.final, self.log, self.sent = set(names), read_ok, patch_ok, final, [], []
+    def __call__(self, method, path, body=None):
+        self.log.append((method, path))
+        if method == "GET" and path == "": return (200, {"result": {"deployment_configs": {"production": {"env_vars": {n: {} for n in self.names}}}}}) if self.read_ok else (403, None)
+        if method == "PATCH":
+            if not self.patch_ok: return 500, None
+            self.sent.append(body)
+            for k, v in body["deployment_configs"]["production"]["env_vars"].items(): (self.names.discard(k) if v is None else self.names.add(k))
+            return 200, {}
+        if method == "GET" and path.startswith("/deployments?"): return 200, {"result": [{"id": "old1", "environment": "production", "latest_stage": {"status": "success"}}]}
+        if method == "POST" and path.endswith("/retry"): return 200, {"result": {"id": "new1"}}
+        if method == "GET" and path == "/deployments/new1": return 200, {"result": {"latest_stage": {"status": self.final}}}
+        return 404, None
+    def writes(self): return [x for x in self.log if x[0] in ("PATCH", "POST")]
+
+def site(put=200, delete=200, nokey=401, readw=401):
+    seen = []
+    def probe(method, path, headers=None, body=None):
+        seen.append((method, bool((headers or {}).get("x-drop-key"))))
+        if method == "PUT" and not body: return 400          # the real worker: empty body = 400 (cannot regress)
+        if method == "PUT": return put if (headers or {}).get("x-drop-key") else nokey
+        return delete if method == "DELETE" else readw
+    probe.seen = seen; return probe
+
+def run(fake, probe=None, **kw):
+    home = Path(tempfile.mkdtemp(prefix="h2240-")); lines = []
+    rc = m.main(call=fake, dispatch=kw.pop("dispatch", lambda: (204, {})), probe=probe or site(), gen=lambda: KEY, home=home, tok=kw.pop("tok", "fake-token"), wait=0, tries=3, out=lines.append, **kw)
+    return rc, "\n".join(lines), home
+
+f = Fake(); rc, o, home = run(f, check=True); assert rc == 0 and not f.writes() and not list(home.rglob("*")) and "Nothing changed" in o and KEY not in o, o
+f = Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"]); rc, o, _ = run(f, check=True, revoke=True); assert rc == 0 and not f.writes() and "would delete" in o
+# a normal run
+f = Fake(["DOT_READ_KEY", "OTHER"]); rc, o, home = run(f); assert rc == 0, o
+bk = list((home / "backups" / "2240_drop_write_key").glob("*.json")); assert len(bk) == 1 and KEY not in bk[0].read_text() and "OTHER" in bk[0].read_text()
+assert f.sent[0]["deployment_configs"]["production"]["env_vars"]["DROP_WRITE_KEY"] == {"type": "secret_text", "value": KEY} and f.writes() == [("PATCH", "")]
+assert o.count(KEY) == 1 and "ONCE" in o and "--revoke" in o and o.index("Backup") < o.index(KEY)
+assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")], "no file holds the key"
+rc, o, _ = run(Fake(), pr := site()); assert rc == 0 and ("PUT", True) in pr.seen, o
+# unexpected = nothing changed
+for label, fk in (("unreadable", Fake(read_ok=False)), ("exists", Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"])), ("no dot key", Fake([])), ("set fails", Fake(patch_ok=False))):
+    rc, o, _ = run(fk); assert rc == 1 and KEY not in o and "Nothing changed" in o and not [x for x in fk.writes() if x[0] == "POST"], (label, o)
+assert run(Fake(), tok="")[0] == 1
+rc, o, _ = run(Fake(), dispatch=lambda: (500, {})); assert rc == 2 and KEY not in o and "--revoke" in o
+for label, probe in (("write fails", site(put=500)), ("delete fails", site(delete=500)), ("no-key write accepted", site(nokey=200)), ("write key can read", site(readw=200))):
+    rc, o, _ = run(Fake(), probe); assert rc == 2 and KEY not in o and ("VERIFY FAILED" in o or label == "write fails") and "--revoke" in o, (label, o)
+# revoke
+f = Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"]); rc, o, home = run(f, revoke=True)
+assert rc == 0 and f.names == {"DOT_READ_KEY"} and f.sent[0]["deployment_configs"]["production"]["env_vars"] == {"DROP_WRITE_KEY": None} and o.index("Backup") < o.index("deleted")
+f = Fake(); rc, o, _ = run(f, revoke=True); assert rc == 0 and not f.writes() and "already revoked" in o
+# flags
+for args, code in (([ "--bogus"], 2), (["--check", "--bogus"], 2), (["--chec"], 2)):
+    r = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True); assert r.returncode == code, (args, r.returncode)
+print("test_owner_script_2240: ok")

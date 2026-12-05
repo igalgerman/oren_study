@@ -623,7 +623,9 @@ def post_app(n, text, gh=None):
     if gh is not None: ok = _g(gh)("issue", "comment", str(n), "--body", R.redact(text))[0] == 0
     else:
         env = {**os.environ, remote.APP_ONLY: "1"}
-        ok = remote.sh(["gh", "issue", "comment", str(n), "--repo", repo_now(), "--body", R.redact(text)], env=env)[0] == 0
+        rc, out = remote.sh(["gh", "api", "-X", "POST", f"repos/{repo_now()}/issues/{n}/comments", "-f", f"body={R.redact(text)}"], env=env)   # #2249: REST: a GraphQL refusal does not block it
+        ok = rc == 0
+        if not ok: _log(f"post_app #{n} failed rc={rc}: {(out or '')[:120]!r}")
     if ok: touch(n)                                   # #912: the next read of n is fresh
     return ok
 
@@ -844,5 +846,14 @@ def main(argv):
         return 0 if got else 1
     print(__doc__); return 2
 
+READ_CMDS = ("open", "gate")      # #2270: the read commands of the CLI
+
+def cli_reads(argv):
+    """#2270: True when this command line only READS (open, gate, also `gate project#n` and `--repo X open`): it runs in ghcache.cli_mode."""
+    a = list(argv)
+    if a[:1] == ["--repo"]: a = a[2:]
+    return bool(a) and a[0] in READ_CMDS
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    with (ghcache.cli_mode() if cli_reads(sys.argv[1:]) else contextlib.nullcontext()):    # #2270: a limited GitHub never holds the CLI for minutes
+        sys.exit(main(sys.argv[1:]))

@@ -206,7 +206,7 @@ def _hm(t):
     import israel_time
     return israel_time.fmt(t)[-5:]
 
-def maybe_start(core, now, background=True):
+def maybe_start(core, now, background=True, force=None):
     """Called by runner.governor_pass: starts ONE step in a background thread when a trigger fires. -> trigger reason or None.
     #1386: the start is written to the state BEFORE the step runs (`started`), so a step another pass already runs is not doubled, and a step that
     never finished (a hung `claude` on a pipe held by a child, or a pass process that ended with its daemon thread) is told apart from a decision that
@@ -232,6 +232,7 @@ def maybe_start(core, now, background=True):
     if st.get("at") and now - st["at"] >= 2 * EVERY_S and not why and st.get("silent") != st["at"]:     # no step for two intervals while the runner runs
         st["silent"] = st["at"]; _save("ai_governor_state.json", st)
         log(f"AI governor: no step for {(now - st['at']) / 3600:.1f} h (last finished step {_hm(st['at'])}): {reason}", now)
+    if not why and force and not inflight: why = force      # #2250: the usage reset asks for a fresh decision whatever the triggers say
     if not why: return None
     _running["v"], _running["t"] = True, now
     st["started"] = now; _save("ai_governor_state.json", st)

@@ -301,6 +301,11 @@ def ready_issues(issues, open_nums=None):
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and "manual" not in i["labels"] and "later" not in i["labels"]
             and not any(b in open_nums for b in blockers(i.get("body")))]
 
+def open_blockers(body, issues):
+    """#2225: the 'Blocked by:' numbers of `body` that are still open in `issues` (same pending_nums rule as ready_issues)."""
+    pend = pending_nums(issues)
+    return [b for b in blockers(body) if b in pend]
+
 def side_of(labels):
     """#1228: 'game' (label core or game) or 'infra' (label infra, or none: same rule as repos.route)."""
     l = set(labels or ())
@@ -3958,7 +3963,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             m = merge(); return "merged" if m is True else m
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def state():
-        return pr_state(gh("pr", "view", str(pr), "--json", "state,mergeable", log=log)[1])
+        return fresh_self().pr_state(gh("pr", "view", str(pr), "--json", "state,mergeable", log=log)[1])   # #2244
     def git(a): return run(["git", *a], cwd=wt)
     for _ in range(4):                                           # #344: the head moved after the PASS (a merge of main by the #262 resolver or the worker)
         cur = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")   # #911: no -q: the cache can answer
@@ -4549,7 +4554,7 @@ def resolve_pr(n, k):
 
 # ---------- main ----------
 def issue_by_number(n):
-    rc, out = gh("issue", "view", str(n), "--json", "number,labels,createdAt,state,title")
+    rc, out = gh("issue", "view", str(n), "--json", "number,labels,createdAt,state,title,body")
     if rc: raise SystemExit(f"cannot read #{n}: {out.strip()[:200]}")
     d = json.loads(out)
     if d["state"] != "OPEN": raise SystemExit(f"#{n} is not open")
@@ -4631,12 +4636,22 @@ def guard_run(n, fn):
             except Exception: pass                  # the crash itself is what matters: never hide it behind a failed note
         raise
 
+def blocker_open(m):
+    """#2225: True when issue #m is open and not labelled 'later' (a 'later' blocker counts as done, #465). Unreadable = not open."""
+    rc, out = gh("issue", "view", str(m), "--json", "state,labels")
+    try: d = json.loads(out)
+    except ValueError: return False
+    return rc == 0 and d.get("state") == "OPEN" and "later" not in [l["name"] for l in d.get("labels", [])]
+
 def run_issue(n):
     try: issue = issue_by_number(n)
     except SystemExit as e:
         if not ghcache.rate_limited(str(e)): raise
         set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
         log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
+    bl = [b for b in blockers(issue.get("body")) if blocker_open(b)]    # #2225: the single-issue start checks Blocked by like the pass
+    if bl:
+        log_line(f"{now()} #{n} waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker): not started, labels unchanged"); return 0
     if DRY:
         print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
               + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0

@@ -135,8 +135,28 @@ async function dotAudit(env,method,path,ok){console.log('dot-audit',method,path,
   if(now-dotPruneAt>36e5){dotPruneAt=now;await env.DB.prepare('DELETE FROM dot_audit WHERE at<?').bind(now-365*864e5).run();}}catch(e){}}
 async function dotGate(req,u,env){const s=env.DOT_READ_KEY;if(typeof s!=='string'||s.length<DOT_MIN)return null;
  const k=dotKeyOf(req);if(!k||(await sha(k))!==(await sha(s)))return null;
- const path=u.pathname,ok=req.method==='GET'&&DOT_ROUTES.has(path);await dotAudit(env,req.method,path,ok);
+ const path=u.pathname,ok=req.method==='GET'&&(DOT_ROUTES.has(path)||DROP_RE.test(path));await dotAudit(env,req.method,path,ok);
  if(!ok)return J({error:'forbidden',why:'the dot key is read-only'},403);DOTREQ.add(req);return null;}
+/* #2240 private file drop: the Factory writes a text document (PUT /api/drop/<name>, header x-drop-key = DROP_WRITE_KEY, a Pages secret of at least 32 characters), the Dot reads it
+   (GET /api/drop/<name> with the DOT_READ_KEY; the gate above lets that one read route through). Owner-only: no key = 401, the Dot key can never write or delete (403 at the gate),
+   no index/list route, never linked from the page. Stored in D1 table drop_files, kept 7 days, one row per name (a new write replaces it). The text is never logged: the audit row
+   holds method + route only. Delete (undo) = DELETE with the write key, or delete the secret. Max 200 KB. */
+const DROP_RE=/^\/api\/drop\/[a-z0-9][a-z0-9_-]{0,39}$/,DROP_MAX=200000,DROP_DAYS=7;let dropReady=false;
+const dropH={'content-type':'text/plain; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff'};
+async function dropReq(req,u,env){const T=(t,c)=>new Response(t,{status:c,headers:dropH});
+ if(!env.DB)return T('no db',503);if(!dropReady&&env.DB.exec){await env.DB.exec("CREATE TABLE IF NOT EXISTS drop_files(name TEXT PRIMARY KEY,body TEXT,at INTEGER);");dropReady=true;}
+ const now=Date.now();
+ if(!DROP_RE.test(u.pathname))return T('bad name',400);const name=u.pathname.slice(10);
+ if(req.method==='GET'){if(!DOTREQ.has(req))return T('unauthorized',401);
+  await env.DB.prepare('DELETE FROM drop_files WHERE at<?').bind(now-DROP_DAYS*864e5).run();
+  const r=await env.DB.prepare('SELECT body FROM drop_files WHERE name=?').bind(name).first();return r?T(r.body,200):T('not found',404);}
+ if(req.method!=='PUT'&&req.method!=='DELETE')return T('method',405);
+ const s=env.DROP_WRITE_KEY,k=req.headers.get('x-drop-key')||'';
+ if(typeof s!=='string'||s.length<DOT_MIN||!k||(await sha(k))!==(await sha(s)))return T('unauthorized',401);
+ if(req.method==='DELETE'){await env.DB.prepare('DELETE FROM drop_files WHERE name=?').bind(name).run();return T('deleted',200);}
+ const body=await req.text();if(!body.length)return T('empty',400);if(body.length>DROP_MAX)return T('too big',413);
+ await env.DB.prepare('INSERT INTO drop_files(name,body,at) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET body=excluded.body,at=excluded.at').bind(name,body,now).run();
+ await env.DB.prepare('DELETE FROM drop_files WHERE at<?').bind(now-DROP_DAYS*864e5).run();return T('stored',200);}
 const hx=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const hm=(t,tz,sec)=>new Date(t-tz*6e4).toISOString().slice(11,sec?19:16);
 const KL={ss:'session start',se:'session end',scr:'screen',mis:'mission opened',q:'question',ans:'answer',help:'help used',pop:'popup',err:'error',cerr:'console error',cwarn:'warning',idle:'no answer for 30 s',sync:'sync failed',retry:'retry'};
@@ -371,7 +391,7 @@ const TTS_CAP=250000;const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB});/* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
- if(u.pathname==='/api/tts/ver'&&req.method==='POST'){const v=(await ttsVer(env,true))+1;await kvPut(env,'ttsver',String(v));verV=v;verAt=Date.now();return J({ok:true,ver:v});}
+ if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);const v=(await ttsVer(env,true))+1;await kvPut(env,'ttsver',String(v));verV=v;verAt=Date.now();return J({ok:true,ver:v});}
  if(u.pathname==='/api/tts/gm'){if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':env.GEMINI_KEY}});const j=await r.json();return new Response(JSON.stringify((j.models||[]).map(m=>m.name).filter(n=>/gemini/.test(n))),{status:r.status,headers:JH});}
  if(u.pathname==='/api/tts/verify'&&req.method==='POST'){/* Gemini listens to the stored audio and reports pronunciation */
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
@@ -650,6 +670,7 @@ async function list(req,env){
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
  {const dg=await dotGate(req,u,env);if(dg)return dg;}/* #2091 the dot's read-only key: refused on everything but the read routes */
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
+ if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */

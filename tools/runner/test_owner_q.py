@@ -347,6 +347,16 @@ try:
 finally: RM.subprocess.run = _real_run; ghcache.time.sleep = _real_sleep
 assert used and set(used) == {"APPTOK"}, f"a write went out under another login: {used}"          # App rate limited: no owner-login write
 os.environ.pop("GH_TOKEN", None)
+# #2249: the App post goes by REST (not the GraphQL `gh issue comment`) and a failure leaves a log line with rc and reason
+seen = []
+def _fake_run2(cmd, env=None, **kw):
+    seen.append(list(cmd)); return _P(1, "HTTP 502: boom bad gateway")
+os.environ["GH_TOKEN"] = "OWNERTOK"; RM.subprocess.run = _fake_run2
+try:
+    with ghcache.quick(5): assert OQ.post_app(677, "x") is False
+finally: RM.subprocess.run = _real_run; os.environ.pop("GH_TOKEN", None)
+assert seen and seen[-1][1:3] == ["api", "-X"] and "/issues/677/comments" in " ".join(seen[-1]), f"REST post expected: {seen}"
+assert "post_app" in OQ.LOG.read_text(encoding="utf-8") and "rc=1" in OQ.LOG.read_text(encoding="utf-8") and "boom" in OQ.LOG.read_text(encoding="utf-8")
 # queued: nothing posted, the question is not open, not asked again, shown as answered-queued
 OQ._save({"issue": 205, "posted": []}); OQ.queue_answer(677, f"OWNER ANSWER (question window, owner-q:{K1}): yes\n<!-- owner-answer:{K1} -->", now=1000.0)
 OQ.queue_answer(205, f"ANSWERED owner-q:{K2} ok\n{OQ.MARK}", now=1000.0)
@@ -635,7 +645,12 @@ CONSOLE_JSON = tmp / "console977.json"; OQ.CONSOLE_JSON = CM.CONF = CONSOLE_JSON
 CONSOLE_JSON.write_text(json.dumps({"url": "https://c.test", "push_key": "pk", "read_key": "rk", "link": "https://c.test/console", "projects": {"vault": "igalgerman/family-vault"}}))
 R.CFG["console_project"] = "oren"; R.CFG["console"] = {"projects": {"learn": LEARN}}
 _sh = OQ.remote.sh                                                                     # the App-only write (ANSWERED) goes through remote.sh: route it to the fake
-OQ.remote.sh = lambda cmd, **k: mg(*cmd[1:]) if cmd[:3] == ["gh", "issue", "comment"] else _sh(cmd, **k)
+def _fake_sh(cmd, **k):
+    if cmd[:3] == ["gh", "issue", "comment"]: return mg(*cmd[1:])
+    if cmd[:4] == ["gh", "api", "-X", "POST"] and re.search(r"/issues/\d+/comments$", cmd[4]):     # #2249: the REST post
+        m = re.match(r"repos/(.+)/issues/(\d+)/comments$", cmd[4]); return mg(*["issue", "comment", m[2], "--repo", m[1], "--body", cmd[6][5:]])
+    return _sh(cmd, **k)
+OQ.remote.sh = _fake_sh
 told977 = []; QW._hc = lambda *a, **k: (told977.append(a), (0, ""))[1]; QW.log = lambda m: None
 # the project list: the main repo (console_project), config.toml [console.projects], then console.json "projects"
 assert OQ.console_projects() == {"oren": MAIN, "learn": LEARN, "vault": "igalgerman/family-vault"}, OQ.console_projects()
@@ -909,3 +924,8 @@ assert OQ.merge_state(72, [chat2, fin2], [rq2, dq2]) == "open", "#2114: answer o
 assert OQ.merge_state(72, [], [rq2, dq2]) == "closed", "#2114: unanswered stays closed"
 assert OQ.merge_state(72, [], [rq2]) == "none", "#2114: a header-only reviewer question alone is no merge gate"
 print("ok owner_q #2114 merge_state matches questions like gate()")
+
+# #2270: the read commands run in ghcache.cli_mode (no rate-limit sleeps, a short deadline); writes do not
+assert OQ.cli_reads(["open"]) and OQ.cli_reads(["gate", "#5"]) and OQ.cli_reads(["gate", "game#5"]) and OQ.cli_reads(["--repo", "game", "open"])
+assert not OQ.cli_reads(["ask", "k", "t"]) and not OQ.cli_reads([]) and not OQ.cli_reads(["answered", "k"])
+print("ok owner_q #2270 cli read mode")
