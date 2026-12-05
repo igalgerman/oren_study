@@ -14,7 +14,7 @@ class Sink:
     def post(s, t): s.posts.append(t); return True
     def alarm(s, k, m): s.alarms.append((k, m))
     def close(s, k): s.closed.append(k)
-    def route(s, c, rev): s.routed.append((c["key"], rev))
+    def route(s, c, rev, pid): s.routed.append((c["key"], rev, pid))
 def run(cards, st, now, s, **kw): return OP.push_tick(cards, st, now, s.post, s.alarm, close=s.close, route=s.route, **kw)
 
 # ---- synthetic card: exactly one push, no link, no dollars, all brief parts ----
@@ -36,8 +36,8 @@ run([card(), card(key="ffffffffffff")], st, 1200.0, s); assert len(s.posts) == 1
 # head changed: a new push
 run([card(head="def5678")], st, 1300.0, s); assert len(s.posts) == 2 and "def5678" in s.posts[1], "new head: pushed again"
 # ---- answered / closed card: nothing posted, marked closed, code revoked ----
-n = len(s.posts); run([], st, 1400.0, s); assert len(s.posts) == n and s.closed, "closed card posts nothing and is marked closed"
-c = len(s.closed); run([], st, 1500.0, s); assert len(s.closed) == c, "closed once"
+n = len(s.posts); run([], st, 1400.0, s); assert len(s.posts) == n and all(k.get("closed") for k in st["cards"].values()), "closed card posts nothing and is marked closed"
+run([], st, 1500.0, s); assert not s.closed, "no code was registered (no private channel): nothing to revoke"
 # ---- test cards are never pushed ----
 st2, s2 = {}, Sink(); run([card(key="7e57aaaaaaaa")], st2, 1000.0, s2); assert not s2.posts, "test key never pushed"
 # ---- secret in the card: not pushed, alarm ----
@@ -49,8 +49,15 @@ run([card()], st4, 1000.0, s4); assert not s4.alarms, "not yet 10 min"
 run([card()], st4, 1000.0 + 601, s4); assert len(s4.alarms) == 1, s4.alarms
 run([card()], st4, 1000.0 + 700, s4); assert len(s4.alarms) == 1, "one alarm per card"
 # ---- the private channel exists: the code route is used too ----
-st5, s5 = {}, Sink(); run([card()], st5, 1000.0, s5, private=True); assert s5.routed == [("a1b2c3d4e5f6", "abc1234")] and len(s5.posts) == 1
+st5, s5 = {}, Sink(); run([card()], st5, 1000.0, s5, private=True); assert len(s5.routed) == 1 and s5.routed[0][:2] == ("a1b2c3d4e5f6", "abc1234") and len(s5.posts) == 1
 st6, s6 = {}, Sink(); run([card()], st6, 1000.0, s6, private=False); assert not s6.routed and len(s6.posts) == 1, "works without the private channel"
+# ---- code route keys: close uses the key route registered; a head change closes the old code, registers the new ----
+pid1 = s5.routed[0][2]
+run([card()], st5, 1100.0, s5, private=True); assert not s5.closed and len(s5.routed) == 1, "same head: nothing new"
+run([card(head="def5678")], st5, 1200.0, s5, private=True)
+assert s5.closed == [pid1] and len(s5.routed) == 2 and s5.routed[1][2] != pid1, (s5.closed, s5.routed)
+pid2 = s5.routed[1][2]; run([], st5, 1300.0, s5, private=True); assert s5.closed == [pid1, pid2], "answered card revokes the registered code"
+assert {r[2] for r in s5.routed} == set(s5.closed), "close keys == route keys"
 print("test_roy_push: all ok")
 import dot_factory as DF2
 assert DF2.WATCH_RE.match(s.posts[0]), "the bridge ack tracking (ROY ACK) picks the push up"

@@ -54,7 +54,7 @@ def brief(c, rev, pr, private):
     return " | ".join(parts)[:TEXT_MAX]
 
 def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False, names=()):
-    """cards = open owner questions [{key, window, en, text, at}]. State st persists {sent, cards}. post(text)->bool, alarm(key, msg), close(key), route(card, rev)."""
+    """cards = open owner questions [{key, window, en, text, at}]. State st persists {sent, cards}. post(text)->bool, alarm(key, msg), close(key), route(card, rev, pid)."""
     sent, known = st.setdefault("sent", {}), st.setdefault("cards", {})
     opened = {c["key"] for c in cards}
     for c in cards:
@@ -69,16 +69,19 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
         ok = False
         if not B.scan(text, names): ok = bool(post(f"FACTORY CONFIRM {pid} {text}"))
         if ok:
-            sent[dedupe] = rev; k["pushed"] = True; k["pid"] = pid; k["alarmed"] = False
+            sent[dedupe] = rev; k["pushed"] = True; k["alarmed"] = False
+            if k.get("routed") and k["routed"] != pid and close:               # head moved: the old head's code is closed before the new one is registered
+                close(k.pop("routed"))
+            k["pid"] = pid
             if private and route:
-                try: route(c, rev)
+                try: route(c, rev, pid); k["routed"] = pid
                 except Exception: pass
         elif now - k["seen"] > ALARM_S and not k.get("alarmed"):
             k["alarmed"] = True; alarm(key, f"owner question {key} has been open over {ALARM_S // 60} min and was not pushed to Roy ({'blocked by the safety scan' if B.scan(text, names) else 'post failed'}). Next step: check the Slack bridge, then push by hand.")
     for key, k in known.items():
         if key not in opened and not k.get("closed"):
             k["closed"] = True
-            if close: close(key)
+            if close and k.get("routed"): close(k.pop("routed"))             # same key route() registered
     return st
 
 # ---------- the real glue (watchdog) ----------
@@ -100,10 +103,10 @@ def tick(now=None):
         post = lambda t: __import__("dot_digest").slack_post(R.run, t)
         def alarm(k, m):
             import alerts; alerts.raise_alarm("owner-card-not-pushed", k, m)
-        def close(k): slack_io.queue_as({"op": "approval_close", "key": k}, "inspector")
-        def route(c, rev):
-            dedupe, _, pr = ident(c)
-            if pr: slack_io.queue_as({"op": "approval_expect", "key": f"oq-{c['key']}"[:40], "cls": "A", "kind": "merge_ok", "ref": f"pr-{pr}-{rev}", "action": f"merge PR {pr} head {rev}"}, "inspector")
+        def close(pid): slack_io.queue_as({"op": "approval_close", "key": pid[:40]}, "inspector")
+        def route(c, rev, pid):
+            pr = ident(c)[2]
+            if pr: slack_io.queue_as({"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": f"pr-{pr}-{rev}", "action": f"merge PR {pr} head {rev}"}, "inspector")
         push_tick(cards, st, now, post, alarm, close=close, route=route, private=_private(), names=dot_request._names())
         R.RUNS.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(st), encoding="utf-8")
         return len(cards)
