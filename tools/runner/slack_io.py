@@ -124,7 +124,7 @@ class _PingSafe:
 
 class SlackTopicsApi:
     def __init__(self, bot): self.bot = bot
-    def list(self): return api("conversations.list", self.bot, types="public_channel", exclude_archived=True, limit=1000)["channels"]
+    def list(self): return api("conversations.list", self.bot, types="public_channel,private_channel", exclude_archived=True, limit=1000)["channels"]      # #2445 private topic channels are found too (else ensure() tries to create an existing name)
     def create(self, name): return api("conversations.create", self.bot, name=name)["channel"]["id"]
     def archive(self, cid): api("conversations.archive", self.bot, channel=cid)
     def rename(self, cid, name): api("conversations.rename", self.bot, channel=cid, name=name)      # #1900 by id: history and pins stay
@@ -251,6 +251,12 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     br.history = msgs.history if hasattr(msgs, "history") else None; br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
     except Exception: br.own_ids = set()
+    br.private_channels = tuple(getattr(conf, "private_channels", ()) or ())      # #2425 allow-list; the live check below decides at post time
+    br.chan_names = {n: i for n, i in (("factory-to-dot", conf.dot_channel), ("factory-from-dot", conf.dot_from_channel), ("factory-owner", getattr(conf, "owner_channel", "")), ("owner", getattr(conf, "owner_channel", ""))) if i}
+    def _is_private(ch):
+        c = api("conversations.info", conf.bot, channel=ch)["channel"]
+        return bool(c.get("is_private") or c.get("is_im") or c.get("is_mpim"))
+    br.is_private = _is_private
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
@@ -270,6 +276,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
         return msgs.post(conf.dot_channel, text)
     if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
+    import slack_private_notice as PN; br.private_notice = lambda: PN.run(getattr(topics, "api", None), lambda ch, t: msgs.post(ch, t), br.owner_channel, alarm, clock=clock, marker=RUNS / "slack_private_notice.done")      # #2445
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())

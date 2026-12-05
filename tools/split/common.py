@@ -3,6 +3,8 @@ Nothing here pushes to main (the session guard of #800); nothing prints matched 
 import fnmatch, os, re, shutil, subprocess, sys
 from pathlib import Path
 
+NOWIN = 0x08000000 if os.name == "nt" else 0   # #2450: creationflags of EVERY child process here (no console window flashes under the watchdog)
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "runner"))
@@ -60,7 +62,7 @@ def list_tree(src):
     """Repo-relative paths of the exported tree of `src` (tracked files when it is a git checkout, else a walk); sorted."""
     src = Path(src); out = set()
     if (src / ".git").exists():
-        r = subprocess.run(["git", "-C", str(src), "ls-files", "-z"], capture_output=True, check=True)
+        r = subprocess.run(["git", "-C", str(src), "ls-files", "-z"], capture_output=True, check=True, creationflags=NOWIN)
         cands = [x.decode("utf-8", "surrogateescape") for x in r.stdout.split(b"\0") if x]
         cands = [c for c in cands if (src / c).is_file()]
     else:
@@ -82,7 +84,7 @@ def build_tree(src, dst):
 def exec_paths(src, ref=None):
     """#2050: {GAME path} of the files INFRA keeps as 100755, read from the git index (or tree `ref`), never from the disk (Windows has no exec bit)."""
     args = ["ls-tree", "-r", ref] if ref else ["ls-files", "-s"]
-    r = subprocess.run(["git", "-C", str(src), *args], capture_output=True)
+    r = subprocess.run(["git", "-C", str(src), *args], capture_output=True, creationflags=NOWIN)
     out = set()
     for l in r.stdout.decode("utf-8", "replace").splitlines():
         meta, _, p = l.partition("\t")
@@ -116,7 +118,7 @@ def neutral_env(base=None):
     return e
 
 def git(repo, *args, env=None, check=True, input=None):
-    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env or neutral_env(), input=input)
+    r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=env or neutral_env(), input=input, creationflags=NOWIN)
     out = r.stdout.decode("utf-8", "replace")
     if check and r.returncode:
         raise RuntimeError(f"git {args[0]} failed (rc {r.returncode}): {r.stderr.decode('utf-8', 'replace').strip()[:300]}")
