@@ -45,8 +45,11 @@ def hard_stop(op, args):
             if rx.search(text): return kind
     return None
 
-def _run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1], creationflags=__import__("runner").no_window())
+DEADLINE = {"status": 20}      # #2279 seconds: the legacy status op may fall back to live GitHub, so it gets a short deadline
+
+def _run(cmd, timeout=None):
+    try: r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1], creationflags=__import__("runner").no_window(), timeout=timeout)
+    except subprocess.TimeoutExpired: return 124, f"timed out after {timeout}s"
     return r.returncode, (r.stdout + r.stderr).strip()
 
 def _repo():
@@ -82,7 +85,8 @@ def commands(op, a, repo):
 
 def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):
     """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
-    args = {} if args is None else args; run = run or _run
+    args = {} if args is None else args
+    if run is None: run = (lambda cmd: _run(cmd, DEADLINE[op])) if isinstance(op, str) and op in DEADLINE else _run
     alarm = alarm or (lambda m: _run(["hc", "send", "inspector", m]))
     table = (rules or TI.rules())["dot_ops"]; 
     def done(ok, why, out="", result=None):

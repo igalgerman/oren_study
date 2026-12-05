@@ -50,4 +50,41 @@ for i, f in enumerate(forms):
     assert B.ROY_REQ.fullmatch(line), f"the bridge must see {f} as a request"
     n = len(replies); post(line, "9.%d" % i)
     assert len(replies) == n + 1 and replies[-1][2].startswith("FACTORY OK pf%02d" % i), f"{f} gets a FACTORY OK reply: {replies[-1:]}"
+# ---- #2279 STATUS/ASK use the snapshot op; the legacy status op is only a fallback with a short deadline ----
+calls.clear(); go("STATUS"); assert calls and calls[0][-1] == "snapshot" and not any("startup.py" in " ".join(c) for c in calls), f"STATUS runs the snapshot op: {calls}"
+calls.clear(); go("ASK how many PRs?"); assert calls[0][-1] == "snapshot", "ASK runs the snapshot op"
+fb = []
+def run_fb(cmd): fb.append(cmd); return (1, "boom") if cmd[-1] == "snapshot" else (0, "STATE: legacy")
+r = X.execute("STATUS", alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run_fb, alarm=alarms.append, repo="o/r"))
+assert r == ("ok", "STATE: legacy") and [c[-1] for c in fb] == ["snapshot", "state"], f"a failed snapshot falls back to legacy status: {fb} {r}"
+assert D.DEADLINE.get("status", 999) <= 30, "the legacy status has a short deadline"
+
+# ---- #2279 stale ready queue: never an old number ----
+import json, subprocess, time
+RUNS = Path(tempfile.mkdtemp(prefix="dotexec-runs-")); os.environ["RUNNER_RUNS"] = str(RUNS)
+def put(name, d): (RUNS / name).write_text(json.dumps(d), encoding="utf-8")
+now = time.time()
+put("board.json", {"at": int(now) - 5, "lanes": {"issues": [9001]}, "plan": {"allowed": 2, "busy": 1}, "pass": {"at": int(now) - 7200, "ready": 41, "idle_cause": ""}, "prs": []})
+import dot_snapshot as S
+t = S.snapshot(now=now)
+assert "ready queue stale (age" in t and "41" not in t, f"an old ready count is never shown: {t}"
+put("board.json", {"at": int(now) - 5, "lanes": {"issues": [9001]}, "plan": {"allowed": 2, "busy": 1}, "pass": {"at": int(now) - 30, "ready": 41, "idle_cause": ""}, "prs": []})
+assert "ready: 41" in S.snapshot(now=now), "a fresh ready count is shown"
+
+# ---- #2279 synthetic read through the real path: bridge -> dot_exec -> dot_ops -> dot_reads.py subprocess (synthetic files, a gh shim that records any call) ----
+shim = Path(tempfile.mkdtemp(prefix="ghshim-")); mark = shim / "gh-called"
+(shim / "gh").write_text(f"#!/bin/sh\necho called >> {mark}\nexit 1\n"); (shim / "gh").chmod(0o755)
+os.environ["PATH"] = f"{shim}{os.pathsep}{os.environ['PATH']}"
+H2 = tempfile.mkdtemp(prefix="dotexec2-"); (Path(H2) / "slack").mkdir()
+replies2 = []
+br2 = B.Bridge("U0OWNER01", send=lambda r_, m: 0, flag=lambda m: None, names=["Dummy"], clock=lambda: 1000.0, roy_id="U0DOT0001", reply=lambda ch, th, t: replies2.append(t))
+br2.roy_channels = lambda: {"C0TEST"}
+br2.dot_run = lambda body: X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H2, alarm=alarms.append, repo="o/r"))
+br2.tiers = TI.Tiers(H2, {"owner": "U0OWNER01", "dot": "U0DOT0001", "roy": "U0DOT0001"}, alarm=alarms.append, clock=lambda: 1000.0)
+br2.handle({"envelope_id": "Esyn", "type": "events_api", "payload": {"event": {"type": "message", "user": "U0DOT0001", "text": "ROY REQUEST syn001 STATUS", "channel": "C0TEST", "ts": "5.1"}}})
+assert replies2 and replies2[0].startswith("FACTORY OK syn001 snapshot observed_at="), f"the snapshot text comes back: {replies2}"
+m = re.search(r"observed_at=(\S+ \S+)", replies2[0]); assert abs(time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S")) - time.time()) < 120, "observed_at within 2 min of now"
+al = (Path(H2) / "audit" / "dot_ops.jsonl").read_text(encoding="utf-8").splitlines()
+assert len(al) == 1 and json.loads(al[0])["op"] == "snapshot", f"one audit line: {al}"
+assert not mark.exists(), "no gh call on the snapshot path"
 print("OK")
