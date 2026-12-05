@@ -66,6 +66,7 @@ a stable release, permissions/settings/instruction files, or any live parent or 
 Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY <short reason>`.
 
 Script file {name} (sha256 {head}):
+It will be run with these arguments: {args}
 ----- script -----
 {src}
 ----- output of: python {name} --check (exit {code}) -----
@@ -87,29 +88,32 @@ def verdict_of(text):
     return ms[0][0], (ms[0][1].strip() or "no reason given")
 
 def default_card(title, reason, script):
-    """One owner to-do card (Hebrew title kept by the caller; the reason in plain words). Never raises."""
+    """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
+    -> True when the card was added, False when it failed (the caller records that in the audit line). Never raises."""
     try:
         steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
-        subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title}: {reason}"[:200],
-                        "--steps", steps, "--script", str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
-    except Exception: pass
+        p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
+                            "--steps", steps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
+        return p.returncode == 0
+    except Exception: return False
 
-def review(script, who, approver=None, home=None, card=None):
+def review(script, who, approver=None, home=None, card=None, args=()):
     """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""
     script = Path(script); head = sha(script); card = card or default_card
     def no(verdict, why):
-        audit(home, who, script, head, verdict, why); card(f"סקריפט {script.name} מחכה לך", why, script)
-        return {"status": "owner_card", "head": head, "reason": why}
+        ok = card(f"סקריפט {script.name} מחכה לך", why, script)
+        audit(home, who, script, head, verdict, f"{why}; args={list(args)}; card={'added' if ok is not False else 'FAILED'}")
+        return {"status": "owner_card", "head": head, "reason": why, "card": ok is not False}
     why = eligible(script)
     if why: return no("DENY", ("not eligible: " + why) if not why.startswith("never") else "owner only (" + why + ")")
     try: code, chk = _exec(script, ["--check"])
     except (OSError, subprocess.TimeoutExpired) as e: return no("DENY", f"--check could not run: {e}")
     if code != 0: return no("DENY", f"--check exited {code}")
     if sha(script) != head: return no("DENY", "the file changed during review")
-    try: v, reason = verdict_of((approver or claude_approver)(PROMPT.format(name=script.name, head=head, src=_text(script), code=code, chk=chk)))
+    try: v, reason = verdict_of((approver or claude_approver)(PROMPT.format(name=script.name, head=head, src=_text(script), code=code, chk=chk, args=list(args))))
     except Exception as e: v, reason = "DENY", f"unsure: approver failed ({type(e).__name__})"
     if v != "APPROVE": return no("DENY", reason)
-    audit(home, who, script, head, "APPROVE", reason)
+    audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}")
     return {"status": "approved", "head": head, "reason": reason, "who": who}
 
 def run_reviewed(script, args, rev, home=None):
@@ -122,11 +126,11 @@ def run_reviewed(script, args, rev, home=None):
     code, out = _exec(script, list(args))
     try: _, back = _exec(script, ["--check"])      # read-back: the script's own dry run says what is now done / still to do
     except (OSError, subprocess.TimeoutExpired) as e: back = f"read-back failed: {e}"
-    audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}")
+    audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}; args={list(args)}")
     return {"status": "ran" if code == 0 else "failed", "exit": code, "output": out, "readback": back}
 
 def request(script, args, who, approver=None, home=None, card=None):
-    rev = review(script, who, approver=approver, home=home, card=card)
+    rev = review(script, who, approver=approver, home=home, card=card, args=args)
     return rev if rev["status"] != "approved" else run_reviewed(script, args, rev, home=home)
 
 def main(argv=None):

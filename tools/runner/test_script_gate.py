@@ -29,7 +29,7 @@ kw = dict(home=HOME, card=card)
 good = mk("good.py", GOOD)
 assert G.eligible(good) == ""
 r = G.request(good, [], "worker-1", approver=approve, **kw)
-assert r["status"] == "ran" and MARK.read_text() == "x" and "Undo" in r["readback"] or "CHECK" in r["readback"], r
+assert r["status"] == "ran" and MARK.read_text() == "x" and "CHECK: would write" in r["readback"], r
 assert "CHECK: would write" in calls[0] and "def main" in calls[0] and G.sha(good) in calls[0]       # the approver sees script, --check output, hash
 a = [json.loads(l) for l in (HOME / "script_gate.jsonl").read_text().splitlines()]
 ap = [x for x in a if x["verdict"] == "APPROVE"][-1]; assert ap["who"] == "worker-1" and ap["head"] == G.sha(good) and ap["time"] and ap["script"] == "good.py" and a[-1]["verdict"] == "RAN"
@@ -39,7 +39,6 @@ MARK.unlink()
 for fn, why in ((deny, "changes more than"), (unsure, "unsure")):
     cards.clear(); r = G.request(good, [], "w", approver=fn, **kw)
     assert r["status"] == "owner_card" and not MARK.exists() and len(cards) == 1, r
-assert "changes more than" in cards[0][1] or True
 cards.clear(); G.request(good, [], "w", approver=deny, **kw); assert "changes more than" in cards[0][1]
 # approver that crashes = unsure = card
 def boom(p): raise OSError("no claude")
@@ -75,3 +74,37 @@ assert G.todo_title(mk("g3.py", GOOD), "T").startswith("T")
 op = Path(__file__).resolve().parents[1] / "owner_scripts" / "2422_script_gate_rule.py"
 assert op.exists() and G.eligible(op).startswith("never:"), G.eligible(op)
 print("ok #2422 script gate")
+
+# #2422 review: the card after a DENY / unsure / crash says "needs you" (never "auto-run if approved"); a failed card is recorded
+import subprocess
+seen = []
+class _P: returncode = 0
+_run = subprocess.run
+subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1]
+try:
+    assert G.default_card("T", "why", good) is True
+    t = seen[0][seen[0].index("--title") + 1]; assert "[needs you]" in t and "auto-run" not in t and "--script" not in seen[0], t
+    _P.returncode = 1; assert G.default_card("T", "why", good) is False
+finally: subprocess.run = _run
+r = G.request(good, [], "w", approver=deny, home=HOME, card=lambda *a: False)
+assert r["status"] == "owner_card" and r["card"] is False and "card=FAILED" in json.loads((HOME / "script_gate.jsonl").read_text().splitlines()[-1])["note"]
+# the approver is shown the args and the audit line records them
+calls.clear(); G.request(good, ["--check"], "w", approver=approve, **kw); assert "--check" in calls[0].split("arguments:")[1].splitlines()[0]
+assert "args=['--check']" in json.loads((HOME / "script_gate.jsonl").read_text().splitlines()[-1])["note"]
+print("ok #2422 review fixes")
+
+# the owner script lands the rule through a branch + PR and leaves the working copy clean (like 1607_owner_load)
+import importlib.util
+sp = importlib.util.spec_from_file_location("o2422", op); O = importlib.util.module_from_spec(sp); sp.loader.exec_module(O)
+def sh(cwd, *c): subprocess.run(c, cwd=cwd, check=True, capture_output=True)
+bare, work, uh = T / "bare.git", T / "work", T / "uhome"
+sh(T, "git", "init", "-q", "--bare", "-b", "main", str(bare)); sh(T, "git", "clone", "-q", str(bare), str(work))
+(work / "CLAUDE.md").write_text("- x. " + O.OLD + " y\n"); sh(work, "git", "add", "."); sh(work, "git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-qm", "i"); sh(work, "git", "push", "-q", "origin", "HEAD:main")
+(uh / ".claude").mkdir(parents=True); (uh / ".claude" / "CLAUDE.md").write_text("mine\n")
+sh(work, "git", "fetch", "-q", "origin")
+assert O.main(root=work, check=True, home=uh) == 0 and (uh / ".claude" / "CLAUDE.md").read_text() == "mine\n" and "--list" not in str(subprocess.run(["git", "branch", "-a"], cwd=work, capture_output=True, text=True).stdout)
+prs = []; assert O.main(root=work, open_pr=lambda r: prs.append(1) or 0, tmp=T / "o", home=uh) == 0 and prs
+assert (work / "CLAUDE.md").read_text() == "- x. " + O.OLD + " y\n"                              # the working copy is untouched
+assert "script_gate.py" in subprocess.run(["git", "show", "origin/owner/2422-claude-md:CLAUDE.md"], cwd=work, capture_output=True, text=True).stdout
+assert "script_gate.py" in (uh / ".claude" / "CLAUDE.md").read_text() and (uh / ".claude" / "CLAUDE.md.bak-2422").read_text() == "mine\n"
+print("ok #2422 owner script")

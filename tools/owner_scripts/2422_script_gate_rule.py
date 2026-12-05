@@ -1,48 +1,83 @@
 #!/usr/bin/env python3
-"""Owner script (#2422): change the rule "agents never run an owner script" to "an agent runs one only through tools/runner/script_gate.py after an independent Opus approver approves; else it is an owner card".
-Edits the repo CLAUDE.md and ~/.claude/CLAUDE.md (adds a short block). Agents never run THIS script (it edits instruction files: never eligible for the gate).
-  --check = dry run: changes NOTHING and prints what it would do. Any other flag stops with exit 2 BEFORE any change.
-Backup first: <file>.bak-2422 next to each file. Undo: copy each .bak-2422 back over the file (or run with --undo).
-Run from the repo root: python3 tools/owner_scripts/2422_script_gate_rule.py [--check | --undo]"""
-import argparse, shutil, sys
+"""#2422 owner script (run by the owner, never by agents): changes the CLAUDE.md rule "The agents never run it" (owner scripts) ON MAIN to: an agent runs an owner script
+only through tools/runner/script_gate.py after an independent Opus approver approves; no approval = an owner card.
+It never touches your working copy (mainsync stays clean): it takes CLAUDE.md from origin/main, changes the one sentence in a temporary git worktree on the new branch
+owner/2422-claude-md, commits, pushes and opens the PR (tools/file.py pr). You then press Merge on that PR in GitHub.
+It also adds a short block to your own ~/.claude/CLAUDE.md (if that file exists), after copying it to ~/.claude/CLAUDE.md.bak-2422.
+Changes NOTHING when: main already has the rule, the expected sentence is not there exactly once, or the branch already exists (here or on GitHub).
+Backup first: main's CLAUDE.md is copied OUTSIDE the repo (your temp folder; the path is printed).
+Undo: before the merge, close the PR and `git push origin --delete owner/2422-claude-md`; after the merge, revert its commit; user file: copy ~/.claude/CLAUDE.md.bak-2422 back.
+Run from the repo root: python3 tools/owner_scripts/2422_script_gate_rule.py   (add --check to only print what it would do; any other flag stops with exit 2)
+Owner to-do item: done when `script_gate.py` is in CLAUDE.md on main (check main-has:CLAUDE.md=script_gate.py)."""
+import argparse, shutil, subprocess, sys, tempfile
 from pathlib import Path
+
+BRANCH = "owner/2422-claude-md"
 OLD = "The agents never run it."
-NEW = "Agents run it only through `tools/runner/script_gate.py` after an independent Opus approver approves it (#2422); no approval = it stays an owner card. Scripts that edit CLAUDE.md/settings, show a secret, or touch money, privacy, irreversible deletes or force pushes are never auto-run."
+NEW = ("Agents run it only through `tools/runner/script_gate.py` after an independent Opus approver approves it (#2422); no approval = it stays an owner to-do card. "
+       "Scripts that edit CLAUDE.md or settings, show a secret, or touch money, privacy, irreversible deletes or force pushes are never auto-run.")
 MARK = "script_gate.py"
-BLOCK = "\n## Owner scripts (#2422)\n- " + NEW + "\n"
+USER_BLOCK = "\n## Owner scripts (#2422)\n- " + NEW + "\n"
+TITLE = "CLAUDE.md: agents may run an owner script after an Opus approver approves it (#2422)"
+BODY = ("Owner script `tools/owner_scripts/2422_script_gate_rule.py`: changes the owner-script sentence of 'Owner load' in CLAUDE.md for the script gate "
+        "(#2422, `tools/runner/script_gate.py`). Undo: close this PR, or revert it after the merge.")
 
-def targets():
-    return [("repo CLAUDE.md", Path("CLAUDE.md"), True), ("user CLAUDE.md", Path.home() / ".claude" / "CLAUDE.md", False)]
+def git(root, *a):
+    p = subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return p.returncode, (p.stdout or "") + (p.stderr or "")
 
-def main(check=False, undo=False):
-    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
-    plan = []
-    for name, p, must in targets():
-        if not p.exists():
-            if must: print(f"{name} not found at {p} (run from the repo root). Nothing changed."); return 1
-            plan.append((name, p, None)); continue                      # no user file: nothing to edit there
-        t = p.read_text(encoding="utf-8")
-        if undo:
-            b = p.with_name(p.name + ".bak-2422")
-            if not b.exists(): print(f"no backup for {name}. Nothing changed."); return 1
-            plan.append((name, p, b.read_text(encoding="utf-8"))); continue
-        if MARK in t: plan.append((name, p, t)); continue               # already done
-        if must and OLD not in t: print(f"{name}: the expected sentence '{OLD}' is not there. Nothing changed."); return 1
-        plan.append((name, p, t.replace(OLD, NEW, 1) if must else t.rstrip("\n") + "\n" + BLOCK))
-    for name, p, new in plan:
-        if new is None: print(f"{name}: not present, skipped.")
-        else: print(f"{name}: {'would ' if check else ''}{'restore the backup' if undo else 'say that agents may run approved scripts via script_gate.py'}")
-    if check: print("CHECK: Nothing changed."); return 0
-    for name, p, new in plan:
-        if new is None or (not undo and new == p.read_text(encoding="utf-8")): continue
-        if not undo: shutil.copy2(p, p.with_name(p.name + ".bak-2422")); print(f"Backup: {p.name}.bak-2422")
-        p.write_text(new, encoding="utf-8")
-    print("Done. Undo: python3 tools/owner_scripts/2422_script_gate_rule.py --undo (or copy each .bak-2422 back)."); return 0
+def default_pr(root):
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--path", "CLAUDE.md", "--head", BRANCH, "--title", TITLE, "--body", BODY], cwd=root).returncode
+
+def user_file(home=None): return Path(home or Path.home()) / ".claude" / "CLAUDE.md"
+
+def main(root=None, open_pr=None, tmp=None, check=False, home=None):
+    """check=True: change nothing (no fetch, no backup, no branch, no PR, no user file), print what would happen.
+    -> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+    root = Path(root or Path.cwd())
+    if not (root / "CLAUDE.md").exists() or not (root / ".git").exists(): print("Run this from the repo root (CLAUDE.md not found). Nothing changed."); return 1
+    if check: print("CHECK (dry run): nothing will be changed; reading the local copy of origin/main (no fetch).")
+    rc, out = (0, "") if check else git(root, "fetch", "-q", "origin", "main")
+    if rc: print(f"Cannot fetch main from GitHub: {out.strip()[:200]}. Nothing changed."); return 1
+    rc, text = git(root, "show", "origin/main:CLAUDE.md")
+    if rc: print("Cannot read CLAUDE.md on main. Nothing changed."); return 1
+    uf = user_file(home); ut = uf.read_text(encoding="utf-8") if uf.exists() else None
+    do_main, do_user = MARK not in text, ut is not None and MARK not in ut
+    if not do_main and not do_user: print("Already done. Nothing changed."); return 0
+    if do_main:
+        if text.count(OLD) != 1: print(f"The expected sentence is on main {text.count(OLD)} times (need exactly 1). Nothing changed."); return 1
+        if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] == 0:
+            print(f"Branch {BRANCH} already exists (a PR may be open already). Nothing changed."); return 1
+    if check:
+        if do_main: print(f"CHECK: would back up main's CLAUDE.md outside the repo, make branch {BRANCH} in a temporary worktree, commit, push, open the PR.")
+        if do_user: print(f"CHECK: would copy {uf} to {uf.name}.bak-2422 and add a short block to it.")
+        print("Nothing changed."); return 0
+    if do_user:
+        shutil.copy2(uf, uf.with_name(uf.name + ".bak-2422")); print(f"Backup of your user CLAUDE.md: {uf}.bak-2422")
+        uf.write_text(ut.rstrip("\n") + "\n" + USER_BLOCK, encoding="utf-8")
+    if not do_main: print(f"Done (user file only). Undo: copy {uf}.bak-2422 back."); return 0
+    tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-2422-")); tmp.mkdir(parents=True, exist_ok=True)
+    backup = tmp / "CLAUDE.md.bak-2422"; backup.write_text(text, encoding="utf-8"); print(f"Backup of main's CLAUDE.md: {backup}")
+    wt = tmp / "wt"
+    rc, out = git(root, "worktree", "add", "-q", "-b", BRANCH, str(wt), "origin/main")
+    if rc: print(f"Cannot make the temporary worktree: {out.strip()[:200]}. Repo unchanged." + (f" Undo the user file: copy {uf}.bak-2422 back." if do_user else "")); return 2 if do_user else 1
+    try:
+        (wt / "CLAUDE.md").write_text(text.replace(OLD, NEW), encoding="utf-8")
+        for step in (("commit", "-q", "-am", TITLE), ("push", "-q", "-u", "origin", BRANCH)):
+            rc, out = git(wt, *step)
+            if rc:
+                print(f"git {step[0]} failed: {out.strip()[:200]}\nUndo: git branch -D {BRANCH}" + (f" and git push origin --delete {BRANCH}" if step[0] == "push" else "")); return 2
+    finally:
+        git(root, "worktree", "remove", "--force", str(wt))
+    if (open_pr or default_pr)(root):
+        print(f"The branch {BRANCH} is pushed, but opening the PR failed. Open it on GitHub, or undo: git push origin --delete {BRANCH}"); return 2
+    print(f"Done: PR opened from {BRANCH}. Press Merge on it in GitHub. Undo: close the PR and run git push origin --delete {BRANCH} (after the merge: revert it).")
+    return 0
 
 def parse(argv):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
-    ap.add_argument("--check", action="store_true", help="dry run: change nothing"); ap.add_argument("--undo", action="store_true", help="restore the backups")
+    """Strict: any unknown flag or argument -> error, exit code 2 (argparse), before any change."""
+    ap = argparse.ArgumentParser(description="#2422 owner script", allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
     return ap.parse_args(argv)
 
-if __name__ == "__main__":
-    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, undo=a.undo))
+if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))
