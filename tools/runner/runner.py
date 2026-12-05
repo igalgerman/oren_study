@@ -4290,7 +4290,6 @@ def process_locked(issue, where="local"):
             kind, text, extra = parse_verdict(verdict)
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
-                if not reviewed["sha"]: reviewed["sha"] = head_oid(pr)   # #2142: the sha was unreadable before the review: record the head at the verdict at once (a later move is caught by the head check)
             if kind == "pass":
                 stat(n, lane, "review_pass", **me, review_model=plan["model"])
             if kind == "notes":                    # BLUE: merge now, notes go to the rolling polish issue

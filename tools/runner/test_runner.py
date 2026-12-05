@@ -954,10 +954,10 @@ for _bad in ('{"isDraft":true,"labels":[]}', '{"isDraft":false,"labels":[{"name"
 _res, _c = _ci_int(_ok, sha="")                                                              # #2142: no reviewed sha: never merge, rc 9 = one re-review (not 7 = STUCK)
 assert _res[0] == 9 and "no reviewed head sha" in _res[1] and not any("--auto" in x or "--squash" in x for x in _c)
 assert r.integrate_with_resolve(lambda: (9, "x"), lambda f: True)[:2] == ("failed", 9)       # rc 9 is not a resolve round
-# #2142: the process() wiring: the verdict records the head when it was unreadable, rc 9 shares the one re-review of rc 8 (which records the new sha, so once per head)
+# #2142: the process() wiring: the sha comes from the pre-review read only (unreadable -> stays empty -> rc 9), rc 9 shares the one re-review of rc 8 (which records the new sha, so once per head)
 _src = open(r.__file__, encoding="utf-8").read()
 _pi = _src[_src.index("def process("):]
-assert 'if not reviewed["sha"]: reviewed["sha"] = head_oid(pr)' in _pi and 'outcome[1] in (8, 9)' in _pi and 'reviewed["sha"] = new' in _pi
+assert 'record the head at the verdict' not in _pi and 'outcome[1] in (8, 9)' in _pi and 'reviewed["sha"] = new' in _pi
 assert "no earlier reviewed head" in r.rereview_prompt(7, 8, "", "b" * 40) and "quick re-review" in r.rereview_prompt(7, 8, "a" * 40, "b" * 40)
 _hm = r.head_moved; r.head_moved = lambda *a, **k: "other"
 try: _res, _c = _ci_int(_ok, sha="a" * 40, head="b" * 40)
