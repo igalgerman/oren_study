@@ -356,7 +356,7 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 .pairs span{display:flex;gap:3px;padding:4px;background:#fff;box-shadow:inset 0 0 0 2px #c9b98f}
 .pairs span.lone{box-shadow:inset 0 0 0 3px var(--bad)}
 .pairs i{width:16px;height:16px;border-radius:50%;background:#3a8fc4}
-.pvb .pvex,.pvb .pvtry{margin-top:8px}.pvrow{display:flex;gap:8px;justify-content:center;margin:8px 0}
+.pvb{max-height:46vh;overflow:auto}.pvb .pvex,.pvb .pvtry{margin-top:8px}.pvrow{display:flex;gap:8px;justify-content:center;margin:8px 0}
 .pvc{min-width:84px;min-height:64px;border-radius:14px;border:3px solid var(--ink);background:#fff;font-weight:900;font-size:26px;cursor:pointer}
 .pvc .pvl{display:block;font-size:14px;font-family:var(--read)}.pvc.on{background:#d8f3d0}.pvb .pvsum{font-weight:900;font-size:22px;text-align:center;margin-top:6px}
 .ptab{display:grid;grid-template-columns:auto repeat(3,56px);gap:3px;direction:ltr;font-weight:900;font-size:24px;text-align:center}
@@ -799,17 +799,18 @@ function baseTen(n,c,noLbl){const hh=n/100|0,t=(n%100)/10|0,o=n%10;let s=`<div c
   for(let i=0;i<hh;i++)s+='<div class="flat">'+'<i></i>'.repeat(100)+'</div>';
   for(let i=0;i<t;i++)s+='<div class="rod">'+'<i></i>'.repeat(10)+'</div>';
   if(o)s+='<div class="ones">'+'<i class="one"></i>'.repeat(o)+'</div>';return s+`</div>${noLbl?'':`<div class="btlbl">${n}</div>`}</div>`;}
+const pvq=(n,q)=>{q.pv=n;return q;};
 const GN={
   pv2:()=>{const v=pick(['t','u','c']);
     if(v==='c'){const t=rand(2,9),u=rand(2,9),n=t*10+u;return W(`${nb(t)} עֲשָׂרוֹת ${vav(u)}-${nb(u)} אֲחָדוֹת הֵן הַמִּסְפָּר:`,n,'',`כָּל מַקֵּל = 10${baseTen(n,'#e8873a',1)}`,[`${t*10} + ${u} = ?`],1);}
     const t=rand(1,9),u=rand(1,9),n=t*10+u;
     if(v==='t')return W(`כַּמָּה עֲשָׂרוֹת יֵשׁ בַּמִּסְפָּר ${nb(n)}?`,t,'עֲשָׂרוֹת',`כָּל מַקֵּל = 10. סוֹפְרִים מַקְלוֹת.${baseTen(n,'#e8873a')}`,[`${t*10} + ${u} = ${n}`],1);
     return W(`כַּמָּה אֲחָדוֹת יֵשׁ בַּמִּסְפָּר ${nb(n)}?`,u,'אֲחָדוֹת',`הָאֲחָדוֹת הֵן הַקֻּבִּיּוֹת הַבּוֹדְדוֹת${baseTen(n,'#e8873a')}`,[`${n} − ${t*10} = ?`],1);},
-  pv3:()=>{const q=GN.pv3q();q.pv=/\?/.test(q.st[0])?q.ans:+q.st[0].split('=')[1];return q;},/* #2263 q.pv = the number, for the optional bridge hint */
-  pv3q:()=>{const v=pick(['h','t','u','c']);
-    if(v==='c'){const a=rand(2,9),b=rand(2,9),c=rand(2,9),n=a*100+b*10+c;return W(`${nb(a)} מֵאוֹת, ${nb(b)} עֲשָׂרוֹת ${vav(c)}-${nb(c)} אֲחָדוֹת הֵן הַמִּסְפָּר:`,n,'',`מֵאָה = לוּחַ, עֶשֶׂר = מַקֵּל, אַחַת = קֻבִּיָּה`,[`${a*100} + ${b*10} + ${c} = ?`],1);}
+  pv3:()=>{/* #2263 q.pv = the number, for the optional bridge hint */
+  const v=pick(['h','t','u','c']);
+    if(v==='c'){const a=rand(2,9),b=rand(2,9),c=rand(2,9),n=a*100+b*10+c;return pvq(n,W(`${nb(a)} מֵאוֹת, ${nb(b)} עֲשָׂרוֹת ${vav(c)}-${nb(c)} אֲחָדוֹת הֵן הַמִּסְפָּר:`,n,'',`מֵאָה = לוּחַ, עֶשֶׂר = מַקֵּל, אַחַת = קֻבִּיָּה`,[`${a*100} + ${b*10} + ${c} = ?`],1));}
     const n=rand(101,999),a=n/100|0,b=(n%100)/10|0,c=n%10;const nm={h:'הַמֵּאוֹת',t:'הָעֲשָׂרוֹת',u:'הָאֲחָדוֹת'}[v];const ans={h:a,t:b,u:c}[v];
-    return W(`בַּמִּסְפָּר ${nb(n)}, מַהִי סִפְרַת ${nm}?`,ans,'',`מְפָרְקִים: ${L_(a*100+' + '+b*10+' + '+c)}${ptab([n])}`,[`${a*100} + ${b*10} + ${c} = ${n}`],1);},
+    return pvq(n,W(`בַּמִּסְפָּר ${nb(n)}, מַהִי סִפְרַת ${nm}?`,ans,'',`מְפָרְקִים: ${L_(a*100+' + '+b*10+' + '+c)}${ptab([n])}`,[`${a*100} + ${b*10} + ${c} = ${n}`],1));},
   exp:()=>{const a=rand(1,9),b=rand(1,9),c=rand(1,9),n=a*100+b*10+c;const v=rand(1,3);
     if(v===1)return {k:'add3',a:a*100,b:b*10,c,res:n,ans:n};
     if(v===2)return EQ([n,'=',a*100,'+','?','+',c],b*10,`מֶה חָסֵר? סִפְרַת הָעֲשָׂרוֹת הִיא ${L_(b)}${ptab([n])}`,[`${n} − ${a*100} − ${c} = ?`]);
@@ -2231,6 +2232,7 @@ function hintData(q){
    It is only a hint (the hint button, or after a wrong answer): the normal path has no extra tap. */
 const PVB={ex:'דֻּגְמָה: מִסְפָּר שֶׁל שָׁלוֹשׁ סְפָרוֹת בָּנוּי מִמֵּאוֹת, מֵעֲשָׂרוֹת וּמֵאֲחָדוֹת. הַלּוּחַ הוּא מֵאָה, הַמַּקֵּל הוּא עֶשֶׂר, וְהַקֻּבִּיָּה הִיא אַחַת.',
   try:'עַכְשָׁו תּוֹרְךָ: הַקֵּשׁ עַל כָּל חֵלֶק, לְפִי הַסֵּדֶר.',done:'כָּל הַכָּבוֹד! הִרְכַּבְתָּ אֶת הַמִּסְפָּר.'};
+PVB.line='בּוֹנִים אֶת הַמִּסְפָּר: מֵאוֹת, עֲשָׂרוֹת, אֲחָדוֹת. הַקֵּשׁ עַל הַחֲלָקִים לְמַטָּה.';
 const PVN=['מֵאוֹת','עֲשָׂרוֹת','אֲחָדוֹת'];
 function pvBridge(n){const d=[n/100|0,(n%100)/10|0,n%10],v=[d[0]*100,d[1]*10,d[2]];
   return `<div class="pvb" data-n="${n}"><div class="pvex">${cap(PVB.ex)}${baseTen(326,'#e8873a')}<div class="pvsum">${L_('300 + 20 + 6 = 326')}</div></div>`+
@@ -2549,7 +2551,7 @@ function helpBtn(q){const p=play;HB=null;if(p.mode==='speed'||!window.HELP||!HEL
     /* #616 the kid skipped it: no error, no stars, no requeue today; the help layer has it due again tomorrow (else the review list) */
     skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
     topic:'math',ansText:()=>ansText(q),
-    clue:()=>{if(p.hint<1)p.hint=1;p.hints++;return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
+    clue:()=>{if(p.hint<1)p.hint=1;p.hints++;if(q.pv){const hb=$('#hint');if(hb){hb.hidden=false;hb.innerHTML=pvBridge(q.pv);}return PVB.line;}/* #2263 the bridge stays in the hint box (the friend bubble is not tappable and closes) */return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
     /* #1561 step 2: one wrong choice fades, or the picture of the question; step 3: a similar question solved together (never this one) */
     narrow:()=>{const ch=p.choice;if(ch&&ch.row){const bs=[...ch.row.children].filter((x,k)=>k!==ch.ans&&!x.disabled);if(ch.row.children.length>2&&bs.length){const x=bs[Math.floor(Math.random()*bs.length)];x.disabled=true;x.classList.add('gone');return 'הוֹרַדְתִּי תְּשׁוּבָה אַחַת שֶׁלֹּא מַתְאִימָה.';}}
       try{const e=HELP.explain(q,{unit:p.u&&p.u.id});const v=e&&e.visual;return v&&v.svg?`<div>${v.cap||''}</div>${v.svg}`:'';}catch(x){return '';}},
