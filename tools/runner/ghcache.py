@@ -12,7 +12,7 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
-import datetime, hashlib, json, os, re, sys, threading, time
+import pr_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -280,6 +280,8 @@ def mark_dirty(target, now=None, kind=None, pre=""):
     both list markers are written: an unknown write still drops every cached list (#1246)."""
     t = f"{now if now is not None else time.time():.3f}"
     _append(DIRTY, f"{t} {target}")
+    if target.removeprefix(pre).isdigit():                                # #2289: which kind of thing the number is: a PR list re-reads only PR numbers
+        for k in ((kind,) if kind else ("issue", "pr")): _append(DIRTY, f"{t} {pre}#{k}:{target.removeprefix(pre)}")
     for k in ((kind,) if kind else ("issue", "pr")):
         for p in ((pre,) if kind else ("", "g:")): _append(DIRTY, f"{t} {p}@{k}")
 def caller_of(cmd):
@@ -791,7 +793,7 @@ def snapshot_plan(cmd, now=None):
     pre = "" if repo == REPO else "g:"
     dirty = _dirty_since(c["ts"])
     if "*" in dirty or pre + "new" in dirty: return None
-    nums = sorted(int(x[len(pre):]) for x in dirty if x.startswith(pre) and x[len(pre):].isdigit() and (pre or not x.startswith("g:")))
+    nums = sorted({int(x[len(pre) + 4:]) for x in dirty if x.startswith(pre + "#pr:") and x[len(pre) + 4:].isdigit()})   # PR writes only: an issue comment/label does not count
     if len(nums) > SNAP_MAX_DIRTY or any(n not in {p["number"] for p in sec["prs"]} for n in nums): return None
     return (nums,)
 
@@ -805,13 +807,16 @@ def snapshot_list(cmd, fetch, now=None):
     want = ",".join(dict.fromkeys(list(fields) + list(_NEED)))
     prs = {p["number"]: p for p in sec["prs"]}
     for n in plan[0]:
-        rc, out = fetch(["gh", "pr", "view", str(n), "--json", want] + (["--repo", repo] if "repo" in o else []))
+        wl = want.split(",")
+        if set(wl) <= pr_rest.LIGHT | pr_rest.HEAVY:                      # REST (`gh api repos/R/pulls/n`, conditional: a 304 is free) when it can build every field
+            rc, out = pr_rest.view(str(n), repo, wl, fetch)
+        else: rc, out = fetch(["gh", "pr", "view", str(n), "--json", want] + (["--repo", repo] if "repo" in o else []))
         try: fresh = json.loads(out) if rc == 0 else None
         except ValueError: fresh = None
         if not isinstance(fresh, dict) or fresh.get("number") != n: return None
         prs[n] = {**prs[n], **{k: v for k, v in fresh.items()}}
-        prs[n].pop("comments_cut", None) if "comments" in fresh else None
-        prs[n].pop("files_cut", None) if "files" in fresh else None
+        if "comments" in fresh: prs[n].pop("comments_cut", None)
+        if "files" in fresh: prs[n].pop("files_cut", None)
     sec["prs"] = [prs[p["number"]] for p in sec["prs"]]
     items = _pr_list(sec, o)
     got = _pick(items, fields) if items is not None else None
@@ -824,6 +829,17 @@ def pr_list_report(t0, t1):
         if t0 <= t <= t1 and ep.split("@")[0] == "pr_list": r = caller.split(":")[0]; by[r] = by.get(r, 0) + 1
     n, hrs = sum(by.values()), max((t1 - t0) / 3600, 1e-9)
     return f"pr list calls/h: {round(n / hrs)} ({n} in {round((t1 - t0) / 60)} min)" + (" | by reader: " + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))) if by else "")
+
+PR_LIST_BEFORE = 1667         # real `gh pr list` calls/h before #2289 (issue #2271 research: watchdog 904 + runner 763)
+
+def pr_list_line(now=None, hours=1.0):
+    """#2289: the nightly PR-LIST line: real `gh pr list` calls/h of the last `hours` (the call log keeps 2 h) against PR_LIST_BEFORE; ALARM when the drop is under 90%."""
+    now = time.time() if now is None else now
+    by = {}
+    for t, _w, caller, ep in _calls():
+        if now - hours * 3600 <= t <= now and ep.split("@")[0] == "pr_list": by[caller.split(":")[0]] = by.get(caller.split(":")[0], 0) + 1
+    n = round(sum(by.values()) / hours); drop = round(100 * (1 - n / PR_LIST_BEFORE))
+    return f"PR-LIST: {n} calls/h (before {PR_LIST_BEFORE}/h, drop {drop}%)" + ("" if drop >= 90 else " ALARM drop under 90% (#2289)") + (" | " + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))) if by else "")
 
 def note_pr_miss(cmd, caller, now=None):
     """#1248: one MISS_LOG line for a PR read that goes to GitHub, with the reason. Never raises."""
