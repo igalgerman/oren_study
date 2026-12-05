@@ -5334,7 +5334,9 @@ const fingerOf=t=>t===' '?8:(t==='Enter'||t==='Backspace')?7:FINGER[t];
 function handHTML(t){const f=fingerOf(t),H=[34,44,50,44,44,50,44,34];const fg=(k,hh)=>`<i class="fg${k===f?' on':''}" data-f="${k}" style="height:${hh}px;--f:${FCOL[k%8]}"></i>`;
   return `<div class="thand">${[0,1,2,3].map(k=>fg(k,H[k])).join('')}${fg(8,26)}<b></b>${fg(8,26)}${[4,5,6,7].map(k=>fg(k,H[k])).join('')}</div>`;}
 function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,t0=0,done=0;
-  const leave=()=>{if(!done){noteLeave();T.setKey(null);}back();};
+  /* #2254 the level's real start goes to the play log and the day log (also from the invite and "again", which skip run()); leaving before the end ends the line as an exit, never a finish */
+  {const D=window.DAYLOG;if(D&&D.start('type-lessons')&&O.evMission)O.evMission('type-lessons');}
+  const leave=()=>{if(!done){noteLeave();T.setKey(null);const D=window.DAYLOG;if(D&&D.cur()&&D.cur().id==='type-lessons')D.end('q',0,O.navBack?'back':'screen');}back();};
   O.setScreen('sTal','city',leave);T.hudT(`שָׁלָב ${n+1}: ${L.t}`);const s=$('#sTal');s.innerHTML='';
   const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
   const draw=()=>{const t=seq[i];
@@ -10800,14 +10802,14 @@ function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];l
 
 /* question kinds: each draws itself into wrap and calls done(errors, firstTry, element) once */
 const KIND={
-  choice(q,wrap,done){let tries=0,lock=false;const card=h('div','prq tqc',q.pr);
-    if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=q.play;card.appendChild(pb);}
+  choice(q,wrap,done){let tries=0,lock=false,wait=!!(q.play&&q.auto);/* #2351 the sound comes first: no answer counts before it has played */const card=h('div','prq tqc',q.pr);
+    if(q.play){const pb=h('button','hintbtn',ICON.say+`<span>${q.playLbl||'הַשְׁמַע'}</span>`);pb.onclick=()=>{wait=false;q.play();};card.appendChild(pb);}
     wrap.appendChild(card);O.sayNow=q.say||T.plainHe(q.pr);if(T.rdQ&&!q.play)T.rdQ(q,card);
     const row=h('div','chs'+(q.opts.length===4?' g4':''));q.opts.forEach((op,k)=>{const b=h('button','chb tx '+(q.cls||''),op);b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
-    if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected)q.play();},'word');
+    if(q.play&&q.auto)O.later(D(400),()=>{if(card.isConnected){q.play();wait=false;}},'word');
     /* #1561 the help ladder: 1 a clue, 2 one option goes away, 3 a similar one, 4 the answer with a short explanation; the question ends there */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,reveal:()=>{if(lock)return;lock=true;if(q.after)q.after();done(2,false,null);}}):null;
-    function pickA(k,b){if(lock||b.disabled)return;
+    function pickA(k,b){if(lock||b.disabled||wait)return;
       if(k===q.ans){if(T.rdA&&!q.play)T.rdA(q,tries,b);lock=true;b.classList.add('ok');sfx.ok(tries);if(q.after)q.after();done(tries,!tries&&!(HB&&HB.step),b);return;}
       tries++;b.classList.add('bad');b.disabled=true;sfx.no();
       if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(q.after)q.after();/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first, so its right card just lights up */if(HB&&tries>=2)HB.answer();done(Math.max(tries,2),false,null);}}
@@ -10949,7 +10951,7 @@ function earQs(){const kind=EAR[ST().ear-1];const qs=[];
   return qs;}
 function rhyQs(){const L0=RHY[ST().rhy-1];const qs=[];
   for(let n=0;n<L0.nq;n++){const rv=rev('rhy'),L=rv?RHY[rv.lv[1]-1]:L0;const v=L.vals[n%L.vals.length];const byBeats=n>=L.vals.length;const opts=shuffle(L.vals.map(x=>byBeats?VALB[x]:VALN[x]));const right=byBeats?VALB[v]:VALN[v];
-    qs.push({k:'choice',pr:`${staffSVG([{i:0,d:v}],{one:true,minW:160})}<div class="qq">${byBeats?'כַּמָּה פְּעָמוֹת נִמְשָׁךְ הַתָּו הַזֶּה?':'אֵיזֶה תָּו זֶה?'}</div>`,opts,ans:opts.indexOf(right),explain:HM[v],cls:byBeats?'m2num':'',key:'v'+n,rv:rv&&rv.id});}
+    qs.push({k:'choice',pr:`${staffSVG([{i:0,d:v}],{one:true,minW:160})}<div class="qq">${byBeats?'כַּמָּה פְּעָמוֹת נִמְשָׁךְ הַתָּו הַזֶּה?':'אֵיזֶה תָּו זֶה?'}</div>`,opts,ans:opts.indexOf(right),explain:HM[v],cls:byBeats?'m2num':'',key:'v'+n,rv:rv&&rv.id,play:()=>play(60,({w:4,h:2,q:1,e:.5}[v]||1)*.83),auto:1,playLbl:'שׁוּב'});}
   shuffle(L0.pats.slice()).slice(0,Math.max(0,QN-L0.nq)).forEach(p=>qs.push({k:'tap',pat:p}));
   return qs;}
 /* #615 the play games' rounds: 5 high/low pairs, 4 rhythms to copy, 4 growing melodies, one song */
@@ -11011,7 +11013,7 @@ let reg=false;
 /* the new activities replace the hall's older note-name / note-length / ear quizzes (they stay in T.ACT, so old records still count) */
 const RETIRE=['mus-notes','mus-dur','mus-ear'];
 function register(building){if(reg)return;reg=true;const acts=actList();const hall=T.BUILD.find(b=>b.id==='music');
-  if(hall){hall.acts=hall.acts.filter(a=>!RETIRE.includes(a.id));const add=acts.filter(a=>!T.ACT[a.id]);add.forEach(a=>{T.ACT[a.id]=a;a.b=hall;});
+  if(hall){hall.acts=hall.acts.filter(a=>!RETIRE.includes(a.id));RETIRE.forEach(id=>{if(T.ACT[id])T.ACT[id].noDaily=1;});/* #2351 not offered by the daily path either */const add=acts.filter(a=>!T.ACT[a.id]);add.forEach(a=>{T.ACT[a.id]=a;a.b=hall;});
     /* #615 play games first, then the rest; theory last, closed until GOOD good play rounds */
     const old=T.ACT['mus-rhythm'];if(old&&!old.avail)old.avail=theoryOpen;
     const play=add.filter(a=>!THEORY.includes(a.id)),rest=hall.acts.filter(a=>!THEORY.includes(a.id)),th=[...add.filter(a=>THEORY.includes(a.id)),...hall.acts.filter(a=>THEORY.includes(a.id))];
@@ -15436,6 +15438,9 @@ function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
 /* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
 document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});
 DL.begin=begin;DL.end=end;DL.cur=()=>cur;
+/* #2254 the real start of a round inside an activity that was already opened (the typing level starts from the menu, the friend's invite or "again" on the result card, and only the menu goes through run()):
+   an open line of the same activity just restarts its clock (the duration counts from the real start); no open line = a new one. Returns true when a new line was opened, so the caller says the start to the play log. */
+DL.start=id=>{if(O.isParentPlay)return false;const c=cur;if(c&&!c.end&&c.id===id){c.t=Date.now();c.hid=0;c.h0=0;return false;}begin(id);return true;};
 /* a story adds its details to its line (#355): x = {t: title, g: goal, lv: story level, r: 'a' read alone · 'l' listened}; the object is filled in while he plays */
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
