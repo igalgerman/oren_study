@@ -304,6 +304,7 @@ class Bridge:
                 if r and self.send("inspector", HEADER + quote(f"owner reaction on open question {r[0]}: {r[1]} (user id verified; record it through the chat-answer path)")) != 0: self.flag("in:send-failed")
                 self.save(); return ack
             if self.dot is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev):      # #1857 the dot's answer (its id, same thread)
+                self._ask_close(ev)
                 r = self.dot.feed(ev)
                 if r and self.send("inspector", HEADER + quote(f"dot answer to request {r[1]}: {r[0]} (dot user id verified, same thread)")) != 0: self.flag("in:send-failed")
                 if r or ev.get("user") == getattr(self.dot, "dot_id", None): self.save(); return ack      # #2010 only the dot's own lines end here; the owner's post (and a stranger's, flagged) goes on to the normal path below
@@ -347,6 +348,16 @@ class Bridge:
         if self._own(ev): return None
         return self.tiers.inbound(user, "slack_" + ev["type"], ev.get("text") or "")
 
+    def _ask_close(self, ev):
+        """#2439 the dot's own line about a tracked ask: ROY ACK keeps it open (receipt only); ROY RESULT|NACK or FACTORY OK|NO closes it (reminders stop). Same sender checks as DotLink.feed; never raises."""
+        try:
+            d = self.dot
+            if ev.get("user") != d.dot_id or not d.ids_ok() or ev.get("subtype") not in (None, "bot_message"): return
+            import ask_registry as AR
+            t = d.TOP.fullmatch((ev.get("text") or "").strip()); m = d.REPLY.match(ev.get("text") or "")
+            if t and not ev.get("thread_ts"): (AR.ack if t.group(1) == "ACK" else AR.answer)(t.group(2))
+            elif m: AR.answer(m.group(2))
+        except Exception: self.flag("ask_registry:failed")
     def _dot_channels(self): return {c for c in (self.dot_channel, self.dot_from_channel, getattr(self.dot, "channel", None), *self.cutover_reads()) if c}      # #2010 the only two channels the dot talks in
     def _in_dot(self, ev):
         """#2010 the event is in factory-to-dot or factory-from-dot (never any other channel)."""
@@ -508,6 +519,9 @@ class Bridge:
             if op == "dot":                                                     # #1857 a request for the dot: queued, posted top-level by flush()
                 if self.dot is None: self.flag("dot:ids-missing"); return "refused"
                 rid = self.dot.request(item.get("text") or ""); self.save()
+                if rid:
+                    try: import ask_registry; ask_registry.new(aid=rid, now=self.clock())      # #2439 tracked under the id the dot sees (REQ dq-...)
+                    except Exception: self.flag("ask_registry:failed")
                 return "queued" if rid else "dropped"
             if op == "report":                                                  # #2440 a finished report -> the PRIVATE dot channel as numbered parts, read back, one notice + one receipt
                 ch = self.dot_channel
@@ -642,6 +656,9 @@ class Bridge:
         if self.dot_channel:
             try: import dot_reminder; dot_reminder.tick(lambda t: self.send("dot", t))      # #2195 blocked/waiting dot tasks: one neutral line after 4 h
             except Exception: self.flag("dot_reminder:failed")
+        if self.dot_channel:
+            try: import ask_registry; ask_registry.tick(lambda t: self.send("dot", t), lambda t: self.send("inspector", t), lambda t: self.send("questions", t), now=self.clock())      # #2439 ask reminders / escalation
+            except Exception: self.flag("ask_registry:failed")
         if self.tasks is not None:                                               # #1867 an open dot task with no activity: one alarm to the inspector
             try: self.tasks.idle()
             except Exception: self.flag("tasks:failed")
