@@ -27,8 +27,9 @@ class Fake:
 
 def site(put=200, delete=200, nokey=401, readw=401):
     seen = []
-    def probe(method, path, headers=None):
+    def probe(method, path, headers=None, body=None):
         seen.append((method, bool((headers or {}).get("x-drop-key"))))
+        if method == "PUT" and not body: return 400          # the real worker: empty body = 400 (cannot regress)
         if method == "PUT": return put if (headers or {}).get("x-drop-key") else nokey
         return delete if method == "DELETE" else readw
     probe.seen = seen; return probe
@@ -46,6 +47,7 @@ bk = list((home / "backups" / "2240_drop_write_key").glob("*.json")); assert len
 assert f.sent[0]["deployment_configs"]["production"]["env_vars"]["DROP_WRITE_KEY"] == {"type": "secret_text", "value": KEY} and f.writes() == [("PATCH", ""), ("POST", "/deployments/old1/retry")]
 assert o.count(KEY) == 1 and "ONCE" in o and "--revoke" in o and o.index("Backup") < o.index(KEY)
 assert not [p for p in home.rglob("*") if p.is_file() and KEY in p.read_text(errors="ignore")], "no file holds the key"
+rc, o, _ = run(Fake(), pr := site()); assert rc == 0 and ("PUT", True) in pr.seen, o
 # unexpected = nothing changed
 for label, fk in (("unreadable", Fake(read_ok=False)), ("exists", Fake(["DOT_READ_KEY", "DROP_WRITE_KEY"])), ("no dot key", Fake([])), ("set fails", Fake(patch_ok=False))):
     rc, o, _ = run(fk); assert rc == 1 and KEY not in o and "Nothing changed" in o and not [x for x in fk.writes() if x[0] == "POST"], (label, o)

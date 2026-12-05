@@ -11,15 +11,16 @@ from pathlib import Path
 _s = importlib.util.spec_from_file_location("owner2091", Path(__file__).resolve().parent / "2091_dot_read_key.py")
 B = importlib.util.module_from_spec(_s); _s.loader.exec_module(B)      # the same Cloudflare helpers (token, http, redeploy, backup): one tested copy
 NAME = "DROP_WRITE_KEY"
+DOC = "synthetic self-test document (#2240), no real data"   # the worker answers 400 to an empty body
 
 def newkey(): return "dropw_" + secrets.token_urlsafe(36)
 
 def verify(live, key):
     """Live proof, key sent only in a header. -> '' when it holds, else a short reason (never the key)."""
     H = {"x-drop-key": key}
-    if live("PUT", "/api/drop/selftest-2240", dict(H, **{"content-type": "text/plain"})) != 200: return "a write with the key is not 200"
+    if live("PUT", "/api/drop/selftest-2240", dict(H, **{"content-type": "text/plain"}), DOC) != 200: return "a write with the key is not 200"
     if live("DELETE", "/api/drop/selftest-2240", H) != 200: return "the delete with the key is not 200"
-    if live("PUT", "/api/drop/selftest-2240", {}) != 401: return "a write without the key is not refused (401)"
+    if live("PUT", "/api/drop/selftest-2240", {}, DOC) != 401: return "a write without the key is not refused (401)"
     if live("GET", "/api/drop/selftest-2240", H) != 401: return "a read with the write key is not refused (401)"
     return ""
 
@@ -28,7 +29,7 @@ def main(check=False, revoke=False, call=None, probe=None, gen=None, home=None, 
     tok = B.token() if tok is None else tok
     if not tok: out("No CLOUDFLARE_API_TOKEN (environment or .env). Nothing changed."); return 1
     cf = call or (lambda m, p, b=None: B.http(m, B.API + p, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}, b))
-    live = probe or (lambda m, p, h=None: B.http(m, B.SITE + p, dict(h or {}, **{"User-Agent": "owner-script-2240"}))[0])
+    live = probe or (lambda m, p, h=None, body=None: B.http(m, B.SITE + p, dict(h or {}, **{"User-Agent": "owner-script-2240"}), body)[0])
     st, d = cf("GET", ""); have = B.names_of(d) if st == 200 else None
     if have is None: out("Cannot read the Pages project %s (token or access). Nothing changed." % B.PROJECT); return 1
     exists = NAME in have
