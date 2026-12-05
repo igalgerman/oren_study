@@ -39,6 +39,10 @@ def read_channels(st, topic, now, default=""):
     if rec.get("prev") and now - float(rec.get("at") or 0) < OVERLAP_S: out.append(rec["prev"])
     return [c for c in out if c]
 
+def all_read_channels(st, now):
+    """#2194 every channel read for a topic with a switch record (read_channels per topic): the old one stays for 24 h after a switch."""
+    return {c for t in st.get("cutover", {}) for c in read_channels(st, t, now)}
+
 FILE = Path(__import__("os").environ.get("RUNNER_RUNS") or HERE / ".runs") / "slack_cutover.json"      # its own file: the running bridge saves its own state and must not overwrite this
 
 def load(path=None):
@@ -66,7 +70,7 @@ def run(api, st, topic, new, old, apply=False, clock=time.time, sleep=time.sleep
     try:
         ok, _ = _proved(api, new, TEST_LINE); log(f"cutover {topic} step a test line {'read back' if ok else 'NOT read back'}")
         if not ok: return back("a", "read-back")
-        _switch(st, topic, new, clock()); save(); st["cutover"][topic]["prev"] = old; log(f"cutover {topic} step b switched")
+        _switch(st, topic, new, clock()); st["cutover"][topic]["prev"] = old; save(); log(f"cutover {topic} step b switched")
         ok, ts = _proved(api, new, LIVE_LINE); log(f"cutover {topic} step c live line {'read back' if ok else 'NOT read back'}")
         if not ok: return back("c", "read-back")
         end = clock() + wait_s; got = False

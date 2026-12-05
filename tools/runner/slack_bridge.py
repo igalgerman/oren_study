@@ -253,6 +253,7 @@ class Bridge:
         self.tasks = None            # #1867 tiers.DotTasks: for-dot issues = threads in factory-to-dot, the dot's replies, idle alarm
         self.dot_channel = ""        # #1884 id of the private factory-to-dot channel (the factory and the owner ask the dot; set by the glue from the private folder, never committed)
         self.dot_from_channel = ""   # #2010 id of the private factory-from-dot channel (the dot asks and reports to the owner and the factory)
+        self.cutover_reads = lambda: ()      # #2194 channels read after a switch (slack_cutover.read_channels per switched topic: the new one, the old one for 24 h)
         self.cutover_channel = lambda topic: ""      # #2194 channel the owner switched `topic` to (slack_cutover.post_channel); "" = never switched
         self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
@@ -337,7 +338,7 @@ class Bridge:
         if self._own(ev): return None
         return self.tiers.inbound(user, "slack_" + ev["type"], ev.get("text") or "")
 
-    def _dot_channels(self): return {c for c in (self.dot_channel, self.dot_from_channel, getattr(self.dot, "channel", None)) if c}      # #2010 the only two channels the dot talks in
+    def _dot_channels(self): return {c for c in (self.dot_channel, self.dot_from_channel, getattr(self.dot, "channel", None), *self.cutover_reads()) if c}      # #2010 the only two channels the dot talks in
     def _in_dot(self, ev):
         """#2010 the event is in factory-to-dot or factory-from-dot (never any other channel)."""
         return isinstance(ev, dict) and bool(ev.get("channel")) and ev.get("channel") in self._dot_channels()

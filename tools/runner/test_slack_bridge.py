@@ -785,6 +785,16 @@ assert CUT.read_channels(st, "owner-ask", clk[0] + CUT.OVERLAP_S + 1) == [NEW], 
 for bad, name in ((CApi(readback=False), "read-back"), (CApi(dot=False), "no dot answer")):
     st = {}; r = go(bad, st); assert r == "rolled-back" and CUT.post_channel(st, "owner-ask") == OLD, f"rollback on {name}"
     assert "rolled back" in lg[-1] and CUT.read_channels(st, "owner-ask", clk[0] + 60) == [OLD, NEW], "after rollback the new channel is still read 24 h"
+import tempfile, os
+_f = os.path.join(tempfile.mkdtemp(), "c.json"); st = {}; lg.clear()
+assert CUT.run(CApi(), st, "owner-ask", NEW, OLD, apply=True, clock=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), wait_s=10, log=lg.append, save=lambda: CUT.save(st, _f)) == "switched"
+assert CUT.read_channels(CUT.load(_f), "owner-ask", clk[0] + 60) == [NEW, OLD], "prev is saved to the file, not empty"
+assert CUT.read_channels(CUT.load(_f), "owner-ask", clk[0] + CUT.OVERLAP_S + 1) == [NEW]
+_n = clk[0]; assert CUT.all_read_channels(CUT.load(_f), _n + 3600) == {NEW, OLD} and CUT.all_read_channels(CUT.load(_f), _n + CUT.OVERLAP_S + 1) == {NEW}, "inbound reads the old channel 24 h, not after"
+b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_f), _n + 3600)
+assert {OLD, NEW} <= b._dot_channels(), "bridge inbound loop reads both channels within 24 h"
+b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_f), _n + CUT.OVERLAP_S + 1)
+assert NEW in b._dot_channels() and OLD not in b._dot_channels(), "old channel not read after 24 h"
 assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
 st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
 assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"
