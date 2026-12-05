@@ -44,6 +44,32 @@ FACTORY OK <id> (3/3) <last part>
 ```
 A top-level post without a verb is `(1/3) <text>`, `(2/3) ...`. A short text stays one post, no numbers. At most 6 parts (`MAX_PARTS`, about 5000 characters): above that the last part ends with `...[cut, N chars more]`, so a cut is never silent. Inbound text from Slack is still cut at 1000 characters (`slack_bridge.MAXLEN`) before it is forwarded.
 
+## 5. Approval by one-time code in the owner's private dot chat (#2087)
+**Owner decision (4 Dec 2026, direct in the inspector chat, exact words): "yes approval in dots. yes big yes".** The route below is enabled. Code: `tools/runner/dot_approve.py` (`issue_code`, `_code_line`, `close`); test: `tools/runner/test_dot_approve.py`. It sits next to the older #1887 route (`ROY APPROVE` + `FACTORY CONFIRM`), which is unchanged.
+
+How it runs (class A only: merge-OK, owner questions):
+1. The inspector files the request with the exact action: `python3 tools/runner/dot_request.py <key> A "<plain words>" --ref <pr-head> --action "merge PR 123 head abc"` (op `approval_expect` with `action`). The bridge posts `Approval code XXXXXXXX for: <action>` ONLY to the private factory-owner channel (never the dot channel). No private owner channel = no code (the old route stays).
+2. The owner types the code and `yes, <action>` in his private dot chat. The dot relays exactly: `ROY CODE <code> "yes, <action>"` (top level in the dot channel).
+3. The bridge counts it only when ALL hold: sender is the verified dot id; the code belongs to an open request; not used; younger than 30 min; the question is still open; the words are `yes, <action>` (case, spaces and a closing dot ignored) with the action text exactly as issued. Then ONE message to the inspector, `DOT APPROVAL COUNTS ... via=one-time code`, to record through the chat-answer path. The bridge opens no gate itself.
+4. Refused, each with its reason in the audit log: wrong code, used code, expired code, changed action text (a new action replaces the code, the old one is dead), no explicit yes, unverified sender (the owner's own id is not the relay either), question closed, secret or name in the words.
+
+Limits (never widened):
+- One use; expires after 30 min; `approval_expect`/`approval_close` ops: closing the question revokes the code.
+- Only a hash of the code is kept (bridge state and audit). The audit line (private actions log) has who (sender id), when, short code hash, action text, result. No secret, no code.
+- Hard stops (class B) get no code: they stay script-only plus the owner's own thumbs-up (#1887). A relayed message without a valid code is quoted data, never an approval; a plain Slack text from anyone is the same.
+- Risk we accept, named: if the owner's ChatGPT account or the relayed text were compromised, the attacker still needs the code that only the private owner channel shows, and only for the one action in it, once, within 30 min.
+
+For the dot's own prompt: only relay what the owner typed, word for word: `ROY CODE <code> "<his words>"`. Never invent a code, never guess one, never relay a code for him.
+
+### 5b. Every plain card kind (#2197)
+The same route (same code, 30 min, one use, verified dot id, audit, only an inspector message afterwards) covers every plain decision card. File it with `dot_request.py ... --kind <kind>` (op `approval_expect` with `kind`, `options`):
+- `merge_ok`: merge-OK of a Tier R / `owner-merge` PR head (needs `--ref <pr-head>` and `--action "merge PR n head h"`).
+- `keep_question`: a KEEP question. With up to 4 `--option "<answer>"` the owner channel lists one code per answer (`answer <key> option <i>: <text>`); the owner types the code of the answer he wants with `yes, <that action>`. The first used code counts and ends the question; the other codes die with it.
+- `design_override`: override of a decided design notice (`--action "override notice <id>: <what>"`); the override itself is a new issue, made by the inspector after the count.
+- Hard-stop kinds `secret`, `key`, `login`, `money`, `delete`, `permission`, `settings` (and any unknown kind) get no code: the dot gets ONE line, `Not through the dot: a <kind> card is a hard stop ... goes through the owner script or the console`, and the audit has a `refused` line. These stay script-only or console.
+- The count message to the inspector names the kind and the exact approved action and says it is not the answer record. The inspector records the owner_q chat-answer record (#803); a relay alone is never one, and `dot_approve.py` imports no owner_q. No new permission or setting is needed (the private owner channel is #2084), so there is no new owner script.
+Test: `tools/runner/test_dot_approve.py` (per kind: valid, reused, wrong code, unverified sender, changed action, no yes, expired, closed question; hard kinds; dry run: `WALK=1 python3 tools/runner/test_dot_approve.py` prints a walkthrough with fakes only, test chat, no real card).
+
 ## What the dot does (for its own prompt)
 Wait for `FACTORY ACK <id>`, then the answer line. No answer line after 10 min: expect `FACTORY ETA`. Nudge in the request's thread when you need it sooner. Our `FACTORY TASK`: answer `ROY ACK <id>` within 15 min.
 
