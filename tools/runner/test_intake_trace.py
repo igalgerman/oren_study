@@ -51,4 +51,11 @@ res = X.execute("ADD TASK make the maze easier", rid="req003", home=H3, alarm=la
                 call=lambda op, a=None: D.call(op, a, home=H3, run=run, alarm=lambda m: None, repo="o/r"))
 check(res and res[0] == "ok" and "issues/88" in res[1] and "req003" in res[1] and "needs-triage" in res[1], f"answer carries the receipt line: {res}")
 check(IT.load(H3).get("req003", {}).get("issue") == 88, "the chain is recorded for the request id")
+# a failing record is flagged to the inspector, never swallowed; the answer still comes back
+al = []; orig = IT.record
+IT.record = lambda *a, **k: (_ for _ in ()).throw(OSError("disk"))
+res = X.execute("ADD TASK make the maze easier", rid="req004", home=H3, alarm=al.append,
+                call=lambda op, a=None: D.call(op, a, home=H3, run=run, alarm=al.append, repo="o/r"))
+IT.record = orig
+check(res and res[0] == "ok" and any("INTAKE RECORD FAILED" in m for m in al), f"record failure alarms the inspector, answer still returned: {res} {al}")
 print("OK" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
