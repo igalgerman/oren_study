@@ -11808,7 +11808,7 @@ const DAILY={id:'chess-daily',name:'הַחִידָה הַיּוֹמִית',icon:
 const WORLD={id:'chess-world',name:'עוֹלַם הַשַּׁחְמָט',icon:()=>piece('N'),noDaily:1,run:runMap};
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
-function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,DUO,SAFEACT,DAILY]});
+function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,DUO,DAILY,SAFEACT]});
   const g=(T.GROUPS||[]).find(x=>x.id==='explore');if(g&&!g.ids.includes('chess'))g.ids.push('chess');}
 function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:ST().mv}));}
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
