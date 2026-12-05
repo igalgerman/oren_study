@@ -671,6 +671,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const nd = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, w = ms => new Promise(r => setTimeout(r, ms)); O.save.mix = { c: 2, s: 3 };
     O.save.daily.d = '2000-01-01'; const d = T.dailyEnsure(); d.t = ['math', 'read-first']; d.done = [0, 0]; d.bs = 0; const before = M.idx(M.pos()); F.stepStart(0); d.done[0] = 1; O.emit('levelDone', { id: 'x', type: 'learn' }, 2); await w(900); const after = M.idx(M.pos()); O.save.mix = { c: 1, s: 1 }; return { before, after, today: d.d !== '2000-01-01' }; });
   ok('#2215 next day: the story stays on the same scene until a step finishes, then moves exactly one', nd.today && nd.after === nd.before + 1, JSON.stringify(nd));
+  // --- #2239 wrong attempts: short first line, a DIFFERENT hint on the second, then silence; rapid taps never repeat a line ---
+  const wr = await p.evaluate(async () => { const F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms)); F._own(); const seq = [];
+    F.question({ word: '' }, document.body, { id: 'math', i: 0 }); await w(50);
+    for (let t = 1; t <= 4; t++) { F.said.length = 0; const n0 = 0; F.onWrong({ tries: t, m: 'math' }); await w(1700); seq.push(F.said.slice(n0)); }
+    F.said.length = 0; const n1 = 0; F.question({ word: '' }, document.body, { id: 'math', i: 1 }); for (let k = 0; k < 3; k++) { F.reset(); F.onWrong({ tries: 1, m: 'math' }); } await w(100);
+    return { seq, rapid: F.said.slice(n1) }; });
+  ok('#2239 wrong attempt 1 and 2 speak two DIFFERENT lines, attempt 3 and 4 are silent', wr.seq[0].length === 1 && wr.seq[1].length === 1 && wr.seq[0][0] !== wr.seq[1][0] && !wr.seq[2].length && !wr.seq[3].length, JSON.stringify(wr.seq));
+  ok('#2239 rapid wrong taps never say the same line twice in a row', wr.rapid.length <= 1, JSON.stringify(wr.rapid));
+  ok('#2239 the hint lines all have nikud and are in the pregen list', await p.evaluate(() => { const F = window.FRIEND, sl = F.speakList(); return F.HINTS.length >= 3 && F.HINTS.every(t => /[\u05b0-\u05c7]/.test(t) && sl.includes(t)); }));
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });
