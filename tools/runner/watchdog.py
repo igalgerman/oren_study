@@ -742,6 +742,8 @@ def restart_self():
     lock = R.FileLock("watchdog", note="watchdog loop")
     try:
         lock.__exit__()
+        try: (R.RUNS / "watchdog_self_restart.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")   # #2047: the bridge watch does not count the bridge's death from this as a crash
+        except OSError: pass
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
         subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window())
         return True
@@ -1373,6 +1375,7 @@ def waiting_reviews(prs, now, tier_r=frozenset()):
 
 def merge_ok_sweep_tick():
     """#1769: a Tier R PR whose head moved has no lane hold any more: post its merge-OK card from here (once per head, ensure_item de-dups)."""
+    if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
     rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
     if rc: return
     for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
@@ -1501,7 +1504,10 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     now = now or time.time()
     launch = launch or remote.launch
     path = seen_path or REVIEW_GAP_SEEN
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    try: rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    except RuntimeError as e:
+        if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
+        raise
     if rc: return
     prs = json.loads(out)
     rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
@@ -1748,7 +1754,7 @@ def progress_alarm_tick():
 
 _mission = {"last": 0.0}
 def mission_tick():
-    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall alarm (orchestrator + ONE owner line; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
+    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the inspector; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
     if time.time() - _mission["last"] < 300: return
     _mission["last"] = time.time()
     import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
@@ -1769,7 +1775,7 @@ def mission_tick():
     try: credit = credit_pace.compute(R.CFG, R.RUNS, now)
     except Exception: credit = None
     f = str(R.RUNS / "mission.json"); st = MI.load_state(f)
-    MI.tick(c, now, st, lambda t: _send_to("orchestrator", t), owner_push.send, todo, eta_text, credit)
+    MI.tick(c, now, st, lambda t: _send_to("inspector", t), owner_push.send, todo, eta_text, credit, topics=MI.topics(R.CFG), start=lambda n: R.set_labels(n, add=["express"]))   # #2021: inspector only, express start
     MI.save_state(st, f)
 
 def owner_order_tick():
@@ -1838,6 +1844,11 @@ def owner_weekly_tick():
     if r == "failed": log("owner_weekly_tick: push failed, retried next tick")
 
 _slack = {"last": 0.0}
+def _self_restart_at():
+    """#2047: epoch of the watchdog's last self-restart (None when unknown)."""
+    try: return float(json.loads((R.RUNS / "watchdog_self_restart.json").read_text(encoding="utf-8"))["at"])
+    except (OSError, ValueError, KeyError, TypeError): return None
+
 def slack_bridge_tick():
     """#1831: every 30 s keep the Slack bridge process alive: heartbeat older than a limit -> restart it; down / idle -> ONE alarm to the
     orchestrator (never the owner). Off with config [slack] enabled = false, and quiet until the tokens exist (slack_bridge.load_conf)."""
@@ -1856,7 +1867,7 @@ def slack_bridge_tick():
         except (OSError, ValueError, subprocess.SubprocessError): return None
     before = st.get("code_restart")
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
-             code_ts=code_ts(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
+             code_ts=code_ts(), self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
     if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
     try: sp.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass

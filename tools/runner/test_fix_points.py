@@ -1,0 +1,48 @@
+# #1997: a fix round never carries an empty point list; with no reviewer points the points come from the failing checks (name + log tail);
+# no points and no failing checks = no fix round; a worker QUESTION about a missing list never becomes an owner card.
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
+import sys; sys.argv.append("--dry-run")
+import runner as r
+
+tail = "\n".join(f"line {i}" for i in range(100)) + "\nFAIL tools/runner/test_selfreload.py: assertion"
+# red CI, no reviews: the prompt names the failing check and holds the log tail (max N lines)
+pts, why = r.fix_points("", [("tools-tests", tail)], max_lines=5)
+assert why == "" and "tools-tests" in pts and "test_selfreload.py" in pts and "line 10" not in pts and len(pts.splitlines()) <= 7, pts
+assert r.fix_points("VERDICT: FIX a; b", [("x", "t")]) == ("VERDICT: FIX a; b", "")          # reviewer points win
+# the log tail goes through the secret/name filter
+r.SECRETS.append("sekret-value-123")
+assert "sekret-value-123" not in r.fix_points("", [("c", "token sekret-value-123")])[0]
+r.SECRETS.pop()
+# an empty list is refused: no review, no failing check -> no round, one log line, no session started
+for bad in ("", "  \n"):
+    pts, why = r.fix_points(bad, [])
+    assert pts == "" and "no fix round" in why, why
+    try: r.remote_fix_prompt(7, bad); raise AssertionError("empty prompt accepted")
+    except ValueError: pass
+started = []
+logs = []; real_log = r.log_line; r.log_line = logs.append
+res = r.remote_fix(7, "s1", "", lambda s, t: started.append("send") or {"ok": True}, lambda *a, **k: started.append("start") or {"ok": True}, lambda: {"state": "done", "line": "x"},
+                   lambda s: None, lambda: 0, failing=lambda: [])
+r.log_line = real_log
+assert res.startswith("RESULT: STUCK") and started == [] and any("no fix round" in l for l in logs), (res, started, logs)
+# remote_fix with no reviewer text builds the points from the failing checks
+sent = []
+res = r.remote_fix(7, "s1", "", lambda s, t: sent.append(t) or {"ok": True}, None, lambda: {"state": "done", "line": "RESULT: DONE https://p"}, lambda s: None, lambda: 0,
+                   failing=lambda: [("tools-tests", tail)])
+assert res == "RESULT: DONE https://p" and "tools-tests" in sent[0], sent
+# a QUESTION about a missing point list goes to the orchestrator, never to an owner card
+assert r.missing_list_question("QUESTION: the fix round came with no points list, which points should I fix?")
+assert not r.missing_list_question("QUESTION: should the button be red or blue?")
+cards, told = [], []
+import owner_q
+real = (owner_q.post, r.tell_orchestrator, r.set_labels, r.gh)
+owner_q.post = lambda *a, **k: cards.append(a); r.tell_orchestrator = told.append; r.set_labels = lambda *a, **k: None; r.gh = lambda *a, **k: (0, "")
+try: r.park_remote(7, "QUESTION: the fix list is empty, which points do I fix?")
+except r.Parked: pass
+assert cards == [] and told, (cards, told)
+try: r.park_remote(7, "QUESTION: red or blue button?")
+except r.Parked: pass
+assert len(cards) == 1
+owner_q.post, r.tell_orchestrator, r.set_labels, r.gh = real
+print("ok fix points")

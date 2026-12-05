@@ -546,7 +546,7 @@ const SCI=[
     b.innerHTML=`<svg class="e2svg e2lvsv" viewBox="0 0 320 170" aria-hidden="true"><rect width="320" height="170" rx="12" fill="#cfeaf5"/><polygon points="160,120 140,160 180,160" fill="#94613a"/>
      <g style="transform:rotate(${ang}deg);transform-origin:160px 120px;transition:transform .5s"><rect x="20" y="114" width="280" height="10" rx="4" fill="#c9954f"/><text x="212" y="112" font-size="50" text-anchor="middle">🐘</text><text x="${mx}" y="112" font-size="30" text-anchor="middle">🐭</text></g></svg>`;
     if(d===2&&!done){done=1;k.later(1500,k.fin);}};
-  draw(1);k.range(1,3,1,1,'מְקוֹם הָעַכְבָּר',draw);},
+  draw(1);k.range(1,2,1,1,'מְקוֹם הָעַכְבָּר',draw);},
  why:'נַדְנֵדָה הִיא מֶנֶף. מִי שֶׁקַּל צָרִיךְ לָשֶׁבֶת רָחוֹק יוֹתֵר מֵהָאֶמְצַע, וּמִי שֶׁכָּבֵד קָרוֹב יוֹתֵר. אָז שְׁנֵיהֶם מְאֻזָּנִים.'},
 {tr:'phys',k:'ramp',name:'מִדְרוֹן',art:em('📦 ⛰️'),
  q:'רוֹצִים לְהַעֲלוֹת קֻפְסָה כְּבֵדָה לְמַעְלָה. מָה קַל יוֹתֵר?',a:'לִדְחֹף אוֹתָהּ עַל מִדְרוֹן',ds:['לְהָרִים אוֹתָהּ יָשָׁר לְמַעְלָה','אֵין הֶבְדֵּל'],
@@ -606,10 +606,10 @@ const SCI=[
   k.btn('חַמֵּם',()=>{n++;draw();sfx.pop(n+1);if(n>=2)k.later(1200,k.fin);else k.again();});},
  why:'קֶרַח, מַיִם וְאֵדִים הֵם אוֹתוֹ דָּבָר בְּשָׁלוֹשׁ צוּרוֹת. כְּשֶׁחַם, הַקֶּרַח נָמֵס לְמַיִם. כְּשֶׁחַם מְאוֹד, הַמַּיִם הוֹפְכִים לְאֵדִים.'},
 {tr:'chem',k:'dissolve',name:'סֻכָּר בַּמַּיִם',art:em('🥄'),
- q:'שָׂמִים סֻכָּר בַּמַּיִם וּמְבַלְבְּלִים. מָה קוֹרֶה?',a:'הַסֻּכָּר נֶעֱלָם מֵהָעֵינַיִם, וְהַמַּיִם מְתוּקִים',ds:['הַסֻּכָּר נִשְׁאָר קֻבִּיָּה','הַסֻּכָּר נִהְיֶה קֶרַח'],
+ q:'שָׂמִים סֻכָּר בַּמַּיִם וּמְעַרְבְּבִים. מָה קוֹרֶה?',a:'הַסֻּכָּר נֶעֱלָם מֵהָעֵינַיִם, וְהַמַּיִם מְתוּקִים',ds:['הַסֻּכָּר נִשְׁאָר קֻבִּיָּה','הַסֻּכָּר נִהְיֶה קֶרַח'],
  cap:'שָׁלוֹשׁ קֻבִּיּוֹת סֻכָּר נִכְנָסוֹת לַכּוֹס.',
  sim:(b,k)=>{b.innerHTML=`<div class="e2cp"><div class="e2cup"><div class="e2cw"></div>${[0,1,2].map(i=>`<span class="e2sg" style="right:${22+i*22}%"></span>`).join('')}</div><span class="e2sp">🥄</span></div><div class="lcap e2dl">אֶפְשָׁר לִרְאוֹת קֻבִּיּוֹת.</div>`;
-  k.btn('בַּלְבֵּל',()=>{b.classList.add('go');k.later(2200,()=>{b.querySelector('.e2dl').textContent='הַקֻּבִּיּוֹת נֶעֶלְמוּ, אֲבָל הַמַּיִם מְתוּקִים!';k.later(900,k.fin);});});},
+  k.btn('עַרְבֵּב',()=>{b.classList.add('go');k.later(2200,()=>{b.querySelector('.e2dl').textContent='הַקֻּבִּיּוֹת נֶעֶלְמוּ, אֲבָל הַמַּיִם מְתוּקִים!';k.later(900,k.fin);});});},
  why:'הַסֻּכָּר מִתְפָּרֵק לַהֲמוֹן חֲתִיכוֹת קְטַנּוֹת שֶׁלֹּא רוֹאִים. הוּא לֹא נֶעֱלָם בֶּאֱמֶת, הוּא מְעֹרְבָּב בַּמַּיִם. אָז הַמַּיִם מְתוּקִים.'},
 {tr:'chem',k:'mix',name:'עִרְבּוּב צְבָעִים',art:em('🔵 🟡'),
  q:'מְעָרְבְּבִים צֶבַע כָּחֹל עִם צֶבַע צָהֹב. אֵיזֶה צֶבַע יֵצֵא?',a:'יָרֹק',ds:['כָּתֹם','סָגֹל'],
@@ -631,7 +631,7 @@ const SCI=[
    ${['#e63946','#ff8a3d','#ffd166','#4fae4f','#3a8fc4','#8e6fd1'].map((c,i)=>`<rect class="e2bd" style="transition-delay:${i*.25}s" x="${60+i*20}" y="142" width="20" height="26" fill="${c}"/>`).join('')}</svg>`;
   k.btn('הָאֵר',()=>{b.classList.add('go');k.later(2400,k.fin);});},
  why:'אוֹר הַשֶּׁמֶשׁ מְעֹרְבָּב מִצְּבָעִים רַבִּים. הַמַּיִם בַּכּוֹס מַפְרִידִים אוֹתָם, וְאָז רוֹאִים קֶשֶׁת.',
- par:['נִסּוּי עִם אַבָּא אוֹ אִמָּא: כּוֹס שְׁקוּפָה עִם מַיִם עַל אֶדֶן חַלּוֹן שֶׁמֶשׁ, וְדַף לָבָן מִתַּחַת.','לֹא מִסְתַּכְּלִים יָשָׁר אֶל הַשֶּׁמֶשׁ. מְבֻגָּר שׁוֹמֵר שֶׁהַכּוֹס לֹא תִּפֹּל.']}];
+ par:['נִסּוּי עִם אַבָּא אוֹ אִמָּא: כּוֹס שְׁקוּפָה עִם מַיִם עַל אֶדֶן חַלּוֹן שֶׁמֶשׁ, וְדַף לָבָן מִתַּחַת. אִם הַשֶּׁמֶשׁ חֲזָקָה, הַקֶּשֶׁת בּוֹלֶטֶת.','לֹא מִסְתַּכְּלִים יָשָׁר אֶל הַשֶּׁמֶשׁ. מְבֻגָּר שׁוֹמֵר שֶׁהַכּוֹס לֹא תִּפֹּל.']}];
 const SCI_TR=[['phys','sci-phys','פִיזִיקָה','⚛️','mount','מדע: פיזיקה (כוח משיכה, מגנטים, צף ושוקע, אור וצל, מנוף, מדרון)'],
  ['bio','sci-bio','בִּיּוֹלוֹגְיָה','🧬','forest','מדע: ביולוגיה (לב, ריאות, עצמות, צמחים, מחזור חיים, שרשרת מזון)'],
  ['chem','sci-chem','כִימְיָה','⚗️','valley','מדע: כימיה (מצבי צבירה, המסה, ערבוב צבעים, ניסויים עם הורה)']];
@@ -683,7 +683,7 @@ function register(buildingFn,groups,opt){if(done)return;done=true;const bf=build
 function kidTexts(){const out=[];const add=s=>{if(s)out.push(String(s));};
   BLD.forEach(b=>{add(b.name);add(b.blurb);b.acts.forEach(a=>{add(a.name);(a.cards||[]).forEach(c=>add(c.t));(a.bank||[]).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});});});
   for(let L=1;L<=3;L++){NAT_GRP.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);add(q.ex);});YR_HOL.gen(L).forEach(q=>{add(q.q);add(q.a);q.ds.forEach(add);});}
-  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});SCI_ACTS.forEach(a=>add(a.name));
+  SCI.forEach(l=>{add(l.name);add(l.q);add(l.a);l.ds.forEach(add);add(l.cap);add(l.why);(l.par||[]).forEach(add);add('מָה אַתָּה חוֹשֵׁב שֶׁיִּקְרֶה?');});add('עַרְבֵּב');SCI_ACTS.forEach(a=>add(a.name));
   PLANETS.forEach(p=>add(p.n));Object.values(CYC).forEach(c=>{add(c.t);add(c.q);c.items.forEach(i=>add(i[1]));});INV.forEach(x=>{add(x.lbl);add(x.t);});HOL.forEach(x=>{add(x.n);add(x.t);add(x.q);});
   [CITIES,SEAS,REGIONS,CONT,OCEANS,HOOD].forEach(m=>Object.values(m).forEach(v=>add(v[0])));Object.values(MYFL).forEach(v=>add(v[0]));Object.values(BN).forEach(add);return out;}
 window.EXPLORE2={register,BUILDINGS:BLD,GROUP_OF,SKILLS,kidTexts,ids:()=>BLD.flatMap(b=>b.acts.map(a=>a.id)),level:lvl,

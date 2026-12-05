@@ -40,7 +40,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const oldLeft=()=>p.evaluate(o=>{const q=window.__sq,all=[q.cur,...q.list].filter(Boolean).map(x=>x.t);return {left:all.filter(t=>o.includes(t)),log:speechSynthesis.log.slice()};},OLD);
  const qf=await fill();ok('queue test setup: one speaking, two waiting',qf.cur===OLD[0]&&qf.wait===2,JSON.stringify(qf));
  await p.evaluate(()=>window.OREN.showMap());await sleep(50);
- let ql=await oldLeft();ok('screen change: queue cleared and voice cancelled',!ql.left.length&&ql.log.includes('cancel'),JSON.stringify(ql));
+ let ql=await oldLeft();ok('screen change: waiting lines cleared; the playing one plays on (#2172)',ql.left.length<=1&&!ql.left.includes(OLD[1])&&!ql.left.includes(OLD[2]),JSON.stringify(ql));
  await p.evaluate(()=>{window.__fast=true;window.__noAuto=false;});
  // next question in a level: old lines (praise, the last question) do not go on into the new question
  await p.evaluate(()=>{const O=window.OREN;O.save.story.intro=1;const lv=O.ALLLV.find(l=>l.id==='add-0-0');O.save.story[lv.w.id+'-in']=1;O.startLevel(lv);});await sleep(300);await L.doLesson(p);await sleep(200);
