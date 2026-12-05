@@ -296,6 +296,28 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
     ok(`melody level ${lv} plays through`, await playThrough('mel', 'mus2-melody', () => { const q = window.__quiz; if (!q || !q.wrap.isConnected || q.ans == null) return; q.wrap.querySelector('.mkb').children[q.ans].click(); }));
     if (lv === 3) await shot('melody-result');
   }
+  // ---- #2351 note-duration and ear-training routes: the sound comes before the choice, the answer is recorded once, no obsolete duplicate ----
+  // sound = a synth tone or a drum noise; answer = O.evAns (the event log's answer record)
+  await p.evaluate(() => { const O = window.OREN; if (window.__ev2351) return; window.__ev2351 = []; const w = (o, k) => { const f = o[k]; o[k] = function () { window.__ev2351.push('S'); return f.apply(this, arguments); }; };
+    w(O, 'tone'); w(O, 'noise'); const a = O.evAns; O.evAns = function () { window.__ev2351.push('A'); return a ? a.apply(this, arguments) : undefined; }; });
+  for (const [route, track, actId, lv] of [['note-duration', 'rhy', 'mus2-rhythm', 1], ['ear-training', 'ear', 'mus2-ear', 3]]) {
+    await p.evaluate(([track, actId, lv]) => { document.querySelector('#ov').hidden = true; window.__lessons = false; window.MUSIC2.setLevel(track, lv); window.__ev2351.length = 0; window.TAL.ACT[actId].run(() => {}); }, [track, actId, lv]); await L.sleep(30);
+    await L.sleep(700);
+    const heard = await p.evaluate(() => window.__ev2351.join(''));
+    ok(`#2351 ${route}: the sound plays by itself, before any answer`, /^S+$/.test(heard), heard);
+    await p.evaluate(() => { window.__ev2351.length = 0; const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click(); });
+    await L.sleep(30);
+    const rec = await p.evaluate(() => window.__ev2351.join('').split('').filter(x => x === 'A').length);
+    ok(`#2351 ${route}: the right answer is recorded exactly once`, rec === 1, String(rec));
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+  }
+  // no obsolete duplicate: the old note-length / ear quizzes (kept in ACT only for old records) must not be offered anywhere
+  { const dup = await p.evaluate(() => { const T = window.TAL, OLD = ['mus-notes', 'mus-dur', 'mus-ear'], found = [];
+      T.BUILD.forEach(b => b.acts.forEach(a => { if (OLD.includes(a.id)) found.push('hall:' + b.id + '/' + a.id); }));
+      T.dailyPool().forEach(id => { if (OLD.includes(id)) found.push('daily:' + id); });
+      OLD.forEach(id => { const a = T.ACT[id]; if (a && !(a.avail && !a.avail()) && !found.some(f => f.endsWith(id)) && !a.offPath && !a.noDaily) found.push('reachable:' + id); });
+      return found; });
+    ok('#2351 no obsolete note-length / ear route is reachable (routes: ' + dup.join(', ') + ')', dup.length === 0, JSON.stringify(dup)); }
   ok('no horizontal scroll', await noHScroll());
   // parent info
   const sk = await p.evaluate(() => window.MUSIC2.skills());

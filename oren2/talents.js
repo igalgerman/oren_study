@@ -528,7 +528,9 @@ const fingerOf=t=>t===' '?8:(t==='Enter'||t==='Backspace')?7:FINGER[t];
 function handHTML(t){const f=fingerOf(t),H=[34,44,50,44,44,50,44,34];const fg=(k,hh)=>`<i class="fg${k===f?' on':''}" data-f="${k}" style="height:${hh}px;--f:${FCOL[k%8]}"></i>`;
   return `<div class="thand">${[0,1,2,3].map(k=>fg(k,H[k])).join('')}${fg(8,26)}<b></b>${fg(8,26)}${[4,5,6,7].map(k=>fg(k,H[k])).join('')}</div>`;}
 function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,t0=0,done=0;
-  const leave=()=>{if(!done){noteLeave();T.setKey(null);}back();};
+  /* #2254 the level's real start goes to the play log and the day log (also from the invite and "again", which skip run()); leaving before the end ends the line as an exit, never a finish */
+  {const D=window.DAYLOG;if(D&&D.start('type-lessons')&&O.evMission)O.evMission('type-lessons');}
+  const leave=()=>{if(!done){noteLeave();T.setKey(null);const D=window.DAYLOG;if(D&&D.cur()&&D.cur().id==='type-lessons')D.end('q',0,O.navBack?'back':'screen');}back();};
   O.setScreen('sTal','city',leave);T.hudT(`שָׁלָב ${n+1}: ${L.t}`);const s=$('#sTal');s.innerHTML='';
   const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
   const draw=()=>{const t=seq[i];
