@@ -27,7 +27,7 @@ const NIK = /[ְ-ׇ]/;
   await p.locator('#sHome .dmore').click(); await sleep(300);
   const has3 = await p.evaluate(() => !!document.querySelector('#sTal [data-act="o:three"]'));
   ok('2 "three minutes" is one of the free choices', has3);
-  const lab = await p.evaluate(() => (document.querySelector('#sTal [data-act="o:three"] b') || {}).textContent || '');
+  const lab = await p.evaluate(() => (document.querySelector('#sTal [data-act="o:three"] span') || {}).textContent || '');
   ok('2 its label has nikud', NIK.test(lab), lab);
   const days0 = await p.evaluate(() => JSON.stringify(window.TAL.dailyEnsure().t));
   await p.locator('#sTal [data-act="o:three"]').click(); await sleep(600);
@@ -36,11 +36,11 @@ const NIK = /[ְ-ׇ]/;
 
   // 3. one tap back to the next daily step from free play
   await home(); await p.evaluate(() => { window.TAL.dailyEnsure().f2 = 1; }); await p.locator('#sHome .dmore').click(); await sleep(300);
-  const rb = await p.locator('#sTal [data-act="return"]').count();
+  const rb = await p.locator('#sTal [data-act="o:return"]').count();
   ok('3 free play has ONE return button', rb === 1);
   const nx = await p.evaluate(() => { const d = window.TAL.dailyEnsure(); return d.done.findIndex(x => !x); });
   await p.evaluate(() => { window.__steps = []; });
-  await p.locator('#sTal [data-act="return"]').click(); await sleep(700);
+  await p.locator('#sTal [data-act="o:return"]').click(); await sleep(700);
   const left = await p.evaluate(() => ({ dall: !!document.querySelector('#sTal .dall'), home: !document.querySelector('#sHome').hidden }));
   ok('3 one tap leaves the free choice and starts the next daily step (' + nx + ')', !left.dall && !left.home, JSON.stringify(left));
 

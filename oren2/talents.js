@@ -1747,12 +1747,12 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
-    add('<span>⏱️</span>','שָׁלוֹשׁ דַּקּוֹת','#2fa7a0',()=>T.three(),'three');/* #2387 one short mission, no timer */
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
   s.appendChild(g);
   /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
-  {const d=T.S().set.noDaily?null:T.dailyEnsure(),k=d?d.done.findIndex(x=>!x):-1;const pd=d&&k<0&&!d.ch;if(!gr&&(k>=0||pd)){const rb=h('div','btnrow'),b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='return';b.onclick=()=>{sfx.pop(3);if(k>=0)runStep(k);else startDay();};rb.appendChild(b);s.appendChild(rb);}}
+  if(!gr){const t3=h('button','dmore','⏱️ <span>שָׁלוֹשׁ דַּקּוֹת</span>');t3.dataset.act='o:three';t3.onclick=()=>{sfx.pop(2);T.three();};s.appendChild(h('div','dpick')).appendChild(t3);}/* #2387 the 3-minute choice: not a tile (the tile limit), one short mission, no timer */
+  {const d=T.S().set.noDaily?null:T.dailyEnsure(),k=d?d.done.findIndex(x=>!x):-1;const pd=d&&k<0&&!d.ch;if(!gr&&(k>=0||pd)){const rb=h('div','btnrow'),b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='o:return';b.onclick=()=>{sfx.pop(3);if(k>=0)runStep(k);else startDay();};rb.appendChild(b);s.appendChild(rb);}}
   O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b,.bigbtn span');T.chLog(s);O.emit('other',s);}
 /* #2387 the 3-minute choice: ONE short mission outside the path, no timer, no lock; its own result card goes back here (the free choice) */
 T.three=function(){const d=T.dailyEnsure(),pl=id=>((T.S().tl[id]||{}).n|0)>0;let c=T.dailyPool().filter(x=>ACT[x]&&!d.t.includes(x)&&!(d.q||[]).includes(x));const f=c.filter(x=>!pl(x));if(f.length)c=f;
