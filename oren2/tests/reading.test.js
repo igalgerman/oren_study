@@ -171,9 +171,41 @@ async function stories(b) {
   ok('stories: no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await ctx.close();
   await gate1075(b);
+  await why2389(b);
 }
 
 /* ---------- #1075: a light read gate before the questions (every story), and varied "what happened first?" / "why?" wording ---------- */
+/* ---------- #2389: the story's why-question jumps back to the sentence that answers it ---------- */
+async function why2389(b) {
+  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); await p.goto(L.URL); await p.evaluate(() => localStorage.clear()); await p.reload(); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist(); });
+  /* every story with a why-question (the bedtime stories, the extra ones, the story bank): the first one finds a sentence of the story that shares a word with the right answer */
+  const A = await p.evaluate(() => { const T = window.TAL, R = window.READBANK2, G = window.GAPS, all = [];
+    T.STORIES.forEach((s, i) => all.push({ n: 'a' + i, L: s.s, q: s.q.map(x => [x[0], x[1], -1]) })); (G.STORIES || []).forEach((s, i) => all.push({ n: 'g' + i, L: s.s, q: s.q.map(x => [x[0], x[1], -1]) }));
+    R.stories.forEach((s, i) => all.push({ n: 'b' + i, L: s.s, q: s.q.map(x => [x[1], x[3], x[5] >= 0 ? x[5] : -1]) }));
+    const bad = [], tot = { why: 0 }; all.forEach(s => { const k = s.q.findIndex(x => T.isWhy(x[0])); if (k < 0) return; tot.why++; const j = s.q[k][2] >= 0 ? s.q[k][2] : T.whyJump(s.L, s.q[k][1]); if (!(j >= 0 && j < s.L.length)) bad.push(s.n); });
+    return { total: all.length, why: tot.why, bad }; });
+  ok('#2389 every story with a why-question (' + A.why + ' of ' + A.total + ') has an answering sentence to jump to', A.why >= 30 && A.bad.length === 0, JSON.stringify(A.bad));
+  const E = await p.evaluate(() => { const T = window.TAL; return [T.whyJump(['הָיָה שֶׁמֶשׁ.', 'הַדָּג פָּתַח פֶּה.', 'הַבּוּעָה עָלְתָה כִּי אֲוִיר קַל.'], 'כִּי אֲוִיר קַל מִמַּיִם'), T.whyJump(['אֶחָד', 'שְׁנַיִם'], 'כִּי הַדָּג'), T.isWhy('<span>לָמָּה</span> זֶה?'), T.isWhy('מָה זֶה?')]; });
+  ok('#2389 whyJump picks the sentence sharing the answer\'s words, -1 when none does; isWhy sees only "why"', E[0] === 2 && E[1] === -1 && E[2] === true && E[3] === false, JSON.stringify(E));
+  /* the real screen: the why-question of a story, once; its 📖 opens the story with exactly that sentence lit (and the other questions open it unlit) */
+  const R = await p.evaluate(() => { window.READBANK2.levelHook = null; const i = window.READBANK2.stories.findIndex(s => s.q.some(q => /^(לָמָּה|מַדּוּעַ) /.test(q[1]))); window.__rb2run.story(() => {}, i);
+    for (let c = 0; c < 8; c++) { const g = document.querySelector('#sTal .stgo'); if (!g) break; g.click(); } return i; });
+  await L.sleep(300);
+  const res = { lit: null, other: null, whyN: 0 };
+  for (let k = 0; k < 12; k++) {
+    const st = await p.evaluate(() => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return null; const t = ((q.wrap.querySelector('.sent') || {}).textContent || '').replace('🔊', ''); return { i: q.i, why: window.TAL.isWhy(t) }; });
+    if (!st) break;
+    const side = await p.evaluate(() => { const bt = document.querySelector('#sTal .qside'); if (!bt) return null; bt.click(); const pk = document.querySelector('#sTal .stpeek'); const r = { lit: [...pk.querySelectorAll('.sl.cur')].map(x => +x.dataset.i), n: pk.querySelectorAll('.sl').length }; pk.querySelector('.stback').click(); return r; });
+    if (st.why) { if (!res.whyN++) res.lit = side && side.lit; } else if (res.other === null) res.other = side && side.lit;
+    await p.evaluate(() => { const q = window.__quiz, c = q && q.wrap.querySelector('.chs'); if (c && c.children[q.ans]) c.children[q.ans].click(); });
+    await L.sleep(500);
+  }
+  const want = await p.evaluate(i => { const T = window.TAL, s = window.READBANK2.stories[i], k = s.q.findIndex(q => T.isWhy(q[1])); return s.q[k][5] >= 0 ? s.q[k][5] : T.whyJump(s.s, s.q[k][3]); }, R);
+  ok('#2389 the why-question\'s 📖 lights exactly the answering sentence (once per story), other questions open the story unlit', res.whyN >= 1 && res.lit && res.lit.length === 1 && res.lit[0] === want && res.other && res.other.length === 0, JSON.stringify({ res, want }));
+  await ctx.close();
+}
 async function gate1075(b) {
   const W = require('./walk');
   const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__storyGate = true; window.__noFamily = true; window.__trial = { 'story-gate': true }; });
