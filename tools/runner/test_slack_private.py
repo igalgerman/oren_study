@@ -1,52 +1,57 @@
-"""#2445 private topic channels: the topic list asks for private channels too, a failed topic post alarms, and the one-time 'make the channels private' message to the owner.
-Fakes only. Run: python3 tools/runner/test_slack_private.py"""
+"""#2425 name and play data pass on a verified private channel on the allow-list; secrets never; public/unlisted/not-really-private channels drop them with a flag.
+Synthetic text, dummy kid name only. Run: python3 tools/runner/test_slack_private.py"""
 import os, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-priv-")
-HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
-import slack_bridge as B, slack_io as IO, slack_private_notice as PN
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import slack_bridge as B
 
-# 1 the live call asks for both types
-seen = {}
-orig = IO.api; IO.api = lambda method, bot, **kw: (seen.update(kw), {"channels": []})[1]
-try: IO.SlackTopicsApi("x").list()
-finally: IO.api = orig
-assert seen["types"] == "public_channel,private_channel", seen
+KID = "דמיון"; NAMES = [KID]; TO, FROM, OWN, PUB = "G0TODOT01", "C0FROMDOT1", "G0OWNER001", "C0PUBLIC01"
+PRIV = {TO, OWN}      # what Slack says is private (conversations.info)
 
-# 2 a private channel in the fake list is found: no create (no name_taken)
-class API:
-    def __init__(s): s.calls = []; s.chans = [{"id": "CPRIV1", "name": B.channel_name("questions"), "is_private": True}]
-    def list(s): return list(s.chans)
-    def create(s, name): s.calls.append(name); raise RuntimeError("name_taken")
-    def archive(s, cid): pass
-api = API(); assert B.Topics(api, allowed=("questions",)).ensure("questions") == "CPRIV1" and not api.calls, "private channel found, nothing created"
+class Rec:
+    def __init__(s): s.sent, s.posted, s.flags = [], [], []
+    def send(s, r, t): s.sent.append((r, t)); return 0
+    def post(s, ch, t): s.posted.append((ch, t)); return "1.1"
+    def flag(s, w): s.flags.append(w)
 
-# 3 alarm on name_taken / channel_not_found, once per hour
-class Bad:
-    allowed = ("news",); cache = {}
-    def __init__(s, err): s.err = err
-    def ensure(s, t): raise RuntimeError(s.err)
-sent, now = [], [1000.0]
-br = B.Bridge("U1", send=lambda r, t: sent.append((r, t)) or 0, flag=lambda r: None, names=("zz",), clock=lambda: now[0], api_topics=Bad("name_taken"), post=lambda c, t: "1")
-br.digest.due = lambda: [("news", "hello")]
-br.flush(); assert len(sent) == 1 and "name_taken" in sent[0][1] and sent[0][0] == "inspector", sent
-br.flush(); assert len(sent) == 1, "one alarm per hour"
-now[0] += 4000; br.api_topics = Bad("channel_not_found"); br.flush(); assert len(sent) == 2 and "channel_not_found" in sent[1][1]
-br.api_topics = Bad("ratelimited"); now[0] += 4000; br.flush(); assert len(sent) == 2, "other errors: no topic alarm"
+def mk(listed=("factory-to-dot",), priv=PRIV):
+    r = Rec(); br = B.Bridge("U0OWNER01", send=r.send, flag=r.flag, names=NAMES, post=r.post, clock=lambda: 1000.0)
+    br.dot_channel, br.dot_from_channel, br.owner_channel = TO, FROM, OWN
+    br.chan_names = {"factory-to-dot": TO, "factory-from-dot": FROM, "factory-owner": OWN}
+    br.private_channels = tuple(listed); br.is_private = lambda ch: ch in priv
+    return br, r
 
-# 4 the one-time follow-up
-class L:
-    def __init__(s, ids): s.ids = ids
-    def list(s): return [{"id": i, "name": n} for i, n in s.ids]
-posts, alarms, marker = [], [], Path(tempfile.mkdtemp(prefix="pn-")) / "m.done"
-chs = [("COWN", "factory-owner")] + [(f"C{i}", "factory-" + n) for i, n in enumerate(PN.CHANNELS)]
-t = [10000.0]; clock = lambda: t[0]; PN._last[0] = 0.0
-run = lambda api, ch="COWN", post=None: PN.run(api, post or (lambda c, x: posts.append((c, x))), ch, alarms.append, clock=clock, marker=marker)
-assert run(L([("CX", "other")])) == "wait" and not posts, "private owner channel not listed yet: not live, no post"
-t[0] += 700; assert run(L(chs), ch="") == "no-channel"
-t[0] += 700; assert run(L(chs)) == "posted" and len(posts) == 1 and posts[0][0] == "COWN" and all(f"<#C{i}>" in posts[0][1] for i in range(5)), posts
-t[0] += 700; assert run(L(chs)) == "done" and len(posts) == 1, "second pass does not post"
-marker.unlink(); t[0] += 700
-def boom(c, x): raise RuntimeError("nope")
-assert run(L(chs), post=boom) == "failed" and alarms and not marker.exists(), "failed post alarms, retries later"
-print("ok slack private")
+DATA = f"report: {KID} played ~/.oren/play/log.jsonl today"
+SECRET = "token: abcdef1234567890xyz"
+
+# scan: private only relaxes name/play data, never a secret
+assert B.scan(DATA, NAMES) and B.scan(DATA, NAMES, private=True) is None
+assert B.scan(SECRET, NAMES, private=True) == "secret"
+
+# allow-listed + really private: data passes, secret dropped
+br, r = mk(); assert br._realtime("dot", DATA) in ("posted", "queued") and r.posted and not r.flags, "name/play data on the private allow-listed channel"
+br, r = mk(); assert br._realtime("dot", SECRET) == "dropped" and r.flags == ["out:secret"] and not r.posted, "secret dropped on a private channel"
+
+# default (no list) = fail closed
+br, r = mk(listed=()); assert br._realtime("dot", DATA) == "dropped" and r.flags == ["out:name"] and not r.posted
+
+# allow-listed but the channel is public in Slack: dropped with a flag, alarm once
+br, r = mk(priv=set()); assert br._realtime("dot", DATA) == "dropped" and "out:name" in r.flags and not r.posted
+assert br._realtime("dot", DATA + " again") == "dropped"
+assert len([s for s in r.sent if "NOT private" in s[1]]) == 1, "one alarm per channel"
+
+# one config line adds another private channel (by name or id); an unlisted channel drops data
+br, r = mk(listed=("factory-owner",)); assert br._realtime("news", DATA, prefix="<@U0OWNER01> ") != "dropped", "listed by name"
+br, r = mk(listed=(OWN,)); assert br._realtime("owner-ask", DATA) != "dropped", "listed by id"
+br, r = mk(listed=("factory-to-dot",)); assert br._realtime("owner-ask", DATA) == "dropped", "owner channel not listed"
+
+# the public topic channels never get data
+br, r = mk(listed=("factory-to-dot", "factory-from-dot", "factory-owner")); assert br._realtime("inspector", DATA) == "dropped", "a topic (public) channel"
+
+# config file: no file = owner-confirmed default; a file is the whole list
+d = Path(tempfile.mkdtemp())
+assert B.read_private_channels(d) == ("factory-to-dot",)
+(d / "private_channels").write_text("# private\nfactory-owner\nG0X  # note\n"); assert B.read_private_channels(d) == ("factory-owner", "G0X")
+(d / "private_channels").write_text(""); assert B.read_private_channels(d) == ()
+print("ok test_slack_private")
