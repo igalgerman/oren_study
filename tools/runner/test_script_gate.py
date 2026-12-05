@@ -99,6 +99,7 @@ sp = importlib.util.spec_from_file_location("o2422", op); O = importlib.util.mod
 def sh(cwd, *c): subprocess.run(c, cwd=cwd, check=True, capture_output=True)
 bare, work, uh = T / "bare.git", T / "work", T / "uhome"
 sh(T, "git", "init", "-q", "--bare", "-b", "main", str(bare)); sh(T, "git", "clone", "-q", str(bare), str(work))
+sh(work, "git", "config", "user.email", "t@example.org"); sh(work, "git", "config", "user.name", "t")   # CI has no git identity
 (work / "CLAUDE.md").write_text("- x. " + O.OLD + " y\n"); sh(work, "git", "add", "."); sh(work, "git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-qm", "i"); sh(work, "git", "push", "-q", "origin", "HEAD:main")
 (uh / ".claude").mkdir(parents=True); (uh / ".claude" / "CLAUDE.md").write_text("mine\n")
 sh(work, "git", "fetch", "-q", "origin")
