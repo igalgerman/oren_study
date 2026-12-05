@@ -39,6 +39,7 @@ ch = changes(); assert len(ch) == 1 and (ch[0]["old"], ch[0]["new"]) == (base, b
 r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] == base and f"formula {base}, allowed {base - 1}: CI gate" in r1["why_diff"], r1
 # an owner cap: the real override_step; its own change line, with the cap and its expiry in the tick
 (RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 1, "until": T + 5 * 3600}), encoding="utf-8")
+R.CFG["auto_lanes"] = False      # #2412: with automatic lanes the override is ignored; this checks the override line itself
 signals(T + 800, 4)      # hold: the gate keeps its count
 gv2 = R.governor_pass(3, now=T + 800, ready=30, running=run)
 ch = changes(); assert gv2["lanes"] == 1 and ch[-1]["new"] == 1 and ch[-1]["rule"].startswith("owner override"), (gv2["lanes"], ch)
