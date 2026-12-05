@@ -104,7 +104,12 @@ def _cache():
     except Exception: return None
 
 def _gh(*a):
-    """A read the cache cannot answer: R.gh (privacy scrub #783, the cache, the two identities). -> (rc, out)."""
+    """A read the cache cannot answer. #2271: a pr/issue list or issue view goes by REST (restread, works while GraphQL is refused);
+    anything else R.gh (privacy scrub #783, the cache, the two identities). -> (rc, out)."""
+    try:
+        import restread; r = restread.try_gh(a)
+        if r is not None and r[0] == 0: return r
+    except Exception: pass
     try:
         import runner as R; return R.gh(*a)
     except Exception: return 1, ""

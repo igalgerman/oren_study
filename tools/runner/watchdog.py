@@ -49,6 +49,15 @@ SRC_HASH = hashlib.md5(Path(__file__).read_bytes()).hexdigest()   # #127: the co
 sys.path.insert(0, str(HERE))
 import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
+import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
+
+def _gh_read(*a):
+    """#2271: a list read REST can answer goes by REST (own rate limit, no GraphQL); anything else (or a REST failure) R.gh as before."""
+    try:
+        r = RR.try_gh(a) if getattr(R.gh, "__module__", "") == "runner" else None     # a test's own fake gh answers its reads itself
+        if r is not None and r[0] == 0: return r
+    except Exception: pass
+    return R.gh(*a)
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
@@ -261,7 +270,7 @@ def check_lanes(ts):
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
     if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
         mark_pass_live(time.time()); return                      # #1808: a live window = the last start worked
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
@@ -295,7 +304,7 @@ def pick_intake(issues, ts):
 def check_intake(ts):
     """Owner lane: open ONE `intake-<n>` window (grill-me) for the oldest issue that needs the owner; tell the orchestrator."""
     if any((t.get("name") or "").startswith("intake") and t.get("state") == "live" for t in ts): return
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
     if rc: return
     i = pick_intake([{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)], ts)
     if not i: return
@@ -809,7 +818,7 @@ def _age_min(iso, now):
     try: return (now - calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))) / 60   # GitHub times are UTC
     except (TypeError, ValueError): return 0
 
-def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0)):
+def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=()):
     """Pure (#117): -> list of (key, text). issues: open, labels as names; prs: open (number, title, updatedAt);
     free_since = epoch when 'free lane + startable work' was first seen (None = not now);
     finish = (finished, started) by the runner in 24 h (stats.finish_rate, #148)."""
@@ -817,7 +826,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0)):
     done, started = finish
     if started and done / started < 0.5:
         out.append(("finish", f"runner finished on its own only {done} of {started} issues in 24 h ({100 * done / started:.0f}%, goal 80%)"))
-    running = sum("in-progress" in i["labels"] for i in issues)
+    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)   # #2329: a run past its PR open holds no lane
     if free_since is not None and now - free_since >= FREE_MIN * 60:
         out.append(("free", f"{max_parallel - running} lane(s) free for {int((now - free_since) / 60)} min while work is ready"))
     for p in prs:
@@ -838,15 +847,26 @@ def cloud_stuck_alarms(rows, now, stuck_hours):
             out.append((f"cl{c['n']}", f"cloud lane #{c['n']} has had no activity for {m / 60:.1f} h (stuck_hours {stuck_hours:g}; state {c.get('state', '?')})"))
     return out
 
+IDLE_LOG = R.RUNS / "idle_lanes.jsonl"
+
+def record_idle(now, running, allowed, ready, path=None):
+    """#2329: one sample per alarm pass (10 min): idle lanes = free lanes while ready work exists. dot_reads.throughput sums them (status: idle lane-hours)."""
+    try:
+        with open(path or IDLE_LOG, "a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"ts": now, "idle": max(0, min(allowed - running, ready))}) + "\n")
+    except OSError as e: log(f"idle sample not saved: {e!r}")
+
 def alarms_once(now=None):
     now = now or time.time()
-    rc, out = R.gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
-    rc2, out2 = R.gh("pr", "list", "--state", "open", "--json", "number,title,updatedAt")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
-    running = sum("in-progress" in i["labels"] for i in issues)
-    free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes()))
+    off = {i["number"] for i in issues if "in-progress" in i["labels"] and R.off_lane(i["number"])}   # #2329: lanes count runs, not PRs waiting
+    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)
+    free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes(), off=off))
+    record_idle(now, running, R.total_lanes(), R.ready_count(issues))
     if not free: _alarm["free_since"] = None
     elif _alarm["free_since"] is None: _alarm["free_since"] = now
     try:
@@ -856,7 +876,7 @@ def alarms_once(now=None):
     import stats
     finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now)    # #148
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
-    return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish, off) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 FINISH_STATE = R.RUNS / "finish_alarm.json"   # on disk: a watchdog restart must not resend it
@@ -893,7 +913,20 @@ def alarm_tick():
     fin = load_finish_state()
     new, _alarm["sent"], fin2 = pick_alarms(al, _alarm["sent"], fin, _alarm.get("finish", (0, 0)), now)
     if fin2 != fin: save_finish_state(fin2)
-    if new: alarm("IDLE", "lanes", "IDLE ALARM (watchdog): " + " · ".join(new))
+    if new:
+        alarm("IDLE", "lanes", "IDLE ALARM (watchdog): " + " · ".join(new))
+        push_idle_slack(new)
+
+def push_idle_slack(new, post=None):
+    """#2329: the idle-lane alarm also goes to Slack + Dot, through the existing path (dot_digest.slack_post = slack_io.py post --topic dot). Never raises; -> True when sent."""
+    try:
+        import dot_digest
+        post = post or (lambda t: dot_digest.slack_post(R.run, t))
+        ok = bool(post("IDLE ALARM (watchdog): " + " · ".join(new)))
+        log("idle alarm to Slack/Dot: " + ("sent" if ok else "NOT sent"))
+        return ok
+    except Exception as e:
+        log(f"idle alarm to Slack/Dot failed: {e!r}"); return False
 
 KEEP = ()   # #345: empty; the never-two guards (observer/ai_observer/nightly `_running`, desks `_busy`) survive a reload
 
@@ -1341,7 +1374,7 @@ def lock_alarm(info, alive, now, waiting=()):
     return None
 
 def green_waiting():
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
+    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
     if rc: return []
     ok = lambda p: p.get("statusCheckRollup") and all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in p["statusCheckRollup"])
     return [p["number"] for p in json.loads(out) if not p.get("isDraft") and ok(p)]
@@ -1395,7 +1428,7 @@ def waiting_reviews(prs, now, tier_r=frozenset()):
 def merge_ok_sweep_tick():
     """#1769: a Tier R PR whose head moved has no lane hold any more: post its merge-OK card from here (once per head, ensure_item de-dups)."""
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
+    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
     if rc: return
     for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
 
@@ -1455,7 +1488,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
+    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -1523,7 +1556,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     now = now or time.time()
     launch = launch or remote.launch
     path = seen_path or REVIEW_GAP_SEEN
-    try: rc, out = R.gh("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    try: rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
     except RuntimeError as e:
         if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
         raise

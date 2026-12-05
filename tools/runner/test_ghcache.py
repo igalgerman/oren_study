@@ -1059,3 +1059,83 @@ G.mark_limited("app", "GraphQL: API rate limit already exceeded", time.time(), "
 assert isinstance(_j.loads(G.LIMITED.read_text(encoding="utf-8"))["res"]["app"], dict)
 G.LIMITED.unlink(missing_ok=True)
 print("ok #2304 writer repairs string entry")
+
+# ---------- #2289: ONE shared PR snapshot serves every `gh pr list` caller ----------
+# (1) `files` (mergegap, watchdog merge scan, conflicts) is in the snapshot: no more "field:files" misses
+n1 = G._flat({"number": 1, "files": {"totalCount": 2, "nodes": [{"path": "a.py", "additions": 1, "deletions": 0}, {"path": "b.py", "additions": 2, "deletions": 3}]}})
+assert n1["files"] == [{"path": "a.py", "additions": 1, "deletions": 0}, {"path": "b.py", "additions": 2, "deletions": 3}] and "files_cut" not in n1
+assert G._flat({"number": 2, "files": {"totalCount": 150, "nodes": [{"path": "a"}]}}).get("files_cut"), "a PR with more files than cached is never answered from the snapshot"
+assert "files(first:" in G._Q, "the refresh query asks for the files"
+# (2) a write dirties the lists; the snapshot is still served: only the written PRs are re-read (one `pr view` each), never the whole list
+def snap_cache(**extra):
+    prs = [{"number": n, "state": "OPEN", "title": f"t{n}", "labels": [{"name": "x"}], "headRefName": f"lane/{n}", "files": [{"path": f"f{n}"}], **extra} for n in (30, 31, 32)]
+    G._save({"ts": NOW, "open": [], "closed": [], "open_complete": True, "prs_complete": True, "lanes": {}, "rate": {}, "closed_total": 0, "prs": prs})
+    if G.DIRTY.exists(): G.DIRTY.unlink()
+LIST = ["gh", "pr", "list", "--state", "open", "--json", "number,title,files", "--repo", R]
+snap_cache()
+assert G.snapshot_plan(LIST, NOW + 5) == ([], ), "clean: nothing to re-read"   # a plan = (dirty PR numbers,)
+G.mark_dirty("31", NOW + 6, "pr")
+assert G.answer(LIST, now=NOW + 7) is None, "the plain cache answer still refuses a dirty list"
+assert G.snapshot_plan(LIST, NOW + 7) == ([31],)
+fetched = []
+def rest_pr(n, state="open", merged=False, title="NEW"):
+    return json.dumps({"number": n, "state": state, "merged": merged, "title": title, "body": "", "labels": [{"name": "y"}], "head": {"ref": f"lane/{n}", "sha": "a" * 40},
+                       "base": {"ref": "main"}, "user": {"login": "o"}, "html_url": "u", "draft": False})
+def fresh(cmd):
+    fetched.append(cmd)
+    if cmd[:2] == ["gh", "api"] and cmd[2].startswith(f"repos/{R}/pulls/31") and "/files" in cmd[2]: return 0, json.dumps([{"filename": "z", "additions": 1, "deletions": 0}])
+    return (0, rest_pr(31)) if cmd[:2] == ["gh", "api"] else (1, "unexpected " + " ".join(cmd))
+rc, out = G.snapshot_list(LIST, fresh, now=NOW + 7)
+got = {p["number"]: p for p in json.loads(out)}
+assert rc == 0 and sorted(got) == [30, 31, 32] and got[31]["title"] == "NEW" and got[30]["title"] == "t30", out
+assert got[31]["files"] == [{"path": "z", "additions": 1, "deletions": 0}]
+assert fetched and all(f[:2] == ["gh", "api"] and f[2].startswith(f"repos/{R}/pulls/31") for f in fetched), fetched   # REST (conditional via call()), never a GraphQL `pr view`
+# the written PR changed state: the list filter uses the FRESH state
+fresh_closed = lambda cmd: (0, rest_pr(31, "closed", True)) if "/files" not in cmd[2] else (0, "[]")
+assert [p["number"] for p in json.loads(G.snapshot_list(LIST, fresh_closed, now=NOW + 7)[1])] == [30, 32]
+# anything unsure -> None (the real list read): unknown write ('*'), created PR ('new'), unknown number, a failed re-read, too many dirty PRs, a stale snapshot
+for what, kind in (("*", None), ("new", "pr")):
+    snap_cache(); G.mark_dirty(what, NOW + 6, kind); assert G.snapshot_plan(LIST, NOW + 7) is None, what
+snap_cache(); G.mark_dirty("99", NOW + 6, "pr"); assert G.snapshot_plan(LIST, NOW + 7) is None, "a dirty PR the snapshot does not know"
+snap_cache(); G.mark_dirty("31", NOW + 6, "pr")
+assert G.snapshot_list(LIST, lambda c: (1, "boom"), now=NOW + 7) is None, "a failed re-read -> the real list"
+assert G.snapshot_plan(LIST, NOW + 9999) is None, "a stale snapshot is never used"
+snap_cache()
+for n in range(40, 48): G.mark_dirty(str(n), NOW + 6, "pr")
+assert G.snapshot_plan(LIST, NOW + 7) is None, "more than a few dirty PRs: one real list is cheaper"
+assert G.snapshot_plan(["gh", "pr", "list", "--json", "number", "--search", "x"], NOW + 7) is None, "a flag the cache cannot honour"
+# an issue write does not touch the PR snapshot at all (plain cache answer)
+snap_cache(); G.mark_dirty("5", NOW + 6, "issue"); assert G.answer(LIST, now=NOW + 7) is not None
+print("ok #2289 PR snapshot: files cached, written PRs re-read one by one")
+# (3) ghcache.call: the dirty list goes through the fetcher, not through raw gh; a merge decision (`pr view` of the PR) is still a fresh read
+snap_cache(); G.mark_dirty("31", NOW + 6, "pr")
+calls2 = []
+G.FRESH = lambda cmd: (calls2.append(cmd), (0, "[]") if "/files" in cmd[2] else (0, rest_pr(31)))[1]
+rc, out = G.call(list(LIST), nogh, now=NOW + 7)
+assert rc == 0 and {p["number"] for p in json.loads(out)} == {30, 31, 32} and calls2
+assert G.call(["gh", "pr", "view", "31", "--json", "state", "--repo", R], lambda: (0, "RAW"), now=NOW + 7) == (0, "RAW"), "a dirty PR view is read fresh (merge decision)"
+G.FRESH = None
+print("ok #2289 call(): dirty PR list from the snapshot, merge decision reads fresh")
+# (4) measured: the pr list calls per hour, before/after, from the call log
+t0 = NOW
+for k in range(30): G.note_call(t0 + k, "app", "watchdog:pr", "pr_list")
+for k in range(3): G.note_call(t0 + 40 + k, "app", "runner:pr", "pr_list")
+G.note_call(t0 + 50, "app", "runner:issue", "issue_list")
+assert G.pr_list_report(t0, t0 + 3600).startswith("pr list calls/h: 33"), G.pr_list_report(t0, t0 + 3600)
+print("ok #2289 pr list calls per hour measured")
+
+# review fix 2: an ISSUE write (number not in the PR snapshot) next to a PR write does not send the list to GitHub
+snap_cache(); G.mark_dirty("31", NOW + 6, "pr"); G.mark_dirty("2289", NOW + 6, "issue"); G.mark_dirty("30", NOW + 6, "issue")
+assert G.snapshot_plan(LIST, NOW + 7) == ([31],), "only PR writes are re-read (issue 30 shares a number with PR 30 but is an issue write)"
+snap_cache(); G.mark_dirty("2289", NOW + 6, "issue"); assert G.snapshot_plan(LIST, NOW + 7) == ([],)
+snap_cache(); G.mark_dirty("31", NOW + 6, None); assert G.snapshot_plan(LIST, NOW + 7) == ([31],), "an unknown-kind write counts as a PR write too"
+snap_cache(); G.mark_dirty("g:31", NOW + 6, "pr", "g:"); assert G.snapshot_plan(LIST, NOW + 7) == ([],), "a GAME PR write is not an INFRA PR write"
+print("ok #2289 review: issue writes do not break the PR snapshot")
+# review fix 3: the nightly PR-LIST line (before number, ALARM under 90% drop)
+T2 = NOW + 100000
+for k in range(200): G.note_call(T2 + k, "app", "watchdog:pr", "pr_list")
+l = G.pr_list_line(T2 + 400, hours=1.0)
+assert l.startswith("PR-LIST: 200 calls/h (before 1667/h, drop 88%) ALARM") and "watchdog 200" in l, l
+l2 = G.pr_list_line(T2 + 400, hours=10.0)
+assert l2.startswith("PR-LIST: 20 calls/h") and "ALARM" not in l2 and "drop 99%" in l2, l2
+print("ok #2289 review: PR-LIST nightly line")
