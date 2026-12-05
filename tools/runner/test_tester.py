@@ -51,8 +51,9 @@ print("ok result")
 # status on the PR: only comments since this test round started
 class Fake:
     def __init__(self, out): self.out, self.calls = out, []
-    def __call__(self, cmd, env=None): self.calls.append(cmd); return 0, self.out
-import json
+    def __call__(self, cmd, env=None): return restfake.wrap(self._raw)(cmd)      # #2438: REST reads, answered from the gh-shaped fixture
+    def _raw(self, cmd, env=None): self.calls.append(cmd); return 0, self.out
+import json, restfake
 f = Fake(json.dumps({"comments": [{"body": "TEST: FAIL old", "createdAt": "2026-11-27T09:00:00Z"},
                                   {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"}]}))
 assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"}

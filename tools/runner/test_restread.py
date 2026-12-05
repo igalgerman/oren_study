@@ -56,7 +56,9 @@ assert got == [{"number": 1, "labels": [], "title": "t", "body": "b", "createdAt
 import remote
 assert RR.merged_pr_known(12, git) and not RR.merged_pr_known(99, git)
 seen = []
-def fakerun(cmd):
+import restfake
+def fakerun(cmd): return restfake.wrap(_fakerun)(cmd)
+def _fakerun(cmd):
     seen.append(cmd)
     if cmd[0] == "git": return 0, "Fix x (#12)\n"
     if cmd[:3] == ["gh", "issue", "view"]: return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/o/r/pull/12", "author": {"login": "x"}, "createdAt": "2026-01-01T00:00:00Z"}]})
