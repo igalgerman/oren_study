@@ -706,6 +706,32 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#2239 the hint fits the kind of question (English: listen again; math: count; unknown: read again; never count on English)', hk.eng === mo.k2 && hk.math === mo.k3 && mo.k4 !== mo.k3 && mo.k4 !== mo.k2, JSON.stringify(mo));
   ok('#2239 no friend line starts over the narrator; the same moment with a free line does speak', mo.over === 0 && mo.free === 1, JSON.stringify(mo));
   ok('#2239 no friend line repeats by itself while the kid does nothing', mo.idle === 0, JSON.stringify(mo));
+  // --- #2239 core math (playLevel, which never calls FRIEND.question): the miss count is per question, not per level ---
+  const cm = await p.evaluate(async () => { const O4 = window.__oren4, O = window.OREN, F = window.FRIEND, w = ms => new Promise(r => setTimeout(r, ms));
+    const lv = O4.ALLLV.find(l => l.id === 'add-2-0'); if (!lv) return { nolv: 1 };
+    const q = () => ({ k: 'bin', l: 8, op: '+', r: 5, res: 13, miss: 'res', ans: 13 }); const outs = [], orig = F.onWrong;
+    F.onWrong = c => { const r = orig(c); outs.push({ r, final: !!(c && c.final) }); return r; };
+    const guard = async () => { for (let k = 0; k < 80 && O.tapTooSoon && O.tapTooSoon(); k++) await w(50); };
+    const ans = async v => { await guard(); O4.play.boxes[0].val = String(v); document.querySelector('#sPlay .key[data-k="go"]').click(); await w(150); };
+    try { if (window.HELP) HELP.cfg.idle = 600000; O4.playLevel(lv, [q(), q(), q()]); await w(300);
+      await ans(5); await ans(13); for (let k = 0; k < 60 && O4.play.i < 1; k++) await w(50); const i1 = O4.play.i;   /* question 1: one miss, then right */
+      await ans(5); await ans(4);                                                                                    /* question 2: two misses */
+      return { i1, outs, hints: F.HINTS }; } finally { F.onWrong = orig; if (window.HELP) HELP.stop(); O.showMap(); } });
+  await sleep(300);
+  const cmo = cm.outs || [], WL = FX.ev.wrong;
+  ok('#2239 core math: a miss on the NEXT question gets the short first line again, not the hint and not silence', cm.i1 === 1 && cmo.length === 3 && cmo[0].r === WL && cmo[1].r === WL, JSON.stringify(cm));
+  ok('#2239 core math: the 2nd miss on that question gets the different hint', cmo.length === 3 && cmo[2].r !== WL && (cm.hints || []).includes(cmo[2].r), JSON.stringify(cm));
+  // --- #2239 the return moment (back after RX.BREAK) on a question activity: welcome at most once, never over the narrator ---
+  const rb = await p.evaluate(async () => { const F = window.FRIEND, O = window.OREN, T = window.TAL, w = ms => new Promise(r => setTimeout(r, ms)), B = F.react.lines.back, sp = T.spk(B);
+    const row = () => { const r = document.createElement('div'); r.className = 'chs'; r.innerHTML = '<button class="chb">1</button>'; document.body.appendChild(r); return r; };
+    const nA = window.__noAuto, rows = []; window.__noAuto = 0; F.react.log.length = 0; F.said.length = 0; O.sayNow = 'Q'; O.save.frt = Date.now() - 3 * 3600e3;
+    rows.push(row()); await w(60); const first = { log: F.react.log.slice(), front: String(O.sayNow).startsWith(sp), friendVoice: F.said.filter(s => s === sp).length };
+    O.sayNow = 'Q'; rows.push(row()); await w(60); const again = { log: F.react.log.slice(), front: String(O.sayNow).startsWith(sp) };
+    F.react.log.length = 0; O.sayNow = 'Q'; O.save.frt = Date.now(); rows.push(row()); await w(60); const noBreak = F.react.log.slice();
+    rows.forEach(r => r.remove()); window.__noAuto = nA; O.sayNow = ''; return { first, again, noBreak }; });
+  ok('#2239 return after a break: one welcome, put in front of the question in the narrator\'s line (never over it, not in the friend\'s own voice)', rb.first.log.join() === 'back' && rb.first.front && rb.first.friendVoice === 0, JSON.stringify(rb));
+  ok('#2239 return after a break: the welcome is at most once (the next question has none)', rb.again.log.join() === 'back' && !rb.again.front, JSON.stringify(rb));
+  ok('#2239 no break: no welcome', !rb.noBreak.length, JSON.stringify(rb));
   // --- #2262 the story intro matches the mission that plays (neutral line on a mismatch), never a stale cue, never over an instruction; scene + mission ids in the log ---
   const s2262 = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; const out = {}; const log = []; const old = O.track; O.track = (k, d) => { if (k === 'lead') log.push(d); return old && old.apply(O, [k, d]); };
     O.save.story.intro = 1; O.save.mixIntro = 1; const fresh = (ids, mix) => { O.save.mix = mix; const d = T.dailyEnsure(); d.t = ids; d.done = ids.map(() => 0); d.bs = 0; delete d.sp; O.persist(); return d; };
