@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""#2276 the dot's `snapshot` op (epic 2188): ONE neutral text of the factory state, read ONLY from local cached files in .runs/ (RUNNER_RUNS):
+board.json (lanes, idle cause, ready count, per-PR blocker), usage.json (5 h + week meter), main_ci.json, health/card.json. Never gh, never a network call, writes nothing.
+Each part says its age_s; a part older than its limit says "stale (age)" and still answers; a missing part says "no data", never a guess.
+Free text from the files (idle cause) passes a scrub: a dollar, key, token or secret word -> 'withheld'. Pure code, no AI.
+  python3 tools/runner/dot_reads.py snapshot
+  write_pass(runs, ready, started, why): the runner pass calls it; board.py copies .runs/pass.json into board.json (`pass`)."""
+import json, os, re, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+LIMITS = {"board": 300, "usage": 1800, "ci": 1800, "card": 86400}     # seconds: older = "stale"
+BLOCKER = {"owner": "owner merge-OK", "draft": "draft", "blocked": "parked (blocked)", "conflict": "merge conflict", "ci-red": "CI red",
+           "ci": "CI running", "merging": "auto-merging", "review": "waits for review"}
+RISKY = re.compile(r"(?i)(\$|\bsk-|token|api[ _-]?key|secret|password|credential|@\w)")
+
+def runs_dir(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+
+def _read(name):
+    p = runs_dir() / name
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        return (d if isinstance(d, dict) else None), p.stat().st_mtime
+    except Exception: return None, None
+
+def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+def _text(s, n=80):
+    s = " ".join(str(s or "").split())
+    return "withheld" if RISKY.search(s) else s[:n]
+
+def _part(d, mtime, now, limit, keys=("at", "ts")):
+    """-> (age_s, stale-flag) from the file's own time field, else its modified time."""
+    at = next((_num(d.get(k)) for k in keys if _num(d.get(k))), None) if d else None
+    at = mtime if at is None else at
+    age = max(0, int(now - at)) if at is not None else None
+    return age, age is not None and age > limit
+
+def _age(age, stale): return f"stale (age_s={age})" if stale else f"age_s={age}"
+
+def _bucket(u, kind, old):
+    for b in u.get("buckets") or []:
+        if isinstance(b, dict) and b.get("kind") == kind and _num(b.get("pct")) is not None: return b["pct"]
+    return _num(u.get(old))
+
+def snapshot(now=None):
+    now = time.time() if now is None else now
+    out = [f"snapshot observed_at={time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} (cached files only)"]
+    b, bm = _read("board.json")
+    if b is None: out += ["lanes: no data", "ready: no data", "PRs: no data"]
+    else:
+        age, st = _part(b, bm, now, LIMITS["board"]); a = _age(age, st)
+        pl, ps = b.get("plan") or {}, b.get("pass") or {}
+        lanes = b.get("lanes") or {}; busy = len(lanes.get("issues") or []) if isinstance(lanes, dict) and lanes.get("issues") is not None else _num(pl.get("busy"))
+        allowed = _num(pl.get("allowed"))
+        if busy is None: out.append(f"lanes: no data ({a})")
+        else:
+            idle = max(0, int(allowed) - int(busy)) if allowed is not None else 0
+            cause = _text(ps.get("idle_cause") or pl.get("reason")) if idle else ""
+            out.append(f"lanes: busy {int(busy)}, idle {idle}" + (f"; cause: {cause}" if cause else "") + f" ({a})")
+        out.append(f"ready: {int(ps['ready'])} (age_s={_part(ps, None, now, 10**9)[0]})" if _num(ps.get("ready")) is not None else f"ready: no data ({a})")
+        prs = [p for p in b.get("prs") or [] if isinstance(p, dict) and isinstance(p.get("n"), int)]
+        out.append("PRs: " + ("; ".join(f"#{p['n']} {BLOCKER.get(p.get('why'), 'waits')}" for p in prs[:8]) if prs else "none open") + f" ({a})")
+    c, cm = _read("main_ci.json")
+    if c is None: out.append("main CI: no data")
+    else:
+        age, st = _part(c, cm, now, LIMITS["ci"]); s = str(c.get("state") or "")
+        w = "pass" if s == "SUCCESS" else "fail" if s in ("FAILURE", "ERROR") else "running" if s else "no data"
+        out.append(f"main CI: {w} ({_age(age, st)})" if not st else f"main CI: stale ({age}s old), last {w} (age_s={age})")
+    u, um = _read("usage.json")
+    if u is None: out.append("meters: no data")
+    else:
+        age, st = _part(u, um, now, LIMITS["usage"]); f, w = _bucket(u, "five_hour", "five_h_pct"), _bucket(u, "seven_day", "week_pct")
+        show = lambda v: "no data" if v is None else f"{v:.0f}%"
+        out.append(f"meters: week {show(w)}, 5h {show(f)} ({_age(age, st)})")
+    k, km = _read("health/card.json")
+    if k is None: out.append("health card: no data")
+    else:
+        age, st = _part(k, km, now, LIMITS["card"]); out.append(f"health card: {_text(k.get('word') or k.get('status') or 'present', 40)} ({_age(age, st)})")
+    return "\n".join(out)
+
+def write_pass(runs, ready, started, why, now=None):
+    """the runner pass: ready count + why nothing started -> .runs/pass.json (board.py puts it in board.json). Never raises."""
+    try:
+        p = Path(runs) / "pass.json"; tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"at": int(time.time() if now is None else now), "ready": int(ready), "idle_cause": "" if started else _text(why, 120)}), encoding="utf-8"); os.replace(tmp, p)
+    except Exception: pass
+
+if __name__ == "__main__": print(snapshot())

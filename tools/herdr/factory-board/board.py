@@ -146,6 +146,13 @@ def _plan(runs, now, lanes):
     return {"allowed": int(g["lanes"]), "busy": None if lanes is None else len(lanes.get("issues") or []), "stop": bool(g.get("stop")),
             "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
 
+def _pass(runs):
+    """#2276: .runs/pass.json (the runner pass: ready count, why nothing started) -> {at, ready, idle_cause}; None = missing. The age is the `at` inside, said by the reader."""
+    try:
+        d = json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8"))
+        return {"at": int(d["at"]), "ready": int(d["ready"]), "idle_cause": str(d.get("idle_cause") or "")[:120]}
+    except Exception: return None
+
 def _midnight(now, back=0):
     t = time.localtime(now)
     return time.mktime((t.tm_year, t.tm_mon, t.tm_mday - back, 0, 0, 0, 0, 0, -1))
@@ -518,6 +525,7 @@ def build(runs, now=None, alive=None, windows=None):
             "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
+            "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
             "alarms": _alarms(runs, now),
