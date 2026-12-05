@@ -87,6 +87,15 @@ class no_wait:
     def __enter__(self): self.prev = getattr(_TICK, "nowait", False); _TICK.nowait = True; return self
     def __exit__(self, *a): _TICK.nowait = self.prev
 
+CLI_S = 25     # #2270: a CLI tool (startup.py, owner_q.py) never waits longer than this on GitHub
+
+class cli_mode:
+    """#2270: for a CLI tool run by a session: no rate-limit sleeps (a limited identity is skipped, a refusal ends the call) and every GitHub wait
+    ends within CLI_S seconds, like a watchdog tick. A GraphQL refusal falls back to the owner login at once (see call())."""
+    def __init__(self, seconds=CLI_S): self.q, self.n = quick(seconds), no_wait()
+    def __enter__(self): self.q.__enter__(); self.n.__enter__(); return self
+    def __exit__(self, *a): self.n.__exit__(*a); self.q.__exit__(*a)
+
 def waiting_allowed(): return not getattr(_TICK, "nowait", False)
 
 def quick_left():
@@ -109,10 +118,10 @@ def owner_pct():
     r = ((load() or {}).get("rate_owner") or {}).get("graphql")
     return round(100 * r[0] / r[1]) if r and r[1] else None
 
-def owner_allowed(cmd):
-    """#911: may a bot fall back to the owner login for this call? Only a write or a gate read, and only above OWNER_MIN_PCT
-    (unknown budget counts as allowed: a question to the owner must not wait)."""
-    if not (is_write(cmd) or getattr(_TICK, "gate", False) or getattr(_TICK, "use_it", False)): return False
+def owner_allowed(cmd, now=None):
+    """#911: may a bot fall back to the owner login for this call? A write, a gate read, and (#2270) a GraphQL read while the app's GraphQL is refused;
+    only above OWNER_MIN_PCT (unknown budget counts as allowed: a question to the owner must not wait)."""
+    if not (is_write(cmd) or getattr(_TICK, "gate", False) or getattr(_TICK, "use_it", False) or (resource_of(cmd) == "graphql" and is_limited("app", now, "graphql"))): return False
     p = owner_pct()
     return p is None or p > OWNER_MIN_PCT
 
@@ -132,10 +141,22 @@ def _limits():
     try: return json.loads(LIMITED.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def is_limited(who, now=None):
-    return (_limits().get("until") or {}).get(who, 0) > (time.time() if now is None else now)
+def is_limited(who, now=None, res=None):
+    """res None: any refusal of `who` (the old meaning). res 'graphql' / 'core' (#2270): only a refusal of that resource (or an unknown-resource one) counts,
+    so a GraphQL refusal never blocks a REST call."""
+    now = time.time() if now is None else now
+    d = _limits(); u = (d.get("until") or {}).get(who, 0)
+    if res is None: return u > now
+    r = (d.get("res") or {}).get(who)
+    if not r: return u > now                      # an old marker without resources: limited for everything
+    return max(r.get(res, 0), r.get("both", 0)) > now
 
-def mark_limited(who, text, now=None):
+def resource_of(cmd):
+    """#2270: which GitHub budget a call spends: 'graphql' (gh api graphql, gh issue/pr ...) or 'core' (REST)."""
+    return "graphql" if _is_graphql(endpoint_of(cmd)) else "core"
+
+def mark_limited(who, text, now=None, res=None, caller=None):
+    """res: the budget of the call that was refused (resource_of); a text naming GraphQL always means graphql. #2270: every hit logs its caller."""
     now = time.time() if now is None else now
     d = _limits()
     w = wait_s(text)
@@ -143,11 +164,13 @@ def mark_limited(who, text, now=None):
         r = budget.reset_at(who, now)
         if r: w = max(1, min(3600, int(r - now) + 1))
     d.setdefault("until", {})[who] = now + w
+    rs = "graphql" if re.search(r"graphql", text or "", re.I) else (res or "both")
+    d.setdefault("res", {}).setdefault(who, {})[rs] = now + w
     kind = "secondary" if re.search(r"secondary|abuse", text or "", re.I) else "primary"
     d["hits"] = (d.get("hits") or [])[-19:] + [[now, who, kind]]
-    res = "graphql" if re.search(r"graphql", text or "", re.I) else ("core" if re.search(r"\bcore\b|HTTP 403", text or "", re.I) else "")   # #2249: per resource
-    d.setdefault("res", {})[who] = res
-    _append(RUNS / "gh_limited_hits.log", f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} {who} {kind} {res or '-'} caller={_who_called()} :: {(text or '')[:80]!r}")   # #2249
+    caller = caller or caller_of(["gh"])
+    _append(RUNS / "gh_limited.log", f"{now:.0f} {who} {rs} {kind} wait={w}s caller={caller}")
+    _append(RUNS / "gh_limited_hits.log", f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} {who} {kind} {rs} caller={_who_called()} :: {(text or '')[:80]!r}")   # #2249
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
         tmp = LIMITED.with_suffix(f".{os.getpid()}.tmp")
@@ -185,10 +208,8 @@ def limited_for(who, cmd, now=None):
     """#2249: is `who` limited FOR THIS CALL? The marker is per resource (a GraphQL refusal never blocks REST) and is ignored when the
     real `gh api rate_limit` shows more than PROBE_MIN_PCT left on the call's resource (a local false marker must not block writes)."""
     now = time.time() if now is None else now
-    if not is_limited(who, now): return False
-    if cmd[1:3] == ["api", "rate_limit"]: return False
-    res, mres = cmd_resource(cmd), (_limits().get("res") or {}).get(who, "")
-    if mres and mres != res: return False
+    res = cmd_resource(cmd)
+    if cmd[1:3] == ["api", "rate_limit"] or not is_limited(who, now, res): return False   # #2270: per resource (a GraphQL refusal never blocks REST)
     r = _real_rate(who, now).get(res)
     if r and r[1] and 100 * r[0] / r[1] > PROBE_MIN_PCT: return False
     return True
@@ -567,6 +588,7 @@ def read_allowed(cmd, who="app", now=None):
     """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
     read are never slowed; a merge-path read (merge_reads) only by the critical rule."""
     if is_write(cmd) or _refreshing or cmd[1:3] == ["api", "rate_limit"]: return True, ""
+    if resource_of(cmd) == "core" and is_limited(who, now, "graphql") and not is_limited(who, now, "core"): return True, ""   # #2270: an empty GraphQL budget never holds a REST read
     return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads())
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
@@ -924,7 +946,13 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not cmd or cmd[0] != "gh": return raw()
     hit = answer(cmd, now)
     if hit: return hit
-    if alt and who == "app" and not owner_allowed(cmd):          # #911: the owner login stays free for the sessions
+    res = resource_of(cmd)                                       # #2270: a GraphQL refusal does not block REST (and the other way round)
+    if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
+        hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
+        if hit: return hit
+    late = None
+    if alt and who == "app" and not owner_allowed(cmd, now):     # #911: the owner login stays free for the sessions
+        late = alt if (not is_write(cmd) and res == "graphql") else None   # #2270: ... until the app's GraphQL refuses a read: then the owner login answers at once
         alt = None
         if limited_for("app", cmd, now):
             hit = answer(cmd, now, max_age=STALE_LIMITED)        # the app is limited: a cache up to 10 min old, else wait for the reset
@@ -950,7 +978,9 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
             if hd: budget.observe(name, *hd, now=now)
             if rc == 0 or not rate_limited(out): break
-            mark_limited(name, out)
+            mark_limited(name, out, now, res, caller)
+            if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):
+                ids.append(("owner", late)); late = None
             if j + 1 < len(ids): _switch_log(name, ids[j + 1][0])
         else:
             if k == tries - 1: break
