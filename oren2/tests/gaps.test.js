@@ -111,6 +111,16 @@ const EMIT=await p.evaluate(()=>/tlDone/.test(String(window.TAL.record)));   /* 
  await p.evaluate(()=>window.GAPS.nikRound(5,()=>window.OREN.showMap()));await sleep(300);done=await quizLoop();ok('shva step plays',done);await closeOv();
 
  /* ---------- what sound starts the word ---------- */
+ /* #2389 the mixed nikud review: shown (not only heard) questions from the rungs learned so far, audio optional (a button, never automatic), the fixed game voice, one back control on every question screen (#745 walk) */
+ { const W=require('./walk');
+   const mq=await p.evaluate(()=>{const G=window.GAPS,qs=[];for(let i=0;i<60;i++)qs.push(G.nikMixQ(i));return {n:qs.length,auto:qs.filter(q=>q.auto).length,noPlay:qs.filter(q=>typeof q.play!=='function').length,noNikud:qs.filter(q=>!/[ְ-ׇ]/.test(q.pr)).length,bad:qs.filter(q=>!(q.ans>=0&&q.opts.length>=2&&new Set(q.opts).size===q.opts.length)).length,kinds:new Set(qs.map(q=>q.key[1])).size};});
+   ok('#2389 nik-mix: audio optional (a play button on every question, none automatic), nikud shown, 2 kinds mixed, valid options',mq.auto===0&&mq.noPlay===0&&mq.noNikud===0&&mq.bad===0&&mq.kinds===2,JSON.stringify(mq));
+   ok('#2389 nik-mix is a mission of the reading building, named in the parent skills list',await p.evaluate(()=>!!window.TAL.ACT['nik-mix']&&window.TAL.ACT['nik-mix'].b.id==='read'&&!!window.GAPS.SKILLS['nik-mix']));
+   await p.evaluate(()=>window.TAL.ACT['nik-mix'].run(()=>window.OREN.showMap()));await sleep(300);
+   const seen=new Set();const w=await W.walkScreens([0,1,2,3,4],async i=>{if(i>0){for(let k=0;k<40;k++){const v=await p.evaluate(()=>window.__quiz?window.__quiz.i:-1);if(v>=i)break;await p.evaluate(()=>{const q=window.__quiz,c=q&&q.wrap.querySelector('.chs');if(c&&c.children[q.ans]&&!c.children[q.ans].classList.contains('ok'))c.children[q.ans].click();});await sleep(120);}}await sleep(100);},
+     async i=>p.evaluate(()=>{const b=document.getElementById('btnBack'),r=b&&b.getBoundingClientRect(),pb=document.querySelector('#sTal .hintbtn'),de=document.documentElement;return !b||b.hidden||!r.width?'no back control':!pb?'no optional audio button':de.scrollWidth>de.clientWidth+1?'horizontal overflow':true;}));
+   ok('#745 #2389 every nik-mix question screen (5): back control, optional audio, fits the width',w.broken.length===0&&w.total===5,w.broken.join(', '));
+   done=await quizLoop();ok('#2389 nik-mix round finishes and is recorded',done&&((await tl('nik-mix'))||{}).s>=1,JSON.stringify(await tl('nik-mix')));await closeOv(); }
  await p.evaluate(()=>window.GAPS.sndRound(()=>window.OREN.showMap()));await sleep(300);await shot('snd-1');done=await quizLoop();
  ok('first-sound round records snd-1 and read-sound',done&&((await tl('snd-1'))||{}).s>=2&&(!EMIT||!!(await tl('read-sound'))));await closeOv();
  await p.evaluate(()=>window.GAPS.sndRound(()=>window.OREN.showMap()));await sleep(300);await shot('snd-2');ok('first sound levels up to 4 letters, in a balanced block',await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .chs .chb')];const tops=new Set(b.map(x=>Math.round(x.getBoundingClientRect().top)));return b.length===4&&(tops.size===1||tops.size===2&&b.filter(x=>Math.round(x.getBoundingClientRect().top)===[...tops][0]).length===2);}));
