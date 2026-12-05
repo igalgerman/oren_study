@@ -367,6 +367,10 @@ const INIT = () => {
     const w = await W.walkScreens(ids, async id => { await start(); await p.evaluate(id => window.OREN.setScreen(id, 'valley', window.OREN.showMap), id); await sleep(80); },
       async id => { const c = await clips(); return await playing() && !c.some(e => e.cut) ? true : 'the sentence was cut by the screen change'; });
     res.push(W.walkLine('#2172 every screen: a change to it does not cut a playing sentence', w));
+    // the real home and back buttons (not setScreen): the sentence plays on, and a later line cuts it with by=screen
+    const wb = await W.walkScreens(['btnHome', 'btnBack'], async id => { await p.evaluate(() => { window.OREN.showMap(); window.TAL.openHub(); window.__fast = false; window.OREN.hush(); }); await sleep(50); await p.evaluate(() => { window.__EV.buf.length = 0; }); await speak(p, LONG); await sleep(150); await p.evaluate(() => { window.__EV.buf.length = 0; }); await p.evaluate(() => { document.getElementById('btnHome').hidden = false; }); await p.evaluate(id => document.getElementById(id).click(), id); await sleep(80); },
+      async id => { const c = await clips(); if (!await playing() || c.some(e => e.cut)) return 'the sentence was cut by the button'; await p.evaluate(() => window.OREN.say('חָתוּל קָטָן')); await sleep(100); const cu = (await clips()).filter(e => e.cut); return cu.length === 1 && cu[0].by === 'screen' ? true : 'cut log by=' + (cu[0] && cu[0].by); });
+    res.push(W.walkLine('#2172 the real home and back buttons do not cut a playing sentence, a later line cuts it with by=screen', wb));
     // a screen change where the next screen speaks cuts it: reason screen
     await start(); await p.evaluate(() => { window.OREN.setScreen('sTal', 'valley', window.OREN.showMap); window.OREN.say('חָתוּל קָטָן'); }); await sleep(100);
     { const c = await clips(); const cu = c.filter(e => e.cut); ok('#2172 a screen change plus the next screen speaking cuts it, log says screen', cu.length === 1 && cu[0].by === 'screen', JSON.stringify(c)); }
