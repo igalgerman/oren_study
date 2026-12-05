@@ -17,7 +17,7 @@ tmp = Path(tempfile.mkdtemp(prefix="cjobs-"))
 kf = tmp / "anthropic_key"; kf.write_text(KEY + "\n", encoding="utf-8")
 ENV = {"OREN_API_KEY_FILE": str(kf)}
 CR = {"enabled": True, "autoreload_off_confirmed": True, "max_budget_usd": 2.5, "retry_minutes": 60}
-CFG = {"credit_review": CR, "credit_jobs": {"enabled": True, "max_budget_usd": 1.75}}
+CFG = {"credit_review": CR, "credit_jobs": {"enabled": True, "scheduled": True, "max_budget_usd": 1.75}}   # #2480: scheduled starts are opt-in; the tests of the tick switch them on
 T0 = 1_800_000_000
 def runs(): return Path(tempfile.mkdtemp(prefix="cj-runs-", dir=tmp))
 def rows(r):
@@ -314,4 +314,10 @@ assert res["status"] == "limit" and _A.limit_active(CFG, _N + 60, r) and len(_al
 got, st = tick(r, now=_N + 4000); assert got is None and not st, "paused: no job starts before the date"
 got, st = tick(r, now=1801440000 + 4000); assert got is not None and st, "after the date a job starts again"
 print("ok #1983 jobs pause on the usage limit")
+# 2480: no scheduled run by default: tick starts nothing unless [credit_jobs] scheduled = true; a run by name (main run <job> <target>) is untouched
+_nosched = {**CFG, "credit_jobs": {"enabled": True, "max_budget_usd": 1.75}}
+got, st = tick(runs(), cfg=_nosched); assert got is None and not st, "#2480 default: no scheduled job"
+got, st = tick(runs(), cfg={**CFG, "credit_jobs": {**CFG["credit_jobs"], "scheduled": False}}); assert got is None and not st, "#2480 scheduled=false"
+assert J.settings(_nosched)["scheduled"] is False, "#2480 default is off"
+print("ok #2480 credit jobs only on request")
 print("ok #1870 credit lane extra jobs")

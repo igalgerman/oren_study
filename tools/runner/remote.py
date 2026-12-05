@@ -176,6 +176,23 @@ NO_MERGE += " " + NO_APPROVAL   # #808: NO_MERGE is already in every session pro
 
 MARK = re.compile(r"^\s*(RESULT: (DONE|STUCK)|QUESTION:).*", re.M)
 
+import pr_read, issue_rest
+RETRY_S = 3
+
+def rest(run, kind, sub, *args, tries=2):
+    """#2438: a GitHub read as REST calls only (`gh api repos/...` through run), never GraphQL: the same answer shape gh prints (pr_read / issue_rest).
+    A read that fails (rate limit, a refused call) is tried again after RETRY_S s instead of skipping the issue. -> (rc, out)."""
+    cmd = (["gh", "pr"] if kind == "pr" else ["gh", "issue"]) + [sub, *map(str, args)]
+    rc, out = 1, "REST cannot answer: " + " ".join(cmd)[:100]
+    for k in range(tries):
+        r = (pr_read if kind == "pr" else issue_rest).read(cmd, run, REPO)
+        if r is not None: rc, out = r
+        if rc == 0: break
+        if k + 1 < tries: _sleep(RETRY_S)
+    return rc, out
+
+def rest1(run, *a): return rest(run, *a, tries=1)      # a lookup with its own retry (#2185, pr_where): one try here
+
 def state_from(comments, pr):
     """Last RESULT:/QUESTION: line in the issue comments decides; none -> still working."""
     for body in reversed(comments):
@@ -229,7 +246,7 @@ def status(n, run=sh, since=None, now=None):
     """since = ISO UTC time (#133): only comments created at or after it count, so an earlier run's RESULT line is ignored.
     Without since (CLI) the latest 'Runner: started' comment marks the run start (#236).
     #297: no RESULT line but this run's PR is open and quiet QUIET_MIN min -> done (logged 'done by PR (no RESULT line)')."""
-    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
     cur = current_run(json.loads(out).get("comments", [])) if rc == 0 else []
     comments = [c.get("body", "") for c in cur if not since or c.get("createdAt", "") >= since]
     st = state_from(comments, None)
@@ -268,7 +285,7 @@ def branch_heads(pre, git=None):
 def life(n, run=sh, git=None):
     """#841: signature of the cloud session's signs of life: the issue's comment count + the heads of lane/<n> and claude/github-issue-<n>-* branches
     (a new commit or branch changes it). #1107: the heads come from git ls-remote. Raises when GitHub cannot be read (the caller treats that as no news)."""
-    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
     if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
     sig = [len(json.loads(out).get("comments", []))]
     for pre in (f"lane/{n}", f"claude/github-issue-{n}-"):
@@ -294,7 +311,7 @@ def branch_dates(n, run=sh, git=None):
 def live_session(n, run=sh, now=None):
     """#843: True when issue n's current run has no RESULT/QUESTION line and its newest comment is under 2 h old. Raises OSError when gh fails."""
     import time, doublework
-    rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+    rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
     if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
     return doublework.live_session(json.loads(out).get("comments", []), time.time() if now is None else now, current_run, state_from, _epoch)
 
@@ -323,6 +340,15 @@ def retry_in(e, default=RETRY_GAP, cap=60):
     return max(1, min(int(m[1]), cap)) if m else default
 
 def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None, merged_since=None):
+    """#2438: commits are not read in the lists (GraphQL-only there): the PR is found without them, then its commits are one REST read."""
+    want = "commits" in fields.split(",")
+    p, rp = _find_pr_repo(n, run, state, line, ",".join(x for x in fields.split(",") if x != "commits") if want else fields, since, repo, merged_since)
+    if want and p and p.get("number") and "commits" not in p:
+        rc, out = rest(run, "pr", "view", p["number"], "--repo", rp, "--json", "commits")
+        p = {**p, "commits": _json(rc, out, {}).get("commits", [])}
+    return p, rp
+
+def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None, merged_since=None):
     """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
     since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
     repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
@@ -330,8 +356,8 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
     lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
     where = [repo] if repo else repos.both(REPO)
     failed = []
-    def listed(cmd, default):                     # #2075: rc != 0 = the read failed (not an empty list)
-        rc, out = run(cmd)
+    def listed(read, default):                    # #2075: rc != 0 = the read failed (not an empty list)
+        rc, out = read()
         if rc != 0: failed.append(out)
         return _json(rc, out, default)
     if merged_since and "mergedAt" not in fields.split(","): fields += ",mergedAt"
@@ -342,11 +368,11 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    hits = [(p, rp) for rp in where for p in [next((p for p in listed(["gh", "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl], []) if fresh(p)), None)] if p]
+    hits = [(p, rp) for rp in where for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>; two open = the newest, logged
-        prs = listed(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))], [])
+        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))), [])
         more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
                       key=lambda p: p.get("createdAt", ""), reverse=True)
         if more:
@@ -355,7 +381,7 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
             if "createdAt" not in fields.split(",") : p.pop("createdAt", None)
             return p, rp
     if line is None:
-        rc, out = run(["gh", "issue", "view", str(n), "--repo", REPO, "--json", "comments"])
+        rc, out = rest1(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
     rp = num = None
     if (line or "").startswith("RESULT: DONE"):
@@ -369,12 +395,12 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
             if restread.merged_pr_known(num, lambda a: run(["git", *a])): return {"number": int(num)}, rp     # #2271: merged on main by git (INFRA main only: a GAME #n is another PR), no GraphQL view
         except ImportError: pass
     if num:
-        p = listed(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")], {})   # #381: a refused view is a failed read, not an absent PR
+        p = listed(lambda: rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")), {})   # #381: a refused view is a failed read, not an absent PR
         if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp
     for rp in where:
-        prs = listed(["gh", "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"], [])
+        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"), [])
         p = next((p for p in prs if fixes(p.get("body"), n, rp) and fresh(p)), None)
         if p:
             if "body" not in fields.split(","): p.pop("body", None)
@@ -438,7 +464,7 @@ def verdict_from(comments):
 
 def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
-    rc, out = run(["gh", "pr", "view", str(pr), "--repo", repo or repos.pr_repo(), "--json", "comments"])   # #792: the PR's repo
+    rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")   # #792: the PR's repo
     try:
         comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError:
@@ -502,31 +528,33 @@ def where(n):
     except OSError: return ""
 
 def lane_dates(nums, run=sh):
-    """#911: the last commit date of lane/<n> for every n in ONE call (a GraphQL query with an alias per lane), not one REST call per lane.
-    -> {n: iso date}; a lane with no branch or an unreadable answer is missing."""
-    if not nums: return {}
-    o, r = REPO.split("/", 1)
-    q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(
-        f'l{n}:ref(qualifiedName:"refs/heads/lane/{n}"){{target{{... on Commit{{committedDate}}}}}}' for n in nums) + "}}"
-    rc, out = run(["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"r={r}"])
-    try: repo = json.loads(out)["data"]["repository"]
-    except (ValueError, KeyError, TypeError): return {}
-    return {n: ((repo.get(f"l{n}") or {}).get("target") or {}).get("committedDate", "") for n in nums if (repo.get(f"l{n}") or {}).get("target")} if rc == 0 else {}
+    """#911, #2438: the last commit date of lane/<n> for every n, one REST read per lane (`gh api repos/R/branches/lane/<n>`: ETag, own rate limit; GraphQL is
+    refused when over budget). -> {n: iso date}; a lane with no branch or an unreadable answer is missing."""
+    out = {}
+    for n in nums:
+        rc, o = run(["gh", "api", f"repos/{REPO}/branches/lane/{n}"])
+        try: d = (((json.loads(o).get("commit") or {}).get("commit") or {}).get("committer") or {}).get("date", "") if rc == 0 else ""
+        except (ValueError, AttributeError): d = ""
+        if d: out[n] = d
+    return out
 
 def cloud(run=sh, now=None):
     """All open issues labelled cloud, plus in-progress ones whose run is remote (.runs/<n>/where, #236)."""
     import time
     now = time.time() if now is None else now
     def listed(label):
-        rc, out = run(["gh", "issue", "list", "--repo", REPO, "--state", "open", "--label", label, "--limit", "50",
-                       "--json", "number,title,createdAt,comments"])
+        rc, out = rest(run, "issue", "list", "--repo", REPO, "--state", "open", "--label", label, "--limit", "50",
+                       "--json", "number,title,createdAt")    # #2438: no comments in a list (GraphQL node limit); read per issue below
         try: return json.loads(out) if rc == 0 and out.strip() else []
         except ValueError: return []
     issues = {i["number"]: i for i in listed("cloud")}
     for i in listed("in-progress"):
         if i["number"] not in issues and where(i["number"]) == "remote": issues[i["number"]] = i
     issues = list(issues.values())
-    rc, out = run(["gh", "pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", "number,url,headRefName,commits,body,mergedAt,state"])   # #329: what the cache holds
+    for i in issues:                                                  # #2438: the comments, one REST read per cloud issue (ETag: a repeat is free)
+        rc_, o_ = rest(run, "issue", "view", i["number"], "--repo", REPO, "--json", "comments")
+        i["comments"] = _json(rc_, o_, {}).get("comments", [])
+    rc, out = rest(run, "pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", "number,url,headRefName,body,mergedAt,state")   # #329: what the cache holds; #2438: commits by REST per matched PR below
     allp = json.loads(out) if rc == 0 and out.strip() else []
     prs = {p["headRefName"]: p for p in allp}
     rows = []
@@ -534,6 +562,9 @@ def cloud(run=sh, now=None):
     dates = lane_dates([n for n, p in prof.items() if not p], run)       # #911: one call for all lanes without a PR
     for i in sorted(issues, key=lambda i: i["number"]):
         pr = prof[i["number"]]
+        if pr and "commits" not in pr:                      # #2438: the list no longer carries commits (GraphQL); one REST read for this lane's PR
+            rc_, o_ = rest(run, "pr", "view", pr["number"], "--repo", REPO, "--json", "commits")
+            pr = {**pr, "commits": _json(rc_, o_, {}).get("commits", [])}
         commit = max((c.get("committedDate", "") for c in (pr or {}).get("commits") or []), default="")
         if not pr: commit = dates.get(i["number"], "")
         rows.append(cloud_lane(i, pr, commit, now, manual=not (RUNS / str(i["number"])).is_dir(),

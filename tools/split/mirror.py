@@ -22,6 +22,7 @@ import guards as G
 STATE_FILE = ".mirror-state"          # in GAME: the last mirrored INFRA sha
 LABEL = "mirror"
 LAG_ALARM_MIN = 30
+IDLE_FETCH_S = 300                    # #2450: nothing changed in INFRA -> re-check GAME at most this often
 
 def runs_dir(): return G.runs_dir()
 def state_path(): return runs_dir() / "mirror.json"
@@ -30,7 +31,7 @@ def load():
     try: d = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     return {"seen": d.get("seen", ""), "pr": d.get("pr"), "paused": d.get("paused", ""), "stopped": bool(d.get("stopped")),
-            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed"))}
+            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "fetched": d.get("fetched", 0)}
 
 def save(st):
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -56,7 +57,7 @@ def delta_paths(src, base, head):
 
 def delta_patch(src, base, head, paths):
     """The delta as a patch with GAME paths (the files of C.RENAMED, e.g. the game CLAUDE.md, come from their INFRA source)."""
-    raw = subprocess.run(["git", "-C", str(src), "diff", "--binary", "--no-renames", base, head, "--", *paths], capture_output=True, check=True).stdout
+    raw = subprocess.run(["git", "-C", str(src), "diff", "--binary", "--no-renames", base, head, "--", *paths], capture_output=True, check=True, creationflags=C.NOWIN).stdout
     if not any(k.encode() in raw for k in C.RENAMED): return raw
     out = []
     for line in raw.split(b"\n"):
@@ -127,8 +128,10 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
         if s != "MERGED": save(st); return pause(st, f"PR #{pr} was closed without merging", say, head[:12]) or "paused"
         save(st)
     if st["paused"]: return lag_check(st, say, now) or "paused"
+    if st["seen"] == head and not st["behind_since"] and now - st["fetched"] < IDLE_FETCH_S: return "nothing to mirror"   # #2450: idle tick = no fetch; GAME is fetched at most every 5 min
     C.set_identity(game)
     C.git(game, "fetch", "-q", "origin")                          # git only, no GitHub API call
+    st["fetched"] = now; save(st)
     if st["seen"] == head and not st["behind_since"] and not drift_paths(src, game, head): return "nothing to mirror"   # #2064: drift is checked on every tick
     last = last_mirrored(game)
     if not last: st["seen"] = ""; save(st); return "GAME has no first import yet"
@@ -150,8 +153,8 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     C.git(game, "checkout", "-q", "-B", br, "origin/main")
     def leave():
         C.git(game, "reset", "-q", "--hard", "origin/main"); C.git(game, "checkout", "-q", "--detach"); C.git(game, "branch", "-qD", br, check=False)
-    if patch and subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True).returncode:
-        subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True)
+    if patch and subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN).returncode:
+        subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True, creationflags=C.NOWIN)
         leave()
         pause(st, f"INFRA {head[:12]} does not apply on GAME main ({len(paths)} files)", say, head[:12]); return "paused: conflict"
     C.apply_exec(game, C.exec_paths(src, head))                   # #2050: modes come from the INFRA tree, not from the disk
@@ -168,7 +171,7 @@ def open_mirror_pr(st, src, game, last, head, paths, run, say, game_repo, now):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if bad:
-        subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True); leave()
+        subprocess.run(["git", "-C", str(game), "reset", "-q", "--hard"], capture_output=True, creationflags=C.NOWIN); leave()
         pause(st, f"verify hit in {len(bad)} place(s): " + "; ".join(b.rsplit(" (", 1)[0] for b in bad[:3]) + " (paths only)", say, head[:12]); return "paused: verify"
     (game / STATE_FILE).write_text(head + "\n", encoding="utf-8", newline="\n")
     C.git(game, "add", STATE_FILE)

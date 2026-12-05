@@ -118,7 +118,8 @@ function projectsOf(b, rows) {
     const meta = [], first = i === 0
     const mine = rows ? rows.filter(r => r.project === p.name || (first && !r.project)) : null
     const R = mine ? mine.filter(r => r.pill.tone === 'run').length : null
-    if (p.issues != null) meta.push(count(p.issues, 'issue'))
+    if (R != null) meta.push(seg(`${R} running`, R > 0 ? 'plain' : 'mute'))
+    if (p.issues != null) meta.push(seg(`${p.issues} open`, p.issues > 0 ? 'plain' : 'mute'))
     else if (first) meta.push(unk('no issue data'))
     // #1782: no PR or agent count here: the glance row, Work fold and Running now show them once
     let pillv, tip = null
@@ -260,6 +261,7 @@ const ALARMS = {
   BEHIND: ['work is running slower than the week needs', 'add ready issues or more lanes'],
   IDLE: ['some lanes are free while ready issues wait', 'check that the pass runs; issues parked on purpose or blocked do not count as ready'],
   STOPPED: ['nothing is running while ready issues wait', 'check the governor line and the pass'],
+  SPLIT: ['the game project shows fewer issues than the open game-labelled ones', 'check the labels core / game of the open issues (board.json split_check lists the ones filed on the wrong side)'],
   STALE: ['the usage reading is old, so lanes hold or drop to the floor', 'check that the herdr panel is open and writing usage.json'],
   'PLAN CHANGED': ['the usage buckets changed', 'nothing is needed, the governor re-plans by itself'] }
 function alarmRow(a, b) {

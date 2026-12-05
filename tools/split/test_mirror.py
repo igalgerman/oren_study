@@ -157,20 +157,30 @@ assert mode_main("oren2/tests/run.sh") == "100755"
 assert tick(9000.0) in ("nothing to mirror", "no allowlisted change") and tick(9100.0) == "nothing to mirror"   # nothing differs: no PR
 sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main")
 sh(gw, "update-index", "--chmod=-x", "oren2/tests/run.sh"); sh(gw, "commit", "-qm", "lost bit a third time"); sh(gw, "push", "-q", "origin", "HEAD:main")
-r = tick(9200.0); assert "mirror PR" in r, r                # the idle fast path (seen == head) still sees the drift
+r = tick(9600.0); assert "mirror PR" in r, r                # the idle fast path (seen == head) still sees the drift
 merge_pr(); reset_gw(); assert mode_main("oren2/tests/run.sh") == "100755"
 print("ok idle drift repair (#2064)")
 # fix round: an INFRA-100755 file missing from GAME is no drift (no raise, no PR); a bit GAME has and INFRA lacks is cleared
 sh(gw, "fetch", "-q", "origin"); sh(gw, "checkout", "-q", "-B", "main", "origin/main")
 sh(gw, "rm", "-q", "oren2/tests/run.sh"); sh(gw, "commit", "-qm", "deleted in GAME"); sh(gw, "push", "-q", "origin", "HEAD:main")
-assert tick(9300.0) in ("nothing to mirror", "no allowlisted change") and tick(9400.0) == "nothing to mirror"
+assert tick(9900.0) in ("nothing to mirror", "no allowlisted change") and tick(10000.0) == "nothing to mirror"
 assert sh(gw, "branch", "--show-current") != "mirror/" + M.infra_head(infra)[:12]
 sh(gw, "checkout", "-q", "-B", "main", "origin/main"); put(gw, {"oren2/talents.js": "// t\n"})
 sh(gw, "update-index", "--chmod=+x", "oren2/talents.js"); sh(gw, "commit", "-qm", "GAME bit INFRA lacks"); sh(gw, "push", "-q", "origin", "HEAD:main")
 assert mode_main("oren2/talents.js") == "100755"
-r = tick(9500.0); assert "mirror PR" in r, r
+r = tick(10500.0); assert "mirror PR" in r, r
 merge_pr(); reset_gw(); assert mode_main("oren2/talents.js") == "100644"
 print("ok drift both ways, missing file ignored (#2064 fix round)")
+# ---- #2450: an idle tick (INFRA unchanged, fetched < 5 min ago) runs no git fetch (only the one rev-parse of INFRA main)
+import subprocess as _sp
+_calls = []; _real = _sp.run
+_sp.run = lambda *a, **k: _calls.append(a) or _real(*a, **k)
+try:
+    M.save({**M.load(), "fetched": 20000.0, "seen": M.infra_head(infra), "behind_since": None, "pr": None})
+    _r = M.tick(infra, gw, run=fake_gh, say=alarms.append, now=20100.0); assert _r == "nothing to mirror", (_r, M.load(), M.infra_head(infra))
+    assert not [c for c in _calls if c and c[0] and c[0][0] == "git" and "fetch" in c[0]], _calls   # no fetch, so no console-window flash
+finally: _sp.run = _real
+print("ok idle tick skips git (#2450)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself

@@ -214,7 +214,7 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
     }
     sciRes.push(`${tr}${i}:${ph.filter(x => x !== '?').join('>')}${simOk && optsOk ? '' : '!bad'}`);
   }
-  ok(sciRes.every(r => /:predict>sim>verdict>why/.test(r) && !/!bad/.test(r)), 'science: all lessons play predict → sim → verdict → why, 3 options, the simulation shows a control ' + sciRes.filter(r => !/:predict>sim>verdict>why/.test(r) || /!bad/.test(r)).join(' | '));
+  ok(sciRes.every(r => /:predict>sim>verdict(>predict>sim>verdict)?>why/.test(r) && !/!bad/.test(r)), 'science: all lessons play predict → sim → verdict → why, 3 options, the simulation shows a control ' + sciRes.filter(r => !/:predict>sim>verdict(>predict>sim>verdict)?>why/.test(r) || /!bad/.test(r)).join(' | '));
   ok(!simOut.size, 'science: the simulation box stays position:static inside its card during and after every sim ' + [...simOut].slice(0, 4).join(' | '));
   // the life-cycle simulation shows the butterfly row and the frog row (egg → tadpole → frog), all stages on at the end
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const s = window.TAL.S(); s.e2.sci.bio = 4; window.TAL.ACT['sci-bio'].run(() => window.TAL.openHub()); });

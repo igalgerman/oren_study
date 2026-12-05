@@ -1,0 +1,12 @@
+"""#2438: lane starvation alarm. Fewer lanes running than the governor allows while ready work waits, for STARVE_MIN minutes -> ONE message
+per episode (with the reason). Pure: state is a dict the caller keeps; check() -> message text or None."""
+STARVE_MIN = 15
+
+def check(st, running, allowed, ready, now, why="", minutes=STARVE_MIN):
+    if not (running < allowed and ready > 0):
+        st.clear(); return None                       # recovered, or nothing to start: a new episode starts from zero
+    st.setdefault("since", now)
+    if st.get("alarmed") or now - st["since"] < minutes * 60: return None
+    st["alarmed"] = True
+    return (f"LANES STARVED: {running} running, {allowed} allowed, {ready} ready for {int((now - st['since']) // 60)} min"
+            + (f" · reason: {why}" if why else " · reason: unknown (check runner.log for refused reads)"))

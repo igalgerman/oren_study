@@ -1,0 +1,151 @@
+"""#2422 script gate: an agent may run an owner script ONLY after an independent Opus (medium+) approver reviews it and approves.
+No approval (DENY, unsure, approver failed, not eligible) = one owner to-do card with the plain reason; the old rule (owner runs it) stands.
+  eligible(script)  -> '' | 'never: <why>' (the KEEP list: always the owner) | '<missing rule>' (no --check, no backup, no undo, flags not strict, may change things on error)
+  review(script, who) -> {status: approved|owner_card, head, ...}: static rules, the script's own --check, then a fresh read-only Opus session; audit line.
+  run_reviewed(script, args, rev) -> runs ONLY the exact file hash that was reviewed, reads the result back (--check again), audit line.
+  request(script, args, who) = review + run. Approved scripts run through here only, never ad hoc.
+Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
+import hashlib, json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+OUT_MAX = 4000
+NW = 0x08000000 if os.name == "nt" else 0      # no console window (#284), same as runner.no_window()
+NEVER = (  # the KEEP list (CLAUDE.md "Owner load"): checked on the source text, conservative on purpose (a false hit only means the owner runs it)
+    ("a secret shown or sent", r"(print|echo|out|write|send|post|log|upload|curl)\w*\s*\(?[^\n]*(secret|token|password|passwd|api[_-]?key|\bkey\b|credential)"),
+    ("money or a paid limit", r"\b(billing|payment|paid|api_credit|credit_limit|spend|budget)\b"),
+    ("the kid's privacy or play data", r"kid_?name|playlog|play[_ ]data|\bprivacy\b"),
+    ("an irreversible delete", r"rmtree|rm\s+-[a-z]*r|unlink\(|os\.remove|DROP\s+TABLE|DELETE\s+FROM|git\s+clean|--hard\b"),
+    ("a force push", r"--force|push\s+-f\b|force-with-lease"),
+    ("bypassing checks", r"--no-verify|bypass|skip[_ -]?ci|no-gpg-sign"),
+    ("a stable release", r"stable[ _-]?release|release[ _-]?stable|promote.{0,20}stable"),
+    ("permissions, settings or instruction files", r"CLAUDE\.md|settings(\.local)?\.json|\.claude[/\\]|permissions\.(allow|deny)|branch.?protection"),
+    ("a live parent or kid action", r"live[ _-]?(parent|kid)|(parent|kid)[ _-]action|send_to_parent|notify_parent"),
+)
+RULES = (  # (what is missing, regex that must match) -- TEMPLATE.py shape
+    ("it has no --check (dry run)", r"add_argument\(\s*[\"']--check[\"']"),
+    ("it does not back up first (no backup)", r"backup"),
+    ("it has no undo", r"undo"),
+    ("it does not refuse unknown flags (strict argparse: allow_abbrev=False)", r"argparse[\s\S]*allow_abbrev\s*=\s*False"),
+    ("it does not say it changes nothing on error ('Nothing changed')", r"nothing changed"),
+)
+
+def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def _text(path): return Path(path).read_text(encoding="utf-8", errors="replace")
+
+def eligible(script):
+    """-> '' when the script may go to the approver; 'never: ...' when only the owner ever runs it; else the missing rule."""
+    t = _text(script)
+    for why, rx in NEVER:
+        if re.search(rx, t, re.I): return "never: " + why
+    for why, rx in RULES:
+        if not re.search(rx, t, re.I): return why
+    return ""
+
+def todo_label(script): return "auto-run if approved" if eligible(script) == "" else "needs you"
+def todo_title(script, title): return f"{title} [{todo_label(script)}]"
+
+def _home(home=None):
+    h = Path(home) if home else Path(os.environ.get("RUNNER_RUNS") or ROOT / ".runs")
+    h.mkdir(parents=True, exist_ok=True); return h
+
+def audit(home, who, script, head, verdict, note=""):
+    row = {"who": who, "script": Path(script).name, "head": head, "verdict": verdict, "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "note": note[:200]}
+    with open(_home(home) / "script_gate.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return row
+
+def _exec(script, args, timeout=300):
+    p = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, cwd=str(ROOT), stdin=subprocess.DEVNULL, creationflags=NW)
+    return p.returncode, ((p.stdout or "") + (p.stderr or ""))[-OUT_MAX:]
+
+PROMPT = """You are the independent APPROVER of an owner script (#2422). Read-only: you have no tools; judge only from this text.
+APPROVE only if ALL hold: it backs up first; it has --check that changes nothing; it has a real undo; it refuses unknown flags; it changes nothing when something is unexpected;
+its effect is reversible and small; it never shows or sends a secret, touches money or paid limits, the kid's privacy, irreversible deletes, force pushes, bypassing checks,
+a stable release, permissions/settings/instruction files, or any live parent or kid action. Check that what it DOES matches what it SAYS. If unsure, DENY.
+Reply with exactly one line: `VERDICT: APPROVE <short reason>` or `VERDICT: DENY <short reason>`.
+
+Script file {name} (sha256 {head}):
+It will be run with these arguments: {args}
+----- script -----
+{src}
+----- output of: python {name} --check (exit {code}) -----
+{chk}
+"""
+
+def claude_approver(prompt):
+    """A fresh, tool-less Opus medium session (read-only by construction). Raises on failure (-> unsure -> owner card)."""
+    import usage_entities as UE; UE.log_start("script-gate-approver", "opus")   # #1482
+    p = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""],
+                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT), creationflags=NW)
+    if p.returncode != 0: raise OSError("approver failed: " + (p.stderr or "")[:200])
+    return p.stdout
+
+def verdict_of(text):
+    """-> ('APPROVE'|'DENY', reason). Anything not exactly one clear verdict line is DENY (unsure)."""
+    ms = re.findall(r"^\s*VERDICT:\s*(APPROVE|DENY)\b[ \t]*(.*)$", text or "", re.M)
+    if len(ms) != 1: return "DENY", "unsure: the approver gave no single clear verdict"
+    return ms[0][0], (ms[0][1].strip() or "no reason given")
+
+def _alarm(text):
+    try: import alerts; alerts.raise_alarm("SCRIPT-GATE-CARD", "owner-todo-add", text, every=1440)
+    except Exception: pass
+
+def default_card(title, reason, script, alarm=None):
+    """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
+    -> True when the card was added, False when it failed (the caller records that in the audit line). Never raises."""
+    try:
+        steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
+        p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
+                            "--steps", steps, "--check", "script:" + Path(script).name],   # a check the console does not know = the owner confirms done
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
+        if p.returncode == 0: return True
+        why = f"owner_todo add exited {p.returncode}"
+    except Exception as e: why = f"owner_todo add failed ({type(e).__name__})"
+    (alarm or _alarm)(f"script gate: the owner card for {Path(script).name} was NOT added: {why}")   # never silent: the owner would not know the script waits
+    return False
+
+def review(script, who, approver=None, home=None, card=None, args=()):
+    """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""
+    script = Path(script); head = sha(script); card = card or default_card
+    def no(verdict, why):
+        ok = card(f"סקריפט {script.name} מחכה לך", why, script)
+        audit(home, who, script, head, verdict, f"{why}; args={list(args)}; card={'added' if ok is not False else 'FAILED'}")
+        return {"status": "owner_card", "head": head, "reason": why, "card": ok is not False}
+    why = eligible(script)
+    if why: return no("DENY", ("not eligible: " + why) if not why.startswith("never") else "owner only (" + why + ")")
+    try: code, chk = _exec(script, ["--check"])
+    except (OSError, subprocess.TimeoutExpired) as e: return no("DENY", f"--check could not run: {e}")
+    if code != 0: return no("DENY", f"--check exited {code}")
+    if sha(script) != head: return no("DENY", "the file changed during review")
+    try: v, reason = verdict_of((approver or claude_approver)(PROMPT.format(name=script.name, head=head, src=_text(script), code=code, chk=chk, args=list(args))))
+    except Exception as e: v, reason = "DENY", f"unsure: approver failed ({type(e).__name__})"
+    if v != "APPROVE": return no("DENY", reason)
+    audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}")
+    return {"status": "approved", "head": head, "reason": reason, "who": who}
+
+def run_reviewed(script, args, rev, home=None):
+    """Runs the script only if its hash is the reviewed one. -> {status: ran|failed|refused, readback}."""
+    script = Path(script)
+    if rev.get("status") != "approved": return {"status": "refused", "why": "no approval"}
+    if sha(script) != rev.get("head"):
+        audit(home, rev.get("who", "?"), script, sha(script), "REFUSED", "hash differs from the reviewed one")
+        return {"status": "refused", "why": "the script hash changed after review"}
+    code, out = _exec(script, list(args))
+    try: _, back = _exec(script, ["--check"])      # read-back: the script's own dry run says what is now done / still to do
+    except (OSError, subprocess.TimeoutExpired) as e: back = f"read-back failed: {e}"
+    audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}; args={list(args)}")
+    return {"status": "ran" if code == 0 else "failed", "exit": code, "output": out, "readback": back}
+
+def request(script, args, who, approver=None, home=None, card=None):
+    rev = review(script, who, approver=approver, home=home, card=card, args=args)
+    return rev if rev["status"] != "approved" else run_reviewed(script, args, rev, home=home)
+
+def main(argv=None):
+    a = sys.argv[1:] if argv is None else argv
+    if len(a) < 2 or a[0] not in ("run", "label"): print("usage: script_gate.py run <script> <who> [script args...] | label <script>"); return 2
+    if a[0] == "label": print(todo_label(a[1])); return 0
+    r = request(a[1], a[3:], a[2]); print(json.dumps({k: r.get(k) for k in ("status", "reason", "why", "exit", "readback")}, ensure_ascii=False))
+    return 0 if r["status"] == "ran" else 1
+
+if __name__ == "__main__": sys.exit(main())

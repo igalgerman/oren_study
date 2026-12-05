@@ -6,14 +6,16 @@ _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import json
 import remote as r
-import repos
+import repos, restfake
 _GAME = repos.GAME; repos.GAME = ""   # #792: the older sections below run in one-repo mode (game_repo unset); the two-repo cases are in test_repos.py
 import owner_q as OQ   # #608: the owner answer record
 
 class Fake:
     """Records commands; answers with the first (needle, rc, out) whose needle is in the joined command."""
     def __init__(self, *answers): self.answers, self.calls = answers, []
-    def __call__(self, cmd, env=None):
+    def __call__(self, cmd, env=None):        # #2438: remote.py reads GitHub as REST; restfake turns it back into the gh command these answers are written for
+        return restfake.wrap(lambda c, *a, **k: self._raw(c, env))(cmd)
+    def _raw(self, cmd, env=None):
         self.calls.append((cmd, env))
         line = " ".join(map(str, cmd))
         for needle, rc, out in self.answers:
@@ -104,18 +106,19 @@ done = {**iss, "comments": iss["comments"] + [c("RESULT: DONE https://github.com
 row = r.cloud_lane(done, pr, "", NOW)
 assert (row["state"], row["stale"], row["pr"]) == ("done", True, pr["url"]), row           # any state: quiet stuck_hours+ = STALE
 assert r.cloud_lane({**iss, "comments": [c("QUESTION: a or b?", "2026-11-26T11:50:00Z")]}, None, "", NOW)["state"] == "question"
-f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, json.dumps([{**pr, "headRefName": "lane/140",
-         "commits": [{"committedDate": "2026-11-26T11:45:00Z"}]}])))
+f = Fake(("issue list", 0, json.dumps([iss])), ("issue view", 0, json.dumps({"comments": iss["comments"]})),      # #2438: comments and commits are read per issue / PR
+         ("pr view", 0, json.dumps({"commits": [{"committedDate": "2026-11-26T11:45:00Z"}]})),
+         ("pr list", 0, json.dumps([{**pr, "headRefName": "lane/140"}])))
 rows = r.cloud(run=f, now=NOW)
 assert [(x["n"], x["stale"], x["last"], x["pr"]) for x in rows] == [(140, False, "2026-11-26T11:45:00Z", pr["url"])], rows
 assert "--label" in f.calls[0][0] and "cloud" in f.calls[0][0]
-f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, "[]"),
-         ("graphql", 0, json.dumps({"data": {"repository": {"l140": {"target": {"committedDate": "2026-11-26T11:55:00Z"}}}}})))
+BR = lambda d: json.dumps({"commit": {"commit": {"committer": {"date": d}}}})          # #2438: the lane's last commit by REST (branches/lane/<n>), not a GraphQL query
+f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, "[]"), ("branches/lane/140", 0, BR("2026-11-26T11:55:00Z")))
 assert r.cloud(run=f, now=NOW)[0]["last"] == "2026-11-26T11:55:00Z"                       # no PR yet: the lane branch's last commit
-assert sum("graphql" in " ".join(map(str, c[0])) for c in f.calls) == 1 and not any("branches/lane" in " ".join(map(str, c[0])) for c in f.calls), "#911: one query, no REST call per lane"
-f = Fake(("graphql", 0, json.dumps({"data": {"repository": {"l1": {"target": {"committedDate": "d1"}}, "l2": None, "l3": {"target": {"committedDate": "d3"}}}}})))
-assert r.lane_dates([1, 2, 3], run=f) == {1: "d1", 3: "d3"} and len(f.calls) == 1 and r.lane_dates([], run=f) == {} and len(f.calls) == 1, "#911: ONE call for all lanes, none for no lanes"
-assert r.lane_dates([1], run=Fake(("graphql", 1, "boom"))) == {}
+assert not any("graphql" in " ".join(map(str, c[0])) for c in f.calls), "#2438: no GraphQL"
+f = Fake(("branches/lane/1", 0, BR("d1")), ("branches/lane/2", 1, "404"), ("branches/lane/3", 0, BR("d3")))
+assert r.lane_dates([1, 2, 3], run=f) == {1: "d1", 3: "d3"} and len(f.calls) == 3 and r.lane_dates([], run=f) == {} and len(f.calls) == 3, "one REST read per lane, none for no lanes"
+assert r.lane_dates([1], run=Fake(("branches", 1, "boom"))) == {}
 assert r.cloud(run=Fake(("issue list", 1, "error")), now=NOW) == []
 print("ok cloud")
 
@@ -145,7 +148,7 @@ assert r.cloud_lane(iss, {**pr, "mergedAt": None}, "", NOW)["state"] == "working
 assert r.cloud_lane(iss, None, "", NOW, manual=True)["manual"] is True
 f = Fake(("label cloud", 0, json.dumps([iss])), ("label in-progress", 0, json.dumps(inprog)), ("pr list", 0, "[]"))
 assert [(x["n"], x["manual"]) for x in r.cloud(run=f, now=NOW)] == [(140, True), (208, False)]   # 140: no .runs/140
-assert "mergedAt" in " ".join(next(c for c, _ in f.calls if "pr" in c and "list" in c))
+assert any("pr" in c and "list" in c for c, _ in f.calls)          # the PR list is read (REST: mergedAt is always in it, #2438)
 assert [r.active(x) for x in [{"state": "working"}, {"state": "done"}, {"state": "question"}]] == [True, False, True]
 print("ok #263 done/manual")
 
@@ -180,8 +183,8 @@ f = Fake(("--head lane/236", 0, "[]"), ("issue view", 0, json.dumps(run236)),
          ("pr view 243", 0, json.dumps({"number": 243, "headRefName": CL, "state": "OPEN", "url": "https://github.com/igalgerman/oren_study/pull/243", "isDraft": False})))
 st = r.status(236, run=f)
 assert st["state"] == "done" and st["pr"]["number"] == 243, st
-f = Fake(("issue list", 0, json.dumps([iss])), ("pr list", 0, json.dumps([{**pr, "headRefName": "claude/abc", "body": "Fixes #140",
-         "commits": [{"committedDate": "2026-11-26T11:45:00Z"}]}])))
+f = Fake(("issue list", 0, json.dumps([iss])), ("pr view", 0, json.dumps({"commits": [{"committedDate": "2026-11-26T11:45:00Z"}]})),
+         ("pr list", 0, json.dumps([{**pr, "headRefName": "claude/abc", "body": "Fixes #140"}])))
 assert [(x["n"], x["last"], x["pr"]) for x in r.cloud(run=f, now=NOW)] == [(140, "2026-11-26T11:45:00Z", pr["url"])]
 print("ok #246 pr_for")
 
@@ -192,13 +195,13 @@ two = [{"number": 1810, "headRefName": "lane/1614-2", "createdAt": "2026-12-01T1
        {"number": 1815, "headRefName": "lane/1614-3", "createdAt": "2026-12-02T10:00:00Z"},
        {"number": 1700, "headRefName": "lane/16140", "createdAt": "2026-12-03T10:00:00Z"},
        {"number": 1701, "headRefName": "claude/x", "createdAt": "2026-12-03T11:00:00Z"}]
-f = Fake(("--head lane/1614", 0, "[]"), ("--limit 100 --json number,headRefName,createdAt", 0, json.dumps(two[:1] + two[2:])))
+f = Fake(("--head lane/1614", 0, "[]"), ("--limit 100", 0, json.dumps(two[:1] + two[2:])))
 assert r.pr_for(1614, run=f) == (1810, "lane/1614-2")               # lane/1614 merged (no open PR), -2 open
-f = Fake(("--head lane/1614", 0, "[]"), ("--limit 100 --json number,headRefName,createdAt", 0, json.dumps(two)))
+f = Fake(("--head lane/1614", 0, "[]"), ("--limit 100", 0, json.dumps(two)))
 LOG.clear()
 assert r.pr_for(1614, run=f) == (1815, "lane/1614-3")               # two open: the newest head
 assert any("1815" in l and "1810" in l for l in LOG), LOG           # and the line says which
-f = Fake(("--head lane/1614", 0, json.dumps([{"number": 1600, "headRefName": "lane/1614"}])), ("--limit 100 --json number,headRefName,createdAt", 0, json.dumps(two)))
+f = Fake(("--head lane/1614", 0, json.dumps([{"number": 1600, "headRefName": "lane/1614"}])), ("--limit 100", 0, json.dumps(two)))
 assert r.pr_for(1614, run=f) == (1600, "lane/1614")                 # plain lane/<n> still first
 r.log_line = _ll
 print("ok #1811 lane/<n>-<k>")
@@ -211,7 +214,7 @@ f = Fake(("--head lane/2245", 0, json.dumps([OLD])), ("issue view", 0, json.dump
 assert r.pr_for(2245, run=f, state="merged") == (90, "lane/2245")                        # no since: as before
 f = Fake(("--head lane/2245", 0, json.dumps([OLD])), ("issue view", 0, json.dumps({"comments": []})), ("pr list", 0, "[]"))
 assert r.pr_for(2245, run=f, state="merged", merged_since=RUN0) == (None, None)          # merged before this run: not done
-assert "mergedAt" in " ".join(map(str, f.calls[0][0]))                                   # the lookup asks for mergedAt
+# (REST: mergedAt is always in the answer, #2438)
 f = Fake(("--head lane/2245", 0, json.dumps([NEW])))
 assert r.pr_for(2245, run=f, state="merged", merged_since=RUN0) == (95, "lane/2245")     # merged after: done
 print("ok #2245 merged_since")
@@ -442,7 +445,8 @@ print("ok #1579 dropped question")
 class Seq:
     """lane/<n> list answers in order (rc, out); every other call answers an empty list."""
     def __init__(self, *firsts): self.firsts, self.calls = list(firsts), 0
-    def __call__(self, cmd, env=None):
+    def __call__(self, cmd, env=None): return restfake.wrap(self._raw)(cmd)
+    def _raw(self, cmd, env=None):
         line = " ".join(map(str, cmd))
         if "--head lane/" in line:
             self.calls += 1
@@ -487,7 +491,7 @@ def _proc():                                                                    
         return (0, GOT[1]) if ok else (1, why)
     return run
 r._sleep = lambda s: _clock.__setitem__(0, _clock[0] + s + 0.01)                                 # a process sleeps; the shared clock moves
-res = [r.pr_where(2051, run=_proc())[:2] for _ in range(3)]                                      # three processes starting in the same second
+res = [r.pr_where(2051, run=restfake.wrap(_proc()))[:2] for _ in range(3)]                                      # three processes starting in the same second
 assert res == [(2068, "lane/2051")] * 3, res
 r._sleep = _sl
 print("ok #2185 retry-in wait, shared slot")
