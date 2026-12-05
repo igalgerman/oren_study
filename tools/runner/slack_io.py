@@ -398,7 +398,9 @@ def main(argv):
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
-    if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
+    if a.cmd == "dot":
+        queue_as({"op": "dot", "text": a.text}, a.role)
+        print("queued"); return 0      # #2439 the bridge registers the ask under its dq- id when it queues the request
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)

@@ -25,7 +25,9 @@ assert S.main(check=True, root=t, runs=runs, backup_dir=bk, remote=head, starter
 assert S.main(root=t, runs=runs, backup_dir=bk, remote=head, starter=st, clock=lambda: time.time() + 5) == 0 and bk.is_dir()
 assert [c[1] for c in calls] == ["watchdog", "runner", "slack bridge"], calls
 # refusal cases change nothing
-(t / "a.txt").write_text("dirty")
+# #2432: an untracked generated tsconfig.json does not block; a tracked edit refuses and names the file
+(t / "tsconfig.json").write_text("{}"); assert not S.survey(t, runs, remote=head)[0], "untracked file must not block"; (t / "tsconfig.json").unlink()
+(t / "a.txt").write_text("dirty"); assert any("a.txt" in b for b in S.survey(t, runs, remote=head)[0]), "dirty names the file"
 calls.clear(); assert S.main(root=t, runs=runs, backup_dir=bk.parent / "x", remote=head, starter=st) == 1 and not calls and not (bk.parent / "x").exists(), "dirty"
 g(t, "checkout", "--", "a.txt")
 assert S.main(root=t, runs=runs, backup_dir=bk.parent / "x", remote="f" * 40, starter=st) == 1 and not calls, "behind: origin main not in HEAD"
@@ -83,4 +85,8 @@ try:
     finally: S.subprocess.Popen = op; os.environ.pop("RUNNER_RUNS", None)
     assert seen.get("creationflags") == 0x08000200 and "start_new_session" not in seen, seen
 finally: S.IS_NT, S._run, S.os.kill = old
+# #2432: .gitignore names the generated tsconfig files
+root = HERE.parent
+for f in ("tools/mods/oren-model/tsconfig.json", "tools/mods/oren-lanes/tsconfig.json"):
+    assert subprocess.run(["git", "check-ignore", "-q", f], cwd=root).returncode == 0, f + " not ignored"
 print("ok #1881 restart_all")
