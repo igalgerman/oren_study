@@ -22,6 +22,8 @@ ROLES = ("worker", "reviewer", "fix", "tester")
 RUN = subprocess.run                               # tests swap in a fake claude
 _running = globals().get("_running") or {"v": False, "t": 0.0}
 
+STALE_S = 3600     # #2228: a decision older than this is refreshed from the watchdog tick
+
 def _runs():
     import runner as R
     return R.RUNS
@@ -239,6 +241,22 @@ def maybe_start(core, now, background=True):
     if background: threading.Thread(target=go, daemon=True).start()
     else: go()
     return why
+
+def refresh_stale(core, now):
+    """#2228: the watchdog calls this when the run-pass does not (it crashes or backs off, #2185): the last finished step is older than STALE_S ->
+    start one (maybe_start applies its own triggers and retry rules); not started -> the core plan is used and the reason is logged ONCE per stale decision.
+    -> 'started' | 'logged' | None (fresh, or no step ever). Never raises."""
+    try:
+        st = _load("ai_governor_state.json", {})
+        at = st.get("at")
+        if not isinstance(at, (int, float)) or now - at < STALE_S: return None
+        if maybe_start(core, now): return "started"
+        if st.get("stale_logged") != at:
+            st["stale_logged"] = at; _save("ai_governor_state.json", st)
+            log(f"AI governor: decision from {_hm(at)} is {(now - at) / 60:.0f} min old and the run-pass did not refresh it: core plan used", now)
+            return "logged"
+    except Exception: pass
+    return None
 
 def decision_text(core, applied):
     return f"AI governor: {applied['lanes']} lanes, {applied['mode']} ({core.get('ready')} ready)" + \
