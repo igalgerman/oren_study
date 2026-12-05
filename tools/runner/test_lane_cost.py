@@ -7,7 +7,7 @@ import sys, json, time; sys.argv.append("--dry-run")
 from pathlib import Path
 import lane_cost as LC
 import pace as P
-import runner as r
+import runner as r; r.CFG["auto_lanes"] = False      # #2412: this suite tests the old measured-cost / pace / override rules (auto_lanes = false)
 
 H, D = 3600, 86400
 NOW = 1_800_000_000
