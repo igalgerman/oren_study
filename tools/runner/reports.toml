@@ -23,9 +23,7 @@ consumer = "inspector"
 consumed = "file_marker"
 
 [report.game_health_weekly]
-# #1851 (reopened, PC-side runner job, same route): NOT BUILT YET, so `pending` keeps it listed but unchecked. When it lands, drop `pending`;
-# the job writes last_drop (epoch) into .runs/game_health_weekly.json.
-pending = "#1851"
+# #1851: a PC-side runner job (Sunday 20:30), the report goes to the private drop; the job writes last_drop (epoch) into .runs/game_health_weekly.json.
 period_h = 168
 grace_h = 26
 produced = { file = "tools/runner/.runs/game_health_weekly.json", json_key = "last_drop" }

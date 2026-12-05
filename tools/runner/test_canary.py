@@ -48,10 +48,12 @@ assert C.late(run, T0 + 59 * M) is None and C.late(run, T0 + 61 * M) == ("close"
 assert dict(C.STEPS) == {"start": 10, "pr": 30, "review": 20, "merge": 20, "close": 20}
 
 # ---------- fake GitHub ----------
+import restfake
 class GH:
     """Answers gh commands from a little world: the rolling canary issue, maybe its PR; records writes."""
     def __init__(self): self.issue, self.pr, self.verdict, self.calls, self.leftovers, self.p0, self.pr_at = None, None, "", [], [], [], "2099-01-01T00:00:00Z"
-    def __call__(self, cmd, env=None):
+    def __call__(self, cmd, env=None): return restfake.wrap(self._raw)(cmd)      # #2438: remote.py reads by REST; restfake maps it back to the gh answers below
+    def _raw(self, cmd, env=None):
         self.calls.append(cmd)
         line = " ".join(map(str, cmd))
         if cmd[:3] == ["gh", "label", "create"]: return 0, ""
@@ -336,6 +338,6 @@ def _old_run(cmd):
     if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"number": 801, "state": "MERGED", "createdAt": "2026-11-28T12:02:21Z"})
     if cmd[:3] == ["gh", "pr", "list"]: return 0, "[]"
     raise AssertionError(cmd)
-assert _R.find_pr(653, _old_run, state="all", fields="number,state", since="2026-11-28T13:03:00Z") is None, "an earlier run's RESULT PR counted as this run's"
-assert _R.find_pr(653, _old_run, state="all", fields="number,state", since="2026-11-28T12:00:00Z")["number"] == 801
+assert _R.find_pr(653, restfake.wrap(_old_run), state="all", fields="number,state", since="2026-11-28T13:03:00Z") is None, "an earlier run's RESULT PR counted as this run's"
+assert _R.find_pr(653, restfake.wrap(_old_run), state="all", fields="number,state", since="2026-11-28T12:00:00Z")["number"] == 801
 print("canary ok")

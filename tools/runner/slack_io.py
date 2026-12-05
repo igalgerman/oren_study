@@ -124,7 +124,7 @@ class _PingSafe:
 
 class SlackTopicsApi:
     def __init__(self, bot): self.bot = bot
-    def list(self): return api("conversations.list", self.bot, types="public_channel", exclude_archived=True, limit=1000)["channels"]
+    def list(self): return api("conversations.list", self.bot, types="public_channel,private_channel", exclude_archived=True, limit=1000)["channels"]      # #2445 private topic channels are found too (else ensure() tries to create an existing name)
     def create(self, name): return api("conversations.create", self.bot, name=name)["channel"]["id"]
     def archive(self, cid): api("conversations.archive", self.bot, channel=cid)
     def rename(self, cid, name): api("conversations.rename", self.bot, channel=cid, name=name)      # #1900 by id: history and pins stay
@@ -251,6 +251,12 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     br.history = msgs.history if hasattr(msgs, "history") else None; br.readback = msgs.read if hasattr(msgs, "read") else None; br.result = _write_result      # #2074
     try: me = auth() if auth else api("auth.test", conf.bot); br.own_ids = {i for i in (me.get("user_id"), me.get("bot_id")) if i}      # #1896: Slack says which ids are our own app
     except Exception: br.own_ids = set()
+    br.private_channels = tuple(getattr(conf, "private_channels", ()) or ())      # #2425 allow-list; the live check below decides at post time
+    br.chan_names = {n: i for n, i in (("factory-to-dot", conf.dot_channel), ("factory-from-dot", conf.dot_from_channel), ("factory-owner", getattr(conf, "owner_channel", "")), ("owner", getattr(conf, "owner_channel", ""))) if i}
+    def _is_private(ch):
+        c = api("conversations.info", conf.bot, channel=ch)["channel"]
+        return bool(c.get("is_private") or c.get("is_im") or c.get("is_mpim"))
+    br.is_private = _is_private
     br.view = B.PinnedView(msgs, st, names=names) if names else None
     if names: br.threads = T.QuestionThreads(lambda ch, t: msgs.post(ch, t), conf.owner_id, st, flag=_flag, names=names)      # #1857
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
@@ -270,6 +276,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
         return msgs.post(conf.dot_channel, text)
     if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
+    import slack_private_notice as PN; br.private_notice = lambda: PN.run(getattr(topics, "api", None), lambda ch, t: msgs.post(ch, t), br.owner_channel, alarm, clock=clock, marker=RUNS / "slack_private_notice.done")      # #2445
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
@@ -345,6 +352,7 @@ def main(argv):
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
+    rp = sub.add_parser("report"); rp.add_argument("--id", required=True); rp.add_argument("--text", required=True); rp.add_argument("--as", dest="role", default="")      # #2440 a finished report to the private dot channel (numbered parts, receipt when read back)
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
@@ -379,6 +387,7 @@ def main(argv):
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
+    if a.cmd == "report": return queue_wait({"op": "report", "id": a.id, "text": a.text}, a.role)
     if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
     if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
     if a.cmd == "task":
@@ -389,7 +398,9 @@ def main(argv):
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
-    if a.cmd == "dot": queue_as({"op": "dot", "text": a.text}, a.role); print("queued"); return 0
+    if a.cmd == "dot":
+        queue_as({"op": "dot", "text": a.text}, a.role)
+        print("queued"); return 0      # #2439 the bridge registers the ask under its dq- id when it queues the request
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)
