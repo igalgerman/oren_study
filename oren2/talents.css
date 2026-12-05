@@ -590,3 +590,10 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 
 /* #2216 K3: friendly signal for a tap on a dead area of the hub */
 .gdoors.nudge .gdoor{animation:dnudge .5s ease-in-out}@keyframes dnudge{0%,100%{transform:none}25%{transform:translateY(-8px)}50%{transform:none}75%{transform:translateY(-4px)}}
+
+/* #2387 control states: tapped / loading / not available */
+[data-state=tapped]{transform:scale(.96);filter:brightness(.92)}
+[data-state=loading]{opacity:.7;cursor:progress}
+[data-state=na]{opacity:.55;animation:fshake .3s}
+@keyframes fshake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.rskill{margin:6px 0;font-size:20px}
