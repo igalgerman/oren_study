@@ -8,3 +8,10 @@ Running lanes are split by type from the lane's own stage: a cloud review, fix o
 **Knobs (owner override, `tools/runner/config.toml`):** `governor_floor` (lowest lanes while work is ready), `governor_ceiling` (highest), `usage_pace_daily` (the target, points of the week meter per day).
 A manual cap (`override.json`: lanes N / fast / save) always has an expiry (`until`, `until_reset` or `until_merged`); the log prints "NO EXPIRY" if one lacks it.
 The hourly lanes line (Slack + Dot, `governor hourly:`) is built from this log: allowed, running, reason, week projection.
+
+## Running above allowed, burn by role, version stamp (#2461)
+- **Alarm** `GOVERNOR-OVER-ALLOWED` (watchdog, Slack and Dot, no Telegram): running work above allowed lanes plus the express lanes in use for 15 min; lists what runs; once per hour. The governor still only gates new starts.
+- **Decision log** fields: `burn_by_role` (week %, last 24 h, from usage_entities; control sessions and reviewers included), `over_p0` ("over allowed by P0 rule: n of the extra lanes (express_lanes), these issues"). Express runs count in `running`.
+- **State line** ends with `governor <commit> loaded HH:MM` (which hot-reloaded copy decides).
+- A manual cap with no expiry cannot raise lanes above the formula (the state line says it is ignored).
+- Open: whether reviewers and control sessions also obey the pace (point 4) is a decision, not built here.
