@@ -106,5 +106,5 @@ const ev = s => Function('return ' + strip(s).replace(/−/g, '-').replace(/×/g
     if (r.off) return r.off + ' button(s) outside the screen'; if (r.main > 1) return r.main + ' main buttons: ' + r.names; if (r.noNik.length) return 'text without nikud: ' + r.noNik.join(' / '); return true; });
   res.push(W.walkLine('#745 loop screens: buttons inside the viewport, one main button, Hebrew with nikud', w));
   ok('no page error', !errs.length, errs.slice(0, 2).join(' | '));
-  console.log(res.join('\n')); await b.close(); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
-})().catch(e => { console.log(res.join('\n') + '\nFAIL suite crashed — ' + e.stack.split('\n').slice(0,3).join(' ')); process.exit(1); });
+  await b.close(); L.finish('loops-' + L.variant, res); process.exit(process.exitCode || 0);
+})().catch(e => { res.push('FAIL suite crashed — ' + e.stack.split('\n').slice(0,3).join(' ')); L.finish('loops-' + L.variant, res); process.exit(1); });
