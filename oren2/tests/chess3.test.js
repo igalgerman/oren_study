@@ -123,6 +123,17 @@ ok('kid text: positive tone (no "wrong", no scolding)', KIDT.every(t => !/לא �
         ok('a legal move that does not force the win is refused kindly, the board stays and the puzzle goes on', refused.none || (refused.i === i0 && refused.msg.includes('נַסֵּה') && refused.fen === f0), JSON.stringify(refused));
         hintDone = true;
       }
+      if (id === 'chess-qmate' && k === 0) {
+        // #2275 a dead tap (no piece chosen yet, empty or black square) gives a short friendly signal and changes nothing; a white piece still selects
+        const f0 = await fenOf(); const i0 = await quizI();
+        const r = await p.evaluate(() => { const c = window.CHESS.cur; const dead = []; for (let s = 0; s < 64; s++) { const x = c.pos.b[s]; if (!x || x === x.toLowerCase()) dead.push(s); }
+          const msg = () => document.querySelector('#sTal .czmsg'); const out = [];
+          for (const s of dead.slice(0, 3)) { msg().textContent = ''; document.querySelector(`#sTal .cq[data-s="${s}"]`).click(); out.push(msg().textContent); }
+          const w = c.pos.b.findIndex(x => x && x === x.toUpperCase()); document.querySelector(`#sTal .cq[data-s="${w}"]`).click();
+          return { out, sel: document.querySelectorAll('#sTal .cq.sel').length, want: window.CHESS.DEAD_MSG }; });
+        ok('chess-qmate: a tap on an empty or black square before choosing a piece gives the friendly signal, the board stays, a white piece still selects', r.out.length === 3 && r.out.every(m => m === r.want && m.includes('כְּלִי')) && r.sel === 1 && (await fenOf()) === f0 && (await quizI()) === i0, JSON.stringify(r));
+        await p.evaluate(() => document.querySelector('#sTal .cq.sel').click());
+      }
       if (id === 'chess-stale' && k === 0) {
         // a stalemating move is shown, explained gently (no scolding), then taken back; the puzzle goes on
         const f0 = await fenOf(); const i0 = await quizI();
