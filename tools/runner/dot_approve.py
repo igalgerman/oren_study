@@ -21,7 +21,7 @@ CODE_S = 30 * 60
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0/O/1/I: the owner types it by hand
 ACTION_MAX = 200
 PLAIN_KINDS = ("merge_ok", "keep_question", "design_override", "parent_action")                # #2197 plain decisions: a one-time code may approve them
-PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= the enabled safe entries of tools/parent_actions.py, checked by test)
+PARENT_ACTIONS = ("pause_today", "pause_timed", "resume_today")      # #2330 the only parent actions a code may approve (= the enabled safe entries of tools/parent_actions.py, checked by test)
 HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
 OPTIONS_MAX = 4
 HARD_LINE = "Not through the dot: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). It goes through the owner script or the console."

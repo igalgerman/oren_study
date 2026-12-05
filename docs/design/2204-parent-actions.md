@@ -1,6 +1,7 @@
 # #2204 Parent actions and play management: inventory, design, study
 
 Status: design note + first safe slice. Local and synthetic only: no production permission, no write key, no real play data, no live change.
+Slice 2 (#2399): pause_timed, next_by_topic, preview in the same module.
 Code of the slice: `tools/parent_actions.py` (catalog + validator), test `tools/test_parent_actions.py`. Neutral text: "the kid", "the parent", "the Dot".
 
 ## 1. Inventory: the parent commands that exist today

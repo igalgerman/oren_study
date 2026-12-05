@@ -76,7 +76,8 @@ print("ok replay")
 # 6. higher-impact actions need an explicit confirm and are not executable in this slice
 cat = PA.catalog()
 assert cat["pause_today"]["tier"] == "safe" and cat["pause_today"]["enabled"] is True
-assert [k for k, e in cat.items() if e["enabled"]] == ["pause_today", "resume_today"], "only the pause / resume pair is enabled (#2330)"
+assert [k for k, e in cat.items() if e["enabled"]] == ["pause_today", "pause_timed", "next_by_topic", "resume_today"], "only pause / timed pause / next-by-topic / resume are enabled (#2330, #2399)"
+assert cat["change_plan"]["enabled"] is False
 assert any(e["tier"] == "confirm" for e in cat.values()) and all("undo" in e for e in cat.values())
 s = fresh()
 rc = PA.execute(req("change_plan", {"op": "drop", "mission": "m1"}), s, day=DAY, now=1)
@@ -89,7 +90,7 @@ for w in ("token", "secret", "password", "key=", "@"):
     assert w not in blob, w
 
 
-# ================= #2330 Dot write path: pause_today / resume_today after the owner one-time code =================
+# ================= #2330 Dot write path: pause_today / resume_today after the owner one-time code ==========
 # `approvals` is the state dict of tools/runner/dot_approve.Approvals (key = request id). A counted code = state done, dot_ok, owner_ok, kind parent_action,
 # answer = the exact action. Here a hand-made record; test_dot_approve.py runs the same flow through the real Approvals.
 def appr(action="pause_today", rid="r1", **kw):
@@ -188,4 +189,60 @@ print("ok audit")
 for f in ("parent_actions.py", "test_parent_actions.py"):
     txt = (Path(__file__).resolve().parent / f).read_text(encoding="utf-8")
     assert not re.search(r"(sk-[A-Za-z0-9]{16,}|xox[abp]-|ghp_[A-Za-z0-9]{20,}|Bearer [A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,})", txt), f
+# 14. #2399 timed pause: resumes by itself at the set time (synthetic clock), exact undo ends it early
+T0 = 10000
+s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}      # a value that exists before: undo must put it back
+rc = PA.execute(req("pause_timed", {"minutes": 30}), s, day=DAY, now=T0)
+assert rc["ok"] is True and rc["undo"] == "resume_today", rc
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 7} and s["set"]["lim"]["resume_at"] == T0 + 1800
+PA.tick(s, day=DAY, now=T0 + 1799)
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 7}, "still paused one second before the time"
+PA.tick(s, day=DAY, now=T0 + 1800)
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 99} and "resume_at" not in s["set"]["lim"], "resumed by itself"
+s = fresh()
+PA.execute(req("pause_timed", {"minutes": 30}), s, day=DAY, now=T0)
+ur = PA.undo("r1", s, day=DAY, now=T0 + 60)
+assert ur["ok"] is True and s["set"]["lim"]["today"] is None and "resume_at" not in s["set"]["lim"], ur
+PA.tick(s, day=DAY, now=T0 + 9999)
+assert s["set"]["lim"]["today"] is None            # the timer is gone: nothing fires later
+for bad in [0, 241, "30", None, 1.5, True]:
+    s = fresh(); assert PA.execute(req("pause_timed", {"minutes": bad}), s, day=DAY, now=T0)["ok"] is False
+    assert s["set"]["lim"]["today"] is None
+print("ok timed pause")
+
+# 15. #2399 next by topic: picks a mission of that topic; an unknown topic is refused with a reason
+def plan_state():
+    s = fresh()
+    s["topics"] = {"add": ["a1", "a2"], "shapes": ["s1"]}
+    s["set"]["plan"] = ["x1", "a1", "x2"]
+    s["set"]["done"] = ["a1"]
+    return s
+s = plan_state()
+assert PA.execute(req("next_by_topic", {"topic": "add"}), s, day=DAY, now=1)["reason"] == "confirm_required"
+assert s["set"]["plan"] == ["x1", "a1", "x2"]
+s = plan_state()
+rc = PA.execute(req("next_by_topic", {"topic": "add"}), s, day=DAY, now=2, confirmed=True)
+assert rc["ok"] is True and s["set"]["plan"][0] == "a2", s["set"]["plan"]      # a1 is done, so a2
+assert PA.undo("r1", s, day=DAY, now=3)["ok"] is True and s["set"]["plan"] == ["x1", "a1", "x2"]
+s = plan_state(); before = snap(s)
+rc = PA.execute(req("next_by_topic", {"topic": "music"}), s, day=DAY, now=2, confirmed=True)
+assert rc["ok"] is False and rc["reason"] == "unknown_topic" and s["set"]["plan"] == before["set"]["plan"]
+s = plan_state(); s["set"]["done"] = ["a1", "a2"]
+rc = PA.execute(req("next_by_topic", {"topic": "add"}), s, day=DAY, now=2, confirmed=True)
+assert rc["ok"] is False and rc["reason"] == "no_mission_left"
+print("ok next by topic")
+
+# 16. #2399 plan preview changes nothing; applying gives the same plan as the preview
+s = plan_state(); before = snap(s)
+pv = PA.preview(req("next_by_topic", {"topic": "shapes"}), s, day=DAY, now=5)
+assert pv["ok"] is True and pv["plan"][0] == "s1" and s == before, "preview must not touch the state (audit included)"
+rc = PA.execute(req("next_by_topic", {"topic": "shapes"}), s, day=DAY, now=5, confirmed=True)
+assert rc["ok"] is True and s["set"]["plan"] == pv["plan"]
+pv = PA.preview(req("next_by_topic", {"topic": "music"}), plan_state(), day=DAY, now=5)
+assert pv["ok"] is False and pv["reason"] == "unknown_topic"
+assert PA.preview(req("pause_timed", {"minutes": 5}), fresh(), day=DAY, now=5)["ok"] is False   # preview is for plan changes only
+print("ok plan preview")
+
+# 17. nothing else got enabled by accident
+assert sorted(k for k, e in PA.catalog().items() if e["enabled"]) == ["next_by_topic", "pause_timed", "pause_today", "resume_today"]
 print("ALL OK")

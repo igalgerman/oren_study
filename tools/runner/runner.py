@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -2771,16 +2771,25 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
-        if (blocked := real_gh_blocked(cmd, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
-        argv = [test_gh_path(cmd, env_), *cmd[1:]] if _test_gh_guarded(cmd) else cmd   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
-        try:
-            p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
-        except subprocess.TimeoutExpired:
-            if not cap and left is None: raise
-            if is_gh and cap: ghcache._TICK.gh_down = True
-            return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
-        return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        def one(cmd_):
+            if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
+            argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
+            try:
+                p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
+            except subprocess.TimeoutExpired:
+                if not cap and left is None: raise
+                if is_gh and cap: ghcache._TICK.gh_down = True
+                return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"
+            return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        def _cond_rest(c_):
+            l_ = list(c_)                                  # ONE list: call() puts -i / -H on it and one() runs it as it is
+            return ghcache.call(l_, lambda: one(l_), who="owner")
+        if is_gh and (rest := pr_rest.parse(cmd)):         # #2274: gh's own GraphQL for commits/comments/files/checks asks for >500,000 nodes: REST instead
+            rc_, out_ = pr_rest.view(*rest, _cond_rest, default_repo=cur_repo())   # #2289: the REST pages are conditional reads (ETag: a 304 is free)
+            return rc_, redact(out_)
+        return one(cmd)
+    if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
     if log:
