@@ -844,5 +844,14 @@ def main(argv):
         return 0 if got else 1
     print(__doc__); return 2
 
+READ_CMDS = ("open", "gate")      # #2270: the read commands of the CLI
+
+def cli_reads(argv):
+    """#2270: True when this command line only READS (open, gate, also `gate project#n` and `--repo X open`): it runs in ghcache.cli_mode."""
+    a = list(argv)
+    if a[:1] == ["--repo"]: a = a[2:]
+    return bool(a) and a[0] in READ_CMDS
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    with (ghcache.cli_mode() if cli_reads(sys.argv[1:]) else contextlib.nullcontext()):    # #2270: a limited GitHub never holds the CLI for minutes
+        sys.exit(main(sys.argv[1:]))

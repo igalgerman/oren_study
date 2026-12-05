@@ -909,3 +909,8 @@ assert OQ.merge_state(72, [chat2, fin2], [rq2, dq2]) == "open", "#2114: answer o
 assert OQ.merge_state(72, [], [rq2, dq2]) == "closed", "#2114: unanswered stays closed"
 assert OQ.merge_state(72, [], [rq2]) == "none", "#2114: a header-only reviewer question alone is no merge gate"
 print("ok owner_q #2114 merge_state matches questions like gate()")
+
+# #2270: the read commands run in ghcache.cli_mode (no rate-limit sleeps, a short deadline); writes do not
+assert OQ.cli_reads(["open"]) and OQ.cli_reads(["gate", "#5"]) and OQ.cli_reads(["gate", "game#5"]) and OQ.cli_reads(["--repo", "game", "open"])
+assert not OQ.cli_reads(["ask", "k", "t"]) and not OQ.cli_reads([]) and not OQ.cli_reads(["answered", "k"])
+print("ok owner_q #2270 cli read mode")
