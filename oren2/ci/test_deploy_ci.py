@@ -379,13 +379,20 @@ def cfg(pdb, pkv, vdb, vkv):
 assert d.preview_bound(cfg("id1", "kvprod", "idB", "kvB").get("deployment_configs"))[0]
 for bad_cfg in (cfg("id1", "kvprod", "id1", "kvB"), cfg("id1", "kvprod", "idB", "kvprod"), cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "")):
     ok_, line = d.preview_bound(bad_cfg["deployment_configs"]); assert not ok_ and "id1" not in line and "kvprod" not in line, (bad_cfg, line)
-os.environ.update(BR); os.environ.pop("PREVIEW", None)
+os.environ.update(BR); os.environ.pop("PREVIEW", None); os.environ["PREVIEWGUARD_WAIT"] = "0"   # a refusal is final at once in the test
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idB", "kvB")}; assert d.main(["previewguard"]) == 0
+# #2268: a config read half-written (another PR's preview PATCHing at the same moment) is read again; it passes once it is right
+_reads = [cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "kvB")]
+_real_cf, _sleep = d._cf, d.time.sleep
+d._cf = lambda path, tok, *a, **k: {"result": _reads.pop(0) if len(_reads) > 1 else _reads[0]}; d.time.sleep = lambda s: None
+assert d.previewguard({"PREVIEWGUARD_WAIT": "10"})[0] and not _reads[1:]
+_reads[:] = [cfg("id1", "kvprod", "", "kvB")]; assert d.previewguard({"PREVIEWGUARD_WAIT": "0"})[0] is False   # never right: still refused
+d._cf, d.time.sleep = _real_cf, _sleep
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "id1", "kvprod")}; assert d.main(["previewguard"]) == 1          # preview bound to production: refused
 CF["projects"] = {}; assert d.main(["previewguard"]) == 1                                                            # unreadable / empty: refused (never deploys on a guess)
 for k in BR:
     if k not in env: os.environ.pop(k, None)
-os.environ.pop("DEPLOY_BRANCH", None)
+os.environ.pop("DEPLOY_BRANCH", None); os.environ.pop("PREVIEWGUARD_WAIT", None)
 # deploy.sh: a branch preview always binds its own database, and the guard runs right before the deployment
 dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh")).read()
 assert "previewguard" in dsh and dsh.index("previewguard") < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh: the preview guard runs before the deployment"
