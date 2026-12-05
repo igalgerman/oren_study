@@ -99,5 +99,28 @@ const r3=await p.evaluate(src=>{const O=window.__oren4,M=window.STORYMIX,LN=wind
  if(old)bad.push('fallback still uses scene things '+old);{let sc=0,all=0;for(let i=0;i<300;i++){all++;if(LN.wordQ(3).tid.startsWith('sc-'))sc++;}if(sc)bad.push('learn fallback '+sc);M.thing=()=>M.THING['1.2'];sc=0;for(let i=0;i<300;i++)if(LN.wordQ(3).tid.startsWith('sc-'))sc++;if(sc<50||sc>150)bad.push('learn story share '+sc+'/300');}
  M.thing=was;const fish=(()=>{const s0=O.save.mix;O.save.mix={c:1,s:2};const t=M.thing();O.save.mix=s0;return t&&t[1];})();if(fish!=='דָּגִים')bad.push('scene 1.2 thing '+fish);
  return {bad:[...new Set(bad)].slice(0,10),share:Math.round(100*used/Math.max(1,n))};},RANDOM.source);
+/* #2263 optional visual bridge into three-digit place value: worked example + one guided attempt, only as a hint (on request or after a wrong answer) */
+const r4=await p.evaluate(()=>{const O=window.__oren4,bad=[];const NIK=/[\u05B0-\u05C7]/;const u=O.ALLU.find(x=>x.id==='num-pv3');let seen=0;
+ const box=document.createElement('div');document.body.appendChild(box);
+ for(let i=0;i<60;i++){const q=u.gen(i);if(q.k!=='word')continue;seen++;
+  const plain=O.questionHTML?O.questionHTML(q,false,false):'';if(/pvb/.test(plain))bad.push('bridge on the normal path');
+  const h1=O.hintHTML(q,1);if(!/class="pvb"/.test(h1)){bad.push('no bridge in hint 1 '+q.tx);continue;}
+  box.innerHTML=h1;const b=box.querySelector('.pvb');const n=+b.dataset.n;
+  if(!(n>=100&&n<=999))bad.push('bridge number '+n);
+  if(!b.querySelector('.pvex'))bad.push('no worked example');
+  const chips=[...b.querySelectorAll('.pvc')];if(chips.length!==3)bad.push('chips '+chips.length);
+  if(!NIK.test(b.textContent))bad.push('no nikud');
+  if(b.classList.contains('done'))bad.push('done before attempt');
+  chips[1].click();if(b.querySelectorAll('.pvc.on').length)bad.push('out-of-order tap counted');
+  chips.forEach(c=>c.click());
+  const vals=chips.map(c=>+c.dataset.v);if(vals.join()!==[Math.floor(n/100)*100,Math.floor(n%100/10)*10,n%10].join())bad.push('values '+vals+' of '+n);
+  if(!b.classList.contains('done'))bad.push('attempt not finished');
+  if(!new RegExp('\\b'+n+'\\b').test(b.textContent))bad.push('sum not shown');
+  const h2=O.hintHTML(q,2);if(/pvb/.test(h2))bad.push('bridge also in hint 2');}
+ if(seen<20)bad.push('few pv3 word questions '+seen);
+ const u2=O.ALLU.find(x=>x.id==='num-pv2');for(let i=0;i<20;i++){const q=u2.gen(i);if(/pvb/.test(O.hintHTML(q,1)))bad.push('bridge on two-digit');}
+ const HT=new Set(window.HELP_TEXTS||[]);for(const t of Object.values(O.PVB||{}))if(!HT.has(t))bad.push('not in pregen list: '+t);
+ if(!O.PVB)bad.push('no PVB texts');
+ return {bad:[...new Set(bad)].slice(0,10)};});
 await b.close();
-L.finish('math-logic',[(r3.bad.length===0&&r3.share>=30?'PASS':'FAIL')+` #416 word problems count the story scene's thing (${r3.share}% of core word questions), old things without one, pregen leaves them to on-demand voice`+(r3.bad.length?' — '+r3.bad.join(' | '):''),(r2.cnt===0?'PASS':'FAIL')+' #415 mistake classifier, #417 ten-frame, #418 coins logic + prices said as words ('+r2.ex.join(' / ')+')'+(r2.cnt?' — '+r2.bad.join(' | '):''),(r.cnt===0?'PASS':'FAIL')+` all generated math questions valid (${r.n} checked across ${r.levels} levels)`+(r.cnt?' — '+r.bad.join(' | '):''),(errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,3).join(' | ')]);})();
+L.finish('math-logic',[(r4.bad.length===0?'PASS':'FAIL')+' #2263 three-digit place-value bridge: only in the hint, example + guided attempt, nikud'+(r4.bad.length?' — '+r4.bad.join(' | '):''),(r3.bad.length===0&&r3.share>=30?'PASS':'FAIL')+` #416 word problems count the story scene's thing (${r3.share}% of core word questions), old things without one, pregen leaves them to on-demand voice`+(r3.bad.length?' — '+r3.bad.join(' | '):''),(r2.cnt===0?'PASS':'FAIL')+' #415 mistake classifier, #417 ten-frame, #418 coins logic + prices said as words ('+r2.ex.join(' / ')+')'+(r2.cnt?' — '+r2.bad.join(' | '):''),(r.cnt===0?'PASS':'FAIL')+` all generated math questions valid (${r.n} checked across ${r.levels} levels)`+(r.cnt?' — '+r.bad.join(' | '):''),(errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,3).join(' | ')]);})();

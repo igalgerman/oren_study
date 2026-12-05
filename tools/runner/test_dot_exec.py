@@ -71,12 +71,12 @@ import json, subprocess, time
 RUNS = Path(tempfile.mkdtemp(prefix="dotexec-runs-")); os.environ["RUNNER_RUNS"] = str(RUNS)
 def put(name, d): (RUNS / name).write_text(json.dumps(d), encoding="utf-8")
 now = time.time()
-put("board.json", {"at": int(now) - 5, "lanes": {"issues": [9001]}, "plan": {"allowed": 2, "busy": 1}, "pass": {"at": int(now) - 7200, "ready": 41, "idle_cause": ""}, "prs": []})
+put("board.json", {"at": int(now) - 5, "lanes": {"issues": [9001]}, "plan": {"allowed": 2, "busy": 1}, "pass": {"at": int(now) - 7200, "ready": 7777, "idle_cause": ""}, "prs": []})
 import dot_snapshot as S
 t = S.snapshot(now=now)
-assert "ready queue stale (age" in t and "41" not in t, f"an old ready count is never shown: {t}"
-put("board.json", {"at": int(now) - 5, "lanes": {"issues": [9001]}, "plan": {"allowed": 2, "busy": 1}, "pass": {"at": int(now) - 30, "ready": 41, "idle_cause": ""}, "prs": []})
-assert "ready: 41" in S.snapshot(now=now), "a fresh ready count is shown"
+assert "ready queue stale (age" in t and "7777" not in t, f"an old ready count is never shown: {t}"
+put("board.json", {"at": int(now) - 5, "lanes": {"issues": [9001]}, "plan": {"allowed": 2, "busy": 1}, "pass": {"at": int(now) - 30, "ready": 7777, "idle_cause": ""}, "prs": []})
+assert "ready: 7777" in S.snapshot(now=now), "a fresh ready count is shown"
 
 # ---- #2279 synthetic read through the real path: bridge -> dot_exec -> dot_ops -> dot_reads.py subprocess (synthetic files, a gh shim that records any call) ----
 shim = Path(tempfile.mkdtemp(prefix="ghshim-")); mark = shim / "gh-called"
