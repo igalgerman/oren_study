@@ -8,6 +8,8 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 sys.argv.append("--dry-run")
 import tester
 import runner as R, merge as MG, merge_rules as MR, mergegap
+import fakegh
+fakegh.install()          # #1161: merge_block reads through run(); a fake gh on PATH, never the real one
 
 H = "a" * 40
 T0DIFF = "diff --git a/oren2/x.js b/oren2/x.js\n+++ b/oren2/x.js\n+let a = 1\n"

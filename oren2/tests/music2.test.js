@@ -194,6 +194,43 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   }
   ok('bass-clef level uses the lower octave (C3–C4)', await p.evaluate(() => { const r = window.MUSIC2.READ[4]; return r.clef === 'bass' && r.pool[0] === -7; }));
 
+  // ---- #1078 ear training: a gentle first entry, an easy first level, a climb only after success ----
+  // (no play data anywhere here: a fresh browser save, made-up levels, nothing read from or written to a fixture)
+  ok('#1078 ear: the first level has a big pitch gap, the later high/low level a much finer one', E.EARGAP && E.EARGAP['hl-big'][0] >= 10 && E.EARGAP['hl-big'][1] <= 12 && E.EARGAP['hl-big'][0] > E.EARGAP['hl-small'][1] + 4, JSON.stringify(E.EARGAP));
+  const lv1 = await p.evaluate(() => { window.MUSIC2.setLevel('ear', 1); const qs = [...Array(20)].flatMap(() => window.MUSIC2.earQs()); return { n: qs.length, kinds: [...new Set(qs.map(q => q.k))], opts: [...new Set(qs.map(q => q.opts.length))], gaps: [...new Set(qs.map(q => Math.abs(q.b - q.a)))].sort((x, y) => x - y), ok: qs.every(q => (q.b > q.a) === (q.ans === 0)), lo: Math.min(...qs.map(q => Math.min(q.a, q.b))), hi: Math.max(...qs.map(q => Math.max(q.a, q.b))) }; });
+  ok('#1078 ear level 1: only high-or-low (2 choices), the two notes always far apart, the answer matches the pitches', lv1.kinds.join() === 'choice' && lv1.opts.join() === '2' && lv1.gaps[0] >= 10 && lv1.ok && lv1.lo >= 48 && lv1.hi <= 84, JSON.stringify(lv1));
+  // a kid already on a later level (same-or-different, which note) never gets the high-or-low explanation
+  // first entry: the voice explains, ONE example plays, only then the first question
+  for (const lv of [2, 4]) {
+    await p.evaluate(lv => { document.querySelector('#ov').hidden = true; window.__lessons = true; window.MUSIC2.setLevel('ear', lv); window.TAL.ACT['mus2-ear'].run(() => {}); }, lv); await L.sleep(400);
+    const lc = await p.evaluate(() => ({ card: !!document.querySelector('#sTal .lccard'), q: document.querySelectorAll('#sTal .m2 .chb').length, seen: window.LESSONS.seen('mus-ear') }));
+    ok('#1078 ear level ' + lv + ': a fresh save goes straight to the question, no high-or-low lesson card', !lc.card && lc.q >= 2 && !lc.seen, JSON.stringify(lc));
+  }
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.__lessons = true; window.__played = []; const T = window.TAL, pm = T.playMidi; T.playMidi = function (m) { window.__played.push(m); return pm.apply(this, arguments); }; window.MUSIC2.setLevel('ear', 1); window.TAL.ACT['mus2-ear'].run(() => {}); }); await L.sleep(400);
+  const ec1 = await p.evaluate(() => { const s = document.querySelector('#sTal'), c = s.querySelector('.lccard'); return { card: !!c, t: c ? c.querySelector('.sent').textContent : '', said: window.OREN.sayNow || '', q: s.querySelectorAll('.m2 .chb').length, played: window.__played.length, cards: ((window.LESSONS.DEF['mus-ear'] || {}).cards || []).length, go: s.querySelectorAll('.lcgo').length }; });
+  ok('#1078 ear, first entry: an explanation card (Hebrew with nikud, spoken) comes before any question, and no sound yet', ec1.card && /[֑-ׇ]/.test(ec1.t) && /צְלִילִים/.test(ec1.t) && /גָּבוֹהַּ/.test(ec1.t) && !!ec1.said && ec1.q === 0 && ec1.played === 0 && ec1.go === 1, JSON.stringify(ec1));
+  ok('#1078 ear lesson: just two cards (explain, then one example)', ec1.cards === 2, JSON.stringify(ec1));
+  await p.locator('#sTal .lcgo').click(); await L.sleep(300);
+  for (let k = 0; k < 60 && (await p.evaluate(() => window.__played.length)) < 2; k++) await L.sleep(300);   // the example plays after the voice has read the card (an estimate of a few seconds without a real voice)
+  await L.sleep(500);
+  const ec2 = await p.evaluate(() => ({ played: window.__played.slice(), card: !!document.querySelector('#sTal .lccard'), q: document.querySelectorAll('#sTal .m2 .chb').length, said: window.OREN.sayNow || '' }));
+  ok('#1078 ear, first entry: the example is exactly two notes (low, then high), played before the first question', ec2.played.length === 2 && ec2.played[1] > ec2.played[0] && ec2.card && ec2.q === 0 && !!ec2.said, JSON.stringify(ec2));
+  await p.locator('#sTal .lcgo').click(); await L.sleep(300);
+  ok('#1078 ear, after the example: the first question (2 big choices)', await p.evaluate(() => document.querySelectorAll('#sTal .m2 .chb').length === 2 && !document.querySelector('#sTal .lccard')));
+  ok('#1078 ear: the explanation is marked as seen', await p.evaluate(() => window.LESSONS.seen('mus-ear')));
+  await p.evaluate(() => { window.__played = []; document.querySelector('#ov').hidden = true; window.TAL.ACT['mus2-ear'].run(() => {}); }); await L.sleep(500);
+  const ec3 = await p.evaluate(() => ({ card: !!document.querySelector('#sTal .lccard'), q: document.querySelectorAll('#sTal .m2 .chb').length, played: window.__played.length }));
+  ok('#1078 ear, second entry: no explanation, the question comes at once (only its own pair of notes plays)', !ec3.card && ec3.q === 2 && ec3.played === 2, JSON.stringify(ec3));
+  await p.evaluate(() => { window.__lessons = false; });
+  // the climb: a round of wrong answers keeps the level; a round of right answers moves up one level
+  const wrongAll = () => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); const b = c && [...c.children].find((x, k) => k !== q.ans && !x.disabled); if (b) b.click(); };
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.MUSIC2.setLevel('ear', 1); window.TAL.ACT['mus2-ear'].run(() => {}); }); await L.sleep(250);
+  ok('#1078 ear level 1: a round of wrong answers ends', await playThrough('ear', 'mus2-ear', wrongAll));
+  ok('#1078 ear: after a weak round he stays on level 1 (no climb without success)', await p.evaluate(() => window.MUSIC2.ST().ear === 1));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus2-ear'].run(() => {}); }); await L.sleep(250);
+  ok('#1078 ear level 1: a round of right answers ends', await playThrough('ear', 'mus2-ear', () => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); if (c && c.children[q.ans]) c.children[q.ans].click(); }));
+  ok('#1078 ear: after success he moves up exactly one level', await p.evaluate(() => window.MUSIC2.ST().ear === 2));
+
   // ---- ear training: all 5 levels ----
   for (let lv = 1; lv <= 5; lv++) {
     await p.evaluate(lv => { document.querySelector('#ov').hidden = true; window.MUSIC2.setLevel('ear', lv); window.__freqs = []; window.TAL.ACT['mus2-ear'].run(() => {}); }, lv); await L.sleep(250);

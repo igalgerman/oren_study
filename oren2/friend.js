@@ -200,6 +200,18 @@ function ezSet(id,lv,a){O.track&&O.track('ez',{m:String(id||''),a});/* #1073 the
   else if(LN&&LN.state)try{const st=LN.state(),sk=id==='ln-math'?(st.rc||[]).find(x=>(LN.DRILL_IDS||[]).includes(x)):'a:'+id,k=sk&&st.k[sk];
     if(k&&!k.lk){const l=Math.max(1,Math.min(LN.maxLv(sk),(k.l|0||1)+(a==='h'?-1:1)));if(l!==k.l)LN.setLevel(sk,l);}}catch(e){}
   if(DL&&DL.add){const d=new Date();DL.add(O.today(),[d.getHours()*60+d.getMinutes(),lv?'lv:'+lv.id:id,0,0,0,0,'f',{ez:a}]);}O.persist();}
+/* #1077 after LEAVING an activity (not after finishing it: that has its own result card with the easy / hard question): one tiny optional strip "did you like it?"
+   with 👍 / 👎, never a blocking card, no voice. At most 3 a day, once per activity per day; it goes by itself after a while, when he taps, or when the next screen / activity opens.
+   The answer is one 'like' event (m = mission id, a = y | n); nothing else is stored. */
+const LIKE={q:'אָהַבְתָּ?',MAX:3,SHOW_MS:12000};FR.LIKE=LIKE;
+let likeEl=null;const likeOff=()=>{if(likeEl){likeEl.remove();likeEl=null;}};
+O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.classList.contains('hlocked')||document.querySelector('.tlock,.hlock'))return;
+  const d=O.today(),k=S.lk&&S.lk.d===d?S.lk:(S.lk={d,n:0,ids:[]});if(k.n>=LIKE.MAX||k.ids.includes(id))return;k.n++;k.ids.push(id);O.persist();
+  setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
+    [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
+      b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
+    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
    #410 once per path (save.frtch = the path): the friend makes a funny mistake on something the kid knows (KNOW: known), one tap

@@ -80,8 +80,7 @@ acts, calls, alarms, _ = run_tick([pr(1, head="b" * 40)], merge_rc={1: (1, "REFU
 assert len(alarms) == 1                                                                   # a new head is a new alarm
 # held PRs: named, never merged by the sweep (tier-r, tester, usage/blocked)
 acts, calls, alarms, _ = run_tick([pr(1, labels=["owner-merge"]), pr(2, level="T2", files=("oren2/a.js",))], issues=[(3, ["blocked"])])
-assert calls == [] and len(alarms) == 2, (calls, alarms)
-assert any("owner" in a[2] for a in alarms) and any("tester" in a[2] for a in alarms), alarms
+assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (calls, alarms)     # #2132: Tier R is not named at 30 min any more (own step below)
 # auto-merge armed 30+ min ago and still open: no second arming, the blocker is named
 acts, calls, alarms, _ = run_tick([pr(1, auto=True)])
 assert calls == [] and len(alarms) == 1 and "auto-merge" in alarms[0][2], (calls, alarms)
@@ -92,4 +91,33 @@ import merge as M, inspect
 assert "R.merge_block" in inspect.getsource(M.merge_pr)
 src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
+# ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----
+def tr_tick(prs, gate, state_keep=False):
+    cards, calls, alarms = [], [], []
+    path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
+    if not state_keep and path.exists(): path.unlink()
+    gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW,
+            card=lambda r: cards.append(r["pr"]), gate=lambda r: gate[0])
+    return cards, calls, alarms
+g = ["closed"]
+def tp(ago=45, **k):
+    x = pr(9, ago=ago, labels=["owner-merge"], **k); x["commits"] = [{"committedDate": iso(ago + 60)}]; return x
+cards, calls, alarms = tr_tick([tp(5)], g)                                      # PASS 5 min ago: card at once (no 30 min wait), no merge, no alarm
+assert cards == [9] and calls == [] and alarms == [], (cards, calls, alarms)
+cards, calls, alarms = tr_tick([tp(5, level="T2", files=("oren2/a.js",))], g)   # a tester still missing: no card yet
+assert cards == [] and calls == [], cards
+g[0] = "open"                                                                   # owner OK recorded -> merge called once, within the tick
+cards, calls, alarms = tr_tick([tp(5)], g)
+assert calls == ["9"] and cards == [], (calls, cards)
+g[0] = "error"; cards, calls, alarms = tr_tick([tp(5)], g); assert calls == []   # unreadable: no merge
+g[0] = "closed"                                                                  # waiting 3 h: ONE alarm, a second tick adds none, a new head adds one
+cards, calls, alarms = tr_tick([tp(180)], g)
+assert calls == [] and len(alarms) == 1 and "#9" in alarms[0][2] and "2+ h" in alarms[0][2], alarms
+cards, calls, alarms = tr_tick([tp(180)], g, True)
+assert alarms == [] and calls == [], alarms
+cards, calls, alarms = tr_tick([tp(180, head="b" * 40)], g, True)
+assert len(alarms) == 1, alarms
+cards, calls, alarms = tr_tick([tp(100)], g)                                     # 100 min: no alarm yet
+assert alarms == [], alarms
 print("ok #1472 merge gap")
