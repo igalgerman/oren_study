@@ -104,3 +104,10 @@ try:
 finally:
     FZ.unfreeze(R.RUNS); W.idle_since.pop("issue-9", None)
 print("ok watchdog guard")
+
+# #2157: merge_ok_sweep_tick must never reach the real gh in a test run (runner.real_gh_blocked raised RuntimeError: the step crashed every pass).
+# A fresh process: no earlier fake of R.gh in this file hides the real call.
+r = subprocess.run([sys.executable, "-c", "import sys; sys.argv.append('--dry-run'); import watchdog as W; assert W.merge_ok_sweep_tick() is None"],
+                   capture_output=True, text=True, timeout=60, cwd=str(HERE), env={**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-test-")})
+assert r.returncode == 0, ("#2157 merge_ok_sweep_tick crashed in a test run", r.stderr[-400:])
+print("ok #2157 merge_ok_sweep_tick: no crash in a test run")
