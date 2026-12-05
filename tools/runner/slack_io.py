@@ -21,6 +21,7 @@ import tiers as TI
 import dot_factory as DF
 import dot_approve as DA
 import dot_protocol as DP      # #2076
+import slack_cutover as CUT      # #2194
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 WAIT_S = float(os.environ.get("SLACK_WAIT_S") or 25)       # #2074 how long a write command waits for the bridge's read-back proof
@@ -261,7 +262,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if not names: _flag("no-names-list: outbound off")
     ids = {k: v for k, v in (("owner", conf.owner_id), ("dot", conf.dot_id), ("roy", conf.roy_id)) if v}      # #1867 sender ids from the private folder
     alarm = lambda m: br.send("inspector", m)
-    br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
+    br.dot_channel = conf.dot_channel or ""; br.dot_from_channel = conf.dot_from_channel or ""; br.owner_channel = getattr(conf, "owner_channel", "") or ""; br.cutover_channel = lambda t: CUT.post_channel(CUT.load(), t); br.cutover_reads = lambda: CUT.all_read_channels(CUT.load(), clock(), CUT.DOT_TOPICS); br.tiers = TI.Tiers(home, ids, alarm=alarm, clock=clock); br.bot_id = conf.bot_id
     if names: br.approvals = DA.Approvals(st.setdefault("approvals", {}), br, card_channel=(lambda: topics.ensure("inspector")), clock=clock, names=names)      # #1887
     if names: import dot_exec; br.dot_run = dot_exec.execute      # #2034
     if names: br.factory = DF.FactoryTasks(st.setdefault("factory", {}), br, clock=clock, names=names, sync=True)      # #1887
