@@ -356,6 +356,9 @@ body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display
 .pairs span{display:flex;gap:3px;padding:4px;background:#fff;box-shadow:inset 0 0 0 2px #c9b98f}
 .pairs span.lone{box-shadow:inset 0 0 0 3px var(--bad)}
 .pairs i{width:16px;height:16px;border-radius:50%;background:#3a8fc4}
+.pvb .pvex,.pvb .pvtry{margin-top:8px}.pvrow{display:flex;gap:8px;justify-content:center;margin:8px 0}
+.pvc{min-width:84px;min-height:64px;border-radius:14px;border:3px solid var(--ink);background:#fff;font-weight:900;font-size:26px;cursor:pointer}
+.pvc .pvl{display:block;font-size:14px;font-family:var(--read)}.pvc.on{background:#d8f3d0}.pvb .pvsum{font-weight:900;font-size:22px;text-align:center;margin-top:6px}
 .ptab{display:grid;grid-template-columns:auto repeat(3,56px);gap:3px;direction:ltr;font-weight:900;font-size:24px;text-align:center}
 .ptab .hd{font-size:13px;font-family:var(--read);background:var(--ink);color:#fff;padding:3px 0}
 .ptab span{background:#fff;padding:2px 0}
@@ -802,7 +805,8 @@ const GN={
     const t=rand(1,9),u=rand(1,9),n=t*10+u;
     if(v==='t')return W(`כַּמָּה עֲשָׂרוֹת יֵשׁ בַּמִּסְפָּר ${nb(n)}?`,t,'עֲשָׂרוֹת',`כָּל מַקֵּל = 10. סוֹפְרִים מַקְלוֹת.${baseTen(n,'#e8873a')}`,[`${t*10} + ${u} = ${n}`],1);
     return W(`כַּמָּה אֲחָדוֹת יֵשׁ בַּמִּסְפָּר ${nb(n)}?`,u,'אֲחָדוֹת',`הָאֲחָדוֹת הֵן הַקֻּבִּיּוֹת הַבּוֹדְדוֹת${baseTen(n,'#e8873a')}`,[`${n} − ${t*10} = ?`],1);},
-  pv3:()=>{const v=pick(['h','t','u','c']);
+  pv3:()=>{const q=GN.pv3q();q.pv=/\?/.test(q.st[0])?q.ans:+q.st[0].split('=')[1];return q;},/* #2263 q.pv = the number, for the optional bridge hint */
+  pv3q:()=>{const v=pick(['h','t','u','c']);
     if(v==='c'){const a=rand(2,9),b=rand(2,9),c=rand(2,9),n=a*100+b*10+c;return W(`${nb(a)} מֵאוֹת, ${nb(b)} עֲשָׂרוֹת ${vav(c)}-${nb(c)} אֲחָדוֹת הֵן הַמִּסְפָּר:`,n,'',`מֵאָה = לוּחַ, עֶשֶׂר = מַקֵּל, אַחַת = קֻבִּיָּה`,[`${a*100} + ${b*10} + ${c} = ?`],1);}
     const n=rand(101,999),a=n/100|0,b=(n%100)/10|0,c=n%10;const nm={h:'הַמֵּאוֹת',t:'הָעֲשָׂרוֹת',u:'הָאֲחָדוֹת'}[v];const ans={h:a,t:b,u:c}[v];
     return W(`בַּמִּסְפָּר ${nb(n)}, מַהִי סִפְרַת ${nm}?`,ans,'',`מְפָרְקִים: ${L_(a*100+' + '+b*10+' + '+c)}${ptab([n])}`,[`${a*100} + ${b*10} + ${c} = ${n}`],1);},
@@ -2318,11 +2322,25 @@ function hintData(q){
   if(t==='d21'){const big=res,t0=tens(big),u=big%10;return {v:cap(`מְפָרְקִים אֶת ${L_(l)}`)+`<div class="bt">${baseTen(l,'#e8873a')}</div>`,s:u?[`${t0*r} : ${r} = ${t0}`,`${u*r} : ${r} = ${u}`,`${t0} + ${u} = ?`]:[`${l/10} : ${r} = ${res/10}`,`${res/10} × 10 = ?`]};}
   return {v:cap(`${L_(r+' × ? = '+l)}<br>קְפִיצוֹת שֶׁל ${L_(r)} עַד ${L_(l)}. כַּמָּה קְפִיצוֹת?`)+skipS(r,res,false),s:[]};
 }
+/* #2263 optional bridge into three-digit place value: ONE worked example, then ONE guided attempt (tap the hundreds, tens, ones in order).
+   It is only a hint (the hint button, or after a wrong answer): the normal path has no extra tap. */
+const PVB={ex:'דֻּגְמָה: מִסְפָּר שֶׁל שָׁלוֹשׁ סְפָרוֹת בָּנוּי מִמֵּאוֹת, מֵעֲשָׂרוֹת וּמֵאֲחָדוֹת. הַלּוּחַ הוּא מֵאָה, הַמַּקֵּל הוּא עֶשֶׂר, וְהַקֻּבִּיָּה הִיא אַחַת.',
+  try:'עַכְשָׁו תּוֹרְךָ: הַקֵּשׁ עַל כָּל חֵלֶק, לְפִי הַסֵּדֶר.',done:'כָּל הַכָּבוֹד! הִרְכַּבְתָּ אֶת הַמִּסְפָּר.'};
+const PVN=['מֵאוֹת','עֲשָׂרוֹת','אֲחָדוֹת'];
+function pvBridge(n){const d=[n/100|0,(n%100)/10|0,n%10],v=[d[0]*100,d[1]*10,d[2]];
+  return `<div class="pvb" data-n="${n}"><div class="pvex">${cap(PVB.ex)}${baseTen(326,'#e8873a')}<div class="pvsum">${L_('300 + 20 + 6 = 326')}</div></div>`+
+    `<div class="pvtry">${cap(PVB.try)}${baseTen(n,'#3a8fc4',1)}<div class="pvrow">${v.map((x,i)=>`<button type="button" class="pvc" data-v="${x}" data-i="${i}"><span class="pvl">${PVN[i]}</span><b class="ltr">?</b></button>`).join('')}</div><div class="pvsum" hidden></div></div></div>`;}
+addEventListener('click',e=>{const c=e.target&&e.target.closest&&e.target.closest('.pvb .pvc');if(!c)return;const b=c.closest('.pvb');if(b.classList.contains('done')||c.classList.contains('on'))return;
+  const k=b.querySelectorAll('.pvc.on').length;if(+c.dataset.i!==k){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');sfx.no();return;}
+  c.classList.add('on');c.querySelector('b').textContent=c.dataset.v;sfx.pop(k);
+  if(k===2){b.classList.add('done');const sm=b.querySelector('.pvtry .pvsum');sm.hidden=false;sm.innerHTML=L_([...b.querySelectorAll('.pvc')].map(x=>x.dataset.v).join(' + ')+' = '+b.dataset.n)+cap(PVB.done);sfx.win();sayNow=PVB.done;AUTO.gen++;}});
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat(Object.values(PVB));
 /* #415 the clue after a known mistake starts with that mistake */
 function hintHTML(q,level){const s=hintHTML0(q,level);return level===1&&play&&play.mk&&play.qs&&play.qs[play.i]===q?cap(MK[play.mk])+s:s;}
 function hintHTML0(q,level){
   if(level===1&&tfHint(q))return tfHands(q);
   if(level===1&&mbHint(q))return mbHands(q);
+  if(level===1&&q.pv)return pvBridge(q.pv);
   if(q.h1!=null){const c1=cap(q.h1);if(level===1)return c1;if(q.st&&q.st.length)return c1+steps(q.st);return q.h2?cap(q.h2):c1;}
   const d=hintData(q);if(level===1)return d.v;if(d.s.length)return steps(d.s);
   if(q.op==='×')return cap(`קְפִיצוֹת שֶׁל ${L_(q.r)}`)+skipS(q.r,q.l,true);
@@ -2854,7 +2872,7 @@ updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
 window.OREN={MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
