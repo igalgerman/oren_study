@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the python tool tests in parallel and print seconds per file (#2127).
 
-Usage: python3 tools/ci_run_tools.py [--label TEXT]
+Usage: python3 tools/run_tool_tests.py [--label TEXT]
 Runs tools/runner/test_*.py, tools/split/test_*.py, tools/test_*.py, tools/ask/test/*_test.py,
 each as its own process (4 at a time). A file's output is printed in one block when it ends,
 with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit code is 1 then.
