@@ -104,7 +104,7 @@ jobs:
     # INFRA side only (#152, #794): runner / watchdog / ask / panel tests, python + node, no install, < 1 min.
     # A game-only checkout has no tools/: the steps skip and the job is green.
     runs-on: ubuntu-latest
-    timeout-minutes: 20      # #2046: passing runs took ~5m, then ~8m; a 10 min cap cancelled #1997 at the end (job was still passing)
+    timeout-minutes: 20      # #2046: a 10 min cap cancelled #1997 while still passing; #2127: files now run in parallel (4 at a time), cap stays 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -115,22 +115,13 @@ jobs:
           python-version: '3.12'
       - name: Python tool tests
         if: hashFiles('tools/runner/runner.py') != ''
-        run: |
-          fail=0
-          for t in tools/runner/test_*.py tools/split/test_*.py tools/test_*.py tools/ask/test/*_test.py; do
-            echo "== $t"; python3 "$t" || { echo "FAILED: $t"; fail=1; }
-          done
-          exit $fail
+        run: python3 tools/run_tool_tests.py      # #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
       - name: Python tool tests again with the game tree removed (#1378, #797)
         # game-tree-ok: this step DELETES the game tree. INFRA must not read from the game tree: delete it and run every INFRA test once more (tools/test_infra_no_game_tree.py lists the files that read it)
         if: hashFiles('tools/runner/runner.py') != ''
         run: |
           rm -rf oren2
-          fail=0
-          for t in tools/runner/test_*.py tools/split/test_*.py tools/test_*.py tools/ask/test/*_test.py; do
-            echo "== $t"; python3 "$t" || { echo "FAILED without the game tree: $t"; fail=1; }
-          done
-          exit $fail
+          python3 tools/run_tool_tests.py --label "without the game tree"
       - name: Panel tests
         if: hashFiles('tools/mods/oren-lanes/run-tests.mjs') != ''
         run: node tools/mods/oren-lanes/run-tests.mjs
