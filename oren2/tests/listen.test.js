@@ -116,10 +116,9 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   await fresh(); await p.evaluate(([a, y]) => { window.OREN.save.frh = { [a]: { d: y, n: 1 } }; }, [ACT, yday]);
   await open(); await heard(); s = await st(); await tap(s.ans); await sleep(1400);
   const noY = await p.evaluate(() => window.FRIEND.last);
-  let fh; for (let k = 0; k < 6; k++) { await heard(); s = await st(); await tap(wrongs(s)[0]); await sleep(150); fh = await p.evaluate(a => window.OREN.save.frh[a], ACT); if (fh && fh.n >= 1) break; }
   /* #2389 wait for the NEXT question's row first: a tap on the answered row is ignored */
   await p.waitForFunction(() => { const r = document.querySelector('#sTal .chs'); return r && !r.querySelector('.ok,.bad,.show,.pop'); }, null, { timeout: 5000 }).catch(() => {});
-=======
+  let fh; for (let k = 0; k < 6; k++) { await heard(); s = await st(); await tap(wrongs(s)[0]); await sleep(150); fh = await p.evaluate(a => window.OREN.save.frh[a], ACT); if (fh && fh.n >= 1) break; }
   ok('#408 not hard yesterday (1 mistake): no line; today\'s mistakes are counted', noY !== RX.lines.yday && !(await rlog()).length && fh.n === 1 && fh.d !== yday, JSON.stringify({ noY, fh, log: await rlog() }));
   // #1341 math play (kind 'math', no activity id): hard yesterday, right today -> the same one line, once
   await fresh(); await p.evaluate(([y]) => { const pl = document.querySelector('#sPlay'); pl.hidden = false; window.OREN.save.frh = { math: { d: y, n: 3 } }; }, [yday]);
