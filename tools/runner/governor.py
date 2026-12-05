@@ -229,9 +229,9 @@ def main(argv, now=None):
                 try: span = parse_span(argv[i + 1])
                 except ValueError as e: print(e); return 2
                 i += 2
-            else: print("usage: governor.py log [--last 2h] | status | ask "<text>" --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
+            else: print("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
         rows = [r for r in read() if r.get("at", 0) >= now - span]
         print("\n".join(plain(r) for r in rows) if rows else "no governor lines in that time"); return 0
-    print("usage: governor.py log [--last 2h] | status | ask "<text>" --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
+    print("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
