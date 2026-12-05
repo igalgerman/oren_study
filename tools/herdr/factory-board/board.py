@@ -551,7 +551,29 @@ def _history(out, b):
     b["history"] = h[-HIST_MAX:]
     return b
 
-def write(runs, out, now=None, alive=None, notify=None, windows=None):
+NAMES_ALARM_S = 30 * 60   # #2413: a title missing from the cached snapshot this long raises an alarm
+
+def _name_gap(out, b):
+    """#2413: b["names"] = {missing: how many listed issues/PRs have no cached title, since: epoch the gap began (kept from the last board.json while it lasts, else None)}."""
+    rows = [*(b.get("running") or []), *(((b.get("queue") or {}).get("next")) or []), *(b.get("prs") or [])]
+    missing = sum(1 for x in rows if isinstance(x, dict) and not x.get("title"))
+    since = None
+    if missing:
+        try: old = (json.loads(Path(out).read_text(encoding="utf-8")).get("names") or {}).get("since")
+        except Exception: old = None
+        since = old if isinstance(old, (int, float)) and old <= b["at"] else b["at"]
+    b["names"] = {"missing": missing, "since": since}
+    return b
+
+def names_alarm(b, now=None):
+    """#2413: the alarm text when titles were missing for over 30 min, else ''. The watchdog sends it (alarm + Slack/Dot)."""
+    n = b.get("names") or {}
+    now = b["at"] if now is None else now
+    if n.get("missing") and isinstance(n.get("since"), (int, float)) and now - n["since"] >= NAMES_ALARM_S:
+        return f"NAMES MISSING (board): {n['missing']} listed issue/PR rows have had no cached title for {round((now - n['since']) / 60)} min, so Dot shows 'name not cached'"
+    return ""
+
+def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None):
     """notify(text) -> truthy: the owner push (#1362); a topic that needs him is told once per change. None = the one-off CLI tells nobody."""
     out = Path(out); tmp = out.with_suffix(".tmp")
     try:   # #1362: the watcher step: folder topics are read (read only) and pushed as feeds before the board is built
@@ -559,7 +581,11 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None):
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
     b = build(runs, now, alive, windows)
-    tmp.write_text(json.dumps(_history(out, b), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    tmp.write_text(json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    try:
+        a = names_alarm(b)
+        if a and alarm is not None: alarm(a)
+    except Exception: pass
     if notify is not None and b.get("topics"):
         try:
             import board_topics as BT

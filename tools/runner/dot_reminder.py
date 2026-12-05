@@ -6,7 +6,7 @@ import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import eta as E, ghcache, tiers as TI, localcfg, israel_time, progress_alarm
+import dot_reads as DR, eta as E, ghcache, tiers as TI, localcfg, israel_time, progress_alarm
 FIRST_S, GAP_S = 4 * 3600, 24 * 3600
 
 def _file(home=None): return TI.home(home) / "dot_tasks.json"
@@ -43,7 +43,7 @@ def due(cache, tasks, st, now, quiet):
         ids.append(n)
     if quiet or not ids: return []
     for n in ids: sent[n] = now
-    return [f"Reminder: {len(ids)} task{'s' if len(ids) != 1 else ''} from the dot still blocked or waiting for the owner: " + ", ".join("#" + n for n in ids[:8])]
+    return [f"Reminder: {len(ids)} task{'s' if len(ids) != 1 else ''} from the dot still blocked or waiting for the owner: " + ", ".join(DR.nameref(n, iss.get(int(n))) for n in ids[:8])]
 
 def tick(send, home=None, now=None):
     """Bridge tick: cache fresh + something due -> send(line) once. Quiet hours from progress_quiet_hours."""
