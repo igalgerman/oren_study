@@ -398,9 +398,7 @@ def main(argv):
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot":
         queue_as({"op": "dot", "text": a.text}, a.role)
-        try: import ask_registry; aid = ask_registry.new()      # #2439 every ask to the dot is tracked (timeout, reminders, who owes the move)
-        except Exception: aid = ""
-        print("queued" + (f" (ask {aid})" if aid else "")); return 0
+        print("queued"); return 0      # #2439 the bridge registers the ask under its dq- id when it queues the request
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)

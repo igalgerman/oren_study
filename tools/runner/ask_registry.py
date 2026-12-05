@@ -4,6 +4,7 @@ one reminder per period, at most 3, then ONE plain escalation card for the owner
 An ACK-only reply never closes an ask (it stays open until the content arrives). After a timeout the reminder goes to whoever owes the move: the dot gets a reminder through the dot;
 if the move is ours the alarm goes to the inspector (never to the dot). Reminder texts hold ids and counts only (no topic, no data): they may be posted on shared channels.
 State (private folder, never GitHub): <home>/asks.json = {"asks": {id: {created, owes, since, timeout_s, sent, last_sent, state}}}.
+The ask id is the bridge's dq- id of the REQ post (the id the dot saw); slack_bridge closes/acks it from the dot's ROY ACK / RESULT / NACK and FACTORY OK/NO lines.
 CLI: ask_registry.py new [--owes dot|us] [--timeout-min N] | ack ID | answer ID | move ID --owes dot|us | list"""
 import argparse, json, sys, time
 from pathlib import Path
@@ -28,9 +29,11 @@ def timeout_s(conf=None):
     try: v = float((conf.get("dot_waits") or {}).get("ask_timeout_min", 120)); return int(v * 60) if v > 0 else DEFAULT_TIMEOUT_S
     except (TypeError, ValueError): return DEFAULT_TIMEOUT_S
 
-def new(home=None, now=None, owes="dot", timeout=None):
-    """Register an ask -> its id. owes = who owes the next move ('dot' for a fresh ask)."""
-    now = now or time.time(); d = load(home); n = 1 + max([int(k[2:]) for k in d["asks"] if k[2:].isdigit()] or [0]); aid = f"ak{n}"
+def new(home=None, now=None, owes="dot", timeout=None, aid=None):
+    """Register an ask -> its id. owes = who owes the next move ('dot' for a fresh ask). aid = the id the dot saw (the bridge's dq- id of the REQ post); else akN."""
+    now = now or time.time(); d = load(home)
+    if aid and aid in d["asks"]: return aid
+    if not aid: aid = "ak%d" % (1 + max([int(k[2:]) for k in d["asks"] if k[:2] == "ak" and k[2:].isdigit()] or [0]))
     d["asks"][aid] = {"created": now, "owes": "us" if owes == "us" else "dot", "since": now, "timeout_s": timeout or timeout_s(), "sent": 0, "last_sent": 0, "state": "open"}
     save(d, home); return aid
 
@@ -65,7 +68,7 @@ def tick(send_dot, send_inspector, send_owner, home=None, now=None):
         hours = max(1, round((now - a["since"]) / 3600))
         if act == "remind":
             a["sent"] += 1; a["last_sent"] = now
-            if a["owes"] == "dot": send_dot(f"Reminder {a['sent']}/{MAX_REMINDERS}: ask {aid} is still waiting for your answer (open about {hours} h). A receipt alone does not close it: please send the content.")
+            if a["owes"] == "dot": send_dot(f"Reminder {a['sent']}/{MAX_REMINDERS}: request {aid} " + ("got your receipt but still waits for the content" if a.get("acked") else "is still waiting for your answer") + f" (open about {hours} h). A receipt alone does not close it.")
             else: send_inspector(f"ASK WE OWE THE MOVE ({aid}): we owe the next move for {hours} h (alarm {a['sent']}/{MAX_REMINDERS}). Make it now (the dot is not the one waiting).")
         else:
             a["state"] = "escalated"; a["last_sent"] = now

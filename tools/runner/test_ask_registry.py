@@ -3,7 +3,7 @@
 an ACK-only reply keeps the ask open; when WE owe the move the alarm goes to the inspector, not the dot. Run: python3 tools/runner/test_ask_registry.py"""
 import os, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="askhome-")
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
 import ask_registry as A
 
@@ -18,7 +18,6 @@ def tk(now):
 # 1. the helper creates an entry (and the slack_io dot op registers through it)
 a = A.new(home=H, now=t0)
 check(a in A.load(H)["asks"] and A.load(H)["asks"][a]["owes"] == "dot" and A.load(H)["asks"][a]["timeout_s"] == T, "new() makes an entry, owed by the dot, 2 h default")
-check("ask_registry.new" in (HERE / "slack_io.py").read_text(encoding="utf-8"), "slack_io dot registers the ask")
 
 # 2. reminders after each timeout, escalation after the third, one per period
 check(tk(t0 + T - 60) == [] and not box["dot"], "nothing before the timeout")
@@ -49,4 +48,28 @@ check(tk(t0 + T + 100) == [], "after a hand-over the new period starts fresh")
 
 # 6. config
 check(A.timeout_s({"dot_waits": {"ask_timeout_min": 30}}) == 1800 and A.timeout_s({}) == T, "ask_timeout_min config, default 2 h")
+
+# 7. the REAL flow through the bridge (the fix round): the ask is keyed by the dq- id the dot saw; ROY ACK keeps it open, ROY RESULT closes it, no reminder after
+import slack_e2e as E, slack_bridge as B
+def flow(answer_lines):
+    clk = E.Clk(); br, hc, slack, flags = E.wired(clk)
+    sent = []; real = br.send; br.send = lambda role, text: sent.append((role, text)) or real(role, text)
+    assert br.outbox({"op": "dot", "by": "inspector", "text": "please check the lanes"}) == "queued"
+    E.drive(br, clk, [], [], seconds=30)      # flush() posts REQ dq-...
+    rid = next(t.split()[1].rstrip(":") for _, t, _ in slack.posts if t.startswith("REQ dq-"))
+    for i, text in enumerate(answer_lines): br.handle(E.EV(E.DOT, text.format(id=rid), channel=E.DOT_CH, ts=f"90.{i}", bot_id="B0ROY", subtype="bot_message"))
+    return clk, br, rid, sent
+clk, br, rid, sent = flow([])
+home = br.home if hasattr(br, "home") else None
+ak = A.load(home)["asks"] if home else A.load()["asks"]
+check(rid in ak and ak[rid]["owes"] == "dot", "the bridge registers the ask under the dq- id of the REQ post")
+n0 = len(sent); A.tick(lambda t: sent.append(("dot", t)), lambda t: sent.append(("ins", t)), lambda t: sent.append(("own", t)), home=home, now=clk.t + T + 60)
+check([r for r, t in sent[n0:] if r == "dot" and rid in t], "no answer: the reminder names the dq- id the dot saw")
+clk, br, rid, sent = flow(["ROY ACK {id}"]); home = getattr(br, "home", None)
+check(A.load(home)["asks"][rid]["state"] == "open" and A.load(home)["asks"][rid].get("acked"), "ROY ACK keeps the ask open (receipt only)")
+clk, br, rid, sent = flow(["ROY ACK {id}", "ROY RESULT {id} done"]); home = getattr(br, "home", None)
+check(A.load(home)["asks"][rid]["state"] == "closed", "ROY RESULT closes it")
+n0 = len(sent); A.tick(lambda t: sent.append(("dot", t)), lambda t: sent.append(("ins", t)), lambda t: sent.append(("own", t)), home=home, now=clk.t + 5 * T)
+check(len(sent) == n0, "no reminder after the result")
+
 print("FAILED" if fails else "ok"); sys.exit(1 if fails else 0)
