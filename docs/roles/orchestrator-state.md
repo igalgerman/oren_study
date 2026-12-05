@@ -1,32 +1,25 @@
-# orchestrator state (2026-12-05 17:20 Israel)
-- Standing: python=C:/Users/97254/miniforge3/python.exe; merge.py only; owner-merge needs his OK on a card gating the ISSUE number; no own watchers; Due: lines in issue bodies. Alarms are Slack + Dot (no Telegram). Reports to inspector: max 3 lines NEEDS OWNER:/NEEDS YOU:/FYI: (2356 step 1). hc send: no backticks.
-- Lane crash fixed (PR 2344). Lane cap 8 applied 17:04 (runner.py --lanes-mode 8, until 23:04): lift (--lanes-mode normal, stepwise) after 2328 and 2329 are merged; tell inspector t7rx. Hourly lanes-vs-allowed line by hand until 2358 ships (no timer exists).
-- 2328: PR 2343 verdict FIX (alarm + 3-merge sim test missing), cloud fix started 17:15; then re-review, merge.py 2343 (owner card posted on 2328, premature). 2329/2354/2356/2358 ready, order 2328, 2329, 2354, 2356, 2358.
-- PR 2302 merge armed; PR 2299 waits tests then re-review; PR 2296 (issue 2239) fix round running, conflict; 2271 queued.
-- 1963/2040 Slack acceptance: executor task sent (needs PC bridge); reply by hc. 1614: LIVE line Due 18:00. 1732 I4 PC load 86.1 yellow, re-read Due 21:00. 1962/2000 closed, todo items dropped, 1851 wontfix.
-- 2330: Dot write path, NO work before owner scope decision; intake-2330 window is open (owner's).
-- Pending: Roy batch issues 2350-2353 ready; inspector 2354 ready.
+# orchestrator state (2026-12-05 20:55 Israel)
+- Standing: python=C:/Users/97254/miniforge3/python.exe; merge.py only; REST not GraphQL; hc send: no backticks; inspector is now t80p (restarted by hand 20:3x after refresh failed, bug 2429). Owner wants: ask nothing twice, lanes fully automatic, no empty promises.
+- Merged: 2343 (2328), 2359 (2329), 2373, 2296. Cap 8 override stays (owner said keep) until 2412 v1 replaces it.
+- FIRST: 2412 v1 auto lanes (P0 express owner-order, week-only pacing, floor 1, fixed ceiling; owner merge OK given after CI + Opus review). ETA ~22:01. Tell inspector the PR number when opened. Then 2422 script gate (P0 express opus, show stopper), 2414 governor log (P0), 2425 Slack private data (blocked by 2422), 2411 (blocked by 2414), 2413 Dot names, 2430 pregen group, 2431 python path, 2432 gitignore tsconfig, 2429 refresh bug, 2395 re-scoped (no 5h on his plan), 2416 status split (labels game added to 13 issues; durable rule still open).
+- PR 2427 (owner scripts 2240/2415/2091 + tests, issue 2420): cloud review says RED (owner_todo.py named check drop-key-stored missing): send cloud fix, then merge. Owner already ran key script + 1881 at 20:44.
+- Inspector asked for "dummy drop test 2305": 2305 is the Dot read proof (closed), not a drop test; asked him which; answer pending.
+- Fix rounds out: 2393 (run.sh FULL=1 line), 2397 (both points), 2350 and 2354 (CI), 2243/PR 2370 (3 green runs). Armed merges: 2419 2417 2409 2406 2403.
+- 2294: no PR needed, Due 2026-12-06 21:00 re-read C2. Pregen must be re-run after key deploy is green (run 47545402496 was cancelled).
+- Checkout clean on main; quarantine folder C:/Users/97254/AppData/Local/Temp/quarantine-5dec.
 
-## 17:50 update (HANDOFF NOW)
-- Placeholder card aaedd9e1490c (2329) dropped. Next: when PR 2359 (2329) has VERDICT PASS and needs owner-merge, post a REAL card: owner_q.py ask 2329 "<Hebrew + English: what the merge OK is for, verdict, recommendation, PR link>" --gates 2329; tell inspector the new card id. Make the card writer refuse placeholder text (fits 2281): file or extend 2281.
-- OPEN ORDER from inspector (not started): Roy 20 game improvements, packets r-game20-1..5-1707: file/extend issues per item (dedup first, gh issue list --state all), reply to inspector per item: plain name, issue id, priority, status, ETA (eta.py). Items 1-20 listed in the inspector message of 17:4x (resume, 3-min choice, one-tap return, loading feedback, end card, transfer exercise, number line, multi-method puzzle, nikud review, story why-question, mini-lesson+game, compare boards, replay position, checkers tutorial, backgammon tutorial, arcade obstacle practice, predict again, listen-and-repeat music, resume drawing, parent view of repeats). Ask inspector to resend if the list is lost. No publish/approvals.
-- 1997 reopened (empty fix points); fix rounds 2239/2329/2354/2350 answered by hand. PR 2343 (2328) cloud fix running, then review + owner card. PR 2364 (2354) cloud review running. Slack bridge old code: kill pid in .runs/slack_bridge.beat only after executor reports on 1963/2040. 2274 raised P0 (head of 2274->2289->2290->2291 chain). Cap 8 still on (until 23:04); lift after 2328+2329 merged.
+## 21:10 update (HANDOFF NOW)
+- 2412 v1 = PR 2436, Opus cloud review running (session started ~21:00); on PASS: merge.py 2436 (owner merge OK given). Follow-up 2437 (Blocked by 2412). Then remove cap-8 override (config/override file) only when the PR's auto lanes are live; tell inspector t80p.
+- NEW P0 express 2438: runner cannot read issues (GraphQL node limit on 2397 + rate limit): only 3 lanes run vs cap 8, ~10 ready issues wait. Told inspector. Hand-start nothing; the fix is the issue.
+- PR 2427 (2420 owner scripts): cloud fix started 21:08 for the named check drop-key-stored; then re-review, merge.py.
+- Queue order: 2412, 2422 (gate), 2414, 2434/2435/1851 (PC-side retro, owner chose A), 2425, 2411, 2413, 2430, 2431, 2432, 2429, 2395, 2416.
+- Card cf72e037bf09 closed as obsolete (answered). Inspector is t80p. No gh GraphQL: use REST.
+- 2294 Due 2026-12-06 21:00. Pregen re-run after key deploy green.
 
-## 18:30 update (HANDOFF NOW 2)
-- Owner cards open: 09249aa4c2c5 (2328 merge OK for PR 2343, PASS-NOTES, valid now) and 32f12ca8b6ab (2330 Dot scope). Everything else closed.
-- PR 2367 merge armed; PR 2368 PASS held (merge after 2367 lands); 2374 is T1 (needs TEST: PASS); 2373 (2271) fix round running; 2296 (2239) fix round running, DIRTY; 2364 (2354) and 2274/2376 cloud reviews running; 2365 (2350) fix with CI hint sent.
-- New: 2381/2382 chess slices ready; 2372 ready; 1997 P0 (empty fix points, 6 cases today; answer each by hand with the VERDICT text or start --cloud-review when no review exists); 2379 card writer side.
-- Roy 20-item intake (see 17:50 update) still NOT started: do it first after restart.
-- Slack bridge old code: kill pid in .runs/slack_bridge.beat after executor reports 1963/2040.
-- Cap 8 still on until 2328 (needs owner OK on 2343) and 2329 (PR 2359 review) merged.
-- gh GraphQL rate limit was hit: use gh api (REST) for label edits.
-## 18:50 update (HANDOFF NOW 3)
-- Roy 20 items DONE as 5 packets: 2387 (items 1-6 flow: resume, 3-min choice, one-tap return, loading feedback, end card, resume drawing; ETA ~21:44), 2388 (6,7,8,11,17 learning: transfer, number line, multi-method, mini-lesson, predict again; ~21:44), 2389 (9,10 nikud review, story why; ~22:17), 2390 (12-15 compare boards, replay, checkers, backgammon; blocked by 2382; ~21:15), 2391 (16,18,20 arcade practice, music repeat, parent view; ~22:33). Chess resume = 2382. All P2 sonnet. Reply to inspector sent? see below.
-- Fix rounds out: PR 2359 (2329) and 2364 (2354) test_head_moved; 2376 merge armed. Card 2328 stale per inspector: re-post only after PR 2343 passes again; card 2330 open.
-
-## 19:01 update (HANDOFF NOW 4)
-- Owner cards open: 3651be861b7c (merge OK PR 2343 head f286947, issue 2328; valid; older duplicate 09249aa4c2c5 closed with a not-an-owner-answer marker, may still need the watchdog to post it) and 32f12ca8b6ab (2330 Dot scope). Inspector asks the owner. PR 2343 is Tier R (tests.yml): only his OK; merge.py was denied by auto mode: do not retry.
-- Roy items: 5 packets 2387 2388 2389 2391 ready (no blocks), 2390 items 12-13 blocked by chess 2382, 2392 checkers, 2393 backgammon ready. Parent roadmap: new 2397 (catalog), 2398 (device receipts), 2399 (timed pause, topic next, plan preview), all blocked by 2330; Dot access to reminders/plan/next has NO issue (needs owner scope). Reply sent to inspector.
-- PR 2359 (2329): FIX round 2 running (idle alarm to Slack+Dot, fake-sender test), then re-review. PR 2364 (2354): fix round for test_head_moved running. PR 2376 (2274) merge armed. PR 2373 (2271) FIX. PR 2296 (2239): review PASS but conflict; blocked labels removed, cloud fix to merge main started 19:00; then re-review + TEST. 
-- gh GraphQL rate limited: use REST.
-- 19:10: PR 2296 (2239) cloud fix running (merge main, preview). Background handoff save was started 19:01.
+## 21:50 update (HANDOFF NOW 2) - supersedes older queue lines
+- Queue order (owner): 2438 (PR 2442, cloud review running; REST reads, starvation alarm) -> 2445 (P0 Slack private channel list + one-time owner post, ETA ~23:03) -> 2412 (PR 2436, Opus review running; auto lanes; then remove cap-8 override) -> 2425 (P0 express, allow-list factory-to-dot, is_private check) -> 2441, 2440, 2434 (PR 2443), 2444 (PR for 2435), 1851 (Blocked by 2434, rewritten), 2437.
+- Review/merge waiting: 2428 (2422 gate, fix round 3 running, owner merge OK given), 2427 (2420, fix round running), 2433 merge armed, 2243 fix round (build.js line) running, 2393 fix round running, 2397 fix round running.
+- GraphQL budget low (app 8% at 21:10): top callers lanes.py lane, runner.py main, tester.py gate; fix = 2438. Use REST only.
+- Owner to-do added: make factory-to-dot private (check by hand). Script 1900 rename is his.
+- 2294 Due 2026-12-06 21:00; 1851 Due 2026-12-06 12:00. Pregen re-run pending after key deploy green. Dot has NO plain GET: reports go via private Slack (2440 after 2425).
+- Inspector t80p, executor t73s. RemoteTrigger 401: no claude.ai tasks.
