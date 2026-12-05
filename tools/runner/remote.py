@@ -356,7 +356,7 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
         elif PR_URL.search(line): rp, num = REPO, PR_URL.search(line)[1]     # no host in the line: INFRA, as before
         if rp not in where: rp = num = None
     if num:
-        p = _json(*run(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")]), {})
+        p = listed(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")], {})   # #381: a refused view is a failed read, not an absent PR
         if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp
