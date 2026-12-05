@@ -99,6 +99,15 @@ _c = H.snapshot(T0, _rn, _st, cache=_cache, conf={}, R=_R(0))
 assert H.SPECS["F1"]["fn"](_c) == 0.0 and _st["ready_free"] == {}, "brake time not counted end to end"
 H.snapshot(T0 + 10 * M, _rn, _st, cache=_cache, conf={}, R=_R(2))           # lanes free: clock starts
 _c = H.snapshot(T0 + 70 * M, _rn, _st, cache=_cache, conf={}, R=_R(2))
+# F5: same rule
+_bc = {"open": [{"number": 9, "labels": ["blocked"]}]}
+_bs = {}
+H.snapshot(T0 - 600 * M, _rn, _bs, cache=_bc, conf={}, R=_R(0))
+_b = H.snapshot(T0, _rn, _bs, cache=_bc, conf={}, R=_R(0))
+assert H.SPECS["F5"]["fn"](_b) == 0.0, "blocked under a brake = 0"
+H.snapshot(T0 + 10 * M, _rn, _bs, cache=_bc, conf={}, R=_R(2))
+_b = H.snapshot(T0 + 70 * M, _rn, _bs, cache=_bc, conf={}, R=_R(2))
+assert abs(H.SPECS["F5"]["fn"](_b) - 60) < .01, "blocked with a free lane counts"
 assert abs(H.SPECS["F1"]["fn"](_c) - 60) < .01, "free lane time counts"
 def runs(n, build_min, review_min, start0=T0 - 20 * HR, model="sonnet", i0=100):
     out = []
