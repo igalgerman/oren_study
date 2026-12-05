@@ -3897,14 +3897,14 @@ def mech_update(pr, br, log=None):
         run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
         shutil.rmtree(tmp, ignore_errors=True)
 
-def ci_integrate(n, wt, log, over=None, sha=""):
+def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
     8 the head moved after the review with more than merges of main (#344: process() re-reviews the new head)."""
     try: pr, br, prrepo = remote.pr_where(n, run=run)            # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
     except remote.ReadRefused as e: raise GateUnreadable(str(e))   # #2075: 3 refused reads = retry next pass, not 'no open PR', not BLOCKED
     if not pr:
-        mpr, _ = remote.pr_for(n, run=run, state="merged")       # #344: already merged (by hand / auto-merge) = done, not blocked
+        mpr, _ = remote.pr_for(n, run=run, state="merged", merged_since=since)       # #2245: merged after this run started; #344: already merged (by hand / auto-merge) = done, not blocked
         if mpr: return 0, "PR #%s already merged" % mpr
         return 4, "no open PR for issue #%d" % n
     with in_repo(prrepo), ghcache.merge_reads():                 # #792: every PR call below (view, checks, merge, runs) goes to the PR's repo
@@ -3982,12 +3982,12 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if res[0] == "conflict": return 2, "CONFLICT: main moved after green CI (gh pr merge reports merge conflicts)"
     return 7, "CI " + ("timed out" if res[0] == "timeout" else "green but `gh pr merge` failed" + (": " + why["merge"] if why["merge"] else ""))
 
-def merged_elsewhere(n, line="", state=None):
+def merged_elsewhere(n, line="", state=None, since=None):
     """#1841 -> why issue n needs no open PR, else ''. Cases: the issue is CLOSED (the auto-resume at merge, 1861/1862); a merged lane/<n> or claude/* PR
     (find_pr_merged); or the PR the worker's RESULT line names is MERGED and carries a Fixes line for n (re-run of a batch whose PR merged: 1429, 1159, 982).
     A real 'DONE but no PR at all' gives '' (still blocked and alarmed)."""
     if (state if state is not None else issue_state_live(n)).upper() == "CLOSED": return f"issue #{n} is closed"
-    if find_pr_merged(n): return f"PR of #{n} is merged"
+    if find_pr_merged(n, since): return f"PR of #{n} is merged"
     m = remote.PR_URL.search(line or "")
     if m:
         rc, out = gh("pr", "view", str(int(m[1])), "--json", "state,body,headRefName")
@@ -3997,8 +3997,9 @@ def merged_elsewhere(n, line="", state=None):
             return f"PR #{int(m[1])} is merged and carries Fixes for #{n}"
     return ""
 
-def find_pr_merged(n):
-    return remote.pr_for(n, run=run, state="merged")[0] is not None     # #246: lane/<n> or claude/* head
+def find_pr_merged(n, since=None):
+    """since (ISO UTC, #2245): only a PR merged at/after it counts (a reopened issue's older merged PR is not done)."""
+    return remote.pr_for(n, run=run, state="merged", merged_since=since)[0] is not None     # #246: lane/<n> or claude/* head
 
 def deploy_main(log):
     """After CI merges (#74): bring the integrate checkout to main, deploy ONCE (skipped when this sha is already deployed).
@@ -4293,7 +4294,7 @@ def process_locked(issue, where="local"):
             mark_pass(n)
             pr = find_pr(n)
             if not pr:
-                if why := merged_elsewhere(n, res): raise EndedMerged(why)            # #1841: merged or closed: done, not blocked
+                if why := merged_elsewhere(n, res, since=started): raise EndedMerged(why)            # #1841: merged or closed: done, not blocked
                 raise Blocked(f"auto-resume: no open PR for #{n}")
             reviewed["sha"] = head_oid(pr)
             if not resume_sha_ok(sha0, reviewed["sha"]):   # review of #273: the head moved since the PASS was stored: review it again
@@ -4316,7 +4317,7 @@ def process_locked(issue, where="local"):
             tfail = tfail0 and rnd == 1
             if step == "merge": break
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
-            if not pr and (why := merged_elsewhere(n, res)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
+            if not pr and (why := merged_elsewhere(n, res, since=started)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
@@ -4398,7 +4399,7 @@ def process_locked(issue, where="local"):
         kind = {"ci": False}
         def integrate():
             if CFG.get("ci_merge", True):                    # #74: CI decides, no local full suite; #302: no PR -> rc 4, never the local integrate.sh
-                rc, out = ci_integrate(n, wt, log, over, reviewed["sha"])           # #166: takes the lock itself, only around `gh pr merge`
+                rc, out = ci_integrate(n, wt, log, over, reviewed["sha"], since=started)           # #166: takes the lock itself, only around `gh pr merge`
                 kind["ci"] = rc == 6; kind["rc"] = rc
                 return rc, out
             with FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
@@ -4461,7 +4462,7 @@ def process_locked(issue, where="local"):
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
             stat(n, lane, "merged", **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
-            dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n) else deploy_text(log)
+            dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n, started) else deploy_text(log)
         log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks
         m = sync_main(log)                       # result logged (review of #47)
@@ -4478,7 +4479,7 @@ def process_locked(issue, where="local"):
         log_runner_fix(n, lane, issue["labels"], started)    # #1137: GitHub's auto-merge often ends the wait this way
         starts.end_run(n)                       # #1425
         stat(n, lane, "ended")
-        if find_pr_merged(n) or isinstance(e, EndedMerged):   # #1343: GitHub closed it at merge (#1841: or the worker's DONE names the merged PR) (`Fixes #n`): the same LIVE gate as the DONE step
+        if find_pr_merged(n, started) or isinstance(e, EndedMerged):   # #1343: GitHub closed it at merge (#1841: or the worker's DONE names the merged PR) (`Fixes #n`): the same LIVE gate as the DONE step
             if not finish_issue(n, f"Merged to {BRANCH} (issue closed by GitHub at merge), {deploy_text(log)}.{merged_proof(n)}", live=live_proof_retry()):
                 log_line(f"#{n}: merged but not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])
@@ -4802,6 +4803,8 @@ def run_pass():
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     if not started: line += " | starts nothing: " + ("; ".join(f"step {s} skipped (GitHub read refused)" for s in SKIPPED) or gv.get("why") or "no ready issue could start")   # #2185
     log_line(f"{now()} {line}")
+    if not DRY:
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, gv.get("why") or "no ready issue could start")      # #2276: ready count + idle cause for board.json
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0

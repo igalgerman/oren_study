@@ -408,6 +408,28 @@ assert marked == [(key, "כן")] and any(f"owner-answer-final:{key}" in b for b 
 key, t0 = scenario(); (QW.DIR / f"{key}.answers.json").write_text(json.dumps({"answers": {"a": "לא"}}, ensure_ascii=False), encoding="utf-8")
 QW.tick(h7.ts(), now=t0 + 120); assert marked == [(key, "לא")], marked
 opened.clear(); assert QW.chat_answer(key, "כן", "כן")[0] != 0 and marked == [(key, "לא")] and not any("final" in b for b in BODY(61))
+# #2229: GitHub slow (rate limit / budget guard): chat-answer never waits past 30 s; every write is queued (post_or_queue), the answer is in force
+import ghcache as GC
+class Slow:
+    """a fake GitHub that, like ghcache.call, waits 60 s per call but never past the active quick() deadline; every call fails (rc 1)"""
+    def __init__(self): self.now = 0.0
+    def wait(self):
+        left = GC.quick_left(); self.now += 60 if left is None else min(60, left); return False
+_real_clock, _real_pa, _real_ol, _real_mk = GC._clock, OQ.post_app, OQ.open_list, OQ.mark_answered
+for read_ok in (True, False):                       # the open-list read works / is refused by the guard too
+    key, t0 = scenario(); sl = Slow(); GC._clock = lambda: sl.now
+    OQ.post_app = lambda n, text, gh=None: sl.wait()
+    OQ.mark_answered = lambda *a, **k: (sl.wait(), False)[1]
+    OQ.open_list = (lambda gh=None: (sl.wait(), [dict(q) for q in opened])[1]) if read_ok else (lambda gh=None: (sl.wait(), None)[1])
+    st = QW.load(); st[key] = {"name": "question-61", "issue": 61, "gates": [62], "text": "כן או לא?"}; QW.save(st)
+    try: rc, msg = QW.chat_answer(key, "כן", "הוא אמר כן")
+    finally: GC._clock, OQ.post_app, OQ.open_list, OQ.mark_answered = _real_clock, _real_pa, _real_ol, _real_mk
+    assert sl.now <= 30, f"chat_answer waited {sl.now} s on a slow GitHub (read_ok={read_ok})"
+    assert rc == 0 and "queued" in msg, (rc, msg, read_ok)
+    q = OQ._state().get("pending_answers", [])
+    assert any(f"owner-answer:{key}" in p["text"] for p in q), (read_ok, q)
+    assert {p["n"] for p in q if f"owner-answer:{key}" in p["text"]} == {61, 62}, (read_ok, q)     # the record waits in the queue for flush_pending
+OQ.open_list = lambda gh=None: [dict(q) for q in opened]
 print("ok qwin #803 inspector chat channel")
 
 # ---------- #894: a page never dies while its question is open ----------

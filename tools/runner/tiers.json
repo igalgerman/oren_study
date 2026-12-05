@@ -158,6 +158,10 @@
     "cutover_state": {
       "tier": "T0",
       "args": {}
+    },
+    "snapshot": {
+      "tier": "T0",
+      "args": {}
     }
   },
   "t3_kinds": [

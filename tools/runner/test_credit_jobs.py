@@ -85,6 +85,27 @@ try:
     assert J._live(r) is True and lk.exists(), "a live lock stays"
 finally: os.kill = _kill
 
+# 3b2. #2227: the Windows branch (tasklist) says live for a listed pid and dead for an unlisted one, never raises, never calls os.kill
+import types
+_jos, _jrun = J.os, J.subprocess.run
+class _NoKill:
+    name = "nt"
+    def kill(self, *a): raise AssertionError("os.kill must not be used on Windows")
+J.os = _NoKill()
+def _tasklist(cmd, **k):
+    assert cmd[0] == "tasklist"
+    pid = cmd[2].split()[-1]
+    return types.SimpleNamespace(stdout=f"python.exe   {pid} Console 1 10 K\n" if pid == "4242" else "INFO: No tasks are running which match the specified criteria.\n")
+J.subprocess.run = _tasklist
+try:
+    assert J.pid_alive(4242) is True, "a listed pid is live on Windows"
+    assert J.pid_alive(999999997) is False, "an unlisted pid is dead on Windows"
+    assert J.pid_alive("junk") is False
+    def _nobin(*a, **k): raise OSError("no tasklist")
+    J.subprocess.run = _nobin
+    assert J.pid_alive(4242) is False, "tasklist missing = not live, no raise"
+finally: J.os, J.subprocess.run = _jos, _jrun
+
 # 3c. #2006: an exception in tick is logged once (not swallowed silently)
 r = runs(); logged = []
 _o = J._state
