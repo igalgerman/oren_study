@@ -97,3 +97,5 @@ typelog-desktop 60        # #2254 typing lesson log: start, finish, again, invit
 typelog-phone 60          # same file on the phone viewport
 timelimit-desktop 90        # #2264 adds a reload/resume regression block (second browser context): ~40 s alone
 timelimit-phone 90          # same file on the phone viewport
+checkers-desktop 60        # #2392 checkers: engine on synthetic positions (node) + tutorial and small game in the browser, every screen walked: ~15 s
+checkers-phone 60          # same file on the phone viewport

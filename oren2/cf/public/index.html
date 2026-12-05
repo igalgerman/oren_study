@@ -4262,6 +4262,22 @@ button.shake{animation:holdshake .5s}
 @media (max-width:760px){.czstone{width:78px}.czstone .czsi .czp{width:36px;height:36px}.czstone .czsn{font-size:12px}.czih{font-size:20px}}
 @media (prefers-reduced-motion:reduce){.czstone.next{animation:none}}
 
+/* ===== CHECKERS (checkers.js) ===== */
+.ck{display:flex;flex-direction:column;align-items:center;gap:12px}
+.cksay{font-family:var(--read);font-size:22px;color:#4a3a2a;text-align:center;max-width:92vw}
+.ckb{position:relative;display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(6,1fr);flex:none;width:min(92vw,calc(100vh - 300px),480px);min-width:240px;aspect-ratio:1;direction:ltr;border:6px solid #6b4f3a;box-shadow:0 8px 0 rgba(0,0,0,.3);background:#6b4f3a;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.ckb .cq{position:relative;display:grid;place-items:center;cursor:pointer;min-width:0;min-height:0}
+.ckb .cq.lt{background:#f3e2c0}.ckb .cq.dk{background:#c08a55}
+.ckb .cq .ckp{width:82%;height:82%;pointer-events:none;filter:drop-shadow(0 2px 0 rgba(0,0,0,.25))}
+.ckb .cq .dot{position:absolute;width:30%;height:30%;border-radius:50%;background:rgba(40,120,60,.75);pointer-events:none}
+.ckb .cq.sel{background:#f6d860}.ckb .cq.last{box-shadow:inset 0 0 0 100px rgba(255,214,0,.28)}
+.ckb .cq.must{animation:ckm .9s ease-in-out infinite}
+.ckb .cq.bad{animation:ckx .6s}
+@keyframes ckm{50%{box-shadow:inset 0 0 0 100px rgba(58,143,196,.55)}}
+@keyframes ckx{0%,60%{box-shadow:inset 0 0 0 100px rgba(228,87,46,.7)}100%{box-shadow:none}}
+.ckn{font-family:var(--read);font-size:24px;padding:10px 28px;min-height:48px;border:0;border-radius:16px;background:#3a8fc4;color:#fff;box-shadow:0 4px 0 #24607f;cursor:pointer}
+.ckn[hidden]{display:none}
+
 /* ===== EXPLORE 2 (space · nature · maps · calendar · blocks) ===== */
 .e2em{font-size:64px;line-height:1.1;display:inline-block;letter-spacing:6px}
 .e2em.sm{font-size:44px;letter-spacing:0}
@@ -5839,7 +5855,8 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
   window.__maze={solve:()=>{const prev=new Map([[0,null]]);const q=[0];const DD=[['U',0,-1,0],['R',1,0,1],['D',0,1,2],['L',-1,0,3]];while(q.length){const c=q.shift();for(const [d,dx,dy,wi] of DD){if(W[c][wi])continue;const id=c+dx+dy*n;if(!prev.has(id)){prev.set(id,[c,d]);q.push(id);}}}
     const path=[];let c=goal;while(prev.get(c)){path.unshift(prev.get(c)[1]);c=prev.get(c)[0];}path.forEach(mv);},n};}
 /* --- #2208 Thinking Games World: a new peer of the thinking tower; a hub of game tiles, nothing starts by itself. Chess is the first tile (the existing chess course map). */
-const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null}];
+const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null},
+  {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null}];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
   GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
@@ -11793,6 +11810,117 @@ Object.assign(window.CHESS,{STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,da
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});
+})();
+
+/* ===== CHECKERS (#2392): מִשְׂחַק הַדָּמָה =====
+   A guided capture tutorial (a forced-capture demo, two guided captures), then a short game on a small 6x6 board.
+   The rules engine is pure (tested in node with synthetic positions). Roadmap: issue 2265; the games hub tile is in talents.js. */
+(()=>{'use strict';
+/* ---------- rules engine: 6x6, men step/jump diagonally forward, kings both ways, a jump is a MUST ---------- */
+const N=6;
+const START_ROWS=['.b.b.b','b.b.b.','......','......','.w.w.w','w.w.w.'];
+function fromRows(rows,t='w'){const b=[];rows.forEach(r=>[...r].forEach(c=>b.push(c==='.'?'':c)));return {b,t};}
+const mine=(pc,t)=>!!pc&&pc.toLowerCase()===t;
+const at=(r,c)=>r>=0&&r<N&&c>=0&&c<N?r*N+c:-1;
+const isKing=pc=>pc==='W'||pc==='B';
+const farRow=t=>t==='w'?0:N-1;
+function dirs(pc){const t=pc.toLowerCase(),fw=t==='w'?-1:1;return isKing(pc)?[[1,1],[1,-1],[-1,1],[-1,-1]]:[[fw,1],[fw,-1]];}
+function chains(b,s,pc,taken,start){const out=[],t=pc.toLowerCase(),r=Math.floor(s/N),c=s%N;
+  for(const [dr,dc] of dirs(pc)){const o=at(r+dr,c+dc),l=at(r+2*dr,c+2*dc);if(o<0||l<0)continue;const ob=b[o];
+    if(ob&&!mine(ob,t)&&!taken.includes(o)&&(b[l]===''||l===start)){const caps=[...taken,o];
+      const promoted=!isKing(pc)&&Math.floor(l/N)===farRow(t);
+      const deeper=promoted?[]:chains(b,l,pc,caps,start);
+      if(deeper.length)out.push(...deeper);else out.push({f:start,t:l,caps});}}
+  return out;}
+function moves(p){const b=p.b,t=p.t,jumps=[],steps=[];
+  b.forEach((pc,s)=>{if(!mine(pc,t))return;chains(b,s,pc,[],s).forEach(m=>jumps.push(m));
+    const r=Math.floor(s/N),c=s%N;for(const [dr,dc] of dirs(pc)){const d=at(r+dr,c+dc);if(d>=0&&b[d]==='')steps.push({f:s,t:d,caps:[]});}});
+  return jumps.length?jumps:steps;}
+function make(p,m){const b=p.b.slice(),pc=b[m.f];b[m.f]='';m.caps.forEach(s=>{b[s]='';});
+  b[m.t]=!isKing(pc)&&Math.floor(m.t/N)===farRow(pc.toLowerCase())?pc.toUpperCase():pc;return {b,t:p.t==='w'?'b':'w'};}
+const status=p=>moves(p).length?'':'stuck';
+/* the gentle bot: must jump when it can; otherwise avoids a step that is jumped right away; a little random */
+function botPick(p,rnd=Math.random){const ms=moves(p);if(!ms.length)return null;let best=[],bs=-1e9;
+  for(const m of ms){const a=make(p,m);const lost=moves(a).some(x=>x.caps.length);const s=m.caps.length*5-(lost?8:0)+rnd()*3;if(s>bs){bs=s;best=[m];}}
+  return best[0];}
+const ENG={N,START_ROWS,fromRows,moves,make,status,botPick};
+if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
+if(typeof window==='undefined')return;
+const O=window.OREN,T=window.TAL;if(!O||!T){return;}
+const {h,$}=O;const sfx=O.sfx,D=O.D;
+const GAME_ID='ck-game';
+/* ---------- kid text (Hebrew with nikud, no digits) ---------- */
+const TEXT={
+  demo:'אִם אֶפְשָׁר לִקְפֹּץ – חַיָּבִים לִקְפֹּץ!',
+  demo2:'קָפַצְנוּ מֵעַל הַחַיָּל וְלָקַחְנוּ אוֹתוֹ!',
+  cap1:'עַכְשָׁו אַתָּה! הַחַיָּל הַזּוֹהֵר חַיָּב לִקְפֹּץ. לִחְצוּ עָלָיו.',
+  cap1b:'יָפֶה! עַכְשָׁו לִחְצוּ עַל הַמָּקוֹם שֶׁבּוֹ הוּא נוֹחֵת.',
+  nope:'הַחַיָּל הַזֶּה לֹא יָכוֹל לָזוּז עַכְשָׁו. הַחַיָּל הַזּוֹהֵר חַיָּב לִקְפֹּץ.',
+  cap2:'עוֹד קְפִיצָה, הַפַּעַם מִצַּד אַחֵר! לִחְצוּ עַל הַחַיָּל הַזּוֹהֵר.',
+  game:'תּוֹרְךָ! זָזִים אֶלְכָּסוֹן קָדִימָה, צַעַד אֶחָד.',
+  must:'יֵשׁ קְפִיצָה – חַיָּבִים לִקְפֹּץ!',
+  wait:'תּוֹר הַמַּחְשֵׁב…',
+  win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
+  end:'שִׂחַקְתָּ יָפֶה מְאֹד!'};
+/* ---------- tutorial positions (synthetic) ---------- */
+const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
+  cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
+  };
+POS.cap2={rows:['.b....','......','......','....b.','...w..','..w...'],jumper:4*N+3,landing:2*N+5,decoy:5*N+2};
+/* ---------- art ---------- */
+const piece=pc=>{const w=pc.toLowerCase()==='w';return `<svg class="ckp ${w?'w':'b'}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="52" r="40" fill="${w?'#fff8ea':'#5a3a2a'}" stroke="${w?'#b9a074':'#2a1810'}" stroke-width="6"/><circle cx="50" cy="52" r="26" fill="none" stroke="${w?'#d8c79c':'#8a6048'}" stroke-width="5"/>${isKing(pc)?`<path d="M30 60 L34 38 L44 50 L50 34 L56 50 L66 38 L70 60 Z" fill="#f2b632" stroke="#8a5a00" stroke-width="3"/>`:''}</svg>`;};
+const icon=()=>piece('w');
+function boardEl(onTap){const el=h('div','ckb');for(let r=0;r<N;r++)for(let c=0;c<N;c++){const q=h('div','cq '+((r+c)%2?'dk':'lt'));q.dataset.s=r*N+c;el.appendChild(q);}
+  el.onclick=e=>{const q=e.target.closest('.cq');if(q&&onTap)onTap(+q.dataset.s);};return el;}
+function paint(el,b,mk={}){el.querySelectorAll('.cq').forEach(q=>{const s=+q.dataset.s,pc=b[s];
+  q.className='cq '+(q.classList.contains('dk')?'dk':'lt')+(mk.sel===s?' sel':'')+(mk.must&&mk.must.has(s)?' must':'')+(mk.last&&mk.last.includes(s)?' last':'');
+  q.innerHTML=(pc?piece(pc):'')+((mk.dots&&mk.dots.has(s))?'<i class="dot"></i>':'');});}
+const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
+const ST=()=>{const s=T.S();s.ck=s.ck||{};return s.ck;};
+/* ---------- one screen: a sentence, a board, at most one button ---------- */
+let CUR=null;
+function run(back,screen){
+  const id=screen||'demo';const s=$('#sTal');O.setScreen('sTal','valley',back);T.hudT('מִשְׂחַק הַדָּמָה');s.innerHTML='';
+  const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0;const guided=id==='cap1'||id==='cap2';
+  const setText=t=>{sent.textContent=t;say(t);};
+  const bd=boardEl(tap);wrap.append(sent,bd);s.appendChild(wrap);
+  const st={screen:id,tapSq:tap,turn:()=>p.t,jumper:null,landing:null,decoy:null};CUR=st;
+  const mustSet=()=>new Set(moves(p).filter(m=>m.caps.length).map(m=>m.f));
+  const show=(mk={})=>paint(bd,p.b,Object.assign({must:p.t==='w'?mustSet():null},mk));
+  function pickMoves(sq){return moves(p).filter(m=>m.f===sq);}
+  function tap(sq){if(over||p.t!=='w'||st.busy)return;const ms=moves(p);
+    if(sel!==null){const m=ms.find(x=>x.f===sel&&x.t===sq);if(m){sel=null;return doMove(m);}}
+    const mine1=pickMoves(sq);
+    if(mine1.length){sel=sq;show({sel,dots:new Set(mine1.map(m=>m.t))});sfx.pop&&sfx.pop(1);if(id==='cap1')setText(TEXT.cap1b);return;}
+    sel=null;show();if(p.b[sq]&&p.b[sq].toLowerCase()==='w'){err++;const q=bd.querySelector(`.cq[data-s="${sq}"]`);q&&(q.classList.add('bad'),setTimeout(()=>q.classList.remove('bad'),D(600)));setText(guided?TEXT.nope:TEXT.must);}}
+  function doMove(m){st.busy=true;const from=p;p=make(p,m);show({last:[m.f,m.t]});sfx.pop&&sfx.pop(2);if(m.caps.length)sfx.ok&&sfx.ok(0);
+    if(p.t==='b')kidMoves++;
+    setTimeout(()=>{st.busy=false;after(m);},D(450));}
+  function after(m){if(!bd.isConnected)return;
+    if(guided){if(id==='cap1'){return setTimeout(()=>bd.isConnected&&run(back,'cap2'),D(500));}
+      return setTimeout(()=>bd.isConnected&&run(back,'game'),D(500));}
+    if(id==='demo')return;
+    if(status(p)==='stuck'||kidMoves>=24)return finish(status(p)==='stuck'&&p.t==='b');
+    if(p.t==='b'){setText(TEXT.wait);st.busy=true;setTimeout(()=>{st.busy=false;if(!bd.isConnected)return;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
+    else{setText(mustSet().size?TEXT.must:TEXT.game);}}
+  function finish(won){if(over)return;over=true;ST().done=1;sfx.build&&sfx.build();
+    setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),D(600));}
+  if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
+    const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
+    setTimeout(()=>{if(!bd.isConnected)return;const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
+  else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
+  else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);}
+}
+/* ---------- test hook: plays the right next move ---------- */
+function solve(){const c=CUR;if(!c)return;
+  if(c.screen==='demo'){const b=document.querySelector('#sTal .ckn');if(b&&!b.hidden)b.click();return;}
+  if(c.screen==='cap1'||c.screen==='cap2'){c.tapSq(c.jumper);c.tapSq(c.landing);return;}
+  if(c.busy||c.turn()!=='w')return;
+  const bd=document.querySelector('#sTal .ckb');if(!bd)return;
+  const must=[...bd.querySelectorAll('.cq.must')].map(q=>+q.dataset.s);
+  const pcs=[...bd.querySelectorAll('.cq')].filter(q=>q.querySelector('.ckp.w')).map(q=>+q.dataset.s);
+  for(const f of (must.length?must:pcs)){c.tapSq(f);const d=bd.querySelector('.cq .dot');if(d){c.tapSq(+d.parentElement.dataset.s);return;}}}
+window.CHECKERS={ENG,TEXT,run,solve,icon,get cur(){return CUR;}};
 })();
 
 /* ===== EXPLORE 2: מִצְפֵּה הַכּוֹכָבִים · גַּן הַטֶּבַע · חֲדַר הַמַּפּוֹת · לוּחַ הַשָּׁנָה · אֲתַר הַבְּנִיָּה =====
