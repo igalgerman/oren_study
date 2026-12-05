@@ -1295,7 +1295,7 @@ const paused=()=>document.body.classList.contains('paused');
 /* #659 remote=1: the parent paused from the panel: the friend and no button (the parent resumes), nothing written to HERE */
 function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
   if(rm){document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.');return;}   /* #1528 a child who does not read yet hears why the game stopped */
-  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);
+  const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע.');   /* #2242 the kid's own pause says its line once on open (a child who does not read yet), not in a loop; a reload while paused opens it again */
   const r=hereGet();if(r){r.pz=1;herePut(r);}setTimeout(()=>b.focus(),50);}
 function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
 function pzSync(){const b=$('#btnPause');if(!b)return;b.hidden=!(hereGet()&&ACTIVE_S.some(id=>{const x=$('#'+id);return x&&!x.hidden;}));document.body.classList.toggle('pzon',!b.hidden);}

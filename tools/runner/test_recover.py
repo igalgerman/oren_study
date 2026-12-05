@@ -360,10 +360,10 @@ with tempfile.TemporaryDirectory() as tmp:
     assert r == 0 and cmds.index("send") < cmds.index("keep") < cmds.index("kill") < cmds.index("rm") < cmds.index(("start", "inbox")[0]), ev
     assert ("keep", "t:9", "--off") in ev and ("kill", "t:9") in ev and ("rm", "t:9") in ev and ("start", "inbox") in ev
     assert any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev)
-    assert ("tell", "inspector", "REFRESH: inbox restarted fresh from its handoff") in ev
+    assert not [e for e in ev if e[0] == "tell"], f"#2356: a restart is logged only, nobody is told: {ev}"
     assert json.loads(Path(tmp, "handoff.json").read_text())["inbox"] == 1000.0
     d, ev = fake("inspector", tmp=tmp); rc.refresh("inspector", d)
-    assert ("tell", "orchestrator", "REFRESH: inspector restarted fresh from its handoff") in ev
+    assert not [e for e in ev if e[0] == "tell"], ev
     # #1760: a handoff file that is already fresh (idle role) restarts at once: no second HANDOFF NOW, no wait
     def saved(d):      # the role confirmed HANDOFF SAVED on its screen
         h = d["hc"]; d["hc"] = lambda *a: (0, "HANDOFF SAVED") if a[0] == "read" else h(*a)
