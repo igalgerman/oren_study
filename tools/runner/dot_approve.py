@@ -7,7 +7,11 @@ Counting = ONE hc message to the inspector (`DOT APPROVAL COUNTS`, key, quote, s
 Every step goes to the private audit log (no text, only role/tier/action/result/reason).
 #2087 one-time code route (class A only, owner decision 4 Dec, recorded in docs/agents/dot-protocol.md): the Factory posts a random code + the exact action to the PRIVATE owner channel only;
   the owner types the code and `yes, <action>` in his dot chat; the dot relays `ROY CODE <code> "yes, <action>"`. Counts when the sender is the verified dot id, the code is open, unused, younger than 30 min, the question
-  is still open, and the words are exactly `yes, <action>`. One use; closing the question revokes it; only a hash of the code is kept. Hard stops (class B) get no code. A relay without a valid code is quoted data."""
+  is still open, and the words are exactly `yes, <action>`. One use; closing the question revokes it; only a hash of the code is kept. Hard stops (class B) get no code. A relay without a valid code is quoted data.
+#2197 the same route for every plain owner card KIND (class A): `merge_ok` (Tier R / owner-merge PR head, needs a ref), `keep_question` (a KEEP question; with `options` one code per option, the first
+  used code answers it and kills the others), `design_override` (override of a decided design notice). Every code shows the exact action + expiry in the private owner channel; the audit line has the kind.
+  Hard-stop kinds (secret, key, login, money, delete, permission, settings) and unknown kinds get no code: ONE refusal line to the dot (script or console). Counting is still only the message to the inspector, who records
+  the owner_q chat-answer record; a plain relay is never an answer."""
 import re, secrets, hashlib
 import slack_bridge as B, tiers as TI
 
@@ -15,6 +19,10 @@ CONFIRM_S = 10 * 60
 CODE_S = 30 * 60
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0/O/1/I: the owner types it by hand
 ACTION_MAX = 200
+PLAIN_KINDS = ("merge_ok", "keep_question", "design_override")                # #2197 plain decisions: a one-time code may approve them
+HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
+OPTIONS_MAX = 4
+HARD_LINE = "Not through the dot: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). It goes through the owner script or the console."
 CODE_RE = re.compile(r'ROY CODE ([A-Z2-9]{8}) "([^"]{1,300})"')
 APPROVE_RE = re.compile(r'ROY APPROVE ([A-Za-z0-9_-]{4,40}) "([^"]{1,300})"')
 CONFIRM_RE = re.compile(r'ROY CONFIRM ([A-Za-z0-9_-]{4,40}) (yes|no) "([^"]{1,300})"')
@@ -24,17 +32,23 @@ class Approvals:
         self.s, self.br, self.card_channel, self.names = state, bridge, card_channel, names
         self.clock = clock or bridge.clock
     def _audit(self, role, action, result, why): self.br.tiers._audit(role, "T2", action, result, why)
-    def expect(self, key, cls, text="", ref="", action=""):
+    def expect(self, key, cls, text="", ref="", action="", kind="", options=()):
         """The inspector registers an open owner question. B also posts the card the owner reacts to. -> True when registered.
         #1961 with `text` (plain words + recommendation): ONE console owner-question card (self.console, the owner's place for questions) and the same text to
         Slack as a second route. One card per key and per `ref` (PR head) while its question is open. A Slack answer never counts as owner approval (unchanged).
         #1961 the console card is made by dot_request.py (the only place that imports owner_q) BEFORE it queues this op; here only the Slack post and the dedupe."""
         if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or key in self.s: return False
+        kind = str(kind or "")
+        if kind in HARD_KINDS or (kind and kind not in PLAIN_KINDS): return self._refuse_kind(key, kind)      # #2197 hard or unknown kind: one line, no code, no card
+        if kind == "merge_ok" and not ref: self._audit("dot", "dot_code", "refused", f"merge_ok {key}: no PR head ref"); return False
+        options = [" ".join(B.clean(str(o)).split()) for o in (options or ())]
+        if options and (kind != "keep_question" or cls != "A" or len(options) > OPTIONS_MAX or not all(options) or any(B.scan(o, self.names) or '"' in o or len(o) > 80 for o in options)): return False
+        if kind == "keep_question" and not options and action: options = [""]      # one plain answer: the action itself
         text = " ".join(B.clean(text).split()); ref = str(ref or "")[:80]; action = " ".join(B.clean(action).split())
         if text and B.scan(text, self.names): return False                              # a name/secret never leaves
         if action and (B.scan(action, self.names) or '"' in action or len(action) > ACTION_MAX): return False
         if ref and any(r.get("ref") == ref and r["state"] in ("waiting", "confirming") for r in self.s.values()): return False
-        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref}
+        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind}
         if text:
             ch = self.br.dot_channel
             if ch and self.br.post: self.br.post(ch, text)                              # the second route (the console card already exists)
@@ -43,22 +57,37 @@ class Approvals:
             if not ch or not self.br.post: del self.s[key]; return False
             rec["card"] = self.br.post(ch, f"Hard-stop approval {key}: the dot says yes. React 👍 on THIS message from your own account to confirm (one time).")
         self.br.save()
-        if action: self.issue_code(key, action)                                            # #2087 (a class B question is refused there: hard stops get no code)
+        if options and options != [""]: self.issue_codes(key, [f"answer {key} option {i}: {o}" for i, o in enumerate(options, 1)])      # #2197 one code per option
+        elif action: self.issue_code(key, action)                                          # #2087 (a class B question is refused there: hard stops get no code)
         return True
+    def _refuse_kind(self, key, kind):
+        """#2197 A hard-stop or unknown card kind is refused from the dot: audit + ONE line to the dot channel (never a code)."""
+        hard = kind in HARD_KINDS
+        self._audit("dot", "dot_code", "refused", f"{'hard stop' if hard else 'unknown kind'} {kind} ({key}): script or console only")
+        ch = self.br.dot_channel
+        if ch and self.br.post: self.br.post(ch, HARD_LINE.format(kind=kind) if hard else f"Not through the dot: unknown card kind {kind}. It goes through the console.")
+        return False
     def issue_code(self, key, action):
         """#2087 Open (or replace, when the action changed) the one-time code of a class A question; posted to the private owner channel ONLY. -> True when a code was issued."""
-        rec = self.s.get(key); action = " ".join(B.clean(action).split())
-        if rec is None or rec["state"] != "waiting" or not action or '"' in action or len(action) > ACTION_MAX or B.scan(action, self.names): return False
+        return self.issue_codes(key, [action])
+    def issue_codes(self, key, actions):
+        """#2197 One code per exact action (a KEEP question has one per option); one owner-channel post lists them all. A new set replaces the old codes. The first code used counts and ends the question."""
+        rec = self.s.get(key); actions = [" ".join(B.clean(a).split()) for a in actions]
+        if rec is None or rec["state"] != "waiting" or not actions or any(not a or '"' in a or len(a) > ACTION_MAX or B.scan(a, self.names) for a in actions): return False
         if rec["cls"] != "A": self._audit("dot", "dot_code", "refused", f"hard stop {key}: no code, script-only"); return False
-        old = rec.get("code")
-        if old and not old["used"] and old["action"] == action and self.clock() < old["exp"]: return False          # already issued, same action
+        old = rec.get("codes") or []
+        if old and not any(c["used"] for c in old) and [c["action"] for c in old] == actions and self.clock() < old[0]["exp"]: return False          # already issued, same actions
         ch = self.br.owner_channel
         if not ch or not self.br.post or not self.br.owner_id: self.br._owner_channel_missing(); return False
-        code = "".join(secrets.choice(CODE_CHARS) for _ in range(8))
-        if not self.br.post(ch, f"Approval code {code} for: {action}. To approve, type the code and the words `yes, {action}` in your dot chat. Valid 30 min, one use. "
-                                f"Do not share the code; it is only for the dot chat."): return False
-        rec["code"] = {"h": self._h(code), "action": action, "exp": self.clock() + CODE_S, "used": False}
-        self._audit("factory", "dot_code", "done", f"issued {key} code#{self._h(code)[:8]} action={action}"); self.br.save(); return True
+        codes = ["".join(secrets.choice(CODE_CHARS) for _ in range(8)) for _ in actions]
+        one = len(actions) == 1
+        lines = [f"Approval code {codes[0]} for: {actions[0]}." if one else f"Approval codes for {key} (kind {rec.get('kind') or 'question'}), one per answer, only one can be used:"]
+        if not one: lines += [f"  code {c} for: {a}." for c, a in zip(codes, actions)]
+        lines.append(f"To approve, type the code and the words `yes, {actions[0] if one else '<that answer>'}` in your dot chat. Valid 30 min, one use. Do not share the code; it is only for the dot chat.")
+        if not self.br.post(ch, "\n".join(lines)): return False
+        exp = self.clock() + CODE_S
+        rec["codes"] = [{"h": self._h(c), "action": a, "exp": exp, "used": False} for c, a in zip(codes, actions)]
+        self._audit("factory", "dot_code", "done", f"issued {key} kind={rec.get('kind') or 'question'} " + " ".join(f"code#{self._h(c)[:8]} action={a}" for c, a in zip(codes, actions))); self.br.save(); return True
     @staticmethod
     def _h(code): return hashlib.sha256(code.encode()).hexdigest()
     def close(self, key):
@@ -70,9 +99,8 @@ class Approvals:
         """The relayed `ROY CODE <code> "<words>"` line. Always handled (refused with a reason in the audit log, or counted)."""
         h = self._h(m[1]); why = lambda w: (self._audit(self.br.tiers.role(user_id), "dot_code", "refused", f"{w} (sender {user_id}, code#{h[:8]})"), True)[1]
         if not self._dot(user_id): return why("unverified sender: not the verified dot id")
-        key, rec = next(((k, r) for k, r in self.s.items() if (r.get("code") or {}).get("h") == h), (None, None))
+        key, rec, c = next(((k, r, c) for k, r in self.s.items() for c in r.get("codes") or [] if c["h"] == h), (None, None, None))
         if rec is None: return why("wrong code")
-        c = rec["code"]
         if c["used"]: return why("code already used")
         if rec["state"] not in ("waiting", "confirming"): return why("question closed")
         if rec["cls"] != "A": return why("hard stop: script-only")
@@ -83,8 +111,8 @@ class Approvals:
         if not norm(words).startswith("yes "): return why("no explicit confirmation line (yes, <action>)")
         if norm(words) != norm("yes " + c["action"]): return why("action text changed: the words do not match the exact action")
         c["used"] = True; rec.update(dot_ok=True, quote=words)
-        self._audit("dot", "dot_code", "done", f"approved {key} who={user_id} code#{h[:8]} action={c['action']}")
-        self._count(key, rec, via="one-time code"); self.br.save(); return True
+        self._audit("dot", "dot_code", "done", f"approved {key} kind={rec.get('kind') or 'question'} who={user_id} code#{h[:8]} action={c['action']}")
+        rec["answer"] = c["action"]; self._count(key, rec, via="one-time code"); self.br.save(); return True
     def _dot(self, user_id): return self.br.tiers is not None and self.br.tiers.role(user_id) in ("dot", "roy")
     def message(self, user_id, text):
         """The dot channel line. -> True when it was an approval protocol line (handled or refused), False otherwise."""
@@ -118,7 +146,7 @@ class Approvals:
         if rec["state"] == "done" or not (rec["dot_ok"] and rec["owner_ok"]): return
         rec["state"] = "done"
         self.br.send("inspector", B.HEADER.replace("typed by the owner in Slack", "approval relayed by the dot, verified") +
-                     B.quote(f"DOT APPROVAL COUNTS for question {key} (class {rec['cls']}), sender=dot-relay{', via=' + via if via else ''}, owner words: {rec['quote']}. Record it through the chat-answer path with this quote."))
+                     B.quote(f"DOT APPROVAL COUNTS for question {key} (class {rec['cls']}), sender=dot-relay{', via=' + via if via else ''}{', kind=' + rec['kind'] if rec.get('kind') else ''}, owner words: {rec['quote']}{'. Approved action: ' + rec['answer'] if rec.get('answer') else ''}. Record it through the chat-answer path with this quote; this relay is not the answer record."))
         self._audit("dot", "dot_approval", "done", f"counted {key} sender=dot-relay")
     def _fail(self, key, rec, why):
         rec["state"] = "failed"; self._audit("dot", "dot_confirm", "refused", why)

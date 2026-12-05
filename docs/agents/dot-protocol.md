@@ -61,6 +61,15 @@ Limits (never widened):
 
 For the dot's own prompt: only relay what the owner typed, word for word: `ROY CODE <code> "<his words>"`. Never invent a code, never guess one, never relay a code for him.
 
+### 5b. Every plain card kind (#2197)
+The same route (same code, 30 min, one use, verified dot id, audit, only an inspector message afterwards) covers every plain decision card. File it with `dot_request.py ... --kind <kind>` (op `approval_expect` with `kind`, `options`):
+- `merge_ok`: merge-OK of a Tier R / `owner-merge` PR head (needs `--ref <pr-head>` and `--action "merge PR n head h"`).
+- `keep_question`: a KEEP question. With up to 4 `--option "<answer>"` the owner channel lists one code per answer (`answer <key> option <i>: <text>`); the owner types the code of the answer he wants with `yes, <that action>`. The first used code counts and ends the question; the other codes die with it.
+- `design_override`: override of a decided design notice (`--action "override notice <id>: <what>"`); the override itself is a new issue, made by the inspector after the count.
+- Hard-stop kinds `secret`, `key`, `login`, `money`, `delete`, `permission`, `settings` (and any unknown kind) get no code: the dot gets ONE line, `Not through the dot: a <kind> card is a hard stop ... goes through the owner script or the console`, and the audit has a `refused` line. These stay script-only or console.
+- The count message to the inspector names the kind and the exact approved action and says it is not the answer record. The inspector records the owner_q chat-answer record (#803); a relay alone is never one, and `dot_approve.py` imports no owner_q. No new permission or setting is needed (the private owner channel is #2084), so there is no new owner script.
+Test: `tools/runner/test_dot_approve.py` (per kind: valid, reused, wrong code, unverified sender, changed action, no yes, expired, closed question; hard kinds; dry run: `WALK=1 python3 tools/runner/test_dot_approve.py` prints a walkthrough with fakes only, test chat, no real card).
+
 ## What the dot does (for its own prompt)
 Wait for `FACTORY ACK <id>`, then the answer line. No answer line after 10 min: expect `FACTORY ETA`. Nudge in the request's thread when you need it sooner. Our `FACTORY TASK`: answer `ROY ACK <id>` within 15 min.
 

@@ -129,6 +129,7 @@ def default_io(R, log):
 
 def run(R, log, now=None, state_file=None, io=None):
     """Watchdog entry: one read per MIN_GAP_S. The gate time lives in the state file (`checked`), so the watchdog's reload of this module keeps it."""
+    if io is None and os.environ.get("OREN_TEST") == "1": return None         # #2154: a test run never makes the real gh reads (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
     now = now or time.time()
     state_file = state_file or RUNS / "main_red.json"
     if now - float(_load(state_file).get("checked") or 0) < MIN_GAP_S: return None

@@ -27,10 +27,15 @@ PAGE, MAX_PAGES = 5000, 400
 
 LABEL_FROM = "2026-12-02"   # #1677 rows before this date keep their old stored label; the class below is computed on read, no row is rewritten
 
+def spoofed(ss):
+    """#2173 a session start whose user agent says Windows or Mac while navigator.platform says Linux: a scripted browser with a made-up user agent
+    (no auto flag), never a family device. Android and a real Linux PC (os Linux) are not matched; an old row with no platform is not matched."""
+    return bool(ss) and ss.get("os") in ("Windows", "Mac") and str(ss.get("plat") or "").startswith("Linux")
+
 def device_class(ss):
     """#1677 one rule for the device kind of a session-start row: automated | PC | phone | tablet | unknown."""
     if not ss: return "unknown"
-    if ss.get("auto"): return "automated"
+    if ss.get("auto") or spoofed(ss): return "automated"
     os_ = ss.get("os", "")
     sc = [x for x in (ss.get("scw"), ss.get("sch")) if isinstance(x, (int, float)) and x > 0]
     short = min(sc) if sc else 0
@@ -93,7 +98,8 @@ def automated(ev):
     """#1455 the session ids whose session-start event carries auto:1 (tour, PR preview, desktop checks, tests).
     #1604 also any session with an event marked bot:1 (every event of an automated page has it), so a lost session start cannot unmark it.
     (auto:1 on a mission event only means the game picked the mission, so it is not looked at here.)"""
-    return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and e.get("auto")) or e.get("bot")}
+    #2173 also a session start with a spoofed user agent (spoofed()).
+    return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and (e.get("auto") or spoofed(e))) or e.get("bot")}
 
 
 LATE_WAIT_MS = 2000    # #1187 a clip that started this long (or longer) after it was asked for is late

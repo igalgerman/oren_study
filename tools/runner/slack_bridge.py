@@ -474,7 +474,7 @@ class Bridge:
                 if self.factory is None: return "refused"
                 return "queued" if self.factory.create(str(item.get("kind") or ""), str(item.get("text") or ""), str(item.get("requester") or "")) else "dropped"
             if op == "approval_expect":                                         # #1887 the inspector registers an open owner question (A or B)
-                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or "")) else "dropped"
+                return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else ()) else "dropped"
             if op == "approval_close":                                          # #2087 closing a question revokes its one-time code
                 return "queued" if self.approvals is not None and self.approvals.close(str(item.get("key") or "")) else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
@@ -696,16 +696,26 @@ def bridge_files(root):
             elif isinstance(x, ast.ImportFrom) and x.module and not x.level: todo.append(x.module.split(".")[0])
     return sorted(f"tools/runner/{n}.py" for n in seen)
 
-def watch(now, beat, st, alarm, restart, configured=True, code_ts=None):
+def self_restart_kill(beat, self_restart):
+    """Pure (#2047): True when the bridge's last heartbeat was healthy (within STALE_S) right before a watchdog self-restart at epoch
+    `self_restart` and none came after: the restart took it down, it did not crash."""
+    if not beat or not self_restart: return False
+    last = float(beat.get("beat", 0))
+    return last <= float(self_restart) and float(self_restart) - last <= STALE_S
+
+def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_restart=None):
     """Pure decisions on the heartbeat doc (or None). st = state dict kept by the caller. alarm(text) goes to the orchestrator ONLY."""
     if not configured: st.clear(); return
     stale = beat is None or now - float(beat.get("beat", 0)) > STALE_S
     zombie = not stale and bool(beat.get("connected")) and now - float(beat.get("last_frame") or now) > FRAME_STALE_S
     if stale or zombie:
+        killed = self_restart_kill(beat, self_restart)          # #2047: a bridge cut off by a watchdog self-restart is not a crash
         down = st.setdefault("down", now); rs = [t for t in st.get("restarts", []) if now - t < RESTART_WINDOW_S]; st["restarts"] = rs
         if len(rs) >= RESTARTS_MAX:
             if not st.get("loop"): st["loop"] = True; alarm("SLACK BRIDGE restart loop (#1831): restarted 3 times in 30 min and it still does not stay up; the watchdog stops restarting it. Check .runs/slack_bridge.log.")
-        elif not rs or now - rs[-1] >= RESTART_GAP_S: restart(); rs.append(now)
+        elif not rs or now - rs[-1] >= RESTART_GAP_S:
+            restart()
+            if not killed: rs.append(now)                       # #2047: only real crashes count toward the restart-loop alarm
         if now - down > DOWN_ALARM_S and not st.get("down_alarmed"):
             st["down_alarmed"] = True; alarm("SLACK BRIDGE DOWN (#1831): the heartbeat is stale or missing and restarts did not bring it back. Runbook: docs/agents/slack-bridge.md.")
         return

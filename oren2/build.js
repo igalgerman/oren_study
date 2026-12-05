@@ -98,12 +98,14 @@ function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=ope
   if(ai<ar.length-1)arrow(ai+1,'◀','nx');if(ai>0)arrow(ai-1,'▶','pv');
   root.appendChild(box);
   if(!w.first)root.appendChild(h('div','lcap bwhint',HINT));
+  /* #1004: the tiles are pictures only; the name and the 💎 price show in one line, only for the picked tile */
+  const pk=B[sel];root.appendChild(h('div','bwpick',`<span class="bwpn">${pk.n}</span><span class="pr">💎${pk.c}</span>`));
+  const bb=h('div','bwbar');for(const b of list){const o=h('button','bwb'+(b.id===sel?' sel':''),`<span class="si">${b.svg}</span>`);o.dataset.b=b.id;
+    o.setAttribute('aria-label',b.n.replace(/[֑-ׇ]/g,''));o.onclick=()=>{sel=b.id;sfx.pop&&sfx.pop(2);say(b.n);draw();};bb.appendChild(o);}
+  root.appendChild(bb);const s=bb.querySelector('.sel');if(s&&s.scrollIntoView&&bb.scrollWidth>bb.clientWidth)try{s.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){}
   const nx=BLOCKS.filter(b=>b.u>st).sort((a,b)=>a.u-b.u)[0];
   if(nx){const n=nx.u-st,l=h('button','bwnext',`<span class="bwsil">${nx.svg}</span><span>⭐ עוֹד ${n} לַקֻּבִּיָּה הַבָּאָה</span>`);l.onclick=()=>say(NEXT(n));root.appendChild(l);}
-  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{if(BW.show()){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}};root.appendChild(sb);}
-  const bb=h('div','bwbar');for(const b of list){const o=h('button','bwb'+(b.id===sel?' sel':''),`<span class="si">${b.svg}</span><span class="pr">💎${b.c}</span>`);o.dataset.b=b.id;
-    o.setAttribute('aria-label',b.n.replace(/[֑-ׇ]/g,''));o.onclick=()=>{sel=b.id;sfx.pop&&sfx.pop(2);say(b.n);draw();};bb.appendChild(o);}
-  root.appendChild(bb);const s=bb.querySelector('.sel');if(s&&s.scrollIntoView&&bb.scrollWidth>bb.clientWidth)try{s.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){}}
+  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{if(BW.show()){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}};root.appendChild(sb);}}
 function tap(x,y,c){const w=W(),A=area(cur),k=x+','+y,id=A[k];
   if(id){delete A[k];const back=(B[id]||{c:0}).c;S().gems=(S().gems|0)+back;O.updateGems(true);sfx.pop&&sfx.pop(1);O.floatText(c,'+'+back);persist();draw();return;}
   const b=B[sel];if(!b)return;

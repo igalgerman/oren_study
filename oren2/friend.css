@@ -90,3 +90,7 @@ button.hold{opacity:.75}
 button.shake{animation:holdshake .5s}
 @keyframes holdshake{0%,100%{transform:translateX(0)}25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 @media (prefers-reduced-motion:reduce){button.shake{animation:none}}
+/* #1077 "did you like it?" after leaving an activity: a small strip at the bottom, never over the main button */
+.lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
+.lkt{font-size:18px;font-weight:800}
+.lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
