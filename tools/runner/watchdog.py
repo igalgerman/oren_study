@@ -904,7 +904,20 @@ def alarm_tick():
     fin = load_finish_state()
     new, _alarm["sent"], fin2 = pick_alarms(al, _alarm["sent"], fin, _alarm.get("finish", (0, 0)), now)
     if fin2 != fin: save_finish_state(fin2)
-    if new: alarm("IDLE", "lanes", "IDLE ALARM (watchdog): " + " · ".join(new))
+    if new:
+        alarm("IDLE", "lanes", "IDLE ALARM (watchdog): " + " · ".join(new))
+        push_idle_slack(new)
+
+def push_idle_slack(new, post=None):
+    """#2329: the idle-lane alarm also goes to Slack + Dot, through the existing path (dot_digest.slack_post = slack_io.py post --topic dot). Never raises; -> True when sent."""
+    try:
+        import dot_digest
+        post = post or (lambda t: dot_digest.slack_post(R.run, t))
+        ok = bool(post("IDLE ALARM (watchdog): " + " · ".join(new)))
+        log("idle alarm to Slack/Dot: " + ("sent" if ok else "NOT sent"))
+        return ok
+    except Exception as e:
+        log(f"idle alarm to Slack/Dot failed: {e!r}"); return False
 
 KEEP = ()   # #345: empty; the never-two guards (observer/ai_observer/nightly `_running`, desks `_busy`) survive a reload
 
