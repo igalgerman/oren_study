@@ -438,5 +438,18 @@
   ],
   "check": "secret:DIAG_KEY",
   "kind": "step"
+ },
+ {
+  "slug": "trim-skills-2055",
+  "project": "infra",
+  "issue": 2055,
+  "title_he": "להסתיר מהסשנים את רשימת הסקילים הכללית שהם לא משתמשים בה (חוסך כ-24 אלף טוקנים לסשן)",
+  "steps_he": [
+   "להריץ: python3 tools/owner_scripts/2055_trim_skills.py --check ולקרוא מה יוסתר",
+   "להריץ שוב בלי --check",
+   "בדיקה: בקובץ ~/.claude/settings.json יש skillOverrides עם הערך off; ללחוץ עשיתי"
+  ],
+  "check": "",
+  "kind": "step"
  }
 ]
