@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#2189 dot read ops ci_state / open_bugs / owner_questions_open: T0 allow-list + audit, stale/missing cache -> one line and no gh, no play data/secret/kid name in output,
 no way to open a gate or merge. Fakes only. Run: python3 tools/runner/test_dot_reads.py"""
-import inspect, json, os, subprocess, sys, tempfile, time
+import inspect, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 RUNS = tempfile.mkdtemp(prefix="dotreads-"); os.environ["RUNNER_RUNS"] = RUNS
@@ -47,9 +47,9 @@ bad = {"number": 9, "title": "bug", "labels": [{"name": "P1"}, {"name": "bug"}],
 put(now, open=[q, bad, {"number": 10, "title": "x", "labels": [], "state": "OPEN", "body": ""}],
     prs=[{"number": 3, "state": "OPEN", "title": "t", "statusCheckRollup": [{"state": "SUCCESS"}], "comments": [{"body": "VERDICT: GREEN"}]}],
     deploys={ghcache.REPO: [{"oid": "a", "title": "deploy", "ctx": {"d": {"state": "success"}}}]})
-t = DR.answer("ci_state", now=now); check("PR #3: CI SUCCESS, review GREEN" in t and "last deploy: success" in t, "ci_state text: " + t)
+t = DR.answer("ci_state", now=now); check("PR t (#3): CI SUCCESS, review GREEN" in t and "last deploy: success" in t, "ci_state text: " + t)
 t = DR.answer("ci_state", "9", now=now); check("#9" in t, "ci_state names the ETA of an issue: " + t)
-t = DR.answer("open_bugs", now=now); check("#9 P1" in t and "blocked by #10" in t, "open_bugs: " + t)
+t = DR.answer("open_bugs", now=now); check("bug (#9) P1" in t and "blocked by x (#10)" in t, "open_bugs: " + t)
 t = DR.answer("owner_questions_open", now=now); check("abcd12345678 class A" in t, "owner_questions_open: " + t)
 OQ = __import__("owner_q")
 OQ._state = lambda: {"texts": {"abcd12345678": {"text": "use the api key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA and playlog numbers"}}}
@@ -149,6 +149,15 @@ check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "own
 check(D.hard_stop("ci_state", {"number": 0}) is None and D.main(["ci_state", "--sender", "x"]) == 2, "no sender flag")
 rc = D.call("ci_state", {"number": 5, "x": 1}, home=H, run=lambda c: (0, ""), alarm=lambda m: None, repo="o/r")
 check(not rc["ok"], "extra args refused")
+
+# 2413: no row of these lists is a bare number; a missing title says "name not cached"
+put(now, open=[bad, {"number": 10, "labels": [], "state": "OPEN", "body": ""}],
+    prs=[{"number": 3, "state": "OPEN", "statusCheckRollup": [{"state": "SUCCESS"}], "comments": []}])
+for op, arg in (("ci_state", None), ("open_bugs", None), ("task_card", 9)):
+    for ln in DR.answer(op, arg, now=now).split("\n"):
+        if re.search(r"#\d", ln) and not ln.startswith(("blocker: none", "result:")):
+            check(re.search(r"\(#\d+\)", ln) and not re.match(r"(PR )?#\d", ln), f"{op}: name first, number after: {ln!r}")
+check("name not cached (#3)" in DR.answer("ci_state", now=now) and "name not cached (#10)" in DR.answer("open_bugs", now=now), "missing titles say so")
 
 subprocess.run = real
 print("FAILED" if fails else "OK", len(fails)); sys.exit(1 if fails else 0)

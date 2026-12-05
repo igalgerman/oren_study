@@ -110,7 +110,7 @@ put(open=[{"number": 5, "title": "x", "labels": [{"name": "in-progress"}], "body
           {"number": 8, "title": "w", "labels": [{"name": "ready-for-agent"}], "body": "", "state": "OPEN"}],
     closed=[{"number": 9, "title": "d", "labels": [], "body": "", "state": "CLOSED", "comments": [{"body": "RESULT: DONE https://x/pull/3"}]}],
     prs=[{"number": 3, "state": "MERGED", "body": "Fixes #9", "url": "https://x/pull/3", "title": "t"}])
-t = DR.answer("task_card", 5, now=now); check(t.startswith("#5: active") and "\n" in t, "active: " + t)
+t = DR.answer("task_card", 5, now=now); check(t.startswith("y (#5): active") or t.startswith("x (#5): active") and "\n" in t, "active: " + t)
 t = DR.answer("task_card", 6, now=now); check("blocked" in t and "#5" in t, "blocked by: " + t)
 t = DR.answer("task_card", 7, now=now); check("blocked" in t and "owner" in t, "owner step: " + t)
 t = DR.answer("task_card", 8, now=now); check("queued" in t, "queued: " + t)
@@ -126,7 +126,7 @@ cache = {"open": [iss, five], "closed": []}
 def seq(cache, tasks, steps, quiet=lambda t: False):
     st = {}; return [RM.due(cache, tasks, st, t, quiet(t)) for t in steps], st
 r, st = seq(cache, {"6": 0}, [100, 100 + H4 - 60, 100 + H4 + 60, 100 + H4 + 3600, 100 + H4 + 60 + D1])
-check(r[0] == [] and r[1] == [] and len(r[2]) == 1 and "#6" in r[2][0] and r[3] == [] and len(r[4]) == 1, "4 h after first seen blocked, not 24 h, again after 24 h: " + str(r))
+check(r[0] == [] and r[1] == [] and len(r[2]) == 1 and "(#6)" in r[2][0] and "name not cached" in r[2][0] and r[3] == [] and len(r[4]) == 1, "4 h after first seen blocked, not 24 h, again after 24 h: " + str(r))
 r, _ = seq(cache, {"6": 0}, [10 * D1], ); check(r == [[]], "active 2 days then blocked just now: no reminder")
 r, _ = seq(cache, {"6": 0}, [100, 100 + H4 + 60, 100 + H4 + 120], quiet=lambda t: t < 100 + H4 + 100)
 check(r[1] == [] and len(r[2]) == 1, "quiet hours hold the line, it goes when they end")
