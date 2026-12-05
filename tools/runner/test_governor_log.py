@@ -15,7 +15,7 @@ gv = {"lanes": 6, "stop": False, "week_pct": 40, "hours": 80, "b": 0.3, "fit": F
 run = {"labels": [11, 12], "types": {"new": 1, "review": 1}}
 
 # --- the REAL path (#2414 review): governor_pass with usage + CI signals + an override file; nothing hand-sets rule/core_lanes
-R.DRY = False; R.RUNS = RUNS; G.RUNS = RUNS
+R.DRY = False; R.RUNS = RUNS; G.RUNS = RUNS; R.CFG["auto_lanes"] = False   # #2412: this test covers the old lane-count path (CI gate, owner override)
 from datetime import datetime, timezone
 iso = lambda x: datetime.fromtimestamp(x, timezone.utc).isoformat()
 def usage(now, week=20): (RUNS / "usage.json").write_text(json.dumps({"at": iso(now), "buckets": [{"kind": "seven_day", "pct": week, "reset": iso(now + 120 * 3600)}, {"kind": "five_hour", "pct": 5, "reset": iso(now + 3 * 3600)}]}), encoding="utf-8")
