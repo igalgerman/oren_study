@@ -2883,8 +2883,6 @@ window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePu
 .dt .dc{width:24px;height:24px;display:grid;place-items:center;background:#fff;box-shadow:inset 0 0 0 3px var(--ink);font-weight:900;color:var(--ok-d)}
 .dt.ok{background:#d9f2d0}.dt .di svg{width:28px;height:28px}.dt .di>span{font-size:22px}
 .dok{font-weight:800;color:var(--ok-d)}
-.parbtn{font-size:12px;color:var(--ink-soft);opacity:.7;padding:5px 9px;background:rgba(255,255,255,.45);position:relative;overflow:hidden}
-.parbtn.hold::after{content:"";position:absolute;inset:0;background:rgba(79,191,99,.5);transform-origin:right;animation:hold 1.5s linear forwards}
 @keyframes hold{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .kpic{position:absolute;top:8px;inset-inline-start:8px;padding:6px;background:#94613a;box-shadow:inset 0 0 0 4px #6b4423,0 6px 0 rgba(0,0,0,.25)}
 .kpic svg{width:72px;height:72px;display:block}
@@ -3192,7 +3190,6 @@ body.pplay #screens{padding-bottom:52px}
 .pdet[open]>summary{border-bottom:2px solid #eee}.pdin{display:flex;flex-direction:column;gap:12px;padding:10px;align-items:center}.pdin .psec{box-shadow:none;background:#fbfaf6}
 .edgehint{font-size:15px;font-weight:700;color:var(--ink);background:rgba(255,255,255,.85);padding:6px 12px;text-decoration:none;box-shadow:0 3px 0 rgba(0,0,0,.15)}
 .kmine{display:flex;gap:10px;justify-content:center;margin-bottom:8px}.kmine .ti{font-size:28px;line-height:1}.kmine .ti svg{width:34px;height:34px}
-#sHome .parbtn{opacity:.45;font-size:11px}
 /* ===== parent area: same game look, just uncluttered ===== */
 #sPar .ptabs{display:flex;flex-wrap:nowrap;gap:6px;background:rgba(255,255,255,.55);padding:5px;width:min(620px,100%);box-sizing:border-box;box-shadow:0 4px 0 rgba(0,0,0,.15)}
 #sPar .ptab{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;background:transparent;box-shadow:none;font-size:16px;font-weight:900;padding:10px 4px}
@@ -3246,7 +3243,6 @@ body.pplay #screens{padding-bottom:52px}
 .doors2 .door{width:120px;height:120px;border-radius:50%;padding:0;justify-content:center;gap:2px;background:radial-gradient(circle at 50% 35%,#fff 0 30%,var(--birch) 70%);
   box-shadow:inset 0 -8px 0 var(--dc),0 0 0 5px var(--dc),0 8px 0 5px rgba(0,0,0,.22)}
 .doors2 .door .dico svg{width:56px;height:56px}.doors2 .door>b{font-size:19px}
-#sHome .parbtn{position:fixed;bottom:10px;inset-inline-start:10px;opacity:.5;font-size:14px;padding:6px 9px}
 /* city doors: just icon + name */
 .gdoor{min-height:170px}.gdoor .gem2{font-size:64px}
 @media (max-width:760px){.hbub2{font-size:19px;padding:10px 14px}.hpair .hav svg{width:76px}.hpair .hpet2 svg{width:50px;height:50px}
@@ -3257,8 +3253,6 @@ body.pplay #screens{padding-bottom:52px}
 @media (min-width:761px){#sHome{gap:12px;padding-top:4px}.hpair .hav svg{width:104px}.hpair .hpet2 svg{width:70px;height:70px}.hbub2{font-size:25px;padding:12px 22px}
   #sHome .bigbtn.huge{font-size:30px;padding:13px 40px}.doors2 .door{width:128px;height:128px}.doors2 .door .dico svg{width:58px;height:58px}}
 @media (min-width:761px) and (max-height:700px){.hpair .hav svg{width:80px}.doors2 .door{width:110px;height:110px}}
-#sHome .parbtn{z-index:40}
-#sHome .parbtn{position:static;margin-top:4px}
 /* parent trial bar must not cover dialogs */
 body.pplay .dlg,body.pplay .overlay{padding-bottom:78px}
 /* ===== screen review fixes ===== */
@@ -6691,7 +6685,7 @@ function home(){const S0=T.S();
   if(window.AGAIN)window.AGAIN.button(s);
   O.sayNow=first?T.spk(say||'')+' '+T.spk(FIRST_HINT):say?T.spk(say)+T.choiceSay(s,'.dcard b,.dmore span,.door b,.bigbtn span,.againbtn b'):'';
   T.chLog(s);
-  const pb=h('button','parbtn','🔒');pb.title='כניסת הורים';pb.setAttribute('aria-label','כניסת הורים');pb.onclick=()=>window.TAL_parentGate();s.appendChild(pb);
+  /* #1005 no parent button on the kid's home: the parent enters from the first screen (the start screen's parent card; a reload brings it back mid-day) */
 }
 function doorsEl(){const doors=h('div','doors2');
   const DOORS=[['journey','מַסָּע',SPR.mount||SPR.tree,'#d99a2b',()=>O.showJourney()],['city','עִיר',X.portal,'#6c4fc1',()=>T.openHub()],['king','מַמְלָכָה',SPR.tower,'#3a8fc4',()=>O.kingdom()]];
@@ -15305,7 +15299,7 @@ const G={T:{
  'sky-order':'אֶת הַסֵּדֶר שֶׁל כּוֹכְבֵי הַלֶּכֶת מֵהַשֶּׁמֶשׁ','sky-astro':'אֵיךְ חַיִּים אַסְטְרוֹנָאוּטִים בֶּחָלָל',
  /* thinking, code and chess */
  'code-maze':'לְתַכְנֵת רוֹבּוֹט צַעַד אַחַר צַעַד','think-sudoku':'לְסַדֵּר כָּל תְּמוּנָה פַּעַם אַחַת בְּכָל שׁוּרָה',
- 'think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
+ 'games-hub':'לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ','think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
  'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד פֶּרֶץ וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',

@@ -5,7 +5,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
 (async()=>{const b=await chromium.launch();const ctx=await b.newContext(VP);await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;setInterval(()=>{const c=document.querySelector('#ov:not([hidden]) .pchoice .ucard.par');if(c)c.click();},80);});
  const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto(URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.gems=7;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};T.S().set.hide={lab:1};O.save.s['add-0-0']=2;O.showMap();});await sleep(300);
- await p.click('#sHome .parbtn');await p.fill('#pw1','abcd');await p.fill('#pw2','abcd');await p.keyboard.press('Enter');await sleep(300);
+ await p.evaluate(()=>window.TAL_parentGate());await p.fill('#pw1','abcd');await p.fill('#pw2','abcd');await p.keyboard.press('Enter');await sleep(300);
  await p.waitForFunction(()=>!document.querySelector('#sPar').hidden&&document.querySelector('#sPar').textContent.includes('בדקתם את הקול'),null,{timeout:8000}).catch(()=>{});
  await p.evaluate(()=>window.TAL.parentPanel('more'));ok('#359: "הגדרות ועוד" nudges to check voice',(await p.textContent('#sPar')).includes('בדקתם את הקול'));
  await p.evaluate(()=>window.TAL.parentPanel('voice'));await sleep(200);ok('voice check section',(await p.textContent('#sPar')).includes('בדיקת קול'));
