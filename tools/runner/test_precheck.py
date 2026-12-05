@@ -31,6 +31,9 @@ try:
     R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": ""}))
     assert R.precheck_text(7, 5).startswith("VERDICT: FIX")
     R.gh = lambda *a, **k: (0, json.dumps(GOOD)); assert R.precheck_text(7, 5) is None
+    # #2303: a MERGED or CLOSED PR gets no VERDICT (editing a merged body changes nothing), whatever is wrong with it; an OPEN one is checked as before
+    for _st, _want in (("MERGED", False), ("CLOSED", False), ("OPEN", True)):
+        R.gh = lambda *a, **k: (0, json.dumps({**GOOD, "body": "Refs #7", "state": _st})); assert (R.precheck_text(7, 5) is not None) == _want, _st
     R.gh = lambda *a, **k: (1, ""); assert R.precheck_text(7, 5) is None
     R.gh = lambda *a, **k: (0, "not json"); assert R.precheck_text(7, 5) is None
 finally: R.gh = orig
