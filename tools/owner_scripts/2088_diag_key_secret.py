@@ -9,7 +9,10 @@ STEPS = """Where to find it: the DIAG_KEY value you set as a Pages secret (Cloud
 Paste it here when asked (nothing is shown while you paste)."""
 
 def gh(*a, inp=None):
-    r = subprocess.run(["gh", *a], input=inp, capture_output=True, text=True, encoding="utf-8"); return r.returncode, r.stdout
+    """gh through the runner's R.run (privacy scrub, #783), as the owner login (not the App): the secret needs the owner's rights."""
+    sys.path.insert(0, os.path.join("tools", "runner"))
+    import runner as R, ghauth
+    return R.run(["gh", *a], env={ghauth.OWNER: "1"}, input=inp)
 
 def main(check=False):
     """-> 0 done / already done, 1 nothing changed, 2 stopped half-way."""
