@@ -87,15 +87,23 @@ def verdict_of(text):
     if len(ms) != 1: return "DENY", "unsure: the approver gave no single clear verdict"
     return ms[0][0], (ms[0][1].strip() or "no reason given")
 
-def default_card(title, reason, script):
+def _alarm(text):
+    try: import alerts; alerts.raise_alarm("SCRIPT-GATE-CARD", "owner-todo-add", text, every=1440)
+    except Exception: pass
+
+def default_card(title, reason, script, alarm=None):
     """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
     -> True when the card was added, False when it failed (the caller records that in the audit line). Never raises."""
     try:
         steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
-                            "--steps", steps], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
-        return p.returncode == 0
-    except Exception: return False
+                            "--steps", steps, "--check", "script:" + Path(script).name],   # a check the console does not know = the owner confirms done
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
+        if p.returncode == 0: return True
+        why = f"owner_todo add exited {p.returncode}"
+    except Exception as e: why = f"owner_todo add failed ({type(e).__name__})"
+    (alarm or _alarm)(f"script gate: the owner card for {Path(script).name} was NOT added: {why}")   # never silent: the owner would not know the script waits
+    return False
 
 def review(script, who, approver=None, home=None, card=None, args=()):
     """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""

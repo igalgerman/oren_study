@@ -80,11 +80,15 @@ import subprocess
 seen = []
 class _P: returncode = 0
 _run = subprocess.run
-subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1]
+subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1] if "owner_todo.py" in str(cmd) else _run(cmd, **k)
 try:
     assert G.default_card("T", "why", good) is True
     t = seen[0][seen[0].index("--title") + 1]; assert "[needs you]" in t and "auto-run" not in t and "--script" not in seen[0], t
-    _P.returncode = 1; assert G.default_card("T", "why", good) is False
+    assert seen[0][seen[0].index("--check") + 1] == "script:good.py"
+    _P.returncode = 1; al = []; assert G.default_card("T", "why", good, alarm=al.append) is False and len(al) == 1 and "NOT added" in al[0]
+    # approver DENY on an eligible script, real default_card: the card title says "needs you"
+    _P.returncode = 0; seen.clear(); r = G.request(good, [], "w", approver=deny, home=HOME)
+    t = seen[-1][seen[-1].index("--title") + 1]; assert r["status"] == "owner_card" and "needs you" in t and "auto-run" not in t, t
 finally: subprocess.run = _run
 r = G.request(good, [], "w", approver=deny, home=HOME, card=lambda *a: False)
 assert r["status"] == "owner_card" and r["card"] is False and "card=FAILED" in json.loads((HOME / "script_gate.jsonl").read_text().splitlines()[-1])["note"]
@@ -103,7 +107,7 @@ sh(work, "git", "config", "user.email", "t@example.org"); sh(work, "git", "confi
 (work / "CLAUDE.md").write_text("- x. " + O.OLD + " y\n"); sh(work, "git", "add", "."); sh(work, "git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-qm", "i"); sh(work, "git", "push", "-q", "origin", "HEAD:main")
 (uh / ".claude").mkdir(parents=True); (uh / ".claude" / "CLAUDE.md").write_text("mine\n")
 sh(work, "git", "fetch", "-q", "origin")
-assert O.main(root=work, check=True, home=uh) == 0 and (uh / ".claude" / "CLAUDE.md").read_text() == "mine\n" and "--list" not in str(subprocess.run(["git", "branch", "-a"], cwd=work, capture_output=True, text=True).stdout)
+assert O.main(root=work, check=True, home=uh) == 0 and (uh / ".claude" / "CLAUDE.md").read_text() == "mine\n" and "owner/2422-claude-md" not in subprocess.run(["git", "branch", "--list"], cwd=work, capture_output=True, text=True).stdout
 prs = []; assert O.main(root=work, open_pr=lambda r: prs.append(1) or 0, tmp=T / "o", home=uh) == 0 and prs
 assert (work / "CLAUDE.md").read_text() == "- x. " + O.OLD + " y\n"                              # the working copy is untouched
 assert "script_gate.py" in subprocess.run(["git", "show", "origin/owner/2422-claude-md:CLAUDE.md"], cwd=work, capture_output=True, text=True).stdout
