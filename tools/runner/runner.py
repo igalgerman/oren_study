@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -2771,16 +2771,25 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
-        if (blocked := real_gh_blocked(cmd, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
-        argv = [test_gh_path(cmd, env_), *cmd[1:]] if _test_gh_guarded(cmd) else cmd   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
-        try:
-            p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
-        except subprocess.TimeoutExpired:
-            if not cap and left is None: raise
-            if is_gh and cap: ghcache._TICK.gh_down = True
-            return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd))[:120]}"
-        return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        def one(cmd_):
+            if (blocked := real_gh_blocked(cmd_, env_)): raise RuntimeError(blocked)   # #1161: fails the test run loudly
+            argv = [test_gh_path(cmd_, env_), *cmd_[1:]] if _test_gh_guarded(cmd_) else cmd_   # #1161: run the fake by full path (Windows CreateProcess skips gh.cmd)
+            try:
+                p = subprocess.run(argv, cwd=cwd, env=env_, input=input, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
+            except subprocess.TimeoutExpired:
+                if not cap and left is None: raise
+                if is_gh and cap: ghcache._TICK.gh_down = True
+                return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"
+            return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        def _cond_rest(c_):
+            l_ = list(c_)                                  # ONE list: call() puts -i / -H on it and one() runs it as it is
+            return ghcache.call(l_, lambda: one(l_), who="owner")
+        if is_gh and (rest := pr_rest.parse(cmd)):         # #2274: gh's own GraphQL for commits/comments/files/checks asks for >500,000 nodes: REST instead
+            rc_, out_ = pr_rest.view(*rest, _cond_rest, default_repo=cur_repo())   # #2289: the REST pages are conditional reads (ETag: a 304 is free)
+            return rc_, redact(out_)
+        return one(cmd)
+    if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
     if log:
@@ -3418,7 +3427,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        text, why = fix_points(text, None if (text or "").strip() else failing_check_points(pr))
+        given = (text or "").strip()
+        text, why = fix_points(text, None if given else failing_check_points(pr), latest="" if given else latest_fix_verdict(pr))
         if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
@@ -3501,10 +3511,11 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
 
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
 
-def fix_points(review_text, failing=None, max_lines=None):
+def fix_points(review_text, failing=None, max_lines=None, latest=""):
     """#1997: the points of a fix round. Reviewer points win; with none, the failing checks: [(name, log text)] -> each name + the last `max_lines` log
     lines (through the secret and kid-name filter). -> (points, why): points '' = no fix round, `why` is the one log line."""
     if (review_text or "").strip(): return review_text, ""
+    if (latest or "").strip(): return latest, ""                      # the PR's own latest `VERDICT: FIX` comment (ORCH 5 Dec)
     if not failing: return "", "no fix round sent: no reviewer points and no failing checks"
     n = max_lines or FIX_TAIL_LINES
     parts = []
@@ -3512,6 +3523,13 @@ def fix_points(review_text, failing=None, max_lines=None):
         tail = "\n".join(redact(scrub.scrub(log or "")).splitlines()[-n:])
         parts.append(f"CI check failed: {name}\n{tail}".rstrip())
     return "No reviewer points; the CI checks failed. Fix their real cause:\n" + "\n\n".join(parts), ""
+
+def latest_fix_verdict(pr, log=None):
+    """The body of the latest trusted `VERDICT: FIX` PR comment (the points of the round), '' when the latest verdict is not a FIX or on any read problem."""
+    try: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+    except (ValueError, TypeError, AttributeError): return ""
+    line, body = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])
+    return redact(scrub.scrub(body)) if parse_verdict(line)[0] == "fix" else ""
 
 def failing_check_points(pr, log=None):
     """#1997: [(check name, log tail text)] of the failing checks of PR `pr` (`gh pr checks`, `gh run view --log-failed`); [] on any read problem."""
@@ -4368,6 +4386,7 @@ def process_locked(issue, where="local"):
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr and (why := merged_elsewhere(n, res, since=started)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
+            mark_pass(n)                         # #2329: the PR is open: the lane is free at once (review, CI, tester and merge wait hold none); a FIX takes it back (clear_pass below)
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
@@ -4376,7 +4395,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
-                rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+                rv = verdict = red0 or latest_fix_verdict(pr) or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc
                 stat(n, lane, "precheck_fix")     # #2054: reviews the pre-check bounced
