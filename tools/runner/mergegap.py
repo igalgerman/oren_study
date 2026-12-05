@@ -17,7 +17,7 @@ import runner as R
 
 MERGE_AFTER_MIN = 30
 OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner"}
-FIELDS = "number,isDraft,labels,mergeable,autoMergeRequest,statusCheckRollup,headRefName,headRefOid,body,comments,commits,files,updatedAt"
+FIELDS = "number,title,isDraft,labels,mergeable,autoMergeRequest,statusCheckRollup,headRefName,headRefOid,body,comments,commits,files,updatedAt"
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 
 def _labels(p): return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}

@@ -22,7 +22,7 @@ def pr(num, n=None, ago=45, verdict="VERDICT: PASS", test=None, level="T0", gree
     return {"number": num, "headRefName": f"lane/{n or num}", "headRefOid": head, "isDraft": draft, "mergeable": mergeable,
             "autoMergeRequest": {"mergeMethod": "SQUASH"} if auto else None, "labels": [{"name": l} for l in labels],
             "statusCheckRollup": [{"conclusion": "SUCCESS" if green else "FAILURE", "status": "COMPLETED"}],
-            "commits": [{"committedDate": iso(120)}], "comments": cs, "files": [{"path": f} for f in files], "body": "", "updatedAt": iso(ago)}
+            "commits": [{"committedDate": iso(120)}], "comments": cs, "files": [{"path": f} for f in files], "body": "", "updatedAt": iso(ago), "title": f"Fix thing {num}"}
 
 def ids(rows): return [(r["pr"], r["held"]) for r in rows]
 
@@ -132,6 +132,7 @@ def actions_tick(prs, state=False):
     return calls, alarms
 calls, alarms = actions_tick([pr(1, ago=45)])
 assert calls == [] and len(alarms) == 1, (calls, alarms)
-assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2], alarms
+assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2] and "Fix thing 1" in alarms[0][2], alarms
 calls, alarms = actions_tick([pr(2, ago=20)])
 assert calls == [] and alarms == [], alarms                                                   # under 30 min: quiet
+assert "title" in MG.FIELDS.split(","), MG.FIELDS      # #2272: without it every live alarm says "no title"
