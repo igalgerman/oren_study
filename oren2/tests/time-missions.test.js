@@ -9,7 +9,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('no path before the kid plays (#677: the level map and one big play)',await p.evaluate(()=>window.TAL.S().daily.t.length===0&&!!document.querySelector('#sHome .lmap')&&!!document.querySelector('#sHome .bigbtn.huge')));
  await p.evaluate(()=>window.TAL.chooseDay('math'));await sleep(200);
  // create parent
- await L.parentLogin(p,()=>p.click('#sHome .parbtn'),'#sPar,.pchoice');   /* #1736 wait for the screen, not a fixed sleep */
+ await L.parentLogin(p,()=>p.evaluate(()=>window.TAL_parentGate()),'#sPar,.pchoice');   /* #1736 wait for the screen, not a fixed sleep */
  // missions tab: today controls
  await p.evaluate(()=>window.TAL.parentPanel('plan'));await sleep(200);
  const t0=await p.evaluate(()=>window.TAL.S().daily.t.slice());
