@@ -105,10 +105,10 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv: print("usage: dot_ops.py <op> [--arg k=v ...]"); return 2
     op, args, i = argv[0], {}, 1
-    spec = (TI.rules()["dot_ops"].get(op) or {}).get("args", {})
+    sp = TI.rules()["dot_ops"].get(op) or {}; spec = {**sp.get("args", {}), **sp.get("optional", {})}   # #2196: optional args convert too
     while i < len(argv):
         if argv[i] == "--arg" and i + 1 < len(argv) and "=" in argv[i + 1]:
-            k, v = argv[i + 1].split("=", 1); args[k] = int(v) if spec.get(k) == "int" and v.isdigit() else v; i += 2
+            k, v = argv[i + 1].split("=", 1); args[k] = int(v) if spec.get(k) in ("int", "flag") and v.isdigit() else v; i += 2
         else: print("unknown flag " + argv[i]); return 2
     r = call(op, args); print(r["out"] or r["reason"]); return 0 if r["ok"] else 1
 

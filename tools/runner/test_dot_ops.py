@@ -65,6 +65,9 @@ calls.clear(); r = go("add_task", {"title": "Add a test", "body": "x", "dry": 1}
 check(r["ok"] and c[1].endswith("file.py") and "--dry-run" in c and audit()[-1]["result"] == "dry", "add_task dry=1 passes --dry-run and audits dry")
 calls.clear(); go("add_task", {"title": "Add a test", "body": "x", "dry": 0}); check("--dry-run" not in calls[0], "dry=0 is a real filing")
 calls.clear(); r = go("add_task", {"title": "Add a test", "body": "x", "dry": 7}); check(not r["ok"] and not calls, "dry must be 0 or 1")
+calls.clear(); D.call_orig = D.call; D.call = lambda op, args=None, **kw: D.call_orig(op, args, home=H, run=run, alarm=alarms.append, repo="o/r")
+check(D.main(["add_task", "--arg", "title=Add a test", "--arg", "body=x", "--arg", "dry=1"]) == 0 and "--dry-run" in calls[0], "the CLI --arg dry=1 turns into the flag 1 and runs dry")
+D.call = D.call_orig
 r = go("status", {"dry": 1}); check(not r["ok"], "dry is only for ops that list it")
 
 # audit: one line per call, args hashed, no text

@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(); os.environ["OREN_TEST"] = "1"
 import file as F
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'runner'))
 
 HEB = "שלום עולם – בדיקה"
 OUT = '[{"number": 7, "title": "%s", "state": "OPEN"}]' % HEB
@@ -90,11 +91,12 @@ with contextlib.redirect_stderr(io.StringIO()):
     assert F.main(["issue", "--title", "dup", "--body", "b"]) == 2
 
 # 7 (#2196): --dry-run prints ONE JSON object (synthetic id, payload, repo, project, labels, duplicates) and calls no write command
+REAL_CACHED = F.cached_duplicates
 def dry(kind, title, existing):
     calls = []
     def g(args, **kw):
         calls.append(list(args)); return subprocess.CompletedProcess(args, 0, json.dumps(existing), "")
-    F.gh = g; F._DRY_N = 0
+    F.gh = g; F._DRY_N = 0; F.cached_duplicates = lambda repo, title: None
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         rc = F.main([kind, "--title", title, "--body", "b", "--path", "tools/file.py", "--label", "P2", "--dry-run"])
@@ -115,4 +117,22 @@ assert seen == ["dry-0001", "dry-0002"], seen
 F.gh = lambda args, **kw: subprocess.CompletedProcess(args, 1, "", "boom")
 with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", "t", "--body", "b", "--dry-run"]) == 0
 assert "error" in json.loads(o.getvalue())["duplicates_check"]
+# 8 (#2196): a dry run reads the duplicate check from the gh cache when it is fresh (no gh call); live GET only as fallback
+import time as _t
+import ghcache as GC
+GC.RUNS = Path(tempfile.mkdtemp()); GC.CACHE = GC.RUNS / "gh_cache.json"
+F.cached_duplicates = REAL_CACHED
+repo = F.plan("issue", F.resolve(None, [])[0], "x", "b")["repo"]
+def cache(ts): GC.CACHE.write_text(json.dumps({"ts": ts, "open_complete": True, "closed_total": 1, "open": [{"number": 4, "title": "Cached One", "labels": []}], "closed": [{"number": 2, "title": "cached one", "state": "CLOSED"}]}), encoding="utf-8")
+def dry2(title):
+    calls = []
+    F.gh = lambda args, **kw: (calls.append(args), subprocess.CompletedProcess(args, 0, "[]", ""))[1]
+    with contextlib.redirect_stdout(io.StringIO()) as o: assert F.main(["issue", "--title", title, "--body", "b", "--dry-run"]) == 0
+    return json.loads(o.getvalue()), calls
+cache(_t.time()); d, calls = dry2("Cached ONE")
+assert d["duplicates_source"] == "cache" and sorted(x["number"] for x in d["duplicates"]) == [2, 4] and not calls, (d, calls)
+cache(_t.time() - 99999); d, calls = dry2("Cached ONE")                                         # stale -> live read-only GET
+assert d["duplicates_source"] == "live" and calls and all("-X" not in c for c in calls), (d, calls)
+GC.CACHE.unlink(); d, calls = dry2("Cached ONE")                                                # missing -> live
+assert d["duplicates_source"] == "live"
 print("ok")

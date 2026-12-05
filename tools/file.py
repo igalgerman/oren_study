@@ -73,13 +73,23 @@ def add_blocked_by(repo, title, body, run=None):
     import churn
     return churn.with_blocked_by(title, body, open_issues(repo, run))
 
+def cached_duplicates(repo, title):
+    """#2196: same match as duplicates(), read from the watchdog's gh cache (open + last closed issues) when it is fresh. None = cache stale, missing or without this repo."""
+    import ghcache
+    c = ghcache._usable(__import__("time").time())
+    sec = ghcache._section(c, repo) if c else None
+    if not sec or not sec.get("open_complete") or not (sec.get("open") or sec.get("closed")): return None
+    t = title.strip().lower()
+    return [{"number": i["number"], "title": i["title"], "state": str(i.get("state") or ("OPEN" if i in sec["open"] else "CLOSED")).upper()}
+            for i in [*sec["open"], *sec["closed"]] if i["title"].strip().lower() == t]
+
 _DRY_N = 0
-def dry_report(kind, pl, title, body, head, dups):
+def dry_report(kind, pl, title, body, head, dups, src="none"):
     """#2196: the one JSON object a dry run prints: a synthetic id (dry-0001 ... per run, never an issue number), what would be filed, and the duplicate check. Only GET calls ran."""
     global _DRY_N
     _DRY_N += 1
     d = {"id": f"dry-{_DRY_N:04d}", "kind": kind, "repo": pl["repo"], "project": pl["project"], "labels": pl["labels"],
-         "payload": {"title": title, "body": body, **({"head": head or current_branch()} if kind == "pr" else {})}, "duplicates": dups}
+         "payload": {"title": title, "body": body, **({"head": head or current_branch()} if kind == "pr" else {})}, "duplicates": dups, "duplicates_source": src}
     return json.loads(scrub.scrub(json.dumps(d, ensure_ascii=False)))
 
 def main(argv=None):
@@ -99,11 +109,16 @@ def main(argv=None):
     if warn: print(warn, file=sys.stderr)
     pl = plan(o.kind, proj, o.title, o.body, o.label, o.head)
     if o.kind != "pr":
-        try: d = duplicates(pl["repo"], o.title)
+        src, d = "live", None
+        if o.dry_run:
+            d = cached_duplicates(pl["repo"], o.title)
+            if d is not None: src = "cache"
+        try:
+            if d is None: d = duplicates(pl["repo"], o.title)
         except DuplicateCheckError as e:
-            if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, []), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
+            if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
-        if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d]), ensure_ascii=False)); return 0
+        if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
     if o.kind == "issue" and not o.dry_run:
         o.body, bl = add_blocked_by(pl["repo"], o.title, o.body)
