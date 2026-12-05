@@ -54,6 +54,8 @@ const OLD={flower:5,tree:10,flag:8,lantern:12,sheep:15,pond:25,hut:30,tower:40,f
 /* ---------- kid text (Hebrew with nikud; all of it in BW.speakList for the voice pregen) ---------- */
 const HINT='👇 בְּחַר קֻבִּיָּה, וּלְחַץ עַל מָקוֹם רֵיק כְּדֵי לִבְנוֹת.';
 const REMOVE='לְחִיצָה עַל קֻבִּיָּה מוֹרִידָה אוֹתָהּ, וְהַיַּהֲלוֹמִים חוֹזְרִים.';
+const GS='💎 יַהֲלוֹמִים בּוֹנִים. ⭐ כּוֹכָבִים פּוֹתְחִים קֻבִּיּוֹת חֲדָשׁוֹת.';
+const SUG=[3,5];/* #2372 the first suggested place: on the grass, the kid taps it (a tap on a filled cell takes it back) */
 const NOGEM='חֲסֵרִים יַהֲלוֹמִים. אֶפְשָׁר לְהַרְוִיחַ עוֹד בַּשְּׁלַבִּים!';
 const FIRST='וַאוּ! בָּנִיתָ אֶת הַקֻּבִּיָּה הָרִאשׁוֹנָה!';
 const NEXT=n=>n===1?'עוֹד כּוֹכָב אֶחָד לַקֻּבִּיָּה הַבָּאָה':`עוֹד ${n} כּוֹכָבִים לַקֻּבִּיָּה הַבָּאָה`;
@@ -63,7 +65,7 @@ const GO='הַמְשֵׁךְ';
 /* #679: show Dad or Mom what he built */
 const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500;
 BW.speakList=()=>{const gaps=new Set();const us=[...new Set(BLOCKS.map(b=>b.u))].sort((a,b)=>a-b);for(let i=1;i<us.length;i++)for(let n=1;n<=us[i]-us[i-1];n++)gaps.add(n);
-  return [SHOWB,SHOWSAID,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
+  return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
 BW.BLOCKS=BLOCKS;BW.AREAS=AREAS;
 
 /* ---------- save ---------- */
@@ -81,7 +83,7 @@ const open=st=>AREAS.filter(a=>a.u<=st);
 /* ---------- the screen ---------- */
 let cur='meadow',sel=null,root=null,walkT=0;
 const persist=()=>{try{O.persist();}catch(e){}};
-BW.render=sc=>{migrate();const st=allStars();if(!open(st).find(a=>a.id===cur))cur='meadow';area(cur);
+BW.render=sc=>{migrate();if(!W().first&&!sel)sel='grass';const st=allStars();if(!open(st).find(a=>a.id===cur))cur='meadow';area(cur);
   O.sayNow=HINT.replace('👇 ','');root=h('div','bw');sc.appendChild(root);draw();
   clearInterval(walkT);walkT=setInterval(()=>{if(!root||!root.isConnected||$('#sKing').hidden){clearInterval(walkT);return;}BW.tick();},4000);
   const news=BLOCKS.filter(b=>b.u&&b.u<=st).concat(AREAS.filter(a=>a.u&&a.u<=st)).filter(x=>!W().seen.includes(x.id)).sort((a,b)=>a.u-b.u);
@@ -90,7 +92,7 @@ function bar(st){return BLOCKS.filter(b=>b.u<=st).sort((a,b)=>b.u-a.u||a.i-b.i);
 function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=open(st),ai=ar.findIndex(a=>a.id===cur),list=bar(st);
   if(!sel||!list.find(b=>b.id===sel))sel=list[0].id;
   root.innerHTML='';const box=h('div','bwbox');const g=h('div','bwgrid bw-'+cur);
-  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const id=A[x+','+y],c=h('button','bwc',id&&B[id]?B[id].svg:'');c.dataset.x=x;c.dataset.y=y;if(id)c.dataset.b=id;
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const id=A[x+','+y],c=h('button','bwc',id&&B[id]?B[id].svg:'');c.dataset.x=x;c.dataset.y=y;if(id)c.dataset.b=id;if(!w.first&&!id&&x===SUG[0]&&y===SUG[1]&&cur==='meadow')c.classList.add('bwsug');
     c.setAttribute('aria-label',id&&B[id]?B[id].n.replace(/[֑-ׇ]/g,''):'מקום ריק');c.onclick=()=>tap(x,y,c);g.appendChild(c);
     if(drop&&drop.x===x&&drop.y===y){c.style.setProperty('--d',drop.d);c.classList.add(drop.d?'drop':'new');}}
   const hero=h('div','bwhero',O.AV());g.appendChild(hero);box.appendChild(g);
@@ -98,6 +100,7 @@ function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=ope
   if(ai<ar.length-1)arrow(ai+1,'◀','nx');if(ai>0)arrow(ai-1,'▶','pv');
   root.appendChild(box);
   if(!w.first)root.appendChild(h('div','lcap bwhint',HINT));
+  root.appendChild(h('div','lcap bwgs',GS));
   /* #1004: the tiles are pictures only; the name and the 💎 price show in one line, only for the picked tile */
   const pk=B[sel];root.appendChild(h('div','bwpick',`<span class="bwpn">${pk.n}</span><span class="pr">💎${pk.c}</span>`));
   const bb=h('div','bwbar');for(const b of list){const o=h('button','bwb'+(b.id===sel?' sel':''),`<span class="si">${b.svg}</span>`);o.dataset.b=b.id;
