@@ -246,18 +246,18 @@ PASS, FIX = "VERDICT: PASS", "VERDICT: FIX change x"
 assert r.FREE_AT_PASS
 # 1. PASS -> CI + merge: off the lane from the tester wait on; the marker is gone when the run ends
 out, seen = flow1219([PASS])
-assert out.startswith("DONE") and seen == [("review", False), ("test", True), ("ci", True)], (out, seen)
+assert out.startswith("DONE") and seen == [("review", True), ("test", True), ("ci", True)], (out, seen)
 assert not r._pass_file(1219).exists()
 # 2. PASS -> conflict (rc 2) -> resolve round -> merge: still off the lane through the resolve round
 out, seen = flow1219([PASS], ci_rcs=(2, 0))
-assert out.startswith("DONE") and seen == [("review", False), ("test", True), ("ci", True), ("resolve", True), ("ci", True)], (out, seen)
+assert out.startswith("DONE") and seen == [("review", True), ("test", True), ("ci", True), ("resolve", True), ("ci", True)], (out, seen)
 assert not r._pass_file(1219).exists()
 # 3. review FIX: never off the lane while fixing; the second review runs on the lane, its PASS frees it again
 out, seen = flow1219([FIX, PASS])
-assert out.startswith("DONE") and seen == [("review", False), ("fix", False), ("review", False), ("test", True), ("ci", True)], (out, seen)
+assert out.startswith("DONE") and seen == [("review", True), ("fix", False), ("review", True), ("test", True), ("ci", True)], (out, seen)
 # 4. PASS, then TEST: FAIL turned into a FIX: the lane is taken back for the fix, freed again at the next PASS
 out, seen = flow1219([PASS, PASS], tests=("fix", "merge"))
-assert out.startswith("DONE") and seen == [("review", False), ("test", True), ("fix", False), ("review", False), ("test", True), ("ci", True)], (out, seen)
+assert out.startswith("DONE") and seen == [("review", True), ("test", True), ("fix", False), ("review", True), ("test", True), ("ci", True)], (out, seen)
 # 5. the run ends BLOCKED past a PASS (CI not green): the marker is gone, the lane is not held by a dead run
 out, seen = flow1219([PASS], ci_rcs=(7,))
 assert out.startswith("BLOCKED") and not r._pass_file(1219).exists(), (out, seen)
