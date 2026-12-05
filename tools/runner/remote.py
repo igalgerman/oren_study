@@ -323,6 +323,15 @@ def retry_in(e, default=RETRY_GAP, cap=60):
     return max(1, min(int(m[1]), cap)) if m else default
 
 def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None, merged_since=None):
+    """#2438: commits are not read in the lists (GraphQL-only there): the PR is found without them, then its commits are one REST read."""
+    want = "commits" in fields.split(",")
+    p, rp = _find_pr_repo(n, run, state, line, ",".join(x for x in fields.split(",") if x != "commits") if want else fields, since, repo, merged_since)
+    if want and p and p.get("number") and "commits" not in p:
+        rc, out = run(["gh", "pr", "view", str(p["number"]), "--repo", rp, "--json", "commits"])
+        p = {**p, "commits": _json(rc, out, {}).get("commits", [])}
+    return p, rp
+
+def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None, merged_since=None):
     """#792: (PR dict or None, repo it lives in). Like find_pr (#246) but in BOTH repos (INFRA, then GAME when game_repo is set).
     since (ISO UTC, #264): a PR found by lane/<n> or the Fixes line must be opened at/after it (an earlier run's PR is not this run's), the RESULT line's PR too (#989).
     repo=<name>: look in that one repo only (the issue's route, #793: one lookup = one repo); None = both (crash recovery).
@@ -519,14 +528,17 @@ def cloud(run=sh, now=None):
     now = time.time() if now is None else now
     def listed(label):
         rc, out = run(["gh", "issue", "list", "--repo", REPO, "--state", "open", "--label", label, "--limit", "50",
-                       "--json", "number,title,createdAt,comments"])
+                       "--json", "number,title,createdAt"])    # #2438: no comments in a list (GraphQL node limit); read per issue below
         try: return json.loads(out) if rc == 0 and out.strip() else []
         except ValueError: return []
     issues = {i["number"]: i for i in listed("cloud")}
     for i in listed("in-progress"):
         if i["number"] not in issues and where(i["number"]) == "remote": issues[i["number"]] = i
     issues = list(issues.values())
-    rc, out = run(["gh", "pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", "number,url,headRefName,commits,body,mergedAt,state"])   # #329: what the cache holds
+    for i in issues:                                                  # #2438: the comments, one REST read per cloud issue (ETag: a repeat is free)
+        rc_, o_ = run(["gh", "issue", "view", str(i["number"]), "--repo", REPO, "--json", "comments"])
+        i["comments"] = _json(rc_, o_, {}).get("comments", [])
+    rc, out = run(["gh", "pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", "number,url,headRefName,body,mergedAt,state"])   # #329: what the cache holds; #2438: commits by REST per matched PR below
     allp = json.loads(out) if rc == 0 and out.strip() else []
     prs = {p["headRefName"]: p for p in allp}
     rows = []
@@ -534,6 +546,9 @@ def cloud(run=sh, now=None):
     dates = lane_dates([n for n, p in prof.items() if not p], run)       # #911: one call for all lanes without a PR
     for i in sorted(issues, key=lambda i: i["number"]):
         pr = prof[i["number"]]
+        if pr and "commits" not in pr:                      # #2438: the list no longer carries commits (GraphQL); one REST read for this lane's PR
+            rc_, o_ = run(["gh", "pr", "view", str(pr["number"]), "--repo", REPO, "--json", "commits"])
+            pr = {**pr, "commits": _json(rc_, o_, {}).get("commits", [])}
         commit = max((c.get("committedDate", "") for c in (pr or {}).get("commits") or []), default="")
         if not pr: commit = dates.get(i["number"], "")
         rows.append(cloud_lane(i, pr, commit, now, manual=not (RUNS / str(i["number"])).is_dir(),

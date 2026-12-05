@@ -1113,7 +1113,7 @@ calls2 = []
 G.FRESH = lambda cmd: (calls2.append(cmd), (0, "[]") if "/files" in cmd[2] else (0, rest_pr(31)))[1]
 rc, out = G.call(list(LIST), nogh, now=NOW + 7)
 assert rc == 0 and {p["number"] for p in json.loads(out)} == {30, 31, 32} and calls2
-assert G.call(["gh", "pr", "view", "31", "--json", "state", "--repo", R], lambda: (0, "RAW"), now=NOW + 7) == (0, "RAW"), "a dirty PR view is read fresh (merge decision)"
+assert G.call(["gh", "pr", "view", "31", "--json", "state", "--repo", R], lambda: (0, '{"number": 31, "state": "open"}'), now=NOW + 7) == (0, '{"state": "OPEN"}'), "a dirty PR view is read fresh (merge decision; #2438: by REST, never from the snapshot)"
 G.FRESH = None
 print("ok #2289 call(): dirty PR list from the snapshot, merge decision reads fresh")
 # (4) measured: the pr list calls per hour, before/after, from the call log

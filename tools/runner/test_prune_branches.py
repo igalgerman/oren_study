@@ -55,6 +55,7 @@ calls = []
 def gone(cmd, **kw):
     cmd = list(map(str, cmd)); calls.append(cmd)
     if cmd[:2] == ["gh", "issue"] and "list" in cmd: return 0, json.dumps([{"number": 7, "title": "t", "createdAt": "2026-11-28T00:00:00Z", "comments": []}])
+    if cmd[:3] == ["gh", "issue", "view"]: return 0, json.dumps({"comments": []})      # #2438: the comments are read per issue (REST), not in the list
     if cmd[:2] == ["gh", "pr"]: return 0, "[]"
     if cmd[:2] == ["gh", "api"]: return 1, "gh: Not Found (HTTP 404)"
     raise AssertionError(cmd)

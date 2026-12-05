@@ -905,9 +905,25 @@ def pick_alarms(al, sent, fin, finish, now):
         new.append(t)
     return new, sent, fin
 
+_starve = {}
+def starve_tick(now=None):
+    """#2438: running lanes < allowed while ready work waits 15 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    try:
+        import starve; now = time.time() if now is None else now
+        d = live_idle_data()
+        if not d: return
+        ready, busy, _ = d
+        try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
+        except Exception: why = ""
+        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, why)
+        if msg:
+            alarm("STARVE", "lanes", msg); push_idle_slack([msg])
+    except Exception as e: log(f"starve tick failed: {e!r}")
+
 def alarm_tick():
     """Every 10 min: idle alarms to the orchestrator (+ watchdog.log); the same alarm at most once an hour (finish: #376)."""
     now = time.time()
+    starve_tick(now)
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
