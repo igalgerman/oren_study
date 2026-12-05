@@ -1,22 +1,11 @@
-# orchestrator state (rolling handoff, #923)
+# orchestrator state (2026-12-05 06:22)
+- Standing: python=C:/Users/97254/miniforge3/python.exe; merge.py only; owner-merge PR needs his card (never record it for him); no owner scripts, no freeze script before Sat 5 Dec flip (~17-18); kill by pid only; no own watchers; no gh calls while the rate limit is exhausted (check gh api rate_limit first).
+- GitHub rate limit exhausted ~05:30 (shared 5000/h; CI tools tests also burn it). Causes slow lanes, usage BEHIND alarm, stale 'no open PR'/STUCK. Week resets 5 Dec 17:00 Israel.
+- Owner merge-OK cards open: PR 2115 (first: unblocks 2092), 2141, 2138, 2159. After 2115 merged + main synced: python tools/runner/merge.py 2092, tell inspector. Dot read key script (issue 2110) is an owner to-do item.
+- PR 2165 (batch 2135): tools failed on rate limit, rerun failed jobs after reset (run 47460704698); reviewer TEST: PASS. PR 2175 (2173 E2 bot UA): cloud review started; merge WITHOUT Fixes, keep 2173 open with the two unmet points (no preview run proof, no game-side save test). PR 2128 (2123), 2129 (2116): checks pending. 2140 (2001), 2141 (1997): reviews done/started (bug 2142: no reviewed head sha).
+- Filed: 2131 name guard, 2132 2h owner-merge alarm, 2142 sha bug, 2170-2173 game retro items; 381 reopened; 2127 P1 ready (tools job cap). Closed duplicates: 2147 2149 2150 2152 2158 2103 2120. Retro 2125 and game retro 2120 answered.
+- 796 flip Sat ~17-18, then 24 h watch, T4/T5.
 
-## HANDOFF 2026-12-04 21:53
-- Standing: governor decides lanes; python = C:/Users/97254/miniforge3/python.exe; merge.py only; never self-record an owner gate; agents never run owner scripts; never run owner_todo.py seed; kill by pid only; handoff save can hang (timeout 100). Runner arg = ISSUE number. "no open PR" / "cannot read" = GitHub budget guard (stale percent; raw quota is fine): retry 3x sleep 15-30, else rely on the runner pass. Merge-OK card needs review PASS on the EXACT head. Never re-ask the owner for a lost answer (inspector records it). hc target for inspector = "inspector". Watchdog STUCK lines for owner-gate refusals repeat (bug 2105): answer once, no re-work.
-- Merged today (21:5x): 2083, 2100, 2063, 2102, 2104, 2099, 2094 (dot read key), 2016 (freeze script PR; never run the freeze script before the Saturday flip), 2109 (2067), 2106 (2098 context cap). Checkout "a" synced after the owner ran the 2067 script.
-- OPEN, mine to merge: PR 2092 (2087 dot approval route, PASS-NOTES, owner yes recorded). merge.py refuses: merge_state ignores the answer on the reviewer question. Fix = PR 2115 (issue 2114, lane running): when 2115 is merged and main synced: python tools/runner/merge.py 2092, tell inspector.
-- Reviews to do: PR 2113 (2108 nightly retro, cloud review started 21:4x, wait for verdict then merge.py), PR 2111 (1809 feel phone flake): not yet reviewed by me, run --cloud-review 1809 if no verdict.
-- Issue 2116 (watchdog tick must run owner_todo.seed so seed entries appear; dot-read-key to-do missing): hand start refused 3x by guard; Due 22:30 on the issue, check a PR exists, else file the guard bug.
-- Dot read key: script tools/owner_scripts/2091_dot_read_key.py (--check, --revoke). Deploy of PR 2094 should be live via normal deploy (INFRA DEPLOY_ENABLED=1, executor monitors, TASK 2110 closed by that finding). Proof = owner script --check/verify.
-- Issue 2112 (1837 script refuses) covered by 2109, closes when owner ran it (done 21:45): close it if still open. Issue 2107 (executor, 796 edits config.toml) probably covered too: check.
-- 2000 (name scrub 14ef11c): waits for owner (GitHub Support request), to-do github-support-4f050a28. 1972 ready-for-human, 1963 Blocked by 1972. 2021 labelled ready-for-agent.
-- 796 cutover (executor): 8 h clock ends ~5 Dec 03:13; DEPLOY_ENABLED flip on the GAME repo planned Sat 5 Dec ~17-18; then 24 h watch, T4/T5.
-- Inspector chain done: 2095, 2096, 2101, 2098 merged; open for it: 2114, 2116, 2108. Tell inspector only on real merges (inspector usage alarm).
-- 21:57: 2026/2027/2028 (health metrics) labelled ready-for-agent (sonnet, medium). Nothing else changed since 21:53.
-
-## UPDATE 2026-12-05 00:10
-- Owner merge-OK card open only for PR 2115 (then merge.py 2092, tell inspector). PR 2122 and issue 2118 CLOSED (not needed: dot routes live by normal INFRA deploy).
-- 2110: manual, waits for owner to run tools/owner_scripts/2091_dot_read_key.py (--check first); to-do item added; close after his result. Never run merge.py on an owner-merge PR without his card (classifier denied it once).
-- PR 2124 (1848): decided a cloud 20/20 counts; CI running, watchdog starts review.
-- 2040 split (Blocked by 1972, manual) + new 2126. Labels ready-for-agent added to 2116 2117 2047 2049 2080 2085 2105 2103 2088 2055. 2123 queued express.
-- Game retro: issue 2120 neutral; 5 recommendations need ANSWER lines; owner to-do for the claude.ai scheduled task added.
-- 796: Due 2026-12-05 03:20 on body (8 h clock), flip Sat ~17-18.
+## UPDATE 2026-12-05 06:50
+- OAuth revoked: cloud starts refused (owner to-do claude-ba85cfdb: /login). Issues run local if a lane is free. Usage BEHIND alarm = this + GitHub rate limit, add no lanes.
+- Inspector asked: refresh executor. Executor-state.md (05:13, 25 lines) has fresh content under a stale 21:45 header; recover.py refresh executor said busy (background task). Not killed. Tell inspector: content is fresh, header stale, refresh refused because executor busy; retry when idle. Executor open items: 796 preview 8h clock (flip Sat 17-18), 2110 dot key, slack acceptance rows 5/6.
