@@ -1775,7 +1775,9 @@ def ci_gate_tick():
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
     live = live_idle_data()
-    import governor as GL; GL.tick(now, R.RUNS, {"n": live[1] if live else 0})      # #2414: at least one governor.log line every 5 min
+    import governor as GL
+    try: GL.tick(now, R.RUNS, {"n": live[1] if live else 0})      # #2414: at least one governor.log line every 5 min
+    except Exception as e: log(f"governor log tick failed: {e!r}")
     running, allowed = (live[1] if live else 0), int(gv.get("lanes") or 0)
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
     _cig["idle"] = (_cig["idle"] or now) if far else None

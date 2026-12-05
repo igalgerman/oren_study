@@ -35,17 +35,18 @@ def entry(gv, now, running=None, override=None, why_diff=None):
     cap, exp = _cap(override, now)
     hours = gv.get("hours")
     wp = gv.get("week_pct")
-    need = None if wp is None or not hours else max(0.0, (99 - float(wp)) / max(float(hours), 0.01))
-    formula = gv.get("core_lanes", cost.get("core"))
+    need = gv.get("need")                          # the governor's own figure (includes the reserve), never recomputed
+    formula = gv.get("formula_lanes")              # the count after the core plan / measured-cost step, before any gate, cap or floor
+    rule = gv.get("lane_rule") or gv.get("rule") or str(gv.get("why", ""))[:120]
     if why_diff is None:
-        why_diff = "same as the formula" if formula is None or formula == allowed else \
-            f"formula {formula}, allowed {allowed}: {gv.get('rule') or str(gv.get('why', ''))[:120]}"
+        why_diff = "formula unknown (no formula count in this decision)" if formula is None else "same as the formula" if formula == allowed else \
+            f"formula {formula}, allowed {allowed}: {rule}"
     cg = gv.get("ci_gate") or {}
     return {"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need,
             "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
-            "ci_gate": (cg.get("reason") or "open") if cg else "no signals", "allowed": allowed, "running": int(sum(types.values()) or running.get("n", 0)),
-            "running_labels": list(running.get("labels") or []), "types": types, "rule": gv.get("rule"), "why_diff": why_diff, "stop": bool(gv.get("stop"))}
+            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": int(sum(types.values()) or running.get("n", 0)),
+            "running_labels": list(running.get("labels") or []), "types": types, "rule": rule, "why_diff": why_diff, "stop": bool(gv.get("stop"))}
 
 def change(old, new, rule, now):
     return {"at": now, "time": _il(now), "kind": "change", "old": old, "new": new, "rule": rule}
@@ -62,12 +63,14 @@ def write(rec, runs=None):
         f.write_text("\n".join(lines) + "\n", encoding="utf-8")
     except Exception: pass
 
-def log_decision(gv, prev, now, running=None, override=None, runs=None):
-    """the runner's hook: the tick line, and a separate change line when the allowed lanes differ from the previous decision."""
+def log_decision(gv, now, running=None, override=None, runs=None):
+    """the runner's hook: the tick line, and a separate change line when the allowed lanes differ from the LAST LOGGED allowed
+    (not from governor.json lanes: a stop has allowed 0 while lanes stay, which wrote a false change every pass)."""
     rec = entry(gv, now, running, override)
+    prev = [x["allowed"] for x in read(runs) if x.get("kind") == "tick"]
     write(rec, runs)
-    if prev is not None and prev != rec["allowed"]:
-        write(change(prev, rec["allowed"], rec.get("rule") or str(gv.get("why", ""))[:160], now), runs)
+    if prev and prev[-1] != rec["allowed"]:
+        write(change(prev[-1], rec["allowed"], rec["rule"], now), runs)
 
 def read(runs=None):
     out = []
@@ -91,7 +94,7 @@ def tick(now, runs=None, running=None):
         try: ov = json.loads((runs / "override.json").read_text(encoding="utf-8"))
         except (OSError, ValueError): ov = None
         write(entry(gv, now, running, ov), runs); return True
-    except (OSError, ValueError): return False
+    except Exception: return False
 
 def plain(r):
     """pure: one record -> a plain sentence."""
