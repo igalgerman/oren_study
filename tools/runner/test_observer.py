@@ -87,10 +87,6 @@ def test_skips_and_limits():
     s["issues"][0]["labels"].remove("needs-orchestrator"); s["issues"][0]["labels"].remove("P0"); s["issues"][0]["labels"].append("P1")
     assert [a[0] for a in ob.label_rules(s, [])] == ["fix_labels"]
 
-if __name__ == "__main__":
-    for k, v in list(globals().items()):
-        if k.startswith("test_"): v(); print("ok", k)
-
 def test_no_make_ready_with_open_blocker():     # #2225
     blocked = issue(2156, "P2", "blocked", "needs-orchestrator", body="Blocked by: #1827")
     blocked["touched_min_ago"] = 60
@@ -111,3 +107,7 @@ def test_single_start_refuses_open_blocker():   # #2225
         R.blocker_open = lambda m: False
         R.run_issue(2156); assert len(ran) == 1                                 # blocker closed: starts
     finally: R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels = o
+
+if __name__ == "__main__":
+    for k, v in list(globals().items()):
+        if k.startswith("test_"): v(); print("ok", k)
