@@ -26,4 +26,12 @@ none = E.line([], since=0)
 assert none.startswith("EFFICIENCY: none") and "no merged issues" in none, none
 # an issue without token data is left out of the token average, not counted as zero
 assert "single no data" in E.line([{"ts": 1, "issue": 7, "event": "merged"}], since=0)
+# points per merged issue: week_burn over the window / merged count; no history = "points no data"
+H = [{"at": 10, "week": 5}, {"at": 20, "week": 8}, {"at": 30, "week": 14}]
+g = E.line(EV, since=1, hist=H, now=40)
+assert "3.0 points per merged issue" in g, g      # rise 9 over 3 merged issues
+assert "points no data" in E.line(EV, since=1) and "points no data" in E.line(EV, since=1, hist=H[:1], now=40)
+# the first review decides the class even when it came before the window
+old = [run(8, "review_fix", 0, 0, review_model="opus"), run(8, "review_pass", 5, 0, review_model="sonnet"), {"ts": 6, "issue": 8, "event": "merged"}]
+assert "opus-first 2.0 (1)" in E.line(old, since=1) and "sonnet-first no data" in E.line(old, since=1)
 print("test_efficiency: ok")
