@@ -6532,21 +6532,21 @@ function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=
   s.appendChild(h('div','hstage',`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${TWO_SAY}</div><div class="hrow"><div class="hpair"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span></div></div>`));
   const g=h('div','two');shuffle(opts.slice()).forEach(o=>{const b=h('button','dcard',`<span class="dic">${o.ic}</span><b>${o.n}</b>`);b.style.setProperty('--dc',o.c);b.dataset.act=o.key;b.onclick=()=>{sfx.pop(3);o.fn();};g.appendChild(b);});
   s.appendChild(g);O.sayNow=T.spk(TWO_SAY)+T.choiceSay(g,'.dcard b');T.chLog(s);}
-const mOpt=id=>id==='math'?{ic:`<span>${MATH.e}</span>`,n:MATH.n,c:MATH.c}:{ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color};
+const mOpt=id=>({ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color});
 /* #678 after a finished mission: the next mission of the path or another one. The other one is a real mission that fits (#358: not the kind just played,
    the path mission still fits after it, a different building, never a second English a day); it takes the place of the path mission, so the path does not
    grow. A parent's step (real-world, together, break) and the math level are never offered against another mission. false = no choice, the caller goes on as before. */
-function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A])return false;/* the math level is the journey's own step: never swapped */
+function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* the math level is the journey's own step: never swapped */
   const pre=d.t.slice(0,k),en=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),hasEn=d.t.some(en),pl=id=>((T.S().tl[id]||{}).n|0)>0;
-  let c=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&T.fits(pre.concat(x),A));
+  let c=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
   const far=c.filter(x=>ACT[x].b.id!==ACT[A].b.id);if(far.length)c=far;const fresh=c.filter(x=>!pl(x));if(fresh.length)c=fresh;
   if(!c.length)return false;const B=pick(c);
   twoPick([{...mOpt(A),key:'nx:'+A,fn:()=>runStep(k)},{...mOpt(B),key:'nx:'+B,fn:()=>{const dd=T.dailyEnsure();if(dd.t[k]===A&&!dd.done[k]){dd.t[k]=B;O.persist();}runStep(k);}}],O.showMap);return true;}
 /* #1019 once a day the first tap on "something else" is two big pictures instead of the list: two kinds of mission (the quiet balancing picks, a kind not
    played for a while weighs more; never the kind he just played); a tap starts a mission of that kind at once. Back, and a second tap: the list, as before. */
-function twoDay(){const d=T.dailyEnsure();if(d.f2||T.S().set.noDaily)return false;d.f2=1;O.persist();
+function twoDay(){const d=T.dailyEnsure();if(d.f2||T.S().set.noDaily)return false;
   const last=d.t.filter((x,i)=>d.done[i]===1).pop(),ld=last?domOf(last):null;let ds=doms().filter(x=>x.id!==ld);if(ds.length<2)ds=doms();
-  const two=wpick(ds,2);if(two.length<2)return false;
+  const two=wpick(ds,2);if(two.length<2)return false;d.f2=1;O.persist();/* once a day: used up only when the two are shown */
   twoPick(two.map(g=>({ic:`<span>${g.e}</span>`,n:g.n,c:g.c,key:'d:'+g.id,fn:()=>pickOther(g.id)})),O.showMap);return true;}
 /* ---------- path steps ---------- */
 function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i,id);return;}const isT=kind==='tog';const a=isT?TOG.find(x=>x.k===k):RW[k];
@@ -6641,10 +6641,10 @@ function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;co
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
   m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${i<top?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
   return m;}
-/* #1018 the big play returns to exactly the last activity he left in the middle (today's day log: the last line that is a finish, a left-in-the-middle or an
-   opened-and-closed-at-once; only 'left in the middle' counts, so a finished one or an accidental tap goes on with the path). An open path step runs as a
+/* #1018 the big play returns to exactly the last activity he left in the middle (today's day log: only its LAST line counts, and only when it is 'left in the middle' and the
+   mission is not in daily.q; so a finish, an accidental tap, a parent skip / new day, a break or a quick exit (#732) goes on with the path). An open path step runs as a
    path step (the story and the friend as always); one outside the path (a building, a replay) opens as it was; a math level starts again. */
-function lastLeft(){const e=((O.save.alog||{})[O.today()]||{}).e||[];for(let i=e.length-1;i>=0;i--){const x=e[i];if(x&&(x[6]==='c'||x[6]==='q'||x[6]==='x'))return x[6]==='q'?x[1]:null;}return null;}
+function lastLeft(){const e=((O.save.alog||{})[O.today()]||{}).e||[],x=e[e.length-1];return x&&x[6]==='q'&&!(T.dailyEnsure().q||[]).includes(x[1])?x[1]:null;}
 function resumeLast(){const id=lastLeft();if(!id)return false;const d=T.dailyEnsure();
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);if(k>=0){runStep(k);return true;}O.startLevel(lv);return true;}
   const a=ACT[id];if(!a||T.bState(a.b)!=='on'||(T.S().set.offA||{})[id])return false;

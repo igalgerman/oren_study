@@ -139,7 +139,7 @@ const NIK = /[ְ-ׇּׁׂ]/;
     ok('one of them is the next path mission, the other is not in the path', r.acts.includes('nx:' + ids[1]) && r.acts.some(a => a !== 'nx:' + ids[1] && !r.t.includes(a.slice(3))), JSON.stringify([r.acts, ids]));
     ok('the voice names both (a, or b) with nikud', r.names.every(n => r.say.includes(n.replace(/[.!?…:]+$/, ''))) && /אוֹ/.test(r.say) && NIK.test(r.names.join('')), r.say);
     const alt = r.acts.find(a => a !== 'nx:' + ids[1]).slice(3);
-    ok('the other one fits the variety rules (#358): not the same kind as the one before, and the path mission still fits after it', await p.evaluate(([a, alt, nx]) => { const T = window.TAL; return T.fits([a], alt) && T.fits([a, alt], nx) && T.ACT[alt].b.id !== T.ACT[nx].b.id; }, [ids[0], alt, ids[1]]));
+    ok('the other one fits the variety rules (#358): not the same kind as the one before, and the path mission still fits after it', await p.evaluate(([a, alt, nx]) => { const T = window.TAL; const d = T.S().daily; return T.fits([a], alt) && T.fits([a, alt], d.t[2]) && T.ACT[alt].b.id !== T.ACT[nx].b.id; }, [ids[0], alt, ids[1]]));   /* it takes the place of step 2, so the step after it is step 3 */
     await p.locator('#sTal .two .dcard[data-act="nx:' + ids[1] + '"]').click(); await sleep(300);
     ok('one tap on the path mission starts it', (await p.evaluate(() => window.__ran.slice(-1)[0])) === ids[1]);
     await cont();
@@ -166,7 +166,7 @@ const NIK = /[ְ-ׇּׁׂ]/;
     ok('the first tap on "something else" today: the friend and two big pictures, not the list', r.n === 2 && r.list === 0 && r.other === 0 && r.friend, JSON.stringify(r));
     ok('the voice names both (a, or b) with nikud, after the question', r.names.every(n => r.say.includes(n.replace(/[.!?…:]+$/, ''))) && /אוֹ/.test(r.say) && NIK.test(r.say) && r.names[0] !== r.names[1], r.say);
     ok('the two are different, and not the kind of the mission he just played (#358)', await p.evaluate(([a, acts]) => { const T = window.TAL; const dom = id => { const g = T.GROUPS.find(x => x.ids.includes(T.ACT[id].b.id)); return g ? g.id : ''; }; return new Set(acts).size === 2 && !acts.includes('d:' + dom(a)); }, [ids[0], r.acts]));
-    await p.locator('#sTal .two .dcard').first().click(); await sleep(400);
+    await p.locator('#sTal .two .dcard:not([data-act="d:math"])').first().click(); await sleep(400);   /* the math picture starts a real level, not a stub */
     { const st = await p.evaluate(() => ({ two: [...document.querySelectorAll('#sTal .two')].filter(x => x.offsetParent !== null).length, t: window.TAL.S().daily.t.slice(), ran: window.__ran.slice(-1) }));
       ok('one tap starts a mission of that picture (it is in the path now, as the first open step)', st.ran.length === 1 && st.t.length > 3 && st.t[1] === st.ran[0], JSON.stringify(st)); }
     await p.evaluate(() => window.OREN.showMap()); await sleep(300);
@@ -206,6 +206,15 @@ const NIK = /[ְ-ׇּׁׂ]/;
     await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.done = [0, 0, 0]; d.q = []; });
     await leaveMid(ids[2]); await sleep(300);
     ok('left in the middle (a path mission that is not the first open one): the big play opens that very mission, as a path step', (await play())[0] === ids[2]);
+    // the LAST line decides (a parent skip / new day / break after it), and a quick exit (#732, daily.q) is not resumed
+    const reset = () => p.evaluate(() => { document.querySelector('#ov').hidden = true; const d = window.TAL.dailyEnsure(); d.done = [0, 0, 0]; d.q = []; window.OREN.showMap(); }); await reset(); await sleep(200);
+    await leaveMid(ids[2]); await sleep(200);
+    await p.evaluate(id => { window.DAYLOG.add(window.OREN.today(), [601, id, 0, 0, 0, 0, 'p']); }, ids[2]);   /* the parent skipped it */
+    ok('a parent skip (or new day, or break) after the "left" line: the big play goes on with the path, not the older activity', (await play())[0] === ids[0]);
+    await reset(); await sleep(200);
+    await leaveMid(ids[2]); await sleep(200);
+    await p.evaluate(id => { window.TAL.dailyEnsure().q = [id]; }, ids[2]);   /* #732: left quickly, swapped out, not offered again today */
+    ok('a mission that is in daily.q (quick exit) is not resumed', (await play())[0] === ids[0]);
     // a math level left in the middle opens that level again
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
     const lvr = await p.evaluate(async () => { const O = window.OREN; const lv = O.ALLLV[0]; window.__lv = null; O.startLevel = l => { window.__lv = l.id; }; const DL = window.DAYLOG; if (DL.cur()) DL.end('b');
@@ -213,9 +222,10 @@ const NIK = /[ְ-ׇּׁׂ]/;
     await p.locator('#sHome .bigbtn.huge').click({ force: true }).catch(() => {}); await sleep(300);
     ok('a math level left in the middle: the big play starts that level again', (await p.evaluate(() => window.__lv)) === lvr, String(await p.evaluate(() => window.__lv)));
     // an earlier day does not count
-    await p.evaluate(() => { const O = window.OREN, d = window.TAL.dailyEnsure(); const L = O.save.alog[O.today()]; L.e = L.e.filter(x => x[6] !== 'q'); window.__lv = null; d.t = ['rw:add']; d.done = [1]; });
-    ok('the big play never returns to an activity of an earlier day', await p.evaluate(() => { const O = window.OREN, T = window.TAL; const prev = new Date(Date.now() - 864e5), k = prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0') + '-' + String(prev.getDate()).padStart(2, '0');
-      O.save.alog[k] = { a: {}, s: 0, k: {}, e: [[600, T.dailyPool()[0], 0, 0, 3, 0, 'q']] }; O.showMap(); return !!document.querySelector('#sHome .bigbtn.huge') && window.__lv === null; }));
+    await reset(); await sleep(100);
+    await p.evaluate(ids => { const O = window.OREN; O.save.alog[O.today()].e = []; const prev = new Date(Date.now() - 864e5), k = prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0') + '-' + String(prev.getDate()).padStart(2, '0');
+      O.save.alog[k] = { a: {}, s: 0, k: {}, e: [[600, ids[2], 0, 0, 3, 0, 'q']] }; const d = window.TAL.dailyEnsure(); d.t = ids.slice(0, 3); d.done = [0, 0, 0]; d.q = []; O.showMap(); }, ids); await sleep(200);
+    ok('the big play never returns to an activity of an earlier day', (await play())[0] === ids[0]);
     await p.context().close(); }
 
   ok('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
