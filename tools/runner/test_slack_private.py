@@ -50,6 +50,19 @@ br, r = mk(listed=("factory-to-dot",)); assert br._realtime("owner-ask", DATA) =
 br, r = mk(listed=("factory-to-dot", "factory-from-dot", "factory-owner")); assert br._realtime("inspector", DATA) == "dropped", "a topic (public) channel"
 
 # config file: no file = owner-confirmed default; a file is the whole list
+# #2440 outbox op `report`: private dot channel only, numbered parts read back, one notice + one receipt per report, a secret part blocked
+def mkr(priv=PRIV):
+    br, r = mk(priv=priv); br.history = lambda ch, limit=200: [{"text": t} for c, t in r.posted if c == ch]; br.api_topics = object(); return br, r
+doc = f"dummy-delivery-1 first line {KID}\n" + "\n".join(f"line {i} " + "word " * 30 for i in range(30))
+br, r = mkr()
+assert br.outbox({"op": "report", "id": "dummy-delivery-1", "text": doc, "by": "inspector"}) == "delivered", "report delivered on the private channel"
+assert all(c == TO for c, _ in r.posted) and sum("RECEIPT" in t for _, t in r.posted) == 1 and sum("READY" in t for _, t in r.posted) == 1 and any("part 1 of" in t and KID in t for _, t in r.posted), "private channel only; kid data passes there"
+n = len(r.posted); assert br.outbox({"op": "report", "id": "dummy-delivery-1", "text": doc, "by": "inspector"}) == "already" and len(r.posted) == n, "second send posts nothing"
+br, r = mkr(priv=set())      # the channel is not private right now
+assert br.outbox({"op": "report", "id": "dummy-delivery-2", "text": doc, "by": "inspector"}) == "refused" and not [x for x in r.posted if "REPORT" in x[1]], "not private: refused, nothing posted"
+br, r = mkr()
+assert br.outbox({"op": "report", "id": "dummy-delivery-3", "text": "first\n" + SECRET, "by": "inspector"}) == "incomplete" and any("BLOCKED: secret" in t for _, t in r.posted) and not any("RECEIPT" in t for _, t in r.posted) and not any("abcdef1234567890xyz" in t for _, t in r.posted), "secret part blocked, listed, no receipt"
+
 d = Path(tempfile.mkdtemp())
 assert B.read_private_channels(d) == ("factory-to-dot",)
 (d / "private_channels").write_text("# private\nfactory-owner\nG0X  # note\n"); assert B.read_private_channels(d) == ("factory-owner", "G0X")
