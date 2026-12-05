@@ -1794,6 +1794,12 @@ def ci_gate_tick():
     import governor as GL
     try: GL.tick(now, R.RUNS, {"n": live[1] if live else 0})      # #2414: at least one governor.log line every 5 min
     except Exception as e: log(f"governor log tick failed: {e!r}")
+    try:                                                           # #2461: running above allowed (+ extra express lanes in use) for 15 min -> one alarm with the list
+        last = [x for x in GL.read(R.RUNS) if x.get("kind") == "tick"][-1]
+        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))), _cig.get("over"), now)
+        if txt: alarm("GOVERNOR-OVER-ALLOWED", "governor", "ALARM (governor): " + txt)
+    except IndexError: pass
+    except Exception as e: log(f"over-allowed check failed: {e!r}")
     running, allowed = (live[1] if live else 0), int(gv.get("lanes") or 0)
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
     _cig["idle"] = (_cig["idle"] or now) if far else None
