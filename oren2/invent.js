@@ -25,7 +25,9 @@ const svg=(p,eyes)=>`<svg viewBox="0 0 80 80" aria-hidden="true"><g fill="#4a3a6
 /* the saved creations: plain id lists, cleaned and capped on every read (an old or broken save never breaks the screen) */
 const clean=l=>(Array.isArray(l)?l:[]).map(a=>(Array.isArray(a)?a:[]).filter(id=>P(id)).slice(0,MAXP)).filter(a=>a.length>=2).slice(-MAX);
 const store=()=>{const s=T.S();if(!s.inv||typeof s.inv!=='object'||Array.isArray(s.inv))s.inv={};s.inv.list=clean(s.inv.list);return s.inv;};
-const keep=ids=>{const v=store(),k=ids.join();v.list=v.list.filter(a=>a.join()!==k);v.list.push(ids.slice());v.list=v.list.slice(-MAX);O.persist();};
+/* #2387 a resumed creation (tapped in the album, then changed) is saved as a NEW copy; the original is never overwritten or pushed out by that copy */
+const keep=(ids,src)=>{const v=store(),k=ids.join();v.list=v.list.filter(a=>a.join()!==k);v.list.push(ids.slice());
+  while(v.list.length>MAX){const j=v.list.findIndex(a=>!src||a.join()!==src);v.list.splice(j<0?0:j,1);}O.persist();};
 const snd=()=>(O.save.snd|0)>=1&&O.audio&&O.audio();
 const playSound=(ids)=>{if(!snd())return;const NT=O.NT,t0=O.A?O.A.ctx.currentTime:0;ids.forEach((id,i)=>{let t=t0+i*.4;P(id).snd.forEach(n=>{try{O.tone(NT(n.f),t,n.d,{type:n.t,vol:n.v,slide:n.s?NT(n.s):0,vib:n.vib,lp:n.lp});}catch(e){}t+=n.d+.03;});});};
 let cur=null;O.on('screen',()=>{if(cur)cur();});
@@ -38,23 +40,23 @@ function open(back){const back0=back||O.showMap;T.setKey(null);O.setScreen('sTal
   const grid=h('div','iv-parts');
   const clear=h('button','iv-clear','🔄');clear.setAttribute('aria-label','מַתְחִילִים מֵחָדָשׁ');clear.hidden=true;stage.appendChild(clear);
   box.append(stage,hint,grid,saved);s.appendChild(box);
-  let mine=[],alive=true,vt=null,pt=null;
+  let mine=[],alive=true,vt=null,pt=null,from='';/* #2387 the album creature being changed */
   const stop=()=>{alive=false;clearTimeout(vt);clearTimeout(pt);if(cur===stop)cur=null;};
   const draw=()=>{slots.innerHTML='';mine.forEach((id,i)=>{const p=P(id),el=h('div','iv-p mv-'+p.mv,svg(p,i===0));el.style.setProperty('--d',(i*.3)+'s');slots.appendChild(el);});
     for(let i=mine.length;i<MAXP;i++)slots.appendChild(h('div','iv-empty'));
     stage.classList.toggle('has',mine.length>0);clear.hidden=!mine.length;hint.textContent=mine.length===1?MORE:mine.length?'':RULE;hint.hidden=mine.length>1;};
   const showSaved=()=>{saved.innerHTML='';const l=store().list;saved.hidden=!l.length;l.slice().reverse().forEach(ids=>{const b=h('button','iv-mini');b.setAttribute('aria-label','הַמְצָאָה');
-    b.innerHTML=ids.map((id,i)=>`<span class="iv-m">${svg(P(id),i===0)}</span>`).join('');b.onclick=()=>{if(locked())return;mine=ids.slice();draw();perform();};saved.appendChild(b);});};
+    b.innerHTML=ids.map((id,i)=>`<span class="iv-m">${svg(P(id),i===0)}</span>`).join('');b.onclick=()=>{if(locked())return;mine=ids.slice();from=ids.join();draw();perform();};saved.appendChild(b);});};
   /* the creature moves, makes its sounds and says its silly words (each word its own clip, after the sounds) */
   /* #1603 one waiting voice: a new tap replaces the word (or words) still waiting, so fast taps never fill the voice line; the page keeps one timer, not one per tap */
   const spk=(ids,ms)=>{clearTimeout(vt);vt=O.later(ms,()=>{if(!alive||!box.isConnected)return;O.hush();ids.forEach(id=>O.say(T.spk?T.spk(P(id).w):P(id).w));},'word');};
   const perform=()=>{stage.classList.remove('play');void stage.offsetWidth;stage.classList.add('play');playSound(mine);const ms=mine.length*400+250;
     clearTimeout(pt);pt=setTimeout(()=>{if(alive)stage.classList.remove('play');},ms);spk(mine.slice(),ms-150);};
   const add=id=>{if(locked())return;if(mine.length>=MAXP)mine.shift();mine.push(id);draw();
-    if(mine.length>=2){keep(mine);showSaved();perform();}else{sfx.pop(3);spk([id],60);}};
+    if(mine.length>=2){keep(mine,from);showSaved();perform();}else{sfx.pop(3);spk([id],60);}};
   PARTS.forEach(p=>{const b=h('button','iv-part',svg(p));b.setAttribute('aria-label',p.w);b.onclick=()=>add(p.id);grid.appendChild(b);});
   stage.onclick=()=>{if(mine.length>=2&&!locked())perform();};
-  clear.onclick=()=>{mine=[];draw();sfx.pop(1);};
+  clear.onclick=()=>{mine=[];from='';draw();sfx.pop(1);};
   draw();showSaved();O.sayNow=T.spk?T.spk(RULE):RULE;cur=stop;
   window.__invent={get mine(){return mine.slice();},add,perform,get saved(){return store().list;},MAX,MAXP,PARTS};}
 window.TAL_invent=open;T.invent=open;
