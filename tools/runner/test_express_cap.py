@@ -44,4 +44,21 @@ lines, p = [], st()
 E.tick(running, now=NOW, daily=lines.append, state=p); E.tick(running, now=NOW + 60, daily=lines.append, state=p)
 assert lines == ["express 6, show stoppers 1, share 60% (6/10 running)"], lines
 E.tick(running, now=NOW + 86400 + 60, daily=lines.append, state=p); assert len(lines) == 2
+# review fixes: system-set express (auto-revert, canary, Health-filed) is kept over the cap
+sysq = [iss(1, "express", "auto-revert"), iss(2, "express", "canary"), dict(iss(3, "express"), title="Health: G3 red"), dict(iss(4, "express"), title="Health regression: Q6 x"),
+        iss(5, "express"), iss(6), iss(7), iss(8)]
+assert E.plan(sysq) == [5] or E.plan(sysq) == [], E.plan(sysq)
+assert not set(E.plan(sysq)) & {1, 2, 3, 4}
+# a show stopper alarms ONCE per running issue, again only after it left and came back
+sa, p = [], st()
+E.tick([iss(10, "showstopper"), iss(11)], now=NOW, show_alarm=sa.append, state=p); E.tick([iss(10, "showstopper"), iss(11)], now=NOW + 600, show_alarm=sa.append, state=p)
+assert len(sa) == 1 and "#10" in sa[0], sa
+E.tick([iss(11)], now=NOW + 1200, show_alarm=sa.append, state=p); E.tick([iss(10, "showstopper")], now=NOW + 1800, show_alarm=sa.append, state=p); assert len(sa) == 2
+# newest = when the label was added: an older express issue with a fresh comment (new updatedAt) is still kept
+import json
+ev = lambda *pairs: json.dumps([{"event": "labeled", "label": {"name": l}, "created_at": t} for l, t in pairs] + [{"event": "commented", "created_at": "2026-12-06T00:00:00Z"}])
+old, new = E.events_time(ev(("express", "2026-12-05T10:00:00Z")), "express"), E.events_time(ev(("P1", "2026-12-05T23:00:00Z"), ("express", "2026-12-05T20:00:00Z")), "express")
+assert 0 < old < new and E.events_time("not json", "express") == 0 and E.events_time("[]", "express") == 0
+kept = E.plan([iss(1, "express", at=old), iss(2, "express", at=new), iss(3, "express", at=new + 5)] + [iss(i) for i in range(4, 7)])
+assert kept == [2, 3], kept       # allowed 1 of 6 running (30%): the OLDEST label time stays, however fresh its comments are
 print("ok")

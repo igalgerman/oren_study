@@ -57,9 +57,9 @@ An issue the owner ordered himself (via the inspector) carries the label `owner-
 - Observer silence is the older #525/#857/#899/#1265 path in `ai_observer.py` (see its docstring); the silence limit is 1.5 x `ai_observer_period_h`.
 
 ## Express and show stopper (#2475)
-- **SHOW STOPPER** (label `showstopper`): the factory or the live game is broken or unsafe (red main, wrong data exposed, alarms blind). Not capped; needs a `Reason: <one line>` in the issue body or a comment, and raises an alarm.
+- **SHOW STOPPER** (label `showstopper`): the factory or the live game is broken or unsafe (red main, wrong data exposed, alarms blind). Not capped; needs a `Reason: <one line>` in the issue body or a comment, and raises ONE alarm (watchdog, `SHOWSTOPPER`) while it runs.
 - **EXPRESS** (label `express`): an owner urgent order, with a `Reason: <one line>`. Everything else is normal.
-- **Cap** (`tools/runner/express_cap.py`, watchdog `express_cap_tick`, every 10 min): at most 3 running express issues and at most 30 percent of the running items. Over the cap the NEWEST express issues lose the label automatically, with a comment saying why; the owner is not asked.
+- **Cap** (`tools/runner/express_cap.py`, watchdog `express_cap_tick`, every 10 min): at most 3 running express issues and at most 30 percent of the running items. Express set by the factory itself (labels `auto-revert`, `canary`, issues titled `Health: ` or `Health regression: `) is never downgraded. Over the cap the NEWEST express issues (by the time the label was added, from the issue events) lose the label automatically, with a comment saying why; the owner is not asked.
 - **Labeler**: `python3 tools/runner/express_cap.py label <issue> express|showstopper` refuses (exit 2) when there is no `Reason:` line.
 - **Alarm** (Slack + Dot, no Telegram): express share over 30 percent for 2 hours, with the list. **Daily line**: express count, show stoppers, share. The share is also in `.runs/express_cap.json` (the governor log, #2461, reads that field).
 - The queue order and the existing P0 xor P1 rule are unchanged.

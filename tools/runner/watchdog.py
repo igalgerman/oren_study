@@ -2137,7 +2137,7 @@ def express_cap_tick():
     def down(n, c):
         R.gh("issue", "edit", str(n), "--remove-label", X.EXPRESS); R.gh("issue", "comment", str(n), "--body", c)
     post = lambda t: dot_digest.slack_post(R.run, t)
-    X.tick(X._running(), downgrade=down, alarm=lambda t: (alarm("EXPRESS", "share", t), post(t)), daily=lambda l: (log("express daily: " + l), post("Express daily: " + l)))
+    X.tick(X._running(), downgrade=down, show_alarm=lambda t: (alarm("SHOWSTOPPER", t[:40], t), post(t)), alarm=lambda t: (alarm("EXPRESS", "share", t), post(t)), daily=lambda l: (log("express daily: " + l), post("Express daily: " + l)))
 
 _racc = {"last": 0.0}
 def repo_access_tick():
