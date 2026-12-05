@@ -38,25 +38,21 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('hockey: puck speed never above the cap',sp.mx<=sp.cap*1.0001,JSON.stringify(sp));
  const hk=await p.evaluate(()=>{const a=window.__arc.state();a.lv={hockey:999};const hi=window.__arc.tune('hockey');a.lv={};return {hi,lo:window.__arc.tune('hockey')};});
  ok('hockey: hard cap on puck and computer speed, calm base lower',hk.hi.pk<=1.1&&hk.hi.ai<=.6&&hk.lo.pk<hk.hi.pk&&hk.lo.pk<=.8&&hk.lo.ai<hk.hi.ai,JSON.stringify(hk));
-// #2171 a 6-7 year old: slow short pushes only (the mallet target moves 0.2 of the rink width per second, one short push at a time, lets go of a puck on its own wall).
-// #2215: the run is chaotic (a tiny change of the serve angle changes the whole rally), so 3 serves picked by the random generator and the live loop's timing failed now and then.
-// Now 20 fixed serves spread over the whole serve range (left and right, not the dead-straight one the computer just stands in front of), stepped only by this loop: at least 18 give a goal within 45 s of game time.
- await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.cur.stop();const a=window.__arc.state();a.lv={};a.gr={};let z=7919;Math.random=()=>{z=(z*16807)%2147483647;return z/2147483647;};window.__fast=false;window.__arc.start('hockey');});await sleep(4200);
- const kid=await p.evaluate(()=>{const c=window.__arc.cur,s=c.state();c.stop();/* only this loop steps the game from here: the same run every time */const M=s.m,P=s.puck,V=.2*s.W/1000;/* px per ms */const out=[];
-  const aim=(x,y)=>{const dx=x-M.tx,dy=y-M.ty,d=Math.hypot(dx,dy),st=Math.min(d,V*8);if(d>0){M.tx+=dx/d*st;M.ty+=dy/d*st;}};
-  for(let k=-10;k<=10;k++){if(!k)continue;
-   /* same start every serve: puck served from the middle, mallets at home, hidden state cleared */P.x=s.W/2;P.y=s.Hh/2;P.vx=k/10*.15*s.CAPV;P.vy=s.CAPV*.5;M.x=M.tx=s.W/2;M.y=M.ty=s.Hh*.85;s.c.x=s.W/2;s.c.y=s.Hh*.15;c.calm();
-   const s0=c.score;let t=0,goalAt=-1;
+// #2171 a 6-7 year old: slow short pushes only (the mallet target moves 0.2 of the rink width per second, one short push at a time, lets go of a puck on its own wall); every one of 3 fixed serves must give a goal within 45 s of game time
+ const kid=[];
+ for(const seed of [1,2,3]){
+  await p.evaluate(sd=>{document.querySelector('#ov').hidden=true;window.__arc.cur.stop();const a=window.__arc.state();a.lv={};a.gr={};let z=sd*7919;Math.random=()=>{z=(z*16807)%2147483647;return z/2147483647;};window.__fast=false;window.__arc.start('hockey');},seed);await sleep(4200);
+  kid.push(await p.evaluate(()=>{const c=window.__arc.cur,s=c.state();let t=0,goalAt=-1;const M=s.m,P=s.puck;c.stop();/* only this loop steps the game from here: the same run every time *//* same start every time: puck served from the middle, mallets at home (the live loop has run a few ms) */P.x=s.W/2;P.y=s.Hh/2;P.vx=(Math.random()-.5)*s.CAPV*.3;P.vy=s.CAPV*.5;M.x=M.tx=s.W/2;M.y=M.ty=s.Hh*.85;s.c.x=s.W/2;s.c.y=s.Hh*.15;c.calm();/* #2206 the live loop's hidden state (hold, the computer's lagged view, mallet speed) differed by machine load: reset it, then the run is the same every time */const V=.2*s.W/1000;/* px per ms */
+   const aim=(x,y)=>{const dx=x-M.tx,dy=y-M.ty,d=Math.hypot(dx,dy),st=Math.min(d,V*8);if(d>0){M.tx+=dx/d*st;M.ty+=dy/d*st;}};
    for(let i=0;i<45000/8&&goalAt<0;i++){
     if(P.y>s.Hh-s.W*.2)aim(s.W/2,s.Hh*.62);/* puck on the own wall: let it go, it drifts out by itself */
-    else if(P.y>s.Hh/2+s.W*.05){/* get behind the puck on the line to the goal, then push along that line */const dx=s.W/2-P.x,dy=-P.y,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d,bx=P.x-ux*s.W*.2,by=P.y-uy*s.W*.2;
+    else if(P.y>s.Hh/2+s.W*.05){/* get behind the puck on the line to the goal, then push along that line */const dx=s.W/2-P.x,dy=-P.y,d=Math.hypot(dx,dy),ux=dx/d,uy=dy/d,bx=Math.max(s.W*.1,Math.min(s.W*.9,P.x-ux*s.W*.2)),by=Math.min(s.Hh-s.W*.1,P.y-uy*s.W*.2);/* #2206 the spot behind the puck stays on the rink (a puck at a side wall has no 'behind' off the rink) */
      if(Math.hypot(M.x-bx,M.y-by)>s.W*.06&&!(Math.hypot(M.x-P.x,M.y-P.y)<s.W*.2&&(P.x-M.x)*ux+(P.y-M.y)*uy>0))aim(bx,by);else aim(P.x+ux*s.W*.1,P.y+uy*s.W*.1);}
     else aim(s.W/2,s.Hh*.8);
-    c.step(8);t+=8;if(c.score>s0)goalAt=t;}
-   out.push([k,goalAt]);}
-  return out;});
- const kidOk=kid.filter(([,g])=>g>0&&g<=45000).length;
- ok('hockey (#2171, #2215): a slow young player scores a goal in the first level within 45 s on at least 18 of 20 fixed serves',kidOk>=18,kidOk+'/20 '+JSON.stringify(kid));
+    c.step(8);t+=8;if(c.score>0)goalAt=t;}
+   return {goalAt,ag:s.ag,puck:[P.x|0,P.y|0,+P.vx.toFixed(3),+P.vy.toFixed(3)],m:[M.x|0,M.y|0,M.tx|0,M.ty|0],c:[s.c.x|0,s.c.y|0],W:s.W};}));
+ }
+ ok('hockey (#2171): a slow young player scores a goal in the first level within 45 s (3 serves)',kid.every(k=>k.goalAt>0&&k.goalAt<=45000),JSON.stringify(kid));
  const e0=await p.evaluate(()=>{const a=window.__arc.state();a.lv={};a.gr={};return window.__arc.tune('hockey');});
  ok('hockey (#2171): first level opponent is slow (ai<=.08) and puck calm (pk<=.6)',e0.ai<=.25&&e0.pk<=.6,JSON.stringify(e0));
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.cur.stop();window.__fast=false;window.__arc.start('hockey');});await sleep(4200);

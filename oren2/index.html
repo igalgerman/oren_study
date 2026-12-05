@@ -3451,6 +3451,9 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 @keyframes newpulse{50%{transform:scale(1.25)}}
 @media (prefers-reduced-motion:reduce){.newdot{animation:none}}
 
+/* #2216 K3: friendly signal for a tap on a dead area of the hub */
+.gdoors.nudge .gdoor{animation:dnudge .5s ease-in-out}@keyframes dnudge{0%,100%{transform:none}25%{transform:translateY(-8px)}50%{transform:none}75%{transform:translateY(-4px)}}
+
 /* ===== 🕹️ arcade ===== */
 .arc{width:min(980px,100%);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:16px;padding:18px 16px 22px;color:#fff;
   background:radial-gradient(ellipse at 50% 0%,#3a1670 0%,#1a0b3d 55%,#0b0620 100%);border:4px solid #ff4fd8;
@@ -5036,7 +5039,9 @@ function openHub(){KEY=null;O.setScreen('sTal','valley',O.showMap);O.hud(`<div c
   GROUPS.forEach(g=>{const bs=visB(g);if(!bs.length)return;const anyNew=bs.some(b=>bState(b)==='on');
     const c=h('button','gdoor'+(anyNew?'':' lockb'),`<span class="gem2">${g.e}</span><b>${g.n}</b>`);
     c.style.setProperty('--gc',g.c);c.dataset.act='g:'+g.id;c.onclick=()=>{sfx.pop(3);const on=bs.filter(b=>bState(b)==='on');if(bs.length===1&&on.length===1)openBuilding(bs[0]);else openGroup(g);};g4.appendChild(c);});
-  s.appendChild(g4);O.sayNow='עִיר הַכִּשְׁרוֹנוֹת. מָה נְשַׂחֵק?'+choiceSay(g4,'.gdoor b');chLog(s);O.emit('hub',s);}
+  s.appendChild(g4);O.sayNow='עִיר הַכִּשְׁרוֹנוֹת. מָה נְשַׂחֵק?'+choiceSay(g4,'.gdoor b');chLog(s);O.emit('hub',s);
+  /* #2216 K3: a tap on the picture, the title or the empty space did nothing; now the doors wiggle and the question is said again: "tap a door" */
+  s.onclick=e=>{if(!g4.isConnected||e.target.closest('button'))return;/* the handler stays on the shared #sTal: only the hub (its doors on screen) answers */sfx.pop(1);g4.classList.remove('nudge');void g4.offsetWidth;g4.classList.add('nudge');O.say('מָה נְשַׂחֵק?');};}
 /* level 2: just the buildings of one door */
 function openGroup(g){KEY=null;O.setScreen('sTal','valley',openHub);O.hud('');const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${g.e}</span><h1>${g.n}</h1>`));const grid=h('div','hub gsub');visB(g).forEach(b=>grid.appendChild(bldCard(b)));s.appendChild(grid);O.sayNow=spk(g.n)+'.'+choiceSay(grid,'.nm');chLog(s);O.emit('group',s,g);}
@@ -7358,7 +7363,7 @@ function hockey(){const F=P.frame('hockey');const cfg=P.tune('hockey');F.field.c
   T.setKey(e=>{const st={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(st){e.preventDefault();m.tx=Math.max(0,Math.min(W,m.tx+st[0]*W*.12));m.ty=Math.max(Hh/2,Math.min(Hh,m.ty+st[1]*Hh*.12));}});
   function done(){if(!alive)return;alive=false;const st=pg>=GOALS&&ag<=2?3:pg>ag?2:1;P.finish('hockey',pg,st,` · ${pg}:${ag}`);}
   /* test hooks (like the other cabinets): hit = the puck rolls into the computer's goal */
-  P.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)pg=sc;done();},hit:()=>{if(!alive)return;hold=0;puck.x=W/2;puck.y=rp*2;puck.vx=0;puck.vy=-CAPV*.5;},get score(){return pg;},state:()=>({puck,m,c,W,Hh,CAPV,pg,ag}),step,calm:()=>{lagX=W/2;hold=0;m.px=m.x;m.py=m.y;c.px=c.x;c.py=c.y;}/* #2215 test hook: clear the hidden state (computer's lagged view, serve hold, last positions) */});
+  P.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)pg=sc;done();},hit:()=>{if(!alive)return;hold=0;puck.x=W/2;puck.y=rp*2;puck.vx=0;puck.vy=-CAPV*.5;},get score(){return pg;},state:()=>({puck,m,c,W,Hh,CAPV,pg,ag}),step,calm:()=>{/* #2206 test hook: the hidden state the live loop leaves behind (serve hold, the computer's late view of the puck, the mallets' last positions = phantom speed) back to a fixed start */hold=0;lagX=W/2;m.px=m.x;m.py=m.y;c.px=c.x;c.py=c.y;}});
   draw();F.time('0 : 0');
   P.countdown(F,()=>{last=performance.now();end=last+D(ROUND_MS);serve(1);requestAnimationFrame(loop);});}
 P.add({id:'hockey',n:'הוֹקִי אֲוִיר',e:'🏒',c:'#36e0d0',d:'מַבְקִיעִים שַׁעַר'},hockey);

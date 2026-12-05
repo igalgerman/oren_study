@@ -99,7 +99,10 @@ class Tiers:
 
     def _declined(self, text):
         """#2044 -> the name of the first hard stop in tiers.json "decline" that the text matches, else None."""
-        return next((d["name"] for d in self.r.get("decline", ()) if re.search(d["pattern"], text, re.I | re.M)), None)
+        def seen(d):      # #2231 an optional "exclude" pattern first removes text that names the thing only to rule it out ("no credentials"); a real ask still matches
+            t = re.sub(d["exclude"], " ", text, flags=re.I | re.M) if d.get("exclude") else text
+            return re.search(d["pattern"], t, re.I | re.M)
+        return next((d["name"] for d in self.r.get("decline", ()) if seen(d)), None)
 
     def inbound(self, user_id, action, text=""):
         """#1867 EVERY inbound Slack event: sender id -> role -> tier, audited (no text in the log). -> {'ok','role','tier','reason'}.

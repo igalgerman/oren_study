@@ -64,6 +64,10 @@ assert T.run_check("local-config", "o/a", lctx()) is False, "no config.local.tom
 (lc / "tools/runner/config.local.toml").write_text("a = 2\n")
 assert T.run_check("local-config", "o/a", lctx()) is True
 assert T.run_check("local-config", "o/a", T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={}, main=Path(tempfile.mkdtemp()))) in (None, False), "not a repo: stays open"
+# #2251: week-stop = config.local.toml sets governor_week_stop to 99
+assert T.run_check("week-stop", "o/a", lctx()) is None or T.run_check("week-stop", "o/a", lctx()) is False
+(lc / "tools/runner/config.local.toml").write_text("governor_week_stop = 97\n"); assert T.run_check("week-stop", "o/a", lctx()) is False
+(lc / "tools/runner/config.local.toml").write_text("governor_week_stop = 99\n"); assert T.run_check("week-stop", "o/a", lctx()) is True
 # #1900: slack-prefix = every allow-listed topic has its factory- channel (fake Slack list + private folder in a temp OREN_HOME)
 import slack_bridge as SB, slack_io as SIO
 sh = Path(tempfile.mkdtemp()); (sh / "slack").mkdir()
