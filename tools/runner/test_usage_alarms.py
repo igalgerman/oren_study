@@ -181,3 +181,17 @@ fs, _ = U.evaluate({**gvn, "week_projected": None, "week_slope": None, "b0": 3.0
 assert "OVERUSE" not in names(fs), fs
 assert "week ->" not in RN.governor_text({**gvn, "week_projected": None, "week_slope": None, "stop": False, "why": "w", "lanes": 4, "reserve": 5, "c": 94, "projected": None, "burn_b": None})
 print("ok #1384 stable projection")
+
+# --- #2412: the pace alarm (3 h in a row above 1.5x / below 0.5x of the soft daily limit / 24) and the projection alarm (95-99 in the last two days)
+_t = 1_800_000_000; _tg = 17.0 / 24                        # soft limit 17 % a day = 0.71 %/h
+def _rows(rate, hours=4, step=1800): return [{"at": _t - hours * 3600 + i * step, "week": 10 + rate * i * step / 3600} for i in range(int(hours * 3600 / step) + 1)]
+assert "above 1.5x" in U.pace_alarm(_rows(1.2), _t, _tg)                       # 1.2 %/h = 1.7x for 3 h
+assert "below 0.5x" in U.pace_alarm(_rows(0.2), _t, _tg)
+assert U.pace_alarm(_rows(0.7), _t, _tg) == "" and U.pace_alarm(_rows(1.2), _t, 0) == "" and U.pace_alarm(_rows(1.2)[-3:], _t, _tg) == ""   # on pace / no target / too few samples
+_mix = _rows(1.2, 2) + [{"at": r["at"] + 2 * 3600, "week": 10 + 2.4 + 0.1 * (i * 0.5)} for i, r in enumerate(_rows(0.1, 2))]
+assert U.pace_alarm(_mix, _t, _tg) == ""                                       # one calm hour breaks the run
+_gp = {"week_pct": 80.0, "week_reset": _t + 86400, "need": 1.0, "n_hi": 4, "lanes": 2, "b": 0.2, "b0": 0.1, "auto": {"limit": 17.0}}
+_hist = [{"at": _t - 26 * 3600 + i * 1800, "week": 70 + i * 0.2} for i in range(53)]            # about 10 points a day: lands near 90 at the reset
+fp, _ = U.evaluate({**_gp, "week_pct": _hist[-1]["week"]}, 2, _hist, _t, {})
+assert "PROJECTION" in [x[0] for x in fp], fp
+print("ok #2412 pace + projection alarms")
