@@ -1,0 +1,31 @@
+"""#2472: why did a runner start / a fix round happen? A cause code on every `start` event and on every fix event of .runs/stats.jsonl,
+and the daily CAUSES line of the night report (top causes of starts and fix events, share of fix events with a cause). Pure, read-only."""
+FIX_EVENTS = ("review_fix", "precheck_fix", "test_fail", "resolve", "fix_done")
+_AFTER = {"review_fix": "review_fix", "fix_done": "review_fix", "resolve": "review_fix", "precheck_fix": "review_fix", "test_fail": "review_fix",
+          "parked": "limit_park", "blocked": "blocked", "red_escalated": "blocked", "waiting": "retry", "retry": "retry", "merged": "already_merged", "deployed": "already_merged"}
+
+def start_cause(count, events, upgrade):
+    """Pure: first | review_fix | limit_park | blocked | retry | already_merged | restart. count = model starts so far, events = this issue's
+    earlier stats events (oldest first, the new start not yet in), upgrade = the rung-upgrade reason or None."""
+    if upgrade == "blocked restart": return "blocked"
+    last = [e.get("event") for e in events if e.get("event") not in ("start", "worker_done", "ended")]
+    if not (count or 0) and not events: return "first"
+    return _AFTER.get(last[-1], "restart") if last else ("first" if not (count or 0) else "restart")
+
+def fix_cause(tfail, ci_rule):
+    """Pure: the cause of a review FIX round: test | ci_rule | review."""
+    return "test" if tfail else "ci_rule" if ci_rule else "review"
+
+def _top(names):
+    c = {}
+    for x in names: c[x] = c.get(x, 0) + 1
+    return ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0])))
+
+def line(events, since=0):
+    """Pure: stats events -> the one CAUSES line for events with ts >= since (starts and fix events, top causes, % of fix events with a cause)."""
+    ev = [e for e in events if isinstance(e, dict) and e.get("ts", 0) >= since and "issue" in e]
+    st = [e.get("cause") or "none" for e in ev if e.get("event") == "start"]
+    fx = [e.get("cause") or "none" for e in ev if e.get("event") in FIX_EVENTS]
+    if not st and not fx: return "CAUSES: none: no starts or fix events in 24 h"
+    pct = f", recorded {round(100 * sum(1 for c in fx if c != 'none') / len(fx))}%" if fx else ""
+    return f"CAUSES: starts {len(st)} ({_top(st) or 'none'}); fix events {len(fx)} ({_top(fx) or 'none'}){pct}"
