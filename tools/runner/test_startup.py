@@ -1,6 +1,6 @@
 """#1322 tests for startup.py (caps, over-cap alarm, closed-issue archive, live state). Run: python3 tools/runner/test_startup.py"""
 import os, sys, tempfile
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: never the live .runs
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from pathlib import Path
 import startup as S
@@ -59,6 +59,25 @@ t = S.live_state(gh=lambda *a: (1, ""), runs=runs); assert "open PRs: unknown" i
 seen = []
 def gh2(*a): seen.append(a); return 0, json.dumps({"state": "CLOSED"} if a[2] == "77" else {"state": "OPEN"})
 ic = S.closed_checker(cache, gh2); assert ic(5) and not ic(1) and ic(77) and not ic(78) and ic(77) and len(seen) == 2, seen
+
+# #2270: the state reads an up-to-55-min-old cache and makes no live gh call; `state` runs in cli_mode (no waits, bounded)
+import time, ghcache, importlib; importlib.reload(S)   # line 55 stubbed S._cache
+old = {"ts": time.time() - 3000, "prs": [{"number": 7, "state": "OPEN", "title": "t", "isDraft": False}], "open": [{"number": 9, "labels": [{"name": "pack"}]}], "closed": []}
+ghcache._save(old)
+assert S._cache() is not None, "a 50 min old cache still serves the state"
+old["ts"] = time.time() - 4000; ghcache._save(old); assert S._cache() is None, "older than an hour: not used"
+old["ts"] = time.time() - 3000; ghcache._save(old)
+def nogh_(*a): raise AssertionError("live gh call in state")
+t0 = time.time(); txt = S.live_state(gh=nogh_, runs=runs)
+assert "open PRs: 1" in txt and "open issues: 1" in txt and time.time() - t0 < 30
+ghcache.mark_limited("app", "GraphQL: API rate limit already exceeded", res="graphql")      # the limit marker is set: still instant
+t0 = time.time(); S.live_state(gh=nogh_, runs=runs); assert time.time() - t0 < 30
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert S.main(["state"]) == 0
+assert "open PRs" in buf.getvalue()
+ghcache.LIMITED.unlink(missing_ok=True)
+print("ok #2270 startup state from the cache, bounded")
 
 # the real repo is within its caps right now
 assert S.over(cfg={}) == [], S.over(cfg={})
