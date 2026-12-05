@@ -144,7 +144,27 @@ rp = Path(tempfile.mkdtemp()) / "s" / "r.md"
 assert A.main(["--report", str(rp)]) == 0 and "| 6 |" in rp.read_text(encoding="utf-8"), "exit 0 when all work, the table file is written"
 assert A.main([]) == 0 and stray.exists() == had, "no report file without --report (no stray file on the PC)"
 live0 = A.live
-A.live = lambda: [(1, "x", A.OK, 0, "e", ""), (6, "y", A.WAIT, 0, "", "waits")]; assert A.main(["--live"]) == 1, "a PENDING row is not passed: exit 1"
+A.live = lambda **kw: [(1, "x", A.OK, 0, "e", ""), (6, "y", A.WAIT, 0, "", "waits")]; assert A.main(["--live"]) == 1, "a PENDING row is not passed: exit 1"
+A.live = live0
+# #2085: a run killed after row 2 leaves rows 1-2 in the report file; the waiting row is named in the progress file; a full run writes the same final table
+def killed_live(on_row=None, on_start=None, **kw):
+    rows = []
+    for n in (1, 2, 3):
+        on_start(n, f"row{n}", 1e9)
+        if n == 3: raise KeyboardInterrupt("killed while row 3 waits")
+        rows.append((n, f"row{n}", A.OK, 0, f"ev{n}", "")); on_row(list(rows))
+kr = Path(tempfile.mkdtemp()) / "acc.md"; A.live = killed_live
+try: A.main(["--live", "--report", str(kr)]); raise AssertionError("must propagate the kill")
+except KeyboardInterrupt: pass
+kt = kr.read_text(encoding="utf-8"); assert "| 1 | row1 |" in kt and "| 2 | row2 |" in kt and "| 3 |" not in kt, "#2085 partial table holds rows 1-2"
+assert "row 3 row3" in Path(str(kr) + ".progress").read_text(encoding="utf-8"), "#2085 progress file names the waiting row"
+def full_live(on_row=None, on_start=None, **kw):
+    rows = []
+    for n in (1, 2):
+        on_start(n, f"row{n}", 1e9); rows.append((n, f"row{n}", A.OK, 0, f"ev{n}", "")); on_row(list(rows))
+    return rows
+A.live = full_live; A.main(["--live", "--report", str(kr)]); ft = kr.read_text(encoding="utf-8")
+assert "partial" not in ft and "(live)" in ft and "| 2 | row2 |" in ft, "#2085 the final report is the normal table"
 A.live = live0
 assert A.main(["--deliver"]) == 2, "--deliver without --as inspector is refused"
 # #1976: --deliver never runs the offline simulation to make a delivered report

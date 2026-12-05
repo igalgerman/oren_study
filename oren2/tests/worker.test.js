@@ -194,7 +194,8 @@ const path = require('path');
   await f('/api/tts?t=' + encodeURIComponent('3 apples') + '&v=en-US-Chirp3-HD-Kore&r=0.85'); ok('numbers left alone in English', calls.at(-1).input.text === '3 apples');
   // audio version for the game's URLs (&k=ver): bumped after fixes, read from /api/tts/status
   ok('status says D1 is not bound (KV only)', (await (await f('/api/tts/status')).json()).d1 === false);
-  const v0 = (await (await f('/api/tts/status')).json()).ver; const vb = await (await f('/api/tts/ver', { method: 'POST' })).json();
+  const v0 = (await (await f('/api/tts/status')).json()).ver; const nk = await f('/api/tts/ver', { method: 'POST' }), nk2 = await f('/api/tts/ver?key=sekret', { method: 'POST' }); ok('POST /api/tts/ver without the key (or with ?key=) is 401 and the version stays', nk.status === 401 && nk2.status === 401 && (await (await f('/api/tts/status')).json()).ver === v0 && !kv.has('ttsver'));
+  const vb = await (await f('/api/tts/ver', { method: 'POST', headers: { 'x-admin-key': 'sekret' } })).json();
   ok('status gives the audio version; POST /api/tts/ver bumps it', v0 === 1 && vb.ver === 2 && (await (await f('/api/tts/status')).json()).ver === 2 && kv.get('ttsver') === '2');
   const ck = calls.length; ok('k= is ignored by the cache key', (await f('/api/tts?t=' + encodeURIComponent('כמה עשרות?') + '&r=0.9&k=2')).status === 200 && calls.length === ck);
   // daily budget (#68): pregen and new single sentences stop at the budget; cached audio and saves keep working
@@ -230,7 +231,9 @@ const path = require('path');
   const realPut = env.SAVES.put; env.SAVES.put = async () => { throw new Error('KV put() limit exceeded for the day.'); };
   const fl = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹתא' } }) }); const flj = await fl.json().catch(() => null);
   ok('fix: a failing KV write gives JSON 503 with the reason', fl.status === 503 && flj && flj.ok === false && /limit/.test(flj.why), fl.status + ' ' + JSON.stringify(flj));
-  const vl = await f('/api/tts/ver', { method: 'POST' }); const vlj = await vl.json().catch(() => null);
+  const vl = await f('/api/tts/ver', { method: 'POST', headers: { 'x-admin-key': 'sekret' } }); const vlj = await vl.json().catch(() => null);
+  ok('voicecheck sends the key as a header', /x-admin-key[^\n]*DIAG_KEY/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')) && !/tts\/ver\?/.test(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')));
+  ok('deploy voice-check step passes DIAG_KEY (#2088)', /DIAG_KEY: \$\{\{ secrets\.DIAG_KEY \}\}/.test(require('fs').readFileSync(path.join(L.ROOT, '..', '.github', 'workflows', 'deploy.yml'), 'utf8')));
   ok('ver: a failing KV write gives JSON 503 with the reason', vl.status === 503 && vlj && vlj.ok === false && /limit/.test(vlj.why), vl.status);
   env.SAVES.put = realPut;
   // /api/tts/try: made fresh with the dictionary, never stored
