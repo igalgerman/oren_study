@@ -132,7 +132,7 @@ M.hint=()=>{const p=M.pos();return p.s===1?SAIL(p.c):STAY[p.c-1];};
 M.idx=p=>ok(p)?(p.l|0)*NC*NS+(p.c-1)*NS+p.s:0;
 M.merge=(a,b)=>M.idx(b)>M.idx(a)?{c:b.c,s:b.s,...(b.l?{l:b.l}:{}),...(ordOk(b.o)?{o:b.o}:{})}:a;
 /* the day's quest (home, path strip, result card, end of the day) is the ship; a = the home line while the path is on, z = the end of the day */
-const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';
+const HOME='בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל!';M.neutral=HOME;   /* #2262 the one neutral intro line (already in the voice list) when the scene's kind is not the mission's */
 /* #407 the friend remembers, from the day log (daylog.js save.alog; only missions he finished, 'c'): at the start of the day
    "<name>, yesterday we <a> and <b>." + what comes today; at the end of the day "Today we <a> and <b>." + the hint for tomorrow.
    Every line is made of fixed parts (one clip each, U+2063 between them), so the pregen list holds them all. No history -> ''. */
