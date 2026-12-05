@@ -352,6 +352,7 @@ def main(argv):
     sub.add_parser("run")
     p = sub.add_parser("post"); p.add_argument("--topic", required=True); p.add_argument("--text"); p.add_argument("text_pos", nargs="?", default=None); p.add_argument("--instant", action="store_true"); p.add_argument("--as", dest="role", default="")      # #1884 --instant: top-level post in the dot channel at once
     d = sub.add_parser("dot"); d.add_argument("--text", required=True); d.add_argument("--as", dest="role", default="")      # #1857 a request for the dot
+    rp = sub.add_parser("report"); rp.add_argument("--id", required=True); rp.add_argument("--text", required=True); rp.add_argument("--as", dest="role", default="")      # #2440 a finished report to the private dot channel (numbered parts, receipt when read back)
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
@@ -386,6 +387,7 @@ def main(argv):
     if a.cmd == "reply":
         if not B.REPLY_RE.match(a.text): print("refused: the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED"); return 2
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
+    if a.cmd == "report": return queue_wait({"op": "report", "id": a.id, "text": a.text}, a.role)
     if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
     if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
     if a.cmd == "task":
