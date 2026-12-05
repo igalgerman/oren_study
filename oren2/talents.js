@@ -103,8 +103,10 @@ const hudT=(title,extra='')=>O.hud(`<div class="chip">${title}</div>${extra}`);
 const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`<i class="pb${k<i?' on':k===i?' cur':''}"></i>`).join('')}</div>`;
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
 function record(id,st,extra){const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+/* #2387 end card: ONE skill practiced (the mission just played); the one next action is the big continue button */
+function skillLine(){const n=window.TAL&&window.TAL.learnedName?window.TAL.learnedName():'';return n?`<div class="rskill">תִּרְגַּלְתָּ: <b>${n}</b></div>`:'';}
 function result(o){const ov=$('#ov');ov.hidden=false;
-  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}</div>`;
+  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}${skillLine()}</div>`;
   O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
@@ -1658,6 +1660,8 @@ function checkRW(){const S0=T.S();const seed=!S0.rw;S0.rw=S0.rw||{};let any=0;
   if(any&&!seed)O.persist();}
 O.on('levelDone',checkRW);O.on('tlDone',checkRW);setTimeout(()=>{if(!T.S().rw)checkRW();},0);
 /* what the kid learned last (for "teach your parent") */
+
+T.learnedName=()=>learned();
 function learned(){const l=T.S().last;if(!l)return '';if(l.id==='math'){const lv=nextLevel();return lv?lv.u.name:'';}return ACT[l.id]?ACT[l.id].name:'';}
 /* ---------- the day's domains ---------- */
 const MATH={id:'math',n:'מַסַּע הַחֶשְׁבּוֹן',e:'🧮',c:'#d99a2b'};
@@ -1743,9 +1747,16 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
+    add('<span>⏱️</span>','שָׁלוֹשׁ דַּקּוֹת','#2fa7a0',()=>T.three(),'three');/* #2387 one short mission, no timer */
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
-  s.appendChild(g);O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b');T.chLog(s);O.emit('other',s);}
+  s.appendChild(g);
+  /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
+  {const d=T.S().set.noDaily?null:T.dailyEnsure(),k=d?d.done.findIndex(x=>!x):-1;const pd=d&&k<0&&!d.ch;if(!gr&&(k>=0||pd)){const rb=h('div','btnrow'),b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='return';b.onclick=()=>{sfx.pop(3);if(k>=0)runStep(k);else startDay();};rb.appendChild(b);s.appendChild(rb);}}
+  O.sayNow=T.spk(say)+T.choiceSay(s,'.dcard b,.door b,.bigbtn span');T.chLog(s);O.emit('other',s);}
+/* #2387 the 3-minute choice: ONE short mission outside the path, no timer, no lock; its own result card goes back here (the free choice) */
+T.three=function(){const d=T.dailyEnsure(),pl=id=>((T.S().tl[id]||{}).n|0)>0;let c=T.dailyPool().filter(x=>ACT[x]&&!d.t.includes(x)&&!(d.q||[]).includes(x));const f=c.filter(x=>!pl(x));if(f.length)c=f;
+  if(!c.length){home();return;}const id=pick(c);window.__three=id;ACT[id].run(()=>other());};
 /* #678 #1019 two big pictures and the friend: both are read aloud ("a, or b"), one tap starts, nothing else on the screen */
 const TWO_SAY='מָה נַעֲשֶׂה עַכְשָׁו?';
 function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=$('#sTal');s.innerHTML='';const pr=T.S().prof||{};
@@ -1957,4 +1968,11 @@ O.on('synced',()=>{if(!$('#sHome').hidden&&$('#ov').hidden&&!document.querySelec
 /* a home button that is always in the same place */
 (()=>{const bb=$('#btnBack');if(!bb)return;const hb=h('button','ibtn','');hb.id='btnHome';hb.innerHTML=ICON.home;hb.setAttribute('aria-label','בית');hb.title='הַבַּיִת';hb.hidden=true;hb.onclick=()=>{(O.hushSoft||O.hush)();sfx.pop(1);O.showMap();};($('#btnFwd')||bb).after(hb);/* #356: back, forward, home */
   O.on('screen',(id,back)=>{hb.hidden=id==='sStart'||id==='sHome'||back===O.showMap;});})();
+
+/* #2387 every ambiguous control shows a state: tapped (pressed), loading (until the next screen), na (locked / disabled: a short shake, no action) */
+(()=>{const SEL='.dcard,.door,.dmore,.bigbtn,.cab,.bld,.gdoor';const set=(el,v)=>{el.dataset.state=v;};const clr=()=>document.querySelectorAll('[data-state]').forEach(e=>{if(e.dataset.state!=='na')delete e.dataset.state;});
+  const na=el=>el.disabled||el.classList.contains('lockb')||el.getAttribute('aria-disabled')==='true';
+  addEventListener('pointerdown',ev=>{const el=ev.target.closest&&ev.target.closest(SEL);if(!el)return;if(na(el)){set(el,'na');setTimeout(()=>{if(el.dataset.state==='na')delete el.dataset.state;},600);return;}set(el,'tapped');},true);
+  addEventListener('click',ev=>{const el=ev.target.closest&&ev.target.closest(SEL);if(el&&!na(el)){set(el,'loading');setTimeout(()=>{if(el.dataset.state==='loading')delete el.dataset.state;},1500);}},true);
+  O.on('screen',clr);})();
 })();
