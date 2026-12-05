@@ -293,6 +293,7 @@ jobs:
         timeout-minutes: 50
         env:
           MAX_MIN: 40
+          DIAG_KEY: ${{ secrets.DIAG_KEY }}   # #2088: POST /api/tts/ver needs it (header only); never printed
         run: node oren2/cf/tools/voicecheck.js
       - name: Save voice check state
         if: always()

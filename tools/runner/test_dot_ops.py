@@ -74,6 +74,22 @@ r = go("status", {"dry": 1}); check(not r["ok"], "dry is only for ops that list 
 raw = (Path(H) / "audit" / "dot_ops.jsonl").read_text()
 check("please look" not in raw and "api key" not in raw and len(audit()) > 20, "audit has hashes only")
 check(D.main(["status", "--bogus"]) == 2, "unknown flag exits 2")
+# #2126 daily summary: counts only, nothing from the log, silent on an empty day
+import time as _t
+SH = tempfile.mkdtemp(); sent = []
+(Path(SH) / "audit").mkdir()
+now = _t.time(); day = _t.strftime("%Y-%m-%d", _t.localtime(now))
+rows = [{"at": now, "op": "status", "args": "SECRETHASH1", "result": "done", "why": "ok"}, {"at": now, "op": "notes_board", "args": "h2", "result": "done", "why": "ok"},
+        {"at": now, "op": "add_task", "args": "h3", "result": "done", "why": "Alice wrote this"}, {"at": now, "op": "status", "args": "h4", "result": "denied", "why": "DENIED: Bob"},
+        {"at": now - 3 * 86400, "op": "status", "args": "old", "result": "done", "why": "old"}]
+(Path(SH) / "audit" / "dot_ops.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+line = D.daily_summary(day, SH, send=sent.append)
+check(line == f"Dot ops {day}: 2 status answers, 1 tasks added, 1 requests refused." and sent == [line], "summary is counts only: " + line)
+check(not any(w in line for w in ("Alice", "Bob", "SECRETHASH1", "wrote", "DENIED")), "no text, names or hashes from the log")
+sent.clear(); EH = tempfile.mkdtemp()
+check(D.daily_summary(day, EH, send=sent.append) == "" and not sent, "empty day (no log) sends nothing")
+check(D.daily_summary("2001-01-01", SH, send=sent.append) == "" and not sent, "a day with no rows sends nothing")
+
 
 # ---- #2195 task_card (T0, cache only) and the reminder for dot-created tasks
 import subprocess, time, tempfile as _tf

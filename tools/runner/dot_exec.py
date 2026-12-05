@@ -2,7 +2,7 @@
 """#2034 The factory runs the ChatGPT dot's requests itself (the dot stays the dot; no AI brain here, only code).
 `ROY REQUEST <id> ASK <question>`, `... STATUS`, `... ADD TASK <text>` -> dot_ops.py ops (allow-list, hard stops, audit are there) -> one line of answer for the bridge to post in the thread.
   execute(body) -> None (not one of the three verbs: the inspector decides, as before) | ('ok', text) | ('no', reason)
- - ASK / STATUS: the answer is the script output of the `status` op (live state), never free text.
+ - ASK / STATUS: the answer is the script output of the `snapshot` op (cached files, #2279), never free text; the legacy `status` op (short deadline) only when the snapshot fails.
  - ADD TASK: the `add_task` op (tools/file.py: duplicate check, label needs-triage, never owner-order); the answer is its link.
  - a hard stop (money, secrets, force push, merge, gate records, settings...) is refused with the reason, in code (dot_ops.hard_stop) and alarms the inspector once.
  - no owner word: nothing here carries a sender id, so no owner answer or order can come from a dot request."""
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dot_ops as D
 
 VERB = re.compile(r"(ASK|STATUS|ADD TASK)(?:\s+(\S.*))?", re.S)
-ANSWER_MAX = 300
+ANSWER_MAX = 500          # the snapshot text is a few short parts, #2279
 
 def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
@@ -29,7 +29,8 @@ def execute(body, call=None, alarm=None):
         if kind:
             alarm(f"DOT REQUEST DENIED (#2034): ASK hits hard stop {kind}")
             return "no", _line(D.DENIED_MSG.format(kind=kind))
-        r = call("status", {})
+        r = call("snapshot", {})                                # #2279 the snapshot op (local files, no gh); the legacy status only when it fails
+        if not r["ok"] or not (r["out"] or "").strip(): r = call("status", {})
     if r["ok"] and verb == "ADD TASK":
         try: import dot_reminder; dot_reminder.record(r["out"])      # #2195 remember it for the 4 h reminder
         except Exception: pass

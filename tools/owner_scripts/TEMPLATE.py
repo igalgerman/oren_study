@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """TEMPLATE for a new owner script (#1486, #1673). Copy it to tools/owner_scripts/<issue>_<name>.py. Agents never run it.
+Settings rule (#2049): a script that sets a runner setting writes the untracked tools/runner/config.local.toml, never the tracked config.toml.
 Rules: backup first (outside the repo, print the path); change nothing if something is unexpected; print the undo.
   --check  = dry run: changes NOTHING (no file, PR, setting, backup) and prints what it would do.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).

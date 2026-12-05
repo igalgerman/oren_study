@@ -140,11 +140,53 @@ def mark_limited(who, text, now=None):
     d.setdefault("until", {})[who] = now + w
     kind = "secondary" if re.search(r"secondary|abuse", text or "", re.I) else "primary"
     d["hits"] = (d.get("hits") or [])[-19:] + [[now, who, kind]]
+    res = "graphql" if re.search(r"graphql", text or "", re.I) else ("core" if re.search(r"\bcore\b|HTTP 403", text or "", re.I) else "")   # #2249: per resource
+    d.setdefault("res", {})[who] = res
+    _append(RUNS / "gh_limited_hits.log", f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))} {who} {kind} {res or '-'} caller={_who_called()} :: {(text or '')[:80]!r}")   # #2249
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
         tmp = LIMITED.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(d), encoding="utf-8"); os.replace(tmp, LIMITED)
     except OSError: pass
+
+def _who_called():
+    """#2249: the first frame outside ghcache/remote/this plumbing: which tool keeps tripping the marker."""
+    import inspect
+    for f in inspect.stack()[2:]:
+        n = os.path.basename(f.filename)
+        if n not in ("ghcache.py", "remote.py", "runner.py") or f.function in ("tick", "main"): return f"{n}:{f.function}"
+    return "?"
+
+RATE_PROBE = None          # #2249: tests put a fake here: who -> {"graphql": [remaining, limit], "core": [...]}
+PROBE_AGE, PROBE_MIN_PCT = 20, 10
+_PROBE = {}
+def _real_rate(who, now):
+    """The real remaining counts from `gh api rate_limit` (free), cached PROBE_AGE s; {} when unknown."""
+    if RATE_PROBE: return RATE_PROBE(who) or {}
+    if os.environ.get("OREN_TEST"): return {}                  # tests never run gh
+    c = _PROBE.get(who)
+    if c and now - c[0] < PROBE_AGE: return c[1]
+    try:
+        import remote
+        r = _rate(lambda cmd: remote.sh(cmd))
+    except Exception: r = {}
+    _PROBE[who] = (now, r); return r
+
+def cmd_resource(cmd):
+    """#2249: 'core' for a REST call (gh api <path>), else 'graphql' (gh issue/pr ..., gh api graphql)."""
+    return "core" if len(cmd) > 2 and cmd[1] == "api" and cmd[2] != "graphql" else "graphql"
+
+def limited_for(who, cmd, now=None):
+    """#2249: is `who` limited FOR THIS CALL? The marker is per resource (a GraphQL refusal never blocks REST) and is ignored when the
+    real `gh api rate_limit` shows more than PROBE_MIN_PCT left on the call's resource (a local false marker must not block writes)."""
+    now = time.time() if now is None else now
+    if not is_limited(who, now): return False
+    if cmd[1:3] == ["api", "rate_limit"]: return False
+    res, mres = cmd_resource(cmd), (_limits().get("res") or {}).get(who, "")
+    if mres and mres != res: return False
+    r = _real_rate(who, now).get(res)
+    if r and r[1] and 100 * r[0] / r[1] > PROBE_MIN_PCT: return False
+    return True
 
 def _switch_log(frm, to):
     _append(RUNS / "ghauth.log", f"{time.strftime('%Y-%m-%d %H:%M:%S')} {frm} rate limited: switched to {to} (#469)")
@@ -879,13 +921,13 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if hit: return hit
     if alt and who == "app" and not owner_allowed(cmd):          # #911: the owner login stays free for the sessions
         alt = None
-        if is_limited("app", now):
+        if limited_for("app", cmd, now):
             hit = answer(cmd, now, max_age=STALE_LIMITED)        # the app is limited: a cache up to 10 min old, else wait for the reset
             if hit: return hit
     ids = [(who, raw)] + ([(OTHER.get(who, "owner"), alt)] if alt else [])
-    if alt and is_limited(ids[0][0]) and not is_limited(ids[1][0]): ids.reverse()   # the free budget first (reads and writes)
+    if alt and limited_for(ids[0][0], cmd) and not limited_for(ids[1][0], cmd): ids.reverse()   # the free budget first (reads and writes)
     if not waiting_allowed():                                    # #911: a pass: only a free identity, one try, no sleep
-        ids = [x for x in ids if not is_limited(x[0], now)]
+        ids = [x for x in ids if not limited_for(x[0], cmd, now)]
         if not ids: return 1, "API rate limit exceeded: limited until the reset, the pass does not wait (#911)"
     caller = caller_of(cmd)
     if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
