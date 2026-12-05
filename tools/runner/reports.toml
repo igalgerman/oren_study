@@ -1,0 +1,51 @@
+# #2435 report registry: every scheduled report has a producer proof and a consumer proof (checked by report_registry.py in the watchdog tick).
+# period_h   hours between two runs; a miss is due after period_h + grace_h
+# produced   issue_title = "<title prefix>" (newest issue by created_at; touched = true: by updated_at)  |  file = "<path under the repo root>"
+# consumer   who acts on the report (the owner of the action; a role name, never "nobody")
+# consumed   issue_closed (the issue is closed)  |  answer_lines (no recommendation line without ANSWER)
+#            file_marker (.runs/reports/<name>.read, touched by `python3 tools/runner/report_registry.py read <name>` after the consumer acted)
+# A miss = ONE Slack message + ONE Dot request per report and period (dot_request.request); never Telegram, never a repeat.
+
+[report.nightly_retro]
+period_h = 24
+grace_h = 3
+produced = { issue_title = "Daily retro " }
+consumer = "orchestrator"
+consumed = "issue_closed"
+
+[report.game_retro]
+period_h = 24
+grace_h = 3
+produced = { issue_title = "Game retro " }
+consumer = "orchestrator"
+consumed = "answer_lines"
+
+[report.game_health_weekly]
+# #1851 / #1069 G12: Sunday 20:30 comment on the rolling issue (its updated_at is the proof)
+period_h = 168
+grace_h = 26
+produced = { issue_title = "Game health (weekly)", touched = true }
+consumer = "orchestrator"
+consumed = "file_marker"
+
+[report.usage_review]
+period_h = 168
+grace_h = 6
+produced = { issue_title = "Usage review " }
+consumer = "inspector"
+consumed = "issue_closed"
+
+[report.usage_report]
+period_h = 24
+grace_h = 6
+produced = { file = "tools/runner/.runs/usage_report.txt" }
+consumer = "orchestrator"
+consumed = "file_marker"
+
+[report.weekly_retro_doc]
+# the weekly owner page (#1084); the watchdog writes .runs/owner_weekly.json after each push
+period_h = 168
+grace_h = 24
+produced = { file = "tools/runner/.runs/owner_weekly.json" }
+consumer = "inspector"
+consumed = "file_marker"
