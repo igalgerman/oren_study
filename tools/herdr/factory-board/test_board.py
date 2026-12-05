@@ -436,6 +436,15 @@ class Credit(unittest.TestCase):
         self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 1.0, "job": "kid_text", "issue": 0}])
         c = self.credit(); self.assertEqual(c["balance"], 29.0); self.assertEqual(c["snapshot_age_h"], 30)
         self.budget({"monthly_credit_usd": 50}); self.assertIsNone(self.credit()["snapshot_age_h"])
+    def test_2226_days_left_at_pace(self):
+        """#2226: balance / spend of the last 24 h = days until empty; no burn or no balance or no ledger = None (never infinity)."""
+        self.budget({"monthly_credit_usd": 50, "next_refill": self.day(10), "balance_snapshot_usd": 30, "snapshot_time": self.iso(NOW - 7200)})
+        self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 2.0}, {"ts": NOW - 30 * 3600, "status": "ok", "cost_usd": 9.0}])
+        c = self.credit(); self.assertEqual(c["balance"], 28.0); self.assertEqual(c["spent_24h"], 2.0); self.assertEqual(c["days_left_at_pace"], 14.0)
+        self.ledger([{"ts": NOW - 30 * 3600, "status": "ok", "cost_usd": 9.0}])          # zero burn in 24 h
+        c = self.credit(); self.assertEqual(c["spent_24h"], 0.0); self.assertIsNone(c["days_left_at_pace"])
+        self.ledger([]); self.assertIsNone(self.credit()["days_left_at_pace"])             # missing ledger
+        self.bf.unlink(); self.ledger([{"ts": NOW - 3600, "status": "ok", "cost_usd": 2.0}]); self.assertIsNone(self.credit()["days_left_at_pace"])   # no balance
     def test_1777_balance_resets_on_the_refill_date_and_the_next_one_moves_a_month(self):
         self.budget({"monthly_credit_usd": 50, "refill_day": 20, "next_refill": self.day(-1), "balance_snapshot_usd": 3, "snapshot_time": self.iso(NOW - 5 * self.DAY)})
         self.ledger([{"ts": NOW - 4 * self.DAY, "status": "ok", "cost_usd": 1.0},      # before the refill: gone with the old balance
