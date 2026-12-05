@@ -1428,7 +1428,8 @@ function evDevice(){const n=navigator,ua=n.userAgent||'',w=Math.min(screen.width
     else{const sv=e.target.ownerSVGElement||(String(e.target.tagName).toLowerCase()==='svg'?e.target:null);if(sv){const inter=!sv.contains(t)&&t.matches&&t.matches('button,a,input,select,label,[role=button]');/* an icon inside a button is the button's tap */if(!inter){const r=sv.getBoundingClientRect();d.sv=1;if(!sv.contains(t))d.tg=sv.id?'#'+sv.id:'svg';if(r.width>0&&r.height>0&&typeof e.clientX==='number'){d.px=Math.round((e.clientX-r.left)/r.width*100);d.py=Math.round((e.clientY-r.top)/r.height*100);}}}}
     if(t.dataset&&/^\d+$/.test(t.dataset.i||''))d.x=+t.dataset.i;
     /* #2306 a tap on nothing (no button, link or field under it, or a disabled one) is dead; a tap in the first 400 ms of a question is a wrong tap (ignored by the game, #436) */
-    if(!ic||t.disabled||t.getAttribute('aria-disabled')==='true')d.dead=1;if(tapTooSoon())d.early=1;
+    const live=ic||d.sv||(e.target.closest&&e.target.closest('#sPlay'))||(()=>{try{return getComputedStyle(e.target).cursor==='pointer';}catch(x){return false;}})();/* a drawing (svg), the play area and anything with a pointer cursor (a tile with a handler set in code) is a live tap, not a dead one */
+    if(!live||t.disabled||t.getAttribute('aria-disabled')==='true')d.dead=1;if(tapTooSoon())d.early=1;
     if(EV.fiQ&&EV.fiQ===EV.q&&EV.qT){EV.fiQ='';track('fi',{q:EV.q,ms:Math.max(0,Date.now()-EV.qT)});}
     track('tap',d);}catch(x){}},true);
   addEventListener('unhandledrejection',e=>{const r=e&&e.reason;track('err',Object.assign({msg:String(r&&r.message||r||'').slice(0,120),rej:1},evSnap()));});
