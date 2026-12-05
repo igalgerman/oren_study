@@ -111,7 +111,7 @@ const INIT = () => {
   // each answer, its 🔊 reads it again, and the sound button is there
   const path610 = {};
   if (HALF === 2) {
-    await ev(`(()=>{const O=window.OREN,T=window.TAL;document.querySelector('#ov').hidden=true;delete T.S().daily;O.showMap();T.chooseDay('explore',null,1);T.S().daily.t[0]='sky-astro';O.showMap();document.querySelector('#sHome .bigbtn.huge').click();})()`, 600);
+    await ev(`(()=>{const O=window.OREN,T=window.TAL;document.querySelector('#ov').hidden=true;delete T.S().daily;O.showMap();T.chooseDay('explore',null,1);T.S().daily.t[0]='sky-astro';O.showMap();delete O.save.alog;document.querySelector('#sHome .bigbtn.huge').click();})()`, 600);
     const inQuiz = () => p.evaluate(() => !!(window.__quiz && window.__quiz.wrap.isConnected && window.__quiz.wrap.querySelector('.qq')));
     let c0 = 0; for (let k = 0; k < 12 && !(await inQuiz()); k++) { c0 = await p.evaluate(() => window.__clips.length); await ev(`window.EXPLORE2.step()`, 300); }
     await sleep(900);   // auto-read after the screen settles
