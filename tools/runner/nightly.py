@@ -194,7 +194,9 @@ def load_state():
 
 def save_state(st):
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st), encoding="utf-8", newline="\n")
+    # #2135: write a temp file and swap it in, so a reader in the retro thread never sees a half-written (empty) file and wipes the other keys
+    tmp = STATE.with_name(f"{STATE.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(st), encoding="utf-8", newline="\n"); tmp.replace(STATE)
 
 def _read(p):
     try: return Path(p).read_text(encoding="utf-8", errors="replace")
