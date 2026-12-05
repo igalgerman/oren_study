@@ -62,7 +62,7 @@ for i in range(3): n = C.record("t_tick", E, T0 + 800000 + i, state_file=Fake().
 os.environ["OREN_TEST"] = "1"
 import time as _t
 for _ in range(100):
-    if real: break
+    if real and not C._filing: break                           # the filer ran AND the thread cleared its mark (the mark is dropped just after the filer returns)
     _t.sleep(0.05)
 assert n is None and len(real) == 1, (n, real)                  # with the real filer the filing runs in its own thread (review of PR 2159): record() returns at once
 assert "t_tick" in real[0][0] and not C._filing, "the filing thread is done and cleared"
