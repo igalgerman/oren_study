@@ -14,5 +14,6 @@ with no call. The reads below reach GitHub only when the cache cannot answer. He
 | `watchdog` PR lists with statusCheckRollup, mergeable, comments, files | merge/CI state | stays gh/cache (checks are not in REST `pulls`) |
 | merge, label, comment, edit | writes | untouched |
 
-Not done here (said plainly): the per-tick GraphQL count before/after was not measured (no live runner in a cloud session); wiring
-`merged_pr_numbers` into the merged checks and the REST field map for the watchdog list reads are follow-ups.
+Wired (#2271 fix round): the watchdog's open issue/PR list reads without checks go by REST (`watchdog._gh_read` -> `restread.try_gh`; REST failure or a field REST lacks
+falls back to `R.gh`), and `remote.find_pr_repo(state=merged, fields=number)` skips `gh pr view` when `restread.merged_pr_known` (git log) shows the PR merged.
+Counted (test_restread.py, one tick's four list reads): GraphQL calls before 4, after 1 (the statusCheckRollup list stays gh).

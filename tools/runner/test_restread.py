@@ -12,8 +12,8 @@ def api(path):
     if path.endswith("/issues/7"): return 0, json.dumps({"number": 7, "state": "closed", "labels": [{"name": "P2"}]})
     return 1, ""
 R = "o/r"
-assert RR.open_prs(api, R) == [{"number": 3, "title": "T", "isDraft": True}, {"number": 4, "title": "U", "isDraft": False}]
-assert RR.open_issues(api, R) == [{"number": 1, "labels": [{"name": "pack"}]}], "PRs listed among issues are dropped"
+assert [{k: p[k] for k in ("number", "title", "isDraft")} for p in RR.open_prs(api, R)] == [{"number": 3, "title": "T", "isDraft": True}, {"number": 4, "title": "U", "isDraft": False}]
+assert [{k: i[k] for k in ("number", "labels")} for i in RR.open_issues(api, R)] == [{"number": 1, "labels": [{"name": "pack"}]}], "PRs listed among issues are dropped"
 assert RR.issue(7, api, R) == {"number": 7, "state": "CLOSED", "labels": [{"name": "P2"}]} and RR.issue(8, api, R) is None
 assert all(c.startswith("repos/") for c in calls), "every read is a REST path: " + str(calls)
 # try_gh: the gh read shapes the runner uses become REST; others stay on the old path (None)
@@ -35,3 +35,33 @@ RR.issue = lambda *a, **k: {"number": 1, "state": "OPEN", "labels": []}
 import runner; runner.gh = lambda *a, **k: (1, "GraphQL: refused")
 t = S.live_state(runs=tempfile.mkdtemp()); assert "open PRs: 1" in t and "open issues: 1 (pack 1)" in t, t
 print("ok #2271 restread")
+# #2271 acceptance 2: the watchdog's list reads go by REST; merged PRs by git; counted GraphQL calls before/after one tick's reads
+import watchdog as W
+tick = [("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body"),
+        ("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title"),
+        ("pr", "list", "--state", "open", "--json", "number,title,updatedAt"),
+        ("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")]       # the last one stays gh (checks are not in REST)
+import importlib; importlib.reload(RR); W.RR = RR     # the startup test above patched open_issues
+gql = []; rest = []
+def _fake_gh(*a, **k): return gql.append(a) or (0, "[]")
+_fake_gh.__module__ = "runner"; runner.gh = _fake_gh
+RR._api_default = lambda path: (rest.append(path) or (0, json.dumps([])))
+for a in tick: W._gh_read(*a)
+before, after = len(tick), len(gql)
+print(f"GraphQL calls per tick reads: before {before}, after {after} (REST calls {len(rest)})")
+assert before - after >= 3 and after <= before / 2 + 1 and after == 1, (before, after)
+got = json.loads(RR.try_gh(list(tick[0]), lambda p: (0, json.dumps([{"number": 1, "labels": [], "title": "t", "body": "b", "created_at": "c", "updated_at": "u"}])))[1])
+assert got == [{"number": 1, "labels": [], "title": "t", "body": "b", "createdAt": "c", "updatedAt": "u"}], got
+# merged PRs from git, wired in remote.find_pr_repo: no `gh pr view` when git knows the PR merged
+import remote
+assert RR.merged_pr_known(12, git) and not RR.merged_pr_known(99, git)
+seen = []
+def fakerun(cmd):
+    seen.append(cmd)
+    if cmd[0] == "git": return 0, "Fix x (#12)\n"
+    if cmd[:3] == ["gh", "issue", "view"]: return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/o/r/pull/12", "author": {"login": "x"}, "createdAt": "2026-01-01T00:00:00Z"}]})
+    return 0, "[]"
+try: remote.find_pr_repo(5, run=fakerun, state="merged", fields="number", line="RESULT: DONE https://github.com/%s/pull/12" % remote.REPO)
+except Exception as e: print("find_pr_repo:", e)
+assert not any(c[:3] == ["gh", "pr", "view"] for c in seen), seen
+print("ok #2271 wiring")

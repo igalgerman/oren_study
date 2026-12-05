@@ -23,7 +23,9 @@ def open_prs(api=None, repo=None):
     """-> [{number, title, isDraft}] of the open PRs (one REST call, up to 100), or None."""
     d = _get(api, f"repos/{_repo(repo)}/pulls?state=open&per_page=100")
     if not isinstance(d, list): return None
-    return [{"number": p["number"], "title": p.get("title", ""), "isDraft": bool(p.get("draft"))} for p in d]
+    return [{"number": p["number"], "title": p.get("title", ""), "isDraft": bool(p.get("draft")), "updatedAt": p.get("updated_at") or "",
+             "createdAt": p.get("created_at") or "", "headRefName": (p.get("head") or {}).get("ref", ""), "headRefOid": (p.get("head") or {}).get("sha", ""),
+             "body": p.get("body") or "", "labels": _labels(p), "autoMergeRequest": p.get("auto_merge")} for p in d]
 
 def _labels(i): return [{"name": l["name"] if isinstance(l, dict) else str(l)} for l in i.get("labels") or []]
 
@@ -33,7 +35,8 @@ def open_issues(api=None, repo=None, pages=4):
     for pg in range(1, pages + 1):
         d = _get(api, f"repos/{_repo(repo)}/issues?state=open&per_page=100&page={pg}")
         if not isinstance(d, list): return None
-        out += [{"number": i["number"], "labels": _labels(i)} for i in d if "pull_request" not in i]
+        out += [{"number": i["number"], "labels": _labels(i), "title": i.get("title", ""), "body": i.get("body") or "",
+                 "createdAt": i.get("created_at") or "", "updatedAt": i.get("updated_at") or ""} for i in d if "pull_request" not in i]
         if len(d) < 100: break
     return out
 
@@ -45,6 +48,9 @@ def issue(n, api=None, repo=None):
 
 _JSON = re.compile(r"--json")
 
+PR_FIELDS = {"number", "title", "isDraft", "updatedAt", "createdAt", "headRefName", "headRefOid", "body", "labels", "autoMergeRequest"}
+ISSUE_FIELDS = {"number", "labels", "title", "body", "createdAt", "updatedAt"}
+
 def try_gh(args, api=None, repo=None):
     """A `gh pr list`, `gh issue list` or `gh issue view <n>` read whose --json fields REST can give (number, title, isDraft, state, labels)
     -> (0, json) from REST; (1, '') when REST failed; None when this read is not one REST answers (the caller keeps its old path)."""
@@ -54,11 +60,15 @@ def try_gh(args, api=None, repo=None):
     flags = [x for x in a[2:] if x.startswith("-")]
     if any(f not in ("--json", "--state", "--limit") for f in flags if f.startswith("--") and f != "--json") or "-q" in a: return None
     if "--state" in a and a[a.index("--state") + 1] != "open" and a[1] == "list": return None
-    if a[1] == "list" and a[0] == "pr" and fields <= {"number", "title", "isDraft"}: r = open_prs(api, repo)
-    elif a[1] == "list" and a[0] == "issue" and fields <= {"number", "labels"}: r = open_issues(api, repo)
+    if a[1] == "list" and a[0] == "pr" and fields <= PR_FIELDS: r = open_prs(api, repo)
+    elif a[1] == "list" and a[0] == "issue" and fields <= ISSUE_FIELDS: r = open_issues(api, repo)
     elif a[1] == "view" and a[0] == "issue" and fields <= {"number", "state", "labels"} and len(a) > 2 and a[2].isdigit(): r = issue(a[2], api, repo)
     else: return None
-    return (1, "") if r is None else (0, json.dumps(r))
+    if r is None: return 1, ""
+    if a[1] == "list":
+        if "--limit" in a: r = r[:int(a[a.index("--limit") + 1])]
+        r = [{k: v for k, v in x.items() if k in fields} for x in r]
+    return 0, json.dumps(r)
 
 _MERGE = re.compile(r"\(#(\d+)\)\s*$")
 
@@ -67,6 +77,11 @@ def merged_pr_numbers(git, branch="origin/main", limit=500):
     rc, out = git(["log", "--first-parent", f"-{int(limit)}", "--format=%s", branch])
     if rc: return None
     return [int(m[1]) for m in (_MERGE.search(l.strip()) for l in out.splitlines()) if m]
+
+def merged_pr_known(n, git):
+    """True when PR n is already merged to main by git (0 API calls); False means 'not known', never 'not merged' (origin/main may be behind)."""
+    got = merged_pr_numbers(git)
+    return bool(got) and int(n) in got
 
 def lane_heads(git, remote="origin"):
     """{lane/<n>: sha} of the pushed lane branches, from `git ls-remote` (0 API calls); None when git fails."""
