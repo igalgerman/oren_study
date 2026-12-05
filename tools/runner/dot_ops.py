@@ -59,6 +59,9 @@ def commands(op, a, repo):
     n, g = a.get("number"), "repos/" + repo
     return {
         "status": [py, f"{R}/startup.py", "state"],
+        "ci_state": [py, f"{R}/dot_reads.py", "ci_state"] + ([str(n)] if n else []),   # #2189 T0 reads from the watchdog cache, never gh
+        "open_bugs": [py, f"{R}/dot_reads.py", "open_bugs"],
+        "owner_questions_open": [py, f"{R}/dot_reads.py", "owner_questions_open"],
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],

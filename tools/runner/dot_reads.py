@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""#2189 the dot's three read ops (T0), answered ONLY from the watchdog's gh cache (.runs/gh_cache.json): this module never runs gh (budget guard).
+  python3 tools/runner/dot_reads.py ci_state [number] | open_bugs | owner_questions_open
+A stale or missing cache -> ONE line saying so. Output is short neutral text; a line with a secret, the kid name or play data is replaced by 'withheld'.
+Read only: no gate, merge, label or comment is possible here (it starts no process and writes nothing)."""
+import json, re, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import ghcache, eta as E, owner_q as OQ, slack_bridge as B
+
+def _line(t): return "withheld (matched a privacy rule)" if B.scan(t) else B.clean(" ".join(str(t).split()), 160)
+
+def _age(c, now): return int((now - c.get("ts", 0)) / 60)
+
+def _names(i): return [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]
+
+def _issues(c): return {i["number"]: i for i in (c.get("open") or []) + (c.get("closed") or [])}
+
+def _review(p):
+    for cm in reversed(p.get("comments") or []):
+        m = re.search(r"VERDICT:\s*(\w+)", cm.get("body") or "")
+        if m: return m[1]
+    return "none"
+
+def ci_state(c, number=None, now=None):
+    now = now or time.time(); out = []
+    prs = [p for p in c.get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"]
+    try: m = json.loads((ghcache.RUNS / "main_ci.json").read_text(encoding="utf-8")).get("state")
+    except Exception: m = None
+    out.append(f"main: {m or 'no checks info'}")
+    for p in prs[:10]:
+        r = (p.get("statusCheckRollup") or [{}])[0].get("state") if p.get("statusCheckRollup") else None
+        out.append(f"PR #{p['number']}: CI {r or 'pending'}, review {_review(p)}{', draft' if p.get('isDraft') else ''}")
+    out.append(f"open PRs: {len(prs)}")
+    d = ((c.get("deploys") or {}).get(ghcache.REPO) or [{}])[0]
+    ctx = next(iter((d.get("ctx") or {}).values()), None)
+    out.append("last deploy: " + (f"{ctx.get('state')} ({d.get('title', '')[:60]})" if ctx else "unknown"))
+    if number:
+        out.append(E.format_eta(E.eta(int(number), _issues(c), E.stats.read_events(), now), now).split(" [")[0])
+    return out
+
+def open_bugs(c, now=None):
+    now = now or time.time(); iss = _issues(c); out = []
+    for i in sorted(c.get("open") or [], key=lambda i: i["number"]):
+        l = _names(i); p = next((x for x in ("P0", "P1") if x in l), None)
+        if not p or "bug" not in l and "owner-reported" not in l and p != "P0": continue
+        age = int((now - E.time.mktime(time.strptime(i["createdAt"][:19], "%Y-%m-%dT%H:%M:%S"))) / 86400) if i.get("createdAt") else "?"
+        bl = [b for b in E.blockers(i) if E._open(iss.get(b))]
+        wait = "blocked by " + ", ".join(f"#{b}" for b in bl) if bl else "owner OK" if {"owner-merge", "ready-for-human"} & set(l) else "in progress" if "in-progress" in l else "ready" if "ready-for-agent" in l else "triage"
+        out.append(f"#{i['number']} {p} {age}d: waits for {wait}")
+    return out or ["no open P0/P1 bugs"]
+
+def owner_questions_open(c, now=None):
+    q = next((i for i in c.get("open") or [] if i.get("title") == OQ.TITLE), None)
+    if not q: return ["no questions issue in the cache"]
+    qs = OQ.open_questions(q.get("comments") or [])
+    try: tx = OQ._state().get("texts", {})            # the question text lives only in the private local store, never on GitHub (#877)
+    except Exception: tx = {}
+    out = [f"{x['key']} class {'B' if x.get('gates') else 'A'}: {(tx.get(x['key']) or {}).get('text') or x['window'] or '(no text)'}" for x in qs]
+    if q.get("comments_cut"): out.append("(only the latest comments are cached)")
+    return out or ["no open owner questions"]
+
+def answer(op, number=None, now=None, cache=None):
+    """-> one short text. Stale/missing cache: one line, nothing else is read."""
+    now = now or time.time()
+    state, age = ghcache.freshness(now)
+    if state != "ok": return f"cache {state}" + (f" ({age // 60} min old)" if age else "") + ": the watchdog cache cannot answer now"
+    c = ghcache.load()
+    fn = {"ci_state": lambda: ci_state(c, number, now), "open_bugs": lambda: open_bugs(c, now), "owner_questions_open": lambda: owner_questions_open(c, now)}[op]
+    return "\n".join(_line(l) for l in fn())
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open") or len(a) > 2: print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open"); return 2
+    print(answer(a[0], a[1] if len(a) > 1 else None)); return 0
+
+if __name__ == "__main__": sys.exit(main())
