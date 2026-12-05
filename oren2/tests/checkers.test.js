@@ -110,5 +110,5 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   ok('after the game the tutorial is marked done in the save', await p.evaluate(() => !!(window.TAL.S().ck && window.TAL.S().ck.done)));
   ok('no page errors', errs.length === 0, errs.join('|'));
   await b.close();
-  console.log(res.join('\n')); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
+  L.finish('checkers', res);
 })();
