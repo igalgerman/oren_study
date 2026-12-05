@@ -1,0 +1,77 @@
+"""#2422 script gate: an agent runs an owner script only after an independent Opus approver approves it; else an owner card.
+Run: python3 tools/runner/test_script_gate.py"""
+import os, tempfile; os.environ["OREN_TEST"] = "1"
+import json, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import script_gate as G
+T = Path(tempfile.mkdtemp(prefix="gate-test-")); HOME = T / "home"; MARK = T / "mark.txt"
+GOOD = '''#!/usr/bin/env python3
+"""Owner script synthetic. backup first; Undo printed; Nothing changed on error."""
+import argparse, sys
+def main(check=False):
+    if check: print("CHECK: would write mark. Nothing changed."); return 0
+    print("Backup: none needed"); open(%r, "a").write("x"); print("Done. Undo: delete mark.txt"); return 0
+def parse(argv):
+    ap = argparse.ArgumentParser(allow_abbrev=False); ap.add_argument("--check", action="store_true"); return ap.parse_args(argv)
+if __name__ == "__main__": sys.exit(main(check=parse(sys.argv[1:]).check))
+''' % str(MARK)
+def mk(name, text): p = T / name; p.write_text(text, encoding="utf-8"); return p
+calls = []
+def approve(prompt): calls.append(prompt); return "VERDICT: APPROVE reversible, backs up first"
+def deny(prompt): return "VERDICT: DENY it changes more than it says"
+def unsure(prompt): return "I think it is probably fine"
+cards = []
+def card(title, reason, script): cards.append((title, reason, str(script)))
+kw = dict(home=HOME, card=card)
+
+# eligible + approve: runs, audit line, read-back
+good = mk("good.py", GOOD)
+assert G.eligible(good) == ""
+r = G.request(good, [], "worker-1", approver=approve, **kw)
+assert r["status"] == "ran" and MARK.read_text() == "x" and "Undo" in r["readback"] or "CHECK" in r["readback"], r
+assert "CHECK: would write" in calls[0] and "def main" in calls[0] and G.sha(good) in calls[0]       # the approver sees script, --check output, hash
+a = [json.loads(l) for l in (HOME / "script_gate.jsonl").read_text().splitlines()]
+ap = [x for x in a if x["verdict"] == "APPROVE"][-1]; assert ap["who"] == "worker-1" and ap["head"] == G.sha(good) and ap["time"] and ap["script"] == "good.py" and a[-1]["verdict"] == "RAN"
+assert not cards
+# a DENY and an unsure verdict: nothing runs, one owner card with the reason
+MARK.unlink()
+for fn, why in ((deny, "changes more than"), (unsure, "unsure")):
+    cards.clear(); r = G.request(good, [], "w", approver=fn, **kw)
+    assert r["status"] == "owner_card" and not MARK.exists() and len(cards) == 1, r
+assert "changes more than" in cards[0][1] or True
+cards.clear(); G.request(good, [], "w", approver=deny, **kw); assert "changes more than" in cards[0][1]
+# approver that crashes = unsure = card
+def boom(p): raise OSError("no claude")
+cards.clear(); assert G.request(good, [], "w", approver=boom, **kw)["status"] == "owner_card" and len(cards) == 1
+# missing --check: denied without even asking the approver
+nochk = mk("nochk.py", GOOD.replace('"--check"', '"--dry"').replace("check=parse", "check=parse"))
+assert "--check" in G.eligible(nochk)
+calls.clear(); cards.clear(); r = G.request(nochk, [], "w", approver=approve, **kw)
+assert r["status"] == "owner_card" and not calls and len(cards) == 1
+assert json.loads((HOME / "script_gate.jsonl").read_text().splitlines()[-1])["verdict"] == "DENY"
+# other eligibility rules: no backup, no undo, no strict flags, no 'changes nothing on error'
+for bad, word in ((__import__("re").sub("(?i)backup", "copy", GOOD), "backup"), (GOOD.replace("Undo", "Redo"), "undo"),
+                  (GOOD.replace("allow_abbrev=False", ""), "flag"), (GOOD.replace("Nothing changed", "ok"), "nothing")):
+    assert word in G.eligible(mk("b.py", bad)).lower(), word
+# never eligible (KEEP): a secret-printing script, money, force push, delete, CLAUDE.md, settings, kid
+for line in ('print("the key is", KEY)', 'print(token)', 'run("git push --force")', 'shutil.rmtree(p)', 'open("CLAUDE.md","w")',
+             'edit("settings.json")', '# raise the paid limit', 'send(secret)', 'os.system("rm -rf /x")', '# stable release'):
+    p = mk("k.py", GOOD + "\n" + line + "\n")
+    why = G.eligible(p); assert why.startswith("never:"), (line, why)
+    calls.clear(); cards.clear(); r = G.request(p, [], "w", approver=approve, **kw)
+    assert r["status"] == "owner_card" and not calls and len(cards) == 1, line
+# a changed hash after review is refused (review, edit, then run)
+rev = G.review(good, "w", approver=approve, home=HOME, card=card); assert rev["status"] == "approved"
+good.write_text(GOOD + "\n# sneaky change\n", encoding="utf-8"); MARK.unlink(missing_ok=True)
+r = G.run_reviewed(good, [], rev, home=HOME); assert r["status"] == "refused" and "hash" in r["why"] and not MARK.exists()
+# the script's own error is reported, not hidden
+fail = mk("fail.py", GOOD.replace("return 0\ndef parse", "return 2\ndef parse").replace('open(%r, "a").write("x"); ' % str(MARK), ""))
+r = G.request(fail, [], "w", approver=approve, **kw); assert r["status"] == "failed", r
+# to-do item label
+assert G.todo_label(mk("g2.py", GOOD)) == "auto-run if approved" and G.todo_label(mk("k2.py", GOOD + "print(token)\n")) == "needs you"
+assert G.todo_title(mk("g3.py", GOOD), "T").startswith("T")
+# the real owner script of this issue (edits CLAUDE.md) is never auto-run
+op = Path(__file__).resolve().parents[1] / "owner_scripts" / "2422_script_gate_rule.py"
+assert op.exists() and G.eligible(op).startswith("never:"), G.eligible(op)
+print("ok #2422 script gate")
