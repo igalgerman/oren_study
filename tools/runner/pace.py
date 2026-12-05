@@ -140,6 +140,7 @@ def fresh(st, now, max_age=15 * 60):
 def apply(gv, st, now, override_active=False):
     """pure: the pace's effect on one governor decision (runner.governor_pass, BEFORE the owner override). -> new gv.
     Never sets `stop`; no fresh state, a stop, an active owner override or level 'behind' change nothing (speeds up by itself)."""
+    if gv.get("rule") == "auto lanes": return gv      # #2412: the soft daily limit sets the count (floor 1, never a hard stop)
     if override_active or not fresh(st, now) or st["level"] == "behind" or gv.get("stop"): return gv
     n = int(gv.get("lanes") or 0)
     if st["level"] == "far":
