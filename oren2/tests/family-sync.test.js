@@ -25,7 +25,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  ok('#1565 device B gets the Mixer opening flag (shown once per family) and the story position',rb.mi===1&&rb.mix&&rb.mix.c===3&&rb.mix.s===2,JSON.stringify([rb.mi,rb.mix]));
  ok('device B joined same family and sees the kid progress',rb.f===fid&&rb.g===33&&rb.s===3&&rb.p==='owl',JSON.stringify(rb));
  // parent on B: set password + time limit
- await L.noCoach(B);await B.evaluate(()=>window.OREN.showMap());await sleep(300);await B.click('#sHome .parbtn');await B.fill('#pw1','abcd');await B.fill('#pw2','abcd');await B.keyboard.press('Enter');await sleep(300);
+ await L.noCoach(B);await B.evaluate(()=>window.OREN.showMap());await sleep(300);await B.evaluate(()=>window.TAL_parentGate());await B.fill('#pw1','abcd');await B.fill('#pw2','abcd');await B.keyboard.press('Enter');await sleep(300);
  await B.evaluate(()=>window.TAL.parentPanel('set'));await sleep(200);{const t=await B.textContent('#sPar');ok('no family code or link in settings',!t.includes('#f=')&&!t.includes('מכשירים נוספים'));}
  await B.evaluate(()=>{window.TAL.parentPanel('time');});await sleep(200);await B.evaluate(()=>document.querySelectorAll('#sPar details').forEach(d=>d.open=true));await B.locator('#sPar .psec',{hasText:'הגבלה קבועה'}).locator('.pchip',{hasText:/^45$/}).click();await sleep(2500);await quiet();
  // meanwhile A keeps playing (newer saves)
