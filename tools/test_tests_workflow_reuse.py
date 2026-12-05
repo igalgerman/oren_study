@@ -4,36 +4,40 @@ tree status is written only after a green run that ran the game shards. Dynamic:
 identical green tree -> reused=true; other tree / no PR / no status / API failure -> reused=false (full run); older queued main runs are cancelled."""
 import os, re, subprocess, sys, tempfile, pathlib, stat
 
-try: import yaml
-except ImportError: print("skip: no pyyaml"); sys.exit(0)
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-wf = yaml.safe_load((ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8"))
-jobs = wf["jobs"]
+txt = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+# No PyYAML (the `tools` CI job has none, so a yaml test would skip itself): plain text split. A job = a 2-space key under `jobs:`.
+body = txt[txt.index("\njobs:\n") + 7:]
+parts = re.split(r"^  ([a-z]+):\n", body, flags=re.M)
+J = {parts[i]: parts[i + 1] for i in range(1, len(parts), 2)}
+wfhead = txt[:txt.index("\njobs:\n")]
 
 # --- folded jobs
-assert set(jobs) == {"reuse", "changes", "shard", "tools", "console", "tests"}, sorted(jobs)
-names = [s.get("name", "") for s in jobs["tools"]["steps"]]
+assert set(J) == {"reuse", "changes", "shard", "tools", "console", "tests"}, sorted(J)
+names = re.findall(r"^      - (?:id: \w+\n        )?name: (.+)$", J["tools"], re.M)
 for need in ("Build check", "Game CI tests", "Python tool tests", "Panel tests", "setup.ps1 -DryRun"):
     assert any(n.startswith(need) for n in names), "folded step missing from `tools`: " + need
 assert [i for i, n in enumerate(names) if n.startswith("Build check")][0] < [i for i, n in enumerate(names) if "game tree removed" in n][0], "game CI must run before the game tree is deleted"
 # --- every job waits for reuse and is skipped when reused
 for j in ("changes", "shard", "tools", "console"):
-    assert "reuse" in ([jobs[j]["needs"]] if isinstance(jobs[j]["needs"], str) else jobs[j]["needs"]), j
-    assert "needs.reuse.outputs.reused != 'true'" in jobs[j]["if"], j
+    m = re.search(r"^    needs: (.+)$", J[j], re.M)
+    assert m and re.search(r"\breuse\b", m.group(1)), j
+    assert "needs.reuse.outputs.reused != 'true'" in re.search(r"^    if: (.+)$", J[j], re.M).group(1), j
+assert "needs: [reuse, changes]" in J["shard"]
 # --- tests: the one required check
-t = jobs["tests"]
-assert t["if"] == "always()" and set(t["needs"]) == {"reuse", "changes", "shard", "tools", "console"}
-script = t["steps"][0]["run"]
+t = J["tests"]
+assert re.search(r"^    if: always\(\)", t, re.M) and "needs: [reuse, changes, shard, tools, console]" in t
 for must in ("needs.changes.result", "needs.shard.result", "needs.tools.result", "needs.console.result", "needs.reuse.result"):
-    assert must in script, "tests no longer checks " + must
-rec = t["steps"][1]
-assert rec["if"].startswith("github.event_name == 'pull_request'") and "steps.checks.conclusion == 'success'" in rec["if"]
-assert "GAME" in rec["run"] and "game=true" in rec["run"], "the tree is recorded only for a run that ran the game shards"
-assert t["permissions"].get("statuses") == "write" and jobs["reuse"]["permissions"].get("statuses") == "read"
-assert wf["concurrency"]["cancel-in-progress"].startswith("${{ github.ref != 'refs/heads/main'")     # main runs still never cancelled by a newer main run
+    assert must in t, "tests no longer checks " + must
+rec = t[t.index("Record the green merged tree"):]
+assert "github.event_name == 'pull_request'" in rec and "steps.checks.conclusion == 'success'" in rec
+assert 'GAME" = true' in rec and "game=true" in rec, "the tree is recorded only for a run that ran the game shards"
+assert re.search(r"statuses: write", t) and re.search(r"statuses: read", J["reuse"])
+assert re.search(r"cancel-in-progress: \$\{\{ github.ref != 'refs/heads/main'", wfhead)     # main runs still never cancelled by a newer main run
 
 # --- dynamic: run the reuse step against a fake gh and a real git tree
-step = next(s for s in jobs["reuse"]["steps"] if s.get("id") == "reuse")["run"]
+r = J["reuse"]; r = r[r.index("      - id: reuse"):]; r = r[r.index("        run: |\n") + len("        run: |\n"):]
+step = "\n".join(l[10:] for l in r.splitlines())
 work = pathlib.Path(tempfile.mkdtemp())
 def sh(*a, **k): return subprocess.run(a, cwd=work / "repo", check=True, capture_output=True, text=True, **k).stdout.strip()
 (work / "repo").mkdir(); sh("git", "init", "-q"); sh("git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x")
