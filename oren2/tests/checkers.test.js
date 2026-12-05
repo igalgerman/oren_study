@@ -98,6 +98,12 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   await p.evaluate(() => { const c = window.CHECKERS.cur; c.tapSq(c.jumper); c.tapSq(c.landing); }); await L.sleep(500);
   ok('guided capture 2 done: the small game starts, white (the kid) first', await p.evaluate(() => window.CHECKERS.cur.screen === 'game' && window.CHECKERS.cur.turn() === 'w'));
 
+  // a blocked man in the start position: no false "you must jump", no error counted
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, 'game'); }); await L.sleep(200);
+  const blk = await p.evaluate(() => { const c = window.CHECKERS.cur; c.tapSq(5 * 6); return { t: document.querySelector('#sTal .cksay').textContent, T: window.CHECKERS.TEXT }; });
+  ok('game: tapping a blocked man on the first turn does not say a jump is a must', blk.t !== blk.T.must && blk.t === blk.T.blocked, blk.t);
+  ok('game: that tap counts no error', await p.evaluate(() => window.CHECKERS.cur.errs() === 0));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, 'demo'); window.CHECKERS.run(() => {}, 'cap2'); window.CHECKERS.cur.tapSq(window.CHECKERS.cur.jumper); window.CHECKERS.cur.tapSq(window.CHECKERS.cur.landing); }); await L.sleep(700);
   // ---- B5. the game: play to the end with legal moves; the result card shows ----
   let guard = 0; while (guard++ < 150 && !(await ovOpen())) { await p.evaluate(() => window.CHECKERS.solve()); await L.sleep(60); }
   ok('the small game ends with the result card (win, loss or the move limit)', await ovOpen(), 'moves tried ' + guard);

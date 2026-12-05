@@ -44,6 +44,7 @@ const TEXT={
   nope:'הַחַיָּל הַזֶּה לֹא יָכוֹל לָזוּז עַכְשָׁו. הַחַיָּל הַזּוֹהֵר חַיָּב לִקְפֹּץ.',
   cap2:'עוֹד קְפִיצָה, הַפַּעַם מִצַּד אַחֵר! לִחְצוּ עַל הַחַיָּל הַזּוֹהֵר.',
   game:'תּוֹרְךָ! זָזִים בַּאֲלַכְסוֹן קָדִימָה, צַעַד אֶחָד.',
+  blocked:'הַחַיָּל הַזֶּה לֹא יָכוֹל לָזוּז. בַּחֲרוּ חַיָּל אַחֵר.',
   must:'יֵשׁ קְפִיצָה – חַיָּבִים לִקְפֹּץ!',
   wait:'תּוֹר הַמַּחְשֵׁב…',
   win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
@@ -69,7 +70,7 @@ function run(back,screen){
   const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0;const guided=id==='cap1'||id==='cap2';
   const setText=t=>{sent.textContent=t;say(t);};
   const bd=boardEl(tap);wrap.append(sent,bd);s.appendChild(wrap);
-  const st={screen:id,tapSq:tap,turn:()=>p.t,jumper:null,landing:null,decoy:null};CUR=st;
+  const st={screen:id,tapSq:tap,turn:()=>p.t,errs:()=>err,jumper:null,landing:null,decoy:null};CUR=st;
   const mustSet=()=>new Set(moves(p).filter(m=>m.caps.length).map(m=>m.f));
   const show=(mk={})=>paint(bd,p.b,Object.assign({must:p.t==='w'?mustSet():null},mk));
   function pickMoves(sq){return moves(p).filter(m=>m.f===sq);}
@@ -77,8 +78,9 @@ function run(back,screen){
     if(sel!==null){const m=ms.find(x=>x.f===sel&&x.t===sq);if(m){sel=null;return doMove(m);}}
     const mine1=pickMoves(sq);
     if(mine1.length){sel=sq;show({sel,dots:new Set(mine1.map(m=>m.t))});sfx.pop&&sfx.pop(1);if(id==='cap1')setText(TEXT.cap1b);return;}
-    sel=null;show();if(p.b[sq]&&p.b[sq].toLowerCase()==='w'){err++;const q=bd.querySelector(`.cq[data-s="${sq}"]`);q&&(q.classList.add('bad'),setTimeout(()=>q.classList.remove('bad'),D(600)));setText(guided?TEXT.nope:TEXT.must);}}
-  function doMove(m){st.busy=true;const from=p;p=make(p,m);show({last:[m.f,m.t]});sfx.pop&&sfx.pop(2);if(m.caps.length)sfx.ok&&sfx.ok(0);
+    sel=null;show();if(p.b[sq]&&p.b[sq].toLowerCase()==='w'){const q=bd.querySelector(`.cq[data-s="${sq}"]`);q&&(q.classList.add('bad'),setTimeout(()=>q.classList.remove('bad'),D(600)));
+      if(guided){err++;setText(TEXT.nope);}else if(mustSet().size){err++;setText(TEXT.must);}else setText(TEXT.blocked);}}
+  function doMove(m){st.busy=true;p=make(p,m);show({last:[m.f,m.t]});sfx.pop&&sfx.pop(2);if(m.caps.length)sfx.ok&&sfx.ok(0);
     if(p.t==='b')kidMoves++;
     setTimeout(()=>{st.busy=false;after(m);},D(450));}
   function after(m){if(!bd.isConnected)return;
