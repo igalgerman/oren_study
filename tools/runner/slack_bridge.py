@@ -384,7 +384,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body)
+            try: res = self.dot_run(body, rid=rid)
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else ""); return True
         if not why and self.proto is not None and self.proto.auto_status(rid): rec["sent"] = True; return True      # #2076 a status-type request: answered by code from the live state
@@ -596,6 +596,8 @@ class Bridge:
         if self.dot_channel:
             try: import dot_reminder; dot_reminder.tick(lambda t: self.send("dot", t))      # #2195 blocked/waiting dot tasks: one neutral line after 4 h
             except Exception: self.flag("dot_reminder:failed")
+            try: import intake_trace; intake_trace.tick(lambda t: self.send("inspector", t), lambda t: self.send("dot", t))      # #2354 an issue from a request with no owner label for 30 min: one alarm
+            except Exception: self.flag("intake_trace:failed")
         if self.tasks is not None:                                               # #1867 an open dot task with no activity: one alarm to the inspector
             try: self.tasks.idle()
             except Exception: self.flag("tasks:failed")
