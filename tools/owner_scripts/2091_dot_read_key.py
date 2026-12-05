@@ -128,8 +128,10 @@ def redeploy(dispatch, ready, wait, tries, out):
         out("Could not start the deploy workflow (%s). Do ONE step by hand: %s. Then run this script again." % (why, MANUAL)); return False
     if ready is None: out("Deploy workflow started (about 3 minutes)."); return True
     out("Deploy workflow started; waiting for the new deployment to go live.")
-    for _ in range(tries):
+    every = max(1, int(60 / wait)) if wait and wait > 0 else 0       # #2240-wait: one progress line a minute, so a long wait does not look stuck
+    for i in range(tries):
         if ready(): return True
+        if every and i and i % every == 0: out("still waiting (%d of %d)" % (i, tries))
         time.sleep(wait)
     out("The deploy did not go live in time. Check %s." % MANUAL); return False
 
