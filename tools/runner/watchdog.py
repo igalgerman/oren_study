@@ -1724,7 +1724,7 @@ def ai_governor_refresh_tick():
     _aig["last"] = time.time()
     import ai_governor as AG
     gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")) if (R.RUNS / "governor.json").exists() else {}
-    if gv.get("n_hi") is not None and not gv.get("stop") and R.CFG.get("ai_governor", True): AG.refresh_stale(gv, time.time())
+    if gv.get("n_hi") is not None and not gv.get("stop") and R.CFG.get("ai_governor", False): AG.refresh_stale(gv, time.time())
 
 _usage = {"last": 0.0}
 def usage_tick():
@@ -1770,7 +1770,8 @@ def ramp_check_tick():
             try: R.hc("send", who, "ALARM (ramp): " + text, timeout=30)
             except Exception as e: log(f"ramp alarm to {who} failed: {e!r}")
         log("alarm ramp: " + text[:160])
-    ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why), dec_at)
+    if not R.CFG.get("ai_governor", False): dec_at = time.time()      # #2479: no AI decision exists while it is off: not a ramp cause, and no step is forced
+    ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why) if R.CFG.get("ai_governor", False) else None, dec_at)
 
 _useit = {"last": 0.0, "st": {}}
 _cig = {"last": 0.0, "hour": 0, "idle": None}
