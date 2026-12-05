@@ -101,7 +101,7 @@ def pick_space(sp, want):
         if sp.get(n): return sp[n]
     return ""
 
-FINISHED = ("finished", "exited")   # #332: the only states that mean the program ended; status 'done' (idle between turns) is NOT one
+FINISHED = ("finished", "exited", "dead", "failed")   # #2244: every end state herdr reports; #332: the only states that mean the program ended; status 'done' (idle between turns) is NOT one
 
 def _labels(t):
     """#332: herdr labels as {key: value}: a dict, or a list of 'k=v' strings."""

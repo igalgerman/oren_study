@@ -9,6 +9,7 @@ import nightly as N
 
 tmp = Path(tempfile.mkdtemp())
 N.STATE = tmp / "nightly.state.json"
+_dot = []; N.DOT_SUMMARY = lambda day: (_dot.append(day), "Dot ops " + day)[1]   # #2126: never the real console
 N.trends_summary = lambda now: "24h: started 3"
 N.transcripts = lambda now: "(none today)"
 R.CFG["inspector_handoff"] = str(tmp / "INSPECTOR_HANDOFF.md")
@@ -259,4 +260,16 @@ _l = N.merged_list(_m, NOWG)
 assert "(2)" in _l and "PR #12 Auto merged one" in _l and "PR #13 Second" in _l and "#9" not in _l, _l
 assert N.merged_list([], NOWG) == "MERGED in 24 h: none"
 assert "PR #13 Second" in N.night_report_if_due([].append, lambda s: None, hour=23, now=NOWG + 86400 * 3, data=lambda: (iss, [], set()), prs=lambda now: [dict(_m[1], ts=NOWG + 86400 * 3 - 50)])
+# #2126 the dot summary runs once per day from the nightly cycle
+N.STATE = tmp / "nightly.dot.json"; _dot.clear(); _nd = time.mktime((2026, 12, 5, 23, 0, 0, 0, 0, -1))
+assert N.dot_summary_once(_nd, logs.append) == "Dot ops 2026-12-05" and _dot == ["2026-12-05"], _dot
+assert N.dot_summary_once(_nd + 60, logs.append) == "" and len(_dot) == 1, "same day: not again"
+assert N.dot_summary_once(_nd + 86400, logs.append) and len(_dot) == 2, "next day: once more"
+N.STATE = tmp / "nightly.dot2.json"; _dot.clear(); N.RUN = FakeClaude("x", rc=1); N.run_once(told.append, logs.append, _nd); assert len(_dot) == 1, "run_once calls it, even when the retro fails"
+# #2126 cloud mode (the live setting): retro_if_due still sends the dot summary once per day, from retro_hour on
+N.STATE = tmp / "nightly.dot3.json"; _dot.clear(); _pre = N.LAUNCH; N.LAUNCH = lambda *a, **k: {"ok": False}
+N.retro_if_due(told.append, logs.append, hour=23, now=_nd - 3600, where="cloud"); assert not _dot, "before retro_hour: not yet"
+N.retro_if_due(told.append, logs.append, hour=23, now=_nd, where="cloud"); assert len(_dot) == 1, "cloud mode at 23:00: ran once"
+N.retro_if_due(told.append, logs.append, hour=23, now=_nd + 600, where="cloud"); assert len(_dot) == 1, "same day: not again"
+N.LAUNCH = _pre
 print("ok #1910 merged list")

@@ -8,7 +8,7 @@ Free text from the files (idle cause) passes a scrub: a dollar, key, token or se
 import json, os, re, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-LIMITS = {"board": 300, "usage": 1800, "ci": 1800, "card": 86400}     # seconds: older = "stale"
+LIMITS = {"board": 300, "ready": 600, "usage": 1800, "ci": 1800, "card": 86400}     # seconds: older = "stale"
 BLOCKER = {"owner": "owner merge-OK", "draft": "draft", "blocked": "parked (blocked)", "conflict": "merge conflict", "ci-red": "CI red",
            "ci": "CI running", "merging": "auto-merging", "review": "waits for review"}
 RISKY = re.compile(r"(?i)(\$|\bsk-|token|api[ _-]?key|secret|password|credential|@\w)")
@@ -57,7 +57,10 @@ def snapshot(now=None):
             idle = max(0, int(allowed) - int(busy)) if allowed is not None else 0
             cause = _text(ps.get("idle_cause") or pl.get("reason")) if idle else ""
             out.append(f"lanes: busy {int(busy)}, idle {idle}" + (f"; cause: {cause}" if cause else "") + f" ({a})")
-        out.append(f"ready: {int(ps['ready'])} (age_s={_part(ps, None, now, 10**9)[0]})" if _num(ps.get("ready")) is not None else f"ready: no data ({a})")
+        if _num(ps.get("ready")) is None: out.append(f"ready: no data ({a})")
+        else:
+            ra, rs = _part(ps, None, now, LIMITS["ready"])      # #2279 an old count is never shown
+            out.append(f"ready: ready queue stale (age {ra}s), count withheld" if rs else f"ready: {int(ps['ready'])} (age_s={ra})")
         prs = [p for p in b.get("prs") or [] if isinstance(p, dict) and isinstance(p.get("n"), int)]
         out.append("PRs: " + ("; ".join(f"#{p['n']} {BLOCKER.get(p.get('why'), 'waits')}" for p in prs[:8]) if prs else "none open") + f" ({a})")
     c, cm = _read("main_ci.json")
