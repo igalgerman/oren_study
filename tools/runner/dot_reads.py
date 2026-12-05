@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#2189 the dot's three read ops (T0), answered ONLY from the watchdog's gh cache (.runs/gh_cache.json): this module never runs gh (budget guard).
-  python3 tools/runner/dot_reads.py ci_state [number] | open_bugs | owner_questions_open
+  python3 tools/runner/dot_reads.py ci_state [number] | open_bugs | owner_questions_open | task_card <number> | usage_line
 A stale or missing cache -> ONE line saying so. Output is short neutral text; a line with a secret, the kid name or play data is replaced by 'withheld'.
 Read only: no gate, merge, label or comment is possible here (it starts no process and writes nothing)."""
 import json, re, sys, time
@@ -65,6 +65,27 @@ def owner_questions_open(c, now=None):
     if q.get("comments_cut"): out.append("(only the latest comments are cached)")
     return out or ["no open owner questions"]
 
+def task_card(c, number, now=None):
+    """#2195 one card: id, status (queued/active/blocked/done), blocker, result, ETA. Cache only."""
+    now = now or time.time(); iss = _issues(c); i = iss.get(int(number))
+    if not i: return [f"#{number}: not in the cache"]
+    l = _names(i); n = i["number"]
+    bl = [b for b in E.blockers(i) if E._open(iss.get(b))]
+    if not E._open(i): st = "done"
+    elif bl or "blocked" in l or {"owner-merge", "ready-for-human"} & set(l): st = "blocked"
+    elif "in-progress" in l: st = "active"
+    else: st = "queued"
+    blocker = ", ".join(f"#{b}" for b in bl) or ("owner step" if {"owner-merge", "ready-for-human"} & set(l) else "none")
+    pr = next((p for p in c.get("prs") or [] if re.search(rf"(?i)\b(fixes|closes|resolves|refs)\s+(\S+)?#{n}\b", p.get("body") or "")), None)
+    res = "none yet"
+    if pr: res = f"PR {pr.get('url') or '#' + str(pr['number'])}"
+    elif st == "done":
+        k = next((m[1] for cm in reversed(i.get("comments") or []) for m in [re.search(r"(?:RESULT|VERDICT):\s*(\w+)", cm.get("body") or "")] if m), None)
+        res = f"closed, {k}" if k else "closed"
+    out = [f"#{n}: {st}", f"blocker: {blocker}", f"result: {res}"]
+    out.append("ETA: " + (E.format_eta(E.eta(n, iss, E.stats.read_events(), now), now).split(" [")[0].split(": ", 1)[-1] if st != "done" else "none (done)"))
+    return out
+
 def usage_line(now=None):
     """#2190 the last daily line usage_report.tick recorded (.runs/usage_report.txt): the SAME text usage_report.py prints, no key, no money action.
     No report recorded yet (or an unreadable file) -> one honest line, never a guess."""
@@ -79,13 +100,13 @@ def answer(op, number=None, now=None, cache=None):
     state, age = ghcache.freshness(now)
     if state != "ok": return f"cache {state}" + (f" ({age // 60} min old)" if age else "") + ": the watchdog cache cannot answer now"
     c = ghcache.load()
-    fn = {"ci_state": lambda: ci_state(c, number, now), "open_bugs": lambda: open_bugs(c, now), "owner_questions_open": lambda: owner_questions_open(c, now)}[op]
+    fn = {"ci_state": lambda: ci_state(c, number, now), "open_bugs": lambda: open_bugs(c, now), "owner_questions_open": lambda: owner_questions_open(c, now), "task_card": lambda: task_card(c, number, now)}[op]
     nm = _kid_names()
     return "\n".join(_line(l, nm) for l in fn())
 
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
-    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "usage_line") or len(a) > 2: print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|usage_line"); return 2
+    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "task_card", "usage_line") or len(a) > 2 or a[0] == "task_card" and not (len(a) == 2 and a[1].isdigit()): print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|task_card <number>|usage_line"); return 2
     print(answer(a[0], a[1] if len(a) > 1 else None)); return 0
 
 if __name__ == "__main__": sys.exit(main())
