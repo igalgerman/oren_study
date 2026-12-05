@@ -302,9 +302,45 @@ def endpoint_of(cmd):
         return "_".join(str(x) for x in cmd[1:3] if not str(x).startswith("-"))[:40] + tag
     except Exception: return ""
 
-def log_cost(label, cost, now=None):
-    """#911: the GraphQL points one read of `label` (refresh, gate, ...) cost, from its own `rateLimit{cost}`; `ghcache.py graphql` sums them per label."""
-    if cost is not None: _append(CALLS, f"{now if now is not None else time.time():.0f} cost {label} graphql_cost={int(cost)}")
+def log_cost(label, cost, now=None, caller=None):
+    """#911: the GraphQL points one read of `label` (refresh, gate, ...) cost, from its own `rateLimit{cost}`; `ghcache.py graphql` sums them per label.
+    #2291: the line also names the caller (`caller=<script>:<cmd>`), so the points are summed per caller too."""
+    if cost is not None: _append(CALLS, f"{now if now is not None else time.time():.0f} cost {label} graphql_cost={int(cost)} caller={caller or caller_of(['gh'])}")
+
+def points_by_caller(t0, t1):
+    """#2291: {caller: GraphQL points} between t0 and t1, from the `cost` lines of gh_calls.log (a line without a caller counts as its label)."""
+    out = {}
+    for l in _lines(CALLS):
+        m = re.match(r"(\d+(?:\.\d+)?) cost (\S+) graphql_cost=(\d+)(?: caller=(\S+))?", l)
+        if m and t0 <= float(m[1]) <= t1: out[m[4] or m[2]] = out.get(m[4] or m[2], 0) + int(m[3])
+    return out
+
+GQL_ALARM_PER_H = 1500     # #2291: GraphQL calls in the last hour above which the alarm fires
+GQL_ALARM_FILE = RUNS / "gh_gql_alarm.json"
+
+def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=3600):
+    """#2291: GraphQL calls of the last hour above `limit` -> ONE alarm (console + push through alerts.raise_alarm) naming the top caller, then silent for
+    `every_s`. Returns the alarm text, or '' (below the limit, or already told this hour). `tell(text)` is injectable (tests)."""
+    now = time.time() if now is None else now
+    by = {}
+    for t, _w, caller, ep in _calls():
+        if now - 3600 <= t <= now + 1 and _is_graphql(ep): by[caller] = by.get(caller, 0) + 1
+    n = sum(by.values())
+    if n <= limit: return ""
+    f = Path(state) if state else GQL_ALARM_FILE
+    try: last = json.loads(f.read_text(encoding="utf-8")).get("at", 0)
+    except (OSError, ValueError): last = 0
+    if now - last < every_s: return ""
+    try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps({"at": now}), encoding="utf-8")
+    except OSError: pass
+    top, tn = max(by.items(), key=lambda x: (x[1], x[0]))
+    text = f"GraphQL calls {n}/h (limit {limit}); top caller {top} {tn}"
+    try:
+        if tell: tell(text)
+        else:
+            import alerts; alerts.raise_alarm("graphql-calls", "top-" + alerts.clean(top.split(":")[0]), text)
+    except Exception: pass
+    return text
 
 def note_call(now=None, who="app", caller=None, endpoint="", status=""):
     """One real GitHub call. status '304' (#1102) = answered 'not modified': logged, but not a call that counts against the limit."""
@@ -393,7 +429,8 @@ def graphql_report(t0, t1):
         m = re.match(r"(\d+(?:\.\d+)?) cost (\S+) graphql_cost=(\d+)", l)
         if m and t0 <= float(m[1]) <= t1: cost[m[2]] = cost.get(m[2], 0) + int(m[3])
     rows = ["GraphQL calls by identity, caller, endpoint:"] + [f"{n:6d}  {k}" for k, n in sorted(tot.items(), key=lambda x: (-x[1], x[0]))[:15]]
-    return "\n".join(rows + [f"{k} cost: {v} points" for k, v in sorted(cost.items(), key=lambda x: (-x[1], x[0]))])
+    rows += [f"{k} cost: {v} points" for k, v in sorted(cost.items(), key=lambda x: (-x[1], x[0]))]
+    return "\n".join(rows + ["points by caller:"] + [f"{v:6d}  {k}" for k, v in sorted(points_by_caller(t0, t1).items(), key=lambda x: (-x[1], x[0]))[:15]])
 
 def _ts_ok(line, since):
     try: return float(line.split()[0]) >= since
@@ -562,7 +599,7 @@ def _gated_comments(run, nums):
         data = json.loads(out)["data"]
         cost = (data.get("rateLimit") or {}).get("cost")
         observe_gql(data)
-        if cost is not None: _append(CALLS, f"{time.time():.0f} cost refresh graphql_cost={cost}")
+        log_cost("refresh", cost)
         repo = data["repository"]
         return {n: _flat({"comments": repo[f"i{n}"]["comments"]}) for n in nums if repo.get(f"i{n}")}
     except (ValueError, KeyError, TypeError): return {}
@@ -1057,7 +1094,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     ok, why = read_allowed(cmd, who, now)                        # #1104: budget guard (slow < 40%, only merger/canary < 20%)
     if not ok: return 1, why
     counted, saved = _parse_calls()
-    budget.log_line(counted, now, saved=saved)                   # #1104: one rate-log line per 5 min (#1102: 304 answers apart)
+    if budget.log_line(counted, now, saved=saved): gql_alarm(now)   # #2291 (once per 5 min); #1104: one rate-log line per 5 min (#1102: 304 answers apart)
     plan = cond_plan(cmd) if cmd[1:3] != ["api", "rate_limit"] else None   # #1102: a plain REST read is a conditional request
     tries = 1 if tick_cap() or not waiting_allowed() else TRIES
     rc, out = 1, ""
