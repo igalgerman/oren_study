@@ -191,6 +191,28 @@ try:
     assert "--no-parent" in c and "--parent" not in c and "--notify=orch1" in c, c
 finally:
     R.gh, R.run, R.hc_json, R.where_of, W.pass_decision = saved
+# #2247: a refused GitHub read (budget guard) inside the pass_choice refusal pr_waits crashed the watchdog step check_lanes (ReadRefused out of find_pr_repo).
+# Now the issue whose read was refused is unknown = not started this pass; the others still start; nothing raises.
+calls.clear(); issues_now[:] = [iss(3, "ready-for-agent", "pack"), iss(4, "ready-for-agent", "pack")]
+saved = (R.gh, R.run, R.hc_json, R.where_of, W.pass_decision, R.pr_waits, W.log)
+R.gh = lambda *a, **k: (0, _j.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in issues_now]))
+R.run = lambda cmd, **k: (calls.append(cmd), (0, ""))[1]
+R.hc_json = lambda *a, **k: {"address": "orch1"}
+R.where_of = lambda n: "remote"
+W.pass_decision = lambda *a, **k: (True, "")
+logs_r = []; W.log = logs_r.append
+def _refused_for_3(n, *a, **k):
+    if n == 3: raise R.remote.ReadRefused("GitHub read refused: GitHub budget guard: retry in 9 s")
+    return False
+R.pr_waits = _refused_for_3
+try:
+    W.check_lanes([])                                                 # must not raise
+    assert len(calls) == 1, calls                                      # the pass still starts (issue 4 is readable)
+    (R.RUNS / "pass_start.json").unlink(missing_ok=True)
+    issues_now[:] = [iss(3, "ready-for-agent", "pack")]; calls.clear()
+    W.check_lanes([]); assert calls == [], calls                       # the only ready issue is unreadable: no pass, no crash
+finally:
+    R.gh, R.run, R.hc_json, R.where_of, W.pass_decision, R.pr_waits, W.log = saved
 # a pass started by a run (spawn_out with no args) is notify-off too and passes its parent on as --notify
 calls.clear(); saved = (R.run, R.hc_json); R.run = lambda cmd, **k: (calls.append(cmd), (0, ""))[1]; R.hc_json = lambda *a, **k: {"parent": "orch2"}
 R.TERM = "run-9"
