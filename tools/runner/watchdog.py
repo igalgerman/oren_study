@@ -2008,13 +2008,14 @@ def game_health_weekly_tick():
 
 _gr = {}
 def game_retro_tick():
-    """#2108: the nightly game retro: idle alarm 24 h after the last 'Game retro <date>' issue, neutral-text alarm, unanswered recommendations. Own step (#445)."""
+    """#2108 / #2434: the nightly game retro: a PC run at 23:30 Israel, the report goes to the private drop only; idle alarm 24 h after the last report. Own step (#445)."""
     import game_retro as GR, health_act, alerts; importlib.reload(GR)
     f = R.RUNS / "game_retro.json"
     if not _gr:
         try: _gr.update(json.loads(f.read_text(encoding="utf-8")))
         except (OSError, ValueError): pass
-    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text))
+    def launch(fn): threading.Thread(target=fn, daemon=True).start()   # #2434: the headless run takes minutes, never on the watchdog thread
+    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log)
     if r != "gate":
         try: f.write_text(json.dumps(_gr), encoding="utf-8")
         except OSError: pass
