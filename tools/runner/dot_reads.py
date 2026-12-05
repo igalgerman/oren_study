@@ -83,7 +83,7 @@ def task_card(c, number, now=None):
         k = next((m[1] for cm in reversed(i.get("comments") or []) for m in [re.search(r"(?:RESULT|VERDICT):\s*(\w+)", cm.get("body") or "")] if m), None)
         res = f"closed, {k}" if k else "closed"
     out = [f"#{n}: {st}", f"blocker: {blocker}", f"result: {res}"]
-    out.append(E.format_eta(E.eta(n, iss, E.stats.read_events(), now), now).split(" [")[0] if st != "done" else "ETA: none (done)")
+    out.append("ETA: " + (E.format_eta(E.eta(n, iss, E.stats.read_events(), now), now).split(" [")[0].split(": ", 1)[-1] if st != "done" else "none (done)"))
     return out
 
 def answer(op, number=None, now=None, cache=None):
