@@ -53,6 +53,27 @@ for d in range(29):
     total += spent; worst = max(worst, spent)
 assert worst <= 1.5 * 200 / 30 + 1e-6, worst
 assert total <= 200, total
+# HARD cap: varied run costs (a run may cost its whole budget) and runs that start together never pass 1.5x the pace
+import random, threading; random.seed(7)
+r = tempfile.mkdtemp(prefix="cc-"); toks = []; res = []
+def start(): res.append(C.reserve(CFG, r, NOON, AHEAD, TODAY))
+th = [threading.Thread(target=start) for _ in range(8)]; [t.start() for t in th]; [t.join() for t in th]
+ok = [x for x in res if x[0] == ""]; assert len(ok) * 3.0 <= C.daily_cap(CFG, TODAY, r, NOON) and len(ok) == 3, res       # 8 at once: only 3 budgets of 3.0 fit the cap
+for _, tok in ok: C.release(r, tok)
+r = tempfile.mkdtemp(prefix="cc-"); worst = 0.0
+for d in range(29):
+    day = start0 = datetime(2026, 11, 30).timestamp() + d * 86400; spent = 0.0
+    for h in range(24):
+        now = day + h * 3600 + 1
+        for _ in range(3):                                   # three runs try to start in the same hour
+            why, tok = C.reserve(CFG, r, now, AHEAD, date.fromtimestamp(now))
+            if why: continue
+            cost = random.choice([0.2, 1.0, 3.0]); spent += cost                       # real cost anywhere from tiny to the full budget
+            open(Path(r) / "credit_review_ledger.jsonl", "a").write(json.dumps({"ts": now, "status": "ok", "cost_usd": cost}) + "\n"); C.release(r, tok)
+    worst = max(worst, spent)
+assert worst <= 1.5 * 200 / 30 + 1e-6, worst
+n, w, ok = C.replay(r, CFG); assert ok and w <= 150, (n, w)
+r2 = runs([(NOON, 20.0, "ok")]); assert C.replay(r2, CFG)[2] is False
 print("credit_cap ok")
 # wiring: credit_review.review and credit_jobs.tick obey the gate (no SDK call when it says skip)
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="cc-run-")
@@ -66,3 +87,14 @@ async def q(prompt, options):
 assert A.review(1, 2, "P", ".", "opus", "high", ON, env=ENV, now=NOON, runs=r, query_fn=q, today=TODAY) is None and not calls, "plan first: no call"
 assert J.tick(ON, r, NOON, pace_status="behind", prs_waiting=0, lane_state="idle", env=ENV, start_fn=lambda j, t: calls.append(j) or True) is None and not calls
 print("credit_cap wiring ok")
+
+# jobs: 3 failed jobs in a row pause the lane (note_run from run_job)
+import credit_jobs as J2
+r = runs(); Path(r, "pace.json").write_text(json.dumps(AHEAD)); ON2 = {**ON, "credit_cap": {"pause_minutes": 120}}
+async def boom(prompt, options):
+    raise RuntimeError("boom")
+    yield
+for i in range(3): J2.run_job("test_gap", "x", ON2, runs=r, env=ENV, query_fn=boom, now=NOON + i)
+assert "errors" in C.skip_reason(ON2, r, NOON + 60, AHEAD, TODAY), "3 failed jobs pause the lane"
+assert not json.loads((Path(r) / "credit_cap.json").read_text()).get("reserved"), "reservations released"
+print("credit_cap jobs ok")

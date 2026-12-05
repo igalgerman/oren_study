@@ -67,15 +67,54 @@ def plan_under_pace(pace_state, now):
     st = pace_state or {}
     return st.get("level") == "behind" and now - float(st.get("at", 0)) < PACE_MAX_AGE
 
-def skip_reason(cfg, runs, now, pace_state=None, today=None):
-    """'' when a credit run may start, else the reason it must not (the caller runs the review on the plan / starts no job)."""
+RESERVE_TTL = 2 * 3600          # a reservation of a run that died without releasing is dropped after this
+
+def _reserved(st, now): return [x for x in st.get("reserved", []) if isinstance(x, list) and len(x) == 3 and now - float(x[1]) < RESERVE_TTL]
+
+def skip_reason(cfg, runs, now, pace_state=None, today=None, need=None):
+    """'' when a credit run may start, else the reason it must not (the caller runs the review on the plan / starts no job).
+    HARD cap: today's spend + the budgets reserved by runs already started + this run's full budget `need` (default max_budget_usd) must fit the cap."""
     c = settings(cfg)
     if not c["enabled"]: return ""
     if c["plan_first"] and plan_under_pace(pace_state, now): return "plan is under its pace: plan first"
     if now < float(_state(runs).get("pause_until", 0)): return "paused after repeated errors"
     cap = daily_cap(cfg, today, runs, now)
-    if spent_today(runs, now) + avg_cost(runs, cfg) > cap: return "daily credit cap reached"
+    need = float(P.settings(cfg)["max_budget_usd"]) if need is None else float(need)
+    if spent_today(runs, now) + sum(float(x[2]) for x in _reserved(_state(runs), now)) + need > cap: return "daily credit cap reached"
     return ""
+
+class _Lock:
+    """Short exclusive file lock around check + reserve, so runs that start together see each other's reservation."""
+    def __init__(self, runs): self.p = Path(runs) / "credit_cap.lock"
+    def __enter__(self):
+        self.p.parent.mkdir(parents=True, exist_ok=True)
+        for _ in range(100):
+            try: os.close(os.open(self.p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)); return self
+            except FileExistsError:
+                try:
+                    if time.time() - self.p.stat().st_mtime > 30: self.p.unlink()          # a dead holder
+                except OSError: pass
+                time.sleep(0.05)
+        return self
+    def __exit__(self, *a):
+        try: self.p.unlink()
+        except OSError: pass
+
+def reserve(cfg, runs, now, pace_state=None, today=None, need=None):
+    """-> (reason, token). Reason '' = the run may start and its full budget is now reserved (call release(token) after its ledger row is written)."""
+    if not settings(cfg)["enabled"]: return "", None
+    with _Lock(runs):
+        why = skip_reason(cfg, runs, now, pace_state, today, need)
+        if why: return why, None
+        need = float(P.settings(cfg)["max_budget_usd"]) if need is None else float(need)
+        tok = f"{os.getpid()}-{time.time_ns()}"; st = _state(runs)
+        st["reserved"] = _reserved(st, now) + [[tok, now, need]]; _save(runs, st)
+        return "", tok
+
+def release(runs, token):
+    if not token: return
+    with _Lock(runs):
+        st = _state(runs); st["reserved"] = [x for x in st.get("reserved", []) if not (isinstance(x, list) and x and x[0] == token)]; _save(runs, st)
 
 def nothing_to_read(files):
     """files = the PR's changed paths (None = unknown -> False). True when none is left after the built copies."""
@@ -108,3 +147,26 @@ def check_alarm(cfg, runs, now, alert, today=None):
     st["alarm_day"] = day; _save(runs, st)
     try: alert(f"CREDIT LANE: today's credit use reached {int(c['alarm_pct'])} percent of the daily cap. No more credit runs start once the cap is reached; reviews run on the plan.")
     except Exception: pass
+
+def replay(runs, cfg=None, since=None):
+    """Read-only check of a real ledger: -> (days, max day as percent of the linear pace, ok). Percent only, no dollar amounts. ok = no day above daily_mult x 100 percent."""
+    c = settings(cfg); s = P.settings(cfg); per = {}
+    for ts, cost in _rows(runs):
+        d = date.fromtimestamp(ts)
+        if since and d < since: continue
+        per[d] = per.get(d, 0.0) + cost
+    worst = 0.0
+    for d, cost in per.items():
+        start, exp = P.cycle(d, int(s["credit_day"]) or 29)
+        lin = float(s["credit_monthly_usd"]) / max(1, (exp - start).days + 1)
+        worst = max(worst, cost / lin * 100)
+    return len(per), worst, worst <= float(c["daily_mult"]) * 100 + 1e-6
+
+if __name__ == "__main__":      # python3 tools/runner/credit_cap.py --replay <runs dir> [YYYY-MM-DD]   (read only; run where the real ledger is)
+    import sys
+    if len(sys.argv) >= 3 and sys.argv[1] == "--replay":
+        import localcfg
+        n, w, ok = replay(sys.argv[2], localcfg.load(Path(__file__).resolve().parent), date.fromisoformat(sys.argv[3]) if len(sys.argv) > 3 else None)
+        print(f"replay: {n} days, worst day {w:.0f} percent of the linear pace (limit {settings({})['daily_mult'] * 100:.0f}): {'PASS' if ok else 'FAIL'}")
+        sys.exit(0 if ok else 1)
+    print(__doc__)

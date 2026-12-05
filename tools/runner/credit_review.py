@@ -285,17 +285,19 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
         log(f"[credit_review] #{n}: key past key_expires; this review runs the normal way on the plan"); tell(); return None
     if st.get("key_bad") and st["key_bad"] == mark: return None       # the same bad key: no call until the file changes
     if cooling(cfg, t, runs): return None
-    why = credit_cap.skip_reason(cfg, runs or RUNS, t, pace.load(runs or RUNS), today)       # #2478: daily cap, plan first while under pace, pause after repeated errors
+    s = settings(cfg)
+    why, tok = credit_cap.reserve(cfg, runs or RUNS, t, pace.load(runs or RUNS), today, s["max_budget_usd"])       # #2478: hard daily cap (reserves this run's full budget), plan first while under pace, pause after repeated errors
     if why: log(f"[credit_review] #{n}: {why}; this review runs the normal way on the plan"); return None
-    s = settings(cfg); key = read_key(key_file(env))
-    r = run_once(prompt, cwd, model, effort, key, s, query_fn, env)
+    key = read_key(key_file(env))
+    try: r = run_once(prompt, cwd, model, effort, key, s, query_fn, env)
+    except BaseException: credit_cap.release(runs or RUNS, tok); raise
     row = {"ts": int(t), "issue": n, "pr": pr, "model": model, "effort": effort, "status": r["status"], "cost_usd": r.get("cost"),
            "turns": r.get("turns"), "budget_usd": s["max_budget_usd"]}
     for k in ("denied", "read_line"):
         if r.get(k): row[k] = r[k]                                  # #1672: why a run was 'unread' (what the SDK refused, what the READ line said)
     if r["status"] == "error" and r.get("note"):                    # #1952: the cause of an 'error' row, in the ledger and in credit_errors.log
         row["note"] = r["note"]; log_error(f"review #{n}", "error", r["note"], runs, t); log(f"[credit_review] #{n}: error: {r['note'][:200]}")
-    ledger(row, runs)
+    ledger(row, runs); credit_cap.release(runs or RUNS, tok)       # the real cost is in the ledger now
     credit_cap.note_run(r["status"], runs or RUNS, t, cfg, alert); credit_cap.check_alarm(cfg, runs or RUNS, t, alert, today)      # #2478
     if r["status"] == "limit":
         note_limit(r.get("note") or "", t, runs, alert, log); return None                 # #1983: the normal way on the plan until the date
