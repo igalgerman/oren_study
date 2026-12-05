@@ -40,6 +40,26 @@ for w in ("lanes: busy 1, idle 1", "waiting for a core slot", "ready: 3", "#9002
 check(t.count("age_s=") >= 6, "each part says its age_s: " + t)
 check("$" not in t and "@" not in t, "no dollars, no handles")
 
+# #2305 per-run usage: from .runs/usage_by_entity.json, top runs by week share; run (issue, role), no dollars, no text; stale/missing said plainly
+put("usage_by_entity.json", {"at": now - 60, "rows": [
+    {"entity": "#9001 worker", "issue": 9001, "model": "sonnet", "week_pct": 1.234, "day_pct": 20.0, "runs": 1},
+    {"entity": "#9002 reviewer", "issue": 9002, "model": "opus", "week_pct": 2.5, "day_pct": 30.0, "runs": 1},
+    {"entity": "#9001 fix", "issue": 9001, "model": "sonnet", "week_pct": 0.4, "day_pct": 5.0, "runs": 1},
+    {"entity": "orchestrator", "issue": None, "model": "opus", "week_pct": 9.0, "day_pct": 40.0, "runs": 3},
+    {"entity": "#9003 merged", "issue": 9003, "model": "", "week_pct": None, "day_pct": 0, "runs": 1, "merged": 1}]})
+t = S.snapshot(now=now)
+check("usage per run:" in t and "#9002 reviewer 2.5% of week" in t and "#9001 worker 1.2% of week" in t and "#9001 fix 0.4% of week" in t, "per-run usage lines: " + t)
+check(t.index("#9002 reviewer") < t.index("#9001 worker") < t.index("#9001 fix"), "ordered by week share")
+check("orchestrator" not in t.split("usage per run:")[1].split("\n")[0] and "#9003" not in t.split("usage per run:")[1].split("\n")[0], "only issue runs with a share are listed")
+check("$" not in t, "no dollars in the per-run usage")
+put("usage_by_entity.json", {"at": now - 99999, "rows": [{"entity": "#9001 worker", "issue": 9001, "week_pct": 1.0}]})
+check("usage per run: stale" in S.snapshot(now=now), "stale per-run usage says stale")
+(RUNS / "usage_by_entity.json").unlink(); check("usage per run: no data" in S.snapshot(now=now), "missing per-run usage: no data")
+put("usage_by_entity.json", {"at": now, "rows": [{"entity": "#9001 worker $5 token", "issue": 9001, "week_pct": 1.0}]})
+t = S.snapshot(now=now); check("$" not in t and "token" not in t.lower() and "withheld" in t, "scrub on the run label: " + t)
+put("usage.json", {"at": now - 60, "buckets": [{"kind": "five_hour", "pct": 41, "reset": None}, {"kind": "seven_day", "pct": 63, "reset": None}]})
+put("main_ci.json", {"state": "SUCCESS", "at": now - 90})
+
 # a part older than its limit says stale (age) and still answers; a missing part says no data
 put("main_ci.json", {"state": "FAILURE", "at": now - 99999}); (RUNS / "usage.json").unlink()
 t = S.snapshot(now=now)

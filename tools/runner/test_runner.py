@@ -2195,11 +2195,24 @@ try:
     # #1930: a PR body without the Fixes line gets it appended (no false STUCK); a PR known only from the RESULT line is used
     _g.clear(); _body = ["Summary only"]
     r.find_pr = lambda n: None
-    r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": _body[0], "isDraft": False})) if a[:2] == ("pr", "view") else (0, ""))[1]
+    r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": _body[0], "isDraft": False, "state": "OPEN"})) if a[:2] == ("pr", "view") else (0, ""))[1]
     assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") == 42
     assert any(x[:3] == ("pr", "edit", "42") and "Fixes #7" in x[-1] and "Summary only" in x[-1] for x in _g)
     _g.clear(); _body[0] = "Fixes #7\nok"
     assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") == 42 and not any(x[:2] == ("pr", "edit") for x in _g)   # line present: untouched
+    # #2303: a DONE line naming a MERGED or CLOSED PR is not used: no PR (so merged_elsewhere ends the run), nothing edited, nothing opened
+    for _st in ("MERGED", "CLOSED", ""):
+        _g.clear(); r.run = lambda cmd, **k: (0, "")
+        r.gh = lambda *a, **k: (_g.append(a), (0, json.dumps({"body": "Refs #7", "isDraft": False, "state": _st})) if a[:2] == ("pr", "view") else (0, ""))[1]
+        assert r.ensure_pr_ready(7, "RESULT: DONE https://github.com/example/repo/pull/42") is None, _st
+        assert not any(x[:2] in (("pr", "edit"), ("pr", "ready"), ("pr", "create")) for x in _g), (_st, _g)
+    # #2303: and merged_elsewhere then ends that run as merged (the #2249 case: PR on lane/<n>, body says Refs, issue stays open): no fix round, no precheck
+    _fs = (r.find_pr_merged, r.issue_state_live)
+    try:
+        r.find_pr_merged = lambda n, since=None: False; r.issue_state_live = lambda n: "OPEN"
+        r.gh = lambda *a, **k: (0, json.dumps({"state": "MERGED", "body": "Refs #7", "headRefName": "lane/7"}))
+        assert r.merged_elsewhere(7, "RESULT: DONE https://github.com/example/repo/pull/42", since=None)
+    finally: r.find_pr_merged, r.issue_state_live = _fs
 finally: r.gh, r.run, r.find_pr = _sv
 print("ok #747 draft PR resume + runner opens PR")
 

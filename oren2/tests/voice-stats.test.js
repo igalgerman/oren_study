@@ -346,6 +346,13 @@ const INIT = () => {
     c = await clips(); ok('#1715 hush: one clip event with cut:1 and the ms it played', c.length === 1 && c[0].cut === 1 && c[0].real >= 100 && c[0].real < 800 && typeof c[0].exp === 'number', JSON.stringify(c));
     await start(T); await p.evaluate(() => { const a = window.__au; a.error = { code: 2 }; a.onerror(); }); await sleep(1100);
     c = await clips(); ok('#1715 audio error while playing: exactly one clip event with cut:1 (the one retry may play and end by itself)', c.filter(e => e.cut).length === 1 && c.find(e => e.cut).real >= 100, JSON.stringify(c));
+    // #2306 audio start / finish / interruption are timestamps on existing events: au play (start), clip with real ms (finish), clip cut:1 (interrupted)
+    { await p.evaluate(() => { window.__fast = false; window.__EV.buf.length = 0; }); await speak(p, 'חָתוּל קָטָן'); await sleep(550);
+      const ev1 = await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'au' || e.k === 'clip').map(e => ({ k: e.k, ev: e.ev, t: e.t, real: e.real, cut: e.cut })));
+      await p.evaluate(() => { window.__EV.buf.length = 0; }); await speak(p, T); await sleep(250); await p.evaluate(() => window.OREN.hush()); await sleep(900);
+      const ev2 = await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ t: e.t, real: e.real, cut: e.cut })));
+      ok('#2306 audio started and finished: au play + clip with its ms, each with a timestamp', ev1.some(e => e.k === 'au' && e.ev === 'play' && e.t > 0) && ev1.some(e => e.k === 'clip' && e.real > 0 && !e.cut && e.t > 0), JSON.stringify(ev1));
+      ok('#2306 audio interrupted: clip cut:1 with a timestamp', ev2.length === 1 && ev2[0].cut === 1 && ev2[0].t > 0, JSON.stringify(ev2)); }
     // a newer line replaces a clip that is still playing: the speech guard moves the queue on (simulated with done()) while the clip has not ended
     await start('ב VLONG'); await p.evaluate(() => { window.OREN.say('חָתוּל קָטָן'); window.__sq.cur.done(); }); await sleep(600);
     c = await clips(); const cu = c.filter(e => e.cut); ok('#1715 a newer line replaces the clip: exactly one cut event, the new clip ends normally', cu.length === 1 && cu[0].real >= 100 && c.length === 2 && c.filter(e => !e.cut).length === 1, JSON.stringify(c));
@@ -389,7 +396,7 @@ const INIT = () => {
     ok('#1074 every played clip logs one clip event', cl.length === 3, JSON.stringify(cl));
     ok('#1074 a clip event has id, expected and real length, wait and replays', cl.every(e => e.sn && typeof e.exp === 'number' && typeof e.real === 'number' && e.real >= 0 && typeof e.wait === 'number' && e.wait >= 0 && typeof e.rep === 'number'), JSON.stringify(cl));
     ok('#1074 the same clip played again: same id, replay count 0 then 1; another clip has its own id', cl[0].sn === cl[1].sn && cl[0].rep === 0 && cl[1].rep === 1 && cl[2].sn !== cl[0].sn && cl[2].rep === 0, JSON.stringify(cl));
-    ok('#1074 the clip event carries no text (only the id)', cl.every(e => Object.entries(e).every(([k, v]) => typeof v === 'number' || ['s', 'k', 'sn'].includes(k))), JSON.stringify(cl));
+    ok('#1074 the clip event carries no text (only the id)', cl.every(e => Object.entries(e).every(([k, v]) => typeof v === 'number' || ['s', 'k', 'sn', 'gv'].includes(k))), JSON.stringify(cl));
     ok('#1074 the last clip is remembered for the parent button', await p.evaluate(t => window.__clip.last.t === t, T2));
     const sent = []; p.on('request', r => { if (/\/api\/tts\/listen\/marks/.test(r.url())) sent.push(JSON.parse(r.postData() || '[]')); });
     await p.evaluate(() => window.TAL.parentPanel('voice')); await sleep(300);

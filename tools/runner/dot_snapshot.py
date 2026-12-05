@@ -8,7 +8,7 @@ Free text from the files (idle cause) passes a scrub: a dollar, key, token or se
 import json, os, re, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
-LIMITS = {"board": 300, "ready": 600, "usage": 1800, "ci": 1800, "card": 86400}     # seconds: older = "stale"
+LIMITS = {"board": 300, "ready": 600, "usage": 1800, "ci": 1800, "card": 86400, "runs": 90000}     # seconds: older = "stale"
 BLOCKER = {"owner": "owner merge-OK", "draft": "draft", "blocked": "parked (blocked)", "conflict": "merge conflict", "ci-red": "CI red",
            "ci": "CI running", "merging": "auto-merging", "review": "waits for review"}
 RISKY = re.compile(r"(?i)(\$|\bsk-|token|api[ _-]?key|secret|password|credential|@\w)")
@@ -41,6 +41,17 @@ def _bucket(u, kind, old):
     for b in u.get("buckets") or []:
         if isinstance(b, dict) and b.get("kind") == kind and _num(b.get("pct")) is not None: return b["pct"]
     return _num(u.get(old))
+
+def _runs_usage(now, top=5):
+    """#2305 usage per run (issue + role, share of the week) from .runs/usage_by_entity.json (the daily table usage_entities writes): local file only, no dollars, no text."""
+    d, m = _read("usage_by_entity.json")
+    if d is None: return "usage per run: no data"
+    age, st = _part(d, m, now, LIMITS["runs"])
+    rows = [r for r in d.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("issue"), int) and _num(r.get("week_pct")) and r["week_pct"] > 0]
+    rows.sort(key=lambda r: -r["week_pct"])
+    if st: return f"usage per run: stale ({age}s old)"
+    if not rows: return f"usage per run: none recorded ({_age(age, st)})"
+    return "usage per run: " + "; ".join(f"{_text(r.get('entity'), 40)} {r['week_pct']:.1f}% of week" for r in rows[:top]) + f" ({_age(age, st)})"
 
 def snapshot(now=None):
     now = time.time() if now is None else now
@@ -75,6 +86,7 @@ def snapshot(now=None):
         age, st = _part(u, um, now, LIMITS["usage"]); f, w = _bucket(u, "five_hour", "five_h_pct"), _bucket(u, "seven_day", "week_pct")
         show = lambda v: "no data" if v is None else f"{v:.0f}%"
         out.append(f"meters: week {show(w)}, 5h {show(f)} ({_age(age, st)})")
+    out.append(_runs_usage(now))
     k, km = _read("health/card.json")
     if k is None: out.append("health card: no data")
     else:
