@@ -1816,6 +1816,7 @@ def live_check_tick():
 
 def automerge_check_tick():
     """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
+    if os.environ.get("OREN_TEST") == "1": return                  # #2156: a test run never makes the real gh reads (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
     import automerge_check, merge_rules; importlib.reload(automerge_check)
     automerge_check.tick(R.gh, alarm, R.RUNS / "automerge_check.json", where=merge_rules.where(R.CFG), log=log)
 
