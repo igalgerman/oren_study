@@ -761,4 +761,50 @@ crash = {**cut, "beat": RS - 500}
 for k in range(4): B.watch(RS + 1000 + k * 200, crash, st, alarm=w.alarm, restart=w.restart, self_restart=RS)
 assert w.restarts == 3 and any("restart loop" in a for a in w.alarms), "real crashes still count and still alarm"
 print("ok #2047")
+
+# ---------- #2194 per-topic channel switch ----------
+import slack_cutover as CUT
+class CApi:
+    def __init__(s, member=True, readback=True, dot=True): s.member, s.rb, s.dot, s.sent = member, readback, dot, []
+    def is_member(s, ch): return s.member
+    def post(s, ch, t): s.sent.append(ch); return f"{len(s.sent)}.5"
+    def read(s, ch, ts): return [{"ts": ts, "text": CUT.TEST_LINE + CUT.LIVE_LINE}] if s.rb else []
+    def dot_answered(s, ch, since): return s.dot
+OLD, NEW, T0 = "COLD000001", "CNEW000001", 1000.0
+clk = [T0]; lg = []
+def go(api, st, topic="owner-ask", new=NEW, apply=True, wait=10):
+    lg.clear(); return CUT.run(api, st, topic, new, OLD, apply=apply, clock=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), wait_s=wait, log=lg.append)
+cfg = {"slack": {"channels": {"owner-ask": NEW}}}
+assert CUT.configured(cfg, "owner-ask") == NEW and CUT.configured({}, "owner-ask") == "", "per-topic value from the (local) config"
+for api, topic, new, why in ((CApi(), "bogus", NEW, "unknown topic"), (CApi(), "owner-ask", "nope", "unknown channel value"), (CApi(member=False), "owner-ask", NEW, "not in the channel")):
+    st = {}; assert go(api, st, topic, new) == "refused" and not api.sent and not st and why in lg[0], f"refused: {why}"
+st = {}; api = CApi(); assert go(api, st, apply=False) == "checked" and not api.sent and not st, "--check writes and switches nothing"
+st = {}; api = CApi(); assert go(api, st) == "switched" and CUT.post_channel(st, "owner-ask") == NEW and len(api.sent) == 2, "steps a-d ok: switched, test + live line"
+assert CUT.read_channels(st, "owner-ask", clk[0] + 3600) == [NEW, OLD], "old channel still read within 24 h"
+assert CUT.read_channels(st, "owner-ask", clk[0] + CUT.OVERLAP_S + 1) == [NEW], "and not after"
+for bad, name in ((CApi(readback=False), "read-back"), (CApi(dot=False), "no dot answer")):
+    st = {}; r = go(bad, st); assert r == "rolled-back" and CUT.post_channel(st, "owner-ask") == OLD, f"rollback on {name}"
+    assert "rolled back" in lg[-1] and CUT.read_channels(st, "owner-ask", clk[0] + 60) == [OLD, NEW], "after rollback the new channel is still read 24 h"
+import tempfile, os
+_f = os.path.join(tempfile.mkdtemp(), "c.json"); st = {}; lg.clear()
+assert CUT.run(CApi(), st, "owner-ask", NEW, OLD, apply=True, clock=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), wait_s=10, log=lg.append, save=lambda: CUT.save(st, _f)) == "switched"
+assert CUT.read_channels(CUT.load(_f), "owner-ask", clk[0] + 60) == [NEW, OLD], "prev is saved to the file, not empty"
+assert CUT.read_channels(CUT.load(_f), "owner-ask", clk[0] + CUT.OVERLAP_S + 1) == [NEW]
+_n = clk[0]; assert CUT.all_read_channels(CUT.load(_f), _n + 3600) == {NEW, OLD} and CUT.all_read_channels(CUT.load(_f), _n + CUT.OVERLAP_S + 1) == {NEW}, "inbound reads the old channel 24 h, not after"
+b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_f), _n + 3600, CUT.DOT_TOPICS)
+assert not ({OLD, NEW} & b._dot_channels()), "owner-ask channels never enter the #2010 dot trust set"
+_g = os.path.join(tempfile.mkdtemp(), "d.json"); sd = {}
+CUT.run(CApi(), sd, "factory-to-dot", NEW, OLD, apply=True, clock=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), wait_s=10, log=lg.append, save=lambda: CUT.save(sd, _g))
+b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_g), _n + 3600, CUT.DOT_TOPICS)
+assert {OLD, NEW} <= b._dot_channels(), "a dot topic's channels are read within 24 h"
+b.cutover_reads = lambda: CUT.all_read_channels(CUT.load(_g), _n + CUT.OVERLAP_S + 1, CUT.DOT_TOPICS)
+assert NEW in b._dot_channels() and OLD not in b._dot_channels(), "old channel not read after 24 h"
+assert CUT.post_channel(sd, "dot") == NEW, "the bridge key 'dot' maps to the factory-to-dot switch"
+class _C: owner_channel, dot_from_channel, dot_channel = "COWN", "CFROM", "CTODOT"
+assert [CUT.default_channel(_C, t) for t in CUT.TOPICS] == ["COWN", "COWN", "CTODOT"], "rollback default is per topic (news is not the dot channel)"
+assert "dot-results" not in CUT.TOPICS and CUT.refusal(CApi(), "dot-results", NEW) == "unknown topic", "no topic the bridge does not honour"
+assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
+st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
+assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"
+print("ok #2194")
 print("OK slack_bridge")

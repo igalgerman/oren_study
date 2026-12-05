@@ -64,6 +64,24 @@ put(now, open=[q, {"number": 11, "title": "Dummykid crash", "labels": [{"name": 
 t = DR.answer("owner_questions_open", now=now); check("withheld" in t and "Dummykid" not in t, "kid name in question text withheld: " + t)
 check(DR._line("Dummykid crash") .startswith("withheld"), "kid name in an issue title withheld")
 
+# 5. #2190 usage_line: T0 + audit, the same line as usage_report.py, no secret; missing data -> one honest line
+import usage_report as UR
+check(TI.rules()["dot_ops"]["usage_line"]["tier"] == "T0", "usage_line is T0")
+calls = []
+r = D.call("usage_line", {}, home=H, run=lambda c: calls.append(c) or (0, "x"), alarm=lambda m: None, repo="o/r")
+check(r["ok"] and calls[0][1].endswith("dot_reads.py") and calls[0][2] == "usage_line", "usage_line runs dot_reads.py")
+audit = [json.loads(l) for l in (Path(H) / "audit" / "dot_ops.jsonl").read_text().splitlines()]
+check(audit[-1]["op"] == "usage_line" and audit[-1]["result"] == "done", "usage_line has an audit line")
+rep = Path(RUNS) / "usage_report.txt"
+if rep.exists(): rep.unlink()
+t = DR.answer("usage_line", now=now); check("unavailable" in t and "\n" not in t and "USAGE" not in t, "no report: one honest line: " + t)
+rep.write_text("", encoding="utf-8"); t = DR.answer("usage_line", now=now); check("unavailable" in t, "empty report file: one honest line: " + t)
+want = UR.line({"week_pts": 7.5, "window": "last 24 h", "pts_per_busy_h": 1.25, "control_share": 40.0, "inspector_share": 5.0, "prompt_size": 30000, "local_per_pt": 12.0}, now)
+rep.write_text("USAGE old line\n" + want + "\n", encoding="utf-8")
+t = DR.answer("usage_line", now=now); check(t == " ".join(want.split()), "output equals the usage_report.py line: " + t)
+rep.write_text(want + " sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA\n", encoding="utf-8")
+t = DR.answer("usage_line", now=now); check("withheld" in t and "sk-ant" not in t, "a secret in the line is replaced: " + t)
+
 # 4. no power over gates or merges: the module has no write path at all
 src = inspect.getsource(DR)
 check(not any(w in src for w in ("subprocess", "os.system", "Popen", "gh(", "owner_q.gate", "record_answer", "write_text", "merge(")), "dot_reads has no subprocess, write, gate or merge call")
