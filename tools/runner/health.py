@@ -182,11 +182,19 @@ def f4(c):
             xs.append((wait + p["merged"] - p["start"]) / 60)
     return _med(xs)
 
+def _chain(i, open_nums):
+    """True when the issue body has a `Blocked by: #n` line naming a still-open issue."""
+    for m in re.finditer(r"Blocked by:?([^\n]*)", i.get("body") or "", re.I):
+        if any(int(n) in open_nums for n in re.findall(r"#(\d+)", m[1])): return True
+    return False
+
 def _blocked_age(c):
     if "open" not in (c.get("cache") or {}): return None          # no issue list = no data (grey), not "nothing blocked"
     seen, ages = c.get("blocked_seen") or {}, []
+    opn = {i["number"] for i in c["cache"]["open"] or []}
     for i in c["cache"]["open"] or []:
         l = labels(i)
+        if _chain(i, opn): continue    # #1833: waits behind an open blocker = a chain, not stuck
         if "blocked" in l and "ready-for-human" not in l: ages.append((c["now"] - seen.get(i["number"], c["now"])) / 60)
     return max(ages) if ages else 0.0
 
