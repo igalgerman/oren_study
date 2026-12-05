@@ -2782,10 +2782,14 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
                 if is_gh and cap: ghcache._TICK.gh_down = True
                 return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"
             return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+        def _cond_rest(c_):
+            l_ = list(c_)                                  # ONE list: call() puts -i / -H on it and one() runs it as it is
+            return ghcache.call(l_, lambda: one(l_), who="owner")
         if is_gh and (rest := pr_rest.parse(cmd)):         # #2274: gh's own GraphQL for commits/comments/files/checks asks for >500,000 nodes: REST instead
-            rc_, out_ = pr_rest.view(*rest, one, default_repo=cur_repo())
+            rc_, out_ = pr_rest.view(*rest, _cond_rest, default_repo=cur_repo())   # #2289: the REST pages are conditional reads (ETag: a 304 is free)
             return rc_, redact(out_)
         return one(cmd)
+    if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
                            alt=(lambda: raw(alt_env)) if alt_env is not None else None, who="app" if alt_env is not None else "owner")   # #469: app limited -> owner at once
     if log:
