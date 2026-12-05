@@ -229,10 +229,18 @@ def preview_bound(cfgs):
     return True, "preview config has its own database + KV"
 
 def previewguard(env):
-    """#1682: deploy.sh's check right before a deployment (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT). -> (ok, line)."""
-    try: cfgs = (_cf("/pages/projects/" + env.get("PAGES_PROJECT", "oren-game"), env.get("CLOUDFLARE_API_TOKEN", ""), env=env).get("result") or {}).get("deployment_configs")
-    except Exception as e: return False, "Cloudflare API unreadable (%s): no deploy" % type(e).__name__
-    return preview_bound(cfgs)
+    """#1682: deploy.sh's check right before a deployment (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT). -> (ok, line).
+    #2268: two PR previews that start together both PATCH the shared `preview` config, and a read right after can see it half-written
+    (no database). So it reads again every 3 s for up to PREVIEWGUARD_WAIT s (default 30); it still only passes on a config with its own DB + KV."""
+    def once():
+        try: cfgs = (_cf("/pages/projects/" + env.get("PAGES_PROJECT", "oren-game"), env.get("CLOUDFLARE_API_TOKEN", ""), env=env).get("result") or {}).get("deployment_configs")
+        except Exception as e: return False, "Cloudflare API unreadable (%s): no deploy" % type(e).__name__
+        return preview_bound(cfgs)
+    last = []
+    def attempt():
+        r = once(); last[:] = [r]; return r if r[0] else None
+    _retry(attempt, float(env.get("PREVIEWGUARD_WAIT", "30")), 3)
+    return last[0]
 
 def _retry(fn, budget, step):
     """#1682: fn() -> truthy result or None; tried again every `step` s until it gives one or `budget` s passed (a new deployment can answer 404 at first)."""
