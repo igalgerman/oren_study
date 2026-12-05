@@ -714,7 +714,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // the story intro for every mission that plays: its scene's own opening, or the one neutral line; never another scene's opening
   const si2352 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX; O.save.story.intro = 1; O.save.mixIntro = 1; const bad = []; let n = 0;
     const ids = (T.dailyPool ? T.dailyPool() : []).concat(Object.keys(T.ACT)).filter((x, i, a) => a.indexOf(x) === i).slice(0, 200);   /* ~2 scenes (a math one, a reading one) per mission */
-    for (const id of ids) for (const sc of [[1, 1], [1, 3]]) { O.save.mix = { c: sc[0], s: sc[1] }; const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; delete d.sp; O.persist(); F._lead('');
+    for (const id of ids) for (const ps of [[1, 1], [1, 3]]) { O.save.mix = { c: ps[0], s: ps[1] }; const d = T.dailyEnsure(); d.t = ['read-first', id]; d.done = [1, 0]; d.bs = 0; delete d.sp; O.persist(); F._lead('');
       const fit = M.fit(id); F.stepStart(1); const sc = M.scene(), lead = F._lead(''); F._lead(''); n++;   /* the scene that plays (a matching one may be swapped in, #2262) */
       if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
