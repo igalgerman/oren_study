@@ -14,6 +14,7 @@ dummy-name tokens, and the output goes through scrub.scrub before it is filed.
 Rotation and memory: .runs/credit_jobs.json holds names and counts only (targets covered, audited PR numbers, filed title hashes, empty streaks, the queue
 order). A job's targets rotate until the whole area has been covered; a job that finds nothing twice in a row drops to the end of the queue.
 Spend: one ledger row per run in credit_review_ledger.jsonl (`job` field, issue 0), the file the pace reads, so the jobs lower the "behind" gap by themselves.
+#2480: no scheduled starts by default (`[credit_jobs] scheduled = false`): `tick` starts nothing; a job runs only when started by name (`credit_jobs.py run <job> <target>`).
 Run the tests: python3 tools/runner/test_credit_jobs.py"""
 import asyncio, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -26,7 +27,7 @@ ROOT = HERE.parents[1]
 LOCK = "credit-job"
 SPAWN_GAP_S = 60                          # a started job has this long to take its lock before another can be started
 DEFAULTS = {"enabled": True, "queue": ["post_merge_audit", "kid_text", "test_gap", "docs_drift", "acceptance_drafts"], "model": "opus", "effort": "high",
-            "drop_after_empty": 2, "audit_batch": 5}
+            "scheduled": False, "drop_after_empty": 2, "audit_batch": 5}
 JOBS = {"post_merge_audit": {"mode": "issues"}, "kid_text": {"mode": "issues"}, "test_gap": {"mode": "issues"},
         "docs_drift": {"mode": "issues"}, "acceptance_drafts": {"mode": "comment"}}
 ROLLING_TITLE = "Credit lane proposals (rolling)"
@@ -151,7 +152,7 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
     idle (not reviewing, not off / used up / key bad), fewer than `lanes` jobs run (#2053: the pace's lane count; each running job is a different one), and the lane's own safety switches are on. Never raises."""
     try:
         s = settings(cfg)
-        if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env) or A.limit_active(cfg, now, runs): return None      # #1983: paused until the date of the usage-limit message
+        if not s["enabled"] or not s["scheduled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env) or A.limit_active(cfg, now, runs): return None      # #1983: paused until the date of the usage-limit message
         st = _state(runs)
         live = live_jobs(runs, max_slots(cfg))
         if len(live) >= max(1, int(lanes or 1)) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
