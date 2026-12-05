@@ -39,7 +39,7 @@ def port(pr, src, game, game_repo=E.GAME_REPO, infra_repo=E.INFRA_REPO):
     changed = C.git(src, "diff", "--name-only", "--no-renames", base, ref)[1].splitlines()
     paths = [p for p in changed if C.is_game_path(p)]
     if not paths: print(f"port: PR {pr} changes no game-tree file, nothing to port ({len(changed)} files)"); return 0
-    patch = subprocess.run(["git", "-C", str(src), "diff", "--binary", "--no-renames", base, ref, "--", *paths], capture_output=True, check=True).stdout
+    patch = subprocess.run(["git", "-C", str(src), "diff", "--binary", "--no-renames", base, ref, "--", *paths], capture_output=True, check=True, creationflags=C.NOWIN).stdout
     C.set_identity(game)
     C.git(game, "fetch", "-q", "origin")
     br = f"lane/{n}"
@@ -47,11 +47,11 @@ def port(pr, src, game, game_repo=E.GAME_REPO, infra_repo=E.INFRA_REPO):
     C.git(game, "checkout", "-q", "-B", br, "origin/main")
     def leave():
         C.git(game, "reset", "-q", "--hard", "origin/main"); C.git(game, "checkout", "-q", "--detach"); C.git(game, "branch", "-qD", br, check=False)
-    ok = subprocess.run(["git", "-C", str(game), "apply", "--check", "--index", "-"], input=patch, capture_output=True).returncode == 0
+    ok = subprocess.run(["git", "-C", str(game), "apply", "--check", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN).returncode == 0
     if not ok:
         leave(); back_to_ready(n, infra_repo, f"{len(paths)} files do not apply on the game main")
         print(f"port: does not apply on GAME main ({len(paths)} files); issue #{n} back in ready"); return 1
-    r = subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True)
+    r = subprocess.run(["git", "-C", str(game), "apply", "--index", "-"], input=patch, capture_output=True, creationflags=C.NOWIN)
     if r.returncode: leave(); back_to_ready(n, infra_repo, "apply failed"); print("port: apply failed, nothing kept"); return 1
     C.commit(game, f"{info['title']}\n\nPorted from the old repo, PR {pr}.")
     E.push(game, br)
