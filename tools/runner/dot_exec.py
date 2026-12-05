@@ -18,7 +18,7 @@ ANSWER_MAX = 500          # the snapshot text is a few short parts, #2279
 
 def _line(s): return " ".join(str(s).split())[:ANSWER_MAX]
 
-def execute(body, call=None, alarm=None):
+def execute(body, call=None, alarm=None, rid=None, home=None):
     m = VERB.fullmatch((body or "").strip())
     if not m: return None
     verb, text = m[1], " ".join((m[2] or "").split())
@@ -32,7 +32,10 @@ def execute(body, call=None, alarm=None):
     alarm = alarm or (lambda msg: D._run(["hc", "send", "inspector", msg]))
     if verb == "ADD TASK":
         if OWNER_WORDS.search(text) and not D.hard_stop("add_task", {"title": text[:80], "body": text}):
-            call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...
+            r0 = call("add_task", {"title": text[:80], "body": text})   # filed as needs-triage (never owner-order) ...
+            try:
+                if r0["ok"]: import intake_trace as IT; IT.record(rid, r0["out"], "needs-triage", home)      # #2354 the chain is recorded here too
+            except Exception: pass
             return None                                          # ... and the inspector still gets the request (#2356)
         r = call("add_task", {"title": text[:80], "body": text})
     else:
@@ -44,6 +47,10 @@ def execute(body, call=None, alarm=None):
         if not r["ok"] or not (r["out"] or "").strip(): r = call("status", {})
     if r["ok"] and verb == "ADD TASK":
         try: import dot_reminder; dot_reminder.record(r["out"])      # #2195 remember it for the 4 h reminder
+        except Exception: pass
+        try:                                                         # #2354 request id -> issue -> label state, and the receipt line for the sender
+            import intake_trace as IT; n = IT.record(rid, r["out"], "needs-triage", home)
+            if n: return "ok", _line(r["out"] or "done")[:ANSWER_MAX - 80].rstrip() + " | " + IT.receipt(rid, n, "needs-triage")
         except Exception: pass
     if r["ok"]: return "ok", _line(r["out"] or "done")
     return "no", _line(r["out"] or r["reason"])
