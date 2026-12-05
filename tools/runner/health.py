@@ -160,7 +160,7 @@ def _open_pr(p): return (p.get("state") in (None, "OPEN")) and not p.get("merged
 # ---------- H2: FLOW + THROUGHPUT ----------
 @metric("F1", "FLOW", "ready wait: oldest startable issue (min)", th=(60, 180))
 def f1(c):
-    seen, ages = c.get("ready_seen") or {}, []
+    seen, ages = c["ready_free"] if "ready_free" in c else (c.get("ready_seen") or {}), []   # #1832: ready_free = first seen ready WITH a free lane; brake / full-lane time is not a wait
     for n in c.get("ready") or []:
         if n in seen: ages.append((c["now"] - seen[n]) / 60)
     return max(ages) if ages else 0.0
@@ -698,6 +698,14 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         busy = sum(1 for i in (ctx.get("cache") or {}).get("open") or [] if "in-progress" in labels(i) and "manual" not in labels(i))
         allowed = (R or __import__("runner")).total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
+        free = bool(allowed) and busy < allowed      # #1832: no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
+        rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
+        rdy = set(ctx.get("ready") or [])
+        for n in rdy:
+            if free: rf.setdefault(n, now)
+            else: rf.pop(n, None)
+        st["ready_free"] = {str(k): v for k, v in rf.items() if k in rdy}
+        ctx["ready_free"] = {k: v for k, v in rf.items() if k in rdy}
         idle = [t for t in st.get("idle_ticks") or [] if now - t <= DAY]
         if allowed and busy < allowed and ctx.get("ready"): idle.append(now)
         st["idle_ticks"] = ctx["idle_ticks"] = idle
