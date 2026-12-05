@@ -33,7 +33,7 @@ def prompt(role, issue):
                 "For every new task, idea or bug: 1) search open AND closed issues first (one backlog, no duplicates): if it exists, comment on it "
                 "(or reopen it) instead of a new issue. 2) Otherwise create ONE issue in English, written the way docs/agents/skills/writing-for-agents.md says: "
                 "a short title, what and why, an ## Acceptance section (3-7 checkable points + the tests that prove them, and Out of scope); labels: one priority "
-                "(P0 urgent, P1, P2 normal, P3 low), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or the kid's play today, "
+                "(P0 urgent, P1, P2 normal, P3 low; a feature issue is P1 by default; P0 only for a broken live game, a leak or a safety issue), one tier (tier-1 = fixes / anything that blocks or breaks current work, the system or the kid's play today, "
                 "no label needed; tier-2 = new features and improvements the owner adds; tier-3 = nice-to-have, polish, later ideas; unsure -> tier-2), a lane (pack for tooling and pack files; core only for the game core files in FLOW.md Lanes), "
                 "both the model: and the effort: label from the table in docs/agents/models.md (you decide, the owner can override; effort is medium, high or xhigh, never low; split a task estimated above ~600 lines or a batch of 8+ items before labelling), ready-for-agent, and bug for a bug; add a line Blocked by: #n when it overlaps an open issue. "
                 "Kid-facing text in Hebrew with correct nikud. 3) Reply to him in short Hebrew: the issue number, one line of what you wrote, and the tier with a one-line reason. "

@@ -498,6 +498,10 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import precheck, stats; text += "\n" + precheck.fix_share_line([e for e in stats.read_events(R.RUNS / "stats.jsonl") if e.get("ts", 0) > now - 86400])      # #2061
     except Exception as e: text += f"\nFIX-SHARE: unavailable ({e!r})"
+    try:
+        import efficiency, stats, json; hist = [json.loads(l) for l in (R.RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] if (R.RUNS / "usage_hist.jsonl").exists() else []
+        text += "\n" + efficiency.line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400, hist, now)      # #2054
+    except Exception as e: text += f"\nEFFICIENCY: unavailable ({e!r})"
     vl = voice_line()
     if vl: text += "\n" + vl
     gl = game_line_now(now) if prs is None else game_line_now(now, prs)

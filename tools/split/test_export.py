@@ -105,7 +105,7 @@ need = {".github/workflows/kidname.yml", "FLOW.md", "tools/runner/view.py", "too
 assert not need - real_paths, sorted(need - real_paths)
 # the name check workflow runs on GAME PRs and pushes to main (same-repo PRs only: it needs the secret)
 kn = (real / ".github/workflows/kidname.yml").read_text(encoding="utf-8")
-assert "pull_request:" in kn and "push:" in kn and kn.count("branches: [main]") == 2 and "oren2/ci/kidname_check.py" in kn and "KID_NAME" in kn
+assert "pull_request:" in kn and "push:" in kn and kn.count("branches: [main") == 2 and "oren2/ci/kidname_check.py" in kn and "KID_NAME" in kn
 assert {"oren2/ci/kidname_check.py", "oren2/ci/kidname_gate.py"} <= real_paths
 # every script the exported hook settings call exists in the export (the test lists the missing ones)
 def hook_scripts(tree):

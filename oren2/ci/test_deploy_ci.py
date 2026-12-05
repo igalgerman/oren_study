@@ -128,6 +128,14 @@ assert st[1] == ("deploy-tour", "failure", "prev=pass; help -> read is silent"),
 assert d.statuses("failure", "", "", "") == [("deploy", "failure", "deploy or live smoke check failed")]   # smoke failed: no tour ran
 assert len(d.statuses("success", "fail", "x" * 500, "")[1][2]) == 140                                   # GitHub's description limit
 os.environ["PRIVATE_NAMES"] = "Zorbo"; assert "Zorbo" not in d.statuses("success", "fail", "Zorbo said nothing", "")[1][2]; del os.environ["PRIVATE_NAMES"]
+# #1827 (2): the `deploy` status carries the build id of the deployment, so the live site can be compared with it later (tools/runner/live_check.py)
+assert d.build_id("x<script>const B0='1a2b3c4',BUILD=B0.includes('@')?'dev':B0;</script>") == "1a2b3c4" and d.build_id("const B0='@@BUILD@@'") == "" and d.build_id("") == ""
+assert d.statuses("success", "pass", "", "", "1a2b3c4")[0] == ("deploy", "success", "deployed build=1a2b3c4")
+assert d.statuses("failure", "", "", "", "1a2b3c4")[0][2] == "deploy or live smoke check failed", "no build text on a failed deploy"
+_t = tempfile.mkdtemp(); open(os.path.join(_t, "deploy.log"), "w").write("worker 3" + NL + "ok https://ab12.oren-game.pages.dev" + NL)
+_got = []
+assert d.deployed_build({"RUNNER_TEMP": _t}, fetch=lambda m, u: (_got.append(u) or (200, "const B0='1a2b3c4'"))) == "1a2b3c4" and _got == ["https://ab12.oren-game.pages.dev/"], _got
+assert d.deployed_build({"RUNNER_TEMP": _t}, fetch=lambda m, u: (500, "")) == "" and d.deployed_build({"RUNNER_TEMP": tempfile.mkdtemp()}) == ""   # unreadable: no build text, never an error
 calls = []
 class P:
     def __init__(self, rc): self.returncode = rc

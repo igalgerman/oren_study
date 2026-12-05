@@ -73,9 +73,9 @@ const { chromium } = require('playwright');
   await p.evaluate(() => { const c = document.querySelector('#sTal .dall .dcard'); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => String((window.TAL.S().daily || {}).ch));
   ok('P1.2 picking a building builds the day from it', /^b:/.test(r), r);
-  // P1.3 explore door: <= 4 buildings, no "0/24" star counts
+  // P1.3 explore door: <= 5 buildings (#2208: the Thinking Games World is a peer entry by owner order), no "0/24" star counts
   r = await p.evaluate(() => { const T = window.TAL; T.openGroup(T.GROUPS.find(g => g.id === 'explore')); const c = [...document.querySelectorAll('#sTal .bld')]; return { n: c.length, txt: c.map(x => x.textContent) }; });
-  ok('P1.3 explore door: <= 4 buildings', r.n >= 2 && r.n <= 4, JSON.stringify(r));
+  ok('P1.3 explore door: <= 5 buildings (#2208 owner order: new peer entry)', r.n >= 2 && r.n <= 5, JSON.stringify(r));
   ok('P1.3 building cards: no "0/24" counts', !r.txt.some(t => /\d+\/\d+/.test(t)), JSON.stringify(r.txt));
   // P1.4 building screen: description spoken not shown, <= 4 tiles at first, one more after trying them all, no word race in the kid menu
   r = await p.evaluate(() => { const T = window.TAL; const b = T.BUILD.find(x => x.id === 'read'); window.__said = []; T.openBuilding(b);

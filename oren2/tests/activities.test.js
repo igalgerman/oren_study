@@ -41,7 +41,7 @@ const S={
   'mus2-rhythm':OPENED,
   'mus3-copy':OPENED,
   'mus3-song':OPENED,
-  'chess-board':OPENED,
+  'chess-board':OPENED,'games-hub':OPENED,   /* #2208: hub only, played in chess4.test.js */
   'chess-world':OPENED,'chess-duo':OPENED,'chess-daily':OPENED,   /* #1750: played in chess4.test.js */
   'sky-sun':OPENED,
   'sky-planets':OPENED,

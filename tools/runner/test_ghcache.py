@@ -985,3 +985,13 @@ B.STATE.unlink(missing_ok=True)
 print("ok #1610 slow mode: a ready PR merges in the same run, a Tier R PR waits for the merge-OK")
 
 print("ALL ghcache tests passed")
+
+# #2185: the guard reads the LIVE remaining count: an old low GraphQL answer is superseded by a newer rate_limit reading, a newer low answer still counts
+import budget as B2
+B2.STATE.unlink(missing_ok=True)
+B2.observe_gql("app", 1000, 5000, None, now=NOW)                 # stale: 20 % left (answer)
+B2.observe("app", 4900, 5000, now=NOW + 60)                      # fresh rate_limit reading a minute later: 98 %
+assert B2.pct("app", NOW + 61) == 98 and B2.level("app", NOW + 61) == "normal", B2.pct("app", NOW + 61)
+B2.observe_gql("app", 1000, 5000, None, now=NOW + 70)            # a newer real answer is low again: it counts
+assert B2.pct("app", NOW + 71) == 20, B2.pct("app", NOW + 71)
+print("ok #2185 live remaining count")
