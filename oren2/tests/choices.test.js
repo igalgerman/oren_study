@@ -189,9 +189,9 @@ const NIK = /[ְ-ׇּׁׂ]/;
     await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.q = []; });
     await leaveMid(out); await sleep(300);
     ok('home still has ONE big play (no extra button)', JSON.stringify(await bigs()) === JSON.stringify(['go']), JSON.stringify(await bigs()));
-    ok('left in the middle (outside the path): the big play returns to exactly that activity', (await play()).slice(0, 1)[0] === out);
+    ok('#2256 left in the middle (outside the path): the big play does not return to it, the path goes on', (await play()).slice(0, 1)[0] === ids[0]);
     // a finished one: it goes on with the path as before
-    await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; const d = window.TAL.dailyEnsure(); d.done = [0, 0, 0]; d.q = []; window.OREN.showMap(); }); await sleep(200);
     await p.evaluate(id => { const DL = window.DAYLOG; if (DL.cur()) DL.end('b'); DL.begin(id); DL.end('c', 2); window.OREN.showMap(); }, out); await sleep(200);
     const nextOpen = () => p.evaluate(() => { const d = window.TAL.dailyEnsure(); return d.t[d.done.findIndex(x => !x)]; });
     const exp1 = await nextOpen();
@@ -205,7 +205,7 @@ const NIK = /[ְ-ׇּׁׂ]/;
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
     await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.done = [0, 0, 0]; d.q = []; });
     await leaveMid(ids[2]); await sleep(300);
-    ok('left in the middle (a path mission that is not the first open one): the big play opens that very mission, as a path step', (await play())[0] === ids[2]);
+    ok('#2256 left in the middle (a path mission that is not the first open one): the big play offers the OTHER open step first, not the same mission', (await play())[0] === ids[0]);
     // the LAST line decides (a parent skip / new day / break after it), and a quick exit (#732, daily.q) is not resumed
     const reset = () => p.evaluate(() => { document.querySelector('#ov').hidden = true; const d = window.TAL.dailyEnsure(); d.done = [0, 0, 0]; d.q = []; window.OREN.showMap(); }); await reset(); await sleep(200);
     await leaveMid(ids[2]); await sleep(200);
@@ -220,13 +220,50 @@ const NIK = /[ְ-ׇּׁׂ]/;
     const lvr = await p.evaluate(async () => { const O = window.OREN; const lv = O.ALLLV[0]; window.__lv = null; O.startLevel = l => { window.__lv = l.id; }; const DL = window.DAYLOG; if (DL.cur()) DL.end('b');
       const d = window.TAL.dailyEnsure(); d.t = ['rw:add']; d.done = [0]; d.q = []; DL.add(O.today(), [600, 'lv:' + lv.id, 0, 1, 4, 0, 'q']); O.showMap(); return lv.id; }); await sleep(300);
     await p.locator('#sHome .bigbtn.huge').click({ force: true }).catch(() => {}); await sleep(300);
-    ok('a math level left in the middle: the big play starts that level again', (await p.evaluate(() => window.__lv)) === lvr, String(await p.evaluate(() => window.__lv)));
+    ok('#2256 a math level left in the middle, math not in the path: the big play does not restart that level, the path goes on', (await p.evaluate(() => window.__lv)) !== lvr, String(await p.evaluate(() => window.__lv)));
+    // math open in the path with another step open: the other step first, the level stays open after it
+    await p.evaluate(async ([lvr, ids]) => { const O = window.OREN, DL = window.DAYLOG; document.querySelector('#ov').hidden = true; window.__lv = null; window.__ran.length = 0; if (DL.cur()) DL.end('b');
+      const d = window.TAL.dailyEnsure(); d.t = ['math', ids[0]]; d.done = [0, 0]; d.q = []; d.bs = 0; DL.add(O.today(), [602, 'lv:' + lvr, 0, 1, 4, 0, 'q']); O.showMap(); }, [lvr, ids]); await sleep(300);
+    await p.locator('#sHome .bigbtn.huge').click({ force: true }).catch(() => {}); await sleep(400);
+    ok('#2256 a math level left early, another step open: the other step is offered first, the level stays open after it', await p.evaluate(ids => window.__ran[0] === ids[0] && window.__lv === null && window.TAL.dailyEnsure().t.includes('math'), ids));
     // an earlier day does not count
     await reset(); await sleep(100);
     await p.evaluate(ids => { const O = window.OREN; O.save.alog[O.today()].e = []; const prev = new Date(Date.now() - 864e5), k = prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0') + '-' + String(prev.getDate()).padStart(2, '0');
       O.save.alog[k] = { a: {}, s: 0, k: {}, e: [[600, ids[2], 0, 0, 3, 0, 'q']] }; const d = window.TAL.dailyEnsure(); d.t = ids.slice(0, 3); d.done = [0, 0, 0]; d.q = []; O.showMap(); }, ids); await sleep(200);
     ok('the big play never returns to an activity of an earlier day', (await play())[0] === ids[0]);
     await p.context().close(); }
+
+  // ---------- 8. #2256 synthetic saves: completed, skipped, left early, reloaded; the other choice after an early exit; a step advances once ----------
+  { const p = await open();
+    await p.evaluate(STUB); const ids = await p.evaluate(PATH);
+    const st = () => p.evaluate(() => { const d = window.TAL.dailyEnsure(); return { t: d.t.slice(), done: d.done.slice() }; });
+    const reset = () => p.evaluate(() => { document.querySelector('#ov').hidden = true; const d = window.TAL.dailyEnsure(); d.done = d.t.map(() => 0); d.q = []; window.OREN.showMap(); });
+    const leaveMid = id => p.evaluate(id => { const DL = window.DAYLOG, O = window.OREN; if (DL.cur()) DL.end('b'); DL.begin(id); DL.cur().n = 3; O.showMap(); }, id);
+    const play = async () => { await p.evaluate(() => { window.__ran.length = 0; }); await p.locator('#sHome .bigbtn.huge').click({ force: true }); await sleep(400); return p.evaluate(() => window.__ran.slice()); };
+    // left early (first step): the big play starts the OTHER open step, the left one stays open right after it
+    await leaveMid(ids[0]); await sleep(200);
+    ok('#2256 left early: the big play starts the other choice, not the same activity', (await play())[0] === ids[1]);
+    let s0 = await st(); ok('#2256 left early: the left mission stays open in the path (not lost, path length same)', s0.t.length === 3 && s0.t.includes(ids[0]) && s0.done.join() === '1,0,0' && s0.t[s0.done.indexOf(0)] !== ids[1], JSON.stringify(s0));
+    // nothing else open: a fresh mission replaces it, the path does not grow
+    await reset(); await p.evaluate(ids => { const d = window.TAL.dailyEnsure(); d.done = [1, 1, 0]; d.t = ids.slice(0, 3); }, ids); await leaveMid(ids[2]); await sleep(200);
+    const r1 = await play(); s0 = await st();
+    ok('#2256 left early, nothing else open: a different mission is offered, the path does not grow', r1.length >= 1 && r1[0] !== ids[2] && s0.t.length === 3, JSON.stringify([r1, s0]));
+    // completed: advances exactly once, also when finished twice and after a reload
+    await reset(); await p.evaluate(() => window.TAL_step(0)); await sleep(300);
+    await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(), id = d.t[0]; T.record(id, 2); T.record(id, 2); }); await sleep(200);
+    s0 = await st(); ok('#2256 a completed step advances the path exactly once (even if recorded twice)', s0.done.filter(x => x === 1).length === 1 && s0.done[0] === 1, JSON.stringify(s0));
+    /* a reload: the same browser storage opened in a fresh page (the open() helper wipes storage on every load, so seed it from a snapshot) */
+    const snap = await p.evaluate(() => JSON.stringify(Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)]))));
+    await p.context().close();
+    const ctx2 = await b.newContext(L.VIEWPORT); await ctx2.addInitScript(sn => { const o = JSON.parse(sn); try { Object.keys(o).forEach(k => localStorage.setItem(k, o[k])); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; }, snap);
+    const p2 = await ctx2.newPage(); p2.on('pageerror', e => errs.push(e.message)); await p2.goto(L.URL); await L.noCoach(p2); await p2.waitForFunction(() => window.TAL && window.TAL.S); await sleep(500);
+    const st2 = () => p2.evaluate(() => { const d = window.TAL.dailyEnsure(); return { t: d.t.slice(), done: d.done.slice() }; });
+    const s1 = await st2(); ok('#2256 after a reload the completed step is still done once and the next step is the next one', s1.done.filter(x => x === 1).length === 1 && s1.t.join() === s0.t.join(), JSON.stringify([s0, s1]));
+    // skipped (put aside, done=2) never counts as completed and is not offered again
+    await p2.evaluate(() => { const d = window.TAL.dailyEnsure(); d.done[1] = 2; window.OREN.showMap(); }); await sleep(300);
+    const nx = await p2.evaluate(() => { const d = window.TAL.dailyEnsure(); return d.t[d.done.findIndex(x => !x)]; });
+    ok('#2256 a skipped step is not completed and the path goes on to the next open one', nx === s1.t[2] && (await st2()).done.join() === '1,2,0', nx);
+    await ctx2.close(); }
 
   ok('no page errors', errs.length === 0, errs.join(' | ').slice(0, 300));
   await b.close(); L.finish('choices', res);
