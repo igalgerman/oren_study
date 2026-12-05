@@ -93,6 +93,7 @@ universe 60               # #1225 G2: three short page loads (the id lists, no w
 moments-desktop 30         # #680 surprise + #1011 riddle: 33 faked play days (home redrawn each), the card, the evening clock, 7 broken saves: ~12 s alone
 moments-phone 30           # same file on the phone viewport
 drop 30                   # #2240 private file drop on the worker: write key, dot read key, expiry, no text in logs (worker + fake D1, no browser): ~2 s
+trace 60                 # #2350 tracing: 22 letters x 3 walks (stray stroke, missing part, buttons) + 1 save check, one page: ~15 s
 typelog-desktop 60        # #2254 typing lesson log: start, finish, again, invite, early exit, reload (4 real waits of ~1.3 s + 2 invites of ~2.8 s): ~25 s
 typelog-phone 60          # same file on the phone viewport
 timelimit-desktop 90        # #2264 adds a reload/resume regression block (second browser context): ~40 s alone
