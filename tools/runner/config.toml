@@ -22,6 +22,8 @@ governor_inputs_fix = true       # #1220: false = the old governor inputs (weigh
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
 governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the floor). N > 0 and no usage.json at all or older than 2 h (runner off the PC, no panel): a fixed N lanes (within the ceiling and the ready work); a fresh reading = normal pacing at the next pass
+auto_lanes = true             # #2412: lanes are automatic and week-only (auto_lanes.py: soft daily limit 16-18% of the week, target auto_week_goal); the lane override is ignored. false = the old measured-cost + override rules
+auto_week_goal = 99            # #2412: owner target: the week ends at about this %
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 ai_governor = true              # #1137 break-glass: false = no AI overlay on the lane plan (the core plan + your --lanes-mode override alone)
