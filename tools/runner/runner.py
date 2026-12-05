@@ -3427,7 +3427,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        text, why = fix_points(text, None if (text or "").strip() else failing_check_points(pr))
+        text, why = fix_points(text, None if (text or "").strip() else failing_check_points(pr), latest=latest_fix_verdict(pr))
         if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
@@ -3510,10 +3510,11 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
 
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
 
-def fix_points(review_text, failing=None, max_lines=None):
+def fix_points(review_text, failing=None, max_lines=None, latest=""):
     """#1997: the points of a fix round. Reviewer points win; with none, the failing checks: [(name, log text)] -> each name + the last `max_lines` log
     lines (through the secret and kid-name filter). -> (points, why): points '' = no fix round, `why` is the one log line."""
     if (review_text or "").strip(): return review_text, ""
+    if (latest or "").strip(): return latest, ""                      # the PR's own latest `VERDICT: FIX` comment (ORCH 5 Dec)
     if not failing: return "", "no fix round sent: no reviewer points and no failing checks"
     n = max_lines or FIX_TAIL_LINES
     parts = []
@@ -3521,6 +3522,13 @@ def fix_points(review_text, failing=None, max_lines=None):
         tail = "\n".join(redact(scrub.scrub(log or "")).splitlines()[-n:])
         parts.append(f"CI check failed: {name}\n{tail}".rstrip())
     return "No reviewer points; the CI checks failed. Fix their real cause:\n" + "\n\n".join(parts), ""
+
+def latest_fix_verdict(pr, log=None):
+    """The body of the latest trusted `VERDICT: FIX` PR comment (the points of the round), '' when the latest verdict is not a FIX or on any read problem."""
+    try: cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+    except (ValueError, TypeError, AttributeError): return ""
+    line, body = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])
+    return redact(scrub.scrub(body)) if parse_verdict(line)[0] == "fix" else ""
 
 def failing_check_points(pr, log=None):
     """#1997: [(check name, log tail text)] of the failing checks of PR `pr` (`gh pr checks`, `gh run view --log-failed`); [] on any read problem."""
@@ -4385,7 +4393,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
-                rv = verdict = red0 or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+                rv = verdict = red0 or latest_fix_verdict(pr) or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc
                 stat(n, lane, "precheck_fix")     # #2054: reviews the pre-check bounced
