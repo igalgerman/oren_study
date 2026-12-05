@@ -40,9 +40,12 @@ r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] 
 (RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 1, "until": T + 5 * 3600}), encoding="utf-8")
 R.CFG["auto_lanes"] = False      # #2412: with automatic lanes the override is ignored; this checks the override line itself
 signals(T + 800, 4)      # hold: the gate keeps its count
+gv_auto = R.governor_pass(3, now=T + 780, ready=30, running=run); assert gv_auto["lanes"] > 1, gv_auto["lanes"]    # #2412: auto lanes ignore the file
+_auto = R.CFG.get("auto_lanes"); R.CFG["auto_lanes"] = False      # #2448: the override path is tested with auto lanes off (auto ignores it, so the test no longer depends on the CI gate)
 gv2 = R.governor_pass(3, now=T + 800, ready=30, running=run)
 ch = changes(); assert gv2["lanes"] == 1 and ch[-1]["new"] == 1 and ch[-1]["rule"].startswith("owner override"), (gv2["lanes"], ch)
 r2 = ticks()[-1]; assert r2["cap"] == "lanes 1" and r2["cap_expiry"].startswith("at ") and r2["allowed"] == 1, r2
+R.CFG["auto_lanes"] = _auto if _auto is not None else True
 assert G._cap({"mode": "fast"}, T)[1].startswith("NO EXPIRY")                       # a cap without an expiry is called out
 # the same decision again: a tick but NO new change line
 n = len(changes()); R.governor_pass(3, now=T + 1100, ready=30, running=run); assert len(changes()) == n
