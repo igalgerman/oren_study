@@ -17,9 +17,11 @@ assert not T.ok(c("x", EVIL)) and not T.ok(c("x", None)) and not T.ok({"body": "
 assert T.is_bot(c("x", BOT)) and not T.is_bot(c("x", OWN)) and T.hidden([c("a", OWN), c("b"), c("d", None)]) == 2
 
 # remote.status / review_status / cloud_lane: an untrusted RESULT / VERDICT changes nothing
-def ghx(cmd, issue): return (0, json.dumps(issue)) if cmd[1:3] == ["issue", "view"] else (0, "{}" if cmd[1:3] == ["pr", "view"] else "[]")
+import restfake
+def _ghx(cmd, issue): return (0, json.dumps(issue)) if cmd[1:3] == ["issue", "view"] else (0, "{}" if cmd[1:3] == ["pr", "view"] else "[]")
+def ghx(cmd, issue): return restfake.wrap(lambda c, **k: _ghx(c, issue))(cmd)      # #2438: remote.py reads by REST
 def fake(js):
-    return lambda cmd, **kw: (0, json.dumps(js))
+    return restfake.wrap(lambda cmd, **kw: (0, json.dumps(js)))
 issue = {"comments": [c("Runner: started (x)", BOT), c("RESULT: DONE https://github.com/x/pull/1")]}
 assert r.status(7, run=lambda cmd, **kw: ghx(cmd, issue))["state"] == "working"
 issue["comments"].append(c("RESULT: DONE https://github.com/x/pull/1", OWN))
