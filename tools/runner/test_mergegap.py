@@ -121,3 +121,17 @@ assert len(alarms) == 1, alarms
 cards, calls, alarms = tr_tick([tp(100)], g)                                     # 100 min: no alarm yet
 assert alarms == [], alarms
 print("ok #1472 merge gap")
+
+# ---- #2272: merge-in-Actions mode: a clean green PR waiting 30+ min raises exactly ONE alert (plain words + who acts), never merges here ----
+def actions_tick(prs, state=False):
+    calls, alarms = [], []
+    path = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
+    gh = lambda *a: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW, where="actions")
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW + 300, where="actions")   # next tick: no repeat
+    return calls, alarms
+calls, alarms = actions_tick([pr(1, ago=45)])
+assert calls == [] and len(alarms) == 1, (calls, alarms)
+assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merged" in alarms[0][2], alarms
+calls, alarms = actions_tick([pr(2, ago=20)])
+assert calls == [] and alarms == [], alarms                                                   # under 30 min: quiet
