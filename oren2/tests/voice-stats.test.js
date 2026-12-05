@@ -14,6 +14,7 @@ const HTML = fs.readFileSync(L.PAGE, 'utf8');
 const INIT = () => {
   try { localStorage.clear(); } catch (e) {}
   window.__vsTest = true;
+  window.__logGap = 1e9;   // #2268 CI: the play-log send (every 60 s) empties the event buffer the checks read; on a slow box it fired mid-check (retry / clip cut lost)
   // #397 __aev: every voice start / natural end / cut (stopped while speaking), browser voice and Google audio alike
   window.__aev = [];
   const fake = { log: [], speaking: false, cur: null, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {},
