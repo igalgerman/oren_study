@@ -359,7 +359,7 @@ function runCapture(back){lesson('chess-capture','מָה אֶפְשָׁר לֶא
 function mover(el,getPos,o){let sel=null;const draw=extra=>paint(el,getPos().b,Object.assign({sel,dots:sel!=null&&o.dots?new Set(legal(getPos(),sel).map(m=>m.t)):null,chk:inCheck(getPos())?kingSq(getPos().b,getPos().t):null,last:o.last&&o.last(),hint:o.hint&&o.hint()},extra||{}));
   el.onclick=e=>{const c=e.target.closest('.cq');if(!c||o.locked())return;const s=+c.dataset.s,p=getPos();
     if(side(p.b[s])===p.t){sel=s;sfx.pop(1);draw();return;}
-    if(sel==null)return;const ps=pseudo(p,sel).filter(m=>m.t===s);const lg=legal(p,sel).filter(m=>m.t===s);
+    if(sel==null){if(o.dead)o.dead(s);return;}const ps=pseudo(p,sel).filter(m=>m.t===s);const lg=legal(p,sel).filter(m=>m.t===s);
     const m=lg.find(x=>!x.pr||x.pr.toUpperCase()==='Q');const from=sel;sel=null;o.onMove(m||null,ps.length>0,from,s);};
   return {draw,select:s=>{sel=s;draw();},get sel(){return sel;}};}
 
@@ -580,6 +580,8 @@ const TACT_ACTS=TACT.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run
 /* ---------- #1749 part 3: checkmate patterns and simple endgames with the friend coach (6 chapters). The kid plays white against the defending bot (defend()); only moves that keep a forced win are accepted ---------- */
 const EP=a=>a.map(([f,m,tip])=>({fen:f+' w - -',sol:m,tip:tip||''}));
 const OPP='שְׁנֵי הַמְּלָכִים עוֹמְדִים פָּנִים אֶל פָּנִים. הַמֶּלֶךְ שֶׁלִּי צָרִיךְ לָלֶכֶת לִפְנֵי הָרַגְלִי, וְרַק אַחַר כָּךְ הָרַגְלִי רָץ.';
+/* #2275 a tap on an empty or black square before any piece is chosen is not silent any more (chess-qmate) */
+const DEAD_MSG='בְּחַר קֹדֶם כְּלִי לָבָן.';
 const STALE_MSG='הוֹפּ! לַמֶּלֶךְ הַשָּׁחֹר אֵין שׁוּם מַהֲלָךְ, וְזֶה פָּט: תֵּיקוּ. זֶה בְּסֵדֶר, כָּל אֶחָד לוֹמֵד כָּךְ! נַחְזֹר אָחוֹרָה וְנִמְצָא מַהֲלָךְ אַחֵר.';
 const ENDG=[
  {id:'chess-backrank',name:'מָט בַּשּׁוּרָה הָאַחֲרוֹנָה',icon:'R',done:'אַלּוּף הַמָּט בַּשּׁוּרָה הָאַחֲרוֹנָה!',
@@ -631,7 +633,7 @@ function endTask(ch,pz){return (wrap,done)=>{const p0=fromFEN(pz.fen),goal=ch.go
   const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
   prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
   const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();paint(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
-  const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,onMove:m=>{
+  const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,dead:ch.id==='chess-qmate'?()=>{sfx.no();msg.textContent=DEAD_MSG;}:null,onMove:m=>{
     if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
     const a=make(p,m);
     if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;coachSay(STALE_MSG);
@@ -738,7 +740,7 @@ function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail(
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'cur',{get:()=>CUR});
