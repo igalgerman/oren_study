@@ -202,7 +202,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
     const ex=h('div','hintbox');ex.hidden=true;wrap.appendChild(ex);card.classList.add('flashin');
     /* #54 one help button: clue, then the answer with its explanation (the question ends like after two mistakes) */
-    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
+    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap,q);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
   /* #616 the kid skipped this question: not a failure (no wrong count, no level note, no gems); a bank item is due again in 1 day (#360), and it was asked today (dayQ) */
   const skipQ=q=>{if(lock||qs[i]!==q||!wrap.isConnected)return false;lock=true;if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,false,false);}catch(e){}if(window.HELP&&HELP.stop)HELP.stop();next();};
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
@@ -418,6 +418,11 @@ const storyHelp=lv=>{const r=O.readHelp?O.readHelp():{m:'try',w:25};
   if(r.m==='alone')return {band:'alone',line:null,all:null,wrong:['line','all']};
   const b=helpOf(lv);return b.all==null?b:Object.assign({},b,{line:b.line&&r.w,all:b.band==='low'?Math.round(r.w*.4):r.w});};
 /* #731 story chapters: n lines -> [[from,to],...]; up to 4 lines stay one chapter, longer ones are cut in pieces of at most 3 lines */
+/* #2389 the sentence of a story that answers a why-question: the line sharing the most words with the right answer (nikud, tags and a one-letter prefix ignored); -1 = none shares a word */
+const WPL=s=>String(s).replace(/<[^>]*>/g,' ').replace(/[\u0591-\u05C7]/g,'');
+T.isWhy=pr=>/^\s*(לָמָּה|מַדּוּעַ|מדוע)(\s|$)/.test(String(pr).replace(/<[^>]*>/g,' '));
+T.whyJump=(lines,ans)=>{const W=s=>WPL(s).split(/[^א-ת]+/).filter(x=>x.length>1),pre=w=>w.length>3&&/^[הובכלמש]/.test(w)?w.slice(1):w,STOP=new Set(['כי','של','עם','את','לא','על','אל','הוא','היא','הם','גם','כדי']);
+  const aw=new Set(W(ans).filter(x=>!STOP.has(x)).flatMap(x=>[x,pre(x)]));let best=-1,bs=0;lines.forEach((l,i)=>{const s=[...new Set(W(l).map(pre))].filter(x=>aw.has(x)).length;if(s>bs){bs=s;best=i;}});return best;};
 T.storyChapters=n=>{if(n<=4)return [[0,n]];const k=Math.ceil(n/3),out=[];let a=0;for(let i=0;i<k;i++){const b=a+Math.ceil((n-a)/(k-i));out.push([a,b]);a=b;}return out;};
 const STORY_SAY='קְרָא אֶת הַסִּפּוּר, וְאַחַר כָּךְ עוֹנִים עַל שְׁאֵלוֹת.';
 const storyLv=()=>{try{const R=window.READBANK2;return R&&R.level?R.level('story')|0||1:1;}catch(e){return 1;}};
@@ -451,11 +456,14 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
     const upd=()=>{if(!pg.isConnected)return;pg.classList.toggle('noline',!shows('line'));rd.hidden=!shows('all');};
     upd();[help.line,help.all].forEach(sec=>{if(sec==null)return;const left=D(sec*1000)-(Date.now()-ss.t0);if(left>0)setTimeout(upd,left+30);});
     return pg;}
-  const peek=wrap=>{const s=wrap.parentNode,say0=O.sayNow;try{O.track&&O.track('peek',{m:o.id});}catch(e){}/* #1926 */O.hush();wrap.hidden=true;const box=h('div','stpeek');s.appendChild(box);O.sayNow='';
+  /* #2389 the story's why-question (the first "why?", once per story): the 📖 opens the story with the sentence that answers it lit and in view (no new button); other questions open the story as before */
+  const peek=(wrap,qq)=>{const s=wrap.parentNode,say0=O.sayNow;try{O.track&&O.track('peek',{m:o.id});}catch(e){}/* #1926 */O.hush();wrap.hidden=true;const box=h('div','stpeek');s.appendChild(box);O.sayNow='';
     const bk=h('button','bigbtn stback',ICON.play+'<span>הַמְשֵׁךְ</span>');bk.onclick=()=>{T.readStop&&T.readStop();box.remove();wrap.hidden=false;O.sayNow=say0;};
-    page(box,bk);s.scrollTop=0;};
+    const pg=page(box,bk);s.scrollTop=0;
+    if(qq&&qq.jump>=0){const ln=pg.querySelector('.sl[data-i="'+qq.jump+'"]');if(ln){ln.classList.add('cur');pg.dataset.jump=qq.jump;try{ln.scrollIntoView({block:'center'});}catch(e){}}}};
+  const wj=o.q.findIndex(q=>T.isWhy(q.pr)),wjLine=wj<0?-1:o.q[wj].ev>=0?o.q[wj].ev:T.whyJump(o.vl||o.lines,o.q[wj].a);
   const questions=()=>{O.hush();T.readStop&&T.readStop();quiz({id:o.id,title:o.name,bg:'final',back:o.qback||o.back,n:o.q.length,
-    gen:i=>{const q=o.q[i];/* the index, not a counter: "again" restarts at 0 (#350) */const opts=shuffle([q.a,...q.ds]);return {pr:`<div class="sent">${q.pr}</div>`,opts,ans:opts.indexOf(q.a),cls:'tx',say:q.say,key:q.pr};},
+    gen:i=>{const q=o.q[i];/* the index, not a counter: "again" restarts at 0 (#350) */const opts=shuffle([q.a,...q.ds]);return {pr:`<div class="sent">${q.pr}</div>`,opts,ans:opts.indexOf(q.a),cls:'tx',say:q.say,key:q.pr,jump:wj===i?wjLine:-1};},
     onWrong:()=>{ss.wrong=true;},end:err=>{if(o.end)o.end(err,ss.heard);},side:{lbl:'📖 <span>לַסִּפּוּר</span>',open:peek}});};
   O.setScreen('sTal','final',o.back);T.hudT('סִפּוּר');const s=$('#sTal');s.innerHTML='';
   /* #420: "words we will meet": 2-3 hard words of the story with a picture, a tap says the word */
