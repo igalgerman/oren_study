@@ -761,4 +761,32 @@ crash = {**cut, "beat": RS - 500}
 for k in range(4): B.watch(RS + 1000 + k * 200, crash, st, alarm=w.alarm, restart=w.restart, self_restart=RS)
 assert w.restarts == 3 and any("restart loop" in a for a in w.alarms), "real crashes still count and still alarm"
 print("ok #2047")
+
+# ---------- #2194 per-topic channel switch ----------
+import slack_cutover as CUT
+class CApi:
+    def __init__(s, member=True, readback=True, dot=True): s.member, s.rb, s.dot, s.sent = member, readback, dot, []
+    def is_member(s, ch): return s.member
+    def post(s, ch, t): s.sent.append(ch); return f"{len(s.sent)}.5"
+    def read(s, ch, ts): return [{"ts": ts, "text": CUT.TEST_LINE + CUT.LIVE_LINE}] if s.rb else []
+    def dot_answered(s, ch, since): return s.dot
+OLD, NEW, T0 = "COLD000001", "CNEW000001", 1000.0
+clk = [T0]; lg = []
+def go(api, st, topic="owner-ask", new=NEW, apply=True, wait=10):
+    lg.clear(); return CUT.run(api, st, topic, new, OLD, apply=apply, clock=lambda: clk[0], sleep=lambda s: clk.__setitem__(0, clk[0] + s), wait_s=wait, log=lg.append)
+cfg = {"slack": {"channels": {"owner-ask": NEW}}}
+assert CUT.configured(cfg, "owner-ask") == NEW and CUT.configured({}, "owner-ask") == "", "per-topic value from the (local) config"
+for api, topic, new, why in ((CApi(), "bogus", NEW, "unknown topic"), (CApi(), "owner-ask", "nope", "unknown channel value"), (CApi(member=False), "owner-ask", NEW, "not in the channel")):
+    st = {}; assert go(api, st, topic, new) == "refused" and not api.sent and not st and why in lg[0], f"refused: {why}"
+st = {}; api = CApi(); assert go(api, st, apply=False) == "checked" and not api.sent and not st, "--check writes and switches nothing"
+st = {}; api = CApi(); assert go(api, st) == "switched" and CUT.post_channel(st, "owner-ask") == NEW and len(api.sent) == 2, "steps a-d ok: switched, test + live line"
+assert CUT.read_channels(st, "owner-ask", clk[0] + 3600) == [NEW, OLD], "old channel still read within 24 h"
+assert CUT.read_channels(st, "owner-ask", clk[0] + CUT.OVERLAP_S + 1) == [NEW], "and not after"
+for bad, name in ((CApi(readback=False), "read-back"), (CApi(dot=False), "no dot answer")):
+    st = {}; r = go(bad, st); assert r == "rolled-back" and CUT.post_channel(st, "owner-ask") == OLD, f"rollback on {name}"
+    assert "rolled back" in lg[-1] and CUT.read_channels(st, "owner-ask", clk[0] + 60) == [OLD, NEW], "after rollback the new channel is still read 24 h"
+assert not any(KID in l or CUT.LIVE_LINE in l or CUT.TEST_LINE in l for l in lg), "no message text or name in the log"
+st = {}; go(CApi(), st); b = B.Bridge(OWNER, lambda r, t: 0, lambda r: None); b.cutover_channel = lambda t: CUT.post_channel(st, t)
+assert b.cutover_channel("owner-ask") == NEW and b.cutover_channel("news") == "", "bridge posts a switched topic to its new channel"
+print("ok #2194")
 print("OK slack_bridge")

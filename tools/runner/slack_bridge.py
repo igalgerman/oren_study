@@ -253,6 +253,7 @@ class Bridge:
         self.tasks = None            # #1867 tiers.DotTasks: for-dot issues = threads in factory-to-dot, the dot's replies, idle alarm
         self.dot_channel = ""        # #1884 id of the private factory-to-dot channel (the factory and the owner ask the dot; set by the glue from the private folder, never committed)
         self.dot_from_channel = ""   # #2010 id of the private factory-from-dot channel (the dot asks and reports to the owner and the factory)
+        self.cutover_channel = lambda topic: ""      # #2194 channel the owner switched `topic` to (slack_cutover.post_channel); "" = never switched
         self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
@@ -566,7 +567,7 @@ class Bridge:
         while rt["queue"] and rt["tokens"] >= 1:
             topic, text, _h = rt["queue"].pop(0); rt["tokens"] -= 1
             try:
-                chan = self.dot_channel if topic == "dot" else (self.owner_channel or self.dot_from_channel) if topic == "owner-ask" else self.owner_channel if topic == "news" and self.owner_channel and text.startswith(f"<@{self.owner_id}> ") else self.api_topics.ensure(topic)
+                chan = self.cutover_channel(topic) or (self.dot_channel if topic == "dot" else (self.owner_channel or self.dot_from_channel) if topic == "owner-ask" else self.owner_channel if topic == "news" and self.owner_channel and text.startswith(f"<@{self.owner_id}> ") else self.api_topics.ensure(topic))
                 ts = self.post(chan, text)
                 v = _P.verify(self, chan, [ts], [text])      # #2076 read after write for every post
                 if v: self.outlog(f"out post {topic} {v} ts={ts}"); (self.flag("out:not-verified") if v.startswith("NOT VERIFIED") else None)
