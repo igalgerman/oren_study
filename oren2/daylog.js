@@ -49,7 +49,7 @@ DL.begin=begin;DL.end=end;DL.cur=()=>cur;
 /* a story adds its details to its line (#355): x = {t: title, g: goal, lv: story level, r: 'a' read alone · 'l' listened}; the object is filled in while he plays */
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
-function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q');
+function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q',0,'next');
   const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?t-x.sec*1000:t,x&&x.sc,'done');add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
 O.on('tlDone',(id,st,x)=>done(id,st!=null?st:((T.S().tl[id]||{}).s|0),x));
 O.on('levelDone',(lv,st)=>{if(lv&&lv.id)done('lv:'+lv.id,st);});

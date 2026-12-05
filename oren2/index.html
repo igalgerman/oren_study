@@ -10922,7 +10922,7 @@ const rhyLessons=()=>['mus-len',...(RHY[ST().rhy-1].vals.includes('e')?['mus-len
 const rhyRun=back=>lesson('rhy',rhyQs(),back);
 const readRun=back=>lesson('read',readQs(),back);
 const THEORY=['mus2-read','mus2-ear','mus2-rhythm','mus2-melody','mus-rhythm'];   /* mus-rhythm: the older drum round reads note symbols */
-const START={hl:back=>lesson('hl',hlQs(),back),cp:back=>lesson('cp',cpQs(),back),mem:back=>lesson('mem',memQs(),back),song:back=>lesson('song',[{k:'song'}],back),read:back=>LN?LN.first('mus-staff',back,()=>readRun(back)):readRun(back),ear:back=>LN?LN.first('mus-ear',back,()=>lesson('ear',earQs(),back)):lesson('ear',earQs(),back),rhy:back=>LN?LN.first(rhyLessons(),back,()=>rhyRun(back)):rhyRun(back),mel:back=>lesson('mel',melQs(),back)};
+const START={hl:back=>lesson('hl',hlQs(),back),cp:back=>lesson('cp',cpQs(),back),mem:back=>lesson('mem',memQs(),back),song:back=>lesson('song',[{k:'song'}],back),read:back=>LN?LN.first('mus-staff',back,()=>readRun(back)):readRun(back),ear:back=>LN&&/^hl-/.test(EAR[ST().ear-1])?LN.first('mus-ear',back,()=>lesson('ear',earQs(),back)):lesson('ear',earQs(),back)/* #1078 the explanation is about high / low: only on those levels */,rhy:back=>LN?LN.first(rhyLessons(),back,()=>rhyRun(back)):rhyRun(back),mel:back=>lesson('mel',melQs(),back)};
 
 /* ---------- registration + parent info ---------- */
 const ICONS={hl:()=>'<span style="font-size:34px">🐦🐻</span>',cp:()=>'<span style="font-size:34px">🥁</span>',mem:()=>`<span class="m2ico">${MEMKEYS.map(st=>`<i style="background:${NCOL[st]}"></i>`).join('')}</span>`,song:()=>'<span style="font-size:34px">🎹</span>',read:()=>staffSVG([{i:4,d:'q'}],{minW:96,cls:'mini'}),ear:()=>'<span style="font-size:34px">👂</span>',rhy:()=>staffSVG([{i:0,d:'e',beam:'s'},{i:0,d:'e',beam:'e'},{i:0,d:'q'}],{one:true,cls:'mini'}),mel:()=>staffSVG([{i:0,d:'q'},{i:2,d:'q'},{i:4,d:'q'}],{cls:'mini'})};
@@ -15357,7 +15357,7 @@ DL.begin=begin;DL.end=end;DL.cur=()=>cur;
 /* a story adds its details to its line (#355): x = {t: title, g: goal, lv: story level, r: 'a' read alone · 'l' listened}; the object is filled in while he plays */
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
-function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q');
+function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q',0,'next');
   const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?t-x.sec*1000:t,x&&x.sc,'done');add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
 O.on('tlDone',(id,st,x)=>done(id,st!=null?st:((T.S().tl[id]||{}).s|0),x));
 O.on('levelDone',(lv,st)=>{if(lv&&lv.id)done('lv:'+lv.id,st);});
