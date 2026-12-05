@@ -6,7 +6,9 @@ Usage: python tools/runner/merge.py <pr>
 owner answer): with config `merge_where = "actions"` it applies the runner's rules (merge_rules.review_refusal: VERDICT PASS for the head, TEST: PASS
 for T1+, tests green, not draft; then runner.merge_block: no-automerge / blocked / owner-merge unless the owner's merge-OK, owner gate, trusted
 authors) and squash-merges with --match-head-commit (the workflow's App token, so the push workflows start). `merge_where = "pc"` (default): does nothing.
-`--all` (the 15-minute schedule backstop) tries every open, non-draft PR. Exit: 0 merged / nothing to do, 1 not ready (REFUSED line, no merge; also a head
+`--all` (the 15-minute schedule backstop) tries every open, non-draft PR.
+#1827 (3): the merge job never runs PR code. `merge.py --merged-tests <--all | --pr n | --issue n ...>` runs in the separate `merged-tools` job (no App token, no secrets) and prints
+`result=<json>` {pr: {sha, why}} of the PRs whose tools tests FAIL on the PR merged with main (merged_tests.py); the merge job reads it from env MERGED_TESTS and refuses those heads. Exit: 0 merged / nothing to do, 1 not ready (REFUSED line, no merge; also a head
 that moved or a PR merged a moment earlier), 2 bad usage, 3 the merge itself failed.
 """
 import json, re, sys
@@ -48,7 +50,8 @@ def merge_pr(pr, gh=None, block=None, direct=False, sha=None):
 
 def merge_in_actions(pr, gh=None, tests=None):
     """#862: (rc, line) for one PR in the merge workflow. 'pc' mode: nothing (the runner on the PC merges).
-    #1827 (3): after the review rules and before the squash, the tools tests run on the PR MERGED with main (merged_tests.refusal); `tests(pr, sha)` -> '' | why (injectable)."""
+    #1827 (3): after the review rules and before the squash, the result of the tools tests on the PR MERGED with main is checked: `tests(pr, sha)` -> '' | why. This job
+    holds the App token, so it NEVER runs PR code: the result comes from the separate token-free `merged-tools` job (env MERGED_TESTS, merged_results)."""
     if merge_where() != "actions": return 0, f"PR #{pr}: merge_where is pc, the runner on the PC merges; nothing to do"
     gh = gh or R.gh
     rc, out = gh("pr", "view", pr, "--json", PR_FIELDS)
@@ -60,11 +63,52 @@ def merge_in_actions(pr, gh=None, tests=None):
     why = MR.review_refusal(p, diff if drc == 0 else "")
     if why: return 1, f"REFUSED: PR #{pr}: {why}"
     if tests is None:
-        import merged_tests; tests = lambda n, sha: merged_tests.refusal(sha)
+        res = merged_results_env()
+        tests = lambda n, sha: (res.get(str(n)) or {}).get("why", "") if (res.get(str(n)) or {}).get("sha") == sha else ""
     why = tests(pr, p.get("headRefOid") or "")
     if why: return 1, f"REFUSED: PR #{pr}: {why}"
     rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"))
     return (1 if line.startswith("REFUSED") else rc), line
+
+def merged_results_env(env=None):
+    """The merged-tools job's result from env MERGED_TESTS: {pr: {sha, why}} (failures only); anything unreadable = {} (nothing refused)."""
+    try: d = json.loads((env if env is not None else __import__("os").environ).get("MERGED_TESTS") or "{}")
+    except ValueError: return {}
+    return d if isinstance(d, dict) else {}
+
+def fair_deadline(now, deadline, left):
+    """Pure: the deadline for the next PR = now + the time still available / the PRs still to test (min 1), never past the shared deadline."""
+    return min(deadline, now + max(0.0, deadline - now) / max(1, left))
+
+def merged_results(prs, gh=None, test=None, deadline=None, now=None):
+    """#1827 (3), run by the token-free `merged-tools` job (merge.py --merged-tests): the tools tests on each open non-draft PR merged with main -> {pr: {sha, why}} for
+    the ones that FAIL. ONE deadline for the whole call, shared fairly (fair_deadline), so many PRs never pass the job limit and a red PR cannot starve the later ones.
+    `test(sha, deadline)` -> '' | why (default merged_tests.refusal)."""
+    import time, merged_tests
+    gh, test, now = gh or R.gh, test or (lambda sha, dl: merged_tests.refusal(sha, deadline=dl)), now or time.time
+    end = deadline if deadline is not None else now() + merged_tests.BUDGET_S
+    out = {}
+    for i, pr in enumerate(prs):
+        rc, o = gh("pr", "view", pr, "--json", "state,isDraft,headRefOid")
+        try: p = json.loads(o) if rc == 0 else {}
+        except ValueError: p = {}
+        sha = p.get("headRefOid") or ""
+        if (p.get("state") or "").upper() != "OPEN" or p.get("isDraft") or not re.fullmatch(r"[0-9a-f]{40}", sha): continue
+        if now() >= end: print(f"::notice::merged tools tests: no time left for PR #{pr}; not run (the tools CI job runs them)"); continue
+        why = test(sha, fair_deadline(now(), end, len(prs) - i))
+        if why: out[str(pr)] = {"sha": sha, "why": why}
+    return out
+
+def targets(argv, gh=None):
+    """PR numbers named by `--all` | `--pr n` | `--issue n` (possibly several groups, as the workflow passes them); None on bad usage."""
+    num = lambda x: x.lstrip("#").isdigit()
+    prs, i = [], 0
+    while i < len(argv):
+        if argv[i] == "--all": prs += open_prs(gh); i += 1
+        elif argv[i] in ("--pr", "--issue") and i + 1 < len(argv) and num(argv[i + 1]):
+            n = argv[i + 1].lstrip("#"); prs += [n] if argv[i] == "--pr" else issue_prs(int(n), gh); i += 2
+        else: return None
+    return list(dict.fromkeys(prs))
 
 def issue_prs(n, gh=None):
     """Open PR numbers whose body names issue n (Fixes / Closes / ...)."""
@@ -81,6 +125,10 @@ def open_prs(gh=None):
     return [str(r["number"]) for r in rows if not r.get("isDraft")]
 
 def main(argv):
+    if argv[:1] == ["--merged-tests"]:      # the token-free `merged-tools` job: prints one line, `result=<json>` (also written to $GITHUB_OUTPUT by the workflow step)
+        prs = targets(argv[1:]) if merge_where() == "actions" else []
+        if prs is None: print(__doc__); return 2
+        print("result=" + json.dumps(merged_results(prs), separators=(",", ":"))); return 0
     num = lambda x: x.lstrip("#").isdigit()
     if argv == ["--all"] or (len(argv) == 2 and argv[0] in ("--pr", "--issue") and num(argv[1])):
         if argv[0] == "--all": prs = open_prs() if merge_where() == "actions" else []

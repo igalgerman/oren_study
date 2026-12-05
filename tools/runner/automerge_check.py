@@ -10,7 +10,6 @@ import json, time
 from pathlib import Path
 
 import mergegap
-import conflicts
 
 WORKFLOW = "merge.yml"
 RUN_SILENT_MIN, STALL_MIN, FAIL_RUNS, REPEAT_H = 120, 90, 3, 24
@@ -22,7 +21,7 @@ def _ts(iso):
 
 def _age_h(min_): return f"{max(0, int(min_ // 60))} h" if min_ >= 60 else f"{int(min_)} min"
 
-def problems(where, runs, prs, issue_labels, merged, now, stall_min=STALL_MIN):
+def problems(where, runs, prs, issue_labels, now, stall_min=STALL_MIN):
     """Pure -> [(key, text)]. runs = `gh run list` rows (createdAt, conclusion, status), newest first; prs = `gh pr list --json` rows with mergegap.FIELDS."""
     if where != "actions":
         return [("off", "merge-in-Actions (#1696) is OFF: merge_where is not \"actions\" in tools/runner/config.toml, so the merge workflow merges nothing and "
@@ -68,7 +67,7 @@ def tick(gh, alarm, path, now=None, where="pc", log=print, gap_min=30):
     il = read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
     if runs is None or prs is None or merged is None: return None             # unreadable: nothing changes (checked is not set: retried next tick)
     labels = {i["number"]: {l["name"] for l in i.get("labels") or []} for i in il or []}
-    found = problems(where, runs, prs, labels, merged, now)
+    found = problems(where, runs, prs, labels, now)
     told = st.setdefault("told", {})
     for key, text in found:
         if now - float(told.get(key) or 0) >= REPEAT_H * 3600:

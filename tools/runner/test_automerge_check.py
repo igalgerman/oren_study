@@ -14,7 +14,7 @@ def run(min_ago, concl="success", ev="schedule"): return {"createdAt": iso(NOW -
 def merged(min_ago, by="oren-study-bot"): return {"number": 9, "mergedAt": iso(NOW - min_ago * 60), "mergedBy": {"login": by}}
 
 # pure: problems() names what is wrong, [] when all is well
-ok = dict(where="actions", runs=[run(10)], prs=[], issue_labels={}, merged=[merged(30)], now=NOW)
+ok = dict(where="actions", runs=[run(10)], prs=[], issue_labels={}, now=NOW)
 assert AC.problems(**ok) == []
 # OFF: merge_where is not "actions" -> one problem naming the switch (config.toml merge_where; there is no repo variable)
 p = AC.problems(**{**ok, "where": "pc"}); assert len(p) == 1 and p[0][0] == "off" and "merge_where" in p[0][1], p

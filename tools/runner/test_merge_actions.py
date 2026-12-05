@@ -8,7 +8,6 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 sys.argv.append("--dry-run")
 import tester
 import runner as R, merge as MG, merge_rules as MR, mergegap
-import merged_tests; merged_tests.refusal = lambda *a, **k: ""      # #1827 (3): the merged-tools-tests step has its own test (test_merged_tests.py); here the fake PRs have no real commits
 
 H = "a" * 40
 T0DIFF = "diff --git a/oren2/x.js b/oren2/x.js\n+++ b/oren2/x.js\n+let a = 1\n"
@@ -150,6 +149,15 @@ for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/c
     assert need in wf, need
 assert "github.event.pull_request.head" not in wf and "pull_request_target" not in wf, "never runs the PR's own code"
 assert "GH_TOKEN: ${{ steps.app.outputs.token }}" in wf and "secrets.GITHUB_TOKEN" not in wf, "the merge uses the App token, not GITHUB_TOKEN"
+# #1827 (3) + review of PR 2159: the PR's own tests run in a SEPARATE job with no App token and no secrets; the merge job only reads the result
+import re
+jobs = re.split(r"(?m)^  (?=merged-tools:|merge:)", wf.split("\njobs:\n", 1)[1])
+mt, mj = next(j for j in jobs if j.startswith("merged-tools:")), next(j for j in jobs if j.startswith("merge:"))
+for forbidden in ("create-github-app-token", "MERGE_APP", "secrets.", "steps.app"): assert forbidden not in mt, f"the merged-tools job must not hold {forbidden}"
+assert "persist-credentials: false" in mt and "contents: read" in mt and "pull-requests: read" in mt and "merge.py --merged-tests" in mt and "continue-on-error: true" in mt
+assert "merged-tools" in mj.split("runs-on")[0] and "needs: merged-tools" in mj and "MERGED_TESTS: ${{ needs.merged-tools.outputs.result }}" in mj, "the merge job reads the result as data"
+assert "--merged-tests" not in mj, "the token job never runs the PR tests"
+assert "never runs PR code" in wf.split("\nname: merge")[0] and "merged-tools" in wf.split("\nname: merge")[0], "the header comment says where PR code runs"
 import tomllib
 cfg = tomllib.loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))
 assert cfg.get("merge_where") == "pc", "the shipped default keeps today's runner merge"

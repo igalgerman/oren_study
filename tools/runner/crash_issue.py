@@ -5,7 +5,7 @@ exact twin), at most once per step+exception type per 24 h; a success resets the
 filed marks in .runs/crash_issue.json (so a reload never files twice).
 Privacy (#786): the issue names the step, the exception TYPE and the crash site (file:line, function) only, never the exception text (it may
 hold play data). Never raises out of the watchdog."""
-import json, os, subprocess, sys, time, traceback
+import json, os, subprocess, sys, threading, time, traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -14,6 +14,7 @@ NOWIN = 0x08000000 if os.name == "nt" else 0       # no console window flashes (
 FAILS = 3                       # crashes in a row before an issue
 REPEAT_S = 24 * 3600            # the same crash is filed again only after this long
 LABELS = ("P1", "bug", "ready-for-agent", "pack", "model:sonnet", "effort:high")
+_lock = globals().get("_lock") or threading.Lock()   # record() runs in a background thread, ok() in the watchdog loop: the count is changed under this lock
 _counts = globals().get("_counts") or {}          # kept across a watchdog reload of this module (same trick as the other modules)
 
 def sig(name, e): return f"{name}: {type(e).__name__}"
@@ -33,7 +34,7 @@ def _save(path, st):
 
 def ok(name, counts=None):
     """A step that ran fine: its crash count starts again."""
-    (counts if counts is not None else _counts).pop(name, None)
+    with _lock: (counts if counts is not None else _counts).pop(name, None)
 
 def title_of(name, e): return f"Watchdog step {name} keeps crashing: {type(e).__name__}"
 
@@ -57,11 +58,13 @@ def record(name, e, now=None, file=None, state_file=None, counts=None):
     """One crash of step `name`. -> the issue number when this call filed one, else None. Never raises."""
     try:
         now, counts, state_file = now or time.time(), counts if counts is not None else _counts, state_file or RUNS / "crash_issue.json"
-        counts[name] = counts.get(name, 0) + 1
-        if counts[name] < FAILS: return None
+        with _lock:
+            counts[name] = counts.get(name, 0) + 1
+            n_now = counts[name]
+        if n_now < FAILS: return None
         st = _load(state_file); key = sig(name, e)
         if now - float(st.get(key) or 0) < REPEAT_S: return None
-        n = (file or real_file)(title_of(name, e), body_of(name, e, counts[name]), list(LABELS))
+        n = (file or real_file)(title_of(name, e), body_of(name, e, n_now), list(LABELS))
         if not n: return None                                # not filed: no mark, the next crash tries again
         st[key] = now; _save(state_file, st)
         return n

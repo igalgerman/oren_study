@@ -4,7 +4,7 @@
 # (unless the owner's merge-OK for this head), owner gate open, trusted authors only (#800). Squash merge pinned to the head (--match-head-commit).
 # Only when tools/runner/config.toml says merge_where = "actions" (default "pc": this workflow ends green after one cheap step and merges nothing).
 # The merge uses a GitHub App token: a merge made with GITHUB_TOKEN does not start the push workflows (tests + deploy on main).
-# Repo secrets (owner to-do): MERGE_APP_ID (the App's id) and MERGE_APP_KEY (its private key, PEM). Never run PR code: checks out the default branch only.
+# Repo secrets (owner to-do): MERGE_APP_ID (the App's id) and MERGE_APP_KEY (its private key, PEM). The `merge` job (the one with the App token) never runs PR code: it checks out the default branch only. #1827 (3): the PR's own tools tests run in the separate `merged-tools` job below (read-only token, no App key, no secrets, no stored git credentials); the merge job only reads its result.
 name: merge
 on:
   workflow_run:
@@ -20,6 +20,61 @@ concurrency:
   group: merge-${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number || 'sweep' }}
   cancel-in-progress: false      # a queued run still sees the newest state; never cancel a run that is merging
 jobs:
+  merged-tools:
+    # #1827 (3): the tools tests of each PR MERGED with main, run here and not in the merge job: they run the PR's own code, so this job has no App token, no secrets and no
+    # stored git credentials (its read-only token reaches ONE `git fetch` through merge.py/merged_tests.py; the test processes get a minimal environment). It never fails the run:
+    # an empty result means nothing is refused. The merge job reads the result and refuses a head whose merged tests failed.
+    if: >-
+      github.event_name == 'schedule'
+      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request')
+      || (github.event_name == 'issue_comment'
+          && (github.event.comment.user.type == 'Bot' || github.event.comment.author_association == 'OWNER')
+          && (contains(github.event.comment.body, 'VERDICT:') || contains(github.event.comment.body, 'TEST: PASS') || contains(github.event.comment.body, 'owner-answer:')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      result: ${{ steps.mt.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}    # main's code runs the check; the PR head is only fetched and merged into a temporary worktree
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: where
+        name: merge_where (config.toml)
+        run: |
+          w=$(python3 -c "import tomllib;print(tomllib.load(open('tools/runner/config.toml','rb')).get('merge_where','pc'))")
+          echo "merge_where=$w"
+          [ "$w" = actions ] && echo "actions=true" >> "$GITHUB_OUTPUT" || echo "actions=false" >> "$GITHUB_OUTPUT"
+      - id: mt
+        name: Tools tests on each PR merged with main
+        if: steps.where.outputs.actions == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}             # read-only (contents + pull-requests), only for gh reads of PR numbers and heads
+          MERGED_TESTS_TOKEN: ${{ github.token }}   # used for the git fetch calls only (merged_tests._auth); the test processes do not get it
+          RUNNER_RUNS: ${{ runner.temp }}/runs
+          EVENT: ${{ github.event_name }}
+          WR_PRS: ${{ toJSON(github.event.workflow_run.pull_requests.*.number) }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
+        run: |
+          if [ "$EVENT" = schedule ]; then args="--all"
+          elif [ "$EVENT" = workflow_run ]; then
+            args=$(python3 -c "import json,os;print(' '.join('--pr %d' % n for n in json.loads(os.environ['WR_PRS'])))")
+          elif [ "$ISSUE_IS_PR" = true ]; then args="--pr $ISSUE_NUMBER"
+          else args="--issue $ISSUE_NUMBER"; fi
+          [ -n "$args" ] || { echo "no PR for this event: nothing to test"; exit 0; }
+          out=$(python3 tools/runner/merge.py --merged-tests $args | grep '^result=' | tail -n 1) || true
+          [ -n "$out" ] || out='result={}'      # nothing readable = nothing refused
+          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "$out"
   merge:
     if: >-
       github.event_name == 'schedule'
@@ -27,6 +82,7 @@ jobs:
       || (github.event_name == 'issue_comment'
           && (github.event.comment.user.type == 'Bot' || github.event.comment.author_association == 'OWNER')
           && (contains(github.event.comment.body, 'VERDICT:') || contains(github.event.comment.body, 'TEST: PASS') || contains(github.event.comment.body, 'owner-answer:')))
+    needs: merged-tools
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -58,6 +114,7 @@ jobs:
           WR_PRS: ${{ toJSON(github.event.workflow_run.pull_requests.*.number) }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           ISSUE_IS_PR: ${{ github.event.issue.pull_request != null }}
+          MERGED_TESTS: ${{ needs.merged-tools.outputs.result }}   # #1827 (3): from the token-free merged-tools job; read as data only
         run: |
           if [ "$EVENT" = schedule ]; then args="--all"
           elif [ "$EVENT" = workflow_run ]; then
