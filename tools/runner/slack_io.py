@@ -282,14 +282,29 @@ def main_run():
     B.run(SlackIO(conf), make_bridge(conf), B.Heartbeat(BEAT), outbox=_outbox, questions=questions)
     return 0
 
+def detach_flags(os_name=None):
+    """#2047: (flags, fallback) for a bridge that must outlive the watchdog. Windows: no window + own process group + BREAKAWAY from the
+    watchdog's job object (a child inside the job dies with it; that was the cause); fallback = the same without breakaway, for a job
+    that forbids it. Elsewhere: 0 (start_new_session does the detaching)."""
+    if (os_name or os.name) != "nt": return 0, 0
+    return 0x08000000 | 0x00000200 | 0x01000000, 0x08000000 | 0x00000200
+
+def spawn_detached(cmd, out, cwd=None, os_name=None):
+    """#2047: start `cmd` so it is NOT a child of this process's job / session (list args, no shell). -> the Popen."""
+    flags, fallback = detach_flags(os_name)
+    kw = {} if (os_name or os.name) == "nt" else {"start_new_session": True}
+    try: return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd, creationflags=flags, **kw)
+    except OSError:
+        if not fallback: raise
+        return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd, creationflags=fallback, **kw)
+
 def start():
     """Watchdog: start the bridge process detached (list args, no shell); log to .runs/slack_bridge.log. -> 0 / 1."""
     try:
         RUNS.mkdir(parents=True, exist_ok=True)
-        kw = {} if os.name == "nt" else {"start_new_session": True}
         import runner as R   # #1890: pythonw, no console for the bridge
         exe = getattr(R, "pythonw", lambda: sys.executable)()   # #1895: an old runner module (kept by a watchdog started before the merge) has no pythonw: python.exe
-        subprocess.Popen([exe, str(Path(__file__).resolve()), "run"], stdout=LOG.open("a"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(HERE), creationflags=(0x08000000 | 0x00000200) if os.name == "nt" else 0, **kw)
+        spawn_detached([exe, str(Path(__file__).resolve()), "run"], LOG.open("a"), cwd=str(HERE))
         return 0
     except OSError: return 1
 
