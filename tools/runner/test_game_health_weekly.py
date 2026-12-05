@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""#1069 G12: the weekly Opus verification of game health. Static + pure, no network, no play data.
-Proofs: the prompt section in docs/agents/cloud-tasks.md, the ids-only RESULT line, the relay, the silent-26-h note.
+"""#1069 G12 / #1851: the weekly Opus verification of game health, a PC-side watchdog job (owner choice A). Static + pure, no network, no play data.
+Proofs: the prompt section in docs/agents/cloud-tasks.md, the ids-only RESULT line, the drop name, a fake clock + fake runner (job starts on Sunday,
+report appears in the drop, no alarm; no report by Monday 12:00 = ONE alarm), the watchdog step.
 Run: python3 tools/runner/test_game_health_weekly.py"""
 import os
 os.environ["OREN_TEST"] = "1"
@@ -22,8 +23,8 @@ text = (ROOT / "docs" / "agents" / "cloud-tasks.md").read_text(encoding="utf-8")
 m = re.search(r"^## Game health weekly.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
 assert m, "cloud-tasks.md has no section 'Game health weekly'"
 sec = m.group(1)
-for must in ("Oren game health (weekly)", "Opus", "Sunday 20:30", "stop at once", "not on main", "Game health (weekly)", "RESULT: GAME HEALTH",
-             "confirmed:", "dismissed:", "ids only", "never a number", "/api/log/health?fmt=json", "/api/log/raw", "Hebrew", "never edit"):
+for must in ("not a claude.ai scheduled task", "Opus", "effort high", "Sunday 20:30", "game-health-<date>", "private drop", "no github issue", "RESULT: GAME HEALTH",
+             "confirmed:", "dismissed:", "ids only", "never a number", "game_health/page.json", "tools/playlog.py", "Hebrew", "never edit", "Monday 12:00"):
     assert must.lower() in sec.lower(), f"prompt lacks: {must}"
 assert not re.search(r"\b[0-9a-f]{32}\b", sec), "a family id in the prompt"
 print("ok G12 prompt section")
@@ -56,48 +57,65 @@ assert W.slot_ts(sun + 5 * 3600) == sun and W.slot_ts(sun) == sun
 assert W.slot_ts(sun - 60) == sun - 7 * 86400
 assert W.week_of_slot(sun) == "2026-W49"
 
-# ---- silent for 26 h after the slot: ONE note, once per week ----
-st = {}
-assert W.silent_due(sun + 25 * 3600, None, sun, st) is False                           # not yet
-assert W.silent_due(sun + 26 * 3600, None, sun, st) is True                            # 26 h, nothing came
-assert W.silent_due(sun + 27 * 3600, None, sun, st) is False                           # once per week
-st = {}
-assert W.silent_due(sun + 30 * 3600, sun + 3600, sun, st) is False                     # a RESULT line came after the slot
-assert W.silent_due(sun + 30 * 3600, sun - 86400, sun, {}) is True                     # an old one does not count
-print("ok G12 silent 26 h")
+# ---- the drop name and the prompt (= the doc section) ----
+assert W.drop_name("2026-12-06") == "game-health-2026-12-06"
+import dot_drop; assert dot_drop.NAME.match(W.drop_name("2026-12-06"))
+pr = W.build_prompt("2026-W49", "2026-12-06")
+assert "2026-W49" in pr and "2026-12-06" in pr and "ids only" in pr and "game_health/page.json" in pr, pr[:200]
+print("ok G12 drop name + prompt")
 
-# ---- relay (as the retro relay): a new valid RESULT is told ONCE, a bad line is told as invalid ONCE ----
-told = []
-c1 = {"id": 1, "body": good, "created_at": "2026-12-06T19:00:00Z"}
-st = {}
-assert W.relay([c1], st, told.append) == 1 and len(told) == 1
-assert "2026-W49" in told[0] and "E1/sHome" in told[0] and "C2/art-draw" in told[0], told
-assert W.relay([c1], st, told.append) == 0 and len(told) == 1                          # once
-c2 = {"id": 2, "body": "RESULT: GAME HEALTH 2026-W50 confirmed: 4137 kids; dismissed: none", "created_at": "2026-12-13T19:00:00Z"}
-assert W.relay([c1, c2], st, told.append) == 0 and len(told) == 2 and "not ids only" in told[1], told   # the bad line is never repeated
-assert "4137" not in told[1] and "kids" not in told[1]                                 # and never copied into the note
-assert W.relay([c1, c2], st, told.append) == 0 and len(told) == 2
-assert W.relay([{"id": 3, "body": "hello"}], st, told.append) == 0 and len(told) == 2   # no RESULT line: nothing
-print("ok G12 relay")
+# ---- fake clock + fake runner: Sunday 20:30 starts the job, the report appears in the drop, no alarm ----
+sun = il(2026, 12, 6, 20, 30)
+mon_noon = il(2026, 12, 7, 12, 0)
+assert W.missing_at(sun) == mon_noon
+alarms, puts, tells, deferred = [], [], [], []
+alarm = lambda rule, subject, text: alarms.append((rule, subject, text))
+put = lambda n, t: puts.append((n, t)) or 200
+REPORT = "English report of the flags.\n" + good + "\nHebrew paragraph."
+ask = lambda p: (True, REPORT)
+st = {"since": sun - 3 * 86400, "done_slot": int(sun - 7 * 86400)}
+assert W.tick(sun - 3600, st, alarm, tells.append, ask=ask, put=put) == "ok" and puts == [], "Saturday/Sunday before 20:30: nothing starts"
+assert W.tick(sun + 120, st, alarm, tells.append, launch=deferred.append, ask=ask, put=put) == "ok" and len(deferred) == 1 and puts == []   # started off the watchdog thread
+deferred[0]()
+assert puts and puts[0][0] == "game-health-2026-12-06" and puts[0][1] == REPORT, puts
+assert st["done_slot"] == int(sun) and st["last_drop"] == sun + 120 and st["last_date"] == "2026-12-06", st
+assert len(tells) == 1 and "2026-W49" in tells[0] and "E1/sHome" in tells[0] and "page.json" not in tells[0], tells    # ids only go to the orchestrator
+assert W.tick(sun + 120 + 60, st, alarm, tells.append) == "gate"
+assert W.tick(sun + 3 * 3600, st, alarm, tells.append, launch=deferred.append, ask=ask, put=put) == "ok" and len(deferred) == 1 and len(puts) == 1, "the slot is done: no second run"
+assert W.tick(mon_noon + 3600, st, alarm, tells.append, ask=ask, put=put) == "ok" and alarms == [], "the report came: no 'silent' alarm"
+print("ok G12 job starts on Sunday, the report reaches the drop, no alarm")
 
-# ---- tick: the watchdog step reads the rolling issue, relays once, sends the silent note once ----
-sun = W.slot_ts(1_796_000_000 + 3 * 86400)                                              # some Sunday 20:30 slot
-def fake_gh(items, comments):
-    def gh(path):
-        if path.startswith("search/issues"): return {"items": items}
-        return comments
-    return gh
-told = []; st = {}
-issue = [{"number": 41, "title": W.ISSUE_TITLE}]
-cm = [{"id": 9, "body": good, "created_at": __import__("datetime").datetime.fromtimestamp(sun + 600, __import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}]
-assert W.tick(sun + 3600, st, fake_gh(issue, cm), "o/r", told.append) == "ok" and len(told) == 1
-assert W.tick(sun + 3700, st, fake_gh(issue, cm), "o/r", told.append) == "gate"        # at most every 30 min
-assert W.tick(sun + 28 * 3600, st, fake_gh(issue, cm), "o/r", told.append) == "ok" and len(told) == 1, "a result came: no silent note, no repeat"
-told = []; st = {}
-assert W.tick(sun + 27 * 3600, st, fake_gh(issue, []), "o/r", told.append) == "ok" and len(told) == 1 and "no RESULT line" in told[0]
-assert W.tick(sun + 29 * 3600, st, fake_gh(issue, []), "o/r", told.append) == "ok" and len(told) == 1, "the silent note is sent ONCE per week"
-told = []
-assert W.tick(sun + 27 * 3600, {}, fake_gh([], []), "o/r", told.append) == "no issue" and len(told) == 1, "the rolling issue was never created: silent too"
-assert W.tick(sun + 27 * 3600, {}, lambda p: 1 / 0, "o/r", told.append) == "error", "a failing read never raises"
-assert "game_health_weekly_tick" in (HERE / "watchdog.py").read_text(encoding="utf-8"), "a watchdog step runs it"
-print("ok G12 tick")
+# ---- missing: the job fails -> retry after 6 h; no report by Monday 12:00 = ONE alarm ----
+alarms.clear(); puts.clear(); tells.clear(); deferred.clear()
+st = {"done_slot": int(sun - 7 * 86400)}
+down = lambda p: (False, "claude exit 1")
+assert W.tick(sun + 60, st, alarm, tells.append, ask=down, put=put) == "ok" and puts == [] and alarms == []
+assert W.tick(sun + 3 * 3600, st, alarm, tells.append, ask=down, put=put) == "ok" and alarms == [], "6 h retry gate: not tried again yet"
+assert "done_slot" in st and st["done_slot"] == int(sun - 7 * 86400)
+assert W.tick(mon_noon - 600, st, alarm, tells.append, ask=down, put=put) == "ok" and alarms == [], "before Monday 12:00 no alarm"
+assert W.tick(mon_noon + 1300, st, alarm, tells.append, ask=down, put=put) == "ok"
+assert len(alarms) == 1 and alarms[0][0] == "GAME-HEALTH-WEEKLY-MISSING" and "2026-W49" in alarms[0][2], alarms
+assert "state" not in alarms[0][2] and not re.search(r"\d+\s*%", alarms[0][2])
+assert W.tick(mon_noon + 7200, st, alarm, tells.append, ask=down, put=put) == "ok" and len(alarms) == 1, "ONE alarm per week"
+assert W.tick(mon_noon + 8 * 3600, st, alarm, tells.append, ask=ask, put=put) == "ok" and puts and st["done_slot"] == int(sun), "a late retry still delivers the report"
+assert len(alarms) == 1
+# a run still going (flag) when Monday noon comes: no alarm, the job is not started twice
+alarms.clear(); st = {"done_slot": int(sun - 7 * 86400), "running_at": mon_noon}
+assert W.tick(mon_noon + 60, st, alarm, tells.append, launch=deferred.append, ask=ask, put=put) == "ok" and alarms == [] and deferred == []
+# the drop refuses (no key): not a report, retried, alarm at Monday noon
+alarms.clear(); st = {"done_slot": int(sun - 7 * 86400)}
+assert W.run_once(sun + 60, st, ask=ask, put=lambda n, t: 401) == "failed" and st["done_slot"] == int(sun - 7 * 86400)
+# a report with no valid ids line is still dropped, and the orchestrator is told ONCE that the line is not ids only (never copied)
+tells.clear(); st = {}
+bad = "report\nRESULT: GAME HEALTH 2026-W49 confirmed: 4137 kids; dismissed: none"
+assert W.run_once(sun + 60, st, ask=lambda p: (True, bad), put=put, tell=tells.append) == "dropped" and len(tells) == 1 and "not ids only" in tells[0] and "4137" not in tells[0], tells
+assert W.tick(sun, {}, lambda *a: 1 / 0, tells.append, ask=ask, put=lambda *a: 1 / 0) in ("ok", "error")   # never raises
+print("ok G12 retry, one alarm by Monday 12:00, no repeat")
+
+# ---- the watchdog runs the step; the registry proof is not pending any more ----
+wd = (HERE / "watchdog.py").read_text(encoding="utf-8")
+assert "game_health_weekly_tick" in wd and "GW.tick(" in wd and "threading.Thread" in wd.split("def game_health_weekly_tick")[1].split("_gr = {}")[0], "a watchdog step starts the job off-thread"
+reg = (HERE / "reports.toml").read_text(encoding="utf-8")
+blk = reg.split("[report.game_health_weekly]")[1].split("[report.")[0]
+assert 'json_key = "last_drop"' in blk and not re.search(r"^pending\s*=", blk, re.M), "registry checks it now"
+print("ok G12 watchdog step + registry")

@@ -46,6 +46,12 @@ def measure(hist, now, span=SPAN_S):
     except Exception: return {"control": None, "cost": None, "busy_h": 0.0, "idle_h": 0.0}
     return out
 
+def burn_per_agent_h(hist, now, span=SPAN_S):
+    """#2437: THE burn definition, shared by the governor (cost per agent hour) and usage_report (the line's 'per busy agent-hour'):
+    week points per busy agent-hour (running agents + stage runs) net of the control use, on the samples of the span since the last weekly reset,
+    gaps over MAX_GAP_H left out. None = unknown (too thin), never 0."""
+    return measure(hist, now, span)["cost"]
+
 def budget_h(week_pct, week_reset, now, daily, c):
     """pure: points per hour to spend so the week meter reaches the daily pace target HORIZON_H from now (at most C, at least 0). None when the week
     reading, the reset or the pace target (daily <= 0) is missing."""

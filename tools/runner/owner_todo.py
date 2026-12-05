@@ -261,6 +261,56 @@ def merge_ok_items(project=None):
                 for q in OQ.open_list() or [] if merge_ok.is_merge_ok(q.get("text")) or merge_ok.mark_of(q.get("text"))]
     except Exception: return []
 
+# ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
+MERGE_OK_SLOTS = (9, 13, 17, 21)
+CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה", re.S)
+
+def merge_ok_slots(cfg):
+    """Hours (Israel) of the batched list: config `merge_ok_slots = "9,13,17,21"`; bad value -> the default."""
+    try:
+        h = sorted({int(x) for x in str(cfg.get("merge_ok_slots", "")).split(",") if x.strip()})
+        if h and all(0 <= x <= 23 for x in h): return h
+    except ValueError: pass
+    return list(MERGE_OK_SLOTS)
+
+def merge_ok_cards(open_qs):
+    """Pure: [{pr, title}] of the open merge-ok questions (PR number and its title in plain words)."""
+    import merge_ok
+    out = []
+    for q in open_qs or []:
+        t = q.get("text") or ""
+        if not merge_ok.is_merge_ok(t): continue
+        m = CARD_RE.search(t)
+        if m: out.append({"pr": int(m.group(1)), "title": re.sub(r"\s+", " ", m.group(2)).strip()})
+    return out
+
+def merge_ok_list_text(cards):
+    """One header line + one plain line per card, the PR named. '' when no card."""
+    if not cards: return ""
+    return "\n".join([f"📋 מחכים לאישור מיזוג שלך ({len(cards)}):"] + [f"• PR #{c['pr']} - {c['title']}" for c in cards])
+
+def merge_ok_due(w, slots, last):
+    """The slot id ('YYYY-MM-DDTHH') of the latest slot already passed today that was not sent yet; None when nothing is due."""
+    passed = [h for h in slots if h <= w.hour]
+    if not passed: return None
+    sid = f"{w:%Y-%m-%d}T{passed[-1]:02d}"
+    return None if last == sid else sid
+
+def merge_ok_cards_now():
+    try:
+        import owner_q as OQ
+        return merge_ok_cards(OQ.open_list())
+    except Exception: return []
+
+def merge_ok_batch(now, send, st):
+    """At each fixed hour send ONE list of every open merge-ok card; the slot is recorded in `st` (sent or nothing open). -> True when sent."""
+    sid = merge_ok_due(israel_now(now), merge_ok_slots(CM.R.CFG), st.get("merge_ok_slot", ""))
+    if not sid: return False
+    t = merge_ok_list_text(merge_ok_cards_now())
+    st["merge_ok_slot"] = sid
+    if t: send(t)
+    return bool(t)
+
 def tick(now=None, send=None, ctx=None, c=None, notices=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
     the daily reminder, the Sunday 20:00 (Israel) weekly round. -> True when something failed. Never raises."""
@@ -293,6 +343,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(items + merge_ok_items(), now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now
+        merge_ok_batch(now, send, st)                                  # #2469
         w = israel_now(now)
         week = w.strftime("%G-%V")
         if w.weekday() == 6 and w.hour >= 20 and st.get("weekly") != week:
@@ -314,6 +365,7 @@ def main(argv=None):
     a = sub.add_parser("add")
     for f in ("project", "repo", "title"): a.add_argument("--" + f, required=(f != "repo"))
     a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
+    a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     args = ap.parse_args(argv)
     c = CM.conf()
@@ -326,6 +378,7 @@ def main(argv=None):
         return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
+    if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
     it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind)
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 

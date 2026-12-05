@@ -3,7 +3,7 @@
 Rules: backup first (outside the repo, path printed); change nothing if something is unexpected; the undo is printed.
   Stops ONLY the three named processes, by the pid each one writes itself (never by a command-line pattern):
     watchdog  = .runs/watchdog.lock (line 1)   runner = .runs/lanes.json "pid"   Slack bridge = .runs/slack_bridge.beat "pid"
-  Changes nothing and says why if: the checkout is dirty, behind origin/main, or a live pid cannot be identified (not that process).
+  Changes nothing and says why if: a tracked file is changed (untracked files do not count), behind origin/main, or a live pid cannot be identified (not that process).
   --check  = dry run: changes NOTHING (no process, file or backup) and prints what it would stop and start.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
 Run from the repo root: python3 tools/owner_scripts/1881_restart_all.py [--check]"""
@@ -57,9 +57,9 @@ def read_pid(runs, name):
 def survey(root, runs, remote=None):
     """-> (problems, pids). problems: why nothing may change; pids: name -> pid of a LIVE, identified process (or None when not running)."""
     bad, pids = [], {}
-    rc, out = git(root, "status", "--porcelain")
+    rc, out = git(root, "status", "--porcelain", "--untracked-files=no")     # #2432: only tracked changes are dirty (generated untracked files do not block)
     if rc: bad.append("cannot read git status of this checkout")
-    elif out: bad.append("the checkout is dirty (uncommitted changes)")
+    elif out: bad.append("the checkout is dirty (uncommitted changes): " + ", ".join(l.split(None, 1)[-1] for l in out.splitlines()))
     if remote is None:
         rc, out = git(root, "ls-remote", "origin", "refs/heads/main")      # read-only, writes no ref (so --check changes nothing)
         remote = out.split()[0] if rc == 0 and out else None

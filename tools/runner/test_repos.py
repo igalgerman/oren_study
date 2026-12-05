@@ -4,7 +4,7 @@ import json, re, subprocess, sys, textwrap
 from pathlib import Path
 import trust
 trust.login = lambda c: (c.get("author") or {}).get("login") or "igalgerman"
-import repos, remote as r
+import repos, remote as r, restfake
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -15,7 +15,8 @@ assert repos.both() == [I, G] and repos.both(game="") == [I]
 class Fake:
     """(needle, out) pairs: the first needle in the joined command answers; every call is recorded."""
     def __init__(self, *answers): self.answers, self.calls = answers, []
-    def __call__(self, cmd, env=None):
+    def __call__(self, cmd, env=None): return restfake.wrap(self._raw)(cmd)      # #2438: REST reads mapped back to the gh answers
+    def _raw(self, cmd, env=None):
         self.calls.append(" ".join(map(str, cmd)))
         for needle, out in self.answers:
             if needle in self.calls[-1]: return 0, json.dumps(out)
@@ -54,8 +55,8 @@ out = subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
     calls = []
     def run(cmd, env=None): calls.append(' '.join(cmd)); return 0, '[]'
     remote.find_pr_repo(5, run, 'open', line='')
-    assert all('--repo acme/' in c for c in calls if ' pr ' in c), calls
-    assert any('--repo acme/factory' in c for c in calls) and any('--repo acme/game-x' in c for c in calls), calls
+    assert all('repos/acme/' in c for c in calls if '/pulls' in c), calls      # #2438: REST paths name the repo
+    assert any('repos/acme/factory/' in c for c in calls) and any('repos/acme/game-x/' in c for c in calls), calls
     assert not any('igalgerman' in c for c in calls), calls
     print('renamed ok')"""), ], cwd=HERE, capture_output=True, text=True)
 assert "renamed ok" in out.stdout, out.stdout + out.stderr

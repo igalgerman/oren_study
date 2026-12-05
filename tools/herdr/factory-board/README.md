@@ -25,3 +25,5 @@ Files: `board.py` (writer -> `board.json`), `board.js` (pure `layout(board, now,
 - Running tasks (#1233): `lanes.json` (the local poller) plus every held `issue-<n>.lock` (the watchdog's `locked_issues` rule; cloud work has no `lanes.json`). The watchdog passes `runner.pid_alive`; without a liveness check no lock is counted. A linked row ends in a `↗` mark; a PC agent with no issue in its name says why it has no link.
 - The project pill is `stuck` (red) only when PRs the runner could merge (`review`, `ci`, `merging`) wait and no merge for 20 min; draft, blocked, ci-red, conflict and owner-merge PRs do not count.
 - Tests (CI `tools` job): `node tools/herdr/factory-board/test_board.mjs` and `python3 tools/herdr/factory-board/test_board.py`.
+
+#2416: a project row shows `N running` (rows of Running now for that project) and `M open` (open issues by the same label split). `board.json` carries `split_check` {mismatch (open issues with no game label whose title/body names `oren2/`), game_labelled, alarm}; the alarm (game row below the open game-labelled count) also shows as the `SPLIT` alarm row. Slack/Dot sending of that alarm is not wired here.
