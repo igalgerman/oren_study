@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import credit_review as A, credit_pace as CPACE
+import credit_review as A, credit_pace as CPACE, credit_cap, pace as PLANPACE
 
 ROOT = HERE.parents[1]
 LOCK = "credit-job"
@@ -151,7 +151,8 @@ def tick(cfg, runs, now, pace_status=None, prs_waiting=0, lane_state="idle", env
     idle (not reviewing, not off / used up / key bad), fewer than `lanes` jobs run (#2053: the pace's lane count; each running job is a different one), and the lane's own safety switches are on. Never raises."""
     try:
         s = settings(cfg)
-        if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env) or A.limit_active(cfg, now, runs): return None      # #1983: paused until the date of the usage-limit message
+        if not s["enabled"] or pace_status != "behind" or lane_state != "idle" or (prs_waiting or 0) > 0 or A.off_reason(cfg, env) or A.limit_active(cfg, now, runs): return None
+        if credit_cap.skip_reason(cfg, runs, now, PLANPACE.load(runs)): return None      # #2478: daily cap, plan first, pause after errors: no job starts      # #1983: paused until the date of the usage-limit message
         st = _state(runs)
         live = live_jobs(runs, max_slots(cfg))
         if len(live) >= max(1, int(lanes or 1)) or now - float(st.get("spawned_at", 0)) < SPAWN_GAP_S: return None
