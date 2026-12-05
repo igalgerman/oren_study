@@ -7,7 +7,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'lane/**']   # #2131: every pushed lane branch, before any PR exists
 permissions:
   contents: read
 concurrency:
@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # #2131: the branch guard reads every commit of the branch
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -28,6 +30,15 @@ jobs:
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: python3 oren2/ci/kidname_check.py
+      - name: Real name in no commit of the branch (every path, #2131)
+        if: github.ref != 'refs/heads/main' && hashFiles('tools/name_guard.py') != ''
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test -n "$KID_NAME" || { echo "name guard: the KID_NAME secret is not set"; exit 1; }
+          git fetch --no-tags origin main
+          python3 tools/name_guard.py --strict "origin/main..$HEAD_SHA"
       - name: Sentence list of the real build = the recorded one
         if: hashFiles('oren2/ci/kidname_check.py') != ''
         env:
