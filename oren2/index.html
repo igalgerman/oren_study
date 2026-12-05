@@ -11857,7 +11857,7 @@ const TEXT={
   cap1b:'יָפֶה! עַכְשָׁו לִחְצוּ עַל הַמָּקוֹם שֶׁבּוֹ הוּא נוֹחֵת.',
   nope:'הַחַיָּל הַזֶּה לֹא יָכוֹל לָזוּז עַכְשָׁו. הַחַיָּל הַזּוֹהֵר חַיָּב לִקְפֹּץ.',
   cap2:'עוֹד קְפִיצָה, הַפַּעַם מִצַּד אַחֵר! לִחְצוּ עַל הַחַיָּל הַזּוֹהֵר.',
-  game:'תּוֹרְךָ! זָזִים אֶלְכָּסוֹן קָדִימָה, צַעַד אֶחָד.',
+  game:'תּוֹרְךָ! זָזִים בַּאֲלַכְסוֹן קָדִימָה, צַעַד אֶחָד.',
   must:'יֵשׁ קְפִיצָה – חַיָּבִים לִקְפֹּץ!',
   wait:'תּוֹר הַמַּחְשֵׁב…',
   win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
@@ -11865,8 +11865,7 @@ const TEXT={
 /* ---------- tutorial positions (synthetic) ---------- */
 const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
   cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
-  };
-POS.cap2={rows:['.b....','......','......','....b.','...w..','..w...'],jumper:4*N+3,landing:2*N+5,decoy:5*N+2};
+  cap2:{rows:['.b....','......','......','....b.','...w..','..w...'],jumper:4*N+3,landing:2*N+5,decoy:5*N+2}};
 /* ---------- art ---------- */
 const piece=pc=>{const w=pc.toLowerCase()==='w';return `<svg class="ckp ${w?'w':'b'}" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="52" r="40" fill="${w?'#fff8ea':'#5a3a2a'}" stroke="${w?'#b9a074':'#2a1810'}" stroke-width="6"/><circle cx="50" cy="52" r="26" fill="none" stroke="${w?'#d8c79c':'#8a6048'}" stroke-width="5"/>${isKing(pc)?`<path d="M30 60 L34 38 L44 50 L50 34 L56 50 L66 38 L70 60 Z" fill="#f2b632" stroke="#8a5a00" stroke-width="3"/>`:''}</svg>`;};
 const icon=()=>piece('w');
@@ -11888,7 +11887,7 @@ function run(back,screen){
   const mustSet=()=>new Set(moves(p).filter(m=>m.caps.length).map(m=>m.f));
   const show=(mk={})=>paint(bd,p.b,Object.assign({must:p.t==='w'?mustSet():null},mk));
   function pickMoves(sq){return moves(p).filter(m=>m.f===sq);}
-  function tap(sq){if(over||p.t!=='w'||st.busy)return;const ms=moves(p);
+  function tap(sq){if(over||id==='demo'||p.t!=='w'||st.busy)return;const ms=moves(p);
     if(sel!==null){const m=ms.find(x=>x.f===sel&&x.t===sq);if(m){sel=null;return doMove(m);}}
     const mine1=pickMoves(sq);
     if(mine1.length){sel=sq;show({sel,dots:new Set(mine1.map(m=>m.t))});sfx.pop&&sfx.pop(1);if(id==='cap1')setText(TEXT.cap1b);return;}

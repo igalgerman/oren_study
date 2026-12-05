@@ -36,7 +36,7 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   ok(`bot and random play only legal moves (${n} moves)`, bad === 0 && n > 300); }
 { const p = P(['......', '......', '..b...', '...w..', '......', '......'], 'b'); const ms = E.moves(p);
   ok('the bot also must capture when it can', ms.every(m => m.caps.length) && E.botPick(p, Math.random).caps.length === 1);
-  const q = P(['......', 'b.....', '..b...', '...w..', '......', '......'], 'b'); // the bot avoids stepping next to a man that takes it
+  // the bot avoids stepping next to a man that takes it
   ok('the bot prefers a step that is not captured right away', (() => { for (let i = 0; i < 20; i++) { const m = E.botPick(P(['.b....', '......', '......', '...w..', '......', '......'], 'b'), Math.random); const a = E.make(P(['.b....', '......', '......', '...w..', '......', '......'], 'b'), m); if (E.moves(a).some(x => x.caps.length)) return false; } return true; })()); }
 
 (async () => {
@@ -79,6 +79,11 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, 'demo'); }); await L.sleep(100);
   const d1 = await p.evaluate(() => ({ must: document.querySelectorAll('#sTal .ckb .cq.must').length, text: document.querySelector('#sTal .cksay').textContent }));
   ok('demo: the man that must jump glows, the sentence says a jump is a must', d1.must === 1 && d1.text.includes('חַיָּבִים'), JSON.stringify(d1));
+  // the demo board takes no taps: tapping the glowing man and its landing square must not break the demo (reviewer bug)
+  await p.evaluate(() => { const c = window.CHECKERS.cur; c.tapSq(c.jumper); c.tapSq(c.landing); }); await L.sleep(400);
+  ok('demo: taps on the demo board do nothing (no selection, the man is still there)', await p.evaluate(() => document.querySelectorAll('#sTal .ckb .cq.sel,#sTal .ckb .dot').length === 0 && !!document.querySelector('#sTal .ckb .cq[data-s="' + window.CHECKERS.cur.jumper + '"] .ckp.w')));
+  await L.sleep(1800);
+  ok('demo: after taps the demo still plays and shows the button, no page error', await p.evaluate(() => { const b = document.querySelector('#sTal .ckn'); return !!b && !b.hidden; }) && errs.length === 0, errs.join('|'));
   for (let k = 0; k < 40 && (await p.evaluate(() => window.CHECKERS.cur.screen)) === 'demo'; k++) { await L.sleep(100); const n = await p.evaluate(() => { const e = document.querySelector('#sTal .ckn'); if (e && e.offsetParent) { e.click(); return 1; } return 0; }); if (n) break; }
   await L.sleep(200);
   ok('demo: after the jump is shown the one button goes on to the first guided capture', await p.evaluate(() => window.CHECKERS.cur.screen === 'cap1'));
