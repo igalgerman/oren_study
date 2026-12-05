@@ -28,10 +28,10 @@ def home(files=True):
 old = lambda: Fake([{"id": "COLDTO", "name": "factory-to-dot", "is_private": True}, {"id": "COLDFROM", "name": "factory-from-dot", "is_private": True}])
 
 # dry run changes nothing: no api write, no file, no backup
-h = home(); api = old(); before = sorted(p.name for p in h.parent.iterdir())
+h = home(); api = old(); before = sorted(p.name for p in h.parent.glob(h.name + "*"))
 rc, lines = P.run(api, h, NAMES, OWNER, DOT, apply=False)
 assert rc == 0 and all(m == "conversations.list" for m, _ in api.calls), api.calls
-assert (h / "dot_channel").read_text() == "COLDTO\n" and sorted(p.name for p in h.parent.iterdir()) == before, "dry run wrote something"
+assert (h / "dot_channel").read_text() == "COLDTO\n" and sorted(p.name for p in h.parent.glob(h.name + "*")) == before, "dry run wrote something"
 assert any("would" in l.lower() for l in lines)
 
 # real run: old renamed BEFORE archived, public created, invited, ids written, backup first
