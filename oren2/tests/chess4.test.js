@@ -6,6 +6,7 @@
 const { chromium } = require('playwright');
 const fs = require('fs'), path = require('path');
 const L = require('./lib.js');
+const W = require('./walk.js');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const E = require('../chess.js');
 const SHOTS = process.env.SHOTS && process.env.SHOTS !== '1' ? process.env.SHOTS : null;
@@ -174,6 +175,41 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   // ---- B5. the parent day view ----
   const pv = await p.evaluate(() => { const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); const s = secs.find(x => x.startsWith('שחמט|')) || ''; const d = document.createElement('div'); d.innerHTML = s; return d.textContent; });
   ok('parent day view: the chess level, the games vs the friend that day (with wins), the chapters done', pv.includes('רמת המשחק מול החבר: 2 מתוך 6') && pv.includes('משחקים מול החבר ביום הזה: 5 (ניצחונות: 2)') && pv.includes('פרקים שהושלמו: 19 מתוך 19'), pv);
+  // ---- C. #2208 Thinking Games World: a new peer of the thinking tower, a hub with Chess first, nothing starts by itself ----
+  const tw = await p.evaluate(() => { const T = window.TAL, th = T.BUILD.find(b => b.id === 'think'), g = T.BUILD.find(b => b.id === 'games'), grp = T.GROUPS.find(x => x.ids.includes('think'));
+    return { thinkActs: th.acts.map(a => a.id).join(), thinkName: th.name, games: !!g, same: !!grp && grp.ids.includes('games'), order: grp ? grp.ids.indexOf('games') - grp.ids.indexOf('think') : 0 }; });
+  ok('#2208 the new world is a peer of the thinking tower (same group, next to it); the tower is unchanged', tw.games && tw.same && tw.order === 1 && tw.thinkActs.startsWith('think-sudoku,think-maze,think-mem,think-pat') && !tw.thinkActs.includes('games-hub') && tw.thinkName === 'מִגְדַּל הַחֲשִׁיבָה', JSON.stringify(tw));
+  await p.evaluate(() => { const S = window.TAL.S(); S.tl = {}; S.cz = { mv: 6, mate: 1 }; ['chess-board', 'chess-moves', 'chess-mini'].forEach(id => window.TAL.record(id, 2)); window.__before = JSON.stringify([S.tl, S.cz]); });
+  const hub = await p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL; window.__cur0 = window.CHESS.cur; T.openBuilding(T.BUILD.find(b => b.id === 'games'));
+    const tiles = [...document.querySelectorAll('#sTal .gameshub .actc')].map(e => e.dataset.act);
+    return { tiles, shown: !document.querySelector('#sTal').hidden, chessStarted: window.CHESS.cur !== window.__cur0, hud: document.querySelector('#hudMid').textContent }; });
+  ok('#2208 opening the new world shows the hub with Chess as the first tile, and nothing starts by itself', hub.shown && hub.tiles[0] === 'game:chess' && !hub.chessStarted && hub.hud.includes('מִשְׂחֲקֵי'), JSON.stringify(hub));
+  await p.click('#sTal .gameshub .actc[data-act="game:chess"]');
+  const cm = await p.evaluate(() => { const C = window.CHESS; return { map: !!(C.cur && C.cur.map), next: C.cur && C.cur.next, same: JSON.stringify([window.TAL.S().tl, window.TAL.S().cz]) === window.__before }; });
+  ok('#2208 the Chess tile opens the existing chess course map at the same place; the saved progress is unchanged', cm.map && cm.next === 'chess-capture' && cm.same, JSON.stringify(cm));
+  await p.click('#btnBack');
+  ok('#2208 one Back from the chess map returns to the hub; one Back from the hub leaves the world', await p.evaluate(() => !!document.querySelector('#sTal .gameshub')) && (await p.click('#btnBack'), await p.evaluate(() => !document.querySelector('#sTal .gameshub'))));
+  // ---- D. #2208 the owner's path with an ACTIVE daily path: Something else > Explore > Thinking Games World > Chess (real clicks, walk.js) ----
+  // the hub is noDaily and the quick picker lists daily-eligible buildings only: the world must still be reachable, and the chess progress stays as it was
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL, S = T.S(); S.prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; S.coach = { tour: 1 }; delete S.daily; T.chooseDay('math'); window.__before2 = JSON.stringify([S.tl, S.cz]); window.OREN.showMap(); });
+  const click = async sel => { await p.waitForSelector(sel, { state: 'visible', timeout: 3000 }); await p.click(sel); await L.sleep(250); };
+  const STEPS = ['home with an active path', 'Something else', 'Explore', 'Thinking Games World', 'Chess'];
+  const wp = await W.walkScreens(STEPS, async id => {
+    if (id === STEPS[0]) { const d = await p.evaluate(() => { const d = window.TAL.S().daily; return !!(d && d.t.length && d.done.some(x => !x)); }); if (!d) throw new Error('no active daily path'); }
+    else if (id === STEPS[1]) { await click('#sHome .dmore[data-act="more"]'); if (await p.evaluate(() => !!document.querySelector('#sTal .two'))) { await p.click('#btnBack'); await L.sleep(250); await click('#sHome .dmore[data-act="more"]'); } }
+    else if (id === STEPS[2]) await click('#sTal .dcard[data-act="o:g:explore"]');
+    else if (id === STEPS[3]) await click('#sTal .dcard[data-act="o:b:games"]');
+    else await click('#sTal .gameshub .actc[data-act="game:chess"]');
+  }, async id => {
+    const at = await p.evaluate(() => ({ other: !!document.querySelector('#sTal .dall'), hub: !!document.querySelector('#sTal .gameshub'), map: !!(window.CHESS.cur && window.CHESS.cur.map), pathOn: !!(window.TAL.S().daily && window.TAL.S().daily.t.length) }));
+    if (id === STEPS[0]) return at.pathOn || 'no daily path';
+    if (id === STEPS[1] || id === STEPS[2]) return at.other || 'the "other" list is not shown';
+    if (id === STEPS[3]) return at.hub || 'the Games hub did not open';
+    return (at.map && JSON.stringify(await p.evaluate(() => [window.TAL.S().tl, window.TAL.S().cz])) === await p.evaluate(() => window.__before2)) || 'the chess map did not open with the saved progress';
+  });
+  res.push(W.walkLine('#2208 Something else > Explore > Thinking Games World > Chess works with an active daily path, progress kept', wp));
+  await p.click('#btnBack');
+  ok('#2208 Back from the chess map returns to the Games hub, then to the Explore list', await p.evaluate(() => !!document.querySelector('#sTal .gameshub')) && (await p.click('#btnBack'), await p.evaluate(() => !!document.querySelector('#sTal .dall'))));
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await b.close(); L.finish('chess4', res);
 })();
