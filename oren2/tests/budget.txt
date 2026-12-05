@@ -93,3 +93,5 @@ universe 60               # #1225 G2: three short page loads (the id lists, no w
 moments-desktop 30         # #680 surprise + #1011 riddle: 33 faked play days (home redrawn each), the card, the evening clock, 7 broken saves: ~12 s alone
 moments-phone 30           # same file on the phone viewport
 drop 30                   # #2240 private file drop on the worker: write key, dot read key, expiry, no text in logs (worker + fake D1, no browser): ~2 s
+timelimit-desktop 90        # #2264 adds a reload/resume regression block (second browser context): ~40 s alone
+timelimit-phone 90          # same file on the phone viewport
