@@ -138,7 +138,7 @@ def _undone(aud, rid):
 
 
 def _resume(rid, state, now):
-    """resume_today = undo of the newest pause_today run that is not undone yet: puts back the value that was there before it."""
+    """resume_today = undo of every pause_today run not undone yet: puts back the value that was there before the first of them; a further resume is already_undone."""
     aud = state["set"].get("audit", [])
     pauses = [x["id"] for x in aud if x.get("kind") == "run" and x.get("ok") and x.get("action") == "pause_today"]
     open_ = [i for i in pauses if not _undone(aud, i)]
@@ -146,7 +146,8 @@ def _resume(rid, state, now):
         why = "already_undone" if pauses else "nothing_to_resume"
         _audit(state, "run", rid, "resume_today", False, why, now)
         return _receipt(rid, "resume_today", False, why)
-    undo(open_[-1], state, None, now)
+    for i in reversed(open_):          # newest first, so the oldest open pause is applied last: the limit goes back to the value from before the FIRST pause (as MCP set.mcpPrev)
+        undo(i, state, None, now)
     _audit(state, "run", rid, "resume_today", True, "ok", now)
     return _receipt(rid, "resume_today", True, "ok", undo=_CATALOG["resume_today"]["undo"])
 

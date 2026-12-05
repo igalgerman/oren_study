@@ -112,6 +112,18 @@ assert s["set"]["lim"] == before, "the exact previous value is back"
 rc = PA.dot_run(req("resume_today", id="r3"), s, DAY, 3000, appr("resume_today", rid="r3"))
 assert rc["ok"] is False and rc["reason"] == "already_undone" and s["set"]["lim"] == before, rc
 assert PA.undo("r1", s, DAY, 4000)["reason"] == "already_undone"
+# pause twice (play goes on between), resume once: back to the value from before the FIRST pause (same model as MCP set.mcpPrev), all pauses undone
+s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 30, "add": 15}
+orig = snap(s["set"]["lim"])
+assert PA.dot_run(req("pause_today", id="p1"), s, DAY, 10, appr(rid="p1"))["ok"] is True
+s["time"][DAY] = 600
+assert PA.dot_run(req("pause_today", id="p2"), s, DAY, 20, appr(rid="p2"))["ok"] is True and s["set"]["lim"]["today"]["min"] == 10
+rc = PA.dot_run(req("resume_today", id="r5"), s, DAY, 30, appr("resume_today", rid="r5"))
+assert rc["ok"] is True and s["set"]["lim"] == orig, ("resume after two pauses must restore the value from before the first", s["set"]["lim"])
+rc = PA.dot_run(req("resume_today", id="r6"), s, DAY, 40, appr("resume_today", rid="r6"))
+assert rc["ok"] is False and rc["reason"] == "already_undone" and s["set"]["lim"] == orig, rc
+assert PA.undo("p1", s, DAY, 50)["reason"] == "already_undone" and PA.undo("p2", s, DAY, 50)["reason"] == "already_undone"
+assert s["set"]["pa_prev"] == {}, "no stale previous values left"
 s = fresh()
 rc = PA.dot_run(req("resume_today"), s, DAY, 1, appr("resume_today"))
 assert rc["ok"] is False and rc["reason"] == "nothing_to_resume" and s["set"]["lim"]["today"] is None
@@ -172,7 +184,7 @@ assert "SECRET-WORDS" not in repr(aud) and "99" not in repr(aud), "no params, no
 assert PA.receipt_status(aud, "a1") == "applied" and PA.receipt_status(aud, "a3") == "refused" and PA.receipt_status(aud, "zz") == "unknown"
 print("ok audit")
 
-# 13. the diff holds no key, token or kid name (also a CI grep over the changed files below)
+# 13. the two Python files of this slice hold no key shape (the kid name is covered by the kidname workflow / name_guard on the PR commits)
 for f in ("parent_actions.py", "test_parent_actions.py"):
     txt = (Path(__file__).resolve().parent / f).read_text(encoding="utf-8")
     assert not re.search(r"(sk-[A-Za-z0-9]{16,}|xox[abp]-|ghp_[A-Za-z0-9]{20,}|Bearer [A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,})", txt), f
