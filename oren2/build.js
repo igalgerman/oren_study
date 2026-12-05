@@ -153,7 +153,8 @@ BW.parentShows=()=>{const rs=O.realSave||O.save,L=((rs&&rs.set)||{}).show;if(!Ar
     r.appendChild(row);box.appendChild(r);});return box;};
 BW.parentPic=()=>{const rs=O.realSave||O.save,w=rs&&rs.bw;if(!w||!w.a)return null;
   let best=null,bn=0;for(const id of Object.keys(w.a)){const n=diff(w.a[id],id);if(n>bn){bn=n;best=id;}}
-  if(!best)return null;const A=w.a[best],bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[best]||'#bfe6f5';
+  if(!best)return null;{const L=((rs.set)||{}).show,nw=Array.isArray(L)&&L.length?L[L.length-1]:null;if(nw&&nw.ar===best)return null;}/* #2241: the newest shown creation is this same area: parentShows draws the one picture, with the reply buttons under it */
+  const A=w.a[best],bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[best]||'#bfe6f5';
   const inner=Object.entries(A).filter(([,id])=>B[id]).map(([k,id])=>{const [x,y]=k.split(',').map(Number);return B[id].svg.replace('<svg ',`<svg x="${x*16}" y="${y*16}" width="16" height="16" `);}).join('');
   return h('div','bwpic',`<svg viewBox="0 0 128 128" role="img" aria-label="מה {{KID_NAME}} בנה"><rect width="128" height="128" fill="${bg}"/>${inner}</svg><div class="bwcap">מה {{KID_NAME}} בנה</div>`);};
 })();
