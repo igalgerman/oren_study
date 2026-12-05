@@ -1041,6 +1041,8 @@ def _fake_run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if "issue view 236" in line: return 0, _js.dumps({"comments": [{"body": "Runner: started (pack lane, remote)"}, {"body": "RESULT: DONE https://github.com/igalgerman/oren_study/pull/243"}]})
     if "pr view 243" in line: return 0, _js.dumps({"number": 243, "headRefName": _CL, "state": "OPEN"})
     return 0, "[]"
+import restfake
+_fake_run = restfake.wrap(_fake_run)                               # #2438: remote.py reads by REST
 _run0 = r.run; r.run = _fake_run
 try:
     assert r.find_pr(236) == 243 and r.branch_of(236) == _CL and r.find_pr_merged(236) is False
@@ -1386,12 +1388,15 @@ for _says in (0, 9):
         _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 # #1137: config ai_governor = false turns the AI overlay off (core plan alone)
 r.DRY = False
+r.CFG["ai_governor"] = True       # #2479: off by default now; this block tests the overlay itself
 _core = _pass1137(8); assert _core["lanes"] == 2 and r.AI_ORDER == {5: 0}, _core      # #1342: the AI governor only orders issues: its 9 lanes are ignored, the count is the core's (no measure here)
 r.CFG["ai_governor"] = False; _calls1137.clear()
 _AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
 _g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
 del r.CFG["ai_governor"]
-assert "ai_governor = true" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+# #2479: off by default: the shipped config says false, and no key at all means off (no overlay step, no headless start)
+assert "ai_governor = false" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+_calls1137.clear(); _g = _pass1137(8); assert _calls1137 == [] and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
 _AG.maybe_start, _AG.overlay, r.DRY = _ai
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1137 override after the AI overlay, AI switch")
@@ -1402,16 +1407,22 @@ assert r.run_over("CLOSED", [], _S0) and r.run_over("OPEN", ["2026-11-26T12:30:0
 assert not r.run_over("OPEN", [], _S0) and not r.run_over("", [], _S0) and not r.run_over(None, None, _S0)
 assert not r.run_over("OPEN", ["2026-11-20T09:00:00Z"], _S0)          # reopened issue: lane/<n> PR merged BEFORE this run -> keep working
 assert not r.run_over("OPEN", [None], _S0)
-def _gq_(state, merged): return _j.dumps({"data": {"repository": {"issue": {"state": state}, "pullRequests": {"nodes": [{"mergedAt": m} for m in merged]}}}})
+def _gq_(state, merged): return (state, merged)                  # #2438: the world the REST reads below answer (no GraphQL any more)
 _calls = []
 def _fr(out, rc=0):
-    def f(cmd, **kw): _calls.append(cmd); return rc, out
-    return f
+    def f(cmd, **kw):
+        _calls.append(cmd)
+        if rc or not isinstance(out, tuple): return rc, out
+        st, merged = out
+        if "issue view" in " ".join(map(str, cmd)): return 0, _j.dumps({"state": st})
+        if "--head lane/" in " ".join(map(str, cmd)): return 0, _j.dumps([{"mergedAt": m, "state": "MERGED"} for m in merged])
+        return 0, "[]"
+    return restfake.wrap(f)
 assert r.issue_over(7, _S0, run_=_fr(_gq_("CLOSED", []))) and r.issue_over(7, _S0, run_=_fr(_gq_("OPEN", ["2026-11-26T13:00:00Z"])))
 assert not r.issue_over(7, _S0, run_=_fr(_gq_("OPEN", [])))
 assert not r.issue_over(7, _S0, run_=_fr(_gq_("OPEN", ["2026-11-01T13:00:00Z"])))      # #234 review: old merged lane PR of a reopened issue
 assert not r.issue_over(7, _S0, run_=_fr("boom", rc=1)) and not r.issue_over(7, _S0, run_=_fr("not json"))   # gh failed: never end a run on an error
-assert all(c[:3] == ["gh", "api", "graphql"] for c in _calls[:1]) and any("h=lane/7" in c for c in _calls)   # graphql first
+assert any("--head lane/7" in " ".join(map(str, c)) or "head=" in " ".join(map(str, c)) for c in _calls) and not any("graphql" in " ".join(map(str, c)) for c in _calls)   # #2438: REST only
 # wait_remote: ended() -> {'state': 'ended'}; a final status still wins
 _t = [0]
 _seq = iter([{"state": "working"}, {"state": "working"}])
@@ -1453,8 +1464,9 @@ def _fr246(cmd, **kw):
     if "graphql" in line: return 0, _gq_("OPEN", [])
     if "--head lane/7" in line: return 0, "[]"
     if "issue view 7" in line: return 0, _j.dumps({"comments": []})
-    if "pr list" in line and "--state merged" in line: return 0, _j.dumps([{"number": 9, "headRefName": "claude/github-issue-7-abc", "mergedAt": "2026-11-26T13:00:00Z", "body": "Fixes #7"}])
+    if "pr list" in line and "--head" not in line: return 0, _j.dumps([{"number": 9, "state": "MERGED", "headRefName": "claude/github-issue-7-abc", "mergedAt": "2026-11-26T13:00:00Z", "body": "Fixes #7"}])
     return 0, "[]"
+_fr246 = restfake.wrap(_fr246)
 assert r.issue_over(7, _S0, run_=_fr246)
 assert not r.issue_over(7, "2026-11-26T14:00:00Z", run_=_fr246)         # merged before this run started
 print("ok run ends when its issue is closed or PR merged (#234)")
@@ -1741,8 +1753,11 @@ try:
              {"number": 11, "comments": [{"body": "QUESTION: a or b?"}, {"body": "HOLD (owner-merge) on PR #557; re-parked."}]},   # #608: the orchestrator's note is no owner answer
              {"number": 9, "comments": [{"body": "QUESTION: a or b?"}]},                           # no answer yet
              {"number": 10, "comments": [{"body": "QUESTION: a or b?"}, {"body": "b"}]}]           # not a cloud run: the old local flow
-    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps(_list)) if a[:2] == ("issue", "list") else (0, ""))[1]
-    assert r.resume_answered() == [8]
+    r.gh = lambda *a, **k: (_gh.append(a), (0, json.dumps([{"number": i["number"], "labels": []} for i in _list])) if a[:2] == ("issue", "list") else (0, ""))[1]
+    _rr = r.remote.rest      # #2438: the list has no comments; each issue's comments are one REST read
+    r.remote.rest = lambda run_, kind, sub, n, *a, **k: (0, json.dumps({"comments": next(i["comments"] for i in _list if i["number"] == int(n))}))
+    try: assert r.resume_answered() == [8]
+    finally: r.remote.rest = _rr
     assert r.take_answer(8) == "b" and r.take_answer(9) is None and r.take_answer(10) is None and r.take_answer(11) is None
     _la = next(a for a in _gh if a[:2] == ("issue", "list"))
     assert "blocked" in _la and "ready-for-human" in _la
@@ -1800,7 +1815,7 @@ print("ok #135 resume end to end")
 
 # 26 Nov: a gh timeout in issue_over never ends or kills a run
 import subprocess as _sp
-def _slow(cmd, **k): raise _sp.TimeoutExpired(cmd, 60)
+def _slow(cmd, **k): raise _sp.TimeoutExpired(cmd, 60)      # (TimeoutExpired is caught in issue_over)
 assert r.issue_over(5, 0, run_=_slow) is False
 print("ok issue_over timeout")
 
@@ -2294,13 +2309,13 @@ def _fake_gh(cmd):
 def _fake_git(args):
     assert args[0] == "ls-remote", args
     return 0, (f"{_sha[0]}\trefs/heads/lane/7\n" if args[-1] == "refs/heads/lane/7*" else "")
-_s0 = _rm.life(7, _fake_gh, _fake_git); assert _rm.life(7, _fake_gh, _fake_git) == _s0
-_sha[0] = "b"; assert _rm.life(7, _fake_gh, _fake_git) != _s0
-_s1 = _rm.life(7, _fake_gh, _fake_git); _cn[0] = 2; assert _rm.life(7, _fake_gh, _fake_git) != _s1
+_s0 = _rm.life(7, restfake.wrap(_fake_gh), _fake_git); assert _rm.life(7, restfake.wrap(_fake_gh), _fake_git) == _s0
+_sha[0] = "b"; assert _rm.life(7, restfake.wrap(_fake_gh), _fake_git) != _s0
+_s1 = _rm.life(7, restfake.wrap(_fake_gh), _fake_git); _cn[0] = 2; assert _rm.life(7, restfake.wrap(_fake_gh), _fake_git) != _s1
 assert all(c[1] == "issue" for c in _api)                            # 1 API call per poll (was 3)
 try: _rm.life(7, lambda c: (1, "err"), _fake_git); assert False
 except OSError: pass
-try: _rm.life(7, _fake_gh, lambda a: (1, "boom")); assert False
+try: _rm.life(7, restfake.wrap(_fake_gh), lambda a: (1, "boom")); assert False
 except OSError: pass
 # #1107: branch_dates from git only; a missing commit is fetched once
 _have = [False]
@@ -2337,7 +2352,8 @@ assert "no-automerge" in _mb(_pr(INFRAF, labels=["no-automerge"]))
 def _game(commits):
     def f(cmd, **k):
         return (0, _j.dumps({"isDraft": False, "labels": []})) if cmd[:3] == ["gh", "pr", "view"] else (0, _j.dumps(commits))
-    _run0 = r.run; r.run = f
+    _wf = restfake.wrap(f)      # #2438: the PR read is REST; the commits read is a plain gh api call
+    _run0 = r.run; r.run = lambda cmd, **k: (0, _j.dumps(commits)) if "/commits" in " ".join(map(str, cmd)) else _wf(cmd, **k)
     try: return r.merge_block(3, repo="o/learn-quest")
     finally: r.run = _run0
 _c = lambda a, k: {"commit": {"author": {"email": a}, "committer": {"email": k}}}

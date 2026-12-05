@@ -248,6 +248,20 @@ def _projects(gh, r=None, running=None):
     if game and isinstance(gh.get("game"), dict) and isinstance(gh["game"].get("open_prs"), int): cnt[game]["prs"] += gh["game"]["open_prs"]
     return rows
 
+def _split_check(gh, rows):
+    """#2416: one source of truth for the split (the labels core / game). -> {mismatch, game_labelled, alarm} or None without a cache.
+    mismatch = open issues with no game label whose title or body names a game path (the game folder): filed on the wrong side. alarm = the game row
+    shows fewer issues than the open game-labelled ones (counted again here straight from the labels). The real wrong-side case is `mismatch`
+    (game text, no game label): any such issue raises the alarm."""
+    if not isinstance(gh, dict) or not isinstance(gh.get("open"), list): return None
+    op = [i for i in gh["open"] if isinstance(i, dict)]
+    lab = [i for i in op if _names(i) & GAME_LABELS]
+    mis = sorted(i["number"] for i in op if isinstance(i.get("number"), int) and not _names(i) & GAME_LABELS
+                 and "oren2/" in f"{i.get('title') or ''} {i.get('body') or ''}")   # game-tree-ok: only text matching, reads no file
+    g = next((x for x in rows or [] if x.get("kind") == "game"), None)
+    shown = g.get("issues") if g else None
+    return {"mismatch": mis, "game_labelled": len(lab), "alarm": bool(mis) or (isinstance(shown, int) and shown < len(lab))}
+
 def _side(r, names):
     """#1413: the project name an item belongs to (the game project with label core / game, else the registry's default); '' when no registry."""
     if not r: return ""
@@ -521,6 +535,9 @@ def build(runs, now=None, alive=None, windows=None):
     lanes = _lanes(runs, now, alive, windows)
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
+    split = _split_check(gh, proj_rows)
+    alarms = _alarms(runs, now)
+    if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes),
             "prs": prs, "merged": merged, "moving": moving,
@@ -528,7 +545,7 @@ def build(runs, now=None, alive=None, windows=None):
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
-            "alarms": _alarms(runs, now),
+            "alarms": alarms, "split_check": split,
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci),
             "usage": u,
@@ -573,6 +590,13 @@ def names_alarm(b, now=None):
         return f"NAMES MISSING (board): {n['missing']} listed issue/PR rows have had no cached title for {round((now - n['since']) / 60)} min, so Dot shows 'name not cached'"
     return ""
 
+def split_alarm(b):
+    """#2416: the alarm text (sent like the names alarm: alarm + Slack/Dot by the watchdog) when open game-path issues carry no game label, else ''."""
+    s = b.get("split_check") or {}
+    if s.get("mismatch"):
+        return f"SPLIT MISMATCH (board): {len(s['mismatch'])} open issue(s) name the game folder but have no core/game label, so they count as infra: " + ", ".join(f"#{n}" for n in s["mismatch"][:10])
+    return ""
+
 def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None):
     """notify(text) -> truthy: the owner push (#1362); a topic that needs him is told once per change. None = the one-off CLI tells nobody."""
     out = Path(out); tmp = out.with_suffix(".tmp")
@@ -583,8 +607,8 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     b = build(runs, now, alive, windows)
     tmp.write_text(json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
     try:
-        a = names_alarm(b)
-        if a and alarm is not None: alarm(a)
+        for a in (names_alarm(b), split_alarm(b)):
+            if a and alarm is not None: alarm(a)
     except Exception: pass
     if notify is not None and b.get("topics"):
         try:

@@ -6,7 +6,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
   4. the PR body names its issue (`Fixes #n` / `Closes #n`)
   5. the PR carries no `blocked` label
-Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` prints the result (exit 0 pass, 1 fail)."""
+Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
@@ -65,7 +65,24 @@ def run(pr, issue, cfg=None):
     fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)))
     return verdict_text(fails) if fails else None
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3: print("usage: precheck.py <pr-json-file> <issue>"); sys.exit(2)
-    f = check(json.loads(open(sys.argv[1], encoding="utf-8").read()), int(sys.argv[2]))
-    print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); sys.exit(1 if f else 0)
+def main(argv):
+    """CLI. `<pr-json-file> <issue>` (as before) or, #2455, `--pr <n> <issue>`: the worker reads its OWN PR over REST and runs the same rules before it says DONE.
+    Exit 0 pass, 1 fail, 2 usage or unreadable (an unreadable PR is never a pass)."""
+    if len(argv) == 3 and argv[0] == "--pr" and argv[1].isdigit() and argv[2].isdigit():
+        import pr_rest
+        rc, out = pr_rest.view(argv[1], None, ["body", "labels", "files", "statusCheckRollup"], lambda cmd: _gh(cmd))
+        if rc: print("pre-check: unreadable: " + str(out)[:200]); return 2
+        pr, issue = json.loads(out), int(argv[2])
+    elif len(argv) == 2 and not argv[0].startswith("-"):
+        pr, issue = json.loads(open(argv[0], encoding="utf-8").read()), int(argv[1])
+    else: print("usage: precheck.py <pr-json-file> <issue>  |  precheck.py --pr <pr-number> <issue>"); return 2
+    f = check(pr, issue)
+    print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
+
+def _gh(cmd):
+    import subprocess
+    import runner
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=runner.no_window())
+    return r.returncode, (r.stdout if r.returncode == 0 else r.stderr)
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

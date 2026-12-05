@@ -509,6 +509,12 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import efficiency, stats, json; hist = [json.loads(l) for l in (R.RUNS / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()] if (R.RUNS / "usage_hist.jsonl").exists() else []
         text += "\n" + efficiency.line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400, hist, now)      # #2054
     except Exception as e: text += f"\nEFFICIENCY: unavailable ({e!r})"
+    try:
+        import causes, stats; text += "\n" + causes.line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400)      # #2472
+    except Exception as e: text += f"\nCAUSES: unavailable ({e!r})"
+    try:
+        import stage_times, stats, ghcache; text += "\n" + stage_times.line(stats.read_events(R.RUNS / "stats.jsonl"), stage_times.created_times(ghcache.load() or {}), now)      # #2474
+    except Exception as e: text += f"\nSTAGE-TIMES: unavailable ({e!r})"
     vl = voice_line()
     if vl: text += "\n" + vl
     gl = game_line_now(now) if prs is None else game_line_now(now, prs)

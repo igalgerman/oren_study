@@ -202,7 +202,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
     wrap.appendChild(card);window.__noAuto=0;if(window.FRIEND)window.FRIEND.question(q,card,{id:o.id,i});if(window.TAL.rdQ)window.TAL.rdQ(q,card,{read:/^(read-|story-|rb2-)/.test(o.id)});q.opts.forEach((op,k)=>{const b=h('button','chb '+(q.cls||''),op);b.onclick=()=>{if(!(O.tapTooSoon&&O.tapTooSoon()))pickA(k,b);};row.appendChild(b);});wrap.appendChild(row);
     const ex=h('div','hintbox');ex.hidden=true;wrap.appendChild(ex);card.classList.add('flashin');
     /* #54 one help button: clue, then the answer with its explanation (the question ends like after two mistakes) */
-    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
+    HB=hero!==2&&window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,clue:q.clue,explain:q.explain,before:ex,skip:()=>skipQ(q),first:()=>i===0,reveal:()=>{if(lock)return;lock=true;err++;note(qs[i],false);if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});if(q.reveal)q.reveal(wrap.querySelector('.tqc'));setTimeout(next,D(4200));}}):null;if(o.side){const sb=h('button','bigbtn plain sm qside',o.side.lbl);sb.onclick=()=>o.side.open(wrap,q);wrap.appendChild(sb);}if(q.auto&&q.play)O.later(D(350),()=>{if(qs[i]===q)q.play();},'word');};/* #1444 not after the kid left this screen */
   /* #616 the kid skipped this question: not a failure (no wrong count, no level note, no gems); a bank item is due again in 1 day (#360), and it was asked today (dayQ) */
   const skipQ=q=>{if(lock||qs[i]!==q||!wrap.isConnected)return false;lock=true;if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,false,false);}catch(e){}if(window.HELP&&HELP.stop)HELP.stop();next();};
   const resolve=(q)=>{const ex=wrap.querySelector('.hintbox');if(q.explain){ex.hidden=false;ex.innerHTML=`<div class="cap">${q.explain}</div>`;}if(q.reveal)q.reveal(wrap.querySelector('.tqc'));};
@@ -418,6 +418,11 @@ const storyHelp=lv=>{const r=O.readHelp?O.readHelp():{m:'try',w:25};
   if(r.m==='alone')return {band:'alone',line:null,all:null,wrong:['line','all']};
   const b=helpOf(lv);return b.all==null?b:Object.assign({},b,{line:b.line&&r.w,all:b.band==='low'?Math.round(r.w*.4):r.w});};
 /* #731 story chapters: n lines -> [[from,to],...]; up to 4 lines stay one chapter, longer ones are cut in pieces of at most 3 lines */
+/* #2389 the sentence of a story that answers a why-question: the line sharing the most words with the right answer (nikud, tags and a one-letter prefix ignored); -1 = none shares a word */
+const WPL=s=>String(s).replace(/<[^>]*>/g,' ').replace(/[\u0591-\u05C7]/g,'');
+T.isWhy=pr=>/^\s*(לָמָּה|מַדּוּעַ|מדוע)(\s|$)/.test(String(pr).replace(/<[^>]*>/g,' '));
+T.whyJump=(lines,ans)=>{const W=s=>WPL(s).split(/[^א-ת]+/).filter(x=>x.length>1),pre=w=>w.length>3&&/^[הובכלמש]/.test(w)?w.slice(1):w,STOP=new Set(['כי','של','עם','את','לא','על','אל','הוא','היא','הם','גם','כדי']);
+  const aw=new Set(W(ans).filter(x=>!STOP.has(x)).flatMap(x=>[x,pre(x)]));let best=-1,bs=0;lines.forEach((l,i)=>{const s=[...new Set(W(l).map(pre))].filter(x=>aw.has(x)).length;if(s>bs){bs=s;best=i;}});return best;};
 T.storyChapters=n=>{if(n<=4)return [[0,n]];const k=Math.ceil(n/3),out=[];let a=0;for(let i=0;i<k;i++){const b=a+Math.ceil((n-a)/(k-i));out.push([a,b]);a=b;}return out;};
 const STORY_SAY='קְרָא אֶת הַסִּפּוּר, וְאַחַר כָּךְ עוֹנִים עַל שְׁאֵלוֹת.';
 const storyLv=()=>{try{const R=window.READBANK2;return R&&R.level?R.level('story')|0||1:1;}catch(e){return 1;}};
@@ -451,11 +456,14 @@ function storyScreen(o){/* o: {act (activity id for the day log), id (quiz id), 
     const upd=()=>{if(!pg.isConnected)return;pg.classList.toggle('noline',!shows('line'));rd.hidden=!shows('all');};
     upd();[help.line,help.all].forEach(sec=>{if(sec==null)return;const left=D(sec*1000)-(Date.now()-ss.t0);if(left>0)setTimeout(upd,left+30);});
     return pg;}
-  const peek=wrap=>{const s=wrap.parentNode,say0=O.sayNow;try{O.track&&O.track('peek',{m:o.id});}catch(e){}/* #1926 */O.hush();wrap.hidden=true;const box=h('div','stpeek');s.appendChild(box);O.sayNow='';
+  /* #2389 the story's why-question (the first "why?", once per story): the 📖 opens the story with the sentence that answers it lit and in view (no new button); other questions open the story as before */
+  const peek=(wrap,qq)=>{const s=wrap.parentNode,say0=O.sayNow;try{O.track&&O.track('peek',{m:o.id});}catch(e){}/* #1926 */O.hush();wrap.hidden=true;const box=h('div','stpeek');s.appendChild(box);O.sayNow='';
     const bk=h('button','bigbtn stback',ICON.play+'<span>הַמְשֵׁךְ</span>');bk.onclick=()=>{T.readStop&&T.readStop();box.remove();wrap.hidden=false;O.sayNow=say0;};
-    page(box,bk);s.scrollTop=0;};
+    const pg=page(box,bk);s.scrollTop=0;
+    if(qq&&qq.jump>=0){const ln=pg.querySelector('.sl[data-i="'+qq.jump+'"]');if(ln){ln.classList.add('cur');pg.dataset.jump=qq.jump;try{ln.scrollIntoView({block:'center'});}catch(e){}}}};
+  const wj=o.q.findIndex(q=>T.isWhy(q.pr)),wjLine=wj<0?-1:o.q[wj].ev>=0?o.q[wj].ev:T.whyJump(o.vl||o.lines,o.q[wj].a);
   const questions=()=>{O.hush();T.readStop&&T.readStop();quiz({id:o.id,title:o.name,bg:'final',back:o.qback||o.back,n:o.q.length,
-    gen:i=>{const q=o.q[i];/* the index, not a counter: "again" restarts at 0 (#350) */const opts=shuffle([q.a,...q.ds]);return {pr:`<div class="sent">${q.pr}</div>`,opts,ans:opts.indexOf(q.a),cls:'tx',say:q.say,key:q.pr};},
+    gen:i=>{const q=o.q[i];/* the index, not a counter: "again" restarts at 0 (#350) */const opts=shuffle([q.a,...q.ds]);return {pr:`<div class="sent">${q.pr}</div>`,opts,ans:opts.indexOf(q.a),cls:'tx',say:q.say,key:q.pr,jump:wj===i?wjLine:-1};},
     onWrong:()=>{ss.wrong=true;},end:err=>{if(o.end)o.end(err,ss.heard);},side:{lbl:'📖 <span>לַסִּפּוּר</span>',open:peek}});};
   O.setScreen('sTal','final',o.back);T.hudT('סִפּוּר');const s=$('#sTal');s.innerHTML='';
   /* #420: "words we will meet": 2-3 hard words of the story with a picture, a tap says the word */
@@ -631,7 +639,7 @@ function piano(back,songIdx){O.setScreen('sTal','final',back);const s=$('#sTal')
   const kb=h('div','piano');s.append(kb);
   /* #1022 free play: the first TUNE_NOTES notes are kept; one tap on שְׁמֹר puts them in the gallery (at most TUNE_MAX tunes, the oldest goes) */
   const rec=[];let sv=null;
-  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);s.append(row);
+  if(!song){const row=h('div','btnrow');sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);window.TAL_showBtn(row,()=>{const m=rec.length>=2?rec.slice():(T.S().tunes.slice(-1)[0]||[]);return m.length>=2?{k:'tune',m}:null;});s.append(row);
     sv.onclick=()=>{if(rec.length<2){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const L=T.S().tunes;L.push(rec.splice(0));while(L.length>T.TUNE_MAX)L.shift();O.persist();sfx.build&&sfx.build();O.floatText(sv,'נִשְׁמַר!');};}
   WHITE.forEach(m=>{const k=h('button','pw','');k.dataset.m=m;k.onpointerdown=e=>{e.preventDefault();press(m);};kb.appendChild(k);});
   Object.entries(BLACK).forEach(([m,i])=>{const k=h('button','pb2','');k.dataset.m=m;k.style.left=`calc(${(i+1)*10}% - 3%)`;k.onpointerdown=e=>{e.preventDefault();press(+m);};kb.appendChild(k);});
@@ -726,6 +734,10 @@ function artSVG(str,cls){if(!str)return '';let r='';for(let i=0;i<N*N;i++){const
   return `<svg class="${cls||'artsvg'}" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true"><rect width="16" height="16" fill="#fffaf0"/>${r}</svg>`;}
 window.TAL_artSVG=s=>artSVG(s,'artsvg framed');
 const okArt=a=>typeof a==='string'&&/^[0-9a-f.]{256}$/.test(a);
+/* #2243 the show button on the draw and compose screens (same #679 flow as the building game): saves a copy for the parent panel; over the size cap the kid is told */
+function showBtn(row,make){const B=window.BW;if(!B||!B.send||O.isParentPlay)return null;const b=h('button','bigbtn blue bwshow',`<span aria-hidden="true">📤</span><span>${B.SHOWB}</span>`);
+  b.onclick=()=>{const it=make();if(!it){O.floatText(b,'עוֹד רֵיק!');sfx.no();return;}const r=B.send(it);if(r===true){b.disabled=true;b.classList.add('sent');O.floatText(b,B.SHOWSAID);O.sayNow=B.SHOWSAID;}else if(r==='big'){O.floatText(b,B.SHOWBIG);O.sayNow=B.SHOWBIG;}};row.append(b);return b;}
+window.TAL_showBtn=showBtn;
 /* --- pixel editor: 8 colours, 3 tools, one save (the saved picture hangs in the kingdom) --- */
 const EDPAL=[0,2,3,4,5,8,10,12];
 function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush',editing=null;
@@ -744,7 +756,7 @@ function editor(back){let cells='.'.repeat(N*N).split('');let col=2,tool='brush'
   grid.onpointerdown=e=>{e.preventDefault();down=true;try{grid.setPointerCapture(e.pointerId);}catch(_){}const i=at(e);if(i>=0)paint(i);};
   grid.onpointermove=e=>{if(!down||tool==='fill')return;const i=at(e);if(i>=0)paint(i);};
   grid.onpointerup=grid.onpointercancel=()=>{down=false;};
-  const row=h('div','btnrow');const sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);
+  const row=h('div','btnrow');const sv=h('button','bigbtn','<span>שְׁמֹר</span>');row.append(sv);showBtn(row,()=>{const str=cells.join('');return /[^.]/.test(str)?{k:'art',p:str}:null;});
   sv.onclick=()=>{const str=cells.join('');if(!/[^.]/.test(str)){O.floatText(sv,'עוֹד רֵיק!');sfx.no();return;}const s=T.S();
     if(editing!=null&&s.art[editing]!=null)s.art[editing]=str;else{if(s.art.length>=12){s.art.shift();if(s.kpic!=null)s.kpic=s.kpic>0?s.kpic-1:null;}s.art.push(str);editing=s.art.length-1;}
     s.kpic=editing;s.artT=s.kpicT=Date.now();const first=!(s.tl['art-draw']);T.record('art-draw',3);if(first)O.addGems(10,sv);sfx.build&&sfx.build();O.burst(...O.center(grid),30);O.floatText(sv,'נִשְׁמַר!');};
@@ -1016,7 +1028,8 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
   window.__maze={solve:()=>{const prev=new Map([[0,null]]);const q=[0];const DD=[['U',0,-1,0],['R',1,0,1],['D',0,1,2],['L',-1,0,3]];while(q.length){const c=q.shift();for(const [d,dx,dy,wi] of DD){if(W[c][wi])continue;const id=c+dx+dy*n;if(!prev.has(id)){prev.set(id,[c,d]);q.push(id);}}}
     const path=[];let c=goal;while(prev.get(c)){path.unshift(prev.get(c)[1]);c=prev.get(c)[0];}path.forEach(mv);},n};}
 /* --- #2208 Thinking Games World: a new peer of the thinking tower; a hub of game tiles, nothing starts by itself. Chess is the first tile (the existing chess course map). */
-const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null}];
+const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null},
+  {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null}];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
   GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});
