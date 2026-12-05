@@ -60,8 +60,17 @@ def fakerun(cmd):
     seen.append(cmd)
     if cmd[0] == "git": return 0, "Fix x (#12)\n"
     if cmd[:3] == ["gh", "issue", "view"]: return 0, json.dumps({"comments": [{"body": "RESULT: DONE https://github.com/o/r/pull/12", "author": {"login": "x"}, "createdAt": "2026-01-01T00:00:00Z"}]})
+    if cmd[:3] == ["gh", "pr", "view"]: return 0, "{}"
     return 0, "[]"
-try: remote.find_pr_repo(5, run=fakerun, state="merged", fields="number", line="RESULT: DONE https://github.com/%s/pull/12" % remote.REPO)
-except Exception as e: print("find_pr_repo:", e)
+got = remote.find_pr_repo(5, run=fakerun, state="merged", fields="number", line="RESULT: DONE https://github.com/%s/pull/12" % remote.REPO)
+assert got == ({"number": 12}, remote.REPO), got
 assert not any(c[:3] == ["gh", "pr", "view"] for c in seen), seen
+# a GAME PR #12 must not be 'merged' because INFRA main has '(#12)'
+import repos
+game = [r for r in repos.both(remote.REPO) if r != remote.REPO]
+if game:
+    seen.clear()
+    got = remote.find_pr_repo(5, run=fakerun, state="merged", fields="number", line="RESULT: DONE https://github.com/%s/pull/12" % game[0])
+    assert got == (None, None), got
+    assert any(c[:3] == ["gh", "pr", "view"] for c in seen), seen
 print("ok #2271 wiring")

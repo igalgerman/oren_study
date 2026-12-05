@@ -363,11 +363,11 @@ def find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName"
         if m: rp, num = m[1], m[2]
         elif PR_URL.search(line): rp, num = REPO, PR_URL.search(line)[1]     # no host in the line: INFRA, as before
         if rp not in where: rp = num = None
-    if num and state == "merged" and not merged_since and not since and set(fields.split(",")) <= {"number"}:
+    if num and rp == REPO and state == "merged" and not merged_since and not since and set(fields.split(",")) <= {"number"}:
         try:
             import restread
-            if restread.merged_pr_known(num, lambda a: run(["git", *a])): return {"number": int(num)}, rp     # #2271: merged on main by git, no GraphQL view
-        except Exception: pass
+            if restread.merged_pr_known(num, lambda a: run(["git", *a])): return {"number": int(num)}, rp     # #2271: merged on main by git (INFRA main only: a GAME #n is another PR), no GraphQL view
+        except ImportError: pass
     if num:
         p = listed(["gh", "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state")], {})   # #381: a refused view is a failed read, not an absent PR
         if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
