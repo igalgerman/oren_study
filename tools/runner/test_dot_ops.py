@@ -60,10 +60,36 @@ calls.clear(); go("add_task", {"title": "Add a test", "body": "Acceptance: x"});
 check(c[1].endswith("file.py") and c[2] == "issue" and "needs-triage" in c and "owner-order" not in c, "dot task: file.py issue, needs-triage, no owner-order")
 check(all(isinstance(x, str) for c in calls for x in c) and calls[0][0] != "sh", "argv list, never a shell")
 
+# #2196: add_task dry=1 -> file.py --dry-run, audit says dry; dry must be 0/1; no gh write
+calls.clear(); r = go("add_task", {"title": "Add a test", "body": "x", "dry": 1}); c = calls[0]
+check(r["ok"] and c[1].endswith("file.py") and "--dry-run" in c and audit()[-1]["result"] == "dry", "add_task dry=1 passes --dry-run and audits dry")
+calls.clear(); go("add_task", {"title": "Add a test", "body": "x", "dry": 0}); check("--dry-run" not in calls[0], "dry=0 is a real filing")
+calls.clear(); r = go("add_task", {"title": "Add a test", "body": "x", "dry": 7}); check(not r["ok"] and not calls, "dry must be 0 or 1")
+calls.clear(); D.call_orig = D.call; D.call = lambda op, args=None, **kw: D.call_orig(op, args, home=H, run=run, alarm=alarms.append, repo="o/r")
+check(D.main(["add_task", "--arg", "title=Add a test", "--arg", "body=x", "--arg", "dry=1"]) == 0 and "--dry-run" in calls[0], "the CLI --arg dry=1 turns into the flag 1 and runs dry")
+D.call = D.call_orig
+r = go("status", {"dry": 1}); check(not r["ok"], "dry is only for ops that list it")
+
 # audit: one line per call, args hashed, no text
 raw = (Path(H) / "audit" / "dot_ops.jsonl").read_text()
 check("please look" not in raw and "api key" not in raw and len(audit()) > 20, "audit has hashes only")
 check(D.main(["status", "--bogus"]) == 2, "unknown flag exits 2")
+# #2126 daily summary: counts only, nothing from the log, silent on an empty day
+import time as _t
+SH = tempfile.mkdtemp(); sent = []
+(Path(SH) / "audit").mkdir()
+now = _t.time(); day = _t.strftime("%Y-%m-%d", _t.localtime(now))
+rows = [{"at": now, "op": "status", "args": "SECRETHASH1", "result": "done", "why": "ok"}, {"at": now, "op": "notes_board", "args": "h2", "result": "done", "why": "ok"},
+        {"at": now, "op": "add_task", "args": "h3", "result": "done", "why": "Alice wrote this"}, {"at": now, "op": "status", "args": "h4", "result": "denied", "why": "DENIED: Bob"},
+        {"at": now - 3 * 86400, "op": "status", "args": "old", "result": "done", "why": "old"}]
+(Path(SH) / "audit" / "dot_ops.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+line = D.daily_summary(day, SH, send=sent.append)
+check(line == f"Dot ops {day}: 2 status answers, 1 tasks added, 1 requests refused." and sent == [line], "summary is counts only: " + line)
+check(not any(w in line for w in ("Alice", "Bob", "SECRETHASH1", "wrote", "DENIED")), "no text, names or hashes from the log")
+sent.clear(); EH = tempfile.mkdtemp()
+check(D.daily_summary(day, EH, send=sent.append) == "" and not sent, "empty day (no log) sends nothing")
+check(D.daily_summary("2001-01-01", SH, send=sent.append) == "" and not sent, "a day with no rows sends nothing")
+
 
 # ---- #2195 task_card (T0, cache only) and the reminder for dot-created tasks
 import subprocess, time, tempfile as _tf
