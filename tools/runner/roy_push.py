@@ -90,7 +90,8 @@ def _private():
     except Exception: return False
 
 def tick(now=None):
-    """Every watchdog tick: read the open owner cards and push the new ones. Never raises. -> number of cards seen, or -1 when GitHub is unreadable."""
+    """Every watchdog tick: read the open owner cards and push the new ones. Never raises. -> number of cards seen, -1 when GitHub is unreadable
+    (transient: the next tick reads again), or -2 when the tick itself failed (logged in roy_push.log)."""
     import runner as R, owner_q, slack_io
     now = now or time.time(); path = R.RUNS / "roy_push.json"
     try: st = json.loads(path.read_text(encoding="utf-8"))
@@ -111,6 +112,6 @@ def tick(now=None):
         R.RUNS.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(st), encoding="utf-8")
         return len(cards)
     except Exception as e:
-        R.log_to(R.RUNS / "roy_push.log", f"tick failed: {type(e).__name__}: {e}"); return -1
+        R.log_to(R.RUNS / "roy_push.log", f"tick failed: {type(e).__name__}: {e}"); return -2
 
 if __name__ == "__main__": print(tick())

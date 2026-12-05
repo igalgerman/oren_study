@@ -2036,7 +2036,7 @@ def digest_tick():
 def roy_push_tick():
     """#2281: every new open owner question is pushed to Roy as one FACTORY CONFIRM with a decision brief (roy_push.py); an unpushed card over 10 min raises one alarm."""
     import roy_push; importlib.reload(roy_push)
-    if roy_push.tick() < 0: log("roy push: owner cards unreadable or push failed (see roy_push.log)")
+    if roy_push.tick() == -2: raise RuntimeError("roy push failed (see roy_push.log)")   # step() logs it once per hour (#445); GitHub unreadable (-1) is retried next tick
 
 def trends_tick():
     """#155: hourly patterns over 24 h (repeated BLOCKED reasons, finish/fix rates); reloaded so merged fixes apply."""

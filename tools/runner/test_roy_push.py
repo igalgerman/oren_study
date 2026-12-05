@@ -58,6 +58,19 @@ run([card(head="def5678")], st5, 1200.0, s5, private=True)
 assert s5.closed == [pid1] and len(s5.routed) == 2 and s5.routed[1][2] != pid1, (s5.closed, s5.routed)
 pid2 = s5.routed[1][2]; run([], st5, 1300.0, s5, private=True); assert s5.closed == [pid1, pid2], "answered card revokes the registered code"
 assert {r[2] for r in s5.routed} == set(s5.closed), "close keys == route keys"
+# ---- watchdog glue (#445): GitHub unreadable (-1) is quiet and retried next tick; a failed tick (-2) is logged once per hour by step() ----
+import owner_q, watchdog as W
+owner_q.question_comments = lambda *a, **k: None
+assert OP.tick() == -1, "GitHub unreadable -> -1"
+def broken(*a, **k): raise OSError("boom")
+owner_q.question_comments = broken
+assert OP.tick() == -2, "a failing tick -> -2"
+wl = []; W.log = wl.append; W._step_err.clear()
+owner_q.question_comments = lambda *a, **k: None
+W.step("roy_push_tick", W.roy_push_tick, now=5000); assert wl == [], wl
+owner_q.question_comments = broken
+W.step("roy_push_tick", W.roy_push_tick, now=5000); W.step("roy_push_tick", W.roy_push_tick, now=5060)
+assert len(wl) == 1 and "roy push failed" in wl[0], wl
 print("test_roy_push: all ok")
 import dot_factory as DF2
 assert DF2.WATCH_RE.match(s.posts[0]), "the bridge ack tracking (ROY ACK) picks the push up"
