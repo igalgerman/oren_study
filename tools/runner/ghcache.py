@@ -450,7 +450,7 @@ def stale_report(t0, t1):
 
 _COMMENTS = "comments(last:20){totalCount nodes{body createdAt updatedAt url author{login}}}"   # #911: no reaction users (owner_q.comments reads them itself), the last 20 only (more -> comments_cut -> real gh)
 _PRS = (" prs:pullRequests(first:100,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$full){nodes{number url title headRefName body state isDraft"
-      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
+      " mergedAt createdAt updatedAt closedAt labels(first:30){nodes{name}} mergeable mergeStateStatus autoMergeRequest{enabledAt} closingIssuesReferences(first:5){nodes{number}} headRefOid commits(last:1){nodes{commit{committedDate statusCheckRollup{state}}}} files(first:100){totalCount nodes{path additions deletions}} comments(last:20){totalCount nodes{body createdAt url author{login}}}}}"   # #911: headRefOid for the CI wait; slim comments
       " openPrs:pullRequests(states:OPEN)@include(if:$full){totalCount}"
       " refs(refPrefix:\"refs/heads/lane/\",first:100,orderBy:{field:TAG_COMMIT_DATE,direction:DESC})@include(if:$full){pageInfo{hasNextPage} nodes{name target{... on Commit{committedDate}}}}")
 _DEPLOYS = (" deploys:defaultBranchRef@include(if:$full){target{... on Commit{history(first:10){nodes{oid messageHeadline"   # #815: the deploy result
@@ -474,6 +474,9 @@ def _flat(node):
         d["commits"] = [{"committedDate": (c.get("commit") or {}).get("committedDate", "")} for c in nodes]
         st = ((nodes[-1].get("commit") or {}).get("statusCheckRollup") or {}).get("state") if nodes else None   # panel: CI red = FAILURE/ERROR
         d["statusCheckRollup"] = [{"state": st, "conclusion": st}] if st else []   # watchdog green checks read conclusion (review #341)
+    if isinstance(d.get("files"), dict):                                 # #2289: the files of a PR (merge scan, conflicts, mergegap): more than cached -> files_cut -> real read
+        fs = d["files"]; d["files"] = fs.get("nodes") or []
+        if fs.get("totalCount", 0) > len(d["files"]): d["files_cut"] = True
     if isinstance(d.get("closingIssuesReferences"), dict): d["closingIssuesReferences"] = d["closingIssuesReferences"].get("nodes") or []
     return d
 
@@ -675,7 +678,7 @@ def _parse(args):
 def _pick(items, fields):
     out = []
     for it in items:
-        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")): return None
+        if any(f not in it for f in fields) or ("comments" in fields and it.get("comments_cut")) or ("files" in fields and it.get("files_cut")): return None
         out.append({f: it[f] for f in fields})
     return out
 
@@ -769,6 +772,58 @@ def pr_miss_reason(cmd, now=None):
         it = next(iter(sec["prs"]), None)
     miss = [f for f in fields if it is not None and f not in it]
     return "field:" + ",".join(miss) if miss else "other"
+
+FRESH = None                  # #2289: set by runner.py: one `gh ...` read (through the cache, REST for the heavy PR fields) used to re-read a written PR
+SNAP_MAX_DIRTY = 5            # more written PRs than this since the refresh: one real list is cheaper than that many views
+_NEED = ("number", "state", "labels", "headRefName")   # what the list filters need from a freshly read PR
+
+def snapshot_plan(cmd, now=None):
+    """#2289: the ONE shared PR snapshot (c['prs']) serves every `gh pr list`, also right after a write: -> ([written PR numbers],) when the list can be built
+    from the snapshot plus a fresh read of just those PRs, else None (-> the real list). Never for '*' (unknown write), 'new' (a created PR), a PR the
+    snapshot does not hold, a stale snapshot, a flag the cache cannot honour, or more than SNAP_MAX_DIRTY written PRs."""
+    if len(cmd) < 4 or cmd[0] != "gh" or cmd[1:3] != ["pr", "list"] or is_write(cmd): return None
+    now = time.time() if now is None else now
+    c = _usable(now)
+    o = _parse(cmd[3:])
+    if not c or o is None or "json" not in o or o["pos"]: return None
+    repo = o.get("repo", REPO); sec = _section(c, repo)
+    if sec is None: return None
+    pre = "" if repo == REPO else "g:"
+    dirty = _dirty_since(c["ts"])
+    if "*" in dirty or pre + "new" in dirty: return None
+    nums = sorted(int(x[len(pre):]) for x in dirty if x.startswith(pre) and x[len(pre):].isdigit() and (pre or not x.startswith("g:")))
+    if len(nums) > SNAP_MAX_DIRTY or any(n not in {p["number"] for p in sec["prs"]} for n in nums): return None
+    return (nums,)
+
+def snapshot_list(cmd, fetch, now=None):
+    """#2289: (0, json) = the answer of `gh pr list` from the snapshot, the written PRs re-read fresh with fetch(cmd) (a `gh pr view`); None = ask GitHub."""
+    plan = snapshot_plan(cmd, now)
+    if plan is None: return None
+    now = time.time() if now is None else now
+    o = _parse(cmd[3:]); repo = o.get("repo", REPO); sec = dict(_section(load(), repo))
+    fields = o["json"].split(",")
+    want = ",".join(dict.fromkeys(list(fields) + list(_NEED)))
+    prs = {p["number"]: p for p in sec["prs"]}
+    for n in plan[0]:
+        rc, out = fetch(["gh", "pr", "view", str(n), "--json", want] + (["--repo", repo] if "repo" in o else []))
+        try: fresh = json.loads(out) if rc == 0 else None
+        except ValueError: fresh = None
+        if not isinstance(fresh, dict) or fresh.get("number") != n: return None
+        prs[n] = {**prs[n], **{k: v for k, v in fresh.items()}}
+        prs[n].pop("comments_cut", None) if "comments" in fresh else None
+        prs[n].pop("files_cut", None) if "files" in fresh else None
+    sec["prs"] = [prs[p["number"]] for p in sec["prs"]]
+    items = _pr_list(sec, o)
+    got = _pick(items, fields) if items is not None else None
+    return (0, json.dumps(got, ensure_ascii=False)) if got else None
+
+def pr_list_report(t0, t1):
+    """#2289: 'pr list calls/h: N (M/min) | by reader: ...' = the real `gh pr list` calls between t0 and t1 (before/after of the shared snapshot), from gh_calls.log."""
+    by = {}
+    for t, _w, caller, ep in _calls():
+        if t0 <= t <= t1 and ep.split("@")[0] == "pr_list": r = caller.split(":")[0]; by[r] = by.get(r, 0) + 1
+    n, hrs = sum(by.values()), max((t1 - t0) / 3600, 1e-9)
+    return f"pr list calls/h: {round(n / hrs)} ({n} in {round((t1 - t0) / 60)} min)" + (" | by reader: " + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))) if by else "")
 
 def note_pr_miss(cmd, caller, now=None):
     """#1248: one MISS_LOG line for a PR read that goes to GitHub, with the reason. Never raises."""
@@ -948,6 +1003,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not cmd or cmd[0] != "gh": return raw()
     hit = answer(cmd, now)
     if hit: return hit
+    if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
     res = resource_of(cmd)                                       # #2270: a GraphQL refusal does not block REST (and the other way round)
     if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
         hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
@@ -1046,4 +1102,6 @@ if __name__ == "__main__":     # python tools/runner/ghcache.py top [minutes]: g
         t = time.time(); print(stale_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t) or "none: the status file was always fresh")
     elif sys.argv[1:2] == ["graphql"]:      # #911: the GraphQL consumers of the last N minutes
         t = time.time(); print(graphql_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
+    elif sys.argv[1:2] == ["prlist"]:       # #2289: real `gh pr list` calls per hour of the last N minutes
+        t = time.time(); print(pr_list_report(t - 60 * int((sys.argv[2:3] or ["60"])[0]), t))
     else: print(__doc__)
