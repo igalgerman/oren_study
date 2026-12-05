@@ -14,6 +14,7 @@ const HTML = fs.readFileSync(L.PAGE, 'utf8');
 const INIT = () => {
   try { localStorage.clear(); } catch (e) {}
   window.__vsTest = true;
+  window.__logGap = 1e9;   // #2268 CI: the play-log send (every 60 s) empties the event buffer the checks read; on a slow box it fired mid-check (retry / clip cut lost)
   // #397 __aev: every voice start / natural end / cut (stopped while speaking), browser voice and Google audio alike
   window.__aev = [];
   const fake = { log: [], speaking: false, cur: null, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {},
@@ -69,6 +70,7 @@ const INIT = () => {
       if (u.origin !== origin) return r.fulfill({ status: 404, body: '' });
       if (u.pathname === '/') return r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: HTML });
       if (u.pathname === '/api/tts/status') { st.calls++; if (st.fails-- > 0) return r.fulfill({ status: 503, body: '{}' }); return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"ver":3}' }); }
+      if (u.pathname === '/api/log') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });   // #2268: a 404 here is a refused batch, which sends the buffer at once (sync) and empties it mid-check
       if (u.pathname.startsWith('/api/save/')) return r.fulfill({ status: r.request().method() === 'GET' ? 404 : 200, contentType: 'application/json', body: '{"ok":true}' });
       return r.fulfill({ status: 404, body: '' });
     });
@@ -354,7 +356,9 @@ const INIT = () => {
     // #2306 audio start / finish / interruption are timestamps on existing events: au play (start), clip with real ms (finish), clip cut:1 (interrupted)
     { await p.evaluate(() => { window.__fast = false; window.__EV.buf.length = 0; }); await speak(p, 'חָתוּל קָטָן'); await sleep(550);
       const ev1 = await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'au' || e.k === 'clip').map(e => ({ k: e.k, ev: e.ev, t: e.t, real: e.real, cut: e.cut })));
-      await p.evaluate(() => { window.__EV.buf.length = 0; }); await speak(p, T); await sleep(250); await p.evaluate(() => window.OREN.hush()); await sleep(900);
+      await p.evaluate(() => { window.__EV.buf.length = 0; }); await speak(p, T);
+      await p.waitForFunction(() => window.__EV.buf.some(e => e.k === 'au' && e.ev === 'play'), null, { timeout: 5000 }).catch(() => {}); await sleep(150);   // #2268: hush only once the clip plays (a fixed 250 ms was too short on a slow CI box)
+      await p.evaluate(() => window.OREN.hush()); await sleep(900);
       const ev2 = await p.evaluate(() => window.__EV.buf.filter(e => e.k === 'clip').map(e => ({ t: e.t, real: e.real, cut: e.cut })));
       ok('#2306 audio started and finished: au play + clip with its ms, each with a timestamp', ev1.some(e => e.k === 'au' && e.ev === 'play' && e.t > 0) && ev1.some(e => e.k === 'clip' && e.real > 0 && !e.cut && e.t > 0), JSON.stringify(ev1));
       ok('#2306 audio interrupted: clip cut:1 with a timestamp', ev2.length === 1 && ev2[0].cut === 1 && ev2[0].t > 0, JSON.stringify(ev2)); }
