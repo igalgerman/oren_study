@@ -194,7 +194,9 @@ def load_state():
 
 def save_state(st):
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st), encoding="utf-8", newline="\n")
+    # #2135: write a temp file and swap it in, so a reader in the retro thread never sees a half-written (empty) file and wipes the other keys
+    tmp = STATE.with_name(f"{STATE.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(st), encoding="utf-8", newline="\n"); tmp.replace(STATE)
 
 def _read(p):
     try: return Path(p).read_text(encoding="utf-8", errors="replace")
@@ -290,9 +292,23 @@ def usage_tell(tell):
         if ev: tell(HO.refresh_line(ev, _t.time()))
     except Exception: pass
 
+DOT_SUMMARY = None   # tests swap in a fake; default = dot_ops.daily_summary (#2126)
+
+def dot_summary_once(now=None, log=print):
+    """#2126 the dot ops daily one-line summary, once per local day (state key dot_summary_day), counts only, silent when the day had no dot activity."""
+    now = now or time.time(); day = time.strftime("%Y-%m-%d", time.localtime(now)); st = load_state()
+    if st.get("dot_summary_day") == day: return ""
+    if DOT_SUMMARY: fn = DOT_SUMMARY
+    else:
+        import dot_ops; fn = dot_ops.daily_summary
+    try: line = fn(day)
+    except Exception as e: log(f"dot summary failed: {type(e).__name__}"); return ""
+    save_state({**load_state(), "dot_summary_day": day}); return line
+
 def run_once(tell=print, log=print, now=None):
     """One nightly retro + handoff. -> parsed result or None when claude failed."""
     now = now or time.time(); date = time.strftime("%Y-%m-%d", time.localtime(now))
+    dot_summary_once(now, log)      # #2126: independent of the retro result
     ok, out = ask_claude(build_prompt(now))
     res = parse(out) if ok else None
     if res is None:
@@ -369,6 +385,7 @@ def retro_if_due(tell, log, hour=None, now=None, where=None):
     #289: where = cloud (config retro_where): no local run; cloud_retro() writes the handoffs from the cloud task's issue."""
     hour = int(R.CFG.get("retro_hour", 23)) if hour is None else hour
     now = now or time.time()
+    if hour > 0 and time.localtime(now).tm_hour >= hour: dot_summary_once(now, log)      # #2126: once a day (state key), also in cloud mode, which returns below
     if (where or R.CFG.get("retro_where", "cloud")) == "cloud": return cloud_retro(tell, log, hour, now)
     if _running["v"]: return False
     st = load_state()
