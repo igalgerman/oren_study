@@ -116,6 +116,8 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   await fresh(); await p.evaluate(([a, y]) => { window.OREN.save.frh = { [a]: { d: y, n: 1 } }; }, [ACT, yday]);
   await open(); await heard(); s = await st(); await tap(s.ans); await sleep(1400);
   const noY = await p.evaluate(() => window.FRIEND.last);
+  /* #2389 wait for the NEXT question's row: a tap on the answered row is ignored (CI flake: n stayed 0) */
+  await p.waitForFunction(() => { const r = document.querySelector('#sTal .chs'); return r && !r.querySelector('.ok,.bad,.show,.pop'); }, null, { timeout: 5000 }).catch(() => {});
   await heard(); s = await st(); await tap(wrongs(s)[0]); await sleep(100);
   const fh = await p.evaluate(a => window.OREN.save.frh[a], ACT);
   ok('#408 not hard yesterday (1 mistake): no line; today\'s mistakes are counted', noY !== RX.lines.yday && !(await rlog()).length && fh.n === 1 && fh.d !== yday, JSON.stringify({ noY, fh, log: await rlog() }));
