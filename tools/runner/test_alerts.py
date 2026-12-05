@@ -121,6 +121,11 @@ for rule in ("USAGE-IDLE", "PASS-LOCK"):
     A.raise_alarm(rule, "x", "stuck", now=T0 + 9000, path=P, orch_state="live", health={}, tell=lambda t: 0, push=lambda t, silent=False: tg.append(t),
                   console=lambda t: False, phone=lambda t: pushes.append(t))               # console not set up / failed -> phone push, still no owner push
     assert tg == [] and len(pushes) == 1 and "stuck" in pushes[0], (tg, pushes)
+notices, pushes, told = [], [], []   # #2272: MERGE-GAP is told at once (not digested) and gives a notice / push
+A.state_of = lambda n: "live"
+r = A.raise_alarm("MERGE-GAP", "pr-7", "WATCHDOG: PR #7 ready 30+ min", now=T0 + 9000, path=P, orch_state="live", health={}, tell=lambda t: told.append(t) or 0,
+                  push=lambda t, silent=False: 0, console=lambda t: notices.append(t) or True, phone=lambda t: pushes.append(t))
+assert r == "notice" and len(told) == 1 and len(notices) == 1, (r, told, notices)
 f = Fake(); go(f, "STUCK", "run-77", T0 + 99999, orch="gone"); assert len(f.tg) == 1       # other rules keep the old route
 print("test_alerts: ok (#1067 console notice)")
 

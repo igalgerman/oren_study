@@ -17,7 +17,7 @@ import runner as R
 
 MERGE_AFTER_MIN = 30
 OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner"}
-FIELDS = "number,isDraft,labels,mergeable,autoMergeRequest,statusCheckRollup,headRefName,headRefOid,body,comments,commits,files,updatedAt"
+FIELDS = "number,title,isDraft,labels,mergeable,autoMergeRequest,statusCheckRollup,headRefName,headRefOid,body,comments,commits,files,updatedAt"
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 
 def _labels(p): return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
@@ -103,8 +103,8 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
 
 def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
-    #862: where == "actions" (config merge_where): the merge workflow merges, this pass does nothing."""
-    if where == "actions": return []
+    #862: where == "actions" (config merge_where): the merge workflow merges, this pass never merges.
+    #2272: it still names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
     if rc: return []
@@ -117,15 +117,16 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     open_ = {str(p["number"]) for p in prs}
     state = {k: v for k, v in state.items() if k in open_}                        # merged / closed PRs drop out
     rows = stalled(prs, now, issue_labels, minutes)
-    tier_r_step(stalled(prs, now, issue_labels, 0), state, merge, alarm, now, card, gate)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
+    if where != "actions": tier_r_step(stalled(prs, now, issue_labels, 0), state, merge, alarm, now, card, gate)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     for r in rows:
         if r["held"] == "tier-r": continue
         k, told = str(r["pr"]), state.get(str(r["pr"]), {})
         if told.get("head") == r["sha"] and told.get("told"): continue            # named for this head already
         def name(why):
             state[k] = {"head": r["sha"], "told": True}
-            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#1472): PR #{r['pr']} has a review PASS and green checks for {minutes}+ min and is not merged: {why}")
+            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#1472): PR #{r['pr']} ({r['title'][:80] or 'no title'}) is ready (review PASS, green checks, no conflict) for {minutes}+ min and is not merged: {why} Who must act: the orchestrator.")
         if r["held"]: name(f"it {HOLD_TEXT[r['held']]}."); continue
+        if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
         if r["auto"]: name("GitHub auto-merge is armed but the PR is still open (look at its merge state, e.g. a required review or a stale branch)."); continue
         code, line = merge(str(r["pr"]))
         if code: name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")

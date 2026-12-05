@@ -232,7 +232,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    ok('#685 the parent\'s plan names the break in plain Hebrew',/הפסקה מהמסך/.test(t2[0])&&!/[ְ-ּ]/.test(t2[0]),t2.join(' | '));
  }
  /* #1005 the parent comes in from the FIRST screen, also in the middle of a play day: same password, no button on the kid's home */
- { const c2=await b.newContext(VP);await c2.addInitScript(()=>{try{if(!sessionStorage.getItem('__f1005')){sessionStorage.setItem('__f1005','1');localStorage.clear();}}catch(e){};window.__fast=true;});
+ { const c2=await b.newContext(VP);await c2.addInitScript(()=>{window.__fast=true;});   /* #2223 no storage clear here: the init script runs again on the reload, and when sessionStorage was not readable yet it wiped the saved password (the flake). A new context starts empty anyway */
    const q=await c2.newPage();const e2=[];q.on('pageerror',e=>e2.push(e.message));
    await q.goto(URL);await L.noCoach(q);await q.waitForSelector('#sStart .ucard.par');
    await q.click('.ucard.par');await q.waitForSelector('#pw1');await q.fill('#pw1','abcd');await q.fill('#pw2','abcd');await q.press('#pw2','Enter');await q.waitForSelector('.pchoice .ucard.par');await q.click('.pchoice .ucard.par');await q.waitForSelector('#sPar:not([hidden])');
@@ -243,10 +243,14 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    await q.waitForFunction(()=>{const s=document.querySelector('.screen:not([hidden])');return s&&s.id!=='sHome'&&s.id!=='sStart';},null,{timeout:15000}).catch(()=>{});
    const mid=await q.evaluate(()=>({scr:(document.querySelector('.screen:not([hidden])')||{}).id,day:!!(window.TAL.S().daily&&window.TAL.S().daily.t)}));
    ok('#1005 a day mission was open before the reload (the middle of a play day)',mid.day&&mid.scr!=='sHome'&&mid.scr!=='sStart',JSON.stringify(mid));
+   const saved=await q.waitForFunction(()=>/"pw":"/.test(localStorage.getItem('oren4-v1')||''),null,{timeout:15000}).then(()=>1).catch(()=>0);   /* #2223 the saved password is in the store before the reload */
+   ok('#1005 the password is saved before the mid-day reload',saved===1);
    await q.reload();await q.waitForSelector('#sStart:not([hidden]) .ucard.par');
    ok('#1005 mid-day reload: the first screen shows the parent card',await q.locator('#sStart .ucard.par').count()===1,JSON.stringify(mid));
    await q.click('#sStart .ucard.par');await q.waitForSelector('#pw1');
-   ok('#1005 mid-day: the same password is asked (login, not create)',await q.locator('#pw2').count()===0);
+   /* #2223 wait for the card to settle on its login heading (no fixed sleep); a create card never gets it, so the check below still fails then */
+   const head=await q.waitForFunction(()=>{const h=document.querySelector('#ov .plog h2');return h&&/כניסת הורה|יצירת משתמש הורה/.test(h.textContent)?h.textContent:null;},null,{timeout:15000}).then(h=>h.jsonValue()).catch(()=>'no heading');
+   ok('#1005 mid-day: the same password is asked (login, not create)',head==='כניסת הורה'&&await q.locator('#pw2').count()===0,'heading='+head);
    await L.parentLogin(q,()=>q.click('#sStart .ucard.par'),'.pchoice .ucard.par');   /* #1736 the shared login helper (waits for the screen, retries once, prints the state if it fails) */
    await q.locator('.pchoice .ucard.par').first().click();
    ok('#1005 mid-day: the parent panel opens from the first screen with the same password',await q.evaluate(()=>!document.querySelector('#sPar').hidden));

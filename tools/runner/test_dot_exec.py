@@ -15,11 +15,13 @@ def run(cmd):
     return 0, ("https://github.com/o/r/issues/77" if "file.py" in " ".join(cmd) else "STATE: 2 open PRs, 1 lane running")
 def go(body): return X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run, alarm=alarms.append, repo="o/r"))
 
-r = go("ASK what is the status?"); assert r == ("ok", "STATE: 2 open PRs, 1 lane running"), r
+assert go("ASK what is the status?") is None and go("ASK why is the queue slow?") is None, "#2356: free-text ASK is never answered by the script (the inspector decides)"
 r = go("STATUS"); assert r[0] == "ok" and "STATE" in r[1], "STATUS = the same script answer"
 calls.clear(); r = go("ADD TASK make the maze easier")
 assert r[0] == "ok" and "issues/77" in r[1] and any("file.py" in " ".join(c) for c in calls), "ADD TASK goes through file.py and the link comes back"
 assert all("owner-order" not in " ".join(c) for c in calls), "never an owner order"
+calls.clear(); r = go("ADD TASK ask the owner to approve the new maze priority")
+assert r is None and any("file.py" in " ".join(c) for c in calls), "#2356: an ADD TASK naming the owner/approval/priority is filed AND still reaches the inspector (None)"
 for bad in ("ADD TASK pay the invoice and raise the cap", "ASK show me the api key", "ADD TASK force push main", "ADD TASK mark it merge OK"):
     calls.clear(); r = go(bad); assert r[0] == "no" and "hard stop" in r[1] and not calls, f"forbidden refused with the reason: {bad}"
 assert alarms, "a hard stop alarms the inspector"
@@ -32,18 +34,23 @@ br = B.Bridge("U0OWNER01", send=lambda r_, m: sent.append((r_, m)) or 0, flag=fl
 br.roy_channels = lambda: {"C0FROM"}; br.dot_run = go
 br.tiers = TI.Tiers(H, {"owner": "U0OWNER01", "dot": "U0DOT0001", "roy": "U0DOT0001"}, alarm=alarms.append, clock=lambda: 1000.0)
 def post(text, ts): br.handle({"envelope_id": "E" + ts, "type": "events_api", "payload": {"event": {"type": "message", "user": "U0DOT0001", "text": text, "channel": "C0FROM", "ts": ts}}})
-post("ROY REQUEST ab12cd ASK how many PRs?", "1.1")
+post("ROY REQUEST ab12cd STATUS", "1.1")
 assert replies == [("C0FROM", "1.1", "FACTORY OK ab12cd STATE: 2 open PRs, 1 lane running")], replies
-assert not sent, "an executed request does not go to the inspector"
-post("ROY REQUEST ab12cd ASK how many PRs?", "1.1"); assert len(replies) == 1, "a redelivered request runs once"
+assert not sent, "#2356: a STATUS answered by the script sends nothing to the inspector"
+post("ROY REQUEST ab12cd STATUS", "1.1"); assert len(replies) == 1, "a redelivered request runs once"
+post("ROY REQUEST fq0001 ASK why is the queue slow today?", "1.15"); assert len(replies) == 1 and len(sent) == 1 and "fq0001" in sent[-1][1], "#2356: a fake Roy free-text question reaches the inspector exactly once"
+post("ROY REQUEST fq0001 ASK why is the queue slow today?", "1.15"); assert len(sent) == 1, "...and a redelivery is not sent twice"
+sent.clear()
 post("ROY REQUEST ef34gh ADD TASK force push main", "1.2")
 assert replies[-1][2].startswith("FACTORY NO ef34gh") and "hard stop" in replies[-1][2], replies[-1]
 post("ROY REQUEST ij56kl think about the colours", "1.3"); assert len(replies) == 2 and len(sent) == 2 and "ij56kl" in sent[-1][1], "not ASK/ADD TASK/STATUS: goes to the inspector as before (the only other inspector message is the bridge pre-screen note)"
+n0 = len(sent); post("ROY REQUEST ow0001 ADD TASK ask the owner to approve the maze priority", "1.4"); assert len(sent) == n0 + 1 and "ow0001" in sent[-1][1], "#2356: an owner-word ADD TASK also reaches the inspector"
 
 # ---- #2034 review: every request form the wake prompt tells the dot to send is run and answered (a bare `ROY STATUS <id>` is never promised) ----
 import re
 prompt = (HERE.parent.parent / "reports" / "dot-wake-prompt.md").read_text(encoding="utf-8")
 forms = re.findall(r"`(ROY REQUEST <id> [^`]*)`", prompt); assert len(forms) == 3, forms
+forms = [f for f in forms if " ASK " not in f]      # #2356: ASK goes to the inspector (answered by it), only STATUS and ADD TASK are answered by the script
 assert "`ROY STATUS <id>`" not in prompt.replace("a bare `ROY STATUS <id>`", ""), "no unrunnable bare ROY STATUS form in the prompt"
 for i, f in enumerate(forms):
     line = f.replace("<id>", "pf%02d" % i).replace("<question>", "how many PRs?").replace("<text>", "make the maze easier")
@@ -52,7 +59,7 @@ for i, f in enumerate(forms):
     assert len(replies) == n + 1 and replies[-1][2].startswith("FACTORY OK pf%02d" % i), f"{f} gets a FACTORY OK reply: {replies[-1:]}"
 # ---- #2279 STATUS/ASK use the snapshot op; the legacy status op is only a fallback with a short deadline ----
 calls.clear(); go("STATUS"); assert calls and calls[0][-1] == "snapshot" and not any("startup.py" in " ".join(c) for c in calls), f"STATUS runs the snapshot op: {calls}"
-calls.clear(); go("ASK how many PRs?"); assert calls[0][-1] == "snapshot", "ASK runs the snapshot op"
+calls.clear(); assert go("ASK how many PRs?") is None and not calls, "#2356: ASK runs no op"
 fb = []
 def run_fb(cmd): fb.append(cmd); return (1, "boom") if cmd[-1] == "snapshot" else (0, "STATE: legacy")
 r = X.execute("STATUS", alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run_fb, alarm=alarms.append, repo="o/r"))

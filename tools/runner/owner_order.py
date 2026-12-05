@@ -11,7 +11,7 @@ import calendar, json, re, time
 
 LABEL = "owner-order"
 ALARM_S = 2 * 3600
-RECIPIENTS = ("orchestrator", "inspector")
+RECIPIENTS = ("orchestrator",)      # #2356: the inspector is no longer told (orchestrator only)
 STATE = "owner_order_alarm.json"
 
 def is_order(labels):
