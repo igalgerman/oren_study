@@ -131,7 +131,7 @@ t('needs-you questions end to end from owner_q.body: the English original reache
   assert.equal(b.owner_qs[0].en, 'Allow lane/1233 to reach api.cloudflare.com?'); assert.match(b.owner_qs[0].text, /[֐-׿]/, 'text is the Hebrew question')
   const rows = fold(layout(b, now, [], undefined), 'needs').body.filter(x => x.kind === 'question').map(x => ({ text: x.text, from: x.from }))
   assert.deepEqual(rows, [{ text: 'Allow lane/1233 to reach api.cloudflare.com?', from: 'from #1233' }, { text: 'Which colour for the toy?', from: 'from #31' },
-    { text: 'Merge OK for #1351', from: '' }])   // #1233 owner round: a merge-OK question says what it is (the title joins it when the cache has the issue)
+    { text: 'Merge OK for name not cached (#1351)', from: '' }])   // #1233 owner round: a merge-OK question says what it is (the title joins it when the cache has the issue)
 })
 t('agent names: a real name beats the bare tab number; only a number reads "agent N"', () => {
   const names = ag => fold(L(full, ag), 'agents').body.filter(x => x.kind === 'agent' && x.where === 'this PC').map(x => x.name)
@@ -181,7 +181,7 @@ t('project rows: marks, pills, counts line, singular forms, zero is dim, questio
 t('project pill states (row 1): needs you, stuck + tooltip, running, waiting, unknown; mark follows', () => {
   const row = (b, ag = []) => L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] }, ...b }, ag).projects[0]
   assert.equal(row({ owner_q: 2 }).pill.text, 'needs you'); assert.equal(row({ owner_q: 2 }).mark.kind, 'dot')
-  const st = row({ moving: 'red' }); assert.deepEqual([st.pill.text, st.pill.tone, st.mark.glyph], ['stuck', 'stuck', '!']); assert.match(st.tip, /^no merge for 2m, 9 PRs waiting \(ready to merge: #7, #8, #9, #10\)$/)
+  const st = row({ moving: 'red' }); assert.deepEqual([st.pill.text, st.pill.tone, st.mark.glyph], ['stuck', 'stuck', '!']); assert.match(st.tip, /^no merge for 2m, 9 PRs waiting \(ready to merge: Make the board calm \(#7\), Second \(#8\), Third \(#9\), Fourth \(#10\)\)$/)
   const ru = row({}, [{ pane_name: 'a', status: 'working' }]); assert.deepEqual([ru.pill.text, ru.pill.tone, ru.mark.kind], ['running', 'run', 'spin'])
   assert.equal(row({ lanes: { issues: [5] } }).pill.text, 'running', 'a cloud lane counts as running')
   const wa = row({}); assert.deepEqual([wa.pill.text, wa.mark.kind], ['waiting', 'dot'])
@@ -214,9 +214,9 @@ t('Work fold: PR pills per state, titles, next ready issues, X more ready, Y ope
   assert.equal(sum(f), '9 PRs, 40 ready issues')
   const pills = f.body.filter(b => b.kind === 'prstate').map(b => [b.text, b.tone])
   assert.deepEqual(pills, [['2 in review', 'run'], ['1 in CI', 'run'], ['1 merging', 'done'], ['1 owner OK', 'need'], ['1 draft', 'quiet'], ['1 blocked', 'stuck'], ['1 conflict', 'stuck'], ['1 CI red', 'stuck']])
-  const prs = f.body.filter(b => b.kind === 'pr'); assert.equal(prs[0].text, '#7 Make the board calm'); assert.deepEqual([prs[0].pill.text, prs[0].pill.tone], ['in review', 'run'])
+  const prs = f.body.filter(b => b.kind === 'pr'); assert.equal(prs[0].text, 'Make the board calm (#7)'); assert.deepEqual([prs[0].pill.text, prs[0].pill.tone], ['in review', 'run'])
   assert.deepEqual(prs.map(p => p.pill.text), ['in review', 'in review', 'in CI', 'merging', 'owner OK', 'draft', 'blocked', 'conflict', 'CI red'])
-  const nx = f.body.filter(b => b.kind === 'issue'); assert.deepEqual(nx.map(i => [i.rank, i.text, i.p]), [[1, '#21 First ready', 'P1'], [2, '#22 Second ready', 'P2'], [3, '#23 Third ready', null], [4, '#24 Fourth ready', 'P3']])
+  const nx = f.body.filter(b => b.kind === 'issue'); assert.deepEqual(nx.map(i => [i.rank, i.text, i.p]), [[1, 'First ready (#21)', 'P1'], [2, 'Second ready (#22)', 'P2'], [3, 'Third ready (#23)', null], [4, 'Fourth ready (#24)', 'P3']])
   assert.ok(flat(f.body).includes('36 more ready, 55 open in all'))
   assert.ok(flat(fold(L({ ...full, queue: { ready: 6, next: full.queue.next, open: null } }), 'work').body).includes('2 more ready'))
   const e = fold(L({ ...full, prs: [], queue: { ready: 0, next: [], open: 3 } }), 'work'); assert.equal(sum(e), '0 PRs, 0 ready issues'); assert.ok(flat(e.body).includes('No open PRs.'))
@@ -281,14 +281,14 @@ t('running tasks are on the first screen: number, short title, state, link (the 
   const r = L().running
   assert.equal(r.title, 'Running now')
   assert.deepEqual(r.rows.map(x => [x.text, x.pill.text, x.pill.tone, x.url]), [
-    ['#101 Calm the board', 'running', 'run', 'https://github.com/o/r/issues/101'],
-    ['#102 A very long title for the second running task t…', 'in CI', 'run', 'https://github.com/o/r/pull/55']])
-  assert.equal(r.rows[1].text.length <= 53, true, 'a long title is cut')
+    ['Calm the board (#101)', 'running', 'run', 'https://github.com/o/r/issues/101'],
+    ['A very long title for the second running task t… (#102)', 'in CI', 'run', 'https://github.com/o/r/pull/55']])
+  assert.equal(r.rows[1].text.length <= 58, true, 'a long title is cut')
   const none = L({ ...full, running: [], lanes: { issues: [] } }).running; assert.deepEqual([none.rows, none.note], [[], 'Nothing is running right now.'])
   const unk = L({ ...full, running: null }).running; assert.deepEqual([unk.rows, unk.note, unk.tone], [[], 'No data about running tasks.', 'unknown'])
   const many = L({ ...full, running: Array.from({ length: 9 }, (_, i) => ({ n: 200 + i, title: 'T' + i, url: 'https://github.com/o/r/issues/' + (200 + i), state: 'running', pr: null })) }).running
-  assert.equal(many.rows.length, 6); assert.equal(many.more, '3 more running')
-  assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].text, '#5', 'no title: just the number'); assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].url, null)
+  assert.equal(many.rows.length, 6); assert.equal(many.more, '3 more running: T6 (#206); T7 (#207); T8 (#208)')
+  assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].text, 'name not cached (#5)', 'no title: says so'); assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].url, null)
   for (const view of [L({ ...full, at: now - 601 }), layout(null, now)]) assert.equal(view.running, null, 'stale / missing board: no running block')
 })
 t('a PC agent with no issue in its name says why it has no link; every linked row has no such note (#1233 PC check of #1361)', () => {
@@ -315,9 +315,9 @@ t('PRs, ready issues, questions and agents are links; a bad or missing url is no
 t('a waiting question says in one line what it asks: English original, merge OK with the issue title, the issue title, or its number', () => {
   const q = x => fold(L({ ...full, owner_qs: [{ window: '#31', url: 'https://x', ...x }] }), 'needs').body.find(b => b.kind === 'question')
   assert.equal(q({ text: 'שאלה', en: 'Which colour for the toy?', title: 'Toy colour' }).text, 'Which colour for the toy?')
-  assert.equal(q({ text: 'אישור מיזוג: PR #31', en: '', merge: true, title: 'Calm board' }).text, 'Merge OK for #31 Calm board')
-  assert.equal(q({ text: 'אישור מיזוג: PR #31', en: '', merge: true, title: '' }).text, 'Merge OK for #31')
-  assert.equal(q({ text: 'שלום עולם', en: '', title: 'Toy colour' }).text, 'Question about #31 Toy colour')
+  assert.equal(q({ text: 'אישור מיזוג: PR #31', en: '', merge: true, title: 'Calm board' }).text, 'Merge OK for Calm board (#31)')
+  assert.equal(q({ text: 'אישור מיזוג: PR #31', en: '', merge: true, title: '' }).text, 'Merge OK for name not cached (#31)')
+  assert.equal(q({ text: 'שלום עולם', en: '', title: 'Toy colour' }).text, 'Question about Toy colour (#31)')
   assert.equal(q({ text: 'שלום עולם', en: '', title: '' }).text, 'A question from #31')
   assert.equal(q({ text: 'שלום עולם', en: '', title: '', window: '' }).text, 'A question waits')
   assert.equal(q({ text: 'אישור מיזוג', merge: true, title: 'x'.repeat(100) }).text.length <= 60, true, 'a long title is cut')
@@ -404,7 +404,7 @@ await (async () => {
   })
   await run('main.js: running block drawn on the first screen, and tasks, PRs, issues, questions and agents are links (Link href)', async () => {
     const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } }); const s = shown(v)
-    for (const w of ['Running now', '#101 Calm the board', 'running', '#102 A very long title for the second running task t…', 'in CI']) assert.ok(s.includes(w), w)
+    for (const w of ['Running now', 'Calm the board (#101)', 'running', 'A very long title for the second running task t… (#102)', 'in CI']) assert.ok(s.includes(w), w)
     assert.ok(s.indexOf('Running now') < s.indexOf('proj-a'), 'running tasks above the project rows')
     const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push([e.linkId, e.calls.find(c => c[0] === 'href')[1]]); (e.kids || []).forEach(walk) } }; walk(v.render())
     const urls = hrefs.map(h => h[1])
@@ -427,7 +427,7 @@ await (async () => {
     assert.equal(hrefs.filter(u => u === 'https://github.com/o/r').length, 2, 'Game and Factory link; the stale, no-link and non-https rows do not')
   })
   await run('main.js: without the Link API the rows are plain text, read-only', async () => {
-    const { v } = await mount({ link: false }); assert.ok(shown(v).includes('#101 Calm the board')); assert.equal(anyLink(v.render()), undefined)
+    const { v } = await mount({ link: false }); assert.ok(shown(v).includes('Calm the board (#101)')); assert.equal(anyLink(v.render()), undefined)
   })
   await run('main.js colours: tones map to ansi tokens, pills use token + "26", usage meters never red', async () => {
     const { v } = await mount(); const colours = (e) => calls(e, 'text_color').map(c => c[1]); const bgs = calls(v.render(), 'bg').map(c => c[1])
@@ -445,7 +445,7 @@ await (async () => {
   await run('main.js: fold click opens and closes, state saved with setShared', async () => {
     const { v, cx } = await mount(); const n0 = cx.n
     find(v.render(), 'fold-work').handlers.click()
-    assert.ok(shown(v).includes('Pull requests') && shown(v).includes('#7 Make the board calm') && shown(v).includes('36 more ready, 55 open in all')); assert.ok(cx.n > n0)
+    assert.ok(shown(v).includes('Pull requests') && shown(v).includes('Make the board calm (#7)') && shown(v).includes('36 more ready, 55 open in all')); assert.ok(cx.n > n0)
     assert.deepEqual(globalThis.__shared, ['factory-board.ui', { open: { work: true }, hidden: {} }])
     find(v.render(), 'fold-agents').handlers.click(); assert.ok(!shown(v).includes('tab-x')); assert.equal(globalThis.__shared[1].open.agents, false)
   })
@@ -614,3 +614,15 @@ t('1464: missing credit data says so in words; no grant file is unknown, not zer
   assert.ok(flat(fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [], warn: null } }), 'credit').body).includes('No grant is active'))
 })
 console.log(`${n} board tests passed`)
+
+// ---- #2413: no row of any issue list is a bare number
+t('synthetic snapshot: no running / PR / ready / question row renders as a bare number (title missing says name not cached)', () => {
+  const bare = /^#\d+$/
+  const snap = { ...full, running: Array.from({ length: 9 }, (_, i) => ({ n: 300 + i, title: i % 2 ? '' : 'Name ' + i, url: '', state: 'running', pr: null })),
+    prs: [{ n: 7, why: 'review', title: '', url: '' }, { n: 8, why: 'ci', title: 'Eight', url: '' }],
+    queue: { ready: 3, open: 5, next: [{ n: 9, title: '', p: 'P1', url: '' }, { n: 10, title: 'Ten', p: null, url: '' }] } }
+  const v = L(snap), texts = [...v.running.rows.map(x => x.text), v.running.more]
+  const work = fold(v, 'work').body.filter(b => b.kind === 'pr' || b.kind === 'issue').map(b => b.text)
+  for (const x of [...texts, ...work]) { assert.ok(!bare.test(x) && !/^#\d+ /.test(x), 'name first: ' + x); assert.ok(/\(#\d+\)/.test(x), 'number after: ' + x) }
+  assert.ok(texts.includes('name not cached (#301)') && work.includes('name not cached (#7)'))
+})
