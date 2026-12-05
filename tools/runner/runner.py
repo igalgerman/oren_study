@@ -1633,6 +1633,13 @@ def credit_step(gv, plan_busy, now):
         return {**gv, "credit": info, "credit_line": text, "credit_pace": pace.get("line", ""), "credit_lanes": pace.get("lanes", 1)}
     except Exception: return gv
 
+def use_it_step(gv, now, ready):
+    """#2282: 'use it or lose it' (use_it.py): budget left and the reset under 3 h away -> lanes up to the ceiling for ready work. Never raises."""
+    try:
+        import use_it
+        return use_it.apply(gv, now, ready, CFG)
+    except Exception: return gv
+
 def behind_step(gv, hist, now, ready):
     """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
     (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
@@ -1677,7 +1684,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     gv = governor(usage, hist, now, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return floor_clamp(override_step(pace_step(behind_step(cost_step(gv, core_lanes, hist, now, prev), hist, now, ready), now), now), ready)
+    if DRY: return floor_clamp(override_step(use_it_step(pace_step(behind_step(cost_step(gv, core_lanes, hist, now, prev), hist, now, ready), now), now, ready), now), ready)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", True): AI_ORDER.clear()          # #1137: switched off: the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -1688,7 +1695,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0):
     except Exception: pass
     gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour (the AI governor only orders issues); the core's count when nothing is measured yet
     gv = behind_step(gv, hist, now, ready)           # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
-    gv = override_step(pace_step(gv, now), now)      # #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
+    gv = override_step(use_it_step(pace_step(gv, now), now, ready), now)      # #2282: use it or lose it after the pace (it lifts the brake), before the owner override. #1337: the daily pace target first (fewer lanes / urgent only), then #712/#1137 the owner's mode (always wins), AFTER the AI (it cannot replace it), inside the core's bounds
     gv = floor_clamp(gv, ready)                      # #1134: nothing after this changes the lane count
     try:
         RUNS.mkdir(exist_ok=True)
