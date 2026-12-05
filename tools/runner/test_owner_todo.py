@@ -89,6 +89,11 @@ lk = lc / "tools/runner/.runs/watchdog.lock"
 assert T.run_check("restarted-after-main", "o/a", lctx()) is None, "no lock file: stays open"
 lk.write_text("1\nw\n1"); assert T.run_check("restarted-after-main", "o/a", lctx()) is False, "lock older than the commit"
 lk.write_text(f"1\nw\n{int(time.time()) + 100}"); assert T.run_check("restarted-after-main", "o/a", lctx()) is True
+# #2420: drop-key-stored = the marker file written by 2415_drop_key.py exists
+import playlog as _PL; _dk = Path(tempfile.mkdtemp(prefix="dk-")); _PL_home, _PL.HOME = _PL.HOME, _dk
+assert T.run_check("drop-key-stored", "o/a", ctx()) is False, "no marker: missing"
+(_dk / "drop_key_stored").write_text("2026-12-05 10:00"); assert T.run_check("drop-key-stored", "o/a", ctx()) is True
+_PL.HOME = _PL_home
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
