@@ -15,10 +15,9 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   /* what the play log and the parent's day log hold about the typing lesson */
   const snap = () => p.evaluate(() => { const O = window.OREN, d = O.today(), ev = O.evBuf().filter(e => e.m === 'type-lessons' && /^m(is|done|left)$/.test(e.k)).map(e => ({ k: e.k, sec: e.sec, why: e.why, i: e.i }));
     const rows = (((O.realSave.alog || {})[d] || {}).e || []).filter(r => r[1] === 'type-lessons').map(r => ({ o: r[6], sc: (r[7] || {}).sc }));
-    return { ev, rows, cur: window.DAYLOG.cur() && window.DAYLOG.cur().id, count: k => ev.filter(e => e.k === k).length }; });
+    return { ev, rows, cur: window.DAYLOG.cur() && window.DAYLOG.cur().id }; });
   const cnt = (s, k) => s.ev.filter(e => e.k === k).length;
   /* play the level on screen to its end with key presses (the game reads document keydown) */
-  const KC = { ' ': 'Space', Enter: 'Enter', Backspace: 'Backspace' };
   const typeAll = async () => { for (let k = 0; k < 120; k++) { const c = await p.evaluate(() => window.__type && window.__type.i < window.__type.seq.length ? window.__type.cur : null); if (c == null) break;
       await p.evaluate(c => document.dispatchEvent(new KeyboardEvent('keydown', { key: c, code: c.length > 1 || c === ' ' ? ({ ' ': 'Space', Enter: 'Enter', Backspace: 'Backspace' })[c] : '', bubbles: true, cancelable: true })), c); await sleep(10); }
     await sleep(150); };
