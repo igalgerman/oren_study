@@ -82,9 +82,9 @@ def is_bugfix(subjects):
 
 def restart_due(st, files_on_disk, now, last_restart=None, bugfix=False):
     """Pure (#1877, #2031): True when the checkout on disk holds newer runner code than this process started on, the last try is RETRY_MIN old
-    and (unless the change is a bug-fix) the last real restart is COALESCE_MIN old: one restart per 30 minutes, not four in 15."""
+    and the last real restart is COALESCE_MIN old: one restart per 30 minutes, not four in 15."""
     if not files_on_disk or now - (st or {}).get("tried", -1e18) < RETRY_MIN * 60: return False
-    return bugfix or now - (last_restart if last_restart is not None else -1e18) >= COALESCE_MIN * 60
+    return now - (last_restart if last_restart is not None else -1e18) >= COALESCE_MIN * 60      # #2270: bug-fix no longer bypasses the gap (66 restarts a day were possible)
 
 def _subjects(a, b):
     rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "log", "--format=%s", f"{a}..{b}"], timeout=60)
@@ -108,7 +108,7 @@ def code_tick(now, say, log, restart):
     disk = restart_files(_diff(boot, "HEAD"))
     st["code"], alarm = code_age(st.get("code") or {}, restart_files(_diff(boot, f"{R.REMOTE}/{R.BRANCH}")), now)
     if alarm: say(alarm); log(alarm)
-    fix = bool(disk) and is_bugfix(_subjects(boot, "HEAD"))
+    fix = False                  # #2270: bug-fix commits wait the 30 min too (bugfix arg of restart_due is kept for callers/tests, ignored)
     go = restart_due(st["code"], disk, now, st.get("last_restart"), fix)
     if go:
         st["code"].setdefault("since", now); st["code"]["tried"] = now
