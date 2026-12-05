@@ -167,16 +167,20 @@ t('usage is never red, however high (#1116)', () => {
   assert.notEqual(tile(l, 'week').tone, 'stuck')
   for (const m of fold(l, 'usage').body.filter(b => b.kind === 'meter')) assert.notEqual(m.tone, 'stuck')
 })
+t('2416: a project row shows running now and open', () => {
+  const r = L().projects[0].meta.map(m => m.text)
+  assert.ok(r.includes('3 running') && r.includes('812 open'), r.join('|'))
+})
 t('project rows: marks, pills, counts line, singular forms, zero is dim, questions amber', () => {
   const p = L().projects
   assert.equal(p[0].name, 'proj-a'); assert.equal(p[0].kind, 'infra'); assert.deepEqual([p[0].pill.text, p[0].pill.tone], ['needs you', 'need'])
-  assert.deepEqual(p[0].meta.map(m => m.text), ['812 issues', '1 question'])
-  assert.equal(p[0].meta[1].tone, 'need'); assert.equal(p[0].meta[1].bold, true)
-  assert.deepEqual(p[1].meta.map(m => m.text), [], 'second row: no PR or agent count (#1782), no questions')
-  assert.deepEqual(L({ ...full, projects: [full.projects[0], { name: 'proj-b', kind: 'game', issues: 4, prs: 0 }] }).projects[1].meta.map(m => m.text), ['4 issues'], 'a project with an issue count shows it (#1233 owner round)')
+  assert.deepEqual(p[0].meta.map(m => m.text), ['3 running', '812 open', '1 question'])
+  assert.equal(p[0].meta[2].tone, 'need'); assert.equal(p[0].meta[2].bold, true)
+  assert.deepEqual(p[1].meta.map(m => m.text), ['0 running'], 'second row: running now, no PR count (#1782), no questions')
+  assert.deepEqual(L({ ...full, projects: [full.projects[0], { name: 'proj-b', kind: 'game', issues: 4, prs: 0 }] }).projects[1].meta.map(m => m.text), ['0 running', '4 open'], 'a project with an issue count shows it (#1233 owner round)')
   assert.deepEqual([p[1].pill.text, p[1].pill.tone], ['waiting', 'quiet'])
   const one = L({ ...full, owner_q: 0, owner_qs: [], projects: [{ name: 'a', kind: 'infra', issues: 1, prs: 0 }] }, [{ pane_name: 'x', status: 'working' }], undefined).projects[0]
-  assert.deepEqual(one.meta.map(m => m.text), ['1 issue'])
+  assert.deepEqual(one.meta.map(m => m.text), ['3 running', '1 open'])
 })
 t('project pill states (row 1): needs you, stuck + tooltip, running, waiting, unknown; mark follows', () => {
   const row = (b, ag = []) => L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] }, ...b }, ag).projects[0]

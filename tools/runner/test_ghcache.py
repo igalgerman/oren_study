@@ -444,7 +444,7 @@ with G.gate_read():
 own_cache(80); c = G.load(); c["ts"] = time.time() - 400; G._save(c); G.LIMITED.unlink(missing_ok=True); G.mark_limited("app", "API rate limit already exceeded", now=time.time())
 assert G.call(["gh", "pr", "view", "30", "--json", "mergeable", "--repo", R], nogh, alt=nogh)[0] == 0, "a 400 s old cache serves a limited app's read"
 c["ts"] = time.time() - 700; G._save(c)
-a_, o_ = ident("app", []), ident("owner", []); assert G.call(["gh", "pr", "view", "30", "--json", "mergeable", "--repo", R], a_, sleep=fsleep, alt=o_)[0] == 0 and o_.got and not a_.got, "older than 10 min: a real call (#2270: the owner login at once)"
+a_, o_ = ident("app", [(0, '{"number": 30, "mergeable": true, "state": "open"}')] * 5), ident("owner", [(0, '{"number": 30, "mergeable": true, "state": "open"}')] * 5); assert G.call(["gh", "pr", "view", "30", "--json", "mergeable", "--repo", R], a_, sleep=fsleep, alt=o_)[0] == 0 and a_.got and not o_.got, "older than 10 min: a real call; #2438: a PR view is REST (the core budget), so a GraphQL-limited app still answers it itself (#2270 owner switch is for GraphQL calls)"
 G.LIMITED.unlink(missing_ok=True)
 print("ok #911 owner login: writes and gate reads only, above 50%")
 # 5. dashboard: a recent 'already exceeded' answer is the real state
@@ -847,10 +847,10 @@ G.DIRTY.write_text("", encoding="utf-8")
 assert G.pr_miss_reason(["gh", "pr", "list", "--state", "open", "--json", "number"], now=_n + 500) == "stale"
 assert _why("gh", "pr", "list", "--state", "open", "--json", "number") == "", "a read the cache answers has no miss reason"
 G.CALLS.write_text("", encoding="utf-8"); G.MISS_LOG.write_text("", encoding="utf-8")
-G.call(["gh", "pr", "view", "7", "--json", "files"], lambda: (0, "{}"), now=_n + 1)
+G.call(["gh", "pr", "view", "7", "--json", "reviewDecision"], lambda: (0, "{}"), now=_n + 1)
 G.call(["gh", "pr", "view", "7", "--json", "number"], lambda: (0, "{}"), now=_n + 1)
-assert [l.split()[1] for l in G.MISS_LOG.read_text(encoding="utf-8").splitlines()] == ["field:files"], "only the real PR read is logged, with its reason"
-assert "field:files 1" in G.pr_miss_report(_n - 5, _n + 5), G.pr_miss_report(_n - 5, _n + 5)
+assert [l.split()[1] for l in G.MISS_LOG.read_text(encoding="utf-8").splitlines()] == ["field:reviewDecision"], "only the real PR read is logged, with its reason"   # #2438: files are a REST read now (no GraphQL, nothing to log)
+assert "field:reviewDecision 1" in G.pr_miss_report(_n - 5, _n + 5), G.pr_miss_report(_n - 5, _n + 5)
 # every PR read the runner and watchdog make in their loops is answered by the one query (a new field in a caller must be added to the query, or this fails)
 import re as _re
 _cached = G._flat({**{k: None for k in ("number", "url", "title", "headRefName", "body", "state", "isDraft", "mergedAt", "createdAt", "updatedAt", "closedAt",
@@ -1129,7 +1129,7 @@ calls2 = []
 G.FRESH = lambda cmd: (calls2.append(cmd), (0, "[]") if "/files" in cmd[2] else (0, rest_pr(31)))[1]
 rc, out = G.call(list(LIST), nogh, now=NOW + 7)
 assert rc == 0 and {p["number"] for p in json.loads(out)} == {30, 31, 32} and calls2
-assert G.call(["gh", "pr", "view", "31", "--json", "state", "--repo", R], lambda: (0, "RAW"), now=NOW + 7) == (0, "RAW"), "a dirty PR view is read fresh (merge decision)"
+assert G.call(["gh", "pr", "view", "31", "--json", "state", "--repo", R], lambda: (0, '{"number": 31, "state": "open"}'), now=NOW + 7) == (0, '{"state": "OPEN"}'), "a dirty PR view is read fresh (merge decision; #2438: by REST, never from the snapshot)"
 G.FRESH = None
 print("ok #2289 call(): dirty PR list from the snapshot, merge decision reads fresh")
 # (4) measured: the pr list calls per hour, before/after, from the call log

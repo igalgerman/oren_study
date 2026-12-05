@@ -63,9 +63,9 @@ const NEWB=b=>`כָּל הַכָּבוֹד! פָּתַחְתָּ קֻבִּיָ�
 const NEWA=a=>`פָּתַחְתָּ מָקוֹם חָדָשׁ: ${a.in}!`;
 const GO='הַמְשֵׁךְ';
 /* #679: show Dad or Mom what he built */
-const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500;
+const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500,SHOWBIG='זֶה גָּדוֹל מִדַּי לִשְׁלֹחַ. נַסֵּה לַעֲשׂוֹת קָטָן יוֹתֵר.';/* #2243: said when a creation is over SHOW_BYTES (never silence) */
 BW.speakList=()=>{const gaps=new Set();const us=[...new Set(BLOCKS.map(b=>b.u))].sort((a,b)=>a-b);for(let i=1;i<us.length;i++)for(let n=1;n<=us[i]-us[i-1];n++)gaps.add(n);
-  return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
+  return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,SHOWBIG,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
 BW.BLOCKS=BLOCKS;BW.AREAS=AREAS;
 
 /* ---------- save ---------- */
@@ -108,7 +108,7 @@ function draw(drop){if(!root)return;const w=W(),st=allStars(),A=area(cur),ar=ope
   root.appendChild(bb);const s=bb.querySelector('.sel');if(s&&s.scrollIntoView&&bb.scrollWidth>bb.clientWidth)try{s.scrollIntoView({block:'nearest',inline:'nearest'});}catch(e){}
   const nx=BLOCKS.filter(b=>b.u>st).sort((a,b)=>a.u-b.u)[0];
   if(nx){const n=nx.u-st,l=h('button','bwnext',`<span class="bwsil">${nx.svg}</span><span>⭐ עוֹד ${n} לַקֻּבִּיָּה הַבָּאָה</span>`);l.onclick=()=>say(NEXT(n));root.appendChild(l);}
-  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{if(BW.show()){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}};root.appendChild(sb);}}
+  if(!O.isParentPlay&&diff(A,cur)>0){const sb=h('button','bwshow',`<span aria-hidden="true">📤</span><span>${SHOWB}</span>`);sb.onclick=()=>{const r=BW.show();if(r===true){sb.disabled=true;sb.classList.add('sent');say(SHOWSAID);}else if(r==='big'){say(SHOWBIG);O.floatText&&O.floatText(sb,SHOWBIG);}};root.appendChild(sb);}}
 function tap(x,y,c){const w=W(),A=area(cur),k=x+','+y,id=A[k];
   if(id){delete A[k];const back=(B[id]||{c:0}).c;S().gems=(S().gems|0)+back;O.updateGems(true);sfx.pop&&sfx.pop(1);O.floatText(c,'+'+back);persist();draw();return;}
   const b=B[sel];if(!b)return;
@@ -142,14 +142,17 @@ function cards(list){const ov=$('#ov');let i=0;const friend=()=>{try{return T&&T
 /* how many cells differ from the starter ground */
 const diff=(A,id)=>{const s0=starter(id);let n=0;for(const k of new Set([...Object.keys(A||{}),...Object.keys(s0)]))if((A||{})[k]!==s0[k])n++;return n;};
 /* #679: one tap saves a small copy of this area for the parent panel (set.show, newest 5, each at most SHOW_BYTES; synced with the family save) */
-BW.show=()=>{const st=S();if(O.isParentPlay)return false;const A=area(cur),a={};for(const [k,id] of Object.entries(A))if(B[id])a[k]=id;
-  const it={i:Date.now().toString(36),t:Date.now(),ar:cur,a};if(JSON.stringify(it).length>SHOW_BYTES)return false;
+/* #2243: returns true (saved), 'big' (over SHOW_BYTES: the kid is told, never silence) or false (parent play) */
+BW.send=extra=>{const st=S();if(O.isParentPlay)return false;const it=Object.assign({i:Date.now().toString(36),t:Date.now()},extra);if(JSON.stringify(it).length>SHOW_BYTES)return 'big';
   st.set=st.set||{};st.set.show=[...(st.set.show||[]),it].slice(-SHOW_MAX);persist();try{O.famNow&&O.famNow();}catch(e){}return true;};
+BW.SHOWB=SHOWB;BW.SHOWSAID=SHOWSAID;BW.SHOWBIG=SHOWBIG;
+BW.show=()=>{if(O.isParentPlay)return false;const A=area(cur),a={};for(const [k,id] of Object.entries(A))if(B[id])a[k]=id;return BW.send({ar:cur,a});};
 const pic=(A,id)=>{const bg={meadow:'#bfe6f5',beach:'#9fdcf5',sky:'#3b3f8f'}[id]||'#bfe6f5';
   return `<svg viewBox="0 0 128 128" role="img" aria-label="מה {{KID_NAME}} בנה"><rect width="128" height="128" fill="${bg}"/>${Object.entries(A).filter(([,b])=>B[b]).map(([k,b])=>{const [x,y]=k.split(',').map(Number);return B[b].svg.replace('<svg ',`<svg x="${x*16}" y="${y*16}" width="16" height="16" `);}).join('')}</svg>`;};
+const tuneSVG=m=>{m=Array.isArray(m)?m:[];const w=96/Math.max(m.length,1);return `<svg viewBox="0 0 96 30" role="img" aria-label="שיר">${m.map((n,k)=>`<rect x="${(k*w).toFixed(1)}" y="${(28-(n-48)*.55).toFixed(1)}" width="${Math.min(w*.8,5).toFixed(1)}" height="2.5" fill="#23303b"/>`).join('')}</svg>`;};
 /* the parent day tab: what he showed (newest 3), a heart or "well done" goes back to his device only (HEALTH.reply = the #413/#617 message) */
 BW.parentShows=()=>{const rs=O.realSave||O.save,L=((rs&&rs.set)||{}).show;if(!Array.isArray(L)||!L.length)return null;
-  const box=h('div','bwshows');L.slice(-3).reverse().forEach(it=>{const r=h('div','bwshow-row');r.dataset.i=it.i;r.innerHTML=pic(it.a||{},it.ar)+'<div class="bwcap">{{KID_NAME}} הראה לכם</div>';
+  const box=h('div','bwshows');L.slice(-3).reverse().forEach(it=>{const r=h('div','bwshow-row');r.dataset.i=it.i;r.innerHTML=(it.k==='art'?(window.TAL_artSVG&&/^[0-9a-f.]{256}$/.test(it.p)?window.TAL_artSVG(it.p):''):it.k==='tune'?tuneSVG(it.m):pic(it.a||{},it.ar))+'<div class="bwcap">{{KID_NAME}} הראה לכם</div>';
     const row=h('div','bwreply');const H=window.HEALTH;
     if(it.r){const d=h('span','pchip on',it.r==='h'?'❤️ נשלח':'נשלח ✓');row.appendChild(d);}
     else[['h','❤️'],['w','כל הכבוד']].forEach(([k,n])=>{const b=h('button','pchip bwrb',n);b.onclick=()=>{if(H&&H.reply&&H.reply(k==='h'?2:3)){it.r=k;persist();row.innerHTML='';row.appendChild(h('span','pchip on',k==='h'?'❤️ נשלח':'נשלח ✓'));}};row.appendChild(b);});
