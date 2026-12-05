@@ -4,6 +4,7 @@ The record lives in the private data folder <OREN_HOME or ~/.oren>/relay/records
 Usage:
   python3 tools/runner/relay.py record "<exact words>" [--kind reversible]   # prints the message id (the inbox forwards the request WITH this id)
   python3 tools/runner/relay.py verify <id> "<words>" [--kind reversible]    # exit 0 = verified, 1 = refused (reason printed)
+  python3 tools/runner/relay.py slack-verify "<words>" <channel> <ts>      # #2266 exit 0 = the owner's own recent Slack message holds the words
 A hard-stop kind (money, secrets, merges, deletes, kid data, external sends, ...) is refused even with a valid id: it needs the owner's direct yes."""
 import hashlib, json, os, re, sys, time, secrets
 from pathlib import Path
@@ -47,6 +48,43 @@ def verify(mid, words, kind="reversible", h=None):
     if not isinstance(words, str) or r.get("words") != words or r.get("sha") != _dig(words): return False, "words differ from the record (edited)"
     return True, "verified"
 
+MAX_AGE = 3600          # #2266 an owner message older than this (seconds) is not a valid source
+def _norm(t): return re.sub(r"\s+", " ", t or "").strip().lower()
+
+def _asked(words, h=None, mark=False):
+    """#2266 has Roy already been asked 'did the owner ask?' for this request? mark=True records the ask. Private folder, hash only."""
+    p = home(h) / "relay" / "askback.json"; k = _dig(_norm(words))
+    try: d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    seen = k in d
+    if mark and not seen:
+        d[k] = time.time(); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8")
+    return seen
+
+def decide_slack(words, kind, source, owner_id, fetch, now=None, h=None, max_age=MAX_AGE):
+    """#2266 Roy relays a request; was it really the owner's? -> {'ok','action','reason'}, action = accept | ask_roy | owner.
+    source = {'channel','ts'} of the owner's own Slack message (None = a bare 'the owner asked' claim). fetch(channel, ts) -> the Slack messages at ts (SlackMsgApi.read).
+    accept only if: not a KEEP/hard-stop kind, the message exists at that ts, its author id is the owner id (not a bot), the ts is recent and not in the future, and its text holds the request.
+    A bare claim (or a source that fails the check) is asked back to Roy once ('did the owner ask? quote his message'), then it goes to the owner. KEEP kinds always go to the owner."""
+    now = time.time() if now is None else now
+    out = lambda ok, act, why: {"ok": ok, "action": act, "reason": why}
+    if kind in HARD_STOPS: return out(False, "owner", f"KEEP item ({kind}): needs the owner in his own channel, a relay never counts")
+    why = "bare claim: no source message named"
+    if isinstance(source, dict) and source.get("channel") and source.get("ts") and owner_id and isinstance(words, str) and words.strip():
+        try:
+            ts = float(source["ts"]); msgs = fetch(source["channel"], source["ts"]) or []
+        except (ValueError, TypeError, OSError, RuntimeError) as e: ts, msgs, why = None, [], f"source not readable ({type(e).__name__})"
+        else: why = "no such message"
+        m = next((x for x in msgs if isinstance(x, dict) and x.get("ts") == source["ts"]), None)
+        if ts is not None and m:
+            if m.get("bot_id") or m.get("subtype") == "bot_message" or m.get("user") != owner_id: why = "author is not the owner"
+            elif ts > now + 60 or now - ts > max_age: why = "message is too old or from the future"
+            elif _norm(words) not in _norm(m.get("text")): why = "text does not match the request"
+            else: return out(True, "accept", "verified: the owner's own recent Slack message holds the request")
+    if _asked(words, h): return out(False, "owner", why + "; Roy was already asked once")
+    _asked(words, h, mark=True)
+    return out(False, "ask_roy", why + "; ask Roy once: did the owner ask? quote his message")
+
 def main(argv):
     a = list(argv); kind = "reversible"
     if "--kind" in a:
@@ -57,6 +95,13 @@ def main(argv):
         except ValueError as e: print(e); return 1
     if a[:1] == ["verify"] and len(a) == 3:
         ok, why = verify(a[1], a[2], kind); print(("OK " if ok else "REFUSED ") + why); return 0 if ok else 1
+    if a[:1] == ["slack-verify"] and len(a) == 4:      # #2266 slack-verify "<words>" <channel> <ts>: reads the owner's message with the bridge's bot token
+        import slack_io as SIO
+        conf = B.load_conf()
+        if not conf: print("OWNER no Slack config on this machine: cannot verify"); return 1
+        owner = conf.owner_id
+        fetch = SIO.SlackMsgApi(conf.bot).read
+        v = decide_slack(a[1], kind, {"channel": a[2], "ts": a[3]}, owner, fetch); print(v["action"].upper() + " " + v["reason"]); return 0 if v["ok"] else 1
     print(__doc__); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
