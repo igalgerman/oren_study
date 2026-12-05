@@ -528,7 +528,9 @@ const fingerOf=t=>t===' '?8:(t==='Enter'||t==='Backspace')?7:FINGER[t];
 function handHTML(t){const f=fingerOf(t),H=[34,44,50,44,44,50,44,34];const fg=(k,hh)=>`<i class="fg${k===f?' on':''}" data-f="${k}" style="height:${hh}px;--f:${FCOL[k%8]}"></i>`;
   return `<div class="thand">${[0,1,2,3].map(k=>fg(k,H[k])).join('')}${fg(8,26)}<b></b>${fg(8,26)}${[4,5,6,7].map(k=>fg(k,H[k])).join('')}</div>`;}
 function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,t0=0,done=0;
-  const leave=()=>{if(!done){noteLeave();T.setKey(null);}back();};
+  /* #2254 the level's real start goes to the play log and the day log (also from the invite and "again", which skip run()); leaving before the end ends the line as an exit, never a finish */
+  {const D=window.DAYLOG;if(D&&D.start('type-lessons')&&O.evMission)O.evMission('type-lessons');}
+  const leave=()=>{if(!done){noteLeave();T.setKey(null);const D=window.DAYLOG;if(D&&D.cur()&&D.cur().id==='type-lessons')D.end('q',0,O.navBack?'back':'screen');}back();};
   O.setScreen('sTal','city',leave);T.hudT(`שָׁלָב ${n+1}: ${L.t}`);const s=$('#sTal');s.innerHTML='';
   const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
   const draw=()=>{const t=seq[i];
@@ -1915,7 +1917,7 @@ function doorsEl(){const doors=h('div','doors2');
 window.TAL_home=function(g){const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
-function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();
+function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
   uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;
   const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=target.getBoundingClientRect();const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
     hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,innerWidth-24);bub.style.width=bw+'px';

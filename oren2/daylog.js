@@ -46,6 +46,9 @@ function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
 /* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
 document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});
 DL.begin=begin;DL.end=end;DL.cur=()=>cur;
+/* #2254 the real start of a round inside an activity that was already opened (the typing level starts from the menu, the friend's invite or "again" on the result card, and only the menu goes through run()):
+   an open line of the same activity just restarts its clock (the duration counts from the real start); no open line = a new one. Returns true when a new line was opened, so the caller says the start to the play log. */
+DL.start=id=>{if(O.isParentPlay)return false;const c=cur;if(c&&!c.end&&c.id===id){c.t=Date.now();c.hid=0;c.h0=0;return false;}begin(id);return true;};
 /* a story adds its details to its line (#355): x = {t: title, g: goal, lv: story level, r: 'a' read alone · 'l' listened}; the object is filled in while he plays */
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
