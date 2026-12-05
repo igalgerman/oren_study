@@ -40,8 +40,7 @@ r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] 
 (RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 1, "until": T + 5 * 3600}), encoding="utf-8")
 R.CFG["auto_lanes"] = False      # #2412: with automatic lanes the override is ignored; this checks the override line itself
 signals(T + 800, 4)      # hold: the gate keeps its count
-R.CFG["auto_lanes"] = True      # #2412: auto lanes on for this one pass
-gv_auto = R.governor_pass(3, now=T + 780, ready=30, running=run); assert gv_auto["lanes"] > 1, gv_auto["lanes"]    # #2412: auto lanes ignore the file
+R.CFG["auto_lanes"] = True; gv_auto = R.governor_pass(3, now=T + 780, ready=30, running=run); R.CFG["auto_lanes"] = False; assert gv_auto["lanes"] > 1, gv_auto["lanes"]    # #2412: auto lanes ignore the file (the #2444 pin turns them off for the rest)
 _auto = R.CFG.get("auto_lanes"); R.CFG["auto_lanes"] = False      # #2448: the override path is tested with auto lanes off (auto ignores it, so the test no longer depends on the CI gate)
 gv2 = R.governor_pass(3, now=T + 800, ready=30, running=run)
 ch = changes(); assert gv2["lanes"] == 1 and ch[-1]["new"] == 1 and ch[-1]["rule"].startswith("owner override"), (gv2["lanes"], ch)
