@@ -425,6 +425,24 @@ def integrate_failure(rc, out):
     if not lines: return f"merge step failed (exit {rc}, no output)"
     return lines[0][:200] if lines[0].startswith("CI ") else "merge step failed: " + lines[0][:200]
 
+GATE_WAIT_RE = re.compile(r"owner gate\b.*\bCLOSED|no owner_q answer|waits for the owner's merge-OK", re.I)
+
+def gate_closed_wait(why):
+    """Pure (#2105): True when a failed merge step only means 'the owner gate is CLOSED / the merge-OK is missing'. That is a wait for
+    the owner's card, not a STUCK: never relayed to the orchestrator. An unreadable gate ('cannot read') and every other text stay failures."""
+    why = why or ""
+    return "cannot read" not in why and bool(GATE_WAIT_RE.search(why))
+
+def gate_wait_first(n, head, runs=None):
+    """#2105: True the first time issue n waits on its closed gate with PR head `head`; a later tick with the same head is False (one line per head)."""
+    f = Path(runs or RUNS) / str(n) / "gate_wait_head"
+    try:
+        if f.read_text(encoding="utf-8").strip() == (head or "?"): return False
+    except OSError: pass
+    try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(head or "?", encoding="utf-8")
+    except OSError: pass
+    return True
+
 def ci_verdict(checks):
     """Pure (#74): `gh pr checks --json name,bucket` list -> 'none' (no checks yet) | 'pending' | 'red' | 'green'.
     A missing or pending check is never green; skipped checks are ignored."""
@@ -4341,6 +4359,13 @@ def process_locked(issue, where="local"):
     except Blocked as e:
         if starts.hit(n):                       # #1259: a start refused at the limit surfaced as a failure: parked, no second alarm
             stat(n, lane, "parked", why="model start limit"); return f"PARKED: model start limit ({e})"
+        if gate_closed_wait(str(e)):            # #2105: a closed owner gate / missing merge-OK is a wait, not STUCK: no label, no relay, one log line per head
+            pr_ = find_pr(n); head_ = head_oid(pr_) if pr_ else ""
+            if head_: merge_ok_hold(n, MergeOkWaiting(str(e), pr=pr_, sha=head_, issues=[n]))
+            stat(n, lane, "waiting", why="owner gate")
+            set_labels(n, remove=["in-progress"])
+            if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
+            return f"WAITING: {e}"
         stat(n, lane, "blocked")
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress

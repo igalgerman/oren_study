@@ -2957,3 +2957,12 @@ assert "tools/name_guard.py" in r.GIT_PUSH and r.GIT_PUSH.endswith("&& git push"
 _src = open(r.__file__, encoding="utf-8").read()
 assert not re.search(r"`git push", _src), "a worker prompt with a bare `git push`: use {GIT_PUSH}"
 print("ok #1824 push prompts run the name guard")
+# #2105: a closed owner gate is a wait, not a STUCK; a real merge failure still is
+assert r.gate_closed_wait("merge step failed: owner gate CLOSED")
+assert r.gate_closed_wait(r.integrate_failure(7, "PR #5: the owner gate of #9 is CLOSED (`owner_q.py gate #9`: no owner_q answer yet)"))
+assert not r.gate_closed_wait("merge step failed: no open PR for issue #12") and not r.gate_closed_wait("merge step failed: cannot read the owner gate of #3")
+assert not r.gate_closed_wait("CI red: tests") and not r.gate_closed_wait("")
+assert r.gate_wait_first(990210, "abc") and not r.gate_wait_first(990210, "abc") and r.gate_wait_first(990210, "def") and not r.gate_wait_first(990210, "def")
+_pl = _src.split("except Blocked as e:", 1)[1].split("except Exception as e:", 1)[0]
+assert _pl.index("gate_closed_wait") < _pl.index("block(n, str(e), log)")   # the wait check comes before block() (STUCK relay)
+print("ok gate-closed wait (#2105)")

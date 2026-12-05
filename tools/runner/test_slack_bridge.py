@@ -730,4 +730,35 @@ _IO.WAIT_S = 0.3; buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = _IO.main(["post", "--topic", "dot", "--text", "nobody home", "--as", "inspector"])
 assert rc == 3 and "NOT VERIFIED" in buf.getvalue() and "queued" not in buf.getvalue().replace("not queued", ""), "#2074 no result from the bridge in time: NOT VERIFIED (exit 3), never just 'queued'"
 
+# ---------- #2047 the bridge survives a watchdog self-restart; the restart-loop alarm counts only real crashes ----------
+# cause: on Windows the bridge was a child inside the watchdog's job object (no breakaway flag), so the watchdog's self-restart took it down
+assert IO.detach_flags("nt")[0] & 0x01000000 and not IO.detach_flags("nt")[1] & 0x01000000 and IO.detach_flags("posix") == (0, 0)
+import subprocess as _spx, textwrap as _tw, time as _tm, signal as _sg
+_pidf = Path(tempfile.mkdtemp()) / "child.pid"
+_par = _spx.Popen([sys.executable, "-c", _tw.dedent(f"""
+    import sys; sys.path.insert(0, {str(Path(IO.__file__).resolve().parent)!r})
+    import slack_io as IO, subprocess
+    p = IO.spawn_detached([sys.executable, "-c", "import time; time.sleep(30)"], subprocess.DEVNULL)
+    open({str(_pidf)!r}, "w").write(str(p.pid)); import time; time.sleep(30)""")])
+for _ in range(100):
+    if _pidf.exists() and _pidf.read_text(): break
+    _tm.sleep(0.1)
+_cpid = int(_pidf.read_text())
+_par.kill(); _par.wait(); _tm.sleep(0.3)               # the "watchdog" is gone (self-restart)
+try:
+    os.kill(_cpid, 0); _alive = True
+except OSError: _alive = False
+assert _alive, "the bridge process outlives its parent"
+os.kill(_cpid, _sg.SIGKILL)
+RS = 50000.0
+cut = {"beat": RS - 20, "connected": True, "last_frame": RS - 20, "pid": 1}
+w, st = W(), {}
+for k in range(5):                                       # five self-restarts in a row, bridge cut off each time: never a loop alarm
+    B.watch(RS + 300 + k * 200, cut, st, alarm=w.alarm, restart=w.restart, self_restart=RS)
+assert w.restarts == 5 and not st["restarts"] and not any("restart loop" in a for a in w.alarms)
+w, st = W(), {}
+crash = {**cut, "beat": RS - 500}
+for k in range(4): B.watch(RS + 1000 + k * 200, crash, st, alarm=w.alarm, restart=w.restart, self_restart=RS)
+assert w.restarts == 3 and any("restart loop" in a for a in w.alarms), "real crashes still count and still alarm"
+print("ok #2047")
 print("OK slack_bridge")

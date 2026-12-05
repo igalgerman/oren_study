@@ -31,32 +31,49 @@ assert [x["key"] for x in M.all_status({}, NOW)] == ["credit", "repos", "dot-sla
 c4 = {**cache, "open": [op(2, ["in-progress"], comments=[{"createdAt": iso(NOW - 5 * 60), "body": "RESULT: DONE x"}])], "prs": [{"mergedAt": iso(NOW - 2 * 60), "body": "Fixes #3"}]}
 assert M.status("a", c4, NOW, T)["last"] == NOW - 2 * 60
 
-# stall: ready work + 60 min -> alarm once; a new step re-arms; nothing ready and not the owner's -> no alarm; owner-only -> ONE todo
+# #2021 stall: ready work, no lane, 60 min -> 'start' once; a merge or a lane re-arms it; a running lane is no stall; owner-only -> ONE todo
 st = {}; old = {**s, "last": NOW - 61 * 60}
+assert s["startable"] == [2] and s["running"] == 0
 assert M.decide_stall(NOW, {**s, "last": NOW - 59 * 60}, {}) == "no"
-assert M.decide_stall(NOW, old, st) == "alarm" and M.decide_stall(NOW + 600, old, st) == "no"
-assert M.decide_stall(NOW + 7200, {**old, "last": NOW + 100}, st) == "alarm", "a new step re-arms"
-assert M.decide_stall(NOW, {**old, "ready": 0}, {}) == "no"
+assert M.decide_stall(NOW, old, st) == "start" and M.decide_stall(NOW + 600, old, st) == "no", "not again"
+assert M.decide_stall(NOW + 7200, {**old, "last": NOW + 100}, st) == "start", "a merge re-arms"
+assert M.decide_stall(NOW, {**old, "running": 1}, {}) == "no", "a running lane: no start"
+st = {}; assert M.decide_stall(NOW, {**old, "running": 1}, st) == "no" and M.decide_stall(NOW + 3000, old, st) == "no", "the lane counts as activity"
+assert M.decide_stall(NOW + 3700, old, st) == "start" and M.decide_stall(NOW + 3800, old, st) == "no"
+assert M.decide_stall(NOW, {**old, "ready": 0, "startable": []}, {}) == "no"
 st = {}; own = {**b, "last": NOW - 90 * 60}
 assert M.decide_stall(NOW, own, st) == "todo" and M.decide_stall(NOW, own, st) == "no"
 assert M.decide_stall(NOW, {**old, "done": 4}, {}) == "no", "a finished topic never alarms"
+assert M.topics({}) is M.TOPICS and M.topics({"mission": {"topics": {"x": {"name": "X", "issues": [5]}}}}) == {"x": {"name": "X", "issues": [5], "owner": "orchestrator"}}
+import tomllib; _cfg = tomllib.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.toml"), "rb"))
+assert list(M.topics(_cfg)) == ["credit", "repos", "dot-slack"] and M.topics(_cfg)["credit"]["issues"] == [1988, 2005, 2006], "the topic table is in config.toml"
 
-# tick: alarm -> orchestrator + one owner line; a failing send is retried; todo callback; daily line once per day with the ETA
-orch, owner, todos = [], [], []
+# tick: a stale step starts exactly one issue (express) + one inspector line; running lane / recent merge: none; a second tick: no repeat
+insp, owner, todos, started = [], [], [], []
 stale = {"open": [op(2, ["ready-for-agent"]), op(10, ["ready-for-human"])], "closed": [cl(1, NOW - 3 * 3600), cl(11, NOW - 2 * 3600)], "prs": []}
 st = {}
-M.tick(stale, NOW, st, orch.append, owner.append, lambda k, t: todos.append((k, t)), eta_text=lambda n: "today 21:00 (3 ahead)", topics=T)
-assert len(orch) == 1 and "next #2" in orch[0] and "route" in orch[0], orch
-assert any("no step for" in o for o in owner) and any(o.startswith("Alpha: done today 1, next #2, ETA today 21:00") for o in owner), owner
+M.tick(stale, NOW, st, insp.append, owner.append, lambda k, t: todos.append((k, t)), eta_text=lambda n: "today 21:00 (3 ahead)", topics=T, start=started.append)
+assert started == [2] and len(insp) == 1 and "#2" in insp[0] and "express" in insp[0], (started, insp)
+assert not any("no step for" in o for o in owner) and any(o.startswith("Alpha: done today 1, next #2, ETA today 21:00") for o in owner), "the owner only gets the daily line"
 assert [k for k, _ in todos] == ["b"] and len(st["lines"]) == 2 and st["daily"] == "2026-12-04"
-n = len(owner); M.tick(stale, NOW + 600, st, orch.append, owner.append, lambda k, t: None, topics=T)
-assert len(orch) == 1 and len(owner) == n, "one alarm, one daily line"
+n = len(owner); M.tick(stale, NOW + 600, st, insp.append, owner.append, lambda k, t: None, topics=T, start=started.append)
+assert started == [2] and len(insp) == 1 and len(owner) == n, "second tick: no repeat"
+run = {**stale, "open": [op(2, ["ready-for-agent"]), op(3, ["in-progress"]), op(10, ["ready-for-human"])]}
+i2, s2 = [], []; M.tick(run, NOW, {}, i2.append, owner.append, lambda *a: None, topics={"a": T["a"]}, start=s2.append); assert not s2 and not i2, "a running lane: nothing"
+recent = {**stale, "closed": [cl(1, NOW - 10 * 60)]}
+M.tick(recent, NOW, {}, i2.append, owner.append, lambda *a: None, topics={"a": T["a"]}, start=s2.append); assert not s2 and not i2, "a recent merge: nothing"
 def boom(_): raise OSError("hc down")
-st = {}; M.tick(stale, NOW, st, boom, owner.append, lambda *a: None, topics=T)
-orch.clear(); M.tick(stale, NOW + 60, st, orch.append, owner.append, lambda *a: None, topics=T); assert len(orch) == 1, "a failed send is retried"
+st = {}; M.tick(stale, NOW, st, boom, owner.append, lambda *a: None, topics=T, start=started.append)
+insp.clear(); M.tick(stale, NOW + 60, st, insp.append, owner.append, lambda *a: None, topics=T, start=started.append); assert len(insp) == 1, "a failed send is retried"
 st = {}; ob = {"open": [op(10, ["ready-for-human"]), op(11, ["ready-for-agent"], "Blocked by: #10")], "closed": [cl(1, NOW - 9000)]}
-M.tick(ob, NOW, st, orch.append, owner.append, lambda k, t: todos.append((k, t)), topics={"b": T["b"]})
+M.tick(ob, NOW, st, insp.append, owner.append, lambda k, t: todos.append((k, t)), topics={"b": T["b"]}, start=started.append)
 assert len(todos) == 2 and todos[1][0] == "b" and "#10" in todos[1][1], todos
+# progress: ONE line per merged topic issue (the first tick only records)
+st = {}; pl = []
+M.tick({"open": [op(2, ["in-progress"])], "closed": [cl(1, NOW - 600)], "prs": []}, NOW, st, pl.append, owner.append, lambda *a: None, topics={"a": T["a"]}, start=started.append); assert not pl, "first tick records"
+M.tick({"open": [], "closed": [cl(1, NOW - 600), cl(2, NOW - 60)], "prs": []}, NOW + 30, st, pl.append, owner.append, lambda *a: None, topics={"a": T["a"]}, start=started.append)
+assert len(pl) == 1 and "#2 merged" in pl[0] and "(2/4)" in pl[0], pl
+M.tick({"open": [], "closed": [cl(1, NOW - 600), cl(2, NOW - 60)], "prs": []}, NOW + 60, st, pl.append, owner.append, lambda *a: None, topics={"a": T["a"]}, start=started.append); assert len(pl) == 1, "no repeat"
 # daily line: closed today counts
 ds = M.day_start(NOW); assert 0 <= NOW - ds < 86400
 tl = {**M.status("a", {"open": [], "closed": [cl(1, NOW - 60)]}, NOW, T)}
