@@ -1231,7 +1231,7 @@ def resolve_start(a, launch=None):
         log(f"#1376 PR #{a['pr']} ({repo}): {err}")
         return False
     s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
-    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", round=a["round"], where="remote")
+    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
     return bool(s.get("ok"))
 
 def conflicts_tick(ts):

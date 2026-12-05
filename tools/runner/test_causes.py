@@ -49,3 +49,6 @@ r.remote.pr_for = lambda n, **k: (None, None)
 r.limit_park(78, 10, "worker")
 assert [s for s in seen if s[0] == "labels"] and [s for s in seen if s[0] == "tell"], "not merged: parked as before"
 print("test_causes OK")
+# the watchdog's conflict resolves carry a cause too (100% of fix events)
+import inspect, watchdog
+assert 'by="watchdog", cause="conflict"' in inspect.getsource(watchdog) and 'by="watchdog", cause="conflict"' in inspect.getsource(r), "watchdog resolve cause"

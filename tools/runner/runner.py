@@ -4701,7 +4701,7 @@ def resolve_pr(n, k):
     if not pr: return "STUCK no open PR"
     rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
     if rerr: return f"STUCK {rerr}"
-    stat(n, "", "resolve", by="watchdog", round=k, where="remote")
+    stat(n, "", "resolve", by="watchdog", cause="conflict", round=k, where="remote")
     s = remote.launch(n, remote_resolve_prompt(n, [], br, repo=prrepo), rcwd, name=f"resolve-{n}")
     return f"cloud resolve session started for PR #{pr} ({br})" if s.get("ok") else f"STUCK cloud start failed: {s.get('error', '?')}"
 
