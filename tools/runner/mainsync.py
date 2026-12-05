@@ -82,9 +82,9 @@ def is_bugfix(subjects):
 
 def restart_due(st, files_on_disk, now, last_restart=None, bugfix=False):
     """Pure (#1877, #2031): True when the checkout on disk holds newer runner code than this process started on, the last try is RETRY_MIN old
-    and (unless the change is a bug-fix) the last real restart is COALESCE_MIN old: one restart per 30 minutes, not four in 15."""
+    and the last real restart is COALESCE_MIN old: one restart per 30 minutes, not four in 15."""
     if not files_on_disk or now - (st or {}).get("tried", -1e18) < RETRY_MIN * 60: return False
-    return bugfix or now - (last_restart if last_restart is not None else -1e18) >= COALESCE_MIN * 60
+    return now - (last_restart if last_restart is not None else -1e18) >= COALESCE_MIN * 60      # #2270: bug-fix no longer bypasses the gap (66 restarts a day were possible)
 
 def _subjects(a, b):
     rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "log", "--format=%s", f"{a}..{b}"], timeout=60)
@@ -108,19 +108,25 @@ def code_tick(now, say, log, restart):
     disk = restart_files(_diff(boot, "HEAD"))
     st["code"], alarm = code_age(st.get("code") or {}, restart_files(_diff(boot, f"{R.REMOTE}/{R.BRANCH}")), now)
     if alarm: say(alarm); log(alarm)
-    fix = bool(disk) and is_bugfix(_subjects(boot, "HEAD"))
+    fix = False                  # #2270: bug-fix commits wait the 30 min too (bugfix arg of restart_due is kept for callers/tests, ignored)
     go = restart_due(st["code"], disk, now, st.get("last_restart"), fix)
     if go:
         st["code"].setdefault("since", now); st["code"]["tried"] = now
         log(f"restart (#1877): main checkout holds newer runner code ({', '.join(f.rsplit('/', 1)[1] for f in disk[:10])}); "
             f"the watchdog restarts itself on it; reason: {'marked bug-fix, restarts at once' if fix else 'first restart in ' + str(COALESCE_MIN) + ' min'} (#2031)")
-        st["last_restart"] = now
+        prev_last, st["last_restart"] = st.get("last_restart"), now
     elif disk and not fix and now - st.get("last_restart", -1e18) < COALESCE_MIN * 60 and not st.get("held_logged"):
         log(f"restart (#2031): newer runner code waits; the last restart was under {COALESCE_MIN} min ago and the change is not marked bug-fix")
         st["held_logged"] = True
     if go: st.pop("held_logged", None)
     save(st)
-    return bool(go and restart())
+    if not go: return False
+    ok = bool(restart())
+    if not ok:                                          # #2270: a spawn that failed is no restart: it must not hold the next real one for 30 min
+        if prev_last is None: st.pop("last_restart", None)
+        else: st["last_restart"] = prev_last
+        save(st)
+    return ok
 
 def restart_files(files):
     """Pure (#1837): the changed files that make the watchdog / runner run new code: tools/runner/*.py (not tests) and config.toml."""
