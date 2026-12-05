@@ -248,7 +248,7 @@ function openHub(){KEY=null;O.setScreen('sTal','valley',O.showMap);O.hud(`<div c
     c.style.setProperty('--gc',g.c);c.dataset.act='g:'+g.id;c.onclick=()=>{sfx.pop(3);const on=bs.filter(b=>bState(b)==='on');if(bs.length===1&&on.length===1)openBuilding(bs[0]);else openGroup(g);};g4.appendChild(c);});
   s.appendChild(g4);O.sayNow='עִיר הַכִּשְׁרוֹנוֹת. מָה נְשַׂחֵק?'+choiceSay(g4,'.gdoor b');chLog(s);O.emit('hub',s);
   /* #2216 K3: a tap on the picture, the title or the empty space did nothing; now the doors wiggle and the question is said again: "tap a door" */
-  s.onclick=e=>{if(e.target.closest('button'))return;sfx.pop(1);g4.classList.remove('nudge');void g4.offsetWidth;g4.classList.add('nudge');O.say('מָה נְשַׂחֵק?');};}
+  s.onclick=e=>{if(!g4.isConnected||e.target.closest('button'))return;/* the handler stays on the shared #sTal: only the hub (its doors on screen) answers */sfx.pop(1);g4.classList.remove('nudge');void g4.offsetWidth;g4.classList.add('nudge');O.say('מָה נְשַׂחֵק?');};}
 /* level 2: just the buildings of one door */
 function openGroup(g){KEY=null;O.setScreen('sTal','valley',openHub);O.hud('');const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${g.e}</span><h1>${g.n}</h1>`));const grid=h('div','hub gsub');visB(g).forEach(b=>grid.appendChild(bldCard(b)));s.appendChild(grid);O.sayNow=spk(g.n)+'.'+choiceSay(grid,'.nm');chLog(s);O.emit('group',s,g);}

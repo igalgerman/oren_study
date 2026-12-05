@@ -405,6 +405,8 @@ const { chromium } = require('playwright');
     ok('#2216 a tap on a dead area of the hub gives the signal (doors wiggle, question said)', d.nudge && d.said >= 1, JSON.stringify(d));
     await p.evaluate(() => { window.__said = []; document.querySelector('#sTal .gdoor').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     ok('#2216 a tap on a door is not a dead tap (no nudge line)', await p.evaluate(() => !window.__said.includes('מָה נְשַׂחֵק?')), '');
+    await p.evaluate(() => { window.TAL.openGroup(window.TAL.GROUPS[0]); window.__said = []; ; document.querySelector('#sTal .whead h1').click(); });
+    ok('#2216 after leaving the hub, a non-button tap on another sTal screen gives no hub nudge', await p.evaluate(() => !window.__said.includes('מָה נְשַׂחֵק?') && !document.querySelector('.gdoors.nudge')), await p.evaluate(() => JSON.stringify([window.__said, !!document.querySelector('.gdoors.nudge')])));
   }
   await b.close();
   L.finish('simplicity', res);
