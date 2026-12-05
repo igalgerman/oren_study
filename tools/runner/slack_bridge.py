@@ -270,6 +270,8 @@ class Bridge:
         self.history = None          # #2117 history(channel) -> recent message dicts of the dot channel (one-time migration; None = none)
         self.readback = None         # #2074 readback(channel, ts, thread_ts=None) -> [message dicts with ts and text] from Slack (raises when Slack cannot read it); set by the glue
         self.result = None           # #2074 result(rid, dict): the proof for the CLI that queued the item (the glue writes .runs/slack_results/<rid>.json)
+        self.private_notice = None   # #2445 callable (set by the glue): the one-time "make the channels private" message to the owner
+        self.topic_fail = {}         # #2445 (topic, reason) -> last alarm time
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
 
@@ -425,6 +427,16 @@ class Bridge:
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if self.proto is not None: self.proto.answered(rid, verdict, det if verdict == "ok" else why or det)      # #2076 only a text closes the request
         self._post_answer(rid); return "answered"      # #2044 a later answer for the same id replaces the earlier one (a correction): it is posted in the same thread, Roy reads the last FACTORY line
+
+    def _topic_failed(self, topic, e):
+        """#2445 a topic post that fails because the channel cannot be seen or created (name_taken / channel_not_found): one neutral alarm per topic+reason per hour."""
+        msg = str(e)
+        for reason in ("name_taken", "channel_not_found"):
+            if reason in msg:
+                k = f"{topic}:{reason}"
+                if self.clock() - self.topic_fail.get(k, -1e9) >= 3600:
+                    self.topic_fail[k] = self.clock(); self.send("inspector", f"SLACK TOPIC POST FAILED (#2445): topic {topic}: {reason}. Check the bot sees the channel (groups:read).")
+                return
 
     def _tracked_post(self, *a, **kw):
         r = self._post(*a, **kw); self._ts = str(r or ""); self.stats["last_out"] = self.clock(); return r      # #1950 every successful post moves last_out
@@ -606,7 +618,7 @@ class Bridge:
                 if topic == "dot" and self.proto is not None: self.proto.posted(text)      # #2117 an ANSWER/CONFIRM/STATUS/INFO <id> line closes that roy_req
                 if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
                 self.stats["last_out"] = now
-            except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}")
+            except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._topic_failed(topic, e)
         self.save()
 
     def flush(self):
@@ -642,7 +654,10 @@ class Bridge:
                 why = scan(text, self.names)
                 if why: self.flag("out:" + why); continue
                 self.post(self.api_topics.ensure(topic), text); self.stats["last_out"] = self.clock()
-            except Exception: self.flag("out:post-failed")
+            except Exception as e: self.flag("out:post-failed"); self._topic_failed(topic, e)
+        if self.private_notice is not None:
+            try: self.private_notice()
+            except Exception: self.flag("private-notice:failed")
         self.save()
 
     def update_view(self, lines):
@@ -663,7 +678,7 @@ class Bridge:
         self.api_topics.cache.clear()
         for t in self.api_topics.allowed:
             try: self.api_topics.ensure(t)
-            except Exception: self.flag("setup:" + t)
+            except Exception as e: self.flag("setup:" + t); self._topic_failed(t, e)
         if self.view is not None:
             try: self.view.repair(self.api_topics.ensure("questions"))
             except Exception: self.flag("setup:pin")

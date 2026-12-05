@@ -124,7 +124,7 @@ class _PingSafe:
 
 class SlackTopicsApi:
     def __init__(self, bot): self.bot = bot
-    def list(self): return api("conversations.list", self.bot, types="public_channel", exclude_archived=True, limit=1000)["channels"]
+    def list(self): return api("conversations.list", self.bot, types="public_channel,private_channel", exclude_archived=True, limit=1000)["channels"]      # #2445 private topic channels are found too (else ensure() tries to create an existing name)
     def create(self, name): return api("conversations.create", self.bot, name=name)["channel"]["id"]
     def archive(self, cid): api("conversations.archive", self.bot, channel=cid)
     def rename(self, cid, name): api("conversations.rename", self.bot, channel=cid, name=name)      # #1900 by id: history and pins stay
@@ -276,6 +276,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
         if ch != T.dot_channels()[0] or not conf.dot_channel: raise RuntimeError("dot task channel unknown")
         return msgs.post(conf.dot_channel, text)
     if names: br.tasks = TI.DotTasks(br.tiers, task_post, br.send, alarm)
+    import slack_private_notice as PN; br.private_notice = lambda: PN.run(getattr(topics, "api", None), lambda ch, t: msgs.post(ch, t), br.owner_channel, alarm, clock=clock, marker=RUNS / "slack_private_notice.done")      # #2445
     br.reply = (lambda ch, ts, t: msgs.post(ch, t, thread_ts=ts)) if names else None      # no names list: no reply post (fail closed, #1873)
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
