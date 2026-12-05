@@ -439,5 +439,17 @@
   ],
   "check": "",
   "kind": "step"
- }
+ },
+  {
+    "slug": "week-stop-99",
+    "project": "infra",
+    "issue": 2251,
+    "title_he": "להעלות את עצירת השבוע ל-99% עד האיפוס ב-17:00",
+    "steps_he": [
+      "בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/2251_week_stop.py > ../2251.py",
+      "python3 ../2251.py --check ואם בסדר: python3 ../2251.py. אחרי האיפוס (כ-17:05): python3 ../2251.py --restore"
+    ],
+    "check": "week-stop",
+    "kind": "step"
+  }
 ]
