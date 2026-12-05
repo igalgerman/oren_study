@@ -12,7 +12,7 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
 that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
-import pr_rest, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
+import pr_rest, pr_read, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -1064,6 +1064,17 @@ def rest_issue(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if w and r is not None and r[0] == 0: _mark_write(orig, now)
     return r
 
+def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
+    """#2438: `gh pr view|list` as REST calls (pr_read), each through call() again (ETag). None = REST cannot do it; a failed REST read is returned as it is."""
+    orig = list(cmd)
+    def sub(c):
+        cmd[:] = c
+        try: return call(cmd, raw, now, sleep, alt, who)
+        finally: cmd[:] = orig
+    _SUB.on = False      # a read: never the write flag of an enclosing rest_issue
+    try: return pr_read.read(orig, sub, REPO)
+    finally: _SUB.on = False; cmd[:] = orig
+
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """The one gh entry point: cache first for reads; real calls counted; writes mark dirty.
     #469: alt() = the same call as the other identity. A rate limit switches to it at once (no sleep); both limited -> BOTH_WAIT, retry.
@@ -1077,6 +1088,7 @@ def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if alt and who == "app" and not is_write(cmd) and is_limited("app", now, res):
         hit = answer(cmd, now, max_age=STALE_LIMITED)            # the app is limited: a cache up to 10 min old first (free), then the owner login / the reset
         if hit: return hit
+    if cmd[1] == "pr" and not is_write(cmd) and (hit := rest_pr_read(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2438: PR reads by REST too
     late = None
     if alt and who == "app" and not owner_allowed(cmd, now):     # #911: the owner login stays free for the sessions
         late = alt if (not is_write(cmd) and res == "graphql") else None   # #2270: ... until the app's GraphQL refuses a read: then the owner login answers at once
