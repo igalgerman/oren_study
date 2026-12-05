@@ -15,7 +15,7 @@ import credit_pace as P
 
 DEFAULTS = {"enabled": True, "daily_mult": 1.5, "plan_first": True, "alarm_pct": 80, "max_fail_streak": 3, "pause_minutes": 120}
 FAILS = ("error", "unread", "incomplete")
-BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
+BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names only, never read
 PACE_MAX_AGE = 15 * 60
 
 def settings(cfg):
