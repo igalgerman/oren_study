@@ -905,9 +905,25 @@ def pick_alarms(al, sent, fin, finish, now):
         new.append(t)
     return new, sent, fin
 
+_starve = {}
+def starve_tick(now=None):
+    """#2438: running lanes < allowed while ready work waits 15 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    try:
+        import starve; now = time.time() if now is None else now
+        d = live_idle_data()
+        if not d: return
+        ready, busy, _ = d
+        try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
+        except Exception: why = ""
+        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, why)
+        if msg:
+            alarm("STARVE", "lanes", msg); push_idle_slack([msg])
+    except Exception as e: log(f"starve tick failed: {e!r}")
+
 def alarm_tick():
     """Every 10 min: idle alarms to the orchestrator (+ watchdog.log); the same alarm at most once an hour (finish: #376)."""
     now = time.time()
+    starve_tick(now)
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
@@ -1195,7 +1211,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
@@ -1992,15 +2008,29 @@ def game_health_weekly_tick():
 
 _gr = {}
 def game_retro_tick():
-    """#2108: the nightly game retro: idle alarm 24 h after the last 'Game retro <date>' issue, neutral-text alarm, unanswered recommendations. Own step (#445)."""
+    """#2108 / #2434: the nightly game retro: a PC run at 23:30 Israel, the report goes to the private drop only; idle alarm 24 h after the last report. Own step (#445)."""
     import game_retro as GR, health_act, alerts; importlib.reload(GR)
     f = R.RUNS / "game_retro.json"
     if not _gr:
         try: _gr.update(json.loads(f.read_text(encoding="utf-8")))
         except (OSError, ValueError): pass
-    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text))
+    def launch(fn): threading.Thread(target=fn, daemon=True).start()   # #2434: the headless run takes minutes, never on the watchdog thread
+    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log)
     if r != "gate":
         try: f.write_text(json.dumps(_gr), encoding="utf-8")
+        except OSError: pass
+
+_rr = {}
+def report_registry_tick():
+    """#2435: every report in reports.toml has a producer and a consumer proof; a miss = ONE alarm per report and period (alerts.raise_alarm, never an owner question). Own step (#445)."""
+    import report_registry as RG, health_act, alerts; importlib.reload(RG)
+    f = R.RUNS / "report_registry.json"
+    if not _rr:
+        try: _rr.update(json.loads(f.read_text(encoding="utf-8")))
+        except (OSError, ValueError): pass
+    r = RG.tick(time.time(), _rr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), runs=R.RUNS, log=log)
+    if r != "gate":
+        try: f.write_text(json.dumps(_rr), encoding="utf-8")
         except OSError: pass
 
 _ow = {}
@@ -2008,6 +2038,9 @@ def owner_weekly_tick():
     """#1084: the ONE weekly owner page (system health, game health, play-report link, what fixed itself) pushed to the console as project `weekly`. Plain script, no model, no GitHub. Own step (#445)."""
     import owner_weekly as OW; importlib.reload(OW)
     r = OW.tick(time.time(), st=_ow)
+    if r in ("pushed", "same"):
+        try: (R.RUNS / "owner_weekly.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")      # #2435 producer proof
+        except OSError: pass
     if r == "failed": log("owner_weekly_tick: push failed, retried next tick")
 
 _slack = {"last": 0.0}
@@ -2061,7 +2094,8 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
-    if alarm("NAMES-MISSING", "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
+    rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
+    if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:
             import dot_digest
             dot_digest.slack_post(R.run, text)

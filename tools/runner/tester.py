@@ -129,7 +129,7 @@ def result_from(comments):
 
 def status(pr, run=remote.sh, since=None):
     """The tester's result comment on the PR since this round -> {state: done|working, line, body} (like remote.review_status)."""
-    rc, out = run(["gh", "pr", "view", str(pr), "--repo", remote.repos.pr_repo(), "--json", "comments"])
+    rc, out = remote.rest(run, "pr", "view", pr, "--repo", remote.repos.pr_repo(), "--json", "comments")      # #2438: REST, no GraphQL
     try: comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError: comments = []
     line, body = result_from(comments)

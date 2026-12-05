@@ -314,6 +314,7 @@ def main(argv=None):
     a = sub.add_parser("add")
     for f in ("project", "repo", "title"): a.add_argument("--" + f, required=(f != "repo"))
     a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
+    a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     args = ap.parse_args(argv)
     c = CM.conf()
@@ -326,6 +327,7 @@ def main(argv=None):
         return 0
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
+    if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
     it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind)
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 

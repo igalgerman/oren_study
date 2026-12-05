@@ -202,7 +202,7 @@ def back(src, game, infra_repo=INFRA_REPO):
             if st == "D": f.unlink(missing_ok=True)
             else:
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_bytes(subprocess.run(["git", "-C", str(game), "show", f"origin/main:{p}"], capture_output=True, check=True).stdout)
+                f.write_bytes(subprocess.run(["git", "-C", str(game), "show", f"origin/main:{p}"], capture_output=True, check=True, creationflags=C.NOWIN).stdout)
         C.git(src, "add", "-A")
         C.commit(src, f"Bring back GAME changes up to {gsha[:12]}", config=False)
         push(src, br)

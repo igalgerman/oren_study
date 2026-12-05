@@ -2,7 +2,7 @@
 This file has NO shell, NO gh, NO merge, NO settings, NO owner_q: Slack input can only (1) be quoted as DATA and handed to `send("inspector", ...)`
 (the glue in slack_io.py), or (2) be dropped. A Slack message never opens a gate: an owner decision is recorded only by the inspector through the
 chat-answer path (owner_q) with his own words. Only the owner's Slack user id counts. Slack text is untrusted data, length limited.
-Secrets, the kid's name and play-data paths are dropped and flagged in BOTH directions (the flag has the reason, never the text).
+Secrets are dropped and flagged everywhere; the kid's name and play-data paths too, except on a verified private channel on the `private_channels` allow-list (#2425). The flag has the reason, never the text.
 Tokens: the owner's private folder only (~/.oren/slack: bot_token, app_token, owner_id, optional roy_id and channel), see load_conf; never in the repo, a log, a repr or the heartbeat file.
 Runbook: docs/agents/slack-bridge.md. Test: tools/runner/test_slack_bridge.py"""
 import ast, hashlib, json, os, re, time
@@ -46,10 +46,12 @@ _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
 def _norm(s): return _NIKUD.sub("", s or "").lower()
 
-def scan(text, names=()):
-    """-> a reason word ('secret' | 'name' | 'playdata') when the text must be dropped, else None. Fail closed: substring match."""
+def scan(text, names=(), private=False):
+    """-> a reason word ('secret' | 'name' | 'playdata') when the text must be dropped, else None. Fail closed: substring match.
+    #2425 private=True (the target is a verified private channel on the allow-list): name and play data pass; a secret never does."""
     t = text or ""
     if any(p.search(t) for p in _SECRET): return "secret"
+    if private: return None
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
     if _PLAY.search(t): return "playdata"
@@ -256,6 +258,10 @@ class Bridge:
         self.dot_from_channel = ""   # #2010 id of the private factory-from-dot channel (the dot asks and reports to the owner and the factory)
         self.cutover_reads = lambda: ()      # #2194 channels read after a switch (slack_cutover.read_channels per switched topic: the new one, the old one for 24 h)
         self.cutover_channel = lambda topic: ""      # #2194 channel the owner switched `topic` to (slack_cutover.post_channel); "" = never switched
+        self.private_channels = ()   # #2425 the allow-list (names or ids, from the private folder file slack/private_channels); empty = fail closed
+        self.chan_names = {}         # #2425 channel name -> id of the channels the glue knows (factory-to-dot ...)
+        self.is_private = lambda ch: False      # #2425 live check at post time (conversations.info is_private/is_im/is_mpim); the glue sets it
+        self._pub_alarmed = set()
         self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
@@ -413,7 +419,7 @@ class Bridge:
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
         line = " ".join(x for x in (f"FACTORY {verdict.upper()} {rid}", det if verdict == "ok" else why or ("refused" if verdict == "no" else det or "no reason given")) if x)
-        bad = scan(line, self.names)
+        bad = scan(line, self.names, private=self.data_ok(r.get("channel")))      # #2425
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
         if r.get("answer") == line: return "dropped"                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
@@ -495,7 +501,7 @@ class Bridge:
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
                 if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); return "refused"
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); return "refused"
-                why = scan(text, self.names)
+                why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self.flag("out:" + why); return "dropped"
                 v = _P.post_lines(self, ch, th, _P.split_parts(text, head=_P.head_of(text)))      # #2076 numbered parts, each read back
                 return "not-verified" if v.startswith("NOT VERIFIED") else "posted"
@@ -541,6 +547,27 @@ class Bridge:
         except ValueError: return "refused"
         return "refused"
 
+    def data_ok(self, chan):
+        """#2425 True only when chan is on the allow-list AND Slack says it is private right now. A listed channel that is not private is refused and alarmed once."""
+        if not chan or not self.private_channels: return False
+        ids = {self.chan_names.get(e, e) for e in self.private_channels}
+        if chan not in ids: return False
+        try: ok = bool(self.is_private(chan))
+        except Exception: ok = False
+        if not ok and chan not in self._pub_alarmed:
+            self._pub_alarmed.add(chan); self.flag("out:private-channel-not-private")
+            self.send("inspector", HEADER + "SLACK: an allow-listed private channel is NOT private in Slack; name and play data stay blocked there. Make it private (owner to-do).")
+        return ok
+
+    def _dest(self, topic, prefix=""):
+        """#2425 the channel id a realtime topic posts to, without creating anything ('' when it is a topic channel)."""
+        c = self.cutover_channel(topic) if self.cutover_channel else ""
+        if c: return c
+        if topic == "dot": return self.dot_channel
+        if topic == "owner-ask": return self.owner_channel or self.dot_from_channel
+        if topic == "news" and self.owner_channel and prefix: return self.owner_channel
+        return ""
+
     def _owner_channel_missing(self):
         """#2084 the private factory-owner channel is not set up: flag it and tell the inspector the script path (once per bridge process)."""
         self.flag("out:owner-channel-missing")
@@ -551,7 +578,7 @@ class Bridge:
     # ---------- #1889 realtime: every post at once, a token bucket (1/s, burst 10), identical text once per DEDUPE_S, a bounded wait queue ----------
     def _realtime(self, topic, text, prefix=""):
         """-> posted | queued (waits for a token, sent by flush, none lost) | refused (identical text) | dropped (filtered / empty / queue full)."""
-        why = scan(text, self.names)
+        why = scan(text, self.names, private=self.data_ok(self._dest(topic, prefix)))
         if why or not text:
             if why: self.flag("out:" + why)
             return "dropped"
@@ -745,6 +772,7 @@ def watch(now, beat, st, alarm, restart, configured=True, code_ts=None, self_res
 
 # ---------- tokens ----------
 class Conf:
+    private_channels = ()      # #2425 names or ids, one per line in slack/private_channels
     def __init__(self, bot, app, owner_id, channel, roy_id="", dot_id="", bot_id="", dot_channel="", dot_from_channel="", owner_channel=""):
         self._bot, self._app, self.owner_id, self.channel, self.roy_id = bot, app, owner_id, channel, roy_id
         self.owner_channel = owner_channel      # #2084 id of the PRIVATE factory-owner channel (owner and bot only)
@@ -752,6 +780,14 @@ class Conf:
     bot = property(lambda s: s._bot); app = property(lambda s: s._app)
     def __repr__(self): return f"Conf(owner_id={self.owner_id!r}, roy_id={self.roy_id!r}, channel={self.channel!r}, tokens=hidden)"
     __str__ = __repr__
+
+DEFAULT_PRIVATE = ("factory-to-dot",)      # #2425 the one entry the owner confirmed
+
+def read_private_channels(d):
+    """#2425 slack/private_channels: one channel name or id per line (# comments). No file: only the owner-confirmed default; an existing file is the whole list (an empty file = none)."""
+    try: txt = (Path(d) / "private_channels").read_text(encoding="utf-8")
+    except OSError: return DEFAULT_PRIVATE
+    return tuple(l.split("#")[0].strip() for l in txt.splitlines() if l.split("#")[0].strip())
 
 def load_conf(home=None):
     """Tokens from the private folder <OREN_HOME or ~/.oren>/slack: bot_token, app_token, owner_id (+ optional channel). None when anything is missing."""
@@ -766,5 +802,6 @@ def load_conf(home=None):
         return ""
     bot, app, owner = rd("bot_token"), rd("app_token"), rd("owner_id")
     c = Conf(bot, app, owner, rd("channel") or DEFAULT_CHANNEL, rd("roy_id"), rd("dot_id"), rd("bot_id"), rd("dot_channel"), rd("dot_from_channel"), rd("owner_channel")) if bot and app and owner else None
+    if c: c.private_channels = read_private_channels(d)
     if c: c.dir = d      # #1900 the private slack folder (the rename script keeps its old prefix and backup there)
     return c
