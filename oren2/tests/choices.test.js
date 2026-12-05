@@ -220,7 +220,12 @@ const NIK = /[ְ-ׇּׁׂ]/;
     const lvr = await p.evaluate(async () => { const O = window.OREN; const lv = O.ALLLV[0]; window.__lv = null; O.startLevel = l => { window.__lv = l.id; }; const DL = window.DAYLOG; if (DL.cur()) DL.end('b');
       const d = window.TAL.dailyEnsure(); d.t = ['rw:add']; d.done = [0]; d.q = []; DL.add(O.today(), [600, 'lv:' + lv.id, 0, 1, 4, 0, 'q']); O.showMap(); return lv.id; }); await sleep(300);
     await p.locator('#sHome .bigbtn.huge').click({ force: true }).catch(() => {}); await sleep(300);
-    ok('a math level left in the middle: the big play starts that level again', (await p.evaluate(() => window.__lv)) === lvr, String(await p.evaluate(() => window.__lv)));
+    ok('#2256 a math level left in the middle, math not in the path: the big play does not restart that level, the path goes on', (await p.evaluate(() => window.__lv)) !== lvr, String(await p.evaluate(() => window.__lv)));
+    // math open in the path with another step open: the other step first, the level stays open after it
+    await p.evaluate(async ([lvr, ids]) => { const O = window.OREN, DL = window.DAYLOG; document.querySelector('#ov').hidden = true; window.__lv = null; window.__ran.length = 0; if (DL.cur()) DL.end('b');
+      const d = window.TAL.dailyEnsure(); d.t = ['math', ids[0]]; d.done = [0, 0]; d.q = []; d.bs = 0; DL.add(O.today(), [602, 'lv:' + lvr, 0, 1, 4, 0, 'q']); O.showMap(); }, [lvr, ids]); await sleep(300);
+    await p.locator('#sHome .bigbtn.huge').click({ force: true }).catch(() => {}); await sleep(400);
+    ok('#2256 a math level left early, another step open: the other step is offered first, the level stays open after it', await p.evaluate(ids => window.__ran[0] === ids[0] && window.__lv === null && window.TAL.dailyEnsure().t.includes('math'), ids));
     // an earlier day does not count
     await reset(); await sleep(100);
     await p.evaluate(ids => { const O = window.OREN; O.save.alog[O.today()].e = []; const prev = new Date(Date.now() - 864e5), k = prev.getFullYear() + '-' + String(prev.getMonth() + 1).padStart(2, '0') + '-' + String(prev.getDate()).padStart(2, '0');
