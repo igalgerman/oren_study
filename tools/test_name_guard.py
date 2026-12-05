@@ -42,4 +42,17 @@ with tempfile.TemporaryDirectory() as d:
     assert rc == 0 and "WARNING" in out                                          # no name configured: warns, cannot block
     assert run("--bogus", names=NAMES, env={}, cwd=d)[0] == 2
     assert G.ranges_from_hook(io.StringIO(f"refs/heads/a abc refs/heads/a {G.ZERO}\nrefs/heads/b {G.ZERO} refs/heads/b def\n"), "m") == ["m..abc"]
+    # #2131: every path counts, tools/ and workflows and docs too; the output names the path only
+    git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "paths")
+    (Path(d) / "tools").mkdir(); (Path(d) / ".github" / "workflows").mkdir(parents=True); (Path(d) / "docs").mkdir()
+    commit(d, "tools/helper.py", "# written by Zivo\n", "tools file")
+    rc, out = run("main..paths", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "tools/helper.py: 1" in out and "Zivo" not in out, (rc, out)
+    commit(d, ".github/workflows/w.yml", "name: Zivo\n", "workflow file")
+    commit(d, "docs/a.md", "זיבו\n", "docs file")
+    rc, out = run("main..paths", names=NAMES, env={}, cwd=d)
+    assert all(x in out for x in ("tools/helper.py: 1", ".github/workflows/w.yml: 1", "docs/a.md: 1")) and "Zivo" not in out and "זיבו" not in out, out
+# #2131: CI runs the same guard on every lane push and every PR, with full history
+wf = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "kidname.yml").read_text(encoding="utf-8")
+assert "lane/**" in wf and "tools/name_guard.py" in wf and "fetch-depth: 0" in wf and "secrets.KID_NAME" in wf, "kidname.yml misses the branch guard"
 print("name_guard: ok")
