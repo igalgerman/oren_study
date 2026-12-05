@@ -23,3 +23,10 @@
 - DONE and reported: 2110 result to inspector (routes live 401 without key; read 200 / write 403 unproven, need owner running 2091 script; DEPLOY_ENABLED=1 untouched). Task 2103 to orchestrator (report reports/2103-false-stuck-error-alerts.md; 1 error alert, 0 real, 1 false inferred).
 - handoff.py save was reaped on low memory earlier: NOT saved; run it once (timeout 120 s, run in background) when memory allows.
 - Still open: 796 Part B preview 8 h clock (earliest end 5 Dec ~03:13 Israel, probably passed: list green preview deploys and report to orchestrator; DEPLOY_ENABLED flip Sat 5 Dec ~17-18 owner rule); slack-accept rows 5,6 pending; express issue 2117 filed (dot alarms).
+
+## Update 5 Dec ~17:00 (executor, Sonnet 5.5)
+Done since the queue-coverage task (all read-only, replies sent): scripts-1 (owner scripts list), dot-roadmap-1 (6 capabilities map), dropkey-1 (2240 script ok; route 404 because main tests starved/cancelled, deploy skipped), drop-watch (watcher bash $TEMP/dropwatch.sh polls /api/drop/x 30 min, messages t7rx on 401; ends by itself), play-management report (reports/play-management-matrix-5dec.md + -slack.txt), slack-drop-why (word: EMPTY), intake-route (2306 not queued, no Inbox receipt, needs-triage is the inbox for add_task), front-desk-fit (no hc log; 58 roy reqs; no new agent), manual-triage (19 issues, owner: 1732 script + two GitHub support purges).
+Open: no automatic check exists for the deploy of 46be55a2 or 2306 label gap. Nothing pending from me. Inspector sessions: t7rx (current), t7m9.
+
+## Update 5 Dec ~19:20 (executor)
+Also done: reward-ux, roy-week (reports/week-ops-5dec*), cutover-ready, name-map, freshness, token-audit (all replied). Live Slack acceptance 2040/1963 was STOPPED by low memory (row 1 works, row 2 waiting); nothing posted on 1963/2040 - correct for now. Do NOT rerun until the inspector gives the go after the 21:00 re-read of issue 1732 (PC load I4 green/yellow below 85 RAM). Orchestrator is t7x2, inspector t7rx. No other pending work.
