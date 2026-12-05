@@ -1865,7 +1865,7 @@ def relay_report(n, res, comments=None, send=None):
             comments = json.loads(gh("issue", "view", str(n), "--json", "comments")[1] or "{}").get("comments", [])
         text = report_to_relay(res, comments)
         if not text: return False
-        (send or (lambda t: hc("send", "inspector", t, timeout=30) if USE_HERDR else None))(f"REPORT #{n} (relayed, cloud session had no hc):\n{text}")
+        (send or (lambda t: hc("send", "orchestrator", t, timeout=30) if USE_HERDR else None))(f"REPORT #{n} (relayed, cloud session had no hc):\n{text}")
         return True
     except Exception:
         return False

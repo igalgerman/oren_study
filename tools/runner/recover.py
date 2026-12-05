@@ -515,7 +515,7 @@ def refresh(role, d):
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         st[role] = d["now"](); sf.write_text(json.dumps(st), encoding="utf-8")
     except (OSError, ValueError): pass
-    d["tell"]("orchestrator" if role == "inspector" else "inspector", f"REFRESH: {role} restarted fresh from its handoff")
+    # #2356: "restarted" goes to the watchdog log only (the line above); REFRESH FAILED still goes to the inspector
     return (0 if rc == 0 else 1), line
 
 def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False):

@@ -2515,13 +2515,13 @@ assert r.relay_report(7, "RESULT: DONE https://x/pr/1 (hc not available)", _cs, 
 assert len(_sent) == 1 and "דוח: ממצאים והמלצה" in _sent[0] and _sent[0].startswith("REPORT #7"), _sent
 _sent.clear()
 assert r.relay_report(7, "RESULT: DONE https://x/pr/1", _cs, _sent.append) is False and _sent == []
-# through the real hc helper (fake hc): goes to 'inspector'
+# through the real hc helper (fake hc): goes to 'orchestrator' (#2356)
 _saved = {k: getattr(r, k) for k in ("hc", "USE_HERDR")}
 _hcs = []
 r.hc = lambda *a, **k: _hcs.append(a) or (0, ""); r.USE_HERDR = True
 try:
     r.relay_report(7, "RESULT: DONE u (hc not available)", _cs)
-    assert len(_hcs) == 1 and _hcs[0][:2] == ("send", "inspector") and "דוח: ממצאים והמלצה" in _hcs[0][2], _hcs
+    assert len(_hcs) == 1 and _hcs[0][:2] == ("send", "orchestrator") and "דוח: ממצאים והמלצה" in _hcs[0][2], _hcs
     _hcs.clear(); r.relay_report(7, "RESULT: DONE u", _cs); assert _hcs == []
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
