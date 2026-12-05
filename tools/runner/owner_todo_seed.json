@@ -428,6 +428,18 @@
   "kind": "step"
  },
  {
+  "slug": "diag-key-actions-secret",
+  "project": "game",
+  "issue": 2088,
+  "title_he": "מפתח DIAG_KEY כסוד של הריפו, כדי שגרסת הקול תתעדכן בפריסה",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/2088_diag_key_secret.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/2088_diag_key_secret.py (מבקש להדביק את אותו DIAG_KEY של Pages; לא מוצג, לא נשמר בקובץ)"
+  ],
+  "check": "secret:DIAG_KEY",
+  "kind": "step"
+ },
+ {
   "slug": "trim-skills-2055",
   "project": "infra",
   "issue": 2055,

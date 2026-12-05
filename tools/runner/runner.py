@@ -3958,7 +3958,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             m = merge(); return "merged" if m is True else m
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def state():
-        return pr_state(gh("pr", "view", str(pr), "--json", "state,mergeable", log=log)[1])
+        return fresh_self().pr_state(gh("pr", "view", str(pr), "--json", "state,mergeable", log=log)[1])   # #2244
     def git(a): return run(["git", *a], cwd=wt)
     for _ in range(4):                                           # #344: the head moved after the PASS (a merge of main by the #262 resolver or the worker)
         cur = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")   # #911: no -q: the cache can answer
@@ -4803,6 +4803,8 @@ def run_pass():
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
     if not started: line += " | starts nothing: " + ("; ".join(f"step {s} skipped (GitHub read refused)" for s in SKIPPED) or gv.get("why") or "no ready issue could start")   # #2185
     log_line(f"{now()} {line}")
+    if not DRY:
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, gv.get("why") or "no ready issue could start")      # #2276: ready count + idle cause for board.json
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0

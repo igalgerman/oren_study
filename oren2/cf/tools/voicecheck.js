@@ -92,9 +92,9 @@ function variants(word, want) {
 
 /* ---- site calls ---- */
 let lastG = 0, gStreak = 0;
-async function call(p, body) {
+async function call(p, body, headers) {
   for (let i = 0; ; i++) {
-    try { const r = await fetch(SITE + p, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try { const r = await fetch(SITE + p, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', ...(headers || {}) }, body: JSON.stringify(body) });
       const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { status: r.status, j, tx };
     } catch (e) { if (i >= 3) return { status: 0, j: null, tx: String(e) }; await sleep(5000 * (i + 1)); }
   }
@@ -250,7 +250,7 @@ async function pages(votes, marks) {
   log(`listening page: ${choose.filter(c => !(c.id in (votes || {}))).length} words to choose, ${sample.length} sentences → ${SITE}/api/tts/listen ${j && j.ok ? '' : '(failed)'}`);
 }
 /* new audio under old URLs: bump the version the game puts in its URLs (&k=ver), so devices fetch it again */
-async function bump() { if (!S.dirty) return; const { j } = await call('/api/tts/ver', {}); if (j && j.ok) { S.dirty = 0; S.writes++; save(); log(`audio version → ${j.ver}`); } }
+async function bump() { if (!S.dirty) return; const { j, status } = await call('/api/tts/ver', {}, { 'x-admin-key': process.env.DIAG_KEY || '' });      /* #2088 header only, never in a URL or log */ if (j && j.ok) { S.dirty = 0; S.writes++; save(); log(`audio version → ${j.ver}`); } else log(process.env.DIAG_KEY ? `version bump refused (status ${status}): check the DIAG_KEY secret` : 'version bump refused: DIAG_KEY missing'); }
 async function review() {
   const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => ({ t: x.t, n: x.n || x.t, st: x.st, note: x.note || '', v: x.v, r: x.r }));
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);

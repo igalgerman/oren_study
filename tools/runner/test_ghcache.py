@@ -986,6 +986,30 @@ assert res != (0, "merged PR #251"), "without the exemption the ready PR is held
 B.STATE.unlink(missing_ok=True)
 print("ok #1610 slow mode: a ready PR merges in the same run, a Tier R PR waits for the merge-OK")
 
+# ---------- #2249: a false local App-limited marker must not block writes ----------
+G.LIMITED.unlink(missing_ok=True)
+G.mark_limited("app", "GraphQL: API rate limit already exceeded for installation ID 1", now=time.time())
+W = ["gh", "issue", "comment", "5", "--body", "x"]
+REST_W = ["gh", "api", "-X", "POST", f"repos/{R}/issues/5/comments", "-f", "body=x"]
+G.RATE_PROBE = lambda who: {"graphql": [4727, 5000], "core": [4989, 5000]}     # GitHub is fine
+assert not G.limited_for("app", W) and not G.limited_for("app", REST_W), "healthy real limit: the marker is ignored"
+G.RATE_PROBE = lambda who: {"graphql": [100, 5000], "core": [100, 5000]}       # really exhausted
+assert G.limited_for("app", W), "a real exhausted limit still blocks"
+G.RATE_PROBE = lambda who: {}                                                  # unknown: marker stands for GraphQL, never for REST
+assert G.limited_for("app", W) and not G.limited_for("app", REST_W), "a GraphQL marker blocks GraphQL only, never REST"
+G.LIMITED.unlink(missing_ok=True); G.mark_limited("app", "GraphQL: API rate limit already exceeded", now=time.time())
+G.RATE_PROBE = lambda who: {"graphql": [4727, 5000]}
+ran = []
+rc, out = G.call(W, lambda: (ran.append(1), (0, "ok"))[1], alt=None)
+assert (rc, out) == (0, "ok") and ran, "a write runs with a false marker"
+G.LIMITED.unlink(missing_ok=True)
+log = G.RUNS / "gh_limited_hits.log"; log.unlink(missing_ok=True)
+G.mark_limited("app", "API rate limit exceeded", now=time.time())
+assert log.exists() and "app" in log.read_text(encoding="utf-8"), "mark_limited logs its caller"
+G.LIMITED.unlink(missing_ok=True)
+G.RATE_PROBE = None
+print("ok #2249 false limited marker")
+
 print("ALL ghcache tests passed")
 
 # #2185: the guard reads the LIVE remaining count: an old low GraphQL answer is superseded by a newer rate_limit reading, a newer low answer still counts

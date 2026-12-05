@@ -31,6 +31,7 @@ DENY = {
 GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", "manual", "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
 DENY_RE = {k: re.compile(v) for k, v in DENY.items()}
 
+STATUS_OPS = {"status", "owner_todo_list", "handoff_show", "notes_board"}      # the T0 read ops (tiers.json dot_ops)
 def _hash(args): return hashlib.sha256(json.dumps(args, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 def _audit(op, args, result, why, home, now):
@@ -45,8 +46,11 @@ def hard_stop(op, args):
             if rx.search(text): return kind
     return None
 
-def _run(cmd):
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1], creationflags=__import__("runner").no_window())
+DEADLINE = {"status": 20}      # #2279 seconds: the legacy status op may fall back to live GitHub, so it gets a short deadline
+
+def _run(cmd, timeout=None):
+    try: r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=HERE.parents[1], creationflags=__import__("runner").no_window(), timeout=timeout)
+    except subprocess.TimeoutExpired: return 124, f"timed out after {timeout}s"
     return r.returncode, (r.stdout + r.stderr).strip()
 
 def _repo():
@@ -66,6 +70,7 @@ def commands(op, a, repo):
         "usage_line": [py, f"{R}/dot_reads.py", "usage_line"],   # #2190 T0: the daily usage_report line, no key, no money action
         "throughput": [py, f"{R}/dot_reads.py", "throughput"],   # #2191 T0: merges/h, review pass/fix, blocked by cause, from the stats + runner logs
         "cutover_state": [py, f"{R}/dot_reads.py", "cutover_state"],   # #2191 T0: three-repos line + owner to-do count, from caches
+        "snapshot": [py, f"{R}/dot_reads.py", "snapshot"],   # #2276 T0: board/usage/main_ci/card files only, never gh
         "owner_todo_list": [py, f"{R}/owner_todo.py", "list"],
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],
@@ -81,7 +86,8 @@ def commands(op, a, repo):
 
 def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):
     """-> {'ok', 'out', 'reason'}. Order: allow-list, typed args, hard-stop deny list, run, audit."""
-    args = {} if args is None else args; run = run or _run
+    args = {} if args is None else args
+    if run is None: run = (lambda cmd: _run(cmd, DEADLINE[op])) if isinstance(op, str) and op in DEADLINE else _run
     alarm = alarm or (lambda m: _run(["hc", "send", "inspector", m]))
     table = (rules or TI.rules())["dot_ops"]; 
     def done(ok, why, out="", result=None):
@@ -99,9 +105,30 @@ def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, 
     rc, out = run(commands(op, args, repo or _repo()))
     return done(rc == 0, "ok" if rc == 0 else f"exit {rc}", out[:4000])
 
+def daily_summary(day=None, home=None, send=None):
+    """#2126 one line a day for the owner, COUNTS ONLY, from the private audit log: status answers, tasks added, requests refused.
+    Nothing from a row except its op word (matched against fixed names) and its result word is read; no text, no names, no args. Silent (nothing sent,
+    returns '') when the day had no dot activity. Goes through the existing owner console notice. -> the line sent, or ''."""
+    day = day or time.strftime("%Y-%m-%d", time.localtime()); st = ad = rf = 0
+    try: rows = (TI.home(home) / "audit" / "dot_ops.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError: rows = []
+    for ln in rows:
+        try: r = json.loads(ln)
+        except ValueError: continue
+        if not isinstance(r, dict) or not isinstance(r.get("at"), (int, float)) or time.strftime("%Y-%m-%d", time.localtime(r["at"])) != day: continue
+        if r.get("result") in ("refused", "denied"): rf += 1
+        elif r.get("op") == "add_task": ad += 1
+        elif r.get("op") in STATUS_OPS: st += 1
+    if not (st or ad or rf): return ""
+    line = f"Dot ops {day}: {st} status answers, {ad} tasks added, {rf} requests refused."
+    if send is None:
+        import owner_push as OP; send = OP.console_notice
+    send(line); return line
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv: print("usage: dot_ops.py <op> [--arg k=v ...]"); return 2
+    if not argv: print("usage: dot_ops.py <op> [--arg k=v ...] | --daily-summary"); return 2
+    if argv == ["--daily-summary"]: print(daily_summary() or "no dot activity today: nothing sent"); return 0
     op, args, i = argv[0], {}, 1
     spec = (TI.rules()["dot_ops"].get(op) or {}).get("args", {})
     while i < len(argv):
