@@ -23,9 +23,12 @@ assert len(s.posts) == 1, s.posts
 p = s.posts[0]
 assert re.match(r"FACTORY CONFIRM [A-Za-z0-9_-]{4,40} ", p) and "\n" not in p
 assert "http" not in p and "www" not in p and "$" not in p and "dollar" not in p.lower(), p
-for part in ("SCOPE", "BACKGROUND", "OPTIONS", "defer", "TRADE-OFFS", "RECOMMENDATION", "ANSWER ROUTE"):
+for part in ("SCOPE", "WHAT", "defer", "TRADE-OFFS", "FACTORY RECOMMENDATION", "DOT RECOMMENDATION", "ANSWER ROUTE"):
     assert part in p, (part, p)
-assert "PR 2255" in p and "abc1234" in p and "yes, merge" in p.lower(), p
+assert "PR 2255 head abc1234" in p and "yes, merge" in p.lower(), p
+body = p.split(" ", 3)[3]        # after "FACTORY CONFIRM <id>"
+assert re.match(r"[A-Za-z]", body), "starts with a plain name, not a number: " + body
+assert not re.search(r"\b(?:PR|issue)\s*#?\d", body.split("SCOPE:")[0]), "the reference comes after, never in the lead: " + body
 # once per card
 run([card()], st, 1100.0, s); assert len(s.posts) == 1, "same card again: no second push"
 # duplicate card for the same PR head: still one push

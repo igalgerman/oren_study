@@ -29,15 +29,28 @@ def ident(c):
     if pr and h: return f"pr{pr[1]}", h[1].lower()[:12], pr[1]
     return c["key"], "1", ""
 
+DOT_RE = re.compile(r"Dot\s+recommend(?:s|ed|ation)?:?\s*([^.\n]{1,200})", re.I)
+REF_RE = re.compile(r"\b(?:PR|issue)\s*#?\d+(?:\s+head\s+[0-9a-f]{6,40})?\s*[:?,-]?", re.I)
+
+def plain(c):
+    """-> (name, sentence): a plain-language lead with no PR or issue number (#2281 owner preference). The reference comes after, in SCOPE."""
+    t = _safe(REF_RE.sub("this change", c.get("en") or c.get("text") or ""), 600)
+    t = re.sub(r"^\s*merge OK for\s*", "Merge approval for ", t, flags=re.I)
+    first, _, rest = t.partition(". ")
+    return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
+
 def brief(c, rev, pr, private):
-    body = _safe(c.get("en") or c.get("text") or "")
-    rec = REC_RE.search(c.get("en") or c.get("text") or "")
-    scope = f"PR {pr} head {rev}" if pr else f"question {c['key']}"
-    parts = [f"SCOPE: {scope}, revision {rev}", f"BACKGROUND: {body}",
-             "OPTIONS: approve as asked; defer; no change (keep the current state)",
+    raw = c.get("en") or c.get("text") or ""
+    name, sent = plain(c)
+    rec, dot = REC_RE.search(raw), DOT_RE.search(raw)
+    ref = f"PR {pr} head {rev}" if pr else f"question {c['key']}"
+    parts = [f"{name}. {sent}",
+             "WHAT: the exact action is in the card; the choices are approve as asked, defer, or no change (keep the current state)",
              "TRADE-OFFS: approving moves the work on now; deferring or no change keeps it blocked, nothing is lost; waiting only costs time and a stuck lane",
-             f"RECOMMENDATION: {_safe(rec[1], 160) if rec else 'none recorded, the owner decides'}",
-             "ANSWER ROUTE: " + ("owner console card, and a one-time code in the private owner channel" if private else "owner console card")]
+             f"FACTORY RECOMMENDATION: {_safe(rec[1], 160) if rec else 'none recorded, the owner decides'}",
+             f"DOT RECOMMENDATION: {_safe(dot[1], 160) if dot else 'Dot adds its own when it reviews this'}",
+             "ANSWER ROUTE: " + ("owner console card, and a one-time code in the private owner channel" if private else "owner console card"),
+             f"SCOPE: {ref}, revision {rev}"]
     return " | ".join(parts)[:TEXT_MAX]
 
 def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False, names=()):
