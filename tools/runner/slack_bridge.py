@@ -591,6 +591,9 @@ class Bridge:
         if self.proto is not None:
             try: self.proto.tick()                                               # #2076 ETA after 10 min, nudges, own requests without ROY ACK
             except Exception: self.flag("proto:failed")
+        if self.dot_channel:
+            try: import dot_reminder; dot_reminder.tick(lambda t: self.send("dot", t))      # #2195 blocked/waiting dot tasks: one neutral line after 4 h
+            except Exception: self.flag("dot_reminder:failed")
         if self.tasks is not None:                                               # #1867 an open dot task with no activity: one alarm to the inspector
             try: self.tasks.idle()
             except Exception: self.flag("tasks:failed")
