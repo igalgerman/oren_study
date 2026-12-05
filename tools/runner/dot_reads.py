@@ -65,9 +65,17 @@ def owner_questions_open(c, now=None):
     if q.get("comments_cut"): out.append("(only the latest comments are cached)")
     return out or ["no open owner questions"]
 
+def usage_line(now=None):
+    """#2190 the last daily line usage_report.tick recorded (.runs/usage_report.txt): the SAME text usage_report.py prints, no key, no money action.
+    No report recorded yet (or an unreadable file) -> one honest line, never a guess."""
+    try: last = [l for l in (ghcache.RUNS / "usage_report.txt").read_text(encoding="utf-8").splitlines() if l.strip()][-1]
+    except (OSError, IndexError): return "usage line unavailable: no daily usage report recorded yet"
+    return "withheld (matched a privacy rule)" if B.scan(last, _kid_names()) else " ".join(last.split())
+
 def answer(op, number=None, now=None, cache=None):
     """-> one short text. Stale/missing cache: one line, nothing else is read."""
     now = now or time.time()
+    if op == "usage_line": return usage_line(now)      # #2190: reads the usage report file, not the gh cache
     state, age = ghcache.freshness(now)
     if state != "ok": return f"cache {state}" + (f" ({age // 60} min old)" if age else "") + ": the watchdog cache cannot answer now"
     c = ghcache.load()
@@ -77,7 +85,7 @@ def answer(op, number=None, now=None, cache=None):
 
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
-    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open") or len(a) > 2: print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open"); return 2
+    if not a or a[0] not in ("ci_state", "open_bugs", "owner_questions_open", "usage_line") or len(a) > 2: print("usage: dot_reads.py ci_state [number]|open_bugs|owner_questions_open|usage_line"); return 2
     print(answer(a[0], a[1] if len(a) > 1 else None)); return 0
 
 if __name__ == "__main__": sys.exit(main())
