@@ -46,13 +46,13 @@ function botPick(st,dice,rr){const ts=turns(st,dice);const s=st.t;let best=ts[0]
 /* ---------- the guided lessons: synthetic positions and rolls; goal(final position) says whether the allocation was the right one ---------- */
 const STEPS=[
   {id:'split',pos:mk({10:1,8:1},{19:2}),dice:[4,2],star:6,goal:st=>st.pts[6]===2,
-   cap:'לְכָל קוּבִיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',win:'חִלַּקְתָּ אֶת הַקוּבִיּוֹת בְּחָכְמָה!'},
+   cap:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',win:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!'},
   {id:'hit',pos:mk({9:1,12:1},{4:1,20:2}),dice:[3,2],star:4,goal:st=>st.bar.b===1,
    cap:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',win:'תָּפַסְתָּ אוֹתוֹ!'},
   {id:'blocked',pos:mk({10:1,14:1},{6:2,20:2}),dice:[4,3],star:3,goal:st=>st.pts[3]>=1,
    cap:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',win:'מָצָאתָ אֶת הַדֶּרֶךְ!'},
   {id:'doubles',pos:mk({12:2},{19:2}),dice:[2,2],star:8,goal:st=>st.pts[8]===2,
-   cap:'שְׁתֵּי קוּבִיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',win:'אַרְבַּע פְּעָמִים בְּדִיּוּק!'}];
+   cap:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',win:'אַרְבַּע פְּעָמִים בְּדִיּוּק!'}];
 /* the first move of a winning allocation (what the hint lights) */
 function hintMove(step,from){const sp=from||step.pos;const t=turns(step.pos,step.dice).find(x=>step.goal(finalOf(step.pos,x)));return t?t[0]:null;}
 const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,hintMove,homeOf,cnt};
@@ -66,22 +66,22 @@ const ST=()=>{const s=T.S();s.bg=s.bg||{n:0,w:0};return s.bg;};
 const TITLE='שֵׁשׁ-בֵּשׁ';
 /* ---------- the board: two rows of 12 points, the middle strip has the bar and "out"; the page is RTL, the board is not ---------- */
 function boardEl(onTap){const el=h('div','bgb');
-  const row=(cls,ps)=>{const r=h('div','bgrow '+cls);ps.forEach(p=>{const c=h('button','bgp '+(p%2?'od':'ev'),'<i class="bgt"></i><span class="bgs"></span>');c.dataset.p=p;c.setAttribute('aria-label','נְקֻדָּה '+p);r.appendChild(c);});return r;};
+  const row=(cls,ps)=>{const r=h('div','bgrow '+cls);ps.forEach(p=>{const c=h('button','bgm-pt '+(p%2?'od':'ev'),'<i class="bgt"></i><span class="bgm-st"></span>');c.dataset.p=p;c.setAttribute('aria-label','נְקֻדָּה '+p);r.appendChild(c);});return r;};
   const top=row('top',[13,14,15,16,17,18,19,20,21,22,23,24]),bot=row('bot',[12,11,10,9,8,7,6,5,4,3,2,1]);
   const mid=h('div','bgmid');
-  const bar=h('button','bgbar','<span class="bgs"></span>');bar.dataset.p='bar';bar.setAttribute('aria-label','הַבָּר');
+  const bar=h('button','bgbar','<span class="bgm-st"></span>');bar.dataset.p='bar';bar.setAttribute('aria-label','הַבָּר');
   const off=h('button','bgoff','<b>יְצִיאָה</b> <span class="bgn">0</span>');off.dataset.p='off';off.setAttribute('aria-label','יְצִיאָה');
   const info=h('span','bgk','');
   mid.append(bar,off,info);el.append(top,mid,bot);
-  el.onclick=e=>{const c=e.target.closest('.bgp,.bgbar,.bgoff');if(c&&onTap){const p=c.dataset.p;onTap(p==='bar'||p==='off'?p:+p);}};return el;}
+  el.onclick=e=>{const c=e.target.closest('.bgm-pt,.bgbar,.bgoff');if(c&&onTap){const p=c.dataset.p;onTap(p==='bar'||p==='off'?p:+p);}};return el;}
 const stack=(n,col)=>{let s='';for(let i=0;i<Math.min(n,5);i++)s+=`<i class="bgc ${col}">${i===4&&n>5?n:''}</i>`;return s;};
 /* mk: {sel, dest:Set, src:Set, hint, star} */
 function paint(el,st,mk){mk=mk||{};
-  el.querySelectorAll('.bgp').forEach(c=>{const p=+c.dataset.p,n=st.pts[p];
-    c.className='bgp '+(p%2?'od':'ev')+(mk.sel===p?' sel':'')+(mk.dest&&mk.dest.has(p)?' dest':'')+(mk.src&&mk.src.has(p)?' src':'')+(mk.hint===p?' hint':'')+(mk.star===p?' star':'');
-    c.querySelector('.bgs').innerHTML=n?stack(Math.abs(n),n>0?'w':'b'):'';});
+  el.querySelectorAll('.bgm-pt').forEach(c=>{const p=+c.dataset.p,n=st.pts[p];
+    c.className='bgm-pt '+(p%2?'od':'ev')+(mk.sel===p?' sel':'')+(mk.dest&&mk.dest.has(p)?' dest':'')+(mk.src&&mk.src.has(p)?' src':'')+(mk.hint===p?' hint':'')+(mk.star===p?' star':'');
+    c.querySelector('.bgm-st').innerHTML=n?stack(Math.abs(n),n>0?'w':'b'):'';});
   const bar=el.querySelector('.bgbar'),off=el.querySelector('.bgoff');
-  bar.hidden=!st.bar.w;bar.querySelector('.bgs').innerHTML=stack(st.bar.w,'w');bar.className='bgbar'+(mk.sel==='bar'?' sel':'')+(mk.src&&mk.src.has('bar')?' src':'')+(mk.hint==='bar'?' hint':'');
+  bar.hidden=!st.bar.w;bar.querySelector('.bgm-st').innerHTML=stack(st.bar.w,'w');bar.className='bgbar'+(mk.sel==='bar'?' sel':'')+(mk.src&&mk.src.has('bar')?' src':'')+(mk.hint==='bar'?' hint':'');
   off.className='bgoff'+(mk.dest&&mk.dest.has('off')?' dest':'');off.querySelector('.bgn').textContent=st.off.w;
   el.querySelector('.bgk').innerHTML=(st.bar.b?`<i class="bgc b"></i>×${st.bar.b} `:'')+(st.off.b?`<i class="bgc b o"></i>×${st.off.b}`:'');}
 function diceEl(dice,used,col){const d=dice[0]===dice[1]?[dice[0],dice[0],dice[0],dice[0]]:dice;const u=used.slice();

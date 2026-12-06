@@ -66,10 +66,10 @@ ok('lesson 3: a closed point (two enemy checkers) is never a legal landing', (()
   const wrongOf = id => { const s = E.STEPS.find(x => x.id === id); const ts = E.turns(s.pos, s.dice); return ts.find(t => !s.goal(t.reduce((a, m) => E.apply(a, m), s.pos))); };
   const rightOf = id => { const s = E.STEPS.find(x => x.id === id); const ts = E.turns(s.pos, s.dice); return ts.find(t => s.goal(t.reduce((a, m) => E.apply(a, m), s.pos))); };
   await playTurn(wrongOf('split')); await L.sleep(700);
-  const wr = await p.evaluate(() => ({ again: window.BGM.cur.tries, msg: (document.querySelector('#sTal .bgmsg') || {}).textContent, moved: window.BGM.cur.seq.length, hint: !!document.querySelector('#sTal .bgp.hint,#sTal .bgp.sel')}));
+  const wr = await p.evaluate(() => ({ again: window.BGM.cur.tries, msg: (document.querySelector('#sTal .bgmsg') || {}).textContent, moved: window.BGM.cur.seq.length, hint: !!document.querySelector('#sTal .bgm-pt.hint,#sTal .bgm-pt.sel')}));
   ok('a wrong allocation puts the position back with a kind line, nothing lost', wr.again === 1 && wr.moved === 0 && /\S/.test(wr.msg || ''), JSON.stringify(wr));
   await playTurn(wrongOf('split')); await L.sleep(700);
-  ok('after the second wrong try the first move of a good allocation is lit', await p.evaluate(() => window.BGM.cur.tries === 2 && !!document.querySelector('#sTal .bgp.hint')));
+  ok('after the second wrong try the first move of a good allocation is lit', await p.evaluate(() => window.BGM.cur.tries === 2 && !!document.querySelector('#sTal .bgm-pt.hint')));
   await playTurn(rightOf('split')); await L.sleep(900);
   ok('the right allocation finishes the lesson (result screen) and unlocks the next', await p.evaluate(() => !document.querySelector('#ov').hidden && window.TAL.S().bg && window.TAL.S().bg.n === 1));
   // lessons 2-4 solved by their winning turn, then the short play from the continue path
@@ -82,7 +82,7 @@ ok('lesson 3: a closed point (two enemy checkers) is never a legal landing', (()
   ok('all four lessons done', await p.evaluate(() => window.TAL.S().bg.n === 4));
   // the closed point is not offered as a destination (lesson 3)
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.BGM.step(2); }); await L.sleep(200);
-  ok('lesson 3: tapping the checker lights only open points (the closed one is never lit)', await p.evaluate(() => { const B = window.BGM, s = B.STEPS[2]; const C = B.cur; const closed = []; for (let q = 1; q <= 24; q++) if (s.pos.pts[q] <= -2) closed.push(q); C.tap(B.hintMove(s).f); const lit = [...document.querySelectorAll('#sTal .bgp.dest')].map(e => +e.dataset.p); return lit.length > 0 && lit.every(x => !closed.includes(x)); }));
+  ok('lesson 3: tapping the checker lights only open points (the closed one is never lit)', await p.evaluate(() => { const B = window.BGM, s = B.STEPS[2]; const C = B.cur; const closed = []; for (let q = 1; q <= 24; q++) if (s.pos.pts[q] <= -2) closed.push(q); C.tap(B.hintMove(s).f); const lit = [...document.querySelectorAll('#sTal .bgm-pt.dest')].map(e => +e.dataset.p); return lit.length > 0 && lit.every(x => !closed.includes(x)); }));
   // the short play with synthetic dice: queue the dice, the kid plays the first legal turn each time; the bot answers; the game ends
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   await p.evaluate(() => window.BGM.runMap(() => {})); await L.sleep(300);
@@ -110,7 +110,7 @@ ok('lesson 3: a closed point (two enemy checkers) is never a legal landing', (()
     if (!(window.OREN.sayNow || '').trim()) return 'no spoken line';
     const s = document.querySelector('#sTal'); if (!s.querySelector('.bgb')) return 'no board';
     if (document.documentElement.scrollWidth > innerWidth + 1) return 'wider than the screen';
-    const extra = [...s.querySelectorAll('button')].filter(b => !b.classList.contains('bgp') && !b.classList.contains('bgbar') && !b.classList.contains('bgoff')); if (extra.length) return 'extra button: ' + extra.length;
+    const extra = [...s.querySelectorAll('button')].filter(b => !b.classList.contains('bgm-pt') && !b.classList.contains('bgbar') && !b.classList.contains('bgoff')); if (extra.length) return 'extra button: ' + extra.length;
     const text = s.innerText.replace(/[^א-תְ-ׇ ]/g, ' '); const words = text.split(/\s+/).filter(x => x.replace(/[ְ-ׇ]/g, '').length >= 2); const bare = words.filter(x => !/[ְ-ׇ]/.test(x));
     return bare.length ? 'no nikud: ' + bare.slice(0, 3).join(' ') : true; }));
   res.push(W.walkLine('#745 every backgammon screen: back control, spoken line, board, nikud, one main action, fits the screen', w));
