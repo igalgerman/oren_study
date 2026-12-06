@@ -63,7 +63,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
    lrn:{k:{zz:{n:99,d:99999,l:2}},pl:{zz:3}},kn:{k:{zz:{ok:1}},pl:{zz:1},t:5e12},help:{items:{zz:{n:3,last:'2099-01-01'}},tb:Array.from({length:30},(_,i)=>'zz'+i),t:5},health:{'2099-01-01':{on:5,ba:1,dom:{zz:2}}},
    gems:777,av:{hair:'black',skin:'light',shirt:'blue',pants:'olive',pet:'cat'},k:{x:1},bw:{x:1},tc:[1],made:{x:1},art:[{x:1}],tunes:[{x:1}],daily:{d:'2099-01-01',t:['a'],done:[0]},typ:{x:1},kpic:{x:1},
    jar:[{x:1}],mood:[{x:1}],prof:{an:'owl',col:'#4fae4f',love:'music'},arc:{x:1},togL:{x:1},ship:{x:1},garden:{x:1},bag:{x:1},mom:{s:{n:3,d:'2099-01-01',t:1},r:{n:3,d:'2099-01-01',a:0}},frtch:'p1',carryK:'c1',
-   frt:5e12,wrT:5e12,petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},ck:{done:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
+   frt:5e12,wrT:5e12,petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},ck:{done:1},bg:{n:2,w:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
   const keys=Object.keys(M).filter(k=>M[k]!=='local'&&k!=='t'&&k!=='ft');
   ok('every MERGE field has a round-trip sample',keys.every(k=>k in SAMPLE),keys.filter(k=>!(k in SAMPLE)).join(','));
   /* x is contained in a: every key / list item of x is there; a number equal (ft: the newest own value) or at least it (max, union, newer) */
