@@ -1779,6 +1779,15 @@ def ramp_check_tick():
 
 _useit = {"last": 0.0, "st": {}}
 _cig = {"last": 0.0, "hour": 0, "idle": None}
+def _merge_ok_for_head(pr, head):
+    """#2586: True when the owner's merge-OK for exactly this head is recorded; unreadable counts as True (the PR stays counted)."""
+    try:
+        import merge_ok as MOK
+        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/pulls/{pr}"], timeout=60)
+        issues = [int(n) for n in R.pr_issues(json.loads(out).get("body") or "")] if rc == 0 else []
+        return not issues or MOK.gate_state(pr, head, issues) != "closed"
+    except Exception: return True
+
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
     below allowed with ready work) and, hourly, one line: lanes running, allowed, reason. Own step (#445)."""
@@ -1793,7 +1802,7 @@ def ci_gate_tick():
         rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
-    sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
+    sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [], _merge_ok_for_head)
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
     live = live_idle_data()
     import governor as GL

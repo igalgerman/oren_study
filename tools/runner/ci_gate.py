@@ -15,11 +15,16 @@ CAP_ALARM_S = 6 * 3600
 FAR_BELOW = 3                      # lanes running this far below allowed (with ready work) = alarm
 IDLE_S = 900                       # ... for this long
 
-def signals(waiting, cancelled, merges_h, finishes_h):
-    return {"waiting": int(waiting or 0), "cancelled": int(cancelled or 0), "merges_h": float(merges_h or 0), "finishes_h": float(finishes_h or 0)}
+def signals(waiting, cancelled, merges_h, finishes_h, owner_wait=0):
+    return {"waiting": int(waiting or 0), "cancelled": int(cancelled or 0), "merges_h": float(merges_h or 0), "finishes_h": float(finishes_h or 0), "owner_wait": int(owner_wait or 0)}
 
 def pressure(sig):
-    """-> 'up' (backlog up), 'clear', or 'hold', and the reason words."""
+    """-> 'up' (backlog up), 'clear', or 'hold', and the reason words (#2586: with how many owner-wait PRs were left out)."""
+    p, why = _pressure(sig)
+    ow = sig.get("owner_wait", 0) if isinstance(sig, dict) else 0
+    return p, why + (f" ({ow} owner-wait left out)" if ow else "")
+
+def _pressure(sig):
     if not isinstance(sig, dict): return "hold", "no CI signals"
     w, c = sig.get("waiting", 0), sig.get("cancelled", 0)
     mh, fh = sig.get("merges_h", 0), sig.get("finishes_h", 0)
@@ -93,10 +98,25 @@ def rates(events, now, span_s=3 * 3600):
     h = span_s / 3600
     return sum(e.get("event") == "merged" for e in ev) / h, sum(e.get("event") == "worker_done" for e in ev) / h
 
-def read(now, get, events, cap_numbers=()):
+OWNER_LABELS = ("owner-merge", "no-automerge")
+
+def owner_wait(p, get, has_merge_ok):
+    """#2586 Pure-ish: True for a PR that waits only for the owner's merge-OK: an owner label, all CI checks of its head green, and no merge-OK for that head.
+    It adds no CI load, so the gate does not count it. has_merge_ok(pr, head) -> bool (None = unknown: not left out). Never raises."""
+    try:
+        if has_merge_ok is None or not isinstance(p, dict): return False
+        if not any((l.get("name") if isinstance(l, dict) else l) in OWNER_LABELS for l in p.get("labels") or []): return False
+        head = (p.get("head") or {}).get("sha") or ""
+        runs = (get(f"commits/{head}/check-runs?per_page=100") or {}).get("check_runs") or []
+        if not runs or not all(r.get("status") == "completed" and r.get("conclusion") in ("success", "skipped", "neutral") for r in runs): return False
+        return not has_merge_ok(p.get("number"), head)
+    except Exception: return False
+
+def read(now, get, events, cap_numbers=(), has_merge_ok=None):
     """-> the .runs/ci_signals.json record. get(path) -> parsed JSON from the GitHub REST API (or None); injectable. Never raises."""
     try:
         prs = get("pulls?state=open&per_page=100")
+        ow = sum(owner_wait(p, get, has_merge_ok) for p in prs) if isinstance(prs, list) else 0
         runs = (get("actions/runs?branch=main&event=push&per_page=10") or {}).get("workflow_runs") or []
         cancelled = sum(r.get("conclusion") == "cancelled" or r.get("status") in ("queued", "waiting") for r in runs)
         closed = {}
@@ -104,5 +124,5 @@ def read(now, get, events, cap_numbers=()):
             i = get(f"issues/{n}")
             closed[str(n)] = bool(i) and i.get("state") == "closed"
         mh, fh = rates(events, now)
-        return {**signals(len(prs) if isinstance(prs, list) else 0, cancelled, mh, fh), "closed": closed, "at": now, "ok": prs is not None}
+        return {**signals((len(prs) if isinstance(prs, list) else 0) - ow, cancelled, mh, fh, ow), "closed": closed, "at": now, "ok": prs is not None}
     except Exception: return {"at": now, "ok": False}

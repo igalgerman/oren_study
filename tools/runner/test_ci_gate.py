@@ -55,4 +55,19 @@ def get(path):
     return {"state": "closed"} if path.endswith("2328") else {"state": "open"}
 ev = [{"ts": T - 60, "event": "merged"}] * 3 + [{"ts": T - 60, "event": "worker_done"}] * 6
 s = C.read(T, get, ev, [2328, 2329]); assert s["waiting"] == 7 and s["cancelled"] == 2 and s["closed"] == {"2328": True, "2329": False} and s["merges_h"] == 1.0 and s["finishes_h"] == 2.0, s
+# #2586: green PRs that wait only for the owner's merge-OK are not counted (4 owner-wait + 2 CI PRs -> 2 waiting, no cut)
+def pr(n, *labels): return {"number": n, "head": {"sha": "%040x" % n}, "labels": [{"name": l} for l in labels]}
+prs6 = [pr(1, "owner-merge"), pr(2, "no-automerge"), pr(3, "owner-merge"), pr(4, "owner-merge"), pr(5), pr(6)]
+def get2(path):
+    if path.startswith("pulls"): return prs6
+    if path.startswith("actions"): return {"workflow_runs": []}
+    if "/check-runs" in path: return {"check_runs": [{"status": "completed", "conclusion": "success"}]}
+    return None
+s2 = C.read(T, get2, [], [], lambda n, head: False)
+assert s2["waiting"] == 2 and s2["owner_wait"] == 4, s2
+assert C.pressure(s2)[0] == "clear" and "4 owner-wait" in C.pressure(s2)[1], C.pressure(s2)
+assert C.read(T, get2, [], [], lambda n, head: n == 1)["waiting"] == 3            # PR 1 has the merge-OK for its head: it waits for the runner, counted
+red = lambda path: {"check_runs": [{"status": "completed", "conclusion": "failure"}]} if "/check-runs" in path else get2(path)
+assert C.read(T, red, [], [], lambda n, h: False)["waiting"] == 6                 # CI not green: counted
+assert C.read(T, get2, [], [])["waiting"] == 6                                    # no merge-OK reader: nothing is left out
 print("ok")
