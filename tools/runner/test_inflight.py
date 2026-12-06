@@ -199,3 +199,18 @@ assert len(logs) == n0 + 1, logs
 _src = Path(r.__file__).read_text(encoding="utf-8")
 assert "n not in _MISMATCH_RETRIED" in _src and "fresh_remote(force=True)" in _src
 print("ok #2591 closure reload + one retry")
+
+# ---- #2591 review: stamp gap + forced full reload ----
+write("zz_i_auth", "def apply(cmd): return 'old'\n")
+write("zz_i_remote", "import zz_i_auth\ndef sh(): return zz_i_auth.apply('x')\n")
+import zz_i_auth, zz_i_remote
+for _m in (zz_i_auth, zz_i_remote): _m._loaded_mtime = r._file_mtime(_m)   # both stamped when the runner imports them
+write("zz_i_auth", "def apply(cmd, cfg=None): return 'new'\n", 5)            # a pull changes both before any fresh_remote() call
+write("zz_i_remote", "import zz_i_auth\ndef sh(): return zz_i_auth.apply('x', cfg=1)\n", 5)
+assert r.fresh_group(r.reload_closure([zz_i_remote]), logs.append)[-1].sh() == "new"
+# nothing changed: force still brings every local import
+assert [m.__name__ for m in r.reload_closure([zz_i_remote], force=True)] == ["zz_i_auth", "zz_i_remote"]
+assert [m.__name__ for m in r.reload_closure([zz_i_remote])] == ["zz_i_remote"]
+assert "ghauth, repos, trust, gitid, starts, localcfg, pr_rest, sys.modules[__name__])" in Path(r.__file__).read_text(encoding="utf-8")   # stamped at import
+assert "reload_closure([budget, ghcache, remote], force=force)" in Path(r.__file__).read_text(encoding="utf-8")
+print("ok #2591 stamp gap + forced closure")

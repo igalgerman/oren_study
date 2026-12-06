@@ -2098,7 +2098,7 @@ def _local_imports(m):
         except OSError: pass
     return out
 
-def reload_closure(roots):
+def reload_closure(roots, force=False):
     """#2591: roots + every local module they import (transitively) that changed on disk since it was loaded, dependencies first.
     A reloaded remote.py never meets an old ghauth.py (apply() got an unexpected keyword argument 'cfg')."""
     order, seen = [], set()
@@ -2107,7 +2107,7 @@ def reload_closure(roots):
         seen.add(id(m))
         for d in _local_imports(m): visit(d, False)
         cur = _FRESH.get(getattr(m, "__file__", None), m)
-        if root or (getattr(cur, "_loaded_mtime", None) is not None and _file_mtime(cur) != cur._loaded_mtime): order.append(m)
+        if root or force or (getattr(cur, "_loaded_mtime", None) is not None and _file_mtime(cur) != cur._loaded_mtime): order.append(m)
     for m in roots: visit(m, True)
     order += [m for m in roots if m not in order]           # a root met first as somebody's dependency is still in, and last
     return [m for m in order if m not in roots] + list(roots)
@@ -2118,7 +2118,7 @@ def fresh_remote(force=False):
     import budget
     for m in (ghauth, repos, trust, gitid, starts, localcfg, pr_rest):   # first look stamps them, so a later change is seen
         if getattr(m, "_loaded_mtime", None) is None and _file_mtime(m) is not None: m._loaded_mtime = _file_mtime(m)
-    return fresh_group(reload_closure([budget, ghcache, remote]), log_line, force=force)[-1]
+    return fresh_group(reload_closure([budget, ghcache, remote], force=force), log_line, force=force)[-1]
 
 def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
@@ -5095,7 +5095,7 @@ def run_pass():
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
 
-for _m in (remote, ghcache, sys.modules[__name__]):     # #364: the code this run started with; fresh() reloads when a file is newer
+for _m in (remote, ghcache, ghauth, repos, trust, gitid, starts, localcfg, pr_rest, sys.modules[__name__]):     # #364: the code this run started with; fresh() reloads when a file is newer
     if getattr(_m, "_loaded_mtime", None) is None: _m._loaded_mtime = _file_mtime(_m)
 
 if __name__ == "__main__":
