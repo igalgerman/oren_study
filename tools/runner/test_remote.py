@@ -501,10 +501,31 @@ print("ok #2185 retry-in wait, shared slot")
 
 # #2543: a prompt over 32000 chars never reaches the command line; the start is refused for that issue only
 _calls = []
-_big = "x" * 33000
-res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
+_big = "x" * (r.CLOUD_LIMIT + 1000)
+res = r.launch(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
 assert res["ok"] is False and res["error"].startswith("TOOLONG:") and res.get("toolong") and not _calls, (res, _calls)
 assert r.toolong_skipped(2354) and not r.toolong_skipped(2355)       # only that issue is held out of the next passes
 assert r.toolong_skipped(2354, now=__import__("time").time() + r.TOOLONG_HOLD_S + 5) is False
 assert max(len(a) for c in [r.start_command()] for a in c) < r.MAX_TASK_CHARS
 print("ok #2543 too-long prompt")
+
+# #2570: a long prompt goes by file/stdin, never on the command line, up to the cloud limit
+import tempfile; r.RUNS = __import__("pathlib").Path(tempfile.mkdtemp())
+_calls = []
+_big = "line one\n" + "y" * 60000
+res = r.launch(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1], name="remote-2354")
+assert res["ok"] is True and not res.get("toolong"), res
+_run = [c for c in _calls if c and c[0] == r.HC and c[1] == "run"][0]
+assert max(len(a) for a in _run) < 20000, [len(a) for a in _run]            # no argv entry carries the prompt (Windows cuts near 32767)
+_f = [a for a in _run if a.endswith(".md") and "2354" in a]
+assert _f and len(open(_f[0], encoding="utf-8").read()) >= 60000 and "< " in " ".join(_run), _run
+assert "stdin" in " ".join(_run) or '< "$1"' in " ".join(_run)
+res = r.launch(2355, "z" * (r.CLOUD_LIMIT + 10), ".", run=lambda c, env=None: (0, ""), name="remote-2355")
+assert res["ok"] is False and res.get("toolong"), res                          # over the cloud limit: still refused
+# comment history: newest N plus RESULT/VERDICT/QUESTION lines, one line says what was left out
+_cs = [f"comment {i}" for i in range(60)]; _cs[3] = "RESULT: STUCK old"; _cs[5] = "ok\nVERDICT: RED early\nmore"
+kept, note = r.cap_comments(_cs, newest=10)
+assert kept[-10:] == _cs[-10:] and "RESULT: STUCK old" in kept and "VERDICT: RED early" in kept and "comment 20" not in kept, kept
+assert note == "(48 older comments left out; read them with view.py)", note
+assert r.cap_comments(_cs[:5], newest=10) == (_cs[:5], ""), "short history unchanged"
+print("ok #2570 prompt by file, capped comments")
