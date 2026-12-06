@@ -10,7 +10,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 LOG = "owner_task.log"
-WARN_STATE = "owner_task_warn.json"
 LABELS = ("owner-now", "owner-worker")
 WHERES = ("local", "cloud")
 DEFAULT_WHERE = "local"
