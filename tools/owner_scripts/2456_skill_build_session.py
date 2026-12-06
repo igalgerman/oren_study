@@ -19,7 +19,10 @@ PY = "C:/Users/97254/miniforge3/python.exe"
 PLUGIN = "skill-creator@claude-plugins-official"
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "runner"))
-from scrub import HOME   # the private folder (one definition, #1824: no name literal here)
+try:
+    from scrub import HOME   # the private folder (one definition, #1824: no name literal here)
+except ImportError:          # a bare copy of the script (the flags test): same default folder
+    HOME = Path.home() / ".oren"
 
 def paths(home=None):
     d = Path(home or HOME) / "skill-build"
