@@ -177,6 +177,13 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('two players: the kid\'s mate ends the game with "you won", recorded', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('נִצַּחְתָּ') && (window.TAL.S().tl['chess-duo'] || {}).n >= 1));
 
+  // two players: a game cannot drag on, after 30 moves each it ends as a draw (K1 #2585)
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-duo'].run(() => {}); }); await L.sleep(150);
+  await p.evaluate(() => { const C = window.CHESS, c = C.cur, sq = C.ENG.sqOf; for (let k = 0; k < 15; k++) for (const [a, z] of [['g1', 'f3'], ['g8', 'f6'], ['f3', 'g1'], ['f6', 'g8']]) { c.tap(sq(a)); c.tap(sq(z)); } });
+  for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
+  ok('two players: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+
   // ---- B4. the game vs the friend: level up after 2 wins, down after 3 losses, the review after the game ----
   const game = async res => { await open('chess-play'); await L.sleep(100);
     await p.evaluate(r => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); }, res); await L.sleep(120);
