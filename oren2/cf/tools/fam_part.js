@@ -25,15 +25,15 @@ async function famOk(req,env){return !(await famEnforced(env))||!!(await famDev(
    (old deployments still write there) and famsave follows it (a differing famsave is replaced; the history trigger keeps the replaced
    version). From then on famsave is the family save, also when the switch is turned off again. Switch off: writes go to saves, then famsave;
    switch on: famsave only. */
-async function famRead(env,enf){if(!env.DB)return kvGet(env,MCP_FAM);await famInit(env);
- const r=await env.DB.prepare('SELECT data FROM famsave WHERE id=?').bind(MCP_FAM).first(),cur=r?r.data:null;
+async function famRead(env,enf,fid=MCP_FAM){if(!env.DB)return kvGet(env,fid);await famInit(env);
+ const r=await env.DB.prepare('SELECT data FROM famsave WHERE id=?').bind(fid).first(),cur=r?r.data:null;
  if(cur!=null&&(enf||await famEver(env)))return cur;
- const old=await kvGet(env,MCP_FAM);if(old==null)return cur;
- if(old!==cur){await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(MCP_FAM,old,Date.now()).run();
+ const old=await kvGet(env,fid);if(old==null)return cur;
+ if(old!==cur){await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(fid,old,Date.now()).run();
   try{await dbPut(env,'fam_copy','ok '+old.length);}catch(e){}}
  return old;}
-async function famWrite(env,t,enf){if(!env.DB)return kvPut(env,MCP_FAM,t);await famInit(env);if(!enf)await dbPut(env,MCP_FAM,t);
- await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(MCP_FAM,t,Date.now()).run();}
+async function famWrite(env,t,enf,fid=MCP_FAM){if(!env.DB)return kvPut(env,fid,t);await famInit(env);if(!enf)await dbPut(env,fid,t);
+ await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(fid,t,Date.now()).run();}
 /* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
 function famStale(o,cur){if(o.ft&&typeof o.ft==='object')return false;let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.ft&&typeof c.ft==='object');}
 const famOld=()=>J({error:'old build',why:'upload without field stamps over a copy with them'},409);
