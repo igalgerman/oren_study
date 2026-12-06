@@ -950,11 +950,16 @@ def ci_fix_prompt(n, names, br=None):
             + REBUILD + PC_TESTS + f"Commit, and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
+RESOLVE_KEEP = ("#2454: keep main's version of oren2/tests/run.sh and oren2/tests/budget.txt (`git checkout origin/main -- <file>`) unless the issue is about them "
+                "(a merge must never drop the `FULL=1` playthrough line after `SUITES=(...)`). Before the push run `python3 tools/runner/resolve_guard.py "
+                "--base origin/main` (add `--issue-file <file with the issue text>` when the issue is about run.sh or budget.txt): it prints `BLOCK: ...` "
+                "with the missing names and exits 1; then fix it and do NOT push until it exits 0. Never skip or disable a test to pass it. ")
+
 def resolve_prompt(n, files, br=None):
     br = br or f"lane/{n}"
     return (f"Issue #{n}: merging {br} into {BRANCH} failed because {BRANCH} moved on" + (f" (conflicting files: {', '.join(files)})" if files else "") + ". "
             f"In this worktree run `git fetch {REMOTE} && git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent, "
-            + REBUILD + PC_TESTS + "Commit, "
+            + RESOLVE_KEEP + REBUILD + PC_TESTS + "Commit, "
             f"and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
@@ -972,7 +977,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} in repo {REPO}")
     return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
-            f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + REBUILD + "Run the tests you touched, commit "
+            f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
             f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
