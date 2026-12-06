@@ -254,6 +254,14 @@ def _drive(results):
 # #931: a giveup after CI red / push failure was reported as "merge conflicts" with check names as "files" (#847 'tests, ci', #935 'tools')
 (o, c) = _drive([(6, "CI RED\ntests\nci\n")] * 3);                          assert o[0] == "giveup" and o[1] == ["tests", "ci"] and o[3] == 6
 (o, c) = _drive([(2, "CONFLICTS\ntools/runner/watchdog.py\n")] * 3);       assert o[3] == 2
+# #931 (2425/2422/2445): "Conflicting files: tests, tools" = CI check names of an EARLIER red round carried into a later conflict; and a
+# "main moved after green CI" conflict is a race with other merges, so the mechanical main merge retries it free before a resolve round is spent
+(o, c) = _drive([(6, "CI RED\ntests\ntools\n"), (2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI")] + [(2, "CONFLICT: main moved after green CI")] * 2)
+assert o[0] == "giveup" and o[3] == 2 and o[1] == [], o          # no check names shown as conflicting files
+(o, c) = _drive([(2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI"), (0, "ok")])
+assert o[0] == "merged" and (c["i"], c["r"]) == (3, 0), (o, c)    # two free retries, no resolver spent
+(o, c) = _drive([(2, "CONFLICT: main moved after green CI")] * 9)
+assert o[0] == "giveup" and c["i"] <= 6, c                        # the free retries are bounded
 kind, txt = r.giveup_text(6, ["tests", "ci"])
 assert "CI red" in txt and "tests, ci" in txt and "Conflicting files" not in txt and "CI red" in kind
 kind, txt = r.giveup_text(2, ["tools/runner/watchdog.py"])
