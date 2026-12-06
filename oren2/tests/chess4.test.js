@@ -104,7 +104,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('the building shows ONE chess entry: the chess world (the course steps open from the map)', menu.join() === 'chess-world', menu.join('|'));
   await open('chess-world'); await L.sleep(150);
   const m0 = await p.evaluate(() => ({ isl: [...document.querySelectorAll('#sTal .czisl .czih b')].map(x => x.textContent), stones: document.querySelectorAll('#sTal .czstone').length, open: [...document.querySelectorAll('#sTal .czstone:not(.shut)')].map(x => x.dataset.id), next: [...document.querySelectorAll('#sTal .czstone.next')].map(x => x.dataset.id), say: String(window.OREN.sayNow || '') }));
-  ok('map: four islands in order (basics, tactics, endgames, games), 24 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 24, JSON.stringify(m0));
+  ok('map: four islands in order (basics, tactics, endgames, games), 26 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 26, JSON.stringify(m0));
   ok('map, new player: only the first step is open and it is the one glowing "next" stone, spoken', m0.open.join() === 'chess-board' && m0.next.join() === 'chess-board' && m0.say.includes('הַלּוּחַ וְהַכֵּלִים'), JSON.stringify(m0));
   await shot('map-new');
   await p.evaluate(() => window.CHESS.cur.stone('chess-fork').click()); await L.sleep(100);
