@@ -201,6 +201,8 @@ with tempfile.TemporaryDirectory() as d:
     assert R.refusal_pauses("no output", d, now=1010) is False          # the PC, not the cloud
     assert json.loads((d / "pc_fail.json").read_text(encoding="utf-8"))["at"] == 1010   # #1144: and it is a local failure
     assert R.refusal_pauses("Error: usage limit", d, now=1010) is True
+    assert R.refusal_pauses("TOOLONG: prompt is 40000 chars", d, now=1010) is False       # #2543: one issue's too-long prompt pauses nobody else
+    assert R.refusal_pauses("The command line is too long.", d, now=1010) is False
     (d / "pc.json").write_text(json.dumps({"busy": False, "at": 1000}), encoding="utf-8")
     assert R.refusal_pauses("no output", d, now=1010) is True
 
@@ -235,4 +237,5 @@ finally:
 
 # collect() never opens a console window and never fails the tick
 assert callable(P.collect)
+
 print("pcload tests OK")

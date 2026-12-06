@@ -498,3 +498,13 @@ res = [r.pr_where(2051, run=restfake.wrap(_proc()))[:2] for _ in range(3)]      
 assert res == [(2068, "lane/2051")] * 3, res
 r._sleep = _sl
 print("ok #2185 retry-in wait, shared slot")
+
+# #2543: a prompt over 32000 chars never reaches the command line; the start is refused for that issue only
+_calls = []
+_big = "x" * 33000
+res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
+assert res["ok"] is False and res["error"].startswith("TOOLONG:") and res.get("toolong") and not _calls, (res, _calls)
+assert r.toolong_skipped(2354) and not r.toolong_skipped(2355)       # only that issue is held out of the next passes
+assert r.toolong_skipped(2354, now=__import__("time").time() + r.TOOLONG_HOLD_S + 5) is False
+assert max(len(a) for c in [r.start_command()] for a in c) < r.MAX_TASK_CHARS
+print("ok #2543 too-long prompt")
