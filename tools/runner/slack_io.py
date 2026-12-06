@@ -281,6 +281,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     def subscribed():      # #2010 the channels the dot's requests count in: ONLY factory-to-dot and factory-from-dot (not the owner channel, questions or tasks)
         return set(br._dot_channels())
     br.roy_channels = subscribed
+    if names: import dot_inbox; br.inbox = dot_inbox.DotInbox(br)      # #2588
     if names: br.proto = DP.RoyProtocol(br, status_fn=_status_now)      # #2076 receipt, ETA, nudge, status answers, own-request ack alarm
     return br
 

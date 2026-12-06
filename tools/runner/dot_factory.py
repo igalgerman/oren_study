@@ -123,6 +123,21 @@ class FactoryTasks:
             ids = ", ".join(al["ids"]); n = len(W.BACKOFF_S)
             self.br.send("inspector", f"DOT NO ACK (#2032): no ROY ACK/NACK after {n} quiet reposts over {sum(W.BACKOFF_S) // 3600 + 1} h: {ids}. Next step: check that the dot's chat is open, then re-send the request (a late answer still closes it).")
             al["at"] = self.clock(); al["ids"] = []; self.br.save()
+    # ---------- #2588 one short reply to the dot for each refused request ----------
+    NACK_KINDS = (("duplicate", re.compile(r"(?i)duplicat|same card|twice")), ("stale head", re.compile(r"(?i)stale|head moved|new head|outdated")), ("scope", re.compile(r"(?i)scope|already fixed|fixed")))
+    NACK_BATCH = 8
+    @classmethod
+    def nack_kind(cls, reason): return next((k for k, rx in cls.NACK_KINDS if rx.search(reason or "")), "refused")
+    def _reply_nacks(self):
+        """The dot's ROY NACK is recorded and answered ONCE with `FACTORY NOTED`: what we understood (duplicate, stale head, scope, or just refused), and that it is NOT an owner answer.
+        Nothing is counted, no gate and no approval is touched. Older nacks without a reply are answered in the same way (up to 8 ids per line). Sent is a mark only after the post went out."""
+        todo = [k for k, a in self.acks.items() if a.get("state") == "nacked" and not a.get("replied") and not is_info(k)][:self.NACK_BATCH]
+        if not todo: return
+        parts = ", ".join(f"{k} ({self.nack_kind(self.acks[k].get('reason'))})" for k in todo)
+        text = f"FACTORY NOTED your NACK of {parts}: recorded, not an owner answer, nothing counted. No reply needed."
+        if self.br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": text}) in ("posted", "queued"):
+            for k in todo: self.acks[k]["replied"] = True
+            self.br.save()
     def open_tasks(self): return [{"id": k, **v} for k, v in self.t.items() if v["state"] == "open"]
     def _wake(self, rec, text): return self.br.send("inspector", f"[for {rec['requester']}] " + B.HEADER.replace("typed by the owner in Slack", "from the dot, a second executor") + B.quote(text))
     def result(self, user_id, text):
@@ -188,6 +203,8 @@ class FactoryTasks:
     def idle(self):
         """Open tasks with no activity for 30 min -> one alarm each to the requester; new activity re-arms it."""
         out = []; self._tick_acks(); self._tick_sync()
+        try: self._reply_nacks()
+        except Exception: self.br.flag("factory:nack-reply-failed")      # #2588
         for tid, v in self.t.items():
             if v["state"] == "open" and not v["alarmed"] and self.clock() - v["last"] > IDLE_S:
                 v["alarmed"] = True; out.append(tid)
