@@ -19,6 +19,7 @@ JOBS = int(os.environ.get("TOOLS_JOBS", "4"))
 
 
 def files(all_files=False, game_readers=False):
+    # --game-readers looks only at the test file's own text: a test that reaches the game tree through an imported module is caught by the weekly full run (#2453)
     out = []
     for p in PATTERNS:
         out += sorted(glob.glob(p))
