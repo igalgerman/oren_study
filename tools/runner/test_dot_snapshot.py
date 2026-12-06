@@ -60,6 +60,11 @@ t = S.snapshot(now=now); check("$" not in t and "token" not in t.lower() and "wi
 put("usage.json", {"at": now - 60, "buckets": [{"kind": "five_hour", "pct": 41, "reset": None}, {"kind": "seven_day", "pct": 63, "reset": None}]})
 put("main_ci.json", {"state": "SUCCESS", "at": now - 90})
 
+# #2395: a usage reading with ONLY a seven_day bucket: the 5h part says "no 5h limit on this plan" (not 'no data'); no alarm text
+put("usage.json", {"at": now - 60, "buckets": [{"kind": "seven_day", "pct": 63, "reset": None}]})
+t = S.snapshot(now=now); check("week 63%" in t and "5h no 5h limit on this plan" in t and "5h no data" not in t, "week-only meters line: " + t)
+put("usage.json", {"at": now - 60, "buckets": [{"kind": "five_hour", "pct": 41, "reset": None}, {"kind": "seven_day", "pct": 63, "reset": None}]})
+check("5h 41%" in S.snapshot(now=now) and "no 5h limit" not in S.snapshot(now=now), "with a 5h bucket the number shows")
 # a part older than its limit says stale (age) and still answers; a missing part says no data
 put("main_ci.json", {"state": "FAILURE", "at": now - 99999}); (RUNS / "usage.json").unlink()
 t = S.snapshot(now=now)

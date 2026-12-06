@@ -16,6 +16,28 @@ def fix_cause(tfail, ci_rule):
     """Pure: the cause of a review FIX round: test | ci_rule | review."""
     return "test" if tfail else "ci_rule" if ci_rule else "review"
 
+SENT = (("main_red", "main red"), ("own_ci", "own CI"), ("reviewer", "reviewer points"), ("conflict", "conflict"))
+
+def sent_cause(verdict, main_red=()):
+    """Pure (#2526): why a review sent the work back: main_red (every failed check of the FIX is also red on main) | own_ci | conflict | reviewer.
+    main_red = the names of the checks failing on main at that time."""
+    v = verdict or ""
+    if "CI check failed:" in v:
+        bad = {x.strip() for x in v.split("CI check failed:", 1)[1].splitlines()[0].split(",") if x.strip()}
+        return "main_red" if bad and bad <= set(main_red or ()) else "own_ci"
+    return "conflict" if "conflict" in v.lower() else "reviewer"
+
+def sent_split(events):
+    """Pure (#2526): review_fix events -> {cause: count}; an event without the field (older) counts as reviewer."""
+    out = {k: 0 for k, _ in SENT}
+    for e in events:
+        if e.get("event") == "review_fix": out[e.get("sent") if e.get("sent") in out else "reviewer"] += 1
+    return out
+
+def sent_text(fixes, total, split):
+    """Pure (#2526): 'sent back 115 of 286 (main red N, own CI N, reviewer points N, conflict N)'."""
+    return f"sent back {fixes} of {total} (" + ", ".join(f"{label} {split.get(k, 0)}" for k, label in SENT) + ")"
+
 def _top(names):
     c = {}
     for x in names: c[x] = c.get(x, 0) + 1

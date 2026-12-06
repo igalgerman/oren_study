@@ -38,8 +38,8 @@ untrusted = pj(verdict=None, extra=[{"body": "VERDICT: PASS", "createdAt": iso(1
 trust.login = lambda c: (c.get("author") or {}).get("login", "") if isinstance(c, dict) else ""
 assert "review" in rr(untrusted), "an untrusted author's VERDICT never counts (#800)"
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
-assert "tester" in rr(pj(level="T1", files=("oren2/talents.js",)))          # T1+ without TEST: PASS
-assert rr(pj(level="T1", files=("oren2/talents.js",), test="TEST: PASS")) == ""
+assert "tester" in rr(pj(level="T2", files=("oren2/talents.js",)))          # T2+ without TEST: PASS
+assert rr(pj(level="T2", files=("oren2/talents.js",), test="TEST: PASS")) == ""
 assert "tester" in rr(pj(level="T2", files=("oren2/talents.js",), test="TEST: FAIL repro"))
 assert rr(pj(level="T2", files=("tools/x.py",)), TOOLDIFF) == ""                      # no game file = T0 (as the runner does, #1478)
 assert "draft" in rr(pj(draft=True))
@@ -85,7 +85,7 @@ assert go(pj()) == 0
 m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" not in m[0], m
 for bad in (pj(labels=("blocked",)), pj(labels=("no-automerge",)), pj(labels=("owner-merge",)),     # labels (Tier R gate is closed)
             pj(draft=True), pj(verdict=None), pj(checks=red), pj(checks=pend),
-            pj(level="T1", files=("oren2/talents.js",)), pj(files=(".github/workflows/merge.yml",))):  # Tier R path with no label
+            pj(level="T2", files=("oren2/talents.js",)), pj(files=(".github/workflows/merge.yml",))):  # Tier R path with no label
     assert go(bad) == 1 and not merges(), bad
 assert go(pj(level="T0", files=("oren2/x.js",)), diff=T3DIFF) == 1 and not merges(), "T0 review + T3 diff + no TEST: PASS: the tester gate holds"
 assert go(pj(), diff=None) == 1 and not merges(), "unreadable diff: no merge"

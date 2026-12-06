@@ -50,3 +50,12 @@
 @keyframes czn{50%{transform:scale(1.07)}}
 @media (max-width:760px){.czstone{width:78px}.czstone .czsi .czp{width:36px;height:36px}.czstone .czsn{font-size:12px}.czih{font-size:20px}}
 @media (prefers-reduced-motion:reduce){.czstone.next{animation:none}}
+
+/* #2390 compare: two small boards, side by side on a wide screen, stacked on a phone */
+.czpair{display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}
+.czb.cmp{width:min(44vw,calc(100vh - 330px),420px);min-width:180px}
+@media (max-width:700px){.czpair{flex-direction:column;gap:8px}.czb.cmp{width:min(86vw,calc((100vh - 360px)/2),320px);min-width:180px}}
+
+/* #2466 the start of a game against the friend */
+.czstart{display:flex;flex-direction:column;align-items:center;gap:22px;padding-top:12px}.czstart .czvs{display:flex;align-items:center;justify-content:center;gap:18px}.czstart .czvk{display:flex;flex-direction:column;align-items:center;gap:4px}.czstart .czvk .czp{width:110px;height:110px}.czstart .czvk i{font-style:normal;font-family:var(--read);font-size:22px}.czstart .czvs b{font-size:34px}
+@media (max-width:760px){.czstart .czvk .czp{width:84px;height:84px}}

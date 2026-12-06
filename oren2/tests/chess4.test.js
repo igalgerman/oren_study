@@ -89,7 +89,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; });
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);
   const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, `chess4-${name}-${L.variant}.png`) }); };
-  const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
+  const open = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await p.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
   const reset = () => p.evaluate(() => { const S = window.TAL.S(); S.tl = {}; S.cz = { mv: 0, mate: 1 }; });
 
   // ---- kid text: nikud, no digits, positive ----
@@ -104,7 +104,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('the building shows ONE chess entry: the chess world (the course steps open from the map)', menu.join() === 'chess-world', menu.join('|'));
   await open('chess-world'); await L.sleep(150);
   const m0 = await p.evaluate(() => ({ isl: [...document.querySelectorAll('#sTal .czisl .czih b')].map(x => x.textContent), stones: document.querySelectorAll('#sTal .czstone').length, open: [...document.querySelectorAll('#sTal .czstone:not(.shut)')].map(x => x.dataset.id), next: [...document.querySelectorAll('#sTal .czstone.next')].map(x => x.dataset.id), say: String(window.OREN.sayNow || '') }));
-  ok('map: four islands in order (basics, tactics, endgames, games), 23 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 23, JSON.stringify(m0));
+  ok('map: four islands in order (basics, tactics, endgames, games), 26 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 26, JSON.stringify(m0));
   ok('map, new player: only the first step is open and it is the one glowing "next" stone, spoken', m0.open.join() === 'chess-board' && m0.next.join() === 'chess-board' && m0.say.includes('הַלּוּחַ וְהַכֵּלִים'), JSON.stringify(m0));
   await shot('map-new');
   await p.evaluate(() => window.CHESS.cur.stone('chess-fork').click()); await L.sleep(100);
@@ -192,7 +192,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   await shot('level-up');
   const l1 = await game('lose'), l2 = await game('lose'), l3 = await game('lose');
   ok('level: 2 losses keep it, the 3rd goes down (positive words on the card)', l1.gl === 2 && l2.gl === 2 && l3.gl === 1 && l3.sub.includes('בְּנַחַת') && l3.sub.includes('הֶחָבֵר נִצֵּחַ'), JSON.stringify([l1.gl, l2.gl, l3.gl]));
-  ok('the friend plays at the saved level (level 6 = the strongest)', await p.evaluate(async () => { window.CHESS.ST().gl = 6; window.TAL.ACT['chess-play'].run(() => {}); const l = window.CHESS.cur.lvl; window.CHESS.ST().gl = 1; return l === 6; }));
+  ok('the friend plays at the saved level (level 6 = the strongest)', await p.evaluate(async () => { window.CHESS.ST().gl = 6; window.TAL.ACT['chess-play'].run(() => {}); document.querySelector('#sTal .czstart button').click(); const l = window.CHESS.cur.lvl; window.CHESS.ST().gl = 1; return l === 6; }));
   await p.evaluate(() => { window.CHESS.ST().gl = 2; });
 
   // ---- B5. the parent day view ----
@@ -277,7 +277,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   await reset(); await p.evaluate(() => { const C = window.CHESS; ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); C.ST().mv = 6; });
   const fenOf = () => p.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos));
   const pr0 = await p.evaluate(() => { const C = window.CHESS; return { ch: C.practiceCh(), open: window.TAL.ACT['chess-practice'].avail(), isl: C.ISL[3].ids.join(), name: window.TAL.ACT['chess-practice'].name }; });
-  ok('practice: opens after the opening lesson, sits on the games island, nothing on the daily path', pr0.open && pr0.isl === 'chess-play,chess-practice,chess-duo,chess-safe' && await p.evaluate(() => !window.TAL.dailyPool().includes('chess-practice')), JSON.stringify(pr0));
+  ok('practice: opens after the opening lesson, sits on the games island, nothing on the daily path', pr0.open && pr0.isl === 'chess-play,chess-practice,chess-duo,chess-safe,chess-compare,chess-replay' && await p.evaluate(() => !window.TAL.dailyPool().includes('chess-practice')), JSON.stringify(pr0));
   ok('practice: with no endgame chapter finished it starts with king and pawn vs king', pr0.ch === 'chess-pawn', pr0.ch);
   ok('practice: the kid text has nikud and no digits', (await p.evaluate(() => [window.TAL.ACT['chess-practice'].name, ...window.CHESS.PRACTICE_TXT])).every(t => !/\d/.test(t) && !hebBad(t)));
   await p.evaluate(() => window.TAL.record('chess-qmate', 2));
@@ -299,7 +299,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: after each full move the game is saved with the FEN and the move count and nothing else', sv.keys === 'fen,n' && sv.n === 2 && sv.ply === 2 && sv.same, JSON.stringify(sv));
   // a synthetic mid-game, then a real reload (a second browser context that keeps its storage through the reload)
   const ctx2 = await b.newContext(L.VIEWPORT);
-  await ctx2.addInitScript(() => { try { if (!sessionStorage.getItem('__k')) { localStorage.clear(); sessionStorage.setItem('__k', '1'); } } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  await ctx2.addInitScript(() => { window.__fast = true; window.__noFamily = true; });   // #2535: no storage clear here: a new context starts empty, and a clear keyed on sessionStorage wiped the saved game when the reloaded page came up without its sessionStorage (blank 529-byte save, no resume offer)
   const q = await ctx2.newPage(); const errs2 = []; q.on('pageerror', e => errs2.push(e.message));
   await q.goto(L.URL); await L.noCoach(q);
   await q.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); window.CHESS.ST().mv = 6;
@@ -311,10 +311,14 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: the saved game reached storage before the reload', stored, 'no stored save with the expected FEN after 10 s');
   await L.sleep(200);
   await q.reload(); await L.noCoach(q);
-  const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
+  const szAfter = await q.evaluate(() => (localStorage.getItem('oren4-v1') || '').length).catch(() => -1);
+  ok('resume: the stored save still holds the game after the reload (not replaced by a blank one)', await q.evaluate(() => (localStorage.getItem('oren4-v1') || '').replace(/\s/g, '').includes('"rs":{"fen":')).catch(() => false), 'oren4-v1 is ' + szAfter + ' bytes after the reload');
+  // #2529: under load the page can still be booting when noCoach returns; wait (up to 10 s) until the loaded save is there, instead of reading an empty one
+  for (let k = 0; k < 100; k++) { if (await q.evaluate(() => !!(window.CHESS && window.CHESS.ST().rs)).catch(() => false)) break; await L.sleep(100); }
+  const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; if (!rs) return { rs: 'undefined', fen: '' }; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
   ok('resume: the saved game survives a reload and is only the FEN and the move count', q0.rs === JSON.stringify({ fen: want, n: 6 }), q0.rs);
-  const qopen = id => q.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
-  await qopen('chess-play'); await L.sleep(150);
+  const qopen = async id => { await q.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await q.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
+  await qopen('chess-play'); for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume'))); k++) await L.sleep(100);   // #2529: wait for the offer (up to 10 s) instead of a fixed 150 ms
   const of = await q.evaluate(() => ({ box: !!document.querySelector('#sTal .czresume'), boards: document.querySelectorAll('#sTal .cq').length, main: [...document.querySelectorAll('#sTal .czresume button')].map(x => x.textContent), txt: document.querySelector('#sTal .czresume') && document.querySelector('#sTal .czresume').textContent }));
   ok('resume: opening the game offers "continue" as the one main action (and a quiet "new game")', of.box && of.boards === 0 && of.main.length === 2 && of.main[0].includes('לְהַמְשִׁיךְ') && !/\d/.test(of.txt || ''), JSON.stringify(of));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await q.screenshot({ path: path.join(SHOTS, `chess4-resume-offer-${L.variant}.png`) }); }
@@ -330,7 +334,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: after the finish nothing is offered again (offered once)', await q.evaluate(() => !document.querySelector('#sTal .czresume') && document.querySelectorAll('#sTal .cq').length === 64));
   // "new game" in the offer clears the save and starts from the start position
   await q.evaluate(() => { const E = window.CHESS.ENG; window.CHESS.ST().rs = E.toSave(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])); window.OREN.persist(); });
-  await qopen('chess-play'); await L.sleep(120);
+  await qopen('chess-play'); for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume button'))); k++) await L.sleep(100);   // #2535: wait for the offer (up to 10 s), no fixed sleep
   await q.evaluate(() => document.querySelectorAll('#sTal .czresume button')[1].click()); await L.sleep(150);
   ok('resume: "new game" starts from the start position and clears the save', await q.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos) === window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(window.CHESS.ENG.START)) && !window.CHESS.ST().rs));
   // the cloud save merge (core.html mergeIn) must not turn the saved game into a number (#2382 tester): the local save stays, a missing one is taken from the other copy
@@ -364,7 +368,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     await q.evaluate(() => { document.querySelector('#ov').hidden = true; });
     if (id === 'practice') await qopen('chess-practice');
     else if (id === 'resume offer') { await q.evaluate(() => { const E = window.CHESS.ENG; window.CHESS.ST().rs = E.toSave(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])); }); await qopen('chess-play'); }
-    else if (id === 'resume game') await q.evaluate(() => document.querySelector('#sTal .czresume button').click());
+    else if (id === 'resume game') { for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume button'))); k++) await L.sleep(100); await q.evaluate(() => document.querySelector('#sTal .czresume button').click()); }
     else { await qopen('chess-practice'); await L.sleep(100); await q.evaluate(() => window.CHESS.cur.end('win')); for (let k = 0; k < 40 && !(await q.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(60); }
     await L.sleep(150);
   }, async id => {
