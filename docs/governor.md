@@ -9,6 +9,8 @@ Running lanes are split by type from the lane's own stage: a cloud review, fix o
 A manual cap (`override.json`: lanes N / fast / save) always has an expiry (`until`, `until_reset` or `until_merged`); the log prints "NO EXPIRY" if one lacks it.
 The hourly lanes line (Slack + Dot, `governor hourly:`) is built from this log: allowed, running, reason, week projection.
 
+**Talking to the governor (#2411, inspector):** `python3 tools/runner/governor.py status` prints lanes allowed/running, the cap with its expiry, week %, hours left, the %/h needed for 99 %, and the reason (its first line is the hourly lanes line). `governor.py ask "<text>" --quote "<owner words>"` is only logged. `governor.py cap <n> --for <hours> --reason "<why>" --quote "<owner words>"` writes a lane cap with an expiry; the inspector runs ask/cap ONLY with an exact owner quote; no quote is refused. Bounds: `governor_floor`..`governor_ceiling` and `governor_cap_max_h` (default 24 h) in config.toml. Every call is one `ask` line in `.runs/governor.log` with its answer (applied, or refused and why). No paid API, no settings edit.
+
 ## Running above allowed, burn by role, version stamp (#2461)
 - **Alarm** `GOVERNOR-OVER-ALLOWED` (watchdog, Slack and Dot, no Telegram): running work above allowed lanes plus the express lanes in use for 15 min; lists what runs; once per hour. The governor still only gates new starts.
 - **Decision log** fields: `burn_by_role` (week %, last 24 h, from usage_entities; control sessions and reviewers included), `over_p0` ("over allowed by P0 rule: n of the extra lanes (express_lanes), these issues"). Express runs count in `running`.

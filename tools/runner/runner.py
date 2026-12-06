@@ -1368,10 +1368,11 @@ def override_text(o):
 
 def override_step(gv, now):
     """Read .runs/override.json and apply it; an expired one is deleted and logged ('back to normal'). Never raises."""
-    if auto_on() and gv.get("rule") == "auto lanes": return gv      # #2412: nobody sets the lane count; an old override.json (cap 8) is ignored
     f = RUNS / "override.json"
     try: ov = json.loads(f.read_text(encoding="utf-8"))
-    except Exception: return gv
+    except Exception: ov = None
+    if auto_on() and gv.get("rule") == "auto lanes" and not (isinstance(ov, dict) and ov.get("by") == "governor_ask"): return gv      # #2412: nobody sets the lane count; an old override.json (cap 8) is ignored; #2411: only a bounded, audited governor.py cap counts
+    if ov is None: return gv
     done = False
     if isinstance(ov, dict) and ov.get("until_merged"):          # #2358: a condition-based cap: gone when its issues are closed (read from the watchdog's signal file, no gh here)
         import ci_gate
