@@ -70,6 +70,10 @@ T = [{"ts": 5, "issue": 1, "event": "review_fix", "tags": ["spec_miss", "test_mi
      {"ts": 5, "issue": 3, "event": "review_fix", "tags": ["loose_regex", "style_rule", "spec_miss"]}, {"ts": 5, "issue": 4, "event": "review_fix", "tags": ["test_missing"]}, {"ts": 5, "issue": 5, "event": "review_fix"}]
 assert C.top_tags(T, 1) == "spec_miss 3, test_missing 2, loose_regex 1", C.top_tags(T, 1)
 assert C.line(T, 1).endswith("; top send-back reasons: spec_miss 3, test_missing 2, loose_regex 1"), C.line(T, 1)
+# review fix: only the VERDICT FIX line is tagged, never the boilerplate of a full comment; "rule" alone is not a style tag
+BOIL = "Standards = CLAUDE.md + FLOW.md, Spec = the Acceptance list. a rule check.\n- the button is off-screen at 360px\nVERDICT: FIX the button is off-screen at 360px"
+assert C.point_tags(BOIL) == ["other"], C.point_tags(BOIL)
+assert C.point_tags("VERDICT: FIX the CI rule check is red") == ["other"]
 print("test_causes OK")
 # the watchdog's conflict resolves carry a cause too (100% of fix events)
 import inspect, watchdog

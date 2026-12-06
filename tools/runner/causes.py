@@ -39,12 +39,13 @@ def sent_text(fixes, total, split):
     return f"sent back {fixes} of {total} (" + ", ".join(f"{label} {split.get(k, 0)}" for k, label in SENT) + ")"
 
 TAGS = (("spec_miss", ("acceptance", "not implemented", "spec miss", "not done")), ("test_missing", ("no test", "test missing", "untested", "without a test", "missing test")),
-        ("loose_regex", ("regex", "too loose", "too broad")), ("style_rule", ("claude.md", "nikud", "style", "simplicity", "rule")))
+        ("loose_regex", ("regex", "too loose", "too broad")), ("style_rule", ("claude.md", "nikud", "flow.md", "simplicity", "style rule")))
 
 def point_tags(verdict):
     """Pure (#2582): short reason tags of a reviewer FIX verdict (keyword match): spec_miss | test_missing | loose_regex | style_rule | other.
     A CI-failure or empty verdict gives [] (those have their own `sent` cause)."""
-    v = (verdict or "").lower()
+    v = (verdict or "")
+    v = (v.split("VERDICT: FIX", 1)[1].splitlines()[0] if "VERDICT: FIX" in v else v).lower()   # only the FIX points, not the review boilerplate
     if not v.strip() or "ci check failed:" in v: return []
     return [t for t, kws in TAGS if any(k in v for k in kws)] or ["other"]
 
