@@ -115,13 +115,9 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     if len(task) > CLOUD_LIMIT:                                  # #2543: over what the cloud takes at all: skipped for THAT issue only
         note_toolong(n)
         return {"ok": False, "session": "", "url": "", "error": f"TOOLONG: prompt is {len(task)} chars (limit {CLOUD_LIMIT}); skipped for #{n} only", "toolong": True}
-    pfile = None
-    if len(task) > MAX_TASK_CHARS:                               # #2570: a long prompt goes by file (stdin of the CLI), the command line stays short
-        pfile = RUNS / "prompts" / f"launch-{n}-{name or 'remote'}.md"
-        pfile.parent.mkdir(parents=True, exist_ok=True)
-        pfile.write_text(task, encoding="utf-8", newline="")
-    else:
-        task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
+    pfile = RUNS / "prompts" / f"launch-{n}-{name or 'remote'}.md"   # #2570: EVERY prompt goes by file (stdin of the CLI): claude.CMD / cmd.exe cuts a command line near 8191 chars
+    pfile.parent.mkdir(parents=True, exist_ok=True)
+    pfile.write_text(task, encoding="utf-8", newline="")
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
     if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
@@ -129,14 +125,14 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
         except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
-                   BASH, "-c", start_command(model, effort, stdin=bool(pfile)), CLAUDE, pfile.as_posix() if pfile else task])   # model: #303
+                   BASH, "-c", start_command(model, effort, stdin=True), CLAUDE, pfile.as_posix()])   # model: #303
     if rc:
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
 # #2543: the prompt is an argv entry of the cloud CLI; Windows cuts the command line near 32767 chars ('The command line is too long').
 # A longer prompt is refused for THAT issue only (no cloud pause for the others); the caller runs it locally or leaves it in the queue.
-MAX_TASK_CHARS = 30000      # #2570: above this the prompt goes by file/stdin
+MAX_TASK_CHARS = 8000       # #2570: no argv entry of a start command is longer (cmd.exe cuts near 8191)
 CLOUD_LIMIT = 200000        # #2570: above this the cloud takes no prompt at all
 
 def cap_comments(comments, newest=15):
