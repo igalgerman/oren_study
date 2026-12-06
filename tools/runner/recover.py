@@ -465,6 +465,12 @@ def saved_count(screen):
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
+    prog = d.get("progress"); every = float(d.get("progress_s", 30)); last = [None]
+    def say(state, force=True):      # #2429: one progress line per state change, and every `progress_s` (30 s) while a state lasts
+        if not prog: return
+        n = d["now"]()
+        if force or last[0] is None or n - last[0] >= every:
+            last[0] = n; prog(f"refresh {role}: {state}")
     t = d["find"](role)
     if not t: return 4, f"refresh {role}: no live session found"
     addr = t.get("address", "")
@@ -492,7 +498,9 @@ def refresh(role, d):
         d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
         d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
+    if not fresh: say("waiting for handoff")
     while not fresh:
+        say("waiting for handoff", force=False)
         cur = live.stat().st_mtime if live.exists() else None
         if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
         if sent_at is None and cur != before: break
@@ -505,11 +513,23 @@ def refresh(role, d):
         d["sleep"](5)
     if not fresh: ot = ol() if callable(ol) else None      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
+        # #2429: ONE new HANDOFF NOW (the old file predates the owner's last message), then the wait continues; still stale at the end = nothing killed
+        say("owner wrote after handoff, asking for a new HANDOFF NOW")
+        hpy = d.get("handoff_py") or "tools/runner/handoff.py"
+        d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
+        deadline = d["now"]() + d["wait_min"] * 60
+        while live.exists() and live.stat().st_mtime < ot and d["now"]() < deadline:
+            say("waiting for the new handoff", force=False)
+            d["sleep"](5)
+    if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
         d["log"](line); return 4, line
+    say("killing the old session")
     d["hc"]("keep", addr, "--off"); d["hc"]("kill", addr); d["hc"]("rm", addr)    # by ADDRESS, never by name
     rc = d["start"](role)
-    line = f"refresh {role}: restarted fresh from its handoff (rc {rc})"
+    t2 = d["find"](role) or {}; a2 = t2.get("address", "")      # #2429: the caller can see the session is new (address changed)
+    say(f"started (rc {rc})")
+    line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
     d["log"](line)
     try:
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
@@ -518,7 +538,7 @@ def refresh(role, d):
     # #2356: "restarted" goes to the watchdog log only (the line above); REFRESH FAILED still goes to the inspector
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
@@ -534,13 +554,13 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
-        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last))
+        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress))
 
 def refresh_cmd(role):
     R = _R()
     if role not in CONTROL: print(f"usage: recover.py refresh <{'|'.join(CONTROL)}>"); return 2
-    rc, line = refresh_role(R, role)
-    print(line); return rc
+    rc, line = refresh_role(R, role, progress=lambda m: print(m, flush=True))      # #2429: progress lines, then ONE confirm line
+    print(("REFRESH OK: " if rc == 0 else f"REFRESH FAILED (rc {rc}): ") + line, flush=True); return rc
 
 def main():
     if sys.argv[1:2] == ["refresh"]: return refresh_cmd(sys.argv[2] if len(sys.argv) > 2 else "")
