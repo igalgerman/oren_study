@@ -74,13 +74,14 @@ def cause(s):
     if (s.get("lock_min") or 0) > 20: return "lock"
     if s.get("budget_pct") is not None and s["budget_pct"] < 20: return "github"
     if s.get("tester_wait"): return "tester"     # #1396: a run waits for its tester (the preview is being played): named, not 'all lanes active'
+    if s.get("auto_limit0"): return "limit0"     # #2571: the soft daily limit is 0 / used up: only the floor lane runs
     if s.get("all_busy"): return "lanes"
     return "unknown"
 
 CAUSES = {"watchdog": "המשגיח לא פועל", "quota": "מגבלת שימוש (עצירה)", "frozen": "המערכת מוקפאת",
           "control": "המתאם או המפקח תקועים", "ci": "הבדיקות על main אדומות", "lock": "נעילת המיזוג תפוסה",
           "github": "מכסת GitHub נמוכה", "lanes": "כל הנתיבים פעילים בלי שינוי", "unknown": "לא ידוע",
-          "hold": "המנהל מחזיק 0 נתיבים בכוונה", "tester": "ממתין לבודק"}
+          "limit0": "מגבלת היום מלאה, רק נתיב הרצפה פועל", "hold": "המנהל מחזיק 0 נתיבים בכוונה", "tester": "ממתין לבודק"}
 
 def hold_text(h):
     """#1491: the known reason in plain words: the real rule name and when it is expected to end ('' resume = no known time)."""

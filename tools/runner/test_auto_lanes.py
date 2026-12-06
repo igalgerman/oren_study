@@ -32,6 +32,11 @@ assert 1 <= g["lanes"] <= 4 and "soft limit" in g["why"], g
 # a stop is never lifted, no reading = the core's count
 _s = A.apply(core(31, now, stop=True), 0, hist, now, G); assert _s["stop"] and _s["lanes"] == 0, _s
 assert A.apply({**core(31, now), "week_pct": None}, 3, hist, now, G)["lanes"] == 3
+# #2571: day start 96% with target 99 - reserve 3: the soft limit is never 0.0 and the floor lane runs
+assert A.soft_limit(96, RESET, START + 2 * D, 96.0) >= A.MIN_LIMIT > 0
+_h96 = [S(START + 2 * D - 60, 96.0)]
+g = A.apply(core(96.0, now), 3, _h96, now, {**G, "target": 96.0}, prev=1)
+assert g["auto"]["limit"] > 0 and g["lanes"] == 1 and not g["stop"], g
 # the day boundary: the first day of the week has day start = week start
 st0 = A.status(2.0, RESET, [], START + 5 * H, 99); assert st0["w0"] == 2.0
 

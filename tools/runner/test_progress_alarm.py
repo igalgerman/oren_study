@@ -115,3 +115,9 @@ _os.makedirs(f"{_rd}/9"); open(f"{_rd}/9/post_pass", "w").write(str(_os.getpid()
 assert P.waiting_testers(_rd) == [7] and P.waiting_testers(_rd + "/none") == []
 assert "PA.waiting_testers(R.RUNS)" in open(_os.path.join(_os.path.dirname(P.__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog feeds the alarm's signals from the markers"
 print("ok #1396 tester wait named by the no-progress alarm")
+
+CAUSES_OK = lambda m: P.CAUSES['limit0'] in m
+# #2571 the soft daily limit at 0 is a named cause, not 'unknown'
+assert P.cause({"beat_age_s": 10, "auto_limit0": True}) == "limit0" and P.cause({"beat_age_s": 10}) == "unknown"
+f = Fake(); at(f, 0); m = at(f, 61, sig={"beat_age_s": 10, "auto_limit0": True}); assert m and "לא ידוע" not in m and CAUSES_OK(m), m
+print("ok #2571 limit0 cause")
