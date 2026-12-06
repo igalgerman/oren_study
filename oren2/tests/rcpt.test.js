@@ -30,7 +30,7 @@ function fakeD1() {
   // the device code as shipped in core.html (the block between the markers)
   const src = fs.readFileSync(path.join(L.ROOT, 'core.html'), 'utf8'); const a = src.indexOf('/*PA_RCPT*/'), b = src.indexOf('/*/PA_RCPT*/');
   ok('core.html has the device receipt code', a > 0 && b > a);
-  const paRcpt = new Function(src.slice(a, b) + '; return paRcpt;')();
+  const { paRcpt, rcptJoin } = new Function(src.slice(a, b) + '; return {paRcpt, rcptJoin};')();
 
   const p = await call('pause_today');
   ok('pause on the test profile: receipt id and state sent', !p.err && p.j.state === 'sent' && !!p.j.id, p.text);
@@ -49,6 +49,13 @@ function fakeD1() {
   { const set = { lim: { today: null }, rcpt: { x: { id: 'x', a: 'pause_today', s: 'sent', t: now } } }; paRcpt(set, day, now);
     ok('no visible effect = seen, not applied', set.rcpt.x.s === 'seen'); }
 
+  // two copies at equal setT: the kid's device stamped applied, the parent's copy still says sent -> the join keeps applied (both directions, idempotent)
+  { const kid = { x: { id: 'x', a: 'pause_today', s: 'applied', t: 5, seen: 6, ap: 7 } }, par = { x: { id: 'x', a: 'pause_today', s: 'sent', t: 5 }, y: { id: 'y', a: 'resume_today', s: 'sent', t: 9 } };
+    const j1 = rcptJoin(par, kid), j2 = rcptJoin(kid, par);
+    ok('join: applied survives a parent copy that still says sent (both directions)', j1.x.s === 'applied' && j1.x.ap === 7 && j2.x.s === 'applied' && j2.x.seen === 6);
+    ok('join: a receipt only one copy has is kept; joining twice changes nothing', j1.y.s === 'sent' && JSON.stringify(rcptJoin(j1, j1)) === JSON.stringify(j1));
+    const many = {}; for (let i = 0; i < 30; i++) many['r' + i] = { id: 'r' + i, a: 'pause_today', s: 'sent', t: i }; ok('join keeps the newest 20', Object.keys(rcptJoin(many, null)).length === 20); }
+  ok('mergeIn joins receipts and uploads the stamp at once', /rcptJoin\(mineRc/.test(src) && /paRcpt\(save\.set[^;]*;[^\n]*cloudSave\(\)/.test(src));
   // isolation
   ok('the real family save is untouched by the test profile', get(FAM) === REAL);
   const real = await call('pause_today', null); ok('without the test header the real save is used (control)', !real.err && JSON.parse(get(FAM)).set.lim.today.min === 10);
