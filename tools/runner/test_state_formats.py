@@ -80,6 +80,7 @@ STATE_FILES = {
     "lanes.json": _lanes,
     "stuck.json": call("stuck", "_load"),
     "canary.json": call("canary", "_load"),
+    "working.json": lambda: m("lane_count").read_working(RUNS, NOW),
     "cloudwatch.json": call("cloudwatch", "_load"),
     "console_state.json": call("console_state", "_load"),
     "console_msgs.json": call("console", "_load"),
