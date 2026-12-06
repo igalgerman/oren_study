@@ -1448,7 +1448,7 @@ def governor_text(gv):
     if gv.get("auto"): a = gv["auto"]; s += f" · today {a['used']:.1f}% of soft limit {a['limit']:.1f}%"      # #2412
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("cap_note"): s += " · " + gv["cap_note"]          # #2358: the manual cap says when it ends
-    if (gv.get("ci_gate") or {}).get("allowed") is not None and "CI gate" in str(gv.get("why")): s += " · CI gate: " + gv["ci_gate"]["reason"]
+    if (gv.get("ci_gate") or {}).get("warning"): s += " · CI " + gv["ci_gate"]["reason"]      # #2606: a warning, never a cut
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
     return s + (" · STOP" if gv["stop"] else "")
 
@@ -3355,8 +3355,8 @@ def argv_prompt(name, text):
     return f"Read {p.as_posix()} and follow it exactly."
 
 def one_line(text):
-    """#390: for a prompt that cannot point at a PC file (cloud sessions): the lines joined with a space."""
-    return re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", text).strip()
+    """#390: for a prompt that cannot point at a PC file (cloud sessions): the lines joined with a space (one copy: remote.one_line)."""
+    return remote.one_line(text)
 
 def spawn(extra_args):
     """From inside a run terminal: start another run (one issue, or a pass) as its own terminal, reporting to the same main session."""

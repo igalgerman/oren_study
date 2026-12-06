@@ -377,7 +377,7 @@ function classify(q,ctx){if(!q||typeof q!=='object')return null;ctx=ctx||{};
   return null;}
 
 /* ---------- saved data: hard items, spaced return, teach-back log ---------- */
-const DB=()=>{const s=O().save||(window.__helpSave=window.__helpSave||{});s.help=s.help||{items:{},tb:[],t:0};s.help.items=s.help.items||{};s.help.tb=s.help.tb||[];return s.help;};
+const DB=()=>{const s=O().save||(window.__helpSave=window.__helpSave||{});s.help=s.help||{items:{},tb:[]};s.help.items=s.help.items||{};s.help.tb=s.help.tb||[];return s.help;};
 const persist=()=>{try{if(O().persist)O().persist();}catch(e){}};
 const dstr=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>HELP._today?HELP._today():dstr(new Date());
