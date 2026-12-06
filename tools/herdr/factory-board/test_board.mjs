@@ -65,6 +65,13 @@ t('2645: every alarm row has a cause and an action (unknown names too); over the
   assert.ok(rows[2].what.includes('#5'))
   assert.ok(rows[3].what.includes('19% now and projected at 40%'), rows[3].what)
 })
+t('2645: every PC agent row and every waiting project row has a plain meaning', () => {
+  const l = L(three, agentsLive)
+  for (const r of fold(l, 'agents').body.filter(x => x.kind === 'agent' && x.where === 'this PC')) assert.ok(r.title.length > 10, r.name)
+  assert.ok(fold(l, 'agents').body.find(r => r.name === 'desk-1').title.includes('idle'))
+  assert.ok(l.projects.every(p => p.pill.text !== 'waiting' || p.tip))
+  assert.ok(fold(L({ ...three, main_ci: 'fail', main_ci_run: 'preview' }, []), 'needs').body.find(x => x.text === 'Main CI is red').todo.includes('https://github.com/o/r/actions'))
+})
 t('2645: a waiting project row says what waiting means', () => {
   assert.ok(L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] } }, []).projects[1].tip.includes('no agent'))
 })
@@ -456,7 +463,7 @@ await (async () => {
     const rowLinks = links.filter(l => l.linkId !== 'factory-answer'); assert.ok(rowLinks.length >= 5)
     for (const l of rowLinks) assert.ok(texts(l).includes('↗'), `link ${l.linkId} has the link mark`)
     assert.equal((shown(v).match(/↗/g) || []).length, rowLinks.length, 'the mark appears only on linked rows')
-    assert.ok(shown(v).includes('this PC: not tied to an issue, so no link'), 'a PC agent without a target says why')
+    assert.ok(shown(v).includes('not tied to an issue, so no link'), 'a PC agent without a target says why')
   })
   await run('1362 main.js: Topics fold is drawn with title, status in words and a link only for an https topic', async () => {
     const { v } = await mount({ board: JSON.stringify({ ...full, topics, at: Math.floor(Date.now() / 1000) }), shared: { open: { topics: true }, hidden: {} } }); const s = shown(v)

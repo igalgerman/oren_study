@@ -15,6 +15,8 @@ const DEFAULT_OPEN = { agents: true, topics: true }
 const PR_PILL = { review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
 const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'need', 1], idle: ['waiting', 'quiet', 2], done: ['done', 'done', 3] }
+// #2645: a PC agent row says in plain words what its state means (no row without a plain meaning)
+const PC_MEANING = { working: 'working on a task now', idle: 'an open agent window, idle, waiting for its next task', blocked: 'stopped, waiting for an answer', done: 'finished its task' }
 const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 'done' }, need: { kind: 'dot', tone: 'need' },
   stuck: { kind: 'glyph', glyph: '!', tone: 'stuck' }, quiet: { kind: 'dot', tone: 'quiet' }, unknown: { kind: 'dot', tone: 'unknown' } }
 const pill = (text, tone) => ({ text, tone })
@@ -69,7 +71,7 @@ function agentRows(agents, lanes, b) {
     const m = AGENT_PILL[a && a.status], name = agentName(a), k = NAMED_ISSUE.exec(name), n = k ? k[1] || k[2] : null
     const url = n ? issueUrl(b, n) : null
     // #1233 PC check of #1361: a row without a link says why (a PC session whose name carries no issue number has nothing to open)
-    return { kind: 'agent', name, project: n && run.has(+n) ? run.get(+n).project || null : null, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: '', url, nolink: url ? '' : n ? 'no repository address, so no link' : 'not tied to an issue, so no link' }
+    return { kind: 'agent', name, project: n && run.has(+n) ? run.get(+n).project || null : null, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: PC_MEANING[a && a.status] || 'status not known', url, nolink: url ? '' : n ? 'no repository address, so no link' : 'not tied to an issue, so no link' }
   })
   for (const n of lanes.issues || []) {
     const r = run.get(n)
@@ -284,7 +286,7 @@ function alarmRow(a, b) {
 function ciRow(b) {
   const run = b.main_ci_run ? String(b.main_ci_run) : null
   return { kind: 'alarm', mark: MARK.stuck, text: 'Main CI is red', since: '', what: run ? `The check "${run}" failed on main.` : 'A check failed on main (its name is not known).', detail: '',
-    todo: 'What to do: open the run on GitHub. An outside cause (a quota, an outage) clears by itself on the next run; a code failure gets a fix issue from the orchestrator. Nothing for you.' }
+    todo: `What to do: open the run (${b.repo_url ? b.repo_url + '/actions' : 'the Actions page of the repository'}) and read the failed check's log for the reason. An outside cause (a quota, an outage) clears by itself on the next run; a code failure gets a fix issue from the orchestrator. Nothing for you.` }
 }
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
