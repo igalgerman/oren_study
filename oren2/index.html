@@ -4277,6 +4277,11 @@ button.shake{animation:holdshake .5s}
 @media (max-width:760px){.czstone{width:78px}.czstone .czsi .czp{width:36px;height:36px}.czstone .czsn{font-size:12px}.czih{font-size:20px}}
 @media (prefers-reduced-motion:reduce){.czstone.next{animation:none}}
 
+/* #2390 compare: two small boards, side by side on a wide screen, stacked on a phone */
+.czpair{display:flex;gap:14px;justify-content:center;align-items:center;flex-wrap:wrap}
+.czb.cmp{width:min(44vw,calc(100vh - 330px),420px);min-width:180px}
+@media (max-width:700px){.czpair{flex-direction:column;gap:8px}.czb.cmp{width:min(86vw,calc((100vh - 360px)/2),320px);min-width:180px}}
+
 /* ===== CHECKERS (checkers.js) ===== */
 .ck{display:flex;flex-direction:column;align-items:center;gap:12px}
 .cksay{font-family:var(--read);font-size:22px;color:#4a3a2a;text-align:center;max-width:92vw}
@@ -11297,6 +11302,12 @@ function gameReview(rec){let best=null,bs=-1e9,next=null,gap=4;
   let tip='dev';if(next){const p=next.r.p,m=next.r.m,a=make(p,m),op=p.t==='w'?'b':'w';
     if(status(make(p,next.better))==='mate')tip='mate';else if(!m.cap&&attacked(a.b,m.t,op)&&!attacked(a.b,m.t,p.t))tip='guard';else if(next.better.cap)tip='cap';else tip='dev';}
   return {best,next,tip};}
+/* #2390 compare two boards that differ by one piece; replay one teachable position (the start of the move a game review would improve) */
+const diffSquares=(x,y)=>{const o=[];for(let i=0;i<64;i++)if((x.b[i]||'')!==(y.b[i]||''))o.push(i);return o;};
+const COMPARE=[{a:'r3k3/ppp2ppp/8/8/8/2N2N2/PPP2PPP/R3K3 w - -',b:'r3k3/ppp2ppp/8/8/8/2N5/PPP2PPP/R3K3 w - -',sq:'f3'},
+  {a:'4k3/8/8/3q4/8/8/3R4/4K3 w - -',b:'4k3/8/8/3r4/8/8/3R4/4K3 w - -',sq:'d5'},
+  {a:'4k3/pppp4/8/8/8/8/PPPP4/4K3 w - -',b:'4k3/pp1p4/8/8/8/8/PPPP4/4K3 w - -',sq:'c7'}];
+const teachOf=rv=>rv&&rv.next?{fen:toFEN(rv.next.r.p),f:rv.next.better.f,t:rv.next.better.t}:null;
 const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 /* hand-made mate-in-one puzzles (white to move), easy -> harder; verified by the tests */
 const PUZ=['6k1/5ppp/8/8/8/8/8/R5K1 w - -','6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - -','3k4/8/3K4/8/8/8/8/7R w - -','k7/7R/8/8/8/8/8/6RK w - -',
@@ -11320,7 +11331,7 @@ const threatened=(p,c)=>{const op=c==='w'?'b':'w',out=[];for(let s=0;s<64;s++){c
 const safeMoves=p=>legal(p).filter(m=>!threatened(make(p,m),p.t).length).sort((a,b)=>moveScore(p,b)-moveScore(p,a));
 /* the hint ladder (a button only): 1 the piece in danger is marked, 2 two safe moves (never in duo mode), 3 an explanation AFTER the kid moved */
 function safeHint(p,rung,mode='bot'){if(rung===1)return {rung,sqs:threatened(p,p.t)};if(rung===2)return mode==='duo'?null:{rung,moves:safeMoves(p).slice(0,2)};return rung===3?{rung,explain:true}:null;}
-const ENG={ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint};
+const ENG={ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.CHESS={ENG};
@@ -11661,7 +11672,7 @@ function runGame(back,o={}){const cz0=ST(),sv=!o.fen&&!o.fresh?loadSave(cz0.rs):
     if(!prac){Object.assign(cz,levelAfter(cz,res));countGame(cz,res);clearSave(cz);}O.persist();   /* #2382 finished: the save is gone (on every device); a practice game never moves the level */
     const lv=cz.gl>lvl?LVL_UP:cz.gl<lvl?LVL_DOWN:'';
     const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הֶחָבֵר נִצֵּחַ הַפַּעַם.',sub:lv||(res==='lose'?'נְשַׂחֵק שׁוּב?':''),stars:st,gems:g,back,again:()=>prac?runPractice(back):runGame(back,{fresh:1})});
-    const rv=gameReview(rec);setTimeout(()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
+    const rv=gameReview(rec);const tp=teachOf(rv);if(tp){cz.tp=tp;O.persist();}setTimeout(()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
   const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=200||onlyKings(p.b))return end('draw'),true;return false;};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock||p.t!=='w',last:()=>last,hint:()=>hs,onMove:(m)=>{if(!m){sfx.no();mv.draw();return;}
     const p0=p,kind=goodKind(p0,m);rec.push({p:p0,m});hs=null;
@@ -11890,15 +11901,15 @@ function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲק
     play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();}};}
 /* ---- the chess world: the course as a path of islands; each stone = a step with its stars and sticker; the next step glows ---- */
 const ISL=[{n:'אִי הַיְּסוֹדוֹת',e:'🏝️',ids:['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open']},
-  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id)},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-practice','chess-duo','chess-safe']}];
+  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id)},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-practice','chess-duo','chess-safe','chess-compare','chess-replay']}];
 const LOCKED='הַשָּׁלָב הַזֶּה עוֹד סָגוּר. קֹדֶם נְסַיֵּם אֶת הַשְּׁלַבִּים שֶׁלְּפָנָיו.';
-const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:id==='chess-safe'?SAFEACT:id==='chess-practice'?PRACT:null);
+const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:id==='chess-safe'?SAFEACT:id==='chess-practice'?PRACT:id==='chess-compare'?CMPACT:id==='chess-replay'?RPLACT:null);
 const isOpen=id=>{const a=actOf(id);return !!a&&(!a.avail||a.avail());};
 function runMap(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם הַשַּׁחְמָט');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz czmap');s.appendChild(wrap);
   const me=()=>runMap(back);const nx=dayStep()||'chess-play';let nb=null;
   ISL.forEach(isl=>{const box=h('div','czisl'+(isl.ids.some(isOpen)?'':' shut'));box.appendChild(h('div','czih',`<span class="czie" aria-hidden="true">${isl.e}</span><b>${isl.n}</b>`));
-    const row=h('div','czstones');isl.ids.forEach(id=>{const a=actOf(id),op=isOpen(id),st=stars(id);
-      const b=h('button','czstone'+(op?'':' shut')+(id===nx?' next':''),`<span class="czsi">${a.icon()}</span><span class="czsn">${a.name}</span><span class="czss">${[0,1,2].map(k=>`<i class="${k<st?'on':''}">★</i>`).join('')}</span>${STICK[id]&&fin(id)?`<span class="czsk" aria-hidden="true">${STICK[id]}</span>`:''}${op?'':'<span class="czlk" aria-hidden="true">🔒</span>'}`);
+    const row=h('div','czstones');isl.ids.filter(id=>id!=='chess-replay'||isOpen(id)).forEach(id=>{const a=actOf(id),op=isOpen(id),st=stars(id);
+      const b=h('button','czstone'+(op?'':' shut')+(id===nx?' next':''),`<span class="czsi">${a.icon()}</span><span class="czsn">${a.name}</span>${a.nostar?'':`<span class="czss">${[0,1,2].map(k=>`<i class="${k<st?'on':''}">★</i>`).join('')}</span>`}${STICK[id]&&fin(id)?`<span class="czsk" aria-hidden="true">${STICK[id]}</span>`:''}${op?'':'<span class="czlk" aria-hidden="true">🔒</span>'}`);
       b.dataset.id=id;b.onclick=()=>{if(!op){sfx.no();say(LOCKED);O.say&&O.say(T.spk?T.spk(LOCKED):LOCKED);return;}sfx.pop(2);a.run(me);};if(id===nx)nb=b;row.appendChild(b);});
     box.appendChild(row);wrap.appendChild(box);});
   const nm=(actOf(nx)||{}).name||'';say(`עוֹלַם הַשַּׁחְמָט! הַשָּׁלָב הַבָּא מְחַכֶּה לְךָ: ${nm}.`);
@@ -11967,11 +11978,31 @@ function runSafe(back){SAFE_TRACE.length=0;SAFE_TRACE.push('demo');
   const pz=SAFE_PUZ().map(z=>{const t=tactTask(SAFE,z);return (wrap,done)=>{SAFE_TRACE.push('puzzle');return t(wrap,done);};});
   tdemo(SAFE,back,()=>lesson(SAFE.id,SAFE.name,pz.concat([safeGameTask()]),back,{done:SAFE.done,again:()=>runSafe(back)}));}
 const SAFEACT={id:SAFE.id,name:SAFE.name,icon:()=>piece('N'),long:1,noMenu:1,run:runSafe,avail:()=>ok2('chess-guard')};
+/* ---------- #2390 thinking games: compare two boards, replay one position ---------- */
+const CMP_TXT={ask:'שְׁנֵי הַלּוּחוֹת כִּמְעַט אוֹתוֹ דָּבָר. מָה הִשְׁתַּנָּה? לִחְצוּ עַל הַמִּשְׁבֶּצֶת שֶׁשּׁוֹנָה.',right:'כֵּן! מָצָאתָ אֶת הַהֶבְדֵּל!',wrong:'כִּמְעַט. הִסְתַּכֵּל שׁוּב עַל שְׁנֵי הַלּוּחוֹת.',story:'מִסְתַּכְּלִים עַל שְׁנֵי לוּחוֹת וּמוֹצְאִים מָה שׁוֹנֶה.'};
+const CMP={id:'chess-compare',name:'מָה הִשְׁתַּנָּה?',done:'מוֹצֵא הַהֶבְדֵּלִים!'};
+function cmpTask(z){return (wrap,done)=>{const x=fromFEN(z.a),y=fromFEN(z.b),sq=sqOf(z.sq);let err=0,fin=false;
+  prompt(wrap,CMP_TXT.ask);const msg=note(wrap);const pair=h('div','czpair');const l=boardEl(null),r=boardEl(null);l.classList.add('cmp');r.classList.add('cmp');paint(l,x.b);paint(r,y.b);pair.append(l,r);wrap.appendChild(pair);
+  r.onclick=e=>{const c=e.target.closest('.cq');if(!c||fin)return;const s=+c.dataset.s;
+    if(s===sq){fin=true;sfx.pop(2);paint(r,y.b,{good:new Set([sq])});msg.textContent=CMP_TXT.right;coachSay(CMP_TXT.right);done(err,r);}
+    else{err++;sfx.no();flashSq(r,s);msg.textContent=CMP_TXT.wrong;coachSay(CMP_TXT.wrong);}};
+  return {cmp:'compare',el:r,right:r,sq,get err(){return err;},solve:()=>r.querySelector(`.cq[data-s="${sq}"]`).click()};};}
+function runCompare(back){lesson(CMP.id,CMP.name,COMPARE.map(cmpTask),back,{done:CMP.done,again:()=>runCompare(back),coach:CMP_TXT.story});}
+const CMPACT={id:CMP.id,name:CMP.name,icon:()=>piece('B'),noMenu:1,run:runCompare,avail:()=>ok2('chess-open')};
+const RPL_TXT={name:'נְנַסֶּה שׁוּב',ask:'הִנֵּה מָקוֹם מֵהַמִּשְׂחָק שֶׁלְּךָ. אֵיזֶה מַהֲלָךְ אַתָּה בּוֹחֵר עַכְשָׁו?',same:'יָפֶה! זֶה בְּדִיּוּק הָרַעְיוֹן שֶׁל הֶחָבֵר.',other:'רַעְיוֹן טוֹב! הֶחָבֵר חָשַׁב עַל מַהֲלָךְ אַחֵר. הוּא מְסֻמָּן בְּחֵץ יָרֹק.'};
+function runReplay(back){const tp=ST().tp;O.setScreen('sTal','valley',back);T.hudT(RPL_TXT.name);const sc=$('#sTal');sc.innerHTML='';const wrap=h('div','tq cz');sc.appendChild(wrap);
+  if(!tp){const t='אֵין עֲדַיִן מָקוֹם לְנַסּוֹת שׁוּב. נְשַׂחֵק מִשְׂחָק וְנִרְאֶה!';prompt(wrap,t);coach(t);const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);back&&back();};wrap.appendChild(bt);CUR={replay:true,none:true,el:wrap,solve:()=>{}};return;}
+  const p=fromFEN(tp.fen);let moved=false;prompt(wrap,RPL_TXT.ask);coach(RPL_TXT.ask);const msg=note(wrap);const el=boardEl(null);wrap.appendChild(el);
+  const mv=mover(el,()=>p,{dots:true,locked:()=>moved,onMove:m=>{if(!m){sfx.no();mv.draw();return;}moved=true;sfx.pop(2);const same=m.f===tp.f&&m.t===tp.t;mv.draw();
+    msg.textContent=same?RPL_TXT.same:RPL_TXT.other;coachSay(msg.textContent);if(!same)hintArrow(el,tp.f,tp.t);
+    const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);delete ST().tp;O.persist();back&&back();};wrap.appendChild(bt);}});
+  mv.draw();CUR={replay:true,el,get pos(){return p;},play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();},solve:()=>CUR.play(legal(p).find(m=>m.f===tp.f&&m.t===tp.t))};}
+const RPLACT={id:'chess-replay',name:RPL_TXT.name,icon:()=>piece('N'),noMenu:1,nostar:1,run:runReplay,avail:()=>!!ST().tp};
 const DAILY={id:'chess-daily',name:'הַחִידָה הַיּוֹמִית',icon:()=>piece('Q'),noMenu:1,noDaily:1,run:runDaily,avail:()=>dailyItems().length>0};
 const WORLD={id:'chess-world',name:'עוֹלַם הַשַּׁחְמָט',icon:()=>piece('N'),noDaily:1,run:runMap};
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
-function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,PRACT,DUO,DAILY,SAFEACT]});
+function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,PRACT,DUO,DAILY,SAFEACT,CMPACT,RPLACT]});
   const g=(T.GROUPS||[]).find(x=>x.id==='explore');if(g&&!g.ids.includes('chess'))g.ids.push('chess');}
 function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:ST().mv}));}
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
@@ -11982,7 +12013,7 @@ function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail(
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
@@ -15715,7 +15746,7 @@ const G={T:{
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
  'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
- 'chess-world':'לָלֶכֶת בַּדֶּרֶךְ שֶׁל עוֹלַם הַשַּׁחְמָט','chess-daily':'לִפְתֹּר חִידַת שַׁחְמָט מִפֶּרֶק שֶׁכְּבָר לָמַדְנוּ','chess-practice':'לְתַרְגֵּל מַצָּב קָטָן בַּשַּׁחְמָט','chess-duo':'לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא, תּוֹר אַחַר תּוֹר','chess-safe':'לִבְדֹּק שֶׁהַכְּלִי שֶׁלִּי בָּטוּחַ',
+ 'chess-world':'לָלֶכֶת בַּדֶּרֶךְ שֶׁל עוֹלַם הַשַּׁחְמָט','chess-daily':'לִפְתֹּר חִידַת שַׁחְמָט מִפֶּרֶק שֶׁכְּבָר לָמַדְנוּ','chess-practice':'לְתַרְגֵּל מַצָּב קָטָן בַּשַּׁחְמָט','chess-duo':'לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא, תּוֹר אַחַר תּוֹר','chess-safe':'לִבְדֹּק שֶׁהַכְּלִי שֶׁלִּי בָּטוּחַ','chess-compare':'לִמְצֹא מָה הִשְׁתַּנָּה בֵּין שְׁנֵי לוּחוֹת','chess-replay':'לְנַסּוֹת שׁוּב מַצָּב מֵהַמִּשְׂחָק',
  /* building */
  'blk-plan':'לִבְנוֹת לְפִי תָּכְנִית','blk-count':'לִסְפֹּר קֻבִּיּוֹת, גַּם כָּאֵלֶּה שֶׁלֹּא רוֹאִים','blk-mirror':'לִבְנוֹת כְּמוֹ בְּמַרְאָה',
  'blk-view':'אֵיךְ דָּבָר נִרְאֶה מִלְמַעְלָה וּמִקָּדִימָה','blk-free':'לְתַכְנֵן וְלִבְנוֹת בְּעַצְמְךָ',
