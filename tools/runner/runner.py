@@ -1321,7 +1321,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
           "week_projected": None, "week_slope": None}
     try:
         import pace as _pace
-        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654: a slope over 24 h, never the 6 h fit; None = no slope yet
+        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654/#2579: a slope over the configured window (usage_slope_h, 8 h), never the 6 h fit; None = no slope yet
         gv["week_slope"] = gv["week_slope"] or None
     except Exception: pass
     return week_gate(gv, g, stalled_5h(usage, hist) if mode == "5h+week" else False)
