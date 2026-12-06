@@ -1,0 +1,95 @@
+"""#2588 Every message from the dot in factory-from-dot reaches the inspector chat and is closed by a reply; a message with no reply after 10 min raises ONE alarm naming it;
+a refused FACTORY CONFIRM/TASK (ROY NACK) gets ONE short reply to the dot that is not an owner answer. Fakes only (fake ids, no token, dummy kid name).
+Run: python3 tools/runner/test_dot_inbox.py"""
+import os, sys, tempfile
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-dotinbox-")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slack_bridge as B, slack_io as IO, slack_e2e as E
+
+TO, FROM = "CTODOT01", "CFROMDOT1"
+now = [50_000.0]
+def wired():
+    """The bridge wired like the live process: the dot is ONE account (dot_id = roy_id), both dot channels known."""
+    hc, flags, slack = [], [], E.FakeSlack()
+    def send(role, text): hc.append((role, text)); return 0
+    conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, TO, FROM)
+    br = IO.make_bridge(conf, send=send, msgs=slack, topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotinbox-"), clock=lambda: now[0])
+    br.flag = flags.append; flags.clear(); slack.clock = lambda: now[0]
+    return br, hc, slack, flags
+def dot(text, ts, ch=FROM, **kw): return E.EV(E.ROY, text, channel=ch, ts=ts, bot_id="B0ROY", subtype="bot_message", **kw)
+def to_inspector(hc, needle): return [t for r, t in hc if r == "inspector" and needle in t]
+
+# 1 a plain question from the dot (no protocol verb) reaches the inspector chat, with the channel and ts it can answer in
+br, hc, slack, flags = wired()
+br.handle(dot("did you get my question about the card?", "100.1"))
+got = to_inspector(hc, "did you get my question about the card")
+assert len(got) == 1, f"the dot's plain message reaches the inspector once (got {len(got)}; flags {flags})"
+assert "100.1" in got[0] and "CFROMDOT1" in got[0] and "slack_io.py reply" in got[0], "the forward names the channel and ts and how to reply in its thread"
+br.handle(dot("did you get my question about the card?", "100.1")); assert len(to_inspector(hc, "did you get my question")) == 1, "a redelivered event is forwarded once"
+br.handle(dot("any answer on the follow-up?", "100.2", thread_ts="100.1")); assert to_inspector(hc, "any answer on the follow-up"), "a thread message of the dot reaches the inspector too"
+
+# 2 protocol lines are still handled by their own code and are NOT forwarded as free text (no noise)
+n = len(hc); br.handle(dot("ROY ACK dt-unknown1", "101.1")); br.handle(dot("ROY NACK dt-unknown2 nope", "101.2")); assert len(hc) == n, "a late ROY ACK/NACK stays quiet"
+
+# 3 a stranger in a dot channel is not the dot: not forwarded as a dot message
+n = len(hc); br.handle(E.EV("U0STRANGER", "hello from nobody", channel=FROM, ts="102.1")); assert not to_inspector(hc, "hello from nobody") and not [x for x in br.inbox.items if x.endswith("102.1")], "only the dot's id counts (a stranger gets the existing alarm, never a dot-message record)"
+
+# 4 a reply in the message's thread closes it: no alarm after 10 min
+now[0] += 5 * 60
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "100.1", "text": "FACTORY OK answered: yes, it arrived"}) in ("posted", "not-verified")
+now[0] += 11 * 60; br.flush()
+assert not [t for t in to_inspector(hc, "UNANSWERED") if "100.1" in t], "an answered message raises no alarm"
+
+# 5 a message with no reply after 10 min raises ONE alarm that names it (100.2 is the thread message nobody answered)
+alarms = [t for t in to_inspector(hc, "UNANSWERED") if "100.2" in t]
+assert len(alarms) == 1 and "10 min" in alarms[0] and "CFROMDOT1" in alarms[0], f"one alarm names the unanswered message (got {alarms})"
+now[0] += 3600; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWERED") if "100.2" in t]) == 1, "never a second alarm for the same message"
+
+# 5b a note without a question is forwarded but never alarms
+br.handle(dot("FYI the card is done", "100.3")); assert to_inspector(hc, "FYI the card is done"); now[0] += 3600; br.flush(); assert not [t for t in to_inspector(hc, "UNANSWERED") if "100.3" in t], "a note needs no reply"
+
+# 6 the inspector chat being down loses nothing: the forward is retried and still counted
+br, hc, slack, flags = wired(); ok = [False]
+br.send = lambda role, text: (hc.append((role, text)), 0 if ok[0] else 1)[1]
+br.handle(dot("are you there?", "200.1")); assert "in:send-failed" in flags, "a failed hc send is flagged"
+ok[0] = True; br.flush(); assert to_inspector(hc, "are you there?"), "the forward is retried by the next loop"
+
+# 6b a secret-looking token: recorded, forwarded with the secret redacted, alarms when unanswered (channel+ts, never the text)
+br, hc, slack, flags = wired()
+br.handle(dot("is this key ok? xoxb-123456789012-abcdefabcdef", "250.1"))
+got = to_inspector(hc, "is this key ok")
+assert len(got) == 1 and "xoxb" not in got[0] and "[REDACTED]" in got[0] and "250.1" in got[0] and "CFROMDOT1" in got[0], f"forwarded with the secret redacted (got {got})"
+now[0] += 11 * 60; br.flush(); al = [t for t in to_inspector(hc, "UNANSWERED") if "250.1" in t]
+assert len(al) == 1 and "xoxb" not in al[0] and "is this key" not in al[0], "the secret message alarms by channel+ts only"
+# the kid dummy name (any dot channel, even unverified) reaches the inspector unredacted and alarms when unanswered
+br, hc, slack, flags = wired()
+br.handle(dot(f"is {E.NAMES[0]} ok?", "260.1"))
+got = to_inspector(hc, E.NAMES[0]); assert len(got) == 1 and "REDACTED" not in got[0], "a name is not redacted"
+now[0] += 11 * 60; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWERED") if "260.1" in t]) == 1, "the name message alarms when unanswered"
+
+# 7 a refused CONFIRM (ROY NACK) gets ONE short reply to the dot, never an owner answer
+br, hc, slack, flags = wired()
+rid = br.factory.create("check", "page up", "inspector")
+cid = "cf-dup01"; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": f"FACTORY CONFIRM {cid}: is this approval from the owner?"})
+now[0] += 11; n0 = len(slack.posts)
+br.handle(dot(f"ROY NACK {cid} duplicate of an earlier card", "300.1"))
+assert br.factory.acks[cid]["state"] == "nacked", "the NACK is recorded"
+br.flush(); replies = [p for p in slack.posts[n0:] if cid in p[1] and p[1].startswith("FACTORY NOTED")]
+assert len(replies) == 1 and replies[0][0] == TO, f"one reply to the dot in the dot channel (posts {slack.posts[n0:]})"
+assert "duplicate" in replies[0][1] and "not an owner answer" in replies[0][1] and len(replies[0][1]) < 200, "short, says why, says it is not an owner answer"
+now[0] += 11; br.flush(); br.flush(); assert len([p for p in slack.posts if p[1].startswith("FACTORY NOTED") and cid in p[1]]) == 1, "never replied twice"
+assert not [t for r, t in hc if "approval" in t.lower() and "counts" in t.lower()], "a NACK never counts as an owner answer"
+for why, word in (("stale head, the PR moved", "stale head"), ("scope is fixed already", "scope")):
+    k = "cf-" + word.split()[0][:5] + "02"; br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": f"FACTORY CONFIRM {k}: ok?"}); now[0] += 11
+    n0 = len(slack.posts); br.handle(dot(f"ROY NACK {k} {why}", "301." + k[-2:])); br.flush()
+    assert any(f"({word})" in p[1] for p in slack.posts[n0:] if k in p[1]), f"the reply names the {word} reason"
+# nacks recorded before this fix (no reply yet) are answered once, in ONE line
+br.factory.acks["old-nack1"] = {"kind": "CONFIRM", "text": "x", "at": 1, "state": "nacked", "reposted": 0, "reason": "duplicate"}
+br.factory.acks["old-nack2"] = {"kind": "CONFIRM", "text": "x", "at": 1, "state": "nacked", "reposted": 0, "reason": "stale head"}
+now[0] += 11; n0 = len(slack.posts); br.flush()
+old = [p for p in slack.posts[n0:] if p[1].startswith("FACTORY NOTED")]
+assert len(old) == 1 and "old-nack1" in old[0][1] and "old-nack2" in old[0][1], "the older nacks get one combined reply"
+now[0] += 11; n0 = len(slack.posts); br.flush(); assert not [p for p in slack.posts[n0:] if p[1].startswith("FACTORY NOTED")], "and not again"
+print("ok test_dot_inbox")
