@@ -311,10 +311,12 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: the saved game reached storage before the reload', stored, 'no stored save with the expected FEN after 10 s');
   await L.sleep(200);
   await q.reload(); await L.noCoach(q);
-  const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
+  // #2529: under load the page can still be booting when noCoach returns; wait (up to 10 s) until the loaded save is there, instead of reading an empty one
+  for (let k = 0; k < 100; k++) { if (await q.evaluate(() => !!(window.CHESS && window.CHESS.ST().rs)).catch(() => false)) break; await L.sleep(100); }
+  const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; if (!rs) return { rs: 'undefined', fen: '' }; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
   ok('resume: the saved game survives a reload and is only the FEN and the move count', q0.rs === JSON.stringify({ fen: want, n: 6 }), q0.rs);
   const qopen = id => q.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
-  await qopen('chess-play'); await L.sleep(150);
+  await qopen('chess-play'); for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume'))); k++) await L.sleep(100);   // #2529: wait for the offer (up to 10 s) instead of a fixed 150 ms
   const of = await q.evaluate(() => ({ box: !!document.querySelector('#sTal .czresume'), boards: document.querySelectorAll('#sTal .cq').length, main: [...document.querySelectorAll('#sTal .czresume button')].map(x => x.textContent), txt: document.querySelector('#sTal .czresume') && document.querySelector('#sTal .czresume').textContent }));
   ok('resume: opening the game offers "continue" as the one main action (and a quiet "new game")', of.box && of.boards === 0 && of.main.length === 2 && of.main[0].includes('לְהַמְשִׁיךְ') && !/\d/.test(of.txt || ''), JSON.stringify(of));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await q.screenshot({ path: path.join(SHOTS, `chess4-resume-offer-${L.variant}.png`) }); }
