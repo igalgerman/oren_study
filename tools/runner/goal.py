@@ -21,6 +21,7 @@ ROLES = ("worker", "executor", "inspector")
 NO_TEST = "(none: all children done)"
 _RUNNABLE = re.compile(r"^(python3 tools/|node oren2/)[\w./-]+( [\w./=:,-]+)*$")
 
+def _nw(): return 0x08000000 if os.name == "nt" else 0        # #1861: no console window from a pythonw parent (same value as runner.no_window())
 def _runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 def _iso(s):
     try: return calendar.timegm(time.strptime((s or "")[:19], "%Y-%m-%dT%H:%M:%S"))
@@ -76,7 +77,7 @@ def runnable(cmd):
 def run_test(cmd, timeout=300):
     """Run a runnable done test without a shell, from the repo root. -> True when it exits 0; anything else (refused, failed, timeout) -> False."""
     if not runnable(cmd): return False
-    try: return subprocess.run(shlex.split(cmd), cwd=str(ROOT), capture_output=True, timeout=timeout).returncode == 0
+    try: return subprocess.run(shlex.split(cmd), cwd=str(ROOT), capture_output=True, timeout=timeout, creationflags=_nw()).returncode == 0
     except Exception: return False
 
 # ---------- pure: status of one goal ----------
@@ -146,7 +147,7 @@ def console_text(st=None): return " | ".join(lines(st))
 # ---------- commands (file through tools/file.py: duplicate check, registry, scrub) ----------
 def _file(title, body, labels, dry):
     cmd = [sys.executable, str(ROOT / "tools" / "file.py"), "issue", "--title", title, "--body", body] + [x for l in labels for x in ("--label", l)] + (["--dry-run"] if dry else [])
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", creationflags=_nw())
     return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
 
 def main(argv):
