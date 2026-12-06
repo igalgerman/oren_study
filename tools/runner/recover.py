@@ -614,7 +614,7 @@ def main():
     R.RUNS.mkdir(parents=True, exist_ok=True)
     import beatcheck
     if beatcheck.install(R): print("could not install the beatcheck task (#365): run python tools/runner/beatcheck.py --install")
-    cleared =stale_locks(R.RUNS, R.pid_alive, boot_time())     # first, so a recover.lock left by a crash does not block us
+    cleared = stale_locks(R.RUNS, R.pid_alive, boot_time())     # first, so a recover.lock left by a crash does not block us
     try:
         with R.FileLock("recover"):
             recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,

@@ -101,13 +101,13 @@ function tilesOf(b) {
   const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
   const weekT = tile('week', 'Week', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
   const busy = p && isN(p.busy) ? p.busy : null
-  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : '', subTone: 'need' })
+  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : '', subTone: 'need' })
   const m = T && Array.isArray(T.merged) && isN(T.merged[0]) && isN(T.merged[1]) ? T.merged : null
   const dif = m ? m[0] - m[1] : 0
   const prsT = tile('prs', 'PRs today', m && Array.isArray(b.prs) ? { value: `${m[0]}/${b.prs.length}`, tone: 'plain', sub: 'merged/open', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : na)
   const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
   const creditT = tile('credit', 'Credit', bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
-  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck' } : na)
+  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '' } : na)
   return [needsT, weekT, lanesT, prsT, creditT, ciT]
 }
 
@@ -190,7 +190,7 @@ function foldBodies(b, rows, now, hist) {
   else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
   if (b.plan && isN(b.plan.allowed)) {
     const rule = (String(b.plan.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
-    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
+    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
   }
   const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]
   // Today

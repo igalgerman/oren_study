@@ -81,6 +81,10 @@ def start_command(model=None, effort=None):
     return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
             + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
 
+def one_line(text):
+    """#390: for a prompt that cannot point at a PC file (cloud sessions): the lines joined with a space."""
+    return re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", text).strip()
+
 WRONG_REPO = "RESULT: STUCK wrong repo"
 
 def wrong_repo(line):
@@ -123,7 +127,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     name = name or f"remote-{n}"
     fixed = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
-    task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
+    task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
         try: starts.take(n, name)
         except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}

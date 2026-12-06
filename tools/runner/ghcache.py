@@ -504,7 +504,7 @@ _Q = ("query($o:String!,$r:String!,$oc:String,$cc:String,$wo:Boolean!,$wc:Boolea
       " nodes{number title body url state author{login} createdAt updatedAt closedAt labels(first:30){nodes{name}} " + _COMMENTS + "}}"
       " closed:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:UPDATED_AT,direction:DESC})@include(if:$wc){totalCount pageInfo{hasNextPage endCursor}"
       " nodes{number title url state createdAt updatedAt closedAt labels(first:30){nodes{name}}}}"
-      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state}}}}" + _DEPLOYS + "}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
+      " " + _PRS + " main:defaultBranchRef{name target{... on Commit{oid committedDate statusCheckRollup{state contexts(first:60){nodes{__typename ... on CheckRun{name conclusion status} ... on StatusContext{context state}}}}}}}" + _DEPLOYS + "}" + _GAME_Q + " rateLimit{cost remaining limit resetAt}}")   # #911: the cost of every refresh is logged
 
 def _flat(node):
     d = dict(node)
@@ -551,8 +551,15 @@ def main_ci_of(repo, now=None):
     """#1120: pure: the repository node -> {state, oid, committedDate, at} of the default branch head ('' state = no checks yet), or None."""
     t = ((repo or {}).get("main") or {}).get("target") or {}
     if not t.get("oid"): return None
-    return {"state": (t.get("statusCheckRollup") or {}).get("state") or "", "oid": t["oid"], "committedDate": t.get("committedDate", ""),
-            "at": time.time() if now is None else now}
+    ro = t.get("statusCheckRollup") or {}; st = ro.get("state") or ""; run = None
+    nodes = ((ro.get("contexts") or {}).get("nodes")) or []
+    if st in ("FAILURE", "ERROR") and nodes:     # #2599: cancelled / skipped runs are not red: only a real failure counts, and the alarm names the run
+        bad = [n.get("name") or n.get("context") or "?" for n in nodes if n.get("conclusion") in ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED") or n.get("state") in ("FAILURE", "ERROR")]
+        if bad: run = bad[0]
+        else: st = "SUCCESS"
+    d = {"state": st, "oid": t["oid"], "committedDate": t.get("committedDate", ""), "at": time.time() if now is None else now}
+    if run: d["run"] = run
+    return d
 
 def write_main_ci(repo, now=None, path=None):
     """#1120: .runs/main_ci.json from the refresh we already made. Never raises."""
