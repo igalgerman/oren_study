@@ -10,6 +10,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import stats as S
+import causes as CA
 
 # NEW_PER_DAY 5 (was 2, #321, #1127): since #302 a repeat comments on its open/closed issue, so a NEW issue is a really different failure;
 # 5 distinct new failure kinds a day is the most the orchestrator can triage, and 2 hid the 3rd/4th distinct failure of a bad day.
@@ -52,12 +53,14 @@ def findings(log_text, events, open_issues, now):
     alarms = []
     if len(starts) >= MIN_STARTS and len(merged) / len(starts) < FINISH_MIN:
         alarms.append(("finish", f"runner finished only {len(merged)} of {len(starts)} issues it started in 24 h by itself"))
-    if fixes + passes >= MIN_REVIEWS and fixes / (fixes + passes) > FIX_MAX:
-        alarms.append(("fix", f"{fixes} of {fixes + passes} reviews in 24 h sent the work back"))
+    split = CA.sent_split(ev)                                             # #2526: a review sent back only because main was red is not the worker's
+    own = fixes - split["main_red"]
+    if fixes + passes >= MIN_REVIEWS and own / (fixes + passes) > FIX_MAX:
+        alarms.append(("fix", "reviews in 24 h " + CA.sent_text(fixes, fixes + passes, split)))
     if len(noprio) > NOPRIO_MAX:
         alarms.append(("noprio", f"{len(noprio)} open issues have no P-level (#{', #'.join(map(str, noprio[:8]))}{' …' if len(noprio) > 8 else ''})"))
     failed = sum(1 for l in log_text.splitlines() if (m := PASS_FAILED.match(l)) and time.mktime(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")) >= since)
-    summary = (f"24h: started {len(starts)}, merged by runner {len(merged)}, reviews {passes} pass / {fixes} fix, "
+    summary = (f"24h: started {len(starts)}, merged by runner {len(merged)}, reviews {passes} pass / {fixes} fix ({CA.sent_text(fixes, fixes + passes, split)}), "
                + (f"passes failed {failed}, " if failed else "") +
                f"blocked in {REPEAT_HOURS} h {sum(len(v) for v in rep.values())}" + (", repeated: " + "; ".join(f"{k} x{len(v)}" for k, v in repeats.items()) if repeats else ""))
     return {"repeats": repeats, "alarms": alarms, "summary": summary}
