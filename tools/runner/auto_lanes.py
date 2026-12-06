@@ -28,7 +28,7 @@ def week_at_day_start(hist, day_start, week_pct, now):
     return float(week_pct)
 
 def soft_limit(w0, week_reset, day_start, target=TARGET):
-    """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included), inside the band."""
+    """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included), inside the band; at least MIN_LIMIT (#2571), so it may pass the target by that little."""
     days_left = max(1.0, (week_reset - day_start) / DAY)
     return max(MIN_LIMIT, min(max(BAND_LO, min(BAND_HI, (target - w0) / days_left)), target - w0))      # inside the band, never past the target
 

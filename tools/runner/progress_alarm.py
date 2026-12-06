@@ -63,6 +63,11 @@ def decide(now, last, ready, st, min_=MIN, quiet=False, remind_h=REMIND_H):
     st["alarm_at"] = st["sent_at"] = now; st["alarm_last"] = max(last, st["since"])
     return "send", st
 
+def auto_limit0(gv):
+    """#2571 pure: governor.json says the soft daily limit is used up (room <= 0) or 0: only the floor lane runs."""
+    a = (gv or {}).get("auto") or {}
+    return bool(a) and ((a.get("room") or 0) <= 0 or (a.get("limit") or 0) <= 0)
+
 def cause(s):
     """Pure: first matching cause (a key) from signals {beat_age_s, control_bad, main_red, lock_min, budget_pct, stop, frozen, all_busy}."""
     if s.get("beat_age_s") is None or s["beat_age_s"] > 300: return "watchdog"

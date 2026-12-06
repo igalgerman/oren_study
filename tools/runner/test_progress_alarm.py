@@ -116,8 +116,15 @@ assert P.waiting_testers(_rd) == [7] and P.waiting_testers(_rd + "/none") == []
 assert "PA.waiting_testers(R.RUNS)" in open(_os.path.join(_os.path.dirname(P.__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog feeds the alarm's signals from the markers"
 print("ok #1396 tester wait named by the no-progress alarm")
 
-CAUSES_OK = lambda m: P.CAUSES['limit0'] in m
 # #2571 the soft daily limit at 0 is a named cause, not 'unknown'
 assert P.cause({"beat_age_s": 10, "auto_limit0": True}) == "limit0" and P.cause({"beat_age_s": 10}) == "unknown"
-f = Fake(); at(f, 0); m = at(f, 61, sig={"beat_age_s": 10, "auto_limit0": True}); assert m and "לא ידוע" not in m and CAUSES_OK(m), m
+f = Fake(); at(f, 0); m = at(f, 61, sig={"beat_age_s": 10, "auto_limit0": True}); assert m and "לא ידוע" not in m and P.CAUSES["limit0"] in m, m
 print("ok #2571 limit0 cause")
+# the live wiring: governor.json auto.room 0 (day limit used up) -> the signal; room left -> no signal; no auto block -> none
+assert P.auto_limit0({"auto": {"limit": 1.0, "room": 0.0}}) and P.auto_limit0({"auto": {"limit": 0.0, "room": 0.0}})
+assert not P.auto_limit0({"auto": {"limit": 16.0, "room": 3.0}}) and not P.auto_limit0({}) and not P.auto_limit0(None)
+import json, watchdog as W
+(W.R.RUNS / "governor.json").write_text(json.dumps({"auto": {"limit": 1.0, "room": 0.0}}), encoding="utf-8")
+W.R.hc_json = lambda *a, **k: {"state": "live"}; W.R.run = lambda *a, **k: (1, "")      # no hc / gh here
+assert W.progress_signals({}, 1, 1)["auto_limit0"] is True
+print("ok #2571 watchdog signal wiring")

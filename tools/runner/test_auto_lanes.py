@@ -37,6 +37,12 @@ assert A.soft_limit(96, RESET, START + 2 * D, 96.0) >= A.MIN_LIMIT > 0
 _h96 = [S(START + 2 * D - 60, 96.0)]
 g = A.apply(core(96.0, now), 3, _h96, now, {**G, "target": 96.0}, prev=1)
 assert g["auto"]["limit"] > 0 and g["lanes"] == 1 and not g["stop"], g
+# the start path: a used-up day (room <= 0) gives 1 lane and select() starts exactly one ready issue with it
+_g = A.apply(core(96.0, now), 3, _h96, now, {**G, "target": 96.0}, prev=1)
+_ready = [{"number": n, "labels": ["ready-for-agent", "infra", "P2"], "createdAt": f"2026-01-{n:02d}"} for n in (1, 2, 3)]
+assert _g["auto"]["room"] <= 1.0 and len(r.select(_ready, _g["lanes"], 5)) == 1, _g
+_b = A.apply(core(30 + 19, now), 3, [S(START + 2 * D - 60, 30.0)], now, G, prev=6)
+assert _b["auto"]["room"] < 0 and _b["lanes"] == 1 and len(r.select(_ready, _b["lanes"], 5)) == 1, _b
 # the day boundary: the first day of the week has day start = week start
 st0 = A.status(2.0, RESET, [], START + 5 * H, 99); assert st0["w0"] == 2.0
 
