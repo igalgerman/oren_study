@@ -64,6 +64,8 @@ def _pool_wait():
     m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
 
+def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
+
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
@@ -124,6 +126,7 @@ STATE_FILES = {
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "core_limit.json": _core_limit,
     "core_wait.json": _read_json("core_wait.json"),
+    "pool_wait.json": _pool_wait,
     "usage_monitor.json": call("usage_monitor", "_read", "usage_monitor.json", {}),
     "usage_alarms.json": _read_json("usage_alarms.json"),
     "usage_report.json": _read_json("usage_report.json"),
