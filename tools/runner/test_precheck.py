@@ -75,6 +75,11 @@ ev = [{"event": "review_fix", "ci_rule": True}, {"event": "review_fix"}, {"event
 assert P.fix_share_line(ev) == "FIX-SHARE: 1 of 3 review FIX rounds came from a CI rule (33 percent; target under 30 for 3 days, #2061)"
 assert "none" in P.fix_share_line([]) and "0 of 1" in P.fix_share_line([{"event": "review_fix"}])
 assert P.ci_rule_fix("VERDICT: FIX pre-check (no review was started): CI check failed: tools") and not P.ci_rule_fix("VERDICT: FIX the PR body has no Fixes")
+# #2455 (round 2): a red check names the local command that reproduces it, and a conflict with main is its own line (#2588, #2595 lost rounds to both)
+assert any("python3 tools/run_tool_tests.py" in x for x in bad(statusCheckRollup=[{"name": "tools", "conclusion": "FAILURE"}]))
+assert any("tests/run.sh" in x for x in bad(statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}]))
+assert any("buildcheck.py" in x for x in bad(statusCheckRollup=[{"name": "check", "conclusion": "FAILURE"}]))
+assert any("conflict" in x and "main" in x for x in bad(mergeable="CONFLICTING")) and not any("conflict" in x for x in bad(mergeable="UNKNOWN")) and not any("conflict" in x for x in bad(mergeable="MERGEABLE"))
 # #2455: the worker runs the same pre-check on its own PR before DONE (`precheck.py --pr <n> <issue>`), so a bounce costs no fix round
 assert "precheck.py --pr" in R.ACCEPT, "the worker prompt names the self pre-check"
 import pr_rest
