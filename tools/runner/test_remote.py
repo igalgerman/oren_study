@@ -507,12 +507,17 @@ assert len(_big) > 60000
 res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, "Created cloud session https://claude.ai/code/session_x"))[1])
 assert res.get("error", "") == "" and not res.get("toolong"), res
 _task = next(a for c in _calls for a in c if isinstance(a, str) and "HEAD instructions" in a)
-assert len(_task) <= r.MAX_TASK_CHARS and "\n" not in _task, len(_task)
+assert "\n" not in _task, len(_task)
 assert "new comment 39" in _task and "LAST STEP" in _task and "QUESTION: keep me old" in _task and "old comment 200 " not in _task
 assert re.search(r"\d+ (chars|lines) left out", _task) and _task.count("left out") == 1
-assert max(len(a) for c in _calls for a in c) <= r.MAX_TASK_CHARS + 1000          # no argv entry beyond the limit (+ the fixed start command)
+_run = next(c for c in _calls if "run" in c)
+assert r.MAX_CMD_CHARS == 8191 and len(" ".join(_run)) <= 8191, len(" ".join(_run))   # the WHOLE hc run line fits cmd.exe's limit
+_calls.clear()                                                                      # a long cwd, a model and an effort leave less room for the prompt
+r.start(2354, _big, "C:\\Users\\someone\\projects\\" + "deep\\" * 30, run=lambda c, env=None: (_calls.append(c), (0, "Created cloud session https://claude.ai/code/session_x"))[1], model="opus", effort="high")
+_run = next(c for c in _calls if "run" in c)
+assert len(__import__("subprocess").list2cmdline(_run)) <= 8191 and "LAST STEP" in _run[-1], len(__import__("subprocess").list2cmdline(_run))   # Windows-quoted line too
 for _lim in (1000, 7000, 9000):                                                     # the cap fits ANY limit, marks budget included
     _many = "HEAD\n" + "".join(f"QUESTION: q{i} " + "z" * 280 + "\n" for i in range(100)) + "".join("t" * 100 + "\n" for i in range(300))
     assert len(r.cap_prompt(_many, _lim)) <= _lim, _lim
-assert r.MAX_TASK_CHARS < 10000 and r.cap_prompt("short") == "short"
+assert r.cap_prompt("short", 1000) == "short"
 print("ok #2570 capped long prompt")

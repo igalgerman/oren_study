@@ -112,29 +112,35 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
-    task = cap_prompt(task)                                      # #2570: a long prompt is capped (the real CLI takes the description only as an argument), never refused
-    task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
+    fixed = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
+    task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
         try: starts.take(n, name)
         except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
-    rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
-                   BASH, "-c", start_command(model, effort), CLAUDE, task])   # model: #303
+    rc, out = run([*fixed, task])                                # model: #303
     if rc:
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
-# The limit is NOT measured on the PC yet: #2354 (under 30000) was refused with cmd.exe's "command line is too long" (about 8191 chars), so
-# 30000 was wrong. Worker prompts of ~8100 chars start fine, so the default sits just above them; `cloud_prompt_max` in config.toml overrides it.
-MAX_TASK_CHARS = int(CFG.get("cloud_prompt_max", 9000))
+# #2570: the WHOLE `hc run ... bash -c <start> claude <prompt>` line must fit cmd.exe's limit (8191 chars; #2354 was refused with
+# 'The command line is too long'). The prompt gets what is left after the fixed part and a margin for the quotes Windows adds.
+# `cloud_prompt_max` in config.toml overrides the line limit.
+MAX_CMD_CHARS = int(CFG.get("cloud_prompt_max", 8191))
+CMD_MARGIN = 200
+MIN_TASK_CHARS = 1000
 
-def cap_prompt(task, limit=None):
+def task_budget(fixed):
+    """#2570: chars left for the prompt on a command line whose other argv entries are `fixed` (never under MIN_TASK_CHARS)."""
+    return max(MIN_TASK_CHARS, MAX_CMD_CHARS - len(" ".join(fixed)) - 1 - CMD_MARGIN)
+
+def cap_prompt(task, limit):
     """#2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and the
     RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000).
     The real `claude --cloud` accepts the prompt only as its argument (stdin: '--cloud requires a description', #2575): shortened, not moved."""
-    limit = limit or MAX_TASK_CHARS
     if len(task) <= limit: return task
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
