@@ -135,14 +135,14 @@
   },
   "resume_today": {
    "tier": "safe",
-   "enabled": false,
+   "enabled": true,
    "reversible": true,
    "undo": "pause_today",
    "params": {},
    "note": "mcp resume_today -> set.lim.today",
    "maps_to": "resume_today",
    "mcp": {
-    "desc": "Undo pause_today: today's limit goes back to the regular daily limit."
+    "desc": "Undo pause_today: today's limit goes back to the value it had before the first pause today (a grant stays). Error when there was no pause_today today."
    },
    "label": "חזרה לרגיל"
   },

@@ -1,7 +1,7 @@
 """#2204 parent-action catalog validator: synthetic data only, nothing real is read or written.
 Run: python3 tools/test_parent_actions.py
 Seams: validate(req) -> verdict, execute(req, state) -> receipt, undo(receipt_id, state) -> receipt."""
-import copy, os, sys
+import copy, os, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import parent_actions as PA
@@ -80,7 +80,8 @@ print("ok replay")
 # 6. higher-impact actions need an explicit confirm and are not executable in this slice
 cat = PA.catalog()
 assert cat["pause_today"]["tier"] == "safe" and cat["pause_today"]["enabled"] is True
-assert cat["pause_today"]["enabled"] and cat["change_plan"]["enabled"] is False
+assert [k for k, e in cat.items() if e["enabled"]] == ["pause_today", "pause_timed", "next_by_topic", "resume_today"], "only pause / timed pause / next-by-topic / resume are enabled (#2330, #2399)"
+assert cat["change_plan"]["enabled"] is False
 assert any(e["tier"] == "confirm" for e in cat.values()) and all("undo" in e for e in cat.values())
 s = fresh()
 rc = PA.execute(req("change_plan", {"op": "drop", "mission": "m1"}), s, day=DAY, now=1)
@@ -91,7 +92,114 @@ print("ok tiers")
 blob = repr(cat).lower()
 for w in ("token", "secret", "password", "key=", "@"):
     assert w not in blob, w
-# 8. #2399 timed pause: resumes by itself at the set time (synthetic clock), exact undo ends it early
+
+
+# ================= #2330 Dot write path: pause_today / resume_today after the owner one-time code ==========
+# `approvals` is the state dict of tools/runner/dot_approve.Approvals (key = request id). A counted code = state done, dot_ok, owner_ok, kind parent_action,
+# answer = the exact action. Here a hand-made record; test_dot_approve.py runs the same flow through the real Approvals.
+def appr(action="pause_today", rid="r1", **kw):
+    rec = {"cls": "A", "state": "done", "dot_ok": True, "owner_ok": True, "kind": "parent_action", "answer": action, "codes": [{"exp": 5000, "used": True}]}
+    rec.update(kw)
+    return {rid: rec}
+
+
+AUDIT_KEYS = {"kind", "id", "action", "ok", "reason", "t"}
+
+# 8. pause then resume restores the EXACT previous value (a non-empty one, e.g. a grant of 30 min), the second undo is refused
+s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 30, "add": 15, "u": 15, "at": 99}
+before = snap(s["set"]["lim"])
+rc = PA.dot_run(req("pause_today"), s, DAY, 1000, appr("pause_today"))
+assert rc["ok"] is True and rc["status"] == "applied" and rc["undo"] == "resume_today", rc
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 7}, "paused: limit = what he played"
+rc = PA.dot_run(req("resume_today", id="r2"), s, DAY, 2000, appr("resume_today", rid="r2"))
+assert rc["ok"] is True and rc["status"] == "applied", rc
+assert s["set"]["lim"] == before, "the exact previous value is back"
+rc = PA.dot_run(req("resume_today", id="r3"), s, DAY, 3000, appr("resume_today", rid="r3"))
+assert rc["ok"] is False and rc["reason"] == "already_undone" and s["set"]["lim"] == before, rc
+assert PA.undo("r1", s, DAY, 4000)["reason"] == "already_undone"
+# pause twice (play goes on between), resume once: back to the value from before the FIRST pause (same model as MCP set.mcpPrev), all pauses undone
+s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 30, "add": 15}
+orig = snap(s["set"]["lim"])
+assert PA.dot_run(req("pause_today", id="p1"), s, DAY, 10, appr(rid="p1"))["ok"] is True
+s["time"][DAY] = 600
+assert PA.dot_run(req("pause_today", id="p2"), s, DAY, 20, appr(rid="p2"))["ok"] is True and s["set"]["lim"]["today"]["min"] == 10
+rc = PA.dot_run(req("resume_today", id="r5"), s, DAY, 30, appr("resume_today", rid="r5"))
+assert rc["ok"] is True and s["set"]["lim"] == orig, ("resume after two pauses must restore the value from before the first", s["set"]["lim"])
+rc = PA.dot_run(req("resume_today", id="r6"), s, DAY, 40, appr("resume_today", rid="r6"))
+assert rc["ok"] is False and rc["reason"] == "already_undone" and s["set"]["lim"] == orig, rc
+assert PA.undo("p1", s, DAY, 50)["reason"] == "already_undone" and PA.undo("p2", s, DAY, 50)["reason"] == "already_undone"
+assert s["set"]["pa_prev"] == {}, "no stale previous values left"
+s = fresh()
+rc = PA.dot_run(req("resume_today"), s, DAY, 1, appr("resume_today"))
+assert rc["ok"] is False and rc["reason"] == "nothing_to_resume" and s["set"]["lim"]["today"] is None
+print("ok pause/resume restores the exact value")
+
+# 9. no code, wrong code record, expired or unused code: nothing runs, the receipt says why and the status
+cases = [({}, "code_required", "refused"),
+         (appr(kind="merge_ok"), "code_required", "refused"),
+         (appr("resume_today"), "code_mismatch", "refused"),                              # the code was for another action
+         (appr(dot_ok=False), "code_required", "refused"),
+         (appr(owner_ok=False), "code_required", "refused"),
+         (appr(state="waiting", codes=[{"exp": 5000, "used": False}]), "awaiting_code", "sent"),
+         (appr(state="waiting", codes=[{"exp": 500, "used": False}]), "expired", "expired"),
+         (appr(state="closed"), "expired", "expired")]
+for ap, why, status in cases:
+    s = fresh(); before = snap(s)
+    rc = PA.dot_run(req("pause_today"), s, DAY, 1000, ap)
+    assert rc["ok"] is False and rc["reason"] == why and rc["status"] == status, (ap, rc)
+    assert s["set"]["lim"] == before["set"]["lim"], ap
+    assert len(s["set"]["audit"]) == 1 and s["set"]["audit"][0]["ok"] is False
+print("ok code gate")
+
+# 10. every other action is refused with a receipt reason and changes nothing, even WITH a counted code for it
+confirm = [("send_message", {"text": "hi"}), ("send_reminder", {"kind": "water", "in_minutes": 5}), ("change_plan", {"op": "drop", "mission": "m1"}),
+           ("skip_now", {}), ("grant_time", {"minutes": 15})]
+hard = ["pay_money", "set_password", "reset_login", "export_privacy", "delete_save", "delete_everything", "set_key", "wipe"]
+malformed = [None, 5, [], "pause_today", {"action": "pause_today"}, req("pause_today", extra=1), req("pause_today", {"min": 5}), req("pause_today", id="bad id!"),
+             req("pause_today", owner="someone-else"), req("pause_today", target="other-kid")]
+for r in [req(a, p) for a, p in confirm] + [req(a) for a in hard] + malformed:
+    s = fresh(); before = snap(s["set"]["lim"])
+    act = r.get("action") if isinstance(r, dict) else None
+    rc = PA.dot_run(r, s, DAY, 1000, appr(act if isinstance(act, str) else "x"))
+    assert rc["ok"] is False and rc["status"] == "refused" and rc["reason"] in ("unknown_action", "not_enabled", "bad_request", "bad_params", "owner_not_verified", "target_not_verified", "confirm_required"), (r, rc)
+    assert s["set"]["lim"] == before and s["set"].get("pa_prev") in (None, {}), r
+    assert len(s["set"]["audit"]) == 1 and s["set"]["audit"][0]["ok"] is False, r
+# #2330 the Dot route has only the two actions: every other catalog entry (pause_timed with minutes, next_by_topic) is refused even WITH a counted code for it
+for r in [req("pause_timed", {"minutes": 30}), req("next_by_topic", {"topic": "add"}), req("pause_timed", {"minutes": 30}, id="t2")]:
+    s = fresh(); before = snap(s["set"]["lim"])
+    rc = PA.dot_run(r, s, DAY, 1000, appr(r["action"], rid=r["id"]))
+    assert rc["ok"] is False and rc["reason"] == "not_enabled" and rc["status"] == "refused" and s["set"]["lim"] == before and "resume_at" not in s["set"]["lim"], (r["action"], rc)
+    assert len(s["set"]["audit"]) == 1 and s["set"]["audit"][0]["ok"] is False
+for a, _ in confirm:
+    assert PA.catalog()[a]["tier"] == "confirm" and PA.catalog()[a]["enabled"] is False
+print("ok other actions refused")
+
+# 11. replay: the same request id never runs twice
+s = fresh()
+assert PA.dot_run(req("pause_today"), s, DAY, 1, appr())["ok"] is True
+cp = snap(s["set"]["lim"])
+rc = PA.dot_run(req("pause_today"), s, DAY, 2, appr())
+assert rc["ok"] is False and rc["reason"] == "replay" and s["set"]["lim"] == cp
+print("ok dot replay")
+
+# 12. audit: one line per request (run or refused), only kind/id/action/ok/reason/t, no params, no kid data
+s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}
+PA.dot_run(req("pause_today", id="a1"), s, DAY, 10, appr(rid="a1"))
+PA.dot_run(req("send_message", {"text": "SECRET-WORDS"}, id="a2"), s, DAY, 11, appr("send_message", rid="a2"))
+PA.dot_run(req("pause_today", id="a3"), s, DAY, 12, {})
+PA.dot_run(req("resume_today", id="a4"), s, DAY, 13, appr("resume_today", rid="a4"))
+aud = s["set"]["audit"]
+assert [(a["kind"], a["id"], a["ok"]) for a in aud] == [("run", "a1", True), ("run", "a2", False), ("run", "a3", False), ("undo", "a1", True), ("run", "a4", True)], aud
+assert all(set(a) == AUDIT_KEYS for a in aud), aud
+assert "SECRET-WORDS" not in repr(aud) and "99" not in repr(aud), "no params, no kid data in the audit"
+assert PA.receipt_status(aud, "a1") == "applied" and PA.receipt_status(aud, "a3") == "refused" and PA.receipt_status(aud, "zz") == "unknown"
+print("ok audit")
+
+# 13. the two Python files of this slice hold no key shape (the kid name is covered by the kidname workflow / name_guard on the PR commits)
+for f in ("parent_actions.py", "test_parent_actions.py"):
+    txt = (Path(__file__).resolve().parent / f).read_text(encoding="utf-8")
+    assert not re.search(r"(sk-[A-Za-z0-9]{16,}|xox[abp]-|ghp_[A-Za-z0-9]{20,}|Bearer [A-Za-z0-9]{20,}|AKIA[0-9A-Z]{12,})", txt), f
+# 14. #2399 timed pause: resumes by itself at the set time (synthetic clock), exact undo ends it early
 T0 = 10000
 s = fresh(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}      # a value that exists before: undo must put it back
 rc = PA.execute(req("pause_timed", {"minutes": 30}), s, day=DAY, now=T0)
@@ -112,7 +220,7 @@ for bad in [0, 241, "30", None, 1.5, True]:
     assert s["set"]["lim"]["today"] is None
 print("ok timed pause")
 
-# 9. #2399 next by topic: picks a mission of that topic; an unknown topic is refused with a reason
+# 15. #2399 next by topic: picks a mission of that topic; an unknown topic is refused with a reason
 def plan_state():
     s = fresh()
     s["topics"] = {"add": ["a1", "a2"], "shapes": ["s1"]}
@@ -134,7 +242,7 @@ rc = PA.execute(req("next_by_topic", {"topic": "add"}), s, day=DAY, now=2, confi
 assert rc["ok"] is False and rc["reason"] == "no_mission_left"
 print("ok next by topic")
 
-# 10. #2399 plan preview changes nothing; applying gives the same plan as the preview
+# 16. #2399 plan preview changes nothing; applying gives the same plan as the preview
 s = plan_state(); before = snap(s)
 pv = PA.preview(req("next_by_topic", {"topic": "shapes"}), s, day=DAY, now=5)
 assert pv["ok"] is True and pv["plan"][0] == "s1" and s == before, "preview must not touch the state (audit included)"
@@ -146,7 +254,7 @@ assert PA.preview(req("pause_timed", {"minutes": 5}), fresh(), day=DAY, now=5)["
 print("ok plan preview")
 
 # 11. nothing else got enabled by accident
-assert sorted(k for k, e in PA.catalog().items() if e["enabled"]) == ["next_by_topic", "pause_timed", "pause_today"]
+assert sorted(k for k, e in PA.catalog().items() if e["enabled"]) == ["next_by_topic", "pause_timed", "pause_today", "resume_today"]
 
 # 9. #2397 one typed catalog: every MCP tool is a catalog entry and the reverse; every maps_to is an MCP tool or a real panel action
 bad = PA.check()

@@ -3,7 +3,7 @@
    Revoke = set a new MCP_TOKEN secret (and redeploy): the old one is dead at once. The token is never accepted in a URL.
    Read tools: get_day_summary, get_play_log, get_progress (only whitelisted fields of the save: never the parent password, the family id or any key).
    Write tools = only what the parent panel can already do: send_message, send_reminder (set.rem), change_plan (set.pc command, same format as the panel),
-   pause_today / resume_today (set.lim.today). No delete tool. Each write is appended to set.mcpLog (newest 30; shown in the parent panel under the reminder tab).
+   pause_today / resume_today (set.lim.today; resume restores the previous value, #2330). No delete tool. Each write is appended to set.mcpLog (newest 30; shown in the parent panel under the reminder tab).
    Limits per token: MCP_RATE calls/minute (60), MCP_WRITES writes/hour (60); counters live in the worker instance. */
 const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'];
 const mcpCnt=new Map();
@@ -45,7 +45,10 @@ async function mcpWrite(name,a,env,tokH){if(!mcpHit('w'+tokH,+env.MCP_WRITES||60
   const day=evDay(now,await mcpTz(env)),c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:op,d:day,t:now,to:'kid',by:'ai'};if(need)c.a=a.mission;
   set.pc=[...(Array.isArray(set.pc)?set.pc:[]).filter(x=>x&&x.d===day),c].slice(-40);note=op+(need?' '+a.mission:'');}
  else if(name==='pause_today'||name==='resume_today'){const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
-  l.today=name==='pause_today'?{d:day,min:Math.floor((+((s.time||{})[day])||0)/60)}:null;}
+  /* #2330 resume puts back the EXACT value that was there before the first pause of today (kept in set.mcpPrev), once; no pause of today to undo = an error, nothing changes */
+  const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;
+  if(name==='pause_today'){if(!pv)set.mcpPrev={d:day,v:l.today===undefined?null:l.today};l.today={d:day,min:Math.floor((+((s.time||{})[day])||0)/60)};}
+  else{if(!pv)return mcpT('nothing to resume: no pause_today of today to undo',1);l.today=pv.v;delete set.mcpPrev;}}
  else return null;
  set.mcpLog=[...(Array.isArray(set.mcpLog)?set.mcpLog:[]),{t:now,tool:name,x:note.slice(0,120)}].slice(-30);
  s.setT=Math.max(now,(+s.setT||0)+1);await famWrite(env,JSON.stringify(s),await famEnforced(env));return mcpT({ok:true});}
