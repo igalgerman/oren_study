@@ -119,44 +119,44 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
-    if len(task) > MAX_TASK_CHARS:                               # #2543: never hand the OS a command line it refuses
-        note_toolong(n)
-        return {"ok": False, "session": "", "url": "", "error": f"TOOLONG: prompt is {len(task)} chars (limit {MAX_TASK_CHARS}); skipped for #{n} only", "toolong": True}
-    task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
+    fixed = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
+    task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
         try: starts.take(n, name)
         except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
-    rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
-                   BASH, "-c", start_command(model, effort), CLAUDE, task])   # model: #303
+    rc, out = run([*fixed, task])                                # model: #303
     if rc:
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
-# #2543: the prompt is an argv entry of the cloud CLI; Windows cuts the command line near 32767 chars ('The command line is too long').
-# A longer prompt is refused for THAT issue only (no cloud pause for the others); the caller runs it locally or leaves it in the queue.
-MAX_TASK_CHARS = 30000
-TOOLONG_HOLD_S = 6 * 3600
+# #2570: the WHOLE `hc run ... bash -c <start> claude <prompt>` line must fit cmd.exe's limit (8191 chars; #2354 was refused with
+# 'The command line is too long'). The prompt gets what is left after the fixed part and a margin for the quotes Windows adds.
+# `cloud_prompt_max` in config.toml overrides the line limit.
+MAX_CMD_CHARS = int(CFG.get("cloud_prompt_max", 8191))
+CMD_MARGIN = 200
+MIN_TASK_CHARS = 1000
 
-def _toolong_file(): return RUNS / "toolong.json"
+def task_budget(fixed):
+    """#2570: chars left for the prompt on a command line whose other argv entries are `fixed` (never under MIN_TASK_CHARS)."""
+    return max(MIN_TASK_CHARS, MAX_CMD_CHARS - len(" ".join(fixed)) - 1 - CMD_MARGIN)
 
-def toolong_skipped(n, now=None):
-    """#2543: True while issue n is held out of cloud starts because its prompt was too long."""
-    import time
-    now = time.time() if now is None else now
-    try: return now - float(json.loads(_toolong_file().read_text(encoding="utf-8")).get(str(n), -TOOLONG_HOLD_S)) < TOOLONG_HOLD_S
-    except (OSError, ValueError, TypeError, AttributeError): return False
-
-def note_toolong(n, now=None):
-    import time
-    try:
-        try: d = json.loads(_toolong_file().read_text(encoding="utf-8"))
-        except (OSError, ValueError): d = {}
-        d[str(n)] = time.time() if now is None else now
-        RUNS.mkdir(parents=True, exist_ok=True); _toolong_file().write_text(json.dumps(d), encoding="utf-8")
-    except OSError: pass
+def cap_prompt(task, limit):
+    """#2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and the
+    RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000).
+    The real `claude --cloud` accepts the prompt only as its argument (stdin: '--cloud requires a description', #2575): shortened, not moved."""
+    if len(task) <= limit: return task
+    keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
+    mid = task[keep_head:len(task) - keep_tail]
+    marks, used = [], 0
+    for l in (l.strip()[:300] for l in mid.splitlines() if re.match(r"\s*(RESULT|VERDICT|QUESTION):", l)):
+        if used + len(l) + 1 > room: break
+        marks.append(l); used += len(l) + 1
+    return (f"{task[:keep_head]}\n[#2570: {len(mid)} chars left out of the middle; kept: its RESULT/VERDICT/QUESTION lines]\n"
+            + "\n".join(marks) + "\n" + task[len(task) - keep_tail:])
 
 START_WAIT_S = 180      # #1237: how long the window may stay empty after `hc wait` before a start counts as failed
 START_POLL_S = 5

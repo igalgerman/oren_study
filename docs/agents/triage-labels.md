@@ -47,3 +47,6 @@ The runner starts `express`, then P0 (any tier), then tier 1→3, then bugs, the
 
 ## Owner-reported bugs (#1626)
 The inbox adds the label `owner-reported` to a bug the owner reported himself. Its worker lists ALL causes it found in ONE issue comment line `CAUSES: <n> (<cause>; <cause>)` and shows the REPORTED symptom gone; its reviewer gives FIX when either is missing (both prompts say it: `runner.ACCEPT`, `runner.REVIEW_REPORT`). The closing check (#1343, `runner.finish_issue`) closes it only with that line AND the `LIVE:` proof (docs/tooling issues are exempt from LIVE, not from the cause list); with no line the issue is reopened and goes back to a worker. Test: `tools/runner/test_runner.py` (#1626).
+
+## Inbox for the dot's add_task (#2354)
+`needs-triage` IS the Inbox for an issue made by the dot's `ADD TASK` (`tools/file.py issue --label needs-triage`): the inbox role gives it a P-level, an Acceptance list and a lane, then swaps it for `ready-for-agent`. No separate inbox entry exists. Each request id -> issue number -> label state is kept in the private `intake_trace.json` (`tools/runner/intake_trace.py`), the sender gets a `Receipt: request <id> -> #<n> (needs-triage)` line, and an issue from a request with neither `needs-triage` nor `ready-for-agent` for 30 min gets ONE alarm (inspector + dot).

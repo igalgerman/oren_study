@@ -151,6 +151,7 @@ usage_underuse_pct = 94         # UNDERUSE: week + (b*N_hi + b0)*H below this = 
 usage_behind_ratio = 0.5        # BEHIND: actual burn over usage_behind_h below this share of need
 usage_behind_h = 3
 usage_overuse_pct = 100         # OVERUSE: projected week % at the reset at or above this
+usage_slope_h = 8               # #2579: the projection slope window in hours (the recent slope, not the whole burst); 24 = the old window
 
 # #800: trusted authors of control lines (trust.py)
 owner_login = "igalgerman"
