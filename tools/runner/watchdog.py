@@ -654,13 +654,6 @@ def todo_tick():
     try: owner_apply.tick(todo=owner_apply._todo); BO.ok("owner_apply", alert=tell)
     except subprocess.TimeoutExpired as e: BO.failed("owner_apply", alert=tell)
 
-_beat = {}
-def pc_beat_tick():
-    """#1701: publish the PC beat (repo variable PC_BEAT_TS) every ~5 min for the cloud idle alarm; a failed write never breaks the tick."""
-    global _beat
-    import pc_beat; importlib.reload(pc_beat)
-    _beat = pc_beat.tick(time.time(), _beat, pc_beat.gh_write, pc_beat.repo(R.CFG), R.CFG.get("pc_beat_var", "PC_BEAT_TS"), log)
-
 def disk_tick():
     """#1863: free-disk check (diskwatch.py, no model): warning line, ONE owner alarm below disk_alarm_gb, stop-lanes below disk_stop_gb."""
     import diskwatch; diskwatch.tick(cfg=R.CFG, log=log)
@@ -1204,7 +1197,6 @@ def tick():
         step("console_state_tick", console_state_tick)  # #888
         step("console_now_tick", console_now_tick)  # #880
         step("resume_tick", resume_tick)
-        step("pc_beat_tick", pc_beat_tick)      # #1701
         step("disk_tick", disk_tick)            # #1863
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)

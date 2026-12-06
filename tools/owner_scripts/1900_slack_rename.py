@@ -7,6 +7,7 @@ Agents never run it. The old prefix is found by itself from the channel list (th
 Run from the repo root: python3 tools/owner_scripts/1900_slack_rename.py [--check|--undo]"""
 import argparse, json, sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
 def main(argv, conf=None, api=None):
     """-> 0 done / already done / check, 1 nothing changed (reason printed). The arguments are parsed FIRST (an unknown flag = exit 2 from argparse, no import, no change)."""
@@ -33,7 +34,7 @@ def main(argv, conf=None, api=None):
     bk = home / "rename_backup.json"; bk.write_text(json.dumps([{"id": c, "name": x} for c, x, _y, _s in todo]), encoding="utf-8"); print("Backup:", bk)
     B.run_rename(api, src, dst, dot_id=getattr(conf, "dot_channel", "") or "", apply=True)
     if not a.undo and not (home / "old_prefix").exists(): (home / "old_prefix").write_text(old + "\n", encoding="utf-8")      # kept for --undo and the bridge's restart net (private folder, never the repo)
-    print(f"Done: {len(todo)} renamed. Undo: python3 tools/owner_scripts/1900_slack_rename.py {'' if a.undo else '--undo'}".rstrip()); return 0
+    print(f"Done: {len(todo)} renamed. Undo: {_py.cmd("tools/owner_scripts/1900_slack_rename.py")} {'' if a.undo else '--undo'}".rstrip()); return 0
 
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)

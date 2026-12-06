@@ -11,6 +11,7 @@ Run from the repo root: python3 tools/owner_scripts/2091_dot_read_key.py [--chec
 The key goes only to this terminal: never Slack, never a file, never a log, never the repo."""
 import argparse, json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
 NAME = "DOT_READ_KEY"
 ACC = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "4c3b50ff49c164a76d735099e5d0e932")
@@ -86,14 +87,14 @@ def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=No
     if st != 200: out("Could not set the secret (HTTP %s%s). Nothing changed." % (st, err_text(d))); return 1
     pend.parent.mkdir(parents=True, exist_ok=True); pend.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "note": "secret set, key not yet shown; a plain rerun makes a new key"}), encoding="utf-8")
     if not redeploy(dispatch or dispatch_deploy, lambda: live("GET", "/api/log/raw?n=1", {"Authorization": "Bearer " + key}) == 200, wait, tries, out):
-        out("The secret is set but the redeploy did not finish. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke (or deploy by hand, see the step above, then run --check). The key was NOT shown. Or just run this script again: it makes a new key and tries the redeploy again."); return 2
+        out("The secret is set but the redeploy did not finish. Undo: " + _py.cmd("tools/owner_scripts/2091_dot_read_key.py --revoke") + " (or deploy by hand, see the step above, then run --check). The key was NOT shown. Or just run this script again: it makes a new key and tries the redeploy again."); return 2
     bad = verify(live, key)
     if bad:
-        out("VERIFY FAILED: %s. The key was NOT shown. Undo: python3 tools/owner_scripts/2091_dot_read_key.py --revoke" % bad); return 2
+        out(("VERIFY FAILED: %s. The key was NOT shown. Undo: " + _py.cmd("tools/owner_scripts/2091_dot_read_key.py --revoke") + "") % bad); return 2
     out("Verified on the live site: read 200, write refused 403, /api/mcp refused 403, key in the URL refused 401.")
     out("-" * 60); out("DOT_READ_KEY (shown ONCE; paste it into the dot tool settings, header Authorization: Bearer <key> or x-dot-key):"); out(key); out("-" * 60)
     pend.unlink(missing_ok=True)
-    out("Not in Slack, not in a file, not in the repo. Undo / revoke: python3 tools/owner_scripts/2091_dot_read_key.py --revoke")
+    out("Not in Slack, not in a file, not in the repo. Undo / revoke: " + _py.cmd("tools/owner_scripts/2091_dot_read_key.py --revoke") + "")
     return 0
 
 def marker(home): return Path(home or HOME) / "pending" / "2091_dot_read_key.pending"

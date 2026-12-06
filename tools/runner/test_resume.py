@@ -138,7 +138,7 @@ _names = ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_or
           "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows", "live_proof")
 _saved = {k: getattr(r, k) for k in _names}
 def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None):
-    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0}
+    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": []}
     ts = list(tests or [])
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
     def _gh(*a, **k):
@@ -146,7 +146,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
         if prview and a[:2] == ("pr", "view"): return 0, json.dumps({k_: v_ for k_, v_ in prview.items() if k_ in a[a.index("--json") + 1].split(",")})
         return 0, "sha1"
     r.gh = _gh
-    r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+    r.run = lambda *a, **k: (0, ""); r.stat = lambda n_, lane, ev, **k: calls["stat"].append(ev); r.set_where = lambda *a: None
     r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
     r.set_labels = lambda n, add=(), remove=(): calls["labels"].append((tuple(add), tuple(remove)))
     r.find_pr = lambda n: 99; r.branch_of = lambda n: f"lane/{n}"
@@ -179,7 +179,7 @@ assert res.startswith("BLOCKED") and c["worker"] == c["review"] == 0 and len(c["
 assert not any("ready-for-human" in a for a, _ in c["labels"]) and any("needs-orchestrator" in a for a, _ in c["labels"]), c["labels"]   # never the owner
 print("ok process resumes at review / fix / merge / resolve; conflicts -> needs-orchestrator")
 
-# #618: review -> test -> merge for T1+ (no TEST line = T2); T0 skips the tester; a tester FAIL goes back to the worker like a RED review
+# #618: review -> test -> merge for T2+; T1 skips it like T0 (#2481) (no TEST line = T2); T0 skips the tester; a tester FAIL goes back to the worker like a RED review
 res, c = e2e(618, "review", ["TEST: T0\nVERDICT: PASS"], [(0, "")])
 assert res.startswith("DONE") and c["test"] == [], (res, c)
 res, c = e2e(619, "review", ["VERDICT: PASS"], [(0, "")])
@@ -188,15 +188,21 @@ res, c = e2e(620, "review", ["TEST: T3\nVERDICT: PASS-NOTES name", "TEST: T3\nVE
              tests=["TEST: FAIL parent +10 min -> kid still locked", "TEST: PASS"])
 assert res.startswith("DONE") and c["test"] == ["T3", "T3"] and c["fix"] == 1 and c["review"] == 2, (res, c)
 assert "parent +10 min" in c["fixtext"][0] and "VERDICT: FIX" in c["fixtext"][0], c["fixtext"]
-res, c = e2e(621, "review", ["TEST: T1\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 3)
+res, c = e2e(621, "review", ["TEST: T2\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 3)
 assert res.startswith("BLOCKED") and c["fix"] == 2 and "still RED" in res, (res, c)                    # same #303 limit as a RED review
+# #2481: a skipped tester (T0, T1) logs test_skip (not a tester run for usage_monitor); T2 logs test_pass
+for nn, lv, ev in ((640, "T0", "test_skip"), (641, "T1", "test_skip"), (642, "T2", "test_pass")):
+    res, c = e2e(nn, "review", [f"TEST: {lv}\nVERDICT: PASS"], [(0, "")])
+    assert res.startswith("DONE") and ev in c["stat"] and ("test_pass" in c["stat"]) == (lv == "T2"), (lv, c["stat"])
+    res, c = e2e(nn + 10, "merge", [], [(0, "")], stored=f"TEST: {lv}\nVERDICT: PASS")
+    assert res.startswith("DONE") and ev in c["stat"] and ("test_pass" in c["stat"]) == (lv == "T2"), (lv, c["stat"], "auto-resume")
 print("ok #618 review -> test -> merge; T0 skips; tester FAIL -> fix loop")
 
 # #618 (review of PR #620): a blocked issue resumed at merge never reaches ci_integrate without a TEST: PASS for its head
 res, c = e2e(622, "merge", ["TEST: T2\nVERDICT: PASS"], [(0, "")], tests=["TEST: FAIL skip does nothing", "TEST: PASS"])
 assert res.startswith("DONE") and c["test"] == ["T2", "T2"] and c["fix"] == 1 and c["review"] == 1, (res, c)   # gate -> fix -> re-review -> test -> merge
 assert "skip does nothing" in c["fixtext"][0], c["fixtext"]
-res, c = e2e(623, "merge", ["TEST: T1\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 4)
+res, c = e2e(623, "merge", ["TEST: T2\nVERDICT: PASS"] * 3, [(0, "")], tests=["TEST: FAIL a"] * 4)
 assert res.startswith("BLOCKED") and c["ci"] == 0, (res, c)                        # never reached ci_integrate
 # auto_resume after the tester FAILed: the head's TEST: FAIL -> resume at fix (not merge), with the repro as the red verdict
 log, kw = fakes(lambda n: _i)

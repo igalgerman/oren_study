@@ -1,7 +1,7 @@
 """#862 the ONE rule module for 'is this PR ready to merge' that the runner side (watchdog mergegap, runner wait) and the merge workflow
 (.github/workflows/merge.yml -> tools/runner/merge.py --pr n) share, so the rules live once. Pure functions on `gh pr view --json` data.
   review_refusal(pj): why a PR is NOT ready ('' = ready): not draft, no conflict, VERDICT PASS / PASS-NOTES for the head from a trusted author
-    (#800), `TEST: PASS` for T1+ (#618), every check green (the merge workflow's own run is ignored).
+    (#800), `TEST: PASS` for T2+ (#618), every check green (the merge workflow's own run is ignored).
   where(cfg): `merge_where` of config.toml: "pc" (default) = the runner on the PC merges as before; "actions" = the merge workflow merges.
 The label / owner-gate rules stay in runner.merge_block (the one guard, #636); merge.py runs both."""
 import sys
