@@ -212,6 +212,14 @@
    "reason": "secret",
    "secret": true,
    "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "2596",
+   "file": "2596_fast_local.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-06T18:00:00Z"
   }
  ]
 }
