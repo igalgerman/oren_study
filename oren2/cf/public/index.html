@@ -6917,7 +6917,11 @@ function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3
 function finish(id,score,stars,extra){if(cur){cur.stop();cur=null;}T.setKey(null);const a=A();if(!brk)adapt(id,stars);/* #426: no records, the stars are the reward */
   a.plays=(a.plays|0)+1;const sec=AT&&AT.id===id?Math.min(7200,Math.max(0,Math.round((Date.now()-AT.t)/1000))):0;if(O.track)O.track('mend',{m:'arc-'+id,dur:sec,st:stars,sc:score|0});/* #1073 the end of the game: its length, stars, score */T.record('arc-'+id,stars,{b:score,sec});AT=null;
   if(brk){T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:brkEnd});return;}/* #428 a break: one round, then back to the story */
-  T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:()=>openArcade(),again:()=>start(id)});}
+  /* #2391 practice is offered after a loss only (one star): "again" then starts an obstacles-only round, "continue" skips it (no new button) */
+  const pr=PRACTICE[id]&&stars<=1;
+  T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,extra:pr?`<div class="sub">${PRQ}</div>`:'',stars,gems:0,back:()=>openArcade(),again:()=>pr?PRACTICE[id]():start(id,true)});
+  if(pr){try{O.say(PRQ);}catch(e){}}}   /* the offer is spoken too: a child who cannot read yet hears it */
+const PRACTICE={};const PRQ='רוֹצֶה לְהִתְאַמֵּן עַל הַמִּכְשׁוֹלִים?';T.addSay&&T.addSay([PRQ]);
 /* #351 difficulty: a level 0..CAP per game (not the record). 3 stars -> one step up, 1 star -> one step down; wider numbers (1-20) only after 3 good rounds in a row */
 const CAP=4;
 const tune=id=>{const a=A(),l=brk?0:Math.max(0,Math.min(CAP,(a.lv||{})[id]|0)),w=!brk&&((a.gr||{})[id]|0)>=3;/* #428 a break round: the calm base level */
@@ -7161,14 +7165,14 @@ window.__tower={TW,TWL,twMake,twStep,twFriend};
 const RUN={balloon,soccer,basket,swim,mole,frog,tower};
 /* #667 a game in its own pack file adds its cabinet here (pinball.js) */
 T.arcAdd=(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);};
-T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;}};
-function start(id){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id]();}
+T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
+function start(id,again){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id](!!again);}
 /* #428 a short break in the day's path: ONE round of the game the friend picked, then next() (back to the story) */
 let brk=null;
 function brkEnd(){const n=brk&&brk.next;brk=null;if(n)n();}
 function breakRound(id,next){id=G(id)?id:GAMES[0].id;brk={next:next||O.showMap,id};start(id);}
 /* pack games (chase.js) join the hall through this small kit */
-T.arcReg=(g,fn)=>{if(!G(g.id)){GAMES.push(g);RUN[g.id]=fn;}};T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;}};
+T.arcReg=(g,fn)=>{if(!G(g.id)){GAMES.push(g);RUN[g.id]=fn;}};T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
 T.arcBreak=breakRound;T.arcGames=GAMES;
 /* #668 a pack file adds its own cabinet: T.arcPack.add(gameInfo, run) (airhockey.js) */
 T.arcPack={add:(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);},frame,countdown,finish,tune,setCur:c=>{cur=c;}};
@@ -7183,7 +7187,9 @@ const RULE='🏃 קְפֹץ מֵעַל הָאֲבָנִים, הִתְכּוֹפ�
 const SAY='קְפֹץ מֵעַל הָאֲבָנִים, הִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים, וַאֲסֹף כּוֹכָבִים';
 T.addChoices&&T.addChoices([GAME.n]);T.addSay&&T.addSay([SAY+'.']);   /* #266 for pregen */
 const PX=.18,ROUND=36000,JUMP=760,DUCK=650;   /* player x (fraction of the width), round ms, jump ms, duck ms */
-function run(){const K=T.arcKit,F=K.frame('runner');const t=K.tune('runner');
+/* #2391 the intro (the rule line, spoken, and the 3-2-1) plays once; later rounds (again, practice) start at once */
+let introSeen=false;const PRACTICE_MS=14000;
+function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSeen;introSeen=true;const t=K.tune('runner');
   const SPEED=.2*(1+t.lv*.07);   /* field widths per second: calm base, the level (0..4) is the hard cap (#351) */
   const GAPMS=2300-t.lv*80;
   F.field.classList.add('runf');
@@ -7200,7 +7206,7 @@ function run(){const K=T.arcKit,F=K.frame('runner');const t=K.tune('runner');
   T.setKey(e=>{if(e.key===' '||e.key==='ArrowUp'||e.key==='w'){e.preventDefault();jump();}else if(e.key==='ArrowDown'||e.key==='s'){e.preventDefault();duck();}});
   const add=(kind,y)=>{const el=h('div','rn-i '+kind+(y?' hi':''),kind==='star'?'⭐':'');F.field.appendChild(el);items.push({kind,y:y|0,x:1.08,el});};
   const make=()=>{seq++;const r=seq%4;   /* rock, stars, branch, stars: always fair and slow */
-    if(r===1)add('rock');else if(r===3)add('bar');else{const hi=seq%8===2?1:0;for(let i=0;i<3;i++){add('star',hi);items[items.length-1].x+=i*.07;}}};
+    if(r===1)add('rock');else if(r===3)add('bar');else if(practice){add(seq%8===2?'rock':'bar');}else{const hi=seq%8===2?1:0;for(let i=0;i<3;i++){add('star',hi);items[items.length-1].x+=i*.07;}}};
   const sync=()=>{me.style.bottom=`calc(18% + ${(hgt()*46).toFixed(1)}%)`;
     items.forEach(o=>{o.el.style.left=(o.x*100)+'%';});};
   const step=ms=>{clock+=ms;if(jt>=0){jt+=ms;if(jt>=JUMP)jt=-1;}if(dt_>=0){dt_+=ms;if(dt_>=DUCK){dt_=-1;me.classList.remove('duck');}}if(inv>0)inv-=ms;
@@ -7216,15 +7222,19 @@ function run(){const K=T.arcKit,F=K.frame('runner');const t=K.tune('runner');
   const GAMEMS=()=>GAPMS;
   function bump(o){o.done=1;hits++;inv=1100;sfx.no();me.classList.add('oops');setTimeout(()=>me.classList.remove('oops'),D(500));}   /* calm: a stumble costs nothing but a moment */
   const loop=now=>{if(!alive||!F.field.isConnected){alive=false;return;}if(O.paused){last=now;requestAnimationFrame(loop);return;}
-    const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=ROUND){done();return;}requestAnimationFrame(loop);};
-  function done(){if(!alive)return;alive=false;const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
+    const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=(practice?PRACTICE_MS:ROUND)){done();return;}requestAnimationFrame(loop);};
+  function done(){if(!alive)return;alive=false;if(practice){if(O.evMission)O.evMission('arc-runner');run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
   /* test + no-hands helper: the next thing ahead is answered the right way */
   const hit=()=>{const o=items.filter(x=>!x.done&&x.x>PX&&x.x<PX+.2).sort((a,b)=>a.x-b.x)[0];if(!o)return;if(o.kind==='rock'&&o.x<PX+.12)jump();else if(o.kind==='bar'&&o.x<PX+.12)duck();else if(o.kind==='star'&&o.y&&o.x<PX+.1)jump();};
   K.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)stars=sc;done();},hit,get score(){return stars;}});
-  F.rule(RULE,SAY);sync();
-  K.countdown(F,()=>{last=performance.now();requestAnimationFrame(loop);});
-  window.__run={jump,duck,get state(){return {h:hgt(),jumping:jt>=0,ducking:dt_>=0,stars,hits,items:items.length,alive,clock,speed:SPEED};}};}
-T.arcAdd(GAME,run);
+  F.rule(practice?PRACTICE_RULE:RULE,intro||practice?(practice?PRACTICE_SAY:SAY):null);sync();
+  const go=()=>{last=performance.now();requestAnimationFrame(loop);};if(intro)K.countdown(F,go);else go();
+  window.__run={practice:!!practice,intro,jump,duck,get state(){return {h:hgt(),jumping:jt>=0,ducking:dt_>=0,stars,hits,items:items.length,alive,clock,speed:SPEED};}};}
+const PRACTICE_RULE='🏃 מִתְאַמְּנִים: קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים!';
+const PRACTICE_SAY='מִתְאַמְּנִים. קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים';
+T.addSay&&T.addSay([PRACTICE_SAY+'.']);
+T.arcAdd(GAME,again=>{if(!again)introSeen=false;run();});   /* every visit from the hall plays the intro; only again and practice skip it */
+if(T.arcKit&&T.arcKit.practice)T.arcKit.practice.runner=()=>run(true);   /* #2391 offered after a loss only (arcade.js finish) */
 })();
 
 /* ===== 🌳 JUMP WORLD (#669 #997, design docs/design/669-jump-world.md): a calm side-scrolling meadow. Walk, jump over the pits, reach the three numbered doors:
@@ -10862,6 +10872,10 @@ function hlPair(lv,rnd=Math.random){const [lo,hi]=HLGAP[Math.min(HLGAP.length,Ma
 const COPY=[[[0,1],[0,1,2],[0,2],[0,1,2]],[[0,1,2],[0,1,1.5],[0,.5,1.5],[0,1,3]],[[0,1,2,3],[0,.5,1,2],[0,1,1.5,2.5],[0,1,2,2.5]]];
 /* right when he taps as many times as the friend and every tap is within tol (ms) of the rhythm, counted from his first tap */
 function copyJudge(on,taps,tol){if(!taps||taps.length!==on.length)return false;return on.every((o,k)=>Math.abs((taps[k]-taps[0])-(o-on[0]))<tol);}
+/* #2391 the same judgement, said as a word: 'ok' · 'early' (his taps came too soon after each other) · 'late' (too slow) · 'count' (not the same number of taps).
+   Only the tap times are looked at; nothing is recorded (no microphone, no audio is stored). */
+function copyFeel(on,taps,tol){if(!taps||taps.length!==on.length)return 'count';if(copyJudge(on,taps,tol))return 'ok';
+  const d=on.reduce((a,o,k)=>a+((taps[k]-taps[0])-(o-on[0])),0);return d<0?'early':'late';}
 /* color memory: 4 keys (do re mi sol); 'ok' = all repeated, 'more' = right so far, 'bad' = a wrong key */
 const MEMKEYS=[0,1,2,4];
 function memCheck(seq,taps){for(let k=0;k<taps.length;k++)if(taps[k]!==seq[k])return 'bad';return taps.length>=seq.length?'ok':'more';}
@@ -10873,7 +10887,7 @@ function songPlan(notes){let at=0;return notes.map((n,k)=>{if(k)at+=Math.min(.9,
 /* #1078 ear training, the high/low levels: the pitch gap (semitones) of the second sound; the first level is the easiest (nearly an octave), the later one is fine */
 const EARGAP={'hl-big':[10,12],'hl-small':[2,4]};
 const GOOD=3;   /* good play rounds that open the theory */
-const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
+const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,copyFeel,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.MUSIC2={ENG};
@@ -11017,10 +11031,10 @@ const KIND={
     const demo=()=>{phase='demo';taps=[];clearTimeout(idle);again.disabled=true;[...dots.children].forEach(d=>d.className='');msg.textContent='הַקְשֵׁב...';
       on.forEach((o,j)=>later(()=>{bump();dot(j,'on');},o*beat));
       later(()=>{phase='tap';again.disabled=false;[...dots.children].forEach(d=>d.className='');msg.textContent='עַכְשָׁו אַתָּה!';},on[on.length-1]*beat+beat);};
-    const judge=()=>{clearTimeout(idle);if(phase!=='tap')return;phase='judge';const good=copyJudge(on.map(o=>o*D(beat)),taps,Math.max(60,D(280)));
+    const judge=()=>{clearTimeout(idle);if(phase!=='tap')return;phase='judge';const feel=copyFeel(on.map(o=>o*D(beat)),taps,Math.max(60,D(280))),good=feel==='ok';
       if(good){msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';sfx.ok(tries);done(tries,!tries,dr);return;}
       tries++;sfx.no();if(tries>=2){msg.textContent='לֹא נוֹרָא, נַמְשִׁיךְ.';done(2,false,null);return;}
-      msg.textContent='כִּמְעַט! הַקְשֵׁב שׁוּב.';later(demo,1200);};
+      msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מֻקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=setTimeout(()=>{if(wrap.isConnected)judge();},D(3*beat));};
@@ -16161,6 +16175,18 @@ function sugSec(box,sec){const days=[...Array(7)].map((_,i)=>DL.rows(dayAt(i)));
     if(x.k==='easy'){const id=openOf(x.tp);if(id&&(id==='math'||T.ACT[id])&&!cmds().some(c=>c.k==='know'&&c.a===id))bt('הוא כבר יודע',()=>P.send('know',id));}
     if(x.k==='miss'&&d&&!openOf(x.tp)){const id=pickOf(x.tp,d);if(id)bt('+ להוסיף להיום',()=>P.send('add',id));}
     s.appendChild(r);});}
+/* #2391 private parent lines for one day, only from numbers the day log already holds (no new collection, nothing sent anywhere):
+   repeats = finished lines of the same mission beyond the first (he chose "again"); help = the help taps on his lines; both null (shown "לא ידוע") when the data is missing;
+   next = the first suggestion of P.suggest (or null). Pure: the tests call it with synthetic rows. */
+P.priv=(rows,week,tops)=>{const R=(rows||[]).filter(e=>e&&!'pxsfbhkl'.includes(e[6]));
+  const done={};R.filter(e=>e[6]==='c').forEach(e=>{done[e[1]]=(done[e[1]]|0)+1;});
+  const rep=R.length?Object.values(done).reduce((a,n)=>a+Math.max(0,n-1),0):null;
+  const hv=R.filter(e=>typeof e[5]==='number');const help=hv.length?hv.reduce((a,e)=>a+e[5],0):null;
+  const sg=P.suggest(week||[],tops||[]);return {rep,help,next:sg.length?sg[0]:null};};
+function privSec(box,d,sec){const pool=T.dailyPool();const tops=Object.keys(TOP).filter(tp=>tp==='math'?!!(T.nextLevel&&T.nextLevel()):pool.some(id=>topOf(id)===tp));
+  const v=P.priv(DL.rows(d),[...Array(7)].map((_,i)=>DL.rows(dayAt(i))),tops);const UN='לא ידוע';
+  const row=(n,c)=>`<div class="prow"><span class="pn">${n}</span><span class="pc">${c}</span></div>`;
+  const s=sec(box,'חזרות ועזרה',row('חזרות',v.rep==null?UN:v.rep)+row('עזרה',v.help==null?UN:'×'+v.help)+row('ההצעה הבאה',v.next?`${TOP[v.next.tp]} — ${SUG[v.next.k]}`:UN));s.classList.add('pdpriv');}
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
 /* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */
@@ -16199,7 +16225,7 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
   askRow(box,d);
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
-  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
+  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);privSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};
 })();
 
