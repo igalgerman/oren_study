@@ -134,6 +134,12 @@ const path = require('path');
       ok('todo api: the same slug in two repos is two rows (keys unique across repos)', sq.prepare("SELECT COUNT(*) n FROM todos WHERE key LIKE '%:s'").get().n === 2);
       const lst = await (await td('todos', null, 'rk', 'GET')).json();
       ok('todo api: list with the read key; steps come back as an array; the reserved column "check" works', lst.todos.length === 4 && Array.isArray(lst.todos[0].steps_he) && lst.todos.some(x => x.check === 'secret:X'));
+      // #2628: state=all is bounded (open OR done in the last 24 h); state=full (the seed's duplicate check) is everything
+      sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('oldd','infra','igalgerman/a','step','x','done',1,?)").run(Date.now() - 3 * 864e5);
+      sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('newd','infra','igalgerman/a','step','x','done',1,?)").run(Date.now() - 36e5);
+      const kAll = (await (await td('todos?state=all', null, 'rk', 'GET')).json()).todos.map(x => x.key), kFull = (await (await td('todos?state=full', null, 'rk', 'GET')).json()).todos.map(x => x.key);
+      ok('todo api #2628: state=all drops a todo done > 24 h ago, keeps open and recent done; state=full has all', !kAll.includes('oldd') && kAll.includes('newd') && kAll.includes('t2') && kFull.includes('oldd'));
+      sq.prepare("DELETE FROM todos WHERE key IN ('oldd','newd')").run();
       const sh2 = await call('show_questions', {}), v2 = sh2.structuredContent;
       ok('todo card: N counts questions AND to-dos, the title says so', v2.count === n0 + 4 && sh2.content[0].text === 'מחכה לך (' + (n0 + 4) + ')', v2.count);
       const wr = await rr();
