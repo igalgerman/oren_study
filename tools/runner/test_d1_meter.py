@@ -29,6 +29,12 @@ with tempfile.TemporaryDirectory() as d:
     r = T.tick(now=1_796_000_000, state_file=sf, alarm=al, token_home=d)
     ok("no token: named unknown, once a day", r.get("skipped") == "no token" and len(sent) == 1 and sent[0][0] == "D1-METER-UNKNOWN" and "unknown" in sent[0][2])
     T.tick(now=1_796_000_000 + 4000, state_file=sf, alarm=al, token_home=d); ok("unknown said once", len(sent) == 1)
+import alerts
+with tempfile.TemporaryDirectory() as d:
+    told, notes, pushes = [], [], []
+    out = alerts.raise_alarm("D1-ROWS-READ", "d1-90", "D1 rows_read is 92 percent of the daily limit", path=Path(d) / "a.json", orch_state="live", health={}, tell=lambda t: told.append(t) or 0,
+                             console=lambda t: notes.append(t) or True, phone=lambda t: pushes.append(t), digest_h=3, inspector=lambda t: 0, push=lambda *a, **k: pushes.append(a))
+    ok("#2623 D1-ROWS-READ is instant (not held for the digest), told to the orchestrator and sent as a console/Dot notice", out == "notice" and len(told) == 1 and len(notes) == 1, (out, told, notes))
 import console_mirror as CM
 lines = []; CM.log = lines.append
 class E503(urllib.error.HTTPError):

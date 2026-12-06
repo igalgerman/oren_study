@@ -33,7 +33,7 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
         first = st.get("unknown_day") != day; st["unknown_day"] = day; save()
         if first and alarm: alarm("D1-METER-UNKNOWN", "d1", "D1 rows_read meter unknown: no read-only Cloudflare token on this PC (owner card of #2635). The provider mail is the only warning until then.", info=True)
         return {"ok": False, "skipped": "no token"}
-    r = (read or M.read_meter)(token_home) if read is None else read()
+    r = read() if read else M.read_meter(token_home)
     if r is None: save(); return {"ok": False, "error": "meter unreadable"}
     n = int(r[0]); lv = level(n); sent = st.get("sent", {}) if st.get("sent_day") == day else {}
     st["sent_day"] = day; alarmed = None
