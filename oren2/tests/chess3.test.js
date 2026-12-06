@@ -116,8 +116,8 @@ ok('kid text: positive tone (no "wrong", no scolding)', KIDT.every(t => !/לא �
       if (!info.puz) break;
       if (!hintDone) {
         const f0 = await fenOf(); const i0 = await quizI();
-        const st = await p.evaluate(() => { const c = window.CHESS.cur; const out = []; for (let t = 0; t < 3; t++) { c.hb.tap(); out.push({ step: c.hb.step, hs: c.hs, fen: window.CHESS.ENG.toFEN(c.pos), i: window.__quiz.i, good: document.querySelectorAll('#sTal .cq.good').length }); } return out; });
-        ok('hint ladder (3 taps): the board is never changed, the task goes on, no answer square is shown, hint 3 marks the piece that moves', st.every(o => o.fen === f0 && o.i === i0 && o.good === 0) && st[2].hs != null && st[0].hs == null, JSON.stringify(st));
+        const st = await p.evaluate(() => { const c = window.CHESS.cur; const out = []; for (let t = 0; t < 2; t++) { c.hb.tap(); out.push({ step: c.hb.step, hs: c.hs, fen: window.CHESS.ENG.toFEN(c.pos), i: window.__quiz.i, good: document.querySelectorAll('#sTal .cq.good').length }); } return out; });
+        ok('#2464 hint ladder (look, idea): the board is never changed, the task goes on, no answer square is shown, hint 2 marks the piece that moves', st.every(o => o.fen === f0 && o.i === i0 && o.good === 0) && st[1].hs != null && st[0].hs == null, JSON.stringify(st));
         await shot('hint');
         const refused = await p.evaluate(() => { const c = window.CHESS.cur, E = window.CHESS.ENG; const bad = E.legal(c.pos).find(m => E.status(E.make(c.pos, m)) !== 'stale' && !E.winMoves(c.pos, c.K, c.goal).some(g => g.f === m.f && g.t === m.t)); if (!bad) return { none: 1 }; document.querySelector(`#sTal .cq[data-s="${bad.f}"]`).click(); document.querySelector(`#sTal .cq[data-s="${bad.t}"]`).click(); return { i: window.__quiz.i, msg: document.querySelector('#sTal .czmsg').textContent, fen: window.CHESS.ENG.toFEN(c.pos) }; });
         ok('a legal move that does not force the win is refused kindly, the board stays and the puzzle goes on', refused.none || (refused.i === i0 && refused.msg.includes('נַסֵּה') && refused.fen === f0), JSON.stringify(refused));

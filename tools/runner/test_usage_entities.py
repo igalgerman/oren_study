@@ -101,7 +101,7 @@ tb = U.tick(tell=tolds.append, log=print, now=T0 + 10, send=tgs.append, root=roo
 assert tolds and tolds == tgs and "orchestrator" in tolds[0], tolds           # 100% of the day is the orchestrator (> 15%)
 n_told = len(tolds); U.tick(tell=tolds.append, log=print, now=T0 + 20, send=tgs.append, root=root, known=KNOWN); assert len(tolds) == n_told   # not again within 3 h
 out = (U.RUNS / U.OUT_NAME).read_text(encoding="utf-8"); d = json.loads(out)
-assert set(d) == {"day", "rows", "sessions", "split", "attention", "at"} and d["rows"] and d["attention"]
+assert set(d) == {"day", "rows", "roles", "sessions", "split", "attention", "at"} and d["rows"] and d["attention"]
 assert SECRET not in out and "ORCHESTRATOR.md" not in out and SECRET not in "".join(tolds) and "content" not in out
 U.record_headless("governor", "haiku", {"input_tokens": 5, "output_tokens": 1}, 0.01, now=T0)
 assert SECRET not in (U.RUNS / "usage_headless.jsonl").read_text() and U.headless_rows(0)[0]["entity"] == "governor"

@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import causes, stats, owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import causes, stats, owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -2286,6 +2286,7 @@ def local_lanes_now(is_busy, local=None):
 def refusal_pauses(error, runs=None, now=None):
     """#293 (14:52): a cloud start that failed with no output while the PC is busy was the PC: it sets no cloud pause."""
     if (error or "").startswith("LIMIT:"): return False   # #1425: one issue's start limit never pauses cloud starts for the others
+    if (error or "").startswith("TOOLONG:") or "command line is too long" in (error or "").lower(): return False   # #2543: one issue's prompt, not the cloud
     if "name_taken" in (error or ""): return False        # #1364: a same-named local window, not a cloud refusal
     pcload.local_failure(error, runs or RUNS, now)       # #1144
     return not pcload.pc_not_cloud(error, pcload.busy(runs or RUNS, now))
@@ -2936,6 +2937,14 @@ def gh(*args, **kw):
     """gh in INFRA (issues, labels); `gh pr ...` / `gh run ...` go to the repo of this lane's PR (INFRA unless find_pr found it in GAME)."""
     return run(["gh", *args, "--repo", cur_repo() if args and args[0] in ("pr", "run") else REPO], **kw)
 
+def main_red_checks():
+    """#2526: names of the checks failing on main's head now (a FIX for the same check is main's fault, not the worker's); [] when unknown."""
+    try:
+        rc, out = run(["gh", "api", f"repos/{REPO}/commits/main/check-runs?per_page=100", "--jq",
+                       '[.check_runs[] | select(.conclusion=="failure" or .conclusion=="timed_out") | .name] | join(",")'])
+        return [x for x in (out or "").strip().split(",") if x] if not rc else []
+    except Exception: return []
+
 def fixes_ref(n):
     """#792: what a worker writes after Fixes/Closes in its PR body: the bare #n in one-repo mode; with a GAME repo the full ref
     (a bare #n in a GAME PR points at a GAME number). The runner closes the INFRA issue itself after merge + deploy; `Closes` is a bonus."""
@@ -2971,12 +2980,37 @@ def precheck_text(n, pr, log=None):
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
 
+def wait_note(n, kind, waits_for, state=None, model=""):
+    """#2471: a session that only waits saves its checkpoint (and a `wait_save` stat). Never raises, never blocks."""
+    try:
+        waitcp.save(n, kind, waits_for, state, model, runs=RUNS)
+        stat(n, "", "wait_save", wait=kind)
+    except Exception as e: log_line(f"wait checkpoint: {e!r}")
+
+def wait_done(n, event, rebuild=None):
+    """#2471: the event the session waited for arrived: the checkpoint is read once (rebuilt from the issue / PR when lost, else the safe step) and a
+    `wait_resume` stat is written. -> {step, model, kind, from, state}. Never raises."""
+    try:
+        plan = waitcp.on_event(n, event, runs=RUNS, rebuild=rebuild)
+        stat(n, "", "wait_resume", wait=plan["kind"], step=plan["step"], src=plan["from"])
+        return plan
+    except Exception as e:
+        log_line(f"wait resume: {e!r}"); return {"step": waitcp.SAFE_STEP, "model": "", "kind": "", "from": "default", "state": {}}
+
+def rebuild_wait(n):
+    """#2471: a lost checkpoint rebuilt from the issue's labels: parked for the owner -> parked_question, else the PR's review wait."""
+    rc, out = gh("issue", "view", str(n), "--json", "labels")
+    if rc != 0 or not out.strip(): return None      # unreadable: no guess, the safe step
+    names = [l.get("name") for l in json.loads(out).get("labels", [])]
+    return {"kind": "parked_question" if "ready-for-human" in names else "idle_review", "model": reviewer_model(names), "state": {}}
+
 def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
     """#2061: the review does not start while the `tools` check of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).
     -> "green" (finished, or unreadable: the review starts as before) or "timeout" (still pending: the review starts, as before #2061). A red check is item 1 of precheck_text."""
     sleep = sleep or poll_sleep
     max_wait_s = int(CFG.get("precheck_wait_min", 20)) * 60 if max_wait_s is None else max_wait_s
     waited = 0
+    if max_wait_s: wait_note(n, "waiting_ci", "ci", {"pr": pr})      # #2471: waiting for the tools check
     try:
         while max_wait_s:
             if ghcache.budget.level() != "normal":     # #2162: this poll loop spent the GitHub budget (up to 20 reads per review): below 40% left it does not poll, the review starts (precheck_text still reads once)
@@ -2988,6 +3022,8 @@ def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
             sleep(step_s); waited += step_s
     except Exception as e:
         log_to(log, f"[runner] #2061 #{pr}: tools wait skipped: {e!r}")
+    finally:
+        if max_wait_s: wait_done(n, {"type": "ci", "result": "done"})      # #2471
     return "green"
 
 def pr_size(text):
@@ -3348,7 +3384,7 @@ def worker_prompt(n, lane, review_text=None, bug=False, labels=()):
                   "re-run tests and screenshots:\n---\n" + review_text[-6000:] + "\n---")
     return base + steps
 
-# #618: the reviewer picks how much live testing the PR needs (FLOW.md, Reviewer section); the Tester runs after a PASS for T1+.
+# #618: the reviewer picks how much live testing the PR needs (FLOW.md, Reviewer section); the Tester runs after a PASS for T2+.
 TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST: T0|T1|T2|T3` by risk: "
                "T0 none (docs/tooling only); T1 smoke (one kid screen, no shared code); "
                "T2 flows (voice/sound, help, the mission picker, a screen used by many activities, or kid-facing text at scale); "
@@ -3530,7 +3566,9 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
                 "the orchestrator reviews the PR"), ""
+    wait_note(n, "idle_review", "verdict", {"pr": pr}, reviewer_model([]))      # #2471
     st = wait_remote(get_verdict, sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
+    wait_done(n, {"type": "verdict", "verdict": st.get("line") or ""}, rebuild=rebuild_wait)      # #2471
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
@@ -3710,6 +3748,8 @@ def park_remote(n, line):
     try:
         import owner_q; owner_q.post(f"remote-{n}", line)          # 'needs you': questions issue -> question window, panel, dashboard
     except Exception: pass
+    if waitcp.should_stop({"state": "waiting", "kind": "parked_question"}, True):      # #2471: the parked session only waits for the owner: checkpoint, the lane ends
+        wait_note(n, "parked_question", "owner_answer", {"question": line[:200]})
     tell_orchestrator(f"#{n} parked: its cloud session asks the owner: {line[:300]} - a question window asks him; "
                       f"his answer posted on #{n} resumes the session by itself (watchdog, within a minute).")
     raise Parked(f"cloud session of #{n}: {line[:200]}")
@@ -3731,6 +3771,7 @@ def resume_remote(n, answer):
     """#135: unpark a cloud issue: keep the answer for the next run (it sends it to the session), labels back, the next pass starts it."""
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     answer_file(n).write_text(json.dumps({"answer": answer}, ensure_ascii=False), encoding="utf-8")
+    wait_done(n, {"type": "owner_answer"}, rebuild=rebuild_wait)      # #2471
     set_labels(n, remove=["blocked", "ready-for-human"])
     gh("issue", "comment", str(n), "--body", redact("Runner: the owner answered; the cloud session gets the answer and the issue resumes."))
     tell_orchestrator(f"#{n} unparked: the owner answered ({answer[:200]}); the runner resumes its cloud session.")
@@ -4477,13 +4518,13 @@ def process_locked(issue, where="local"):
         if step == "merge":
             try: hi = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
             except (ValueError, TypeError, AttributeError): hi = {}
-            if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T1+ head without a TEST: PASS (auto-resume, #295)
+            if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T2+ head without a TEST: PASS (auto-resume, #295)
                 since = utc()
                 go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: remote_tester(
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_pass" if go == "merge" and level != "T0" else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, tester_model=tester_model(level), **me)
+                stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, tester_model=tester_model(level), **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
@@ -4530,13 +4571,13 @@ def process_locked(issue, where="local"):
                 stat_purple(n, lane, extra, {**me, "review_model": plan["model"]})
                 ask_owner(n, pr, text, extra)
                 if extra != "merge-safe": raise Parked(f"owner question: {text[:200]}")
-            if kind in ("pass", "notes", "purple"):  # #618: review -> test (T1+, cloud tester on the preview) -> merge
+            if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
                 since = utc()
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: remote_tester(
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "merge":
-                    stat(n, lane, "test_pass" if level != "T0" else "test_skip", level=level, tester_model=tester_model(level), **me); break
+                    stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, tester_model=tester_model(level), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
                 stat(n, lane, "test_fail", cause="test", level=level, tester_model=tester_model(level), **me); tfail = True
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")
@@ -4546,7 +4587,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
-            stat(n, lane, "review_fix", cause=fcause, **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
+            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)
@@ -4960,7 +5001,7 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n) or remote.toolong_skipped(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:

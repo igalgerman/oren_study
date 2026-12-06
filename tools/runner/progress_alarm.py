@@ -1,7 +1,7 @@
 """#891 No-progress alarm: the owner hears on his phone when work is ready but nothing has moved for `progress_alarm_min` (60) minutes.
 One number, time since the last real progress, read from the GitHub cache (.runs/gh_cache.json, no new gh calls). Progress = the newest of:
 a PR merged, a PR opened, a commit on a PR / lane branch, an issue closed, a RESULT or VERDICT comment, an issue moving to in-progress (stats 'start').
-decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) that the cloud job of #866 (cloud_idle.py) reuses with its own min_ and remind_h.
+decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) (the cloud twin of #866 was retired, #2482).
 cause() picks ONE probable cause by rules. State (.runs/progress_alarm.json) survives a restart; its 'text' is the NEEDS-ATTENTION line
 for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped."""
 import calendar, json, os, re, time
@@ -63,6 +63,11 @@ def decide(now, last, ready, st, min_=MIN, quiet=False, remind_h=REMIND_H):
     st["alarm_at"] = st["sent_at"] = now; st["alarm_last"] = max(last, st["since"])
     return "send", st
 
+def auto_limit0(gv):
+    """#2571 pure: governor.json says the soft daily limit is used up (room <= 0) or 0: only the floor lane runs."""
+    a = (gv or {}).get("auto") or {}
+    return bool(a) and ((a.get("room") or 0) <= 0 or (a.get("limit") or 0) <= 0)
+
 def cause(s):
     """Pure: first matching cause (a key) from signals {beat_age_s, control_bad, main_red, lock_min, budget_pct, stop, frozen, all_busy}."""
     if s.get("beat_age_s") is None or s["beat_age_s"] > 300: return "watchdog"
@@ -74,13 +79,14 @@ def cause(s):
     if (s.get("lock_min") or 0) > 20: return "lock"
     if s.get("budget_pct") is not None and s["budget_pct"] < 20: return "github"
     if s.get("tester_wait"): return "tester"     # #1396: a run waits for its tester (the preview is being played): named, not 'all lanes active'
+    if s.get("auto_limit0"): return "limit0"     # #2571: the soft daily limit is 0 / used up: only the floor lane runs
     if s.get("all_busy"): return "lanes"
     return "unknown"
 
 CAUSES = {"watchdog": "המשגיח לא פועל", "quota": "מגבלת שימוש (עצירה)", "frozen": "המערכת מוקפאת",
           "control": "המתאם או המפקח תקועים", "ci": "הבדיקות על main אדומות", "lock": "נעילת המיזוג תפוסה",
           "github": "מכסת GitHub נמוכה", "lanes": "כל הנתיבים פעילים בלי שינוי", "unknown": "לא ידוע",
-          "hold": "המנהל מחזיק 0 נתיבים בכוונה", "tester": "ממתין לבודק"}
+          "limit0": "מגבלת היום מלאה, רק נתיב הרצפה פועל", "hold": "המנהל מחזיק 0 נתיבים בכוונה", "tester": "ממתין לבודק"}
 
 def hold_text(h):
     """#1491: the known reason in plain words: the real rule name and when it is expected to end ('' resume = no known time)."""

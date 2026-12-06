@@ -249,7 +249,7 @@ jobs:
       statuses: write             # #400: the voice-missing commit status (the runner dashboard reads it)
     concurrency:
       group: pregen-main
-      cancel-in-progress: false   # a newer deploy never cancels a running pregen (it is resumable): one at a time, the newest waits
+      cancel-in-progress: true    # #2430: a newer deploy's pregen cancels the running one (resumable: state is saved on cancel and restored); never waits, never blocks a deploy
     steps:
       - uses: actions/checkout@v4
         with:

@@ -380,6 +380,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # the owner-wrote-after-handoff guard stays: a fresh file older than the owner's last message is not accepted, HANDOFF NOW goes out
     d, ev = fake("inspector", tmp=tmp, write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
     r, _ = rc.refresh("inspector", d)      # #1311: the recent save on screen ends the wait, then the owner guard holds it (rc 4)
+    assert [e for e in ev if e[0] == "send" and "HANDOFF NOW" in e[2]].__len__() == 2, "#2429: ONE new HANDOFF NOW after the owner wrote, on top of the first"
     assert r == 4 and any(e[0] == "send" and "HANDOFF NOW" in e[2] for e in ev) and not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
     # the HANDOFF NOW instruction line ('reply HANDOFF SAVED') on screen is not a saved reply: no fast path
     d, ev = fake("inspector", tmp=tmp); os.utime(d["live_file"], (990, 990)); h = d["hc"]
@@ -618,3 +619,46 @@ assert 'step("control_mismatch_tick", control_mismatch_tick, all_ts)' in _wd and
 import alerts as _A
 assert _A.instant("CONTROL-MISMATCH", _ln), "an alarm that must reach the orchestrator at once, not wait for the digest"
 print("ok #1208 control tab/role mismatch")
+
+# --- #2429: progress lines (every 30 s and on a state change), ONE confirm line, one re-ask when the owner wrote after the handoff ---
+with tempfile.TemporaryDirectory() as tmp:
+    def prog_fake(role, **k):
+        d, ev = fake(role, tmp=tmp, **k); out = []
+        d["progress"] = out.append; d["progress_s"] = 30; return d, ev, out
+    # success: waiting -> killing -> started, new address in the confirm line
+    d, ev, out = prog_fake("inspector"); seq = iter(["t:9", "t:12"]); cur = ["t:9"]
+    d["find"] = lambda r: {"address": cur[0], "status": "done"}; st0 = d["start"]; d["start"] = lambda r: (cur.__setitem__(0, "t:12"), st0(r))[1]
+    r, line = rc.refresh("inspector", d)
+    assert r == 0 and "waiting for handoff" in out[0] and any("killing" in o for o in out) and "started (rc 0)" in out[-1], out
+    assert "new session t:12 (was t:9)" in line and line.count("\n") == 0, line
+    # no handoff: waits 5 min with a progress line every 30 s, ends rc 3 with ONE confirm line, nothing killed
+    d, ev, out = prog_fake("inbox", write=False, clock_step=10)
+    r, line = rc.refresh("inbox", d)
+    waits = [o for o in out if "waiting for handoff" in o]
+    assert r == 3 and "nothing killed" in line and 9 <= len(waits) <= 11, (r, len(waits))      # 300 s / 30 s
+    assert not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
+    # owner wrote after the handoff: progress names it, ONE re-ask, nothing killed when the file stays stale
+    d, ev, out = prog_fake("inspector", write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
+    r, line = rc.refresh("inspector", d)
+    assert r == 4 and "owner wrote after the handoff" in line and any("owner wrote after handoff" in o for o in out), (r, line, out)
+    assert len([e for e in ev if e[0] == "send" and "HANDOFF NOW" in e[2]]) == 2 and not [e for e in ev if e[0] in ("kill", "start")], ev
+    # owner wrote, the role answers the re-ask with a newer file: restarted
+    d, ev, out = prog_fake("inspector", write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
+    h = d["hc"]; sends = []
+    def h2(*a):
+        if a[0] == "send": sends.append(a); (os.utime(d["live_file"], (999, 999)) if len(sends) == 2 else None)
+        return h(*a)
+    d["hc"] = h2; saved(d)
+    r, line = rc.refresh("inspector", d)
+    assert r == 0 and ("start", "inspector") in ev, (r, line, ev)
+    # the CLI prints the progress and ONE confirm line
+    import io, contextlib
+    class FR:
+        RUNS = Path(tmp)
+    o = io.StringIO(); old_r, old_R = rc.refresh_role, rc._R
+    rc._R = lambda: FR; rc.refresh_role = lambda R, role, progress=None, **k: (progress("refresh x: waiting for handoff"), (3, "refresh x: no handoff written in 5 min, nothing killed"))[1]
+    with contextlib.redirect_stdout(o): rcode = rc.refresh_cmd("inspector")
+    rc.refresh_role, rc._R = old_r, old_R
+    lines = o.getvalue().splitlines()
+    assert rcode == 3 and lines[0].endswith("waiting for handoff") and lines[-1].startswith("REFRESH FAILED") and sum(l.startswith("REFRESH ") for l in lines) == 1, lines
+print("recover #2429 ok")

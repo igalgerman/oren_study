@@ -312,19 +312,6 @@
   "kind": "step"
  },
  {
-  "slug": "pc-beat-var",
-  "project": "infra",
-  "issue": 1701,
-  "title_he": "לתת לטוקן של ה-watchdog הרשאה לכתוב משתני Actions (PC_BEAT_TS)",
-  "steps_he": [
-   "GitHub ← Settings ← Developer settings",
-   "לטוקן/לאפליקציה: להוסיף Actions variables ← Read and write",
-   "לחכות 10 דקות"
-  ],
-  "check": "beat-fresh:PC_BEAT_TS",
-  "kind": "step"
- },
- {
   "slug": "restart-all",
   "project": "infra",
   "issue": 1881,

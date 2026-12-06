@@ -54,7 +54,7 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
     withQ.push(id);
     if (st.help !== 1) { bad.push(`${id}: ${st.help} help buttons`); continue; }
     /* #1561 the ladder: 1 a thinking hint, 2 narrow it down, 3 a similar one solved together, 4 the answer; steps 1-2 never hold the answer */
-    const lad = await p.evaluate(async () => { const w = document.querySelector('.helpq'), h = w && w._help; if (!h) return { err: 'NO BUTTON' };
+    const lad = /^chess-/.test(id) ? null : await p.evaluate(async () => {   /* #2464 chess has its own 3-step ladder, walked by tests/chess7.test.js */ const w = document.querySelector('.helpq'), h = w && w._help; if (!h) return { err: 'NO BUTTON' };
       const bs = [...document.querySelectorAll('#sTal .chs .chb')], E = window.MUSIC2 && window.MUSIC2.ENG, kb = document.querySelector('#sTal .mkb'), key = kb && kb.children[h.ans];
       const label = key ? E.SOL[E.SC.indexOf(+key.dataset.m % 12)] : bs[h.ans] && !bs[h.ans].querySelector('.pic') ? bs[h.ans].textContent : '';   /* a piano key: its note name */
       /* #1561 the answer on screen: the right option or piano key, or the target squares of a board task */
@@ -69,7 +69,7 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
       out.own3 = need && need.length && nk(out.t[2]).includes(nk(need.join(' · '))) ? need.join(' · ') : '';
       out.leak3 = !!key && window.HELP.leaks(out.t[2] || '', label);   /* a keyboard's step 3 never names this note (a row's letter tiles may share letters with the other word) */
       out.leak = out.t.slice(0, 2).map(t => window.HELP.leaks(t, label)); return out; });
-    if (lad.err) bad.push(`${id}: ${lad.err}`);
+    if (!lad) { /* chess: see chess7 */ } else if (lad.err) bad.push(`${id}: ${lad.err}`);
     else if (lad.t.some(t => !t || /undefined|null|NaN/.test(t))) bad.push(`${id}: a ladder step is empty or shows undefined "${lad.t.map(x => x.slice(0, 20)).join(' / ')}"`);
     else if (lad.t.slice(0, 3).some(t => !heNik(t))) bad.push(`${id}: ladder steps 1-3 "${lad.t.slice(0, 3).map(x => x.slice(0, 20)).join(' / ')}"`);
     else if (lad.leak.some(Boolean)) bad.push(`${id}: the answer "${lad.label.slice(0, 20)}" is in step ${lad.leak.indexOf(true) + 1}`);

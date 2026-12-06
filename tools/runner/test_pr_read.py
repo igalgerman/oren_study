@@ -95,4 +95,8 @@ assert S.check(st, running=8, allowed=8, ready=10, now=17 * 60) is None and st =
 assert S.check(st, running=3, allowed=8, ready=0, now=18 * 60) is None, "no ready work: no alarm"
 m = S.check(st, running=2, allowed=8, ready=4, now=20 * 60, why="read refused"); assert m is None
 m = S.check(st, running=2, allowed=8, ready=4, now=36 * 60, why="read refused"); assert m and "read refused" in m
+st = {}; S.check(st, running=0, allowed=3, ready=16, now=0, blocking=2354)
+m = S.check(st, running=0, allowed=3, ready=16, now=31 * 60, blocking=2354); assert m and "blocking issue #2354" in m, m      # #2543
+st = {}; S.check(st, running=1, allowed=3, ready=16, now=0, blocking=2354)
+assert "blocking" not in S.check(st, running=1, allowed=3, ready=16, now=31 * 60, blocking=2354)
 print("ok #2438 starve")

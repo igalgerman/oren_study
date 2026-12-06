@@ -118,9 +118,9 @@ def live_state(cache=None, gh=_gh, runs=None):
     """-> a few plain lines: freeze, governor, open PRs, open issues by label. No model, nothing written. A source that fails says 'unknown'."""
     runs = Path(runs or _runs()); L = []; c = cache if cache is not None else _cache()
     L.append("freeze: " + ("FROZEN" if (runs / "frozen").exists() else "off"))
-    try:
+    try:   # #2395: pct None in week-only mode is "no 5h limit on this plan" (no five_hour bucket on the owner's plan; no alarm unless one appears)
         g = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
-        L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), g.get("pct")) + " rule=%s" % (g.get("rule") or "?"))
+        L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), "no 5h limit on this plan" if g.get("pct") is None and g.get("mode") == "week-only" else g.get("pct")) + " rule=%s" % (g.get("rule") or "?"))
         a = g.get("auto")
         if isinstance(a, dict) and g.get("rule") == "auto lanes":      # #2437: the rule in one plain line
             L[-1] = (f"governor: auto lanes {a.get('lanes')}: burn {a.get('cost', 0):.2f}%/h per agent, week reserve {a.get('reserve', 0):g}% (aim {a.get('target', 0) - a.get('reserve', 0):g}%), "
