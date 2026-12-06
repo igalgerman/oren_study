@@ -95,3 +95,12 @@ The Dot has NO plain HTTPS GET, so there is no drop read tool (`/api/drop` is no
 - Caller: `slack_io.py report --id <id> --text <report>` (inspector) queues the outbox op `report`; the bridge refuses unless the dot channel is on the verified private allow-list (#2425), posts the parts and reads them back through the channel history. The marker per report lives in the bridge state.
 - PENDING (not proven yet): the Dot's reply to the dummy proof (only the first line of the report, in the private channel). It needs one live run with `dummy-delivery-1` after merge (tracked in #2493, which also adds the first producer that calls `slack_io.py report`); until then this line is a plan, not a fact.
 - Producer (#2493): `usage_report.tick` queues the daily usage report with the outbox op `report` (id `usage-report-<day>`). The live `dummy-delivery-1` run is still to do by the inspector (see issue #2493).
+
+## Dot traffic filter, batching and send queue (#2641)
+Code: `tools/runner/dot_noise.py`, wired in `slack_bridge.py` (`Bridge.send` to the inspector, `flush`, outbox op `status`) and `slack_threads.py` (Dot cap, status posts). Test: `tools/runner/test_dot_noise.py`.
+- Dot ACK, NACK on a duplicate and an already-handled RESULT go to the bridge log (`noise suppressed ...`), not the inspector chat. One request id = one chat line at most; the suppressed count is kept and shown in the daily line (`Dot chat today: N delivered, M suppressed`, in the health daily line). Owner answers, SOS, dot questions and alarms are never suppressed.
+- Dot posts are split into numbered parts of about 200 characters after the `REQ <id>:` head (never cut), each part read back.
+- A routine or empty question is no owner card (`owner_q.non_decision`, goes to the orchestrator); a fix round never starts with an empty point list (#2618, #1997).
+- `slack_io` outbox op `status`: non-urgent news waits for ONE summary every 3 h; `urgent` (SOS, decision) is posted at once.
+- Send queue: length and oldest age are in the heartbeat (`queue`) and the health daily line; the oldest waiting post over 60 s, or more than 40 of 50 queued, or a full queue raises ONE `SLACK QUEUE ALARM` per 10 min. A waiting post is never dropped by the alarm; when it is finally sent its proof is re-written as FOUND.
+- A status post (`UPDATE` / `STATUS` kind, no question) expects no `ROY ACK`: it is not tracked, so no `DOT NO ROY ACK` alarm.

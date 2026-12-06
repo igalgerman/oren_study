@@ -279,6 +279,11 @@ def daily_line(ms, st, now, d):
         import health_regress as HR
         parts.append("מגמות מאתמול: " + HR.daily_moves(rows, HR.default_dirs(), now))      # #1224 (H10, design 7.4)
     except Exception: pass
+    try:
+        import dot_noise, slack_io
+        ss = slack_io._load_state(); parts.append(dot_noise.daily_line(ss, now))      # #2641 Dot chat: delivered vs suppressed lines today
+        q = (ss.get("rt") or {}); parts.append(dot_noise.queue_status(q, now)["text"])
+    except Exception: pass
     return ". ".join(parts) + "."
 
 # ---------- the entry the watchdog calls ----------
