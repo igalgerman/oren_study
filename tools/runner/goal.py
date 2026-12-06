@@ -7,7 +7,7 @@ Roles of a child: worker (code: ready-for-agent + a lane label, default pack), e
 Every child body has `Goal: #n`, `Role: <role>` and a `## Acceptance` list; the goal body keeps one line `Children: #a #b ...`.
 Progress = children closed of the `Children:` line, `Goal #n: N of M children done, last move X min ago`, saved by the watchdog (goal_tick, every 5 min) to .runs/goals.json.
 Stalled: no child moved (closed, or updated) for 60 min -> ONE alarm to the orchestrator per last move (a new move re-arms it); a goal with no children yet is told once ('split it') and alarms the same way.
-Closes only when ALL children are closed AND its done test passes. A done test that is `python3 tools/<script>` or `node oren2/<script>` (no shell characters) is run; anything else is a sentence: all children done is then the test.  game-tree-ok: prose in the docstring, reads nothing
+Closes only when ALL children are closed AND its done test passes. A done test that is ONE test file, `python3 tools/**/test_*.py` or `node oren2/tests/*.test.js` (no arguments, never tools/owner_scripts/: issue text is untrusted), is run; anything else is a sentence: all children done is then the test.  game-tree-ok: prose in the docstring, reads nothing
 Then the issue is closed and the owner gets ONE plain message (the step is retried when a callback fails). Never writes play data or the kid's name."""
 import calendar, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
@@ -19,7 +19,7 @@ LABEL = "goal"
 STALL_MIN = 60
 ROLES = ("worker", "executor", "inspector")
 NO_TEST = "(none: all children done)"
-_RUNNABLE = re.compile(r"^(python3 tools/|node oren2/)[\w./-]+( [\w./=:,-]+)*$")  # game-tree-ok: regex text only, nothing is read
+_RUNNABLE = re.compile(r"^(python3 tools/(?:[\w-]+/)*test_[\w-]+\.py|node oren2/tests/[\w-]+\.test\.js)$")  # game-tree-ok: regex text only, nothing is read
 
 def _nw(): return 0x08000000 if os.name == "nt" else 0        # #1861: no console window from a pythonw parent (same value as runner.no_window())
 def _runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -71,8 +71,10 @@ def split_plan(goal_n, items):
 
 # ---------- the done test ----------
 def runnable(cmd):
-    """Only `python3 tools/...` or `node oren2/...`, plain words: never a shell line, never a path up. game-tree-ok: prose, reads nothing"""
-    return bool(cmd) and ".." not in cmd and bool(_RUNNABLE.match(cmd.strip()))
+    """Only a CHECK (game-tree-ok: prose, reads nothing): one test file, `python3 tools/**/test_*.py` or `node oren2/tests/*.test.js`, no arguments, no shell, no path up, never tools/owner_scripts/.
+    The done test comes from issue text (untrusted data), so it must never be an owner script (#2422 gate), paid pregen, filing or any other action. game-tree-ok: prose, reads nothing"""
+    c = (cmd or "").strip()
+    return bool(c) and ".." not in c and "owner_scripts" not in c and bool(_RUNNABLE.match(c))
 
 TEST_TIMEOUT_S = 100        # under the watchdog step limit (120 s): a slow test never gets the whole step cut off
 TEST_RETRY_MIN = 30        # a failing done test is run again at most every 30 min
@@ -191,20 +193,20 @@ def main(argv):
     if cmd == "split" and len(rest) == 2 and rest[0].isdigit():
         try: kids = split_plan(int(rest[0]), json.loads(Path(rest[1]).read_text(encoding="utf-8")))
         except (ValueError, OSError) as e: print(f"split refused: {e}", file=sys.stderr); return 2
-        made = []
+        made, failed = [], 0
         for k in kids:
             rc, out, err = _file(k["title"], k["body"], k["labels"], dry)
-            if rc: print(f"filing {k['title']!r} failed: {err or out}", file=sys.stderr); return rc
+            if rc: print(f"filing {k['title']!r} failed: {err or out}", file=sys.stderr); failed = rc; break      # the children already filed are still linked below
             print(out)
             m = re.search(r"/(\d+)\s*$", out)
             if m: made.append(int(m.group(1)))
-        if dry or not made: return 0
+        if dry or not made: return failed
         import file as F, projects as P                                        # the goal's `Children:` line (goals live in the default repo)
         repo = P.get(P.load()["default"])["repo"]; r = F.gh(["api", f"repos/{repo}/issues/{rest[0]}"], capture_output=True, text=True)
         try: g = json.loads(r.stdout)
         except ValueError: print("goal unreadable: add the Children line by hand: " + " ".join(f"#{n}" for n in made), file=sys.stderr); return 3
         have = parse(g)["children"]
-        return F.gh(["api", "-X", "PATCH", f"repos/{repo}/issues/{rest[0]}", "-f", "body=" + with_children(g.get("body") or "", have + made)], capture_output=True, text=True).returncode
+        return F.gh(["api", "-X", "PATCH", f"repos/{repo}/issues/{rest[0]}", "-f", "body=" + with_children(g.get("body") or "", have + made)], capture_output=True, text=True).returncode or failed
     print(__doc__.split("\n\n")[0]); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

@@ -124,8 +124,10 @@ try: assert G.run_test("python3 tools/runner/test_goal.py") and seen_cmd[0][0][0
 finally: G.subprocess.run = real
 
 # the command in a done test is never a shell: only python3 tools/ or node oren2/ scripts, no shell characters
-for ok in ("python3 tools/runner/test_goal.py", "node oren2/cf/tools/voicecheck.js"): assert G.runnable(ok), ok
-for bad in ("rm -rf /", "python3 tools/x.py; rm -rf /", "python3 tools/x.py | sh", "python3 -c 'import os'", "the kid is happy", "python3 tools/x.py `id`", "python3 tools/$(id).py"): assert not G.runnable(bad), bad
+for ok in ("python3 tools/runner/test_goal.py", "python3 tools/test_projects.py", "node oren2/tests/again.test.js"): assert G.runnable(ok), ok
+for bad in ("python3 tools/owner_scripts/2240_drop_write_key.py", "python3 tools/owner_scripts/test_x.py", "python3 tools/file.py issue --title=x", "node oren2/cf/tools/pregen.js", "node oren2/cf/tools/voicecheck.js",
+            "python3 tools/runner/test_goal.py --extra", "python3 tools/runner/goal.py new x", "node oren2/tests/../cf/tools/pregen.js", "python3 tools/runner/mission.py",
+            "rm -rf /", "python3 tools/x.py; rm -rf /", "python3 tools/x.py | sh", "python3 -c 'import os'", "the kid is happy", "python3 tools/x.py `id`", "python3 tools/$(id).py"): assert not G.runnable(bad), bad
 assert G.run_test("python3 tools/runner/does_not_exist.py") is False
 # a done test that is a sentence (not runnable) is never run: all children done is the test
 sentence = G.with_children(G.new_issue("g", "the kid says it is fun")["body"], [61]); sent.clear(); ran.clear()
