@@ -13,7 +13,7 @@ calls, alarms = [], []
 def run(cmd):
     calls.append(cmd)
     return 0, ("https://github.com/o/r/issues/77" if "file.py" in " ".join(cmd) else "STATE: 2 open PRs, 1 lane running")
-def go(body, rid=None): return X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run, alarm=alarms.append, repo="o/r"))
+def go(body, rid=None):  # rid: the bridge passes it (dot_run signature), not needed here return X.execute(body, alarm=alarms.append, call=lambda op, a=None: D.call(op, a, home=H, run=run, alarm=alarms.append, repo="o/r"))
 
 assert go("ASK what is the status?") is None and go("ASK why is the queue slow?") is None, "#2356: free-text ASK is never answered by the script (the inspector decides)"
 r = go("STATUS"); assert r[0] == "ok" and "STATE" in r[1], "STATUS = the same script answer"
