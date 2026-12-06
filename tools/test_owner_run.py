@@ -91,4 +91,7 @@ by = {e["id"]: e for e in reg}
 for i in ("2425", "2055", "1732", "1858", "2422"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "settings", i
 for i in ("2240", "2415", "2091"): assert by[i]["secret"] and by[i]["kind"] == "owner-only" and by[i]["reason"] == "secret", i
 for i in ("1890", "1837", "2067"): assert by[i]["kind"] == "agent", i
+# the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)
+tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
+assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
 print("ok #2547 owner_run")
