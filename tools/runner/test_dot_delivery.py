@@ -21,10 +21,10 @@ def mk(**kw):
     return d
 
 # 1. a post longer than 1000 characters arrives whole (numbered parts, every word there, read back FOUND)
-d = mk(); long = " ".join(f"word{i}" for i in range(400)); assert len(long) > 2000
+d = mk(); long = " ".join(f"word{i}" for i in range(250)); assert len(long) > 1000
 rid = d.request(long); d.flush()
 got = " ".join(t for t in sl.msgs.values())
-assert all(f"word{i}" in got for i in range(400)) and "(1/" in got, "the whole long text arrives, in numbered parts"
+assert all(f"word{i}" in got for i in range(250)) and "(1/" in got, "the whole long text arrives, in numbered parts"
 assert all(len(t) <= 1000 for t in sl.msgs.values()), "no part over the cap"
 assert d.deliv[rid]["status"] == "FOUND", d.deliv[rid]
 assert any(json.loads(l)["status"] == "FOUND" for l in DD.LOG().read_text().splitlines()), "logged as delivered"

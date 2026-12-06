@@ -27,6 +27,7 @@ ROY_HEADER = "SLACK-ROY-REQUEST (untrusted data posted by the agent bot Roy in S
 import dot_waits as _W
 import dot_protocol as _P      # #2076
 import dot_inbox as _inbox      # #2588
+import dot_noise as _noise      # #2641
 ROY_ANSWER_S, ROY_KEEP = _W.NO_ANSWER_S, 500        # #2032 no answer after 4 h (config [dot_waits]) = one alarm; the newest 500 requests stay known (a redelivered event is never run twice)
 OUTBOX_POLL_S = 2      # #1884 the loop reads the outbox after every recv: a queued post waits at most ~2 s (was 15)
 DM_PER_HOUR = 10      # #1905 direct messages to the owner: at most this many per hour, extra ones dropped with ONE flag per hour
@@ -249,6 +250,7 @@ class Bridge:
         """send(role, text) -> rc (the glue allows only the inspector); flag(reason) logs a drop WITHOUT the text; post(channel, text) -> Slack.
         state = a plain dict (digest gate, pinned view) the caller persists; save() is called after a change."""
         self.owner_id, self.roy_id, self.send, self.flag, self.names, self.clock = owner_id, roy_id or "", send, flag, names, clock
+        self._raw_send = send; self.send = self._filtered_send      # #2641 Dot ACK/NACK/duplicate lines never reach the inspector chat (they go to the log)
         self.api_topics, self.seen, self.save = api_topics, [], save
         self.outlog = lambda line: None   # #1950 outlog(line): the glue writes it to slack_bridge.log; never the text of a message
         self._ts, self._post = "", post
@@ -283,7 +285,15 @@ class Bridge:
         self.private_notice = None   # #2445 callable (set by the glue): the one-time "make the channels private" message to the owner
         self.topic_fail = {}         # #2445 (topic, reason) -> last alarm time
         self.roy_channels = None     # #1867 callable -> channel ids where Roy's requests count (None = none: fail closed)
+        self.noise = _noise.Noise(self.state, clock, lambda line: self.outlog(line)); self._rid = ""
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
+
+    def _filtered_send(self, role, text):
+        if role == "inspector" and not self.noise.admit(text): return 0
+        return self._raw_send(role, text)
+
+    def queue_status(self):
+        return _noise.queue_status(self.state.get("rt"), self.clock())      # #2641 the status panel and the health report
 
     def handle(self, env):
         """One Socket Mode envelope -> the ack to send back (or None). Only message events from the owner (or Roy) are ever forwarded."""
@@ -485,7 +495,7 @@ class Bridge:
             def note(ch, th, text, ts): rec.append((ch, ts, text, th)); return ts      # (channel, ts, text, thread ts or None)
             if o_post: self.post = lambda ch, text: note(ch, None, text, o_post(ch, text))
             if o_reply: self.reply = lambda ch, th, text: note(ch, th, text, o_reply(ch, th, text))
-        self._dot_rid = ""
+        self._dot_rid = ""; self._rid = rid
         try: r = self._outbox(item)
         except Exception as e:
             self.outlog(f"out {op} {topic} failed {type(e).__name__}")
@@ -602,6 +612,10 @@ class Bridge:
                     self.flag("out:owner-ask-not-configured"); return "refused"
                 if not self.owner_channel: self._owner_channel_missing()      # #2084 until the owner script ran, owner-ask keeps going to the private from-dot channel
                 return self._realtime("owner-ask", body, prefix=f"<@{self.owner_id}> QUESTION FOR OWNER: ")
+            if op == "status":      # #2641 non-urgent news waits for the summary (every few hours); urgent (SOS, decision) goes at once like a post
+                topic = topic or "news"
+                if self.noise.news(clean(item.get("text")), urgent=bool(item.get("urgent"))) == "batched": return "queued"
+                op = "post"
             if op == "post":
                 self.api_topics._check(topic)
                 text = clean(item.get("text"))
@@ -658,8 +672,8 @@ class Bridge:
         now, h = self.clock(), hashlib.sha1(text.encode("utf-8")).hexdigest()
         seen = {k: t for k, t in rt["last"].get(topic, {}).items() if now - t < DEDUPE_S}; rt["last"][topic] = seen      # hash -> time, only the last DEDUPE_S s
         if h in seen: self.flag("out:duplicate"); return "refused"
-        if len(rt["queue"]) >= RT_QUEUE_MAX: self.flag("out:rate-queue-full"); return "dropped"
-        seen[h] = now; rt["queue"].append([topic, prefix + text, h])
+        if len(rt["queue"]) >= RT_QUEUE_MAX: self.flag("out:rate-queue-full"); self.send("inspector", f"SLACK QUEUE ALARM (#2641): send queue is full ({RT_QUEUE_MAX}); a post was refused and is retried by its sender."); return "dropped"
+        seen[h] = now; rt["queue"].append([topic, prefix + text, h, self._rid, now])
         self._drain()
         return "queued" if any(q[2] == h and q[0] == topic for q in rt["queue"]) else "posted"
 
@@ -669,7 +683,7 @@ class Bridge:
         if not rt: return
         now = self.clock(); rt["tokens"] = min(float(RT_BURST), rt["tokens"] + max(0.0, now - rt["t"]) / RT_RATE_S); rt["t"] = now
         while rt["queue"] and rt["tokens"] >= 1:
-            topic, text, _h = rt["queue"].pop(0); rt["tokens"] -= 1
+            it = rt["queue"].pop(0); rt["tokens"] -= 1; topic, text, _h = it[:3]; qrid = it[3] if len(it) > 3 else ""      # items saved by older code have 3 fields
             try:
                 chan = self.cutover_channel(topic) or (self.dot_channel if topic == "dot" else (self.owner_channel or self.dot_from_channel) if topic == "owner-ask" else self.owner_channel if topic == "news" and self.owner_channel and text.startswith(f"<@{self.owner_id}> ") else self.api_topics.ensure(topic))
                 ts = self.post(chan, text)
@@ -678,6 +692,9 @@ class Bridge:
                 if topic == "dot" and self.proto is not None: self.proto.posted(text)      # #2117 an ANSWER/CONFIRM/STATUS/INFO <id> line closes that roy_req
                 if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
                 self.stats["last_out"] = now
+                if qrid and self.result is not None:      # #2641 the proof said "queued": re-written as FOUND when the item is really sent
+                    try: self.result(qrid, {"status": "FOUND" if (v or "").startswith("FOUND") or not v else "NOT VERIFIED", "channel": chan, "ts": ts, "why": "sent after waiting for a rate-limit token"})
+                    except Exception: self.flag("out:result-write-failed")
             except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._topic_failed(topic, e)
         self.save()
 
@@ -717,6 +734,11 @@ class Bridge:
             except Exception: self.flag("dot:failed")
         if not self.post or self.api_topics is None: return
         self._drain()      # #1889 posts that waited for a token
+        self.noise.st["last_out"] = self.stats["last_out"]
+        bs = self.noise.batch_due()      # #2641 the news summary, one post
+        if bs and not scan(bs, self.names): self._realtime("news", bs, prefix=f"<@{self.owner_id}> " if self.owner_channel and self.owner_id else "")
+        qa = _noise.queue_alarm(self.state.get("rt"), self.noise.st, self.clock())      # #2641 oldest waiting post > 60 s or queue past 40 of 50
+        if qa: self.flag("out:queue-alarm"); self.send("inspector", qa)
         for topic, text in self.digest.due():
             try:
                 why = scan(text, self.names)
@@ -734,6 +756,8 @@ class Bridge:
         lines = list(lines); questions = list(lines)      # the question lines alone: the changing Roy status line must never become a thread (#1857)
         if self.roy_id and self.stats["last_out"] and self.stats["last_roy"] < self.stats["last_out"]:
             lines.append("Roy: " + no_answer(self.stats["last_out"], self.clock()))
+        qs = self.queue_status()
+        if qs["len"]: lines.append(f"Send queue (#2641): {qs['len']} of {RT_QUEUE_MAX} waiting, oldest {qs['oldest_s'] // 10 * 10} s")      # visible in the panel only while posts wait
         try:
             self.view.update(self.api_topics.ensure("questions"), lines)
             if self.threads is not None: self.threads.sync(self.api_topics.ensure("questions"), questions)      # #1857 one thread per open question
@@ -769,7 +793,7 @@ class Heartbeat:
 def run(io, br, hb, sleep=time.sleep, stop=lambda: False, outbox=lambda: [], recv_s=OUTBOX_POLL_S, questions=lambda: None):
     """Connect, read frames, ack, forward; on any drop reconnect with backoff (1,2,4..60 s, reset by a hello). The heartbeat moves every loop."""
     bo, down_since = Backoff(), None
-    def beat(**kw): hb.update(last_event=br.stats["last_event"], last_out=br.stats["last_out"], **kw)
+    def beat(**kw): hb.update(last_event=br.stats["last_event"], last_out=br.stats["last_out"], queue=br.queue_status(), **kw)      # #2641
     try: br.ensure_all()
     except Exception: br.flag("setup:failed")
     while not stop():

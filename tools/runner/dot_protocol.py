@@ -109,7 +109,7 @@ class RoyProtocol:
         if verdict == "ok" and not text: return
         r["state"], r["state_at"] = {"ok": "answered", "no": "answered", "eta": "eta-given", "blocked": "blocked"}[verdict], now
         if verdict == "ok": r["detail"] = text
-        r["nudged"] = False
+        r["nudged"] = False; self.br.noise.handled(rid)      # #2641 later dot lines for this id are noise
     def _post(self, rid, lines):
         r = self.br.roy[rid]
         try: return post_lines(self.br, r["channel"], r["ts"], lines)
@@ -132,7 +132,7 @@ class RoyProtocol:
         if not r or r.get("answered"): return ""
         rid = m.group(1)
         r["state"], r["state_at"], r["answered"], r["nudged"] = "answered", self.now(), True, False
-        self.st["ids"] = [i for i in self.st["ids"] if i != rid]; self.br.outlog(f"proto closed {rid} by a posted answer line (#2117)")
+        self.br.noise.handled(rid); self.st["ids"] = [i for i in self.st["ids"] if i != rid]; self.br.outlog(f"proto closed {rid} by a posted answer line (#2117)")
         return rid
     def migrate(self, now):
         """#2117 once: drop the old dq ids from the own/alarm set, close open requests that already have an answer line in the dot channel history. No Slack post."""
