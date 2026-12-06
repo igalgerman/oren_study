@@ -19,6 +19,12 @@ rows = [row(1, "help-desktop"), row(2, "help-phone"), row(3, "spell", st="FAILED
         row(5, "chess-desktop"), row(6, "chess-phone", st="SLOW")]
 assert G.never_failed(rows, now) == {"help-desktop", "help-phone", "chess-desktop"}, G.never_failed(rows, now)
 
+# --- #2484: suite times come from the game repo, else the infra repo (the game repo may have no runs yet) ---
+fetch = {"game": ([], 0), "infra": ([{"at": 1, "suite": "a", "seconds": 1, "status": "ok"}], 3)}.get
+assert G.first_rows(fetch, ["game", "infra"]) == ([{"at": 1, "suite": "a", "seconds": 1, "status": "ok"}], 3, "infra")
+assert G.first_rows(fetch, ["game"]) == ([], 0, None)
+assert G.runs_repos()[0] == G.RUNS_REPO and G.REPO in G.runs_repos() and len(set(G.runs_repos())) == len(G.runs_repos())
+
 # --- desktop+phone twins with nothing phone-specific in the file ---
 suites = ["help desktop", "help phone", "chess desktop", "chess phone", "learn", "parent desktop", "parent phone"]
 src = {"help": "ok(a, 'x');", "chess": "ok(a, 'x');", "parent": "if (L.variant === 'phone') tap();"}

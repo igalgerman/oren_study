@@ -254,6 +254,14 @@ def _drive(results):
 # #931: a giveup after CI red / push failure was reported as "merge conflicts" with check names as "files" (#847 'tests, ci', #935 'tools')
 (o, c) = _drive([(6, "CI RED\ntests\nci\n")] * 3);                          assert o[0] == "giveup" and o[1] == ["tests", "ci"] and o[3] == 6
 (o, c) = _drive([(2, "CONFLICTS\ntools/runner/watchdog.py\n")] * 3);       assert o[3] == 2
+# #931 (2425/2422/2445): "Conflicting files: tests, tools" = CI check names of an EARLIER red round carried into a later conflict; and a
+# "main moved after green CI" conflict is a race with other merges, so the mechanical main merge retries it free before a resolve round is spent
+(o, c) = _drive([(6, "CI RED\ntests\ntools\n"), (2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI")] + [(2, "CONFLICT: main moved after green CI")] * 2)
+assert o[0] == "giveup" and o[3] == 2 and o[1] == [], o          # no check names shown as conflicting files
+(o, c) = _drive([(2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI"), (0, "ok")])
+assert o[0] == "merged" and (c["i"], c["r"]) == (3, 0), (o, c)    # two free retries, no resolver spent
+(o, c) = _drive([(2, "CONFLICT: main moved after green CI")] * 9)
+assert o[0] == "giveup" and c["i"] <= 6, c                        # the free retries are bounded
 kind, txt = r.giveup_text(6, ["tests", "ci"])
 assert "CI red" in txt and "tests, ci" in txt and "Conflicting files" not in txt and "CI red" in kind
 kind, txt = r.giveup_text(2, ["tools/runner/watchdog.py"])
@@ -570,6 +578,7 @@ for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
     assert "never report an unmet point as met" in p
 assert r.ACCEPT in r.worker_prompt(7, "pack") and r.ACCEPT in r.remote_worker_prompt(7, "pack")
 assert "issue comments" in r.ACCEPT and "tools/test_projects.py" in r.ACCEPT and "Fixes" in r.ACCEPT     # #2026 F6: the three repeated worker misses behind review FIX verdicts are named in the worker self-check
+assert "real request" in r.ACCEPT and "Acceptance point" in r.ACCEPT and "(5, #2026)" in r.ACCEPT     # #2026 F6 round 2: a route/script/secret that works only against a fake is the next repeated review FIX cause
 # #1591: reviewer prompt unchanged (no new worker rule leaks into it)
 for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
     assert "Before RESULT: DONE" not in p and "really called by CI" not in p
