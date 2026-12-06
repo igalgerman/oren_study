@@ -165,7 +165,12 @@ const threatened=(p,c)=>{const op=c==='w'?'b':'w',out=[];for(let s=0;s<64;s++){c
 const safeMoves=p=>legal(p).filter(m=>!threatened(make(p,m),p.t).length).sort((a,b)=>moveScore(p,b)-moveScore(p,a));
 /* the hint ladder (a button only): 1 the piece in danger is marked, 2 two safe moves (never in duo mode), 3 an explanation AFTER the kid moved */
 function safeHint(p,rung,mode='bot'){if(rung===1)return {rung,sqs:threatened(p,p.t)};if(rung===2)return mode==='duo'?null:{rung,moves:safeMoves(p).slice(0,2)};return rung===3?{rung,explain:true}:null;}
-const ENG={ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
+/* #2463 the map moves on after a few honest tries: FAIL_MAX weak finishes (under 2 stars) of one lesson put it aside for that day (profile pf.fl = tries, pf.sk = the day), the map offers the next lesson, and on a later day the lesson is back with fresh tries */
+const FAIL_MAX=3;
+const easedOn=(pf,id,day)=>!!(pf.sk&&pf.sk[id]===day);
+function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={});if(sk[id]&&sk[id]!==day){delete sk[id];fl[id]=0;}
+  if(st>=2){fl[id]=0;return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
+const ENG={FAIL_MAX,easedOn,tryNote,ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.CHESS={ENG};
@@ -245,8 +250,8 @@ function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;EVM.md='lesson
   function done(e,el){err+=e;if(e>0)ev('cwrong',{q:i,n:e});const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<tasks.length)show();else finish();},D(e>=2?2200:1400));}
   function finish(){CUR=null;const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
-    const was=fin(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);
-    if(!was&&STICK[id]&&fin(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
+    const was=fin0(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);if(id!=='chess-moves'&&ACTS.some(a=>a.id===id&&!a.long))tryNote(ST(),id,st,O.today());
+    if(!was&&STICK[id]&&fin0(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
     T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
   show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length){holdAuto(8000+CUR.lit.length*D(450)+D(1200),wrap);litShow(CUR.el,CUR.lit);}else{holdAuto(8000,wrap);SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
@@ -525,7 +530,7 @@ function resumeOffer(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂ�
 /* the save is cleared and the cleared-games count goes up, so the family sync never brings an older copy back from another device */
 function clearSave(cz){delete cz.rs;cz.rg=(cz.rg|0)+1;}
 /* the practice game: a small position of the latest finished endgame chapter (none finished: king+pawn vs king) */
-const practiceCh=()=>{const ids=ENDG.map(t=>t.id).filter(id=>PRACTICE.some(z=>z.ch===id)&&fin(id));return ids.length?ids[ids.length-1]:'chess-pawn';};
+const practiceCh=()=>{const ids=ENDG.map(t=>t.id).filter(id=>PRACTICE.some(z=>z.ch===id)&&fin0(id));return ids.length?ids[ids.length-1]:'chess-pawn';};
 function runPractice(back){runGame(back,{fen:practicePick(practiceCh()).fen});}
 /* after the game: the kid's best move of the game on its board, with the friend's one positive line */
 const bestLine=pc=>{const [,def,fem]=NM[pc.toUpperCase()];return `זֶה הַמַּהֲלָךְ הַכִּי יָפֶה שֶׁלְּךָ: ${def} שֶׁלְּךָ ${fem?'הָלְכָה':'הָלַךְ'} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה!`;};
@@ -718,12 +723,12 @@ const STICK={'chess-board':'🗺️','chess-moves':'👣','chess-mini':'⭐','ch
   'chess-fork':'🍴','chess-pin':'📌','chess-skewer':'🍢','chess-disc':'🔦','chess-guard':'🧮','chess-trade':'🪙',
   'chess-backrank':'🧱','chess-qmate':'💎','chess-ladder':'🪜','chess-rmate':'📦','chess-pawn':'🏁','chess-stale':'🤝'};
 const stickLine=id=>`קִבַּלְתָּ מַדְבֵּקָה חֲדָשָׁה! ${STICK[id]}`;
-const stickers=()=>Object.keys(STICK).map(id=>({id,s:STICK[id],got:fin(id)}));
+const stickers=()=>Object.keys(STICK).map(id=>({id,s:STICK[id],got:fin0(id)}));
 /* ---- the daily puzzle: one puzzle a day from the chapters he finished (the task pool #360: a puzzle he missed or left comes back on a later day) ---- */
 const DBANK='chess-daily';
 const dayNo=()=>window.LEARN&&LEARN.dayNum?LEARN.dayNum():Math.floor(Date.now()/864e5);
 /* every puzzle of a finished chapter: mate in one, the tactics, the endgames (key = chapter:index) */
-function dailyItems(){const out=[];const add=(id,n)=>{if(fin(id))for(let i=0;i<n;i++)out.push({k:id+':'+i,id,i});};
+function dailyItems(){const out=[];const add=(id,n)=>{if(fin0(id))for(let i=0;i<n;i++)out.push({k:id+':'+i,id,i});};
   add('chess-mate',PUZ.length);TACT.forEach(t=>add(t.id,t.puz.length));ENDG.forEach(t=>add(t.id,t.puz.length));return out;}
 function dailyTask(it){if(it.id==='chess-mate')return mateTask(PUZ[it.i]);const t=TACT.find(x=>x.id===it.id);if(t)return tactTask(t,t.puz[it.i]);const e=ENDG.find(x=>x.id===it.id);return endTask(e,e.puz[it.i]);}
 /* today's puzzle: the same one all day; a new day first puts yesterday's unsolved one back in the pool (missed), then the pool picks (missed ones that are due first) */
@@ -762,7 +767,7 @@ function runMap(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם ה�
   const me=()=>runMap(back);const nx=dayStep()||'chess-play';let nb=null;
   ISL.forEach(isl=>{const box=h('div','czisl'+(isl.ids.some(isOpen)?'':' shut'));box.appendChild(h('div','czih',`<span class="czie" aria-hidden="true">${isl.e}</span><b>${isl.n}</b>`));
     const row=h('div','czstones');isl.ids.filter(id=>id!=='chess-replay'||isOpen(id)).forEach(id=>{const a=actOf(id),op=isOpen(id),st=stars(id);
-      const b=h('button','czstone'+(op?'':' shut')+(id===nx?' next':''),`<span class="czsi">${a.icon()}</span><span class="czsn">${a.name}</span>${a.nostar?'':`<span class="czss">${[0,1,2].map(k=>`<i class="${k<st?'on':''}">★</i>`).join('')}</span>`}${STICK[id]&&fin(id)?`<span class="czsk" aria-hidden="true">${STICK[id]}</span>`:''}${op?'':'<span class="czlk" aria-hidden="true">🔒</span>'}`);
+      const b=h('button','czstone'+(op?'':' shut')+(id===nx?' next':''),`<span class="czsi">${a.icon()}</span><span class="czsn">${a.name}</span>${a.nostar?'':`<span class="czss">${[0,1,2].map(k=>`<i class="${k<st?'on':''}">★</i>`).join('')}</span>`}${STICK[id]&&fin0(id)?`<span class="czsk" aria-hidden="true">${STICK[id]}</span>`:''}${op?'':'<span class="czlk" aria-hidden="true">🔒</span>'}`);
       b.dataset.id=id;b.onclick=()=>{if(!op){sfx.no();say(LOCKED);O.say&&O.say(T.spk?T.spk(LOCKED):LOCKED);return;}sfx.pop(2);a.run(me);};if(id===nx)nb=b;row.appendChild(b);});
     box.appendChild(row);wrap.appendChild(box);});
   const nm=(actOf(nx)||{}).name||'';say(`עוֹלַם הַשַּׁחְמָט! הַשָּׁלָב הַבָּא מְחַכֶּה לְךָ: ${nm}.`);
@@ -770,8 +775,12 @@ function runMap(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם ה�
   CUR={map:true,next:nx,stone:id=>wrap.querySelector(`.czstone[data-id="${id}"]`),solve:()=>nb&&nb.click()};}
 /* ---------- registration + parent info ---------- */
 /* #1742 a step opens after 2+ stars on the one before it (a piece lesson also needs its pieces learned) */
-const ok2=id=>stars(id)>=2;
+const done2=id=>stars(id)>=2;
+const easedNow=id=>easedOn(ST(),id,O.today());   /* #2463 aside for today only */
+const ok2=id=>done2(id)||easedNow(id);
 /* a step is done: 2+ stars, and for the piece lessons all six pieces learned (until then the path offers it again) */
+const fin0=id=>done2(id)&&(id!=='chess-moves'||ST().mv>=ORDER.length);   /* really done (stickers, daily puzzles) */
+/* fin = done, or set aside for today (#2463): only dayStep and the unlocking use it; fin0 = really passed */
 const fin=id=>ok2(id)&&(id!=='chess-moves'||ST().mv>=ORDER.length);
 const ACTS=[
   {id:'chess-board',name:'הַלּוּחַ וְהַכֵּלִים',icon:()=>piece('K'),run:runBoard},
@@ -859,14 +868,14 @@ function register(building){if(reg)return;reg=true;(building||T.building)({id:'c
   const g=(T.GROUPS||[]).find(x=>x.id==='explore');if(g&&!g.ids.includes('chess'))g.ids.push('chess');}
 function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:ST().mv}));}
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
-function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
+function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin0(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
 function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?a.id:null;}
 /* #1750 the day's chess steps: the next course lesson (while the course is not finished) and the daily puzzle (once a chapter with puzzles is done, until solved today) */
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
