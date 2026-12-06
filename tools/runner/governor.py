@@ -140,7 +140,8 @@ def tick(now, runs=None, running=None):
 def need_formula(r):
     """#2630: the check-it-yourself text for the need figure: the target really used, its reserve, (target - used) / hours left, and what base burn + tail take off."""
     t, w, h, n = r.get("target_pct"), r.get("week_pct"), r.get("hours_left"), r.get("need_pct_h")
-    if None in (t, w, h, n) or not h: return "needs ?%/h"
+    if n is None: return "needs ?%/h"
+    if None in (t, w, h) or not h: return f"needs {max(n, 0):.2f}%/h for lanes (target not logged)"
     res = r.get("reserve_pct") or 0; allh = (t - w) / h
     tgt = f"target {t:.0f}%" + (f" (99% minus {res:.0f}% reserve)" if abs(t + res - 99) < 0.5 and res else "")
     return f"needs {max(n, 0):.2f}%/h for lanes ({tgt}: ({t:.0f} - {w:.0f}) / {h:.0f} h = {allh:.2f}%/h in all, minus {allh - n:.2f} for base burn and the tail)"
