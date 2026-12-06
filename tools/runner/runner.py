@@ -935,6 +935,13 @@ def model_gate_cleared(pr, sha, issues):
     """#2644: the head may merge without the owner on the review side: an Opus medium+ review PASS on exactly this head (read from the review log) OR the Opus approver approved it."""
     return bool(REVIEW_OK(pr, sha)) or _approved_for(pr, sha, issues)
 
+def merged_head(pr, fallback):
+    """#2644: the head that really merged (a main-sync moves it past the reviewed sha): the PR's head now, else the reviewed one. Never raises."""
+    try:
+        h = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid")[1], "headRefOid")
+        return h if re.fullmatch(r"[0-9a-f]{40}", h or "") else fallback
+    except Exception: return fallback
+
 def merged_by_kind(pr, sha, issues):
     """#2644 daily count: 'owner' (an owner card was answered), 'approver' (the Opus approver cleared a non-Opus review) or 'auto'. Never raises."""
     try:
@@ -4699,10 +4706,11 @@ def process_locked(issue, where="local"):
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
+            ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 or latest_fix_verdict(pr) or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
-                rv = verdict = pc
+                rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
             elif (api := api_review(n, pr, red, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
                 rv, verdict = api
@@ -4711,11 +4719,12 @@ def process_locked(issue, where="local"):
                 rv, verdict = remote_review(n, pr, red, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
                                             task=remote_review_prompt(n, pr, red, plan), backoff=time.sleep)
             else:
+                ran = {"model": rm, "effort": reff}
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, red), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): record_review(pr, reviewed["sha"], plan, "review", kind)      # #2644: model + effort of every review run
+            if not (rnd == 1 and step == "fix"): record_review(pr, reviewed["sha"], ran, "review", kind)      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -4837,7 +4846,7 @@ def process_locked(issue, where="local"):
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
-            stat(n, lane, "merged", by=merged_by_kind(pr, reviewed.get("sha"), [n]), **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
+            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
             dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n, started) else deploy_text(log)
         log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks

@@ -86,4 +86,19 @@ H3 = "c" * 40; assert not L.carry(20, "d" * 40, H3) and not L.opus_pass(20, H3) 
 L.record(21, H1, "sonnet", "medium", "review", "pass"); assert not L.carry(21, H1, H2) and not L.opus_pass(21, H2)   # a Sonnet review is never carried into an Opus pass
 assert L.opus_pass(20, H2) and not L.opus_pass(20, H3)                                   # a non-main commit (never carried) is still refused -> approver
 assert [r for r in L.rows() if r.get("kind") == "carry"][0]["carried_from"] == H1
+# --- the runner's own main-sync (mech_update, real function, REVIEW_OK NOT stubbed): Opus PASS on H1, the sync gives H2 -> the gate is open on H2, no approver runs
+import tempfile as _tf
+R.REVIEW_OK = R._review_ok; asked.clear(); approved[0] = False
+R.mech_root = lambda: (_tf.mkdtemp(), "")
+R.run = lambda cmd, cwd=None, log=None, **k: (0, H1 + "\n", "") if cmd[:2] == ["git", "rev-parse"] else (0, "", "")
+R.gh = lambda *a, **k: (0, "", "")
+R.mechsync.pr_files_unchanged = lambda *a, **k: False
+L.record(30, H1, "opus", "medium", "review", "pass"); assert not L.opus_pass(30, H2)
+R.update_lane = lambda wt, br, log: (0, "", H2)                                           # main merged in, pushed as H2
+assert R.mech_update(30, "lane/30")[2] == H2
+assert L.opus_pass(30, H2) and R.model_gate_cleared(30, H2, [9]) and asked == [], "main-only sync keeps the Opus review, no approver"
+L.record(31, H1, "opus", "medium", "review", "pass")
+# a non-main commit on top is never carried (no mech_update ran for it)
+assert not L.opus_pass(31, "c" * 40) and not R.REVIEW_OK(31, "c" * 40) and not R.model_gate_cleared(31, "c" * 40, [9])
+L.record(32, H1, "sonnet", "medium", "review", "pass"); R.mech_update(32, "lane/32"); assert not L.opus_pass(32, H2), "a Sonnet review is never carried into an Opus pass"
 print("ok #2644 auto-merge by review model")
