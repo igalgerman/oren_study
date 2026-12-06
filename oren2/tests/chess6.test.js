@@ -3,6 +3,7 @@
 // Part B (browser): the compare lesson (tap the changed square on the right board, soft wrong answer), the replay screen (one board, one button, no stars, gems or score words, the
 //   friend's idea shown as an arrow after the kid's try), the replay is offered only after a game left one, every screen has Back and voice and fits the screen (walk.js, #745).
 // #2462: + the step before the queen mate and the stalemate-trap lesson (+ the cstale event).
+// #2463: + the map moves on after FAIL_MAX honest tries on one lesson and brings it back on a later day (node, synthetic profile + fake dates; browser: the map's next stone).
 // Usage: node tests/chess6.test.js [desktop|phone]
 const { chromium } = require('playwright');
 const L = require('./lib.js');
@@ -20,6 +21,17 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   const rv = E.gameReview([{ p, m: poor }]), t = E.teachOf(rv);
   ok('teachOf: a game with a clearly better move gives that position (start of the move) and the better move', !!t && t.fen === E.toFEN(p) && E.legal(p).some(m => m.f === t.f && m.t === t.t) && !('score' in t) && !('rank' in t), JSON.stringify(t));
   ok('teachOf: a game with nothing to teach gives nothing', E.teachOf({ best: null, next: null }) === null); }
+
+// ---- A2. #2463 the map moves on after a few honest tries ----
+{ const pf = { tl: {} }, d1 = '2026-12-05', d2 = '2026-12-06';
+  ok('#2463 the rule is one plain constant: 3 tries', E.FAIL_MAX === 3);
+  E.tryNote(pf, 'chess-check', 1, d1); E.tryNote(pf, 'chess-check', 1, d1);
+  ok('#2463 two failed tries: the lesson is still the one to do', !E.easedOn(pf, 'chess-check', d1));
+  E.tryNote(pf, 'chess-check', 1, d1);
+  ok('#2463 the third failed try puts the lesson aside for that day', E.easedOn(pf, 'chess-check', d1) && !E.easedOn(pf, 'chess-mate', d1));
+  ok('#2463 on a later day the lesson comes back, with fresh tries', !E.easedOn(pf, 'chess-check', d2) && (pf.fl['chess-check'] | 0) === 0);
+  E.tryNote(pf, 'chess-check', 2, d2); E.tryNote(pf, 'chess-mate', 1, d2); E.tryNote(pf, 'chess-mate', 3, d2); E.tryNote(pf, 'chess-mate', 1, d2); E.tryNote(pf, 'chess-mate', 1, d2);
+  ok('#2463 a good try (2+ stars) starts the count again', !E.easedOn(pf, 'chess-mate', d2) && !E.easedOn(pf, 'chess-check', d2)); }
 
 (async () => {
   const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
@@ -102,6 +114,13 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   ok('#2462 each stalemate is recorded as a cstale event through the chess event path: ids only (mode, lesson id, position id), no text', se.length === 2 && se.every(e => e.md === 'lesson' && e.ls === 'chess-staletrap' && typeof e.po === 'string' && e.po.length > 0 && Object.values(e).every(v => typeof v !== 'string' || !/[א-ת]/.test(v))), JSON.stringify(se));
   const w2 = await W.walkScreens(['chess-qstep', 'chess-staletrap'], async id => { await open(id); await L.sleep(350); }, rule);
   res.push(W.walkLine('#2462 every screen of the two new steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w2));
+  // #2463 browser: three weak finishes of the first lesson -> the map's next stone is the one after it; the next day the first lesson is next again
+  { const r = await p.evaluate(() => { const O = window.OREN, C = window.CHESS, T = window.TAL, cz = T.S().cz || (T.S().cz = { mv: 0, mate: 1 });
+      const first = id => { const s = T.S(); s.tl = {}; s.cz = { mv: 0, mate: 1 }; };
+      first(); const a = C.dayStep(); const real = O.today; let day = '2026-12-05'; O.today = () => day;
+      for (let i = 0; i < 3; i++) C.tryNote(T.S().cz, a, 1, day);
+      const b = C.dayStep(); day = '2026-12-06'; const c = C.dayStep(); O.today = real; return { a, b, c }; });
+    ok('#2463 the day path: after three weak tries the next lesson is offered, the next day the hard one is back', r.a === 'chess-board' && r.b !== r.a && r.b && r.c === r.a, JSON.stringify(r)); }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess6', res);
 })();
