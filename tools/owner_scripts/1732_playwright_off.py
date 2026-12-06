@@ -47,7 +47,7 @@ def main(check=False, root=None, backup_dir=None, home=None):
         for p in new: ep[p] = False
         f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     except OSError as e: print(f"Stopped half-way ({type(e).__name__}). Undo: restore {bak} over {f} (empty marker = delete {f})"); return 3
-    print(f"Done. Playwright off for {len(new)} plugin name(s). Restart the control sessions, then check: " + _py.cmd("tools/owner_scripts/1732_playwright_off.py --check") + " (says Already done). Undo: restore {bak} over {f}" + (" (empty marker = delete the file)" if cur_text is None else "")); return 0
+    print(f"Done. Playwright off for {len(new)} plugin name(s). Restart the control sessions, then check: " + _py.cmd("tools/owner_scripts/1732_playwright_off.py --check") + f" (says Already done). Undo: restore {bak} over {f}" + (" (empty marker = delete the file)" if cur_text is None else "")); return 0
 
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
