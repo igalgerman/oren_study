@@ -10,8 +10,8 @@ import observer as ob
 
 NOW = 1_000_000.0
 
-def issue(n, *labels, body=""):
-    return {"number": n, "title": f"t{n}", "labels": list(labels), "body": body, "createdAt": "", "updatedAt": "", "touched_min_ago": 0, "no_run_min": 0}
+def issue(n, *labels, body="", times=None):
+    return {"label_times": times or {}, "number": n, "title": f"t{n}", "labels": list(labels), "body": body, "createdAt": "", "updatedAt": "", "touched_min_ago": 0, "no_run_min": 0}
 
 def snap(*issues):
     return {"issues": list(issues), "orchestrator": "busy", "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
@@ -32,13 +32,32 @@ class Fake:
     def __exit__(self, *e): R.set_labels, R.gh, R.tell_orchestrator, ob.STATE, ob.LOG, ob.LAST, ob.snapshot = self.o
 
 def test_ready_and_blocked():
-    assert ob.label_check(["P2", "ready-for-agent", "blocked"])[:2] == ([], ["ready-for-agent"])
-    assert label_acts(issue(1, "P2", "ready-for-agent", "blocked"))[0][:2] == ("fix_labels", 1)
     assert not label_acts(issue(1, "P2", "ready-for-agent")) and not label_acts(issue(1, "P2", "blocked"))
-    with Fake() as f:                       # executed: blocked wins, the fix is logged as a comment
-        s = snap(issue(7, "P2", "ready-for-agent", "blocked"))
+    with Fake() as f:                       # executed: the older label of the pair goes, the fix is logged as a comment
+        s = snap(issue(7, "P2", "ready-for-agent", "blocked", times={"ready-for-agent": 5, "blocked": 9}))
+        assert label_acts(s["issues"][0])[0][:2] == ("fix_labels", 7)
         assert ob.execute("fix_labels", 7, "x", s) is True
         assert f.labels == [(7, [], ["ready-for-agent"])] and any(g[:2] == ("issue", "comment") for g in f.gh)
+
+def test_contradiction_3_fixture():      # #2489
+    a = issue(21, "P2", "ready-for-agent", "blocked", times={"ready-for-agent": 9, "blocked": 5})          # agent is newer: drop blocked
+    b = issue(22, "P2", "ready-for-agent", "ready-for-human", times={"ready-for-agent": 3, "ready-for-human": 8})  # human newer: drop agent
+    c = issue(23, "P2", "ready-for-agent", "blocked", times={})                                           # intent unknown: flag only
+    clean = issue(24, "P2", "ready-for-agent")
+    s = snap(a, b, c, clean)
+    assert ob.contradiction(a["labels"], a["label_times"]) == ("blocked", None)
+    assert ob.contradiction(b["labels"], b["label_times"]) == ("ready-for-agent", None)
+    assert ob.contradiction(c["labels"], {})[0] is None and ob.contradiction(c["labels"], {})[1]
+    assert ob.contradiction(clean["labels"], {}) == (None, None)
+    acts = ob.label_rules(s)
+    assert sorted(x[1] for x in acts) == [21, 22]                       # c flagged, clean untouched
+    assert [k for k, n, _ in ob.label_unclear(s, {}, NOW)] == ["contradict:23"]
+    with Fake() as f:
+        ob.snapshot = lambda now=None, st=None: s
+        ob.run_once(now=NOW)
+        assert sorted(f.labels) == [(21, [], ["blocked"]), (22, [], ["ready-for-agent"])]   # only the older label, once per issue
+        assert len(f.told) == 1 and "#23" in f.told[0]
+        assert len([l for l in ob.LOG.read_text().splitlines() if "fix_labels #21" in l]) == 1
 
 def test_two_p_labels():
     assert ob.label_check(["P3", "P1"])[:2] == ([], ["P3"])           # clear: keep the more urgent
@@ -85,6 +104,7 @@ def test_skips_and_limits():
     base = ob.rules(s)
     assert [a[0] for a in base] == ["make_ready"] and ob.label_rules(s, base) == []
     s["issues"][0]["labels"].remove("needs-orchestrator"); s["issues"][0]["labels"].remove("P0"); s["issues"][0]["labels"].append("P1")
+    s["issues"][0]["label_times"] = {"ready-for-agent": 1, "blocked": 2}
     assert [a[0] for a in ob.label_rules(s, [])] == ["fix_labels"]
 
 def test_no_make_ready_with_open_blocker():     # #2225
