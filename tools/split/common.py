@@ -17,6 +17,7 @@ GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".g
               ".github/workflows/kidname.yml",                         # #1371: the name check (real name not in the game source); runs on GAME PRs and pushes
               "GLOSSARY.md", ".gitattributes",
               ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
+              ".claude/hooks/ask_gate.py",                             # #2602: the Stop hook the settings call (fails open where the runner is missing)
               ".claude/hooks/usage_record.py",                         # #1371: the other hook script the settings call (fails open: it only records where the runner is)
               "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/runner/localcfg.py", "tools/utf8run.py",   # #1837: trust.py + repos.py read config through localcfg.py. #1111: view.py reads gh as UTF-8 through utf8run. #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
               "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
