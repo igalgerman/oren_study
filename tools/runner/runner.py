@@ -3131,7 +3131,7 @@ def precheck_text(n, pr, log=None):
     """#1755: the deterministic pre-check of PR `pr` (precheck.py) -> None (passes, off, or unreadable: the review starts as before) or the VERDICT: FIX text. Never raises."""
     try:
         if CFG.get("precheck", True) is False: return None
-        rc, out = gh("pr", "view", str(pr), "--json", "state,isDraft,labels,body,files,statusCheckRollup", log=log)
+        rc, out = gh("pr", "view", str(pr), "--json", "state,isDraft,labels,body,files,statusCheckRollup,mergeable", log=log)
         if rc or not (out or "").strip(): return None
         d = json.loads(out)
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
