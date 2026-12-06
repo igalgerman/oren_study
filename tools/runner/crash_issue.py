@@ -55,7 +55,7 @@ def file_cmd(title, body, labels):
 
 def real_comment(num, text):
     import runner as R                                      # gh writes go through R.gh (privacy scrub, #783)
-    rc, _ = R.gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{num}/comments", "-f", f"body={text}")
+    rc, _ = R.run(["gh", "api", "-X", "POST", f"repos/{R.REPO}/issues/{num}/comments", "-f", f"body={text}"])   # not R.gh: it adds --repo, which `gh api` refuses
     return rc == 0
 
 def comment_of(name, n): return f"Steps crashing here: also `{name}` ({n} times in a row, same exception type and crash site) (#2487)."

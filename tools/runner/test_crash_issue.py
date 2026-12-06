@@ -36,7 +36,7 @@ assert len(f.filed) == 1
 # a watchdog reload keeps the filed mark (state file): a fresh counter still does not file again
 f2 = Fake(); f2.state = f.state
 for i in range(4): f2.rec("x_tick", E, T0 + 600 + i)
-assert f2.filed == [] and f2.comments == [(701, C.comment_of("x_tick", 3))][:len(f2.comments)]
+assert f2.filed == [] and f2.comments == []
 # #2487: even after 24 h the same group never files a new issue
 for i in range(3): f.rec("x_tick", E, T0 + 25 * H + i)
 assert len(f.filed) == 1 and f.comments == []
@@ -92,6 +92,12 @@ assert "t_tick" in real[0][0] and not C._filing, "the filing thread is done and 
 import threading; before = threading.active_count(); tc = {}; os.environ.pop("OREN_TEST")
 C.record("q_tick", E, T0 + 900000, state_file=Fake().state, counts=tc); C.record("q_tick", E, T0 + 900001, state_file=Fake().state, counts=tc)
 os.environ["OREN_TEST"] = "1"; assert threading.active_count() == before and len(real) == 1
+# review fix: the real comment is a plain `gh api` POST, no --repo (gh api rejects it), through R.run (privacy scrub)
+import runner as R
+seen = []; _run = R.run; R.run = lambda cmd, **kw: seen.append(cmd) or (0, "")
+try: assert C.real_comment(701, "hi") is True
+finally: R.run = _run
+assert len(seen) == 1 and seen[0][:5] == ["gh", "api", "-X", "POST", f"repos/{R.REPO}/issues/701/comments"] and "--repo" not in seen[0], seen
 # the watchdog hook: _step_failed calls record, step() success calls ok (source check: no live watchdog here)
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "crash_issue" in src and src.count("crash_issue") >= 2, "watchdog wires record() into _step_failed and ok() into step()"
