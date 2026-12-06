@@ -1436,7 +1436,7 @@ def governor_text(gv):
     if gv.get("auto"): a = gv["auto"]; s += f" · today {a['used']:.1f}% of soft limit {a['limit']:.1f}%"      # #2412
     if gv.get("override"): s += " · mode " + override_text(gv["override"])
     if gv.get("cap_note"): s += " · " + gv["cap_note"]          # #2358: the manual cap says when it ends
-    if (gv.get("ci_gate") or {}).get("allowed") is not None and "CI gate" in str(gv.get("why")): s += " · CI gate: " + gv["ci_gate"]["reason"]
+    if (gv.get("ci_gate") or {}).get("warning"): s += " · CI " + gv["ci_gate"]["reason"]      # #2606: a warning, never a cut
     if gv.get("p") is not None: s += f" · p {gv['p']:.2f} budget: " + ("behind, shift +1" if gv.get("shift") else "tight, fewer lanes")
     return s + (" · STOP" if gv["stop"] else "")
 

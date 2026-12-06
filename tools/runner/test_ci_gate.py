@@ -24,7 +24,10 @@ assert C.decide({"allowed": 1, "at": T - 999}, S(w=9), 8, 1, T)[0] == 1         
 assert C.pressure(S(w=4, m=1, f=5))[0] == "up"                                               # finishes outrun merges
 assert C.pressure(S(w=4))[0] == "hold"
 # reaction: a change in the signals shows in the lanes within 10 min (two steps of 5 min)
-gv, st = C.apply(g(), {"allowed": 8, "at": T - 400}, S(w=9), T); assert gv["lanes"] == 7 and "CI gate" in gv["why"] and gv["ci_gate"]["allowed"] == 7
+# #2606: the gate never cuts lanes; busy/red CI is only a warning (reason named, lanes = the formula number)
+gv, st = C.apply(g(), {"allowed": 8, "at": T - 400}, S(w=9), T); assert gv["lanes"] == 8 and gv["ci_gate"]["allowed"] == 8 and gv["ci_gate"]["warning"] and "9 PRs" in gv["ci_gate"]["reason"] and "CI gate" not in gv["why"], gv
+gv, _ = C.apply(g(), {}, S(w=7, c=2), T); assert gv["lanes"] == 8 and gv["ci_gate"]["warning"] and "cancelled" in gv["ci_gate"]["reason"], gv   # waiting >= 6 and cancelled >= 2
+gv, _ = C.apply(g(), {}, S(w=0), T); assert gv["lanes"] == 8 and not gv["ci_gate"]["warning"]
 assert C.apply(g(stop=True), {}, S(w=9), T)[0]["lanes"] == 8                                 # a stop is not touched
 gv, _ = C.apply(g(), {}, None, T); assert gv["lanes"] == 8                                   # no signals: unchanged
 

@@ -30,12 +30,11 @@ r0 = ticks()[0]
 assert r0["need_pct_h"] == gv0["need"], (r0["need_pct_h"], gv0["need"])                      # the governor's own figure, not recomputed
 assert r0["formula_lanes"] == gv0["formula_lanes"] == base and r0["why_diff"] == "same as the formula", r0
 assert "backlog clear" in r0["ci_gate"] and r0["types"] == {"new": 2, "review": 0, "fix": 0, "express": 1}, r0
-# a CI backlog: the real ci_gate.apply lowers the count by one; the change line names the CI gate (not the cost formula)
+# a CI backlog (#2606): the gate only warns, the lane count stays the formula number, no change line
 signals(T + 400, 9)
 gv1 = R.governor_pass(3, now=T + 400, ready=30, running=run)
-assert gv1["lanes"] == base - 1, (gv1["lanes"], base)
-ch = changes(); assert len(ch) == 1 and (ch[0]["old"], ch[0]["new"]) == (base, base - 1) and ch[0]["rule"].startswith("CI gate"), ch
-r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] == base and f"formula {base}, allowed {base - 1}: CI gate" in r1["why_diff"], r1
+assert gv1["lanes"] == base and not changes(), (gv1["lanes"], base)
+r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] == base and r1["why_diff"] == "same as the formula" and r1["allowed"] == base, r1
 # an owner cap: the real override_step; its own change line, with the cap and its expiry in the tick
 (RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 1, "until": T + 5 * 3600}), encoding="utf-8")
 R.CFG["auto_lanes"] = True      # #2412: with automatic lanes the override is ignored (checked next); the override line itself is checked after, with auto lanes off (#2448)
@@ -70,7 +69,7 @@ assert callable(R.remote_review) and callable(R.remote_fix) and callable(R.remot
 now_ = T + 2000
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = G.main(["log", "--last", "2h"], now=now_)
-txt = out.getvalue(); assert rc == 0 and "CHANGE: allowed lanes" in txt and "because CI gate" in txt and "because owner override" in txt, txt
+txt = out.getvalue(); assert rc == 0 and "CHANGE: allowed lanes" in txt and "because owner override" in txt, txt
 out = io.StringIO()
 with contextlib.redirect_stdout(out): G.main(["log", "--last", "1m"], now=T + 90000)
 assert "no governor lines" in out.getvalue()
