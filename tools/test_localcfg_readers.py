@@ -22,7 +22,7 @@ ALLOWED = {
     "runner/runner.py": "git path of the dirty file in sync_main (#2067), not a read",
     "owner_scripts/2067_game_checkout_key.py": "owner script, moves one key out of the tracked file",
     "owner_scripts/2251_week_stop.py": "owner script, edits only the untracked config.local.toml",
-    "owner_scripts/run_all_night.py": "owner script, only saves a copy of the file before the scripts run (no settings read)",
+    "owner_run.py": "owner script, only saves a copy of the file before the scripts run (no settings read)",
     "owner_scripts/1837_config_local.py": "owner script, moves the overrides out of the tracked file",
 }
 
