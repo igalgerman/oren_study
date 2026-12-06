@@ -158,6 +158,7 @@ KINDS = {      # kind -> (expect kwargs, the exact action a code is for, the wor
     "merge_ok": (dict(ref="pr-2197-abc1234", action=PR_ACT), PR_ACT),
     "keep_question": (dict(options=["use the small button", "keep the big button"]), "answer q-kind-keep_question option 2: keep the big button"),
     "design_override": (dict(action="override notice d-12: use option B, opens a new issue"), "override notice d-12: use option B, opens a new issue"),
+    "parent_action": (dict(action="pause_today"), "pause_today"),      # #2330
 }
 def owner_posts(out): return [p[1] for p in out.posted if p[0] == OCH]
 def code_for(out, action):
@@ -190,6 +191,25 @@ for kind, (kw2, act) in KINDS.items():
     br, out, H, code = fresh(); br.approvals.close(key); br.handle(line(code, Y)); assert not counted(out) and refused(H, "closed"), f"{kind}: closed question"
     br, out, H, code = fresh(); br.handle(msg(Y, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", ts="9.9"))
     assert not counted(out), f"{kind}: a plain relay is never an approval (the old route only asks for the owner's confirm)"
+# ---- #2330 parent_action: a code only for pause_today / resume_today; the counted code lets parent_actions.dot_run run exactly that action, once ----
+sys.path.insert(0, str(HERE.parent)); import parent_actions as PA
+assert set(DA.PARENT_ACTIONS) == {"pause_today", "resume_today"} == set(PA.DOT_ACTIONS), "the Dot gets codes for exactly the two actions of #2330 (not every enabled safe catalog entry)"
+assert {"pause_today", "resume_today"} <= {a for a, e in PA.catalog().items() if e["enabled"] and e["tier"] == "safe"}
+for bad in ("pause_timed", "next_by_topic", "send_message", "change_plan", "grant_time", "skip_now", "pause_today now", "", "delete_save", "pay_money"):
+    br, out, H = mkc(); assert not br.approvals.expect("q-pa-bad", "A", kind="parent_action", action=bad) and code_of(out) is None and refused(H, "not pause_today"), f"parent_action {bad!r}: no code"
+br, out, H = mkc(); assert not br.approvals.expect("q-pa-b", "B", kind="parent_action", action="pause_today") and code_of(out) is None, "class B: no code"
+def pa_state(): return {"set": {"lim": {"daily": 60, "bed": 0, "today": {"d": "2000-01-01", "min": 30, "add": 15}}, "audit": []}, "time": {"2000-01-01": 420}}
+req2 = lambda rid, act: {"id": rid, "action": act, "params": {}, "owner": PA.SYNTH_OWNER, "target": PA.SYNTH_TARGET}
+br, out, H = mkc(); st = pa_state(); prev = json.loads(json.dumps(st["set"]["lim"]))
+assert br.approvals.expect("q-pa-001", "A", kind="parent_action", action="pause_today")
+rc = PA.dot_run(req2("q-pa-001", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["status"] == "sent" and rc["reason"] == "awaiting_code" and st["set"]["lim"] == prev, rc
+br.handle(line(code_for(out, "pause_today"), "yes, pause_today")); assert len(counted(out)) == 1
+rc = PA.dot_run(req2("q-pa-001", "resume_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["reason"] == "code_mismatch" and st["set"]["lim"] == prev, "the code was for pause_today only"
+rc = PA.dot_run(req2("q-pa-001", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["ok"] and rc["status"] == "applied" and st["set"]["lim"]["today"]["min"] == 7, rc
+assert br.approvals.expect("q-pa-002", "A", kind="parent_action", action="resume_today"); br.handle(line(code_for(out, "resume_today"), "yes, resume_today", ts="9.2"))
+rc = PA.dot_run(req2("q-pa-002", "resume_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["ok"] and st["set"]["lim"] == prev, "exact previous value back"
+br, out, H = mkc(); st = pa_state(); assert br.approvals.expect("q-pa-003", "A", kind="parent_action", action="pause_today"); now[0] += 31 * 60
+rc = PA.dot_run(req2("q-pa-003", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["status"] == "expired" and st["set"]["lim"]["today"]["min"] == 30, rc
 # the console card + queued op carry the kind; a plain kind must be class A and a merge-OK needs its PR head
 ops3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: 1, queue=ops3.append, action=PR_ACT, kind="merge_ok") == "ok" and ops3[0]["kind"] == "merge_ok"
 assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[1]["options"] == ["a", "b"]

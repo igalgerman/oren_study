@@ -119,7 +119,7 @@ Proposed next steps, in order (proposals only; none is filed as an issue by this
 2. **Receipt + audit in the family save** for MCP writes (extends `set.mcpLog` with the `sent / applied / expired` state); test with `tests/kidcmd.test.js` two-device setup (#617, #746).
 3. **Read-only stats conclusions** (section 3.2) as one function over the existing sources, with a synthetic test; output = conclusion lines only.
 4. **Missing verbs, one reviewed issue each**: timed break with auto resume; `skip_now` and `grant_time` in MCP; topic-level "next" (by topic name).
-5. **Dot write path**: only after 1 to 3, as a separately reviewed owner-only allow-list with the confirm tier (#2087 code route) and the audit; starts with `pause_today` / `resume_today`; never any hard-stop kind.
+5. **Dot write path** (first synthetic step built in #2330: `dot_run`, kind `parent_action`): only after 1 to 3, as a separately reviewed owner-only allow-list with the confirm tier (#2087 code route) and the audit; starts with `pause_today` / `resume_today`; never any hard-stop kind.
 6. **Child choice**: turn plan changes into a "suggest to the kid" mode (kid may say later), measured by the stats map.
 
 ## 5. Safeguards of this change

@@ -54,13 +54,18 @@ def records_with_cloud(since=0, runs=None):
 # the runner copies the numbers into the run's stats.jsonl line. A run line always has the fields (0 = the session did not report).
 RUN_ROLE = {"worker_done": "worker", "fix_done": "fix", "review_pass": "reviewer", "review_fix": "reviewer", "test_pass": "tester", "test_fail": "tester"}
 TOK_FIELDS = ("input", "output", "cache_read")
-_TOK_RE = re.compile(r"^\s*TOKENS:\s*input=(\d+)\s+output=(\d+)\s+cache_read=(\d+)\s*$", re.M)
+_NUM = r"(\d[\d,_.]*)"
+_TOK_LINE = re.compile(r"TOKENS\W{0,4}[ \t]*:(.*)$", re.M)       # #2051: the line may be wrapped in `code`, **bold** or a list dash
+_TOK_KEY = {"input": re.compile(r"\binput\W*=\W*" + _NUM), "output": re.compile(r"\boutput\W*=\W*" + _NUM), "cache_read": re.compile(r"\bcache[_-]?read\W*=\W*" + _NUM)}
 
 def parse_tokens(bodies):
-    """pure: comment bodies -> {input, output, cache_read} of the LAST TOKENS line, or None."""
+    """pure: comment bodies -> {input, output, cache_read} of the LAST complete TOKENS line, or None. Tolerant (#2051: only 166 of 790 runs
+    had numbers): any wrapper, field order, `,`/`_` inside a number, `cache-read`; a line with a field missing does not count."""
     found = None
     for b in bodies or []:
-        for m in _TOK_RE.finditer(str(b or "")): found = dict(zip(TOK_FIELDS, map(int, m.groups())))
+        for m in _TOK_LINE.finditer(str(b or "")):
+            got = {k: r.search(m.group(1)) for k, r in _TOK_KEY.items()}
+            if all(got.values()): found = {k: int(re.sub(r"[,_.]", "", v.group(1)) or 0) for k, v in got.items()}
     return found
 
 def run_fields(event, tokens=None):
@@ -74,6 +79,18 @@ def missing_token_lines(events):
     """pure: run lines (RUN_ROLE events) without role or a numeric input/output/cache_read field -> the offending lines (the test fails on any)."""
     return [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE
             and not (e.get("role") and all(isinstance(e.get(k), int) for k in TOK_FIELDS))]
+
+def token_coverage(events, since=0):
+    """pure (#2051): ONE line, how many run lines carry real numbers: 'Token coverage: 166 of 790 runs reported (21%); worker a/b, ...'."""
+    runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since]
+    if not runs: return "Token coverage: no runs"
+    got = lambda e: all(isinstance(e.get(k), int) for k in TOK_FIELDS) and sum(e[k] for k in TOK_FIELDS) > 0
+    per = []
+    for role in ("worker", "fix", "reviewer", "tester"):
+        r = [e for e in runs if RUN_ROLE[e["event"]] == role]
+        if r: per.append(f"{role} {sum(map(got, r))}/{len(r)}")
+    n = sum(map(got, runs))
+    return f"Token coverage: {n} of {len(runs)} runs reported ({100 * n // len(runs)}%); " + ", ".join(per)
 
 def token_report(events, since=0):
     """pure: stats events -> text lines: tokens per merged issue (input+output+cache_read of all its runs), and per role: runs, cache-read share,
@@ -166,7 +183,7 @@ def report(lines, cuts, now=None, events=None):
         got = shares(pre).get(c["entity"], 0) - shares(post).get(c["entity"], 0)
         out.append(f"Last cut ({c['entity']}): promised {c['promised_pct']:.0f} pts, saved {got:.0f} pts -> {'YES' if got >= 0.8 * c['promised_pct'] else 'NO'}")
     else: out.append("Last cut: none recorded")
-    if events is not None: out += token_report(events, now - 7 * DAY)
+    if events is not None: out += [token_coverage(events, now - 7 * DAY)] + token_report(events, now - 7 * DAY)
     return "\n".join(out)
 
 def screen(gv, hist, running, waiting, plan, now=None, split=""):
