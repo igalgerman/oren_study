@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as d:
 # the owner script: fake prompt, temp home, fake verify
 spec = importlib.util.spec_from_file_location("o2623", HERE.parent / "owner_scripts" / "2623_cf_meter_token.py"); O = importlib.util.module_from_spec(spec); spec.loader.exec_module(O)
 with tempfile.TemporaryDirectory() as d:
-    os.environ["OREN_HOME"] = d; f = Path(d) / "cf_meter.key"; out = io.StringIO()
+    import playlog; old_home = playlog.HOME; playlog.HOME = Path(d); f = Path(d) / "cf_meter.key"; out = io.StringIO()
     so = sys.stdout; sys.stdout = out
     try:
         c = O.main(check=True, ask=lambda p: 1 / 0)
@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as d:
         f.write_text("old-token-value-xxxxxxxxxxxx"); O.main(ask=lambda p: FAKE, verify_fn=lambda t: True)
         ok("an existing file is backed up first", (Path(d) / "cf_meter.key.bak").read_text() == "old-token-value-xxxxxxxxxxxx")
     finally: sys.stdout = so
-    os.environ.pop("OREN_HOME")
+    playlog.HOME = old_home
 
 # console mirror: a 503 keeps its body (200 chars) and the time in the log, never the key
 import console_mirror as CM

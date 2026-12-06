@@ -3,7 +3,7 @@
 Daily check (own watchdog step `d1_meter_tick`, once an hour, so a failing check never skips the others): today's rows_read of the account's D1 against the 5,000,000 a day free limit;
 at 50 / 75 / 90 percent ONE alarm per level per day through watchdog.alarm (Slack + Dot + owner push, alerts.py), before the provider's own mail. Numbers are counts of reads, no play data.
 No token on this PC = a clearly named unknown: the tick says `meter unknown: no token` once a day (the owner card of #2623 sets the token up).
-The token file is HOME/cf_meter.key (written by tools/owner_scripts/2623_cf_meter_token.py); it is never printed, logged or sent anywhere but api.cloudflare.com.
+The token file is HOME/cf_meter.key (HOME of tools/playlog.py) (written by tools/owner_scripts/2623_cf_meter_token.py); it is never printed, logged or sent anywhere but api.cloudflare.com.
 Usage: python3 tools/runner/d1_meter.py [--check]"""
 import json, os, sys, time, urllib.request
 from pathlib import Path
@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 
 def home():
-    return Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
+    import playlog; return playlog.HOME   # the private data folder (never the repo)
 
 def read_key(h=None):
     try: return ((h or home()) / "cf_meter.key").read_text(encoding="utf-8").strip()
@@ -24,7 +24,7 @@ def read_key(h=None):
 
 def _post(token, body):
     req = urllib.request.Request(GQL, data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"authorization": "Bearer " + token, "content-type": "application/json", "user-agent": "oren-factory"})
+                                 headers={"authorization": "Bearer " + token, "content-type": "application/json", "user-agent": "factory-meter"})
     with urllib.request.urlopen(req, timeout=20) as r: return json.loads(r.read().decode("utf-8"))
 
 def rows_read(token, account, day, post=None):
