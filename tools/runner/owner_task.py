@@ -1,0 +1,168 @@
+"""#2649 Owner worker: the owner tells the inspector ANY task; a worker (not the inspector) does it, in addition to the lanes.
+One code path for the inspector command, the /task skill and the Dot relay: `owner_task.py start --where local|cloud --quote '<owner words>' '<task>'`.
+Local (default) = a herdr terminal `owner-task-<issue>` in the workspace, an interactive Claude session the owner can chat in; cloud = a link.
+No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
+Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
+Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
+import json, os, re, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+LOG = "owner_task.log"
+WARN_STATE = "owner_task_warn.json"
+LABELS = ("owner-now", "owner-worker")
+WHERES = ("local", "cloud")
+DEFAULT_WHERE = "local"
+WARN_LINE = 100.0            # warn when the projected week use goes over this percent, or the burn doubles
+TAB_SECONDS = 10             # the tab must be visible in herdr within this
+HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging on red CI, a used-up week"
+
+def term_name(issue): return f"owner-task-{issue}"
+
+def first_line(task):
+    """The tab's first line: the task in plain words (one line)."""
+    return "Owner task: " + " ".join(str(task or "").split())[:160]
+
+def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
+    """'' when a worker may start, else why not. A request without the owner's own quote is refused (#608); the Dot relay rules are fast_path.owner_order_ok."""
+    import fast_path as F
+    if not (task or "").strip(): return "no task text"
+    if where not in WHERES: return f"where must be local or cloud, not {where!r}"
+    s = dict(src or {}); s.setdefault("via", "chat"); s["quote"] = quote or s.get("quote") or ""
+    return F.owner_order_ok(s, owner_id)
+
+def issue_body(task, quote, where):
+    return (f"{task.strip()}\n\nOwner order (quote): \"{' '.join(quote.split())}\"\nWhere: {where}. Owner worker (#2649): extra to the lanes, tab {{term}}. {HARD_STOPS}.\n\n"
+            "## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n")
+
+def spawn_cmd(hc, issue, task, where, cwd):
+    """The herdr command: a named visible terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead)."""
+    if where != "local": return None
+    first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge)"
+    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker", "--focus",
+            "claude", first]
+
+def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None):
+    """ONE line per worker run. Unknown usage says 'unknown', never zero."""
+    u = lambda v: "unknown" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
+    return (f"{start} | {end or '-'} | task={' '.join(str(task).split())[:80]} | where={where} | issue=#{issue} | pr={pr or '-'} | outcome={outcome} | "
+            f"tokens_in={u(tok_in)} tokens_out={u(tok_out)} week_pct={u(week_pct)}")
+
+def write_log(line, path=None):
+    p = Path(path or RUNS / LOG)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a", encoding="utf-8", newline="\n") as f: f.write(line + "\n")
+    except OSError: pass
+    return line
+
+_F = re.compile(r"(\w+)=(\S+)")
+def parse_log(text):
+    rows = []
+    for ln in text.splitlines():
+        parts = [x.strip() for x in ln.split("|")]
+        if len(parts) < 8: continue
+        d = dict(_F.findall(" ".join(parts[2:])))
+        d["start"], d["end"] = parts[0], parts[1]
+        d["task"] = parts[2][5:]
+        rows.append(d)
+    return rows
+
+def _num(v):
+    try: return float(v)
+    except (TypeError, ValueError): return None
+
+def _hours(a, b):
+    from datetime import datetime
+    try: return max(0.0, (datetime.strptime(b, "%Y-%m-%d %H:%M") - datetime.strptime(a, "%Y-%m-%d %H:%M")).total_seconds() / 3600)
+    except ValueError: return None
+
+def usage(rows, since=None, lane_week_pct=None):
+    """Sums for the health report and the panel. since = 'YYYY-MM-DD HH:MM' lower bound (day or week start). week_pct sums only known values;
+    `unknown_runs` counts runs without usage so a missing number is never shown as zero. share_vs_lanes = owner pct vs lanes pct when both known."""
+    rs = [r for r in rows if not since or r["start"] >= since]
+    known = [_num(r.get("week_pct")) for r in rs]; known = [x for x in known if x is not None]
+    hrs = [h for h in (_hours(r["start"], r["end"]) for r in rs if r["end"] != "-") if h is not None]
+    out = {"started": len(rs), "hours": round(sum(hrs), 2), "week_pct": round(sum(known), 2) if known else None, "unknown_runs": len(rs) - len(known)}
+    if known and lane_week_pct is not None: out["lanes_week_pct"] = lane_week_pct
+    return out
+
+def usage_text(u):
+    wp = "unknown" if u["week_pct"] is None else f"{u['week_pct']} %"
+    s = f"owner workers: {u['started']} started, {u['hours']} h, {wp} of the week"
+    if u["unknown_runs"]: s += f" ({u['unknown_runs']} run(s) without usage numbers)"
+    if u.get("lanes_week_pct") is not None: s += f"; normal lanes {u['lanes_week_pct']} %"
+    return s
+
+def projection(week_pct_now, burn_per_h, hours_left, workers_burn_per_h):
+    """The one projection of 2645 plus the owner workers: projected week % at reset. Basis in words is returned too."""
+    p = week_pct_now + (burn_per_h + workers_burn_per_h) * hours_left
+    return p, f"now {week_pct_now:g} %, lanes {burn_per_h:g} %/h + workers {workers_burn_per_h:g} %/h x {hours_left:g} h left"
+
+def warn(proj, base_proj, state, line=WARN_LINE):
+    """The governor warning (never a refusal). Returns (text or '', new state). Fires once per crossing: when the projection goes over `line`
+    (or the burn doubles vs. without workers) and no warning is active; re-arms when it falls back."""
+    over = proj > line or (base_proj > 0 and proj >= 2 * base_proj)
+    state = dict(state or {})
+    if over and not state.get("warned"):
+        state["warned"] = True
+        add = proj - base_proj
+        return (f"WARNING owner workers: projected week use {proj:.0f} % (+{add:.0f} % from workers; line {line:g} %). It only warns; "
+                f"if the week stop (99 %) comes first, the newest normal lanes park first, the workers keep their hard stops."), state
+    if not over: state["warned"] = False
+    return "", state
+
+def state_line(workers):
+    """The orchestrator's state line: worker, where, issue, PR. workers = [{issue, where, pr, state}]."""
+    if not workers: return "owner workers: none"
+    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {w.get('state','running')})" for w in workers)
+
+def panel_rows(workers):
+    """Separate panel rows (not lanes): one per owner worker."""
+    return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running")} for w in workers]
+
+def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None):
+    """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc. Returns (ok, one-line answer). The one line names the terminal or the link."""
+    why = refuse(task, quote, src, owner_id, where)
+    if why: return False, f"refused: {why}"
+    now = now or time.strftime("%Y-%m-%d %H:%M")
+    title = "Owner task: " + " ".join(task.split())[:70]
+    n = make_issue(title, issue_body(task, quote, where).replace("{term}", "owner-task-<issue>"), list(LABELS))
+    if where == "cloud":
+        link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
+        write_log(log_line(now, None, task, where, n, None, "started"), logpath)
+        return True, f"owner worker #{n} started in the cloud: {link}"
+    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent)
+    rc = spawn(cmd) if spawn else 1
+    out = "started" if rc == 0 else f"spawn-failed rc={rc}"
+    write_log(log_line(now, None if rc == 0 else now, task, where, n, None, out), logpath)
+    if rc != 0: return False, f"issue #{n} made but the herdr tab did not open ({out}); the runner picks it up as a normal fast task"
+    return True, f"owner worker #{n} started: herdr tab {term_name(n)} (attach it in sw-factory)"
+
+def main(argv=None):
+    """owner_task.py start [--where local|cloud] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
+    owner_task.py usage [--day|--week]      owner_task.py state"""
+    import argparse
+    a = list(sys.argv[1:] if argv is None else argv)
+    if a and a[0] == "usage":
+        rows = parse_log((RUNS / LOG).read_text(encoding="utf-8") if (RUNS / LOG).exists() else "")
+        since = time.strftime("%Y-%m-%d 00:00") if "--week" not in a else time.strftime("%Y-%m-%d 00:00", time.localtime(time.time() - 6 * 86400))
+        print(usage_text(usage(rows, since))); return 0
+    if a and a[0] == "start":
+        ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
+        for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
+        for k in ("from-owner", "unsure", "confirmed"): ap.add_argument("--" + k, action="store_true")
+        try: o = ap.parse_args(a[1:])
+        except SystemExit: return 2
+        import runner as R, fast_path as F
+        def mk(title, body, labels):
+            rc, out = R.gh("issue", "create", "--title", title, "--body", body, "--label", ",".join(["ready-for-agent", "pack", *labels]))
+            return int(out.strip().rsplit("/", 1)[-1])
+        src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
+               "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
+        ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, lambda c: R.run(c, timeout=30)[0])
+        print(line); return 0 if ok else 2
+    print(main.__doc__); return 2
+
+if __name__ == "__main__": sys.exit(main())
