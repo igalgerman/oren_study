@@ -24,6 +24,9 @@ with tempfile.TemporaryDirectory() as d:
     run(11000, 2_600_000); ok("level 50 has its own alarm", len(sent) == 2 and sent[1][1] == "d1-50", sent)
     r = T.tick(now=t0 + 20000, state_file=Path(d) / "e.json", alarm=al, read=lambda: None, token_home=d)
     ok("unreadable meter is a named error", r.get("error") == "meter unreadable")
+    n0 = len(sent); un = Path(d) / "r.json"
+    T.tick(now=t0 + 30000, state_file=un, alarm=al, read=lambda: None, token_home=d); T.tick(now=t0 + 34000, state_file=un, alarm=al, read=lambda: None, token_home=d)
+    ok("unreadable meter: ONE D1-METER-UNKNOWN alarm a day", len(sent) == n0 + 1 and sent[-1][0] == "D1-METER-UNKNOWN" and "unreadable" in sent[-1][2], sent[n0:])
 with tempfile.TemporaryDirectory() as d:
     sent = []; al = lambda *a, **k: sent.append(a); sf = Path(d) / "u.json"
     r = T.tick(now=1_796_000_000, state_file=sf, alarm=al, token_home=d)
