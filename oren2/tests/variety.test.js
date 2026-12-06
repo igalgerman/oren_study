@@ -51,7 +51,7 @@ const { chromium } = require('playwright');
   /* nothing else available: only the stories building is on → still a path (repeats only then) */
   const only = await page.evaluate(() => { const T = window.TAL, O = window.OREN; const S0 = T.S(); delete S0.daily; const st = S0.set; const keep = { hide: Object.assign({}, st.hide), offW: Object.assign({}, st.offW) };
     T.BUILD.forEach(bb => { if (bb.id !== 'stories') st.hide[bb.id] = 1; }); O.WORLDS.forEach(w => { st.offW[w.id] = 1; });
-    T.chooseDay('b:stories'); const t = T.dailyEnsure().t.slice(); st.hide = keep.hide; st.offW = keep.offW; delete S0.daily; return t; });
+    T.chooseDay('b:stories'); const t = T.dailyEnsure().t.filter(x => !/^ask:/.test(x));   /* the #685 break (every 3rd day) is not a mission */ st.hide = keep.hide; st.offW = keep.offW; delete S0.daily; return t; });
   ok(only.length >= 3 && only.every(x => /^story-/.test(x)), 'only stories on: the path still has stories (repeat only when nothing else)', only.join(' '));
 
   /* The kid can still open any story himself from its building, after 2 stories today */
