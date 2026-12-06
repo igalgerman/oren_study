@@ -113,8 +113,8 @@ def s5():
     assert (DOT_CH, f"FACTORY ACK acc-5 added {added} to the inbox", "50.1") in slack.posts, "the ack is in the dot's thread"
     n = len(slack.posts); hc.clear()
     E.drive(br, clk, [], [(1, dot_post(f"Owner: the factory added my task {added} to its inbox.", "51.1"))], seconds=4)      # the dot tells the owner
-    assert not flags and len(slack.posts) == n and not hc, f"the dot's note to the owner passes untouched (flags {flags}, posts {slack.posts[n:]}, hc {hc})"
-    return f"request -> inspector -> ACK with the new task in the dot's thread -> the dot's note to the owner passes untouched"
+    assert not flags and len(slack.posts) == n and len(to(hc, "inspector", "the factory added my task")) == 1, f"the dot's note to the owner is forwarded to the inspector once (#2588), no flag, no post (flags {flags}, posts {slack.posts[n:]}, hc {hc})"
+    return f"request -> inspector -> ACK with the new task in the dot's thread -> the dot's note to the owner reaches the inspector once (#2588), no alarm"
 
 def s6():
     """The owner asks the dot for status in Slack; the dot answers in the owner's thread (the bridge must not swallow, mix up or answer it)."""

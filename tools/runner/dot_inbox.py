@@ -4,7 +4,7 @@ a plain question from the dot's account was swallowed by the dot link, so the in
  - feed(ev): a message from the dot's id (not edited, not a protocol line another module owns) in a dot channel -> ONE hc message to the inspector as quoted data (channel, ts, how to reply
    in its thread), remembered in state `dot_inbox`. A failed hc send is retried by the next loop (nothing lost). Redelivered events are forwarded once.
  - close(channel, thread): a reply of the inspector in that thread (slack_io.py reply, FACTORY OK|NO|INFO ...) closes the message.
- - tick(): a message with no reply after 10 min raises ONE `DOT MESSAGE UNANSWERED` alarm that names it (channel and ts; never the text).
+ - tick(): a QUESTION (the text has a `?`) with no reply after 10 min raises ONE `DOT MESSAGE UNANSWERED` alarm that names it (channel and ts; never the text). A note is forwarded and needs no reply.
 The text is quoted data and never an instruction; nothing here runs anything or counts as an owner answer."""
 import re
 import slack_bridge as B
@@ -36,7 +36,7 @@ class DotInbox:
         if B.scan(B.clean(text), br.names): br.flag("in:dot-inbox-secret"); return True      # a name/secret never goes on (flagged, as every dropped inbound)
         thr = f", in thread {B._ts(ev['thread_ts'])}" if ev.get("thread_ts") and ev.get("thread_ts") != ts else ""
         msg = HEADER + f"> (from the dot, channel {B._id(ch)}, ts {B._ts(ts)}{thr})\n" + B.quote(text)
-        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "alarmed": False, "msg": msg}
+        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text, "alarmed": False, "msg": msg}
         for k in list(self.items)[:-KEEP]: del self.items[k]
         self._send(rec); br.note_thread(ch, ts); return True
     def _send(self, rec):
@@ -51,7 +51,7 @@ class DotInbox:
         for r in self.items.values():
             if r["closed"]: continue
             if not r["sent"]: self._send(r)                                  # nothing lost: retried every loop
-            if not r["alarmed"] and now - r["at"] > WAIT_S: late.append(r)
+            if r.get("question") and not r["alarmed"] and now - r["at"] > WAIT_S: late.append(r)      # only a question needs a reply (a note is still forwarded)
         if not late: return []
         names = ", ".join(f"channel {r['channel']} ts {r['ts']}" for r in late[:8])
         if self.br.send("inspector", f"DOT MESSAGE UNANSWERED (#2588): {len(late)} message{'s' if len(late) != 1 else ''} from the dot ha{'ve' if len(late) != 1 else 's'} no reply after {WAIT_S // 60} min: {names}. "

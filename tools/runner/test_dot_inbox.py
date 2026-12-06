@@ -28,7 +28,7 @@ got = to_inspector(hc, "did you get my question about the card")
 assert len(got) == 1, f"the dot's plain message reaches the inspector once (got {len(got)}; flags {flags})"
 assert "100.1" in got[0] and "CFROMDOT1" in got[0] and "slack_io.py reply" in got[0], "the forward names the channel and ts and how to reply in its thread"
 br.handle(dot("did you get my question about the card?", "100.1")); assert len(to_inspector(hc, "did you get my question")) == 1, "a redelivered event is forwarded once"
-br.handle(dot("a follow-up in the thread", "100.2", thread_ts="100.1")); assert to_inspector(hc, "a follow-up in the thread"), "a thread message of the dot reaches the inspector too"
+br.handle(dot("any answer on the follow-up?", "100.2", thread_ts="100.1")); assert to_inspector(hc, "any answer on the follow-up"), "a thread message of the dot reaches the inspector too"
 
 # 2 protocol lines are still handled by their own code and are NOT forwarded as free text (no noise)
 n = len(hc); br.handle(dot("ROY ACK dt-unknown1", "101.1")); br.handle(dot("ROY NACK dt-unknown2 nope", "101.2")); assert len(hc) == n, "a late ROY ACK/NACK stays quiet"
@@ -46,6 +46,9 @@ assert not [t for t in to_inspector(hc, "UNANSWERED") if "100.1" in t], "an answ
 alarms = [t for t in to_inspector(hc, "UNANSWERED") if "100.2" in t]
 assert len(alarms) == 1 and "10 min" in alarms[0] and "CFROMDOT1" in alarms[0], f"one alarm names the unanswered message (got {alarms})"
 now[0] += 3600; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWERED") if "100.2" in t]) == 1, "never a second alarm for the same message"
+
+# 5b a note without a question is forwarded but never alarms
+br.handle(dot("FYI the card is done", "100.3")); assert to_inspector(hc, "FYI the card is done"); now[0] += 3600; br.flush(); assert not [t for t in to_inspector(hc, "UNANSWERED") if "100.3" in t], "a note needs no reply"
 
 # 6 the inspector chat being down loses nothing: the forward is retried and still counted
 br, hc, slack, flags = wired(); ok = [False]
