@@ -3615,7 +3615,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        given = (text or "").strip()
+        given = has_points(text)
         text, why = fix_points(text, None if given else failing_check_points(pr), latest="" if given else latest_fix_verdict(pr))
         if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
@@ -3702,11 +3702,21 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
 
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
 
+FIX_PLACEHOLDER = "see the last VERDICT comment on PR"
+def has_points(text):
+    """#2618: does `text` hold at least one real fix point? A bare `VERDICT: FIX` / `FIX` and the runner's own placeholder line do not."""
+    t = (text or "").strip()
+    if not t: return False
+    if len(t.splitlines()) == 1:
+        body = re.sub(r"^(VERDICT:\s*)?FIX\b[:\s-]*", "", t).strip()
+        return bool(body) and not body.startswith(FIX_PLACEHOLDER)
+    return True
+
 def fix_points(review_text, failing=None, max_lines=None, latest=""):
     """#1997: the points of a fix round. Reviewer points win; with none, the failing checks: [(name, log text)] -> each name + the last `max_lines` log
     lines (through the secret and kid-name filter). -> (points, why): points '' = no fix round, `why` is the one log line."""
-    if (review_text or "").strip(): return review_text, ""
-    if (latest or "").strip(): return latest, ""                      # the PR's own latest `VERDICT: FIX` comment (ORCH 5 Dec)
+    if has_points(review_text): return review_text, ""
+    if has_points(latest): return latest, ""                      # the PR's own latest `VERDICT: FIX` comment (ORCH 5 Dec)
     if not failing: return "", "no fix round sent: no reviewer points and no failing checks"
     n = max_lines or FIX_TAIL_LINES
     parts = []
@@ -3740,7 +3750,7 @@ def missing_list_question(line):
     return bool(MISSING_LIST_RE.search(line or ""))
 
 def remote_fix_prompt(n, review_text, br=None):
-    if not (review_text or "").strip(): raise ValueError("#1997: a fix round never carries an empty point list")
+    if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
@@ -3754,7 +3764,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
     session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way."""
-    review_text, why = fix_points(review_text, failing() if failing and not (review_text or "").strip() else None)    # #1997: never an empty list
+    review_text, why = fix_points(review_text, failing() if failing and not has_points(review_text) else None)    # #1997: never an empty list
     if not review_text:
         log_line(f"{now()} #{n}: {why}")
         return f"RESULT: STUCK {why}"
@@ -4639,7 +4649,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
-                rv = verdict = red0 or latest_fix_verdict(pr) or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+                rv = verdict = red0 if has_points(red0) else latest_fix_verdict(pr) or f"VERDICT: FIX {FIX_PLACEHOLDER} #{pr}"    # #2618: the placeholder holds no point: remote_fix reads the failing checks, or no round
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
