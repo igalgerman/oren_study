@@ -990,3 +990,21 @@ assert not OQ.card_non_decision({"text": "להוסיף מפתח?", "en": "QUESTI
 assert not OQ.card_non_decision({"text": OQ.FALLBACK_HE + " https://github.com/x/y/issues/9", "en": "QUESTION: Allow 20 USD more API credit? details on GitHub"})
 OQ.GH = R.gh; OQ.STATE = _st0
 print("ok owner_q #2379 no card for non-decisions; sweep keeps open list real")
+
+# #2589: replace an open card (retire the old key, post a new one for the same window); a text-less card is refused
+gs = FakeGH(); OQ.GH = gs; _st0 = OQ.STATE; OQ.STATE = tmp / "owner_q_2589.json"; OQ.TRANSLATE = lambda t: "תרגום."
+_u = OQ.post("#2589", "QUESTION: Allow 20 USD more API credit this month? details on GitHub")
+_old = [q["key"] for q in OQ.open_list(gs)]
+assert len(_old) == 1, _old
+_r, _e = OQ.replace(_old[0], "QUESTION: Allow 20 USD more API credit this month, for the voice run?", gh=gs)
+_new = [q["key"] for q in OQ.open_list(gs)]
+assert _r and not _e and len(_new) == 1 and _new[0] != _old[0], (_r, _e, _new)
+assert OQ.replace("0" * 12, "QUESTION: x", gh=gs)[0] is None, "unknown key"
+_r2, _e2 = OQ.replace(_new[0], "QUESTION:   ", gh=gs)
+assert isinstance(_r2, OQ.Refused) and _e2 and [q["key"] for q in OQ.open_list(gs)] == _new, "empty replacement keeps the old card"
+_r3, _ = OQ.replace(_new[0], "QUESTION: Allow 20 USD more API credit this month, for the voice run?", gh=gs)   # same text: still a NEW key
+assert _r3 and [q["key"] for q in OQ.open_list(gs)] not in (_old, _new)
+_n = len(posts(gs))
+assert isinstance(OQ.post("#2590", "QUESTION: "), OQ.Refused) and isinstance(OQ.post("#2590", ""), OQ.Refused) and len(posts(gs)) == _n, "empty text: no card"
+OQ.GH = R.gh; OQ.STATE = _st0
+print("ok owner_q #2589 replace + empty text refused")

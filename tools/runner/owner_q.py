@@ -513,6 +513,7 @@ def post(window, question, tail="", gh=None, gates=()):
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
     #1329: the Hebrew translation (up to TR_TIMEOUT_S) runs BEFORE the quick GitHub budget and is kept with the queued entry."""
     why = non_decision(question, window)
+    if not why and not re.sub(r"^\s*QUESTION:\s*", "", question or "").strip() and not (tail or "").strip(): why = "no question text"   # #2589: a text-less card is never shown
     if why:
         nd_alarm(f"#2379: no owner card for {window}: {why}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
         return Refused("")
@@ -653,6 +654,18 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
+
+def replace(key, question, tail="", gh=None, gates=()):
+    """#2589: retire the open card `key` (ANSWERED record) and post a new card with `question` for the same window.
+    -> (new url or '' / Refused / None, error text). The new text is checked FIRST: a refused text leaves the old card alone."""
+    q = next((x for x in (open_list(gh) or []) if x["key"] == key), None)
+    if not q: return None, f"no open card with key {key}"
+    window = q["window"]; question = "QUESTION: " + re.sub(r"^QUESTION:\s*", "", question or "")
+    if non_decision(question, window) or not re.sub(r"^\s*QUESTION:\s*", "", question).strip():
+        return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
+    if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
+    mark_answered(key, "replaced by a new card (#2589)", gh)
+    return post(window, question, tail, gh, gates), ""
 
 def open_list(gh=None):
     gh = gh or GH
@@ -888,6 +901,11 @@ def main(argv):
     if argv[:1] == ["sweep"] and set(argv[1:]) <= {"--apply"}:          # #2379: python3 tools/runner/owner_q.py sweep [--apply]: close open cards that are no owner decision
         r = sweep("--apply" in argv)
         print("unreadable, retry" if r is None else (f"{len(r)} card(s) not an owner decision: " + " ".join(r) if r else "no open card is a non-decision")); return 1 if r is None else 0
+    if argv[:1] == ["replace"]:                              # #2589: owner_q.py replace <KEY> "<question>": retire an open card, post a new one for its window
+        if len(argv) != 3 or not argv[2].strip(): print('usage: owner_q.py replace <KEY> "<question>"'); return 2
+        url, err = replace(argv[1], argv[2])
+        if err: print(err); return 1
+        print(url or "GitHub is busy: queued, the watchdog posts it"); return 0
     if argv[:1] == ["drop"]:                                 # #1117: python3 tools/runner/owner_q.py drop KEY "reason"
         if len(argv) != 3 or not argv[2].strip(): print('usage: owner_q.py drop <KEY> "<reason>"'); return 2
         if drop_pending(argv[1], argv[2]): print(f"dropped pending question {argv[1]}"); return 0
