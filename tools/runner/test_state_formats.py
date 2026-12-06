@@ -208,6 +208,8 @@ STATE_FILES = {
     "slack_state.json": lambda: m("console_now").dot_sync_text(NOW),
     "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
+    "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
+    "sos_starts.json": lambda: m("sos").starts(RUNS),
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture

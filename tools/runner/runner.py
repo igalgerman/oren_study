@@ -4456,6 +4456,8 @@ def process_locked(issue, where="local"):
 
         def save_session(s):                             # #134: FIX points go back to this cloud session; freeze reads it too
             (d / "remote.json").write_text(json.dumps({"session": s.get("session", ""), "url": s.get("url", "")}), encoding="utf-8")
+            try: import sos; sos.note_start(RUNS, True)   # #2595: a cloud worker session really started (clears the SOS same-error streak)
+            except Exception: pass
         def utc():
             return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         over = lambda: lane_stopped(n) or fresh_self().issue_over(n, started)   # #234: every wait loop ends the run when the issue is closed / PR merged; #289: or the watchdog stopped this lane
@@ -4870,6 +4872,10 @@ def main():
         import lanes
         def done(n, res):
             log_line(f"{now()} #{n}: {res}")
+            try:
+                import sos
+                if sos.start_failed(res): sos.note_start(RUNS, False, res)   # #2595: refused / crashed / failed start (same text every time = SOS)
+            except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
         served = lanes.serve(RUNS, lambda i: process(i, "remote"), done)
@@ -4998,6 +5004,13 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         elif may_give_back(n, out, terms_()):        # could not start: give it back, log it, don't count it
             set_labels(n, remove=["in-progress"]); results.append((n, "not started (hc run failed)"))
         else: results.append((n, "not started (run already live)"))
+    try:                                           # #2595: the SOS rule reads these. A queued cloud pick is no start (the poller records its real start or failure);
+        import sos                                 # a lanes window that could not start, and every local run-<n> spawn, are
+        cloud_n = {c["number"] for c in cloud}
+        for n, r in results:
+            if r == "not started (run already live)" or (n in cloud_n and r == "started"): continue
+            sos.note_start(RUNS, r == "started", r)
+    except Exception: pass
     return results
 
 def dprint(*a):
