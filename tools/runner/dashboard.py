@@ -564,7 +564,7 @@ def page(m):
             f'<title>Oren game: status {hhmm(now)}</title><style>{CSS}</style></head><body><main>'
             f'<h1>Oren game: work status</h1><div class="sub">Updated {time.strftime("%a %d %b %H:%M", time.localtime(now))} (Israel time). '
             f'For fresh numbers see the console (עכשיו) or run python tools/runner/dashboard.py again.</div>'
-            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get("privacy"), e)}{x_github}{x_progress}{x_canary}{pc_div(m.get("pc"), e)}{x_usage}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}{_ai_card(m)}'
+            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get("privacy"), e)}{x_github}{x_progress}{x_canary}{pc_div(m.get("pc"), e)}{x_usage}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}'
             f'<h2 class="more">More details</h2><div class="sub">Everything else is here. Click a line to open it.</div>'
             f'{lists}{recent}{truth}{charts}{speed}{_ov_card(m)}{how}</main></body></html>')
 
@@ -608,19 +608,6 @@ def _health_card(m):
     return (f'<section class="card"><h2>Is the system healthy?</h2><div>{head}</div><ul class="checks">'
             + "".join(f'<li><span class="st {cls(ok)}">{lab}</span><div><b>{name}</b> <span class="sub">{html.escape(det)}</span></div></li>' for ok, lab, name, det in checks)
             + f'</ul>{notes}</section>')
-
-def _ai_card(m):
-    a = m.get("ai")
-    if not a:
-        return ('<section class="card"><h2>AI assessment <span class="tag">AI</span></h2><div class="sub">Not written yet. '
-                'The watchdog writes it every hour. For one now, run python tools/runner/dashboard.py --ai.</div></section>')
-    old = m["now"] - a.get("at", 0) > 2 * 3600
-    pts = [re.sub(r"^(?:[-•]|\*(?!\*))\s*", "", l.strip()) for l in a["text"].splitlines() if l.strip()]   # drop a bullet mark, keep **bold**
-    return (f'<section class="card"><h2>AI assessment <span class="tag">AI</span></h2>'
-            f'<div class="sub">An AI model read the numbers on this page and wrote this. AI-written, may be wrong: check the numbers.</div><ul class="facts">'
-            + "".join("<li>" + re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(x)) + "</li>" for x in pts) +
-            f'</ul><div class="sub">Written {time.strftime("%d %b %H:%M", time.localtime(a["at"]))} by Claude {html.escape(a["model"])}'
-            f'{" (<span class=warn>older than 2 h</span>)" if old else ""}.</div></section>')
 
 def _ov_card(m):
     """Folded detail: every watcher, what it watches, its last activity, and the latest notes to the orchestrator."""
@@ -727,48 +714,6 @@ def ov_text(o):
             f"({o['idle']} idle alarms, {o['trend']} trend alarms), {o['closed_windows']} windows cleaned up, {o['errors']} watchdog errors."
             + (f" {o['trends_last']}" if o["trends_last"] else ""))
 
-# ---------- AI assessment (#171): a model reads this page's own numbers ----------
-AI_FILE, AI_EVERY_MIN = R.RUNS / "ai_summary.json", 60
-AI_PROMPT = ("You audit an automatic software-work pipeline for its owner (a parent building a learning game for his son). "
-             "Below are its measured numbers. Write 4 to 6 short bullet points in plain English: what is going well, what is going wrong, "
-             "the biggest risk, and ONE concrete recommendation. Use only numbers that appear below; never invent numbers; if something "
-             "cannot be judged from them, say so. No headings, no preamble, each bullet under 30 words. "
-             "Usage percentages come in two kinds (#1385): 'used now' is the share of the limit already consumed; 'projected ... at the reset' "
-             "is a forecast of where usage will end. They are different numbers: never report a projected value as used, and say 'projected' every time you quote one.\n\n")
-
-_LBL = "(a forecast, NOT used so far)"
-def label_usage(s):
-    """#1385: the governor line's bare percentages in words: 'week 27%' -> 'week used now 27%'; 'week -> 89%' (the projection at the reset) -> 'projected week usage at
-    the weekly reset (a forecast, NOT used so far): 89%'; '5h 40% -> ~89% at 19:00' -> '5h used now 40%, projected at its reset (...) 89% at 19:00'."""
-    s = re.sub(r"week -> ~?(\d+(?:\.\d+)?)%", rf"projected week usage at the weekly reset {_LBL}: \1%", s)
-    s = re.sub(r"\b(week|5h) (\d+(?:\.\d+)?)% -> ~?(\d+(?:\.\d+)?)%", rf"\1 used now \2%, projected at its reset {_LBL} \3%", s)
-    return re.sub(r"\b(week|5h) (\d+(?:\.\d+)?)%", r"\1 used now \2%", s)
-
-def ai_numbers(m):
-    """#1385: the numbers the summary model reads: the page text + the oversight line, with used and projected usage told apart in words."""
-    return label_usage(text(m) + "\n" + ov_text(m["ov"]))
-
-def ai_refresh(numbers, model=None):
-    """Ask Claude (no tools, no saved session) for the assessment; store it with time and model. -> dict or None."""
-    model, effort = R.floors("dashboard_ai", model or R.CFG.get("ai_model", "haiku"))   # #714: Haiku allowed (status summary), effort medium
-    claude = shutil.which("claude") or "claude"
-    UE.log_start("dashboard-ai", model)   # #1482
-    try:
-        # the prompt goes on stdin: --tools takes a list and would swallow a prompt argument after it
-        p = subprocess.run([claude, "-p", "--model", model, "--effort", effort, "--no-session-persistence", "--output-format", "json", "--tools", ""], input=AI_PROMPT + numbers,
-                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, creationflags=R.no_window())
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    out = UE.unwrap(p.stdout or "", "dashboard-ai", model).strip()
-    if p.returncode or not out: return None
-    data = {"at": time.time(), "model": model, "text": out[:3000]}
-    AI_FILE.write_text(json.dumps(data), encoding="utf-8")
-    return data
-
-def ai_load():
-    try: return json.loads(AI_FILE.read_text(encoding="utf-8"))
-    except Exception: return None
-
 def governor_line():
     """#239: the runner's last governor line (.runs/governor.json), '' when missing."""
     try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")).get("text", "")
@@ -808,25 +753,11 @@ def gather():
     m["voice"] = ci_voice() if ci else None                # #400
     return m
 
-def ai_tick(log=print):
-    """Watchdog hook: refresh the AI assessment when it is older than AI_EVERY_MIN (call it in a background thread)."""
-    a = ai_load()
-    if a and time.time() - a.get("at", 0) < AI_EVERY_MIN * 60: return None
-    m = gather()
-    ok = bool(ai_refresh(ai_numbers(m)))
-    log("ai assessment " + ("refreshed" if ok else "failed"))
-    return ok     # #842: the watchdog backs off while it fails
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     m = gather()
-    if "--ai" in sys.argv:                                   # refresh the AI assessment now (otherwise the watchdog does it hourly)
-        print("asking Claude for the assessment ...", flush=True)
-        ai_refresh(ai_numbers(m))
-    m["ai"] = ai_load()
     if "--text" in sys.argv:
         print(text(m)); print(ov_text(m["ov"]))
-        if m["ai"]: print(f"\nAI assessment ({hhmm(m['ai']['at'])}, {m['ai']['model']}, may be wrong):\n" + m["ai"]["text"])
         return
     OUT.write_text(page(m), encoding="utf-8")
     print(text(m)); print(ov_text(m["ov"])); print(f"\npage: {OUT}")

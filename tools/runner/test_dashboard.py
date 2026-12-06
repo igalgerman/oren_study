@@ -78,16 +78,16 @@ o = D.oversight(wl, now - 30, now - 600, "09:32 · 0 actions", now - 4000, now)
 assert (o["told"], o["idle"], o["trend"], o["closed_windows"], o["errors"]) == (2, 1, 1, 1, 1), o
 assert o["last_told"][0][1].startswith("TREND") and o["trends_last"] == "trends: 24h: started 3"
 assert "STOPPED" not in D.ov_text(o) and "STOPPED" in D.ov_text(D.oversight("", now - 900, None, "", None, now))
-m2["ov"] = o; m2["ai"] = {"at": now - 60, "model": "haiku", "text": "- **Good:** things go well.\n- Risk: <b>x</b>"}
+m2["ov"] = o
 pg = D.page(m2)
 assert "Oversight: who watches the system" in pg and "STOPPED?" in pg     # observer last ran 67 min ago > 60
 vb = D.verdict(m2)
 assert vb["level"] == "bad" and vb["head"] == "Something looks wrong" and vb["why"][0].startswith("The observer looks stopped"), vb
 assert "PROBLEM" in pg and "2 of 6 checks need a look" in pg and "1 idle alarm and 1 trend alarm" in pg     # observer stopped + #3 blocked
 assert [(n, ok) for n, _, _, ok in D.watcher_health(o)] == [("runner", True), ("watchdog", True), ("observer", False)]
-assert "<b>Good:</b>" in pg and "AI assessment" in pg and "&lt;b&gt;x&lt;/b&gt;" in pg and "may be wrong" in pg
-m2["ai"] = None; assert "Not written yet" in D.page(m2)
-print("ok dashboard ai/oversight")
+assert "AI assessment" not in pg   # #2485: no hourly AI assessment card
+assert not any(hasattr(D, n) for n in ("ai_refresh", "ai_tick", "ai_load")) and "dashboard-ai" not in open(D.__file__, encoding="utf-8").read().replace("dashboard-ai\" not in", "")   # #2485: nothing starts a dashboard-ai headless run
+print("ok dashboard oversight")
 # #173 merge ETA per issue + bottom line
 t0 = {"avg_build": 1200, "avg_review": 300, "avg_merge": 3600}
 fc0 = {"c6": 2.0, "c24": 1.0}
@@ -167,19 +167,6 @@ m3["governor"] = "governor: 4 lanes · efficiency 1.00 merged/10% (last 0.75) ·
 assert "efficiency 1.00 merged/10% (last 0.75) · wasted 1 (last 3)" in D.text(m3) and "efficiency 1.00 merged/10%" in D.page(m3)
 print("ok dashboard governor")
 
-# #1385: the AI summary input labels 'used now' and 'projected at the reset' in words, so 27% used and an 89% projection cannot read as one number
-mA = dict(m3, ov={"watchdog_age": 10, "observer_age": 20, "runner_age": 30, "told": 1, "idle": 0, "trend": 0, "closed_windows": 0, "errors": 0, "trends_last": ""})
-mA["governor"] = "governor: 1 lanes: week 27%, on pace, 4 ready · b̂ 0.20%/h (prior) · week -> 89% (24h slope, b0 0.30%/h) · 5h 12% (cap 97%)"
-ai = D.ai_numbers(mA)
-assert "week used now 27%" in ai and "projected week usage at the weekly reset (a forecast, NOT used so far): 89%" in ai, ai
-assert "week -> 89%" not in ai and "week 27%" not in ai, ai                          # no bare number left to misread
-assert ai.startswith(D.text(mA).split("Lanes: ")[0][:40]) and D.ov_text(mA["ov"]) in ai   # still the page's own numbers + the oversight line
-assert "used now" in D.AI_PROMPT and "projected" in D.AI_PROMPT and "never" in D.AI_PROMPT.lower().split("projected")[1], D.AI_PROMPT   # the prompt says which is which
-mA["governor"] = "governor: 6 lanes (5h 40% -> ~89% at 19:00)"                       # the 5h arrow form is a forecast too
-assert "5h used now 40%" in D.ai_numbers(mA) and "projected" in D.ai_numbers(mA).split("5h used now 40%")[1][:60] and "-> ~89%" not in D.ai_numbers(mA)
-mA["governor"] = ""
-assert "Lanes: " in D.ai_numbers(mA)                                                   # no governor line: nothing to relabel, nothing breaks
-print("ok dashboard AI summary labels used vs projected (#1385)")
 m3["github"] = "GitHub: 12 calls/min · graphql 900/5000 (18%) · core 4900/5000 (98%) · cache 20 s old · ALARM GitHub budget < 20%"   # #329
 assert m3["github"] in D.text(m3) and "graphql 900/5000 (18%)" in D.page(m3)
 print("ok dashboard GitHub line (#329)")
