@@ -59,4 +59,24 @@ res = X.execute("ADD TASK make the maze easier", rid="req004", home=H3, alarm=al
                 call=lambda op, a=None: D.call(op, a, home=H3, run=run, alarm=al.append, repo="o/r"))
 IT.record = orig
 check(res and res[0] == "ok" and any("INTAKE RECORD FAILED" in m for m in al), f"record failure alarms the inspector, answer still returned: {res} {al}")
+
+# bridge: an owner-word ADD TASK is filed and goes on to the inspector (dot_run -> None); the sender still gets the receipt line in the thread (review round 3)
+import slack_bridge as B, tiers as TI
+H4 = tempfile.mkdtemp(prefix="intake4-"); (Path(H4) / "slack").mkdir()
+replies, sent = [], []
+br = B.Bridge("U0OWNER01", send=lambda r_, m: sent.append((r_, m)) or 0, flag=lambda m: None, names=["Dummy"], clock=lambda: 1000.0, roy_id="U0DOT0001",
+              reply=lambda ch, th, t: replies.append((ch, th, t)))
+br.roy_channels = lambda: {"C0FROM"}; br.intake_home = H4
+br.tiers = TI.Tiers(H4, {"owner": "U0OWNER01", "dot": "U0DOT0001", "roy": "U0DOT0001"}, alarm=lambda m: None, clock=lambda: 1000.0)
+br.dot_run = lambda body, rid=None: X.execute(body, rid=rid, home=H4, alarm=lambda m: None,
+                                              call=lambda op, a=None: D.call(op, a, home=H4, run=run, alarm=lambda m: None, repo="o/r"))
+def post(text, ts): br.handle({"envelope_id": "E" + ts, "type": "events_api", "payload": {"event": {"type": "message", "user": "U0DOT0001", "text": text, "channel": "C0FROM", "ts": ts}}})
+post("ROY REQUEST ow0007 ADD TASK ask the owner to approve the maze priority", "2.1")
+check(IT.load(H4).get("ow0007", {}).get("issue") == 88, "owner-word ADD TASK: the chain is recorded")
+check(replies == [("C0FROM", "2.1", IT.receipt("ow0007", 88, "needs-triage"))], f"owner-word ADD TASK: the receipt line goes to the sender's thread: {replies}")
+check(any("ow0007" in m for _, m in sent), "owner-word ADD TASK: the inspector still gets the request")
+post("ROY REQUEST ow0007 ADD TASK ask the owner to approve the maze priority", "2.1")
+check(len(replies) == 1, "a redelivered request: no second receipt")
+post("ROY REQUEST fq0008 ASK why is the queue slow?", "2.2")
+check(len(replies) == 1, "a request that filed no issue (ASK): no receipt line")
 print("OK" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
