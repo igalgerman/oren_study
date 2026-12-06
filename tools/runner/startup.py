@@ -114,6 +114,12 @@ def _gh(*a):
         import runner as R; return R.gh(*a)
     except Exception: return 1, ""
 
+def _lane_rule():
+    """#2597: the runner's own lane rule (off_lane, canary slot) for the state line; plain count when the runner cannot be loaded."""
+    try:
+        import runner as R; return R.off_lane, R.CANARY_SLOT > 0
+    except Exception: return None, False
+
 def live_state(cache=None, gh=_gh, runs=None):
     """-> a few plain lines: freeze, governor, open PRs, open issues by label. No model, nothing written. A source that fails says 'unknown'."""
     runs = Path(runs or _runs()); L = []; c = cache if cache is not None else _cache(); g = None
@@ -132,7 +138,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         if li is None:
             rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
             if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
-        L.append(lane_count.state_line(lane_count.working(li), lane_count.allowed_of(g)) if li is not None and g else "lanes: unknown")
+        L.append(lane_count.state_line(lane_count.working(li, *_lane_rule()), lane_count.allowed_of(g)) if li is not None and g else "lanes: unknown")
     except Exception: L.append("lanes: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))

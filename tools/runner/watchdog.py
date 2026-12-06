@@ -1751,7 +1751,8 @@ def lane_count_tick():
         import ghcache; c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
         issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []] if c else None
     except Exception: issues = None
-    lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0))
+    lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
+                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)))      # the runner's own lane rule (#910, #1219, #2461)
 
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():

@@ -11,12 +11,24 @@ iss = lambda n, *lb: {"number": n, "labels": list(lb)}
 # working = in-progress issues (local and cloud alike), never `manual` ones
 w = L.working([iss(5, "in-progress"), iss(3, "in-progress", "core"), iss(9, "manual", "in-progress"), iss(7, "ready-for-agent")])
 assert w == [3, 5], w
+# review fix 1: runs that hold no lane are not counted (post-PASS, core wait), nor the canary with its own slot; a cloud issue counts like a local one
+off = lambda n: n in (21, 22)
+w2 = L.working([iss(20, "in-progress", "cloud"), iss(21, "in-progress"), iss(22, "in-progress", "core"), iss(23, "in-progress", "canary")], off, True)
+assert w2 == [20], w2
+assert L.working([iss(23, "in-progress", "canary")], None, False) == [23]
+# express runs may go above allowed by the express limit, no further
+exi = [iss(30, "in-progress", "express"), iss(31, "in-progress", "express"), iss(32, "in-progress")]
+assert L.express_extra(exi, [30, 31, 32], 4) == 2 and L.express_extra(exi, [30, 31, 32], 1) == 1 and L.express_extra(exi, [32], 4) == 0
+ev, st = L.check({}, 3, 1, 2, "g", T, 2); assert ev is None, ev            # allowed 1 + 2 express in use: 3 is not over
+ev, st = L.check({}, 4, 1, 2, "g", T, 2); assert ev and ev["kind"] == "over"
 # 1) the state line
 assert L.state_line([3, 5], 4) == "lanes: working 2 (#3, #5), allowed 4", L.state_line([3, 5], 4)
 assert L.state_line([], 0) == "lanes: working 0 (none), allowed 0"
 # limiting factor names why
-gate = {"lanes": 1, "ci_gate": {"reason": "6 PRs waiting for CI/merge"}, "rule": "x"}
+gate = {"lanes": 1, "ci_gate": {"reason": "6 PRs waiting for CI/merge"}, "rule": "x", "why": "CI gate 3 -> 1 lanes (6 PRs waiting for CI/merge); week"}
 assert "CI gate" in L.factor(gate, 3, True) and "6 PRs waiting" in L.factor(gate, 3, True)
+assert "CI gate" not in L.factor({"lanes": 3, "rule": "r", "why": "week budget", "ci_gate": {"allowed": 3, "reason": "backlog clear (1 PRs waiting)"}}, 2, True)   # review fix 2: the gate is present but holds nothing
+assert L.factor({"lanes": 3, "auto": {"room": 0}, "why": "w", "ci_gate": {"allowed": 3, "reason": "2 PRs waiting"}}, 2, True) == "day limit used"
 assert L.factor({"lanes": 3, "rule": "r"}, 0, True) == "no ready work"
 assert L.factor({"lanes": 3}, 2, False) == "poller down"
 assert "day limit" in L.factor({"lanes": 3, "auto": {"room": 0}}, 2, True)
@@ -51,6 +63,8 @@ tick(T + 10 * M); assert any("WARN under-use" in l for l in logs) and alarms and
 n = len(alarms); tick(T + 11 * M); assert len(alarms) == n          # the standing task is raised once, not every minute
 tick(T + 20 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")])    # N == M
 assert any("CLEAR" in l for l in logs) and alarms[-1][1].startswith("CLEARED"), (logs, alarms)
-# cloud issue counts like a local one: both are just in-progress issues; reading them failed (None) = poller down, no warning, logged
-logs.clear(); tick(T + 40 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
+# the tick uses the runner's rule: a post-PASS run (off lane) is not counted
+logs.clear(); L.tick(T + 60 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
+# reading them failed (None) = poller down, no warning, logged
+logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
 print("OK")
