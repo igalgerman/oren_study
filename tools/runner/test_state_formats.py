@@ -126,6 +126,7 @@ STATE_FILES = {
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
     "dot_tasks.json": call("dot_reminder", "load", RUNS),
+    "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
     "owner_round.json": lambda: m("owner_round").spent(NOW),
     "interaction_limit.json": lambda: m("interaction_limit").tick(tell=lambda *a: None, log=lambda *a: None, now=NOW, send=lambda *a, **k: None, fetch=lambda repo, login: (1, "no answer"), repos=["o/r"], private=lambda r: False),
