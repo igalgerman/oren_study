@@ -4831,6 +4831,8 @@ def main():
         import lanes
         def done(n, res):
             log_line(f"{now()} #{n}: {res}")
+            if "start failed" in (res or ""):
+                import sos; sos.note_start(RUNS, False, res)          # #2595: a cloud start that failed (same text every time = SOS)
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
         served = lanes.serve(RUNS, lambda i: process(i, "remote"), done)
@@ -4959,6 +4961,11 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         elif may_give_back(n, out, terms_()):        # could not start: give it back, log it, don't count it
             set_labels(n, remove=["in-progress"]); results.append((n, "not started (hc run failed)"))
         else: results.append((n, "not started (run already live)"))
+    try:                                           # #2595: the SOS rule "every start failing with the same error" reads these
+        import sos
+        for n, r in results:
+            if r != "not started (run already live)": sos.note_start(RUNS, r == "started", r)
+    except Exception: pass
     return results
 
 def dprint(*a):

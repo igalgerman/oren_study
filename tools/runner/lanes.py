@@ -34,8 +34,9 @@ def queued(runs):
 def take(runs, n):
     (_q(runs) / f"{n}.json").unlink(missing_ok=True)
 
-def write_state(runs, pid, nums, now=None):
-    try: _state(runs).write_text(json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time())}), encoding="utf-8")
+def write_state(runs, pid, nums, now=None, started=None):
+    """started = when this poller process began (#2595: the watchdog compares it with the code on disk)."""
+    try: _state(runs).write_text(json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time()), "started": int(started or time.time())}), encoding="utf-8")
     except OSError: pass
 
 def clear_state(runs, pid):
@@ -79,6 +80,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     pid = pid or os.getpid()
     start = start or (lambda fn: threading.Thread(target=fn, daemon=True).start())
     running, served, idle_since = set(), 0, clock()
+    began = clock()
     lock = threading.Lock()
     retried = set()
     def lane(issue):
@@ -88,11 +90,11 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             if n not in retried:             # #1195: old and new modules mixed by a reload: not the issue's fault, run it again once
                 retried.add(n)
                 with lock: running.discard(n)
-                write_state(runs, pid, set(running), clock()); queue(runs, issue); return
+                write_state(runs, pid, set(running), clock(), began); queue(runs, issue); return
             res = f"BLOCKED: lanes error {e!r}"
         except Exception as e: res = f"BLOCKED: lanes error {e!r}"
         with lock: running.discard(n)
-        write_state(runs, pid, set(running), clock())
+        write_state(runs, pid, set(running), clock(), began)
         done(n, res)
     while True:
         for issue in queued(runs):
@@ -102,13 +104,13 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
                 running.add(n)
             take(runs, n)
             clear_stop(runs, n); served += 1
-            write_state(runs, pid, set(running), clock())
+            write_state(runs, pid, set(running), clock(), began)
             start(lambda i=issue: lane(i))
         with lock: busy = bool(running)
-        write_state(runs, pid, set(running), clock())
+        write_state(runs, pid, set(running), clock(), began)
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
             clear_state(runs, pid)
             if not queued(runs): return served      # a pick that arrived while we stopped keeps us going
-            write_state(runs, pid, set(), clock()); idle_since = clock()
+            write_state(runs, pid, set(), clock(), began); idle_since = clock()
         sleep(step_s)
