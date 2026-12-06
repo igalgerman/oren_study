@@ -35,6 +35,47 @@ const shipped = () => JSON.stringify({ id: 'root', type: 'column', children: [
   { id: 'work-body', type: 'row', children: [{ id: 'sidebar', type: 'block', size: { px: 268 }, content: { mod: 'agents' } }, { id: 'main', type: 'block', content: { mod: 'terminals' } }] }] }, null, 2)
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name) }
 
+// ---- #2645: one lane count, express named, every red line with a reason and an action
+const three = { ...full, owner_q: 0, owner_qs: [], alarms: [], lanes: { issues: [2619, 2626, 2642] },
+  running: [2619, 2626, 2642].map(n => ({ n, title: 't' + n, url: 'https://github.com/o/r/issues/' + n, state: 'running', pr: null })),
+  plan: { allowed: 2, busy: 3, express: 1, warn: false, stop: false, reason: '2 lanes | rule: x', projected: 40 } }
+t('2645: 3 working lanes show 3 in the header, in Running now and in Agents; express is named', () => {
+  const l = L(three, [])
+  assert.equal(tile(l, 'lanes').value, '3/2'); assert.equal(tile(l, 'lanes').sub, '+1 express')
+  assert.equal(l.running.rows.length, 3)
+  assert.equal(sum(fold(l, 'agents')), '3 running, 3 in all')
+  assert.ok(flat(fold(l, 'usage')).includes('3 working of 2 allowed + 1 express'))
+})
+t('2645: a lane parked on CI shows as waiting, not running', () => {
+  const l = L({ ...three, running: [{ ...three.running[0], state: 'ci', pr: { n: 9, url: 'https://github.com/o/r/pull/9' } }, ...three.running.slice(1)] }, [])
+  assert.deepEqual([l.running.rows[0].pill.text, l.running.rows[0].pill.tone], ['waiting for CI', 'quiet'])
+  assert.equal(sum(fold(l, 'agents')), '2 running, 3 in all')
+})
+t('2645: red main CI names the check and the action; headline counts only owner questions; alarms are a separate line', () => {
+  const l = L({ ...three, main_ci: 'fail', main_ci_run: 'preview', alarms: [{ name: 'IDLE' }] }, [])
+  const rows = fold(l, 'needs').body.filter(x => x.kind === 'alarm')
+  const ci = rows.find(r => r.text === 'Main CI is red'); assert.ok(ci.what.includes('"preview"') && ci.todo.startsWith('What to do:'))
+  assert.equal(tile(l, 'needs').value, '0'); assert.equal(l.headline.text, 'Nothing needs you'); assert.ok(l.headline.note.startsWith('2 agent alarms'), l.headline.note)
+})
+t('2645: every alarm row has a cause and an action (unknown names too); over the cap names the numbers; ONE projection', () => {
+  const b = { ...three, alarms: [{ name: 'LANES OVER', why: 'working 4, allowed 2' }, { name: 'MYSTERY' }, { name: 'SPLIT' }, { name: 'OVERUSE' }], usage: { ...full.usage, week: 19 }, split_check: { mismatch: [5] } }
+  const rows = fold(L(b, []), 'needs').body.filter(x => x.kind === 'alarm')
+  for (const r of rows) { assert.ok(r.what.length > 20 && !r.what.includes('an alarm is on'), r.text); assert.ok(r.todo.startsWith('What to do:') && !r.todo.includes('see the watchdog log.') || r.todo.includes('orchestrator'), r.text) }
+  assert.ok(rows[0].what.includes('working 4, allowed 2') && rows[0].text === 'Alarm lanes over is on')
+  assert.ok(rows[2].what.includes('#5'))
+  assert.ok(rows[3].what.includes('19% now and projected at 40%'), rows[3].what)
+})
+t('2645: every PC agent row and every waiting project row has a plain meaning', () => {
+  const l = L(three, agentsLive)
+  for (const r of fold(l, 'agents').body.filter(x => x.kind === 'agent' && x.where === 'this PC')) assert.ok(r.title.length > 10, r.name)
+  assert.ok(fold(l, 'agents').body.find(r => r.name === 'desk-1').title.includes('idle'))
+  assert.ok(l.projects.every(p => p.pill.text !== 'waiting' || p.tip))
+  assert.ok(fold(L({ ...three, main_ci: 'fail', main_ci_run: 'preview' }, []), 'needs').body.find(x => x.text === 'Main CI is red').todo.includes('https://github.com/o/r/actions'))
+})
+t('2645: a waiting project row says what waiting means', () => {
+  assert.ok(L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] } }, []).projects[1].tip.includes('no agent'))
+})
+
 // ---- #1413 board information
 const gameFull = { ...full, running: [{ ...full.running[0], project: 'proj-b' }, { ...full.running[1], project: 'proj-a' }],
   plan: { allowed: 2, busy: 2, stop: false, reason: '2 lanes | rule: behind pace | week 29%', projected: 66 },
@@ -58,7 +99,7 @@ t('1413: alarm rows say what happened, since when, what to do; OVERUSE explains 
   assert.equal(rows.length, 2)
   assert.equal(rows[0].text, 'Usage alarm overuse is on'); assert.equal(rows[0].since, 'since 14:41')
   assert.ok(rows[0].what.includes('run out') && rows[0].what.includes('66%'), rows[0].what)
-  assert.ok(rows[0].detail.includes('last sent 30 min ago')); assert.ok(rows[0].todo.startsWith('What to do:') && rows[0].todo.includes('lane plan can differ'))
+  assert.ok(rows[0].detail.includes('last sent 30 min ago')); assert.ok(rows[0].todo.startsWith('What to do:') && !rows[0].todo.includes('can differ') && rows[0].what.includes('projected at 66%') && !rows[0].what.includes('measured'), '#2645: ONE projection')
   assert.ok(rows[1].what.includes('free') && rows[1].todo.includes('parked on purpose'))
   assert.ok(fold(L({ ...full, alarms: [{ name: 'MYSTERY', since: null }] }), 'needs').body.find(x => x.kind === 'alarm').todo.startsWith('What to do:'))
 })
@@ -142,7 +183,7 @@ t('needs tile: question + alarm count, red only above 0, link only for https; n/
   const h = b => tile(L({ ...full, ...b }), 'needs')
   assert.deepEqual([h({ owner_q: 0, owner_qs: [], alarms: [] }).value, h({ owner_q: 0, owner_qs: [], alarms: [] }).tone, h({ owner_q: 0, owner_qs: [], alarms: [] }).url], ['0', 'plain', null])
   assert.deepEqual([h({ owner_q: 3, alarms: [] }).value, h({ owner_q: 3, alarms: [] }).tone], ['3', 'stuck'])
-  assert.equal(h({ owner_q: 0, owner_qs: [], alarms: [{ name: 'IDLE' }] }).value, '1')
+  assert.equal(h({ owner_q: 0, owner_qs: [], alarms: [{ name: 'IDLE' }] }).value, '0', '#2645: agent alarms are not owner items')
   assert.deepEqual([h({ owner_q: null, alarms: null }).value, h({ owner_q: null, alarms: null }).tone], ['n/a', 'unknown'])
   for (const url of ['http://x/y', 'javascript:alert(1)', '', null, undefined]) assert.equal(h({ owner_qs: [{ text: 'q', window: 'w', url }] }).url, null, String(url))
 })
@@ -169,18 +210,18 @@ t('usage is never red, however high (#1116)', () => {
 })
 t('2416: a project row shows running now and open', () => {
   const r = L().projects[0].meta.map(m => m.text)
-  assert.ok(r.includes('3 running') && r.includes('812 open'), r.join('|'))
+  assert.ok(r.includes('2 running') && r.includes('812 open'), r.join('|'))
 })
 t('project rows: marks, pills, counts line, singular forms, zero is dim, questions amber', () => {
   const p = L().projects
   assert.equal(p[0].name, 'proj-a'); assert.equal(p[0].kind, 'infra'); assert.deepEqual([p[0].pill.text, p[0].pill.tone], ['needs you', 'need'])
-  assert.deepEqual(p[0].meta.map(m => m.text), ['3 running', '812 open', '1 question'])
+  assert.deepEqual(p[0].meta.map(m => m.text), ['2 running', '812 open', '1 question'])
   assert.equal(p[0].meta[2].tone, 'need'); assert.equal(p[0].meta[2].bold, true)
   assert.deepEqual(p[1].meta.map(m => m.text), ['0 running'], 'second row: running now, no PR count (#1782), no questions')
   assert.deepEqual(L({ ...full, projects: [full.projects[0], { name: 'proj-b', kind: 'game', issues: 4, prs: 0 }] }).projects[1].meta.map(m => m.text), ['0 running', '4 open'], 'a project with an issue count shows it (#1233 owner round)')
   assert.deepEqual([p[1].pill.text, p[1].pill.tone], ['waiting', 'quiet'])
   const one = L({ ...full, owner_q: 0, owner_qs: [], projects: [{ name: 'a', kind: 'infra', issues: 1, prs: 0 }] }, [{ pane_name: 'x', status: 'working' }], undefined).projects[0]
-  assert.deepEqual(one.meta.map(m => m.text), ['3 running', '1 open'])
+  assert.deepEqual(one.meta.map(m => m.text), ['2 running', '1 open'])
 })
 t('project pill states (row 1): needs you, stuck + tooltip, running, waiting, unknown; mark follows', () => {
   const row = (b, ag = []) => L({ ...full, owner_q: 0, owner_qs: [], lanes: { issues: [] }, ...b }, ag).projects[0]
@@ -195,20 +236,20 @@ t('project pill states (row 1): needs you, stuck + tooltip, running, waiting, un
 })
 t('Needs you fold: summary, questions with window, alarms with since time, empty texts', () => {
   const f = fold(L(), 'needs')
-  assert.equal(sum(f), '1 question, 1 alarm'); assert.equal(f.summary.at(-1).tone, 'stuck')
+  assert.equal(sum(f), '1 question, 1 agent alarm'); assert.equal(f.summary.at(-1).tone, 'stuck')
   const s = flat(f.body)
-  for (const w of ['Questions for you', 'Which colour for the toy?', 'from #31', 'Alarms', 'Usage alarm underuse is on', 'since 09:30']) assert.ok(s.includes(w), w)
+  for (const w of ['Questions for you', 'Which colour for the toy?', 'from #31', 'Agent alarms', 'Usage alarm underuse is on', 'since 09:30']) assert.ok(s.includes(w), w)
   assert.equal(fold(L({ ...full, owner_q: 0, owner_qs: [], alarms: [] }), 'needs'), undefined, '#1782: nothing to show, the fold is hidden')
-  const oq = fold(L({ ...full, owner_q: 0, owner_qs: [] }), 'needs'); assert.ok(!flat(oq.body).includes('Questions for you') && flat(oq.body).includes('Alarms'), 'an empty part has no heading and no None.')
+  const oq = fold(L({ ...full, owner_q: 0, owner_qs: [] }), 'needs'); assert.ok(!flat(oq.body).includes('Questions for you') && flat(oq.body).includes('Agent alarms'), 'an empty part has no heading and no None.')
   const u = fold(L({ ...full, owner_q: null, owner_qs: null, alarms: null }), 'needs')
   assert.equal(sum(u), 'no question data, no alarm data'); assert.ok(u.summary.every(x => x.text === ', ' || x.tone === 'unknown'))
 })
 t('Agents fold: herdr status mapping, cloud lanes added, R / A counts, sorted running, needs you, waiting, done', () => {
   const f = fold(L(), 'agents')
-  assert.equal(sum(f), '3 running, 7 in all')   // 5 herdr + 2 cloud lanes; running = 1 working + 2 cloud lanes
+  assert.equal(sum(f), '2 running, 7 in all')   // 5 herdr + 2 cloud lanes; running = 1 working + 1 cloud lane (#102 waits for CI, #2645)
   const rows = f.body.filter(b => b.kind === 'agent')
-  assert.deepEqual(rows.map(r => [r.name, r.pill.text, r.where]), [['tab-x', 'running', 'this PC'], ['worker #101', 'running', 'cloud'], ['worker #102', 'running', 'cloud'], ['review-9', 'needs you', 'this PC'], ['desk-1', 'waiting', 'this PC'], ['old', 'done', 'this PC'], ['odd', 'unknown', 'this PC']])
-  assert.deepEqual(rows.map(r => r.pill.tone), ['run', 'run', 'run', 'need', 'quiet', 'done', 'unknown'])
+  assert.deepEqual(rows.map(r => [r.name, r.pill.text, r.where]), [['tab-x', 'running', 'this PC'], ['worker #101', 'running', 'cloud'], ['review-9', 'needs you', 'this PC'], ['worker #102', 'waiting for CI', 'cloud'], ['desk-1', 'waiting', 'this PC'], ['old', 'done', 'this PC'], ['odd', 'unknown', 'this PC']])
+  assert.deepEqual(rows.map(r => r.pill.tone), ['run', 'run', 'need', 'quiet', 'quiet', 'done', 'unknown'])
   const none = fold(L({ ...full, lanes: { issues: [] } }, []), 'agents'); assert.equal(sum(none), '0 running, 0 in all'); assert.ok(flat(none.body).includes('No agents.'))
   assert.equal(sum(fold(L({ ...full, lanes: null }), 'agents')), 'no agent data', 'lanes unknown: no guess')
   assert.equal(sum(fold(L(full, null), 'agents')), 'no agent data', 'agents() unavailable: no guess')
@@ -286,7 +327,7 @@ t('running tasks are on the first screen: number, short title, state, link (the 
   assert.equal(r.title, 'Running now')
   assert.deepEqual(r.rows.map(x => [x.text, x.pill.text, x.pill.tone, x.url]), [
     ['Calm the board (#101)', 'running', 'run', 'https://github.com/o/r/issues/101'],
-    ['A very long title for the second running task t… (#102)', 'in CI', 'run', 'https://github.com/o/r/pull/55']])
+    ['A very long title for the second running task t… (#102)', 'waiting for CI', 'quiet', 'https://github.com/o/r/pull/55']])
   assert.equal(r.rows[1].text.length <= 58, true, 'a long title is cut')
   const none = L({ ...full, running: [], lanes: { issues: [] } }).running; assert.deepEqual([none.rows, none.note], [[], 'Nothing is running right now.'])
   const unk = L({ ...full, running: null }).running; assert.deepEqual([unk.rows, unk.note, unk.tone], [[], 'No data about running tasks.', 'unknown'])
@@ -408,7 +449,7 @@ await (async () => {
   })
   await run('main.js: running block drawn on the first screen, and tasks, PRs, issues, questions and agents are links (Link href)', async () => {
     const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } }); const s = shown(v)
-    for (const w of ['Running now', 'Calm the board (#101)', 'running', 'A very long title for the second running task t… (#102)', 'in CI']) assert.ok(s.includes(w), w)
+    for (const w of ['Running now', 'Calm the board (#101)', 'running', 'A very long title for the second running task t… (#102)', 'waiting for CI']) assert.ok(s.includes(w), w)
     assert.ok(s.indexOf('Running now') < s.indexOf('proj-a'), 'running tasks above the project rows')
     const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push([e.linkId, e.calls.find(c => c[0] === 'href')[1]]); (e.kids || []).forEach(walk) } }; walk(v.render())
     const urls = hrefs.map(h => h[1])
@@ -422,7 +463,7 @@ await (async () => {
     const rowLinks = links.filter(l => l.linkId !== 'factory-answer'); assert.ok(rowLinks.length >= 5)
     for (const l of rowLinks) assert.ok(texts(l).includes('↗'), `link ${l.linkId} has the link mark`)
     assert.equal((shown(v).match(/↗/g) || []).length, rowLinks.length, 'the mark appears only on linked rows')
-    assert.ok(shown(v).includes('this PC: not tied to an issue, so no link'), 'a PC agent without a target says why')
+    assert.ok(shown(v).includes('not tied to an issue, so no link'), 'a PC agent without a target says why')
   })
   await run('1362 main.js: Topics fold is drawn with title, status in words and a link only for an https topic', async () => {
     const { v } = await mount({ board: JSON.stringify({ ...full, topics, at: Math.floor(Date.now() / 1000) }), shared: { open: { topics: true }, hidden: {} } }); const s = shown(v)
