@@ -107,6 +107,7 @@ assert T.run_item(item, ctx(cm("no marker", NOW + 60))) is False
 class Fake:
     def __init__(s): s.rows = {}; s.notices = []
     def http(s, method, url, key, body=None):
+        s.log = getattr(s, "log", []); s.log.append(method + " " + url)
         p = url.split("/api/console")[1].split("?")[0]
         if p == "/todo":
             r = s.rows.get(body["key"])
@@ -114,7 +115,7 @@ class Fake:
             s.rows[body["key"]] = dict(body, status=body.get("status", "open"), created_at=body.get("created_at", NOW * 1000)); return 200, {"ok": True}
         if p == "/todo-done":
             r = s.rows[body["key"]]; r.update(status=body["status"], done_by=body["done_by"]); return 200, {"ok": True}
-        if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or r["status"] == "open"]}
+        if p == "/todos": return 200, {"todos": [r for r in s.rows.values() if "all" in url or "full" in url or r["status"] == "open"]}
         if p == "/notices": return 200, {"notices": s.notices}
         return 404, {}
 fk = Fake(); CM.http = fk.http
@@ -172,10 +173,10 @@ T.tick(now=NOW, send=sent.append, ctx=ctx(), c=C)                      # first p
 assert [r["title_he"] for r in fk.rows.values()] == ["חדש"], fk.rows
 T.SEED.write_text(json.dumps([{"project": "game", "slug": "new-one", "title_he": "חדש", "steps_he": ["a"], "check": ""},
                               {"project": "game", "slug": "newer", "title_he": "חדש יותר", "steps_he": ["a"], "check": ""}]), encoding="utf-8")
-sent.clear(); T.tick(now=NOW + 60, send=sent.append, ctx=ctx(), c=C)
+sent.clear(); T.tick(now=NOW + 3600, send=sent.append, ctx=ctx(), c=C)   # #2628: the seed runs hourly
 assert len(fk.rows) == 2 and sent == ["➕ מחכה לך (2)"], (fk.rows, sent)   # one ping for the one new item
 fk.rows[T.make_key("game", "o/g", "new-one")]["status"] = "done"
-sent.clear(); T.tick(now=NOW + 120, send=sent.append, ctx=ctx(), c=C)
+sent.clear(); T.tick(now=NOW + 7200, send=sent.append, ctx=ctx(), c=C)
 assert len(fk.rows) == 2 and fk.rows[T.make_key("game", "o/g", "new-one")]["status"] == "done" and sent == [], (fk.rows, sent)   # a done key is never re-added
 T.projects = _proj; T.SEED.write_text("[]", encoding="utf-8")
 
@@ -276,4 +277,19 @@ assert T.merge_ok_due(mk(14), [9, 13], "2026-12-06T09") == "2026-12-06T13"
 T.merge_ok_cards_now = lambda: [{"pr": 7, "title": "Fix the menu"}]
 sent2 = []; st_slot = T.merge_ok_batch(1_800_000_000, sent2.append, {})
 assert len(sent2) == 1 and "PR #7" in sent2[0], sent2
+# ---- #2628: D1 quota: the console todos list is read at most once a minute, the seed reads once (not once per entry) ----
+CM.http = fk.http; fk.rows.clear(); T._save({}); fk.log = []
+T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C); n_first = len([u for u in fk.log if "/todos" in u])
+fk.log = []
+for dt in (1, 7, 30, 59): T.tick(now=NOW + dt, send=lambda m: None, ctx=ctx(), c=C)
+assert not fk.log, ("a tick inside 60 s read the console", fk.log)
+T.tick(now=NOW + 60, send=lambda m: None, ctx=ctx(), c=C)
+assert [u for u in fk.log if "/todos" in u] == ["GET https://x.test/api/console/todos?state=open"], fk.log   # seed is hourly: only the open read
+fk.log = []; T.seed(C, x)
+assert len([u for u in fk.log if "/todos" in u]) == 1, ("seed must read the list once, not per entry", fk.log)
+assert T.POLL_MIN_S >= 60
+# the SQL: both reads are bounded (read from the worker source)
+js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
+assert "WHERE answered_at IS NULL OR answered_at>?" in js and "WHERE status=\\'open\\' OR done_at>?" in js, "conQuestions reads every row"
+assert "st==='all'?\" WHERE status='open' OR done_at>?\"" in js, "state=all is not bounded"
 print("ok")
