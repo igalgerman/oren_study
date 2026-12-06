@@ -1006,5 +1006,9 @@ _r3, _ = OQ.replace(_new[0], "QUESTION: Allow 20 USD more API credit this month,
 assert _r3 and [q["key"] for q in OQ.open_list(gs)] not in (_old, _new)
 _n = len(posts(gs))
 assert isinstance(OQ.post("#2590", "QUESTION: "), OQ.Refused) and isinstance(OQ.post("#2590", ""), OQ.Refused) and len(posts(gs)) == _n, "empty text: no card"
+_g1 = OQ.post("#2591", "QUESTION: Allow 5 USD more API credit for the gated PR?", gates=(77,))
+_gk = next(q["key"] for q in OQ.open_list(gs) if q["window"] == "#2591")
+assert OQ.replace(_gk, "QUESTION: Allow 5 USD more API credit for the gated PR, voice run?", gh=gs)[0]
+assert [q["gates"] for q in OQ.open_list(gs) if q["window"] == "#2591"] == [[77]], "replacement keeps the gates"
 OQ.GH = R.gh; OQ.STATE = _st0
 print("ok owner_q #2589 replace + empty text refused")
