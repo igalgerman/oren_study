@@ -115,12 +115,11 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   const w2 = await W.walkScreens(['chess-qstep', 'chess-staletrap'], async id => { await open(id); await L.sleep(350); }, rule);
   res.push(W.walkLine('#2462 every screen of the two new steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w2));
   // #2463 browser: three weak finishes of the first lesson -> the map's next stone is the one after it; the next day the first lesson is next again
-  { const r = await p.evaluate(() => { const O = window.OREN, C = window.CHESS, T = window.TAL, cz = T.S().cz || (T.S().cz = { mv: 0, mate: 1 });
-      const first = id => { const s = T.S(); s.tl = {}; s.cz = { mv: 0, mate: 1 }; };
-      first(); const a = C.dayStep(); const real = O.today; let day = '2026-12-05'; O.today = () => day;
+  { const r = await p.evaluate(() => { const O = window.OREN, C = window.CHESS, T = window.TAL;
+      { const s = T.S(); s.tl = {}; s.cz = { mv: 0, mate: 1 }; } const a = C.dayStep(); const real = O.today; let day = '2026-12-05'; O.today = () => day;
       for (let i = 0; i < 3; i++) C.tryNote(T.S().cz, a, 1, day);
-      const b = C.dayStep(); day = '2026-12-06'; const c = C.dayStep(); O.today = real; return { a, b, c }; });
-    ok('#2463 the day path: after three weak tries the next lesson is offered, the next day the hard one is back', r.a === 'chess-board' && r.b !== r.a && r.b && r.c === r.a, JSON.stringify(r)); }
+      const b = C.dayStep(), pr = C.progress().done; C.runMap(() => {}); const stick = !!document.querySelector('#sTal .czstone[data-id="' + a + '"] .czsk'); day = '2026-12-06'; const c = C.dayStep(); O.today = real; return { a, b, c, pr, stick }; });
+    ok('#2463 the day path: after three weak tries the next lesson is offered, the next day the hard one is back, no sticker and no progress for it', r.a === 'chess-board' && r.b !== r.a && r.b && r.c === r.a && r.pr === 0 && !r.stick, JSON.stringify(r)); }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess6', res);
 })();
