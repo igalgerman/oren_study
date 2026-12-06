@@ -160,6 +160,12 @@ for r in [req(a, p) for a, p in confirm] + [req(a) for a in hard] + malformed:
     assert rc["ok"] is False and rc["status"] == "refused" and rc["reason"] in ("unknown_action", "not_enabled", "bad_request", "bad_params", "owner_not_verified", "target_not_verified", "confirm_required"), (r, rc)
     assert s["set"]["lim"] == before and s["set"].get("pa_prev") in (None, {}), r
     assert len(s["set"]["audit"]) == 1 and s["set"]["audit"][0]["ok"] is False, r
+# #2330 the Dot route has only the two actions: every other catalog entry (pause_timed with minutes, next_by_topic) is refused even WITH a counted code for it
+for r in [req("pause_timed", {"minutes": 30}), req("next_by_topic", {"topic": "add"}), req("pause_timed", {"minutes": 30}, id="t2")]:
+    s = fresh(); before = snap(s["set"]["lim"])
+    rc = PA.dot_run(r, s, DAY, 1000, appr(r["action"], rid=r["id"]))
+    assert rc["ok"] is False and rc["reason"] == "not_enabled" and rc["status"] == "refused" and s["set"]["lim"] == before and "resume_at" not in s["set"]["lim"], (r["action"], rc)
+    assert len(s["set"]["audit"]) == 1 and s["set"]["audit"][0]["ok"] is False
 for a, _ in confirm:
     assert PA.catalog()[a]["tier"] == "confirm" and PA.catalog()[a]["enabled"] is False
 print("ok other actions refused")

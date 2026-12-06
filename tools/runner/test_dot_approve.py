@@ -193,8 +193,9 @@ for kind, (kw2, act) in KINDS.items():
     assert not counted(out), f"{kind}: a plain relay is never an approval (the old route only asks for the owner's confirm)"
 # ---- #2330 parent_action: a code only for pause_today / resume_today; the counted code lets parent_actions.dot_run run exactly that action, once ----
 sys.path.insert(0, str(HERE.parent)); import parent_actions as PA
-assert set(DA.PARENT_ACTIONS) == {a for a, e in PA.catalog().items() if e["enabled"] and e["tier"] == "safe"}, "the codes cover exactly the enabled safe catalog entries"
-for bad in ("send_message", "change_plan", "grant_time", "skip_now", "pause_today now", "", "delete_save", "pay_money"):
+assert set(DA.PARENT_ACTIONS) == {"pause_today", "resume_today"} == set(PA.DOT_ACTIONS), "the Dot gets codes for exactly the two actions of #2330 (not every enabled safe catalog entry)"
+assert {"pause_today", "resume_today"} <= {a for a, e in PA.catalog().items() if e["enabled"] and e["tier"] == "safe"}
+for bad in ("pause_timed", "next_by_topic", "send_message", "change_plan", "grant_time", "skip_now", "pause_today now", "", "delete_save", "pay_money"):
     br, out, H = mkc(); assert not br.approvals.expect("q-pa-bad", "A", kind="parent_action", action=bad) and code_of(out) is None and refused(H, "not pause_today"), f"parent_action {bad!r}: no code"
 br, out, H = mkc(); assert not br.approvals.expect("q-pa-b", "B", kind="parent_action", action="pause_today") and code_of(out) is None, "class B: no code"
 def pa_state(): return {"set": {"lim": {"daily": 60, "bed": 0, "today": {"d": "2000-01-01", "min": 30, "add": 15}}, "audit": []}, "time": {"2000-01-01": 420}}

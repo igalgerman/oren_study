@@ -305,6 +305,9 @@ def _undo(receipt_id, state, day, now):
     return _receipt(receipt_id, run["action"], True, "ok")
 
 
+DOT_ACTIONS = ("pause_today", "resume_today")      # #2330: the ONLY actions the Dot route runs; a later entry (timed pause, next by topic ...) needs its own reviewed issue
+
+
 def dot_run(req, state, day, now, approvals):
     """The Dot route (#2330). Static checks first (unknown / malformed / confirm tier / unverified owner or target change nothing), then the code gate:
     the request id must have a counted one-time code (approvals = Approvals state: state done, dot_ok, owner_ok, kind parent_action, answer = this exact action).
@@ -314,6 +317,8 @@ def dot_run(req, state, day, now, approvals):
     v = validate(req)
     if v["ok"] and any(x.get("id") == rid and x.get("kind") == "run" and x.get("ok") for x in state["set"].get("audit", [])):
         v = {"ok": False, "reason": "replay"}
+    if v["ok"] and act not in DOT_ACTIONS:
+        v = {"ok": False, "reason": "not_enabled"}
     if v["ok"] and v["tier"] != "safe":
         v = {"ok": False, "reason": "confirm_required"}
     if not v["ok"]:
