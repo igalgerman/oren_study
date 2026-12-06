@@ -39,6 +39,7 @@ game_share = 50                # #1228: normal lanes about this % game work (lab
 queue_split = true             # #1228: false = the old order (tier, bugs, priority, age)
 express_lanes = 4               # #72: extra lanes for break-glass express issues (#1261), on top of the local + remote lanes (26 Nov: 2; owner 28 Nov #918: 4, speed)
 fast_lanes = 1                  # #2596: extra slot(s) for the fast path (labels fast-path / owner-now: runner and tooling fixes only), outside the governor lane count, so one starts even when the day limit is used; 0 = off. Hard stops stay (week stop 99, paid API, settings)
+fast_local = 0                  # #2596: local worker(s) on this PC for the fast path ONLY, even with local_lanes = 0 and a cloud pause; 0 = the fast task runs in the cloud. The owner turns it on with tools/owner_scripts/2596_fast_local.py (writes config.local.toml, backup, --check, --restore)
 express_break_glass = ["P0"]      # #1261: express issues count inside the governor lane number; only an express issue with one of these labels gets the extra express lane and may start at 0 lanes / on a stop (empty list = none)
 free_lane_at_pass = true       # #1219: a run past review PASS (CI, tester, merge, resolve) holds no lane until a FIX; false = the old counting (restart the runner)
 # max_core = 8                  # #903: THE OWNER OVERRIDE. Set it (e.g. 5) and the rule below is off and that number is the limit. Unset = the rule picks. (owner 28 Nov #950: 5 -> 8)

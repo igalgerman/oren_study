@@ -1535,7 +1535,7 @@ def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
@@ -1556,7 +1556,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         dropped |= bad
     chosen = stop_filter(out, gv)
     free = [c for c in chosen if (tester and tester(c["number"])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
-    rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS)
+    fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
+    rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
     return [(c, "remote") for c in free] + rest
 
 def lane_issues(issues):
@@ -1574,7 +1575,7 @@ def pass_now(issues, gv=None, refuse=None):
     gv = gv or governor_now()
     if diskwatch.stop_lanes_now(RUNS): return []        # #1863: disk free below disk_stop_gb: no new lanes (run_pass says why)
     return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits)
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not pcload.busy(RUNS))
 
 def tester_waits(n):
     """#1624: True when issue n's reviewed PR is stored to resume at merge (review PASS, the tester gate runs there): read-only and short, so it needs no plan lane."""
@@ -1810,13 +1811,18 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     except Exception: pass
     return gv
 
-def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, glass=None):
-    """Pure (#133): chosen issues (in priority order) -> [(issue, 'local'|'remote')]. A free local lane first, then a free remote slot; the rest wait."""
+def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, glass=None, fast_local=0):
+    """Pure (#133): chosen issues (in priority order) -> [(issue, 'local'|'remote')]. A free local lane first, then a free remote slot; the rest wait.
+    #2596: a fast-path task (fast_ok) takes one of the `fast_local` local fast slots (config fast_local; 0 = none), else a free lane, else the cloud:
+    it never waits and never depends on local_lanes or on the cloud pause."""
     lf, rf, out = max(0, local_lanes - local_busy), max(0, remote_lanes - remote_busy), []
     for i in chosen:
-        if lf > 0: lf -= 1; out.append((i, "local"))
+        if fast_ok(i.get("labels", [])):
+            if fast_local > 0: fast_local -= 1; out.append((i, "local"))
+            else: out.append((i, "remote"))
+        elif lf > 0: lf -= 1; out.append((i, "local"))
         elif rf > 0: rf -= 1; out.append((i, "remote"))
-        elif glass_ok(i.get("labels", []), glass) or fast_ok(i.get("labels", [])): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
+        elif glass_ok(i.get("labels", []), glass): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
     return out
 
 ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
@@ -4246,6 +4252,7 @@ CORE_LIMIT_FILE = RUNS / "core_limit.json"
 def core_limit_now(): return min(MAX_CORE, core_limit.current(CFG, CORE_LIMIT_FILE))
 CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the canary, outside express and outside the governor count (0 = off)
 EXPRESS = int(CFG.get("express_lanes", 0))
+FAST_LOCAL = int(CFG.get("fast_local", 0))     # #2596: local workers on this PC for the fast path only, even with local_lanes = 0 (the owner script 2596_fast_local.py sets it; 0 = the fast task runs in the cloud)
 FAST_LANES = int(CFG.get("fast_lanes", 1))     # #2596: extra slot(s) for the fast path (labels fast-path / owner-now), outside the governor lane count; 0 = off
 GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
 QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
@@ -4349,15 +4356,34 @@ def set_where(n, where):
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     (RUNS / str(n) / "where").write_text(where)
 
-def local_start_where(where, local_lanes=None):
+def local_start_where(where, local_lanes=None, fast=False, fast_local=None):
     """#1263: with local_lanes = 0 no path starts a local worker. Root cause: process() defaulted to "local" and the hand start
     (`runner.py #n`, run.cmd, /go) passed "local" without checking local_lanes. -> (where, flagged): sent to the cloud, flagged."""
     ll = LOCAL_LANES if local_lanes is None else local_lanes
+    if fast and where == "local" and (FAST_LOCAL if fast_local is None else fast_local) > 0: return (where, False)     # #2596: the fast path's own local slot
     return ("remote", True) if where == "local" and ll <= 0 else (where, False)
 
+def fast_files(n):
+    """#2596: the files of the fast-path issue's PR for the log line (best effort; [] when unreadable)."""
+    try:
+        pr = remote.find_pr(n, state="all", fields="number,files") or {}
+        return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
+    except Exception: return []
+
 def process(issue, where="local"):
+    """#2596: process_one + the fast path's end step: DONE = merged, BLOCKED = the check failed -> the live local commits are reverted (fast_path.finish), ONE log line."""
+    res = process_one(issue, where)
+    if fast_ok(issue.get("labels", [])):
+        try:
+            out = fast_path.finish(issue["number"], res, issue["labels"], MAIN_CHECKOUT, fast_files(issue["number"]))
+            if out in ("reverted", "revert-failed"): tell_orchestrator(f"FAST PATH #{issue['number']}: check failed, live change {out}" + (" (revert FAILED: look at the main checkout)" if out == "revert-failed" else ""))
+        except Exception as e: log_line(f"#{issue['number']}: fast path finish failed: {e}")
+    return res
+
+def process_one(issue, where="local"):
     n = issue["number"]
-    where, flagged = local_start_where(where)
+    where, flagged = local_start_where(where, fast=fast_ok(issue.get("labels", [])))
+    if fast_ok(issue.get("labels", [])): fast_path.log_use(n, fast_path.path_of(issue["labels"]), issue.get("title", ""), [], f"started ({where})")      # #2596: ONE line per use, where = the real one
     if flagged: log_line(f"{now()} #{n}: FLAG hand start asked for a local worker while local_lanes = 0; started in the cloud instead")
     if pending_answer(n): where = "remote"          # #135: resumed after the owner's answer: its session is in the cloud
     try:
@@ -5042,8 +5068,6 @@ def run_pass():
         if not chosen and not stuck: dprint("[dry-run] nothing to do")
         return 0
     ensure_labels()
-    for c in chosen:                                         # #2596: ONE log line per fast-path use (time | issue | path | why | files | outcome)
-        if fast_ok(c.get("labels", [])): fast_path.log_use(c["number"], "owner" if fast_path.NOW in c["labels"] else "fast", c.get("title", ""), [], f"started ({wmap.get(c['number'], 'remote')})")
     for s in stuck:
         set_labels(s["number"], add=stuck_labels(), remove=["in-progress"])
         gh("issue", "comment", str(s["number"]), "--body", f"Runner: in-progress for over {CFG['stuck_hours']}h with no runner process; marked blocked.")
