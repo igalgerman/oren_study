@@ -8,7 +8,7 @@ S = HERE / "owner_scripts" / "2456_skill_build_session.py"
 spec = importlib.util.spec_from_file_location("owner2456", S); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 
 def world(installed=True, repo_ok=True):
-    t = Path(tempfile.mkdtemp(prefix="t2456-")); home, uh, repo = t / "oren", t / "user", t / "repo"
+    t = Path(tempfile.mkdtemp(prefix="t2456-")); home, uh, repo = t / "priv", t / "user", t / "repo"
     (uh / ".claude" / "plugins").mkdir(parents=True); (uh / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {m.PLUGIN: [{}]} if installed else {}}), encoding="utf-8")
     (repo / ".claude").mkdir(parents=True)
     if repo_ok: (repo / ".claude" / "settings.json").write_text('{"x":1}', encoding="utf-8")
