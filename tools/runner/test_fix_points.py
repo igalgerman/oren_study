@@ -54,4 +54,16 @@ try: r.park_remote(7, "QUESTION: red or blue button?")
 except r.Parked: pass
 assert len(cards) == 1
 owner_q.post, r.tell_orchestrator, r.set_labels, r.gh = real
+# #2618: a bare "VERDICT: FIX" (no point after it) and the runner's own placeholder are NOT points; the failing checks are read instead
+for bare in ("VERDICT: FIX", "VERDICT: FIX  \n", "FIX", "VERDICT: FIX see the last VERDICT comment on PR #5"):
+    assert not r.has_points(bare), bare
+    pts, why = r.fix_points(bare, [])
+    assert pts == "" and "no fix round" in why, (bare, pts)
+    pts, why = r.fix_points(bare, [("tools-tests", "FAIL test_x")])
+    assert "tools-tests" in pts and "test_x" in pts, pts
+assert r.has_points("VERDICT: FIX wrong colour") and r.has_points("a real point\nVERDICT: FIX")
+# #2618: a resume at fix with no real point starts the review, not a fix round
+assert r.fix_resume("VERDICT: FIX see the last VERDICT comment on PR #5", {}) == ("review", "", "")
+assert r.fix_resume("VERDICT: FIX", {"verdict": "VERDICT: FIX"}) == ("review", "", "")
+assert r.fix_resume("VERDICT: FIX a point", {})[0] == "fix"
 print("ok fix points")

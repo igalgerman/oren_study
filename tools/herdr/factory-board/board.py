@@ -137,24 +137,44 @@ def _alarms(runs, now):
     # `since` is the time the alarm was last SENT (it repeats at most every usage_alarm_every_h), not when the condition began (#1413)
     return [{"name": str(n), "since": _hhmm(sent[n]) if ok(n) else None, "age_min": max(0, round((now - sent[n]) / 60)) if ok(n) else None} for n in a["active"]]
 
+def _open_lane_issues(gh):
+    """#2645: the cached open issues as {number, labels: [names]} (what lane_count wants), or None without a cache."""
+    if not gh or gh.get("open") is None: return None
+    return [{"number": i.get("number"), "labels": [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in gh["open"] if isinstance(i, dict)]
+
+def _working(gh):
+    """#2645: the issue numbers really working (the runner's own rule, lane_count.working: in-progress, local and cloud); None = no cache."""
+    li = _open_lane_issues(gh)
+    if li is None: return None
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
+        try: import runner as R; rule = (R.off_lane, R.CANARY_SLOT > 0)
+        except Exception: rule = (None, False)
+        return lane_count.working(li, *rule)
+    except Exception: return None
+
+def _express_limit():
+    try: return int(_config_table().get("express_lanes") or 0)
+    except Exception: return 0
+
 def _plan(runs, now, lanes, gh=None):
     """#1413: lanes allowed (the governor's last decision, governor.json < STALE_S old) vs working now, with the governor's own reason line and
-    its week projection; None = no fresh governor file (unknown)."""
+    its week projection; None = no fresh governor file (unknown). #2645: busy is the length of `lanes` (the one list Running now, Agents and the header
+    all show); express = break-glass lanes above the governor number (config express_lanes, #1261): 3 working vs allowed 2 + express 1 is no warning."""
     g = _src(runs, "governor.json", now, "at")
     if g is None or not isinstance(g.get("lanes"), (int, float)): return None
     wp = g.get("week_projected")
-    busy = None if lanes is None else len(lanes.get("issues") or [])
-    try:     # #2599: the same function as `startup.py state` (lane_count.plan): in-progress issues, local and cloud, when the GitHub cache has them
+    nums = None if lanes is None else list(lanes.get("issues") or [])
+    busy = None if nums is None else len(nums)
+    ex = 0
+    try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
-        if gh and gh.get("open") is not None:
-            li = [{"number": i.get("number"), "labels": [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in gh["open"]]
-            try: import runner as R; rule = (R.off_lane, R.CANARY_SLOT > 0)
-            except Exception: rule = (None, False)
-            busy = len(lane_count.working(li, *rule))
-        pl = lane_count.plan(g, range(busy or 0))
+        li = _open_lane_issues(gh)
+        if li is not None and nums is not None: ex = min(lane_count.express_extra(li, nums, _express_limit()), max(0, len(nums) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
+        pl = lane_count.plan(g, nums or [], ex)
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
-    return {"allowed": pl["allowed"], "busy": busy, "warn": None if busy is None else busy != pl["allowed"], "stop": bool(g.get("stop")),
-            "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+    return {"allowed": pl["allowed"], "busy": busy, "express": ex, "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
+            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
 
 def _pass(runs):
     """#2276: .runs/pass.json (the runner pass: ready count, why nothing started) -> {at, ready, idle_cause}; None = missing. The age is the `at` inside, said by the reader."""
@@ -543,13 +563,19 @@ def build(runs, now=None, alive=None, windows=None):
         u["read_age_min"] = max(0, round((now - ra) / 60)) if ra is not None else None
     oq = (insp.get("data") or insp).get("owner_q") if insp is not None else None
     lanes = _lanes(runs, now, alive, windows)
+    work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
+    if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     alarms = _alarms(runs, now)
+    plan = _plan(runs, now, lanes, gh)
+    if plan and isinstance(plan.get("busy"), int) and plan["busy"] > plan["allowed"] + plan["express"]:   # #2645: over the cap = ONE alarm with the reason
+        alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
+                                    "why": f"working {plan['busy']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
     if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
-            "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes, gh),
+            "lanes": lanes, "running": running, "plan": plan,
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
