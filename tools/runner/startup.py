@@ -151,6 +151,10 @@ def live_state(cache=None, gh=_gh, runs=None):
         import mission
         L += ["mission: " + x for x in mission.lines(mission.load_state(runs / "mission.json"))]       # #2019 one live line per owner topic
     except Exception: pass
+    try:
+        import goal
+        L += ["goal: " + x for x in goal.lines(goal.load_state(runs / "goals.json"))]               # #2601 progress N of M per owner goal
+    except Exception: pass
     return "\n".join(L)
 
 def closed_checker(cache=None, gh=_gh):

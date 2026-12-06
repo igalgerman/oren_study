@@ -87,8 +87,8 @@ def dot_sync_text(now):
 
 def mission_text():
     try:
-        import mission
-        return mission.console_text()
+        import mission, goal
+        return " | ".join(x for x in (mission.console_text(), goal.console_text()) if x)      # #2601: the owner goals (N of M children done) share the mission line
     except Exception: return ""
 
 def is_frozen():

@@ -104,6 +104,7 @@ STATE_FILES = {
     "usage_review.json": call("usage_review", "load"),
     "usage_by_entity.json": _usage_by_entity,
     "mission.json": call("mission", "load_state"),
+    "goals.json": call("goal", "load_state"),
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
     "red_stale.json": lambda: m("red_stale")._load(RUNS / "red_stale.json"),
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
