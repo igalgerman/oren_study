@@ -332,7 +332,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: after the finish nothing is offered again (offered once)', await q.evaluate(() => !document.querySelector('#sTal .czresume') && document.querySelectorAll('#sTal .cq').length === 64));
   // "new game" in the offer clears the save and starts from the start position
   await q.evaluate(() => { const E = window.CHESS.ENG; window.CHESS.ST().rs = E.toSave(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])); window.OREN.persist(); });
-  await qopen('chess-play'); await L.sleep(120);
+  await qopen('chess-play'); for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume button'))); k++) await L.sleep(100);   // #2535: wait for the offer (up to 10 s), no fixed sleep
   await q.evaluate(() => document.querySelectorAll('#sTal .czresume button')[1].click()); await L.sleep(150);
   ok('resume: "new game" starts from the start position and clears the save', await q.evaluate(() => window.CHESS.ENG.toFEN(window.CHESS.cur.pos) === window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(window.CHESS.ENG.START)) && !window.CHESS.ST().rs));
   // the cloud save merge (core.html mergeIn) must not turn the saved game into a number (#2382 tester): the local save stays, a missing one is taken from the other copy
@@ -366,7 +366,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     await q.evaluate(() => { document.querySelector('#ov').hidden = true; });
     if (id === 'practice') await qopen('chess-practice');
     else if (id === 'resume offer') { await q.evaluate(() => { const E = window.CHESS.ENG; window.CHESS.ST().rs = E.toSave(E.make(E.fromFEN(E.START), E.legal(E.fromFEN(E.START))[0])); }); await qopen('chess-play'); }
-    else if (id === 'resume game') await q.evaluate(() => document.querySelector('#sTal .czresume button').click());
+    else if (id === 'resume game') { for (let k = 0; k < 100 && !(await q.evaluate(() => !!document.querySelector('#sTal .czresume button'))); k++) await L.sleep(100); await q.evaluate(() => document.querySelector('#sTal .czresume button').click()); }
     else { await qopen('chess-practice'); await L.sleep(100); await q.evaluate(() => window.CHESS.cur.end('win')); for (let k = 0; k < 40 && !(await q.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(60); }
     await L.sleep(150);
   }, async id => {
