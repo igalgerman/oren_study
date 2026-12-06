@@ -35,6 +35,12 @@ def weight(model):
 def _num(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
 
+def cache_parts(u):
+    """#2396 pure: a usage dict -> (cache read tokens, prompt tokens = fresh input + cache writes + cache reads), plain counts."""
+    u = u or {}
+    cr = _num(u.get("cache_read_input_tokens"))
+    return cr, _num(u.get("input_tokens")) + _num(u.get("cache_creation_input_tokens")) + cr
+
 def usage_tokens(u):
     """Pure: a usage dict -> weighted-by-kind token count (numbers only)."""
     u = u or {}
@@ -152,7 +158,8 @@ def parse_meta(path, skip_meta=None):
         if mid is not None:
             if mid in seen: continue
             seen.add(mid)
-        rows.append({"ts": _ts(d.get("timestamp")), "model": m.get("model") or "", "effort": d.get("effort") or "", "tokens": usage_tokens(m.get("usage"))})
+        rows.append({"ts": _ts(d.get("timestamp")), "model": m.get("model") or "", "effort": d.get("effort") or "", "tokens": usage_tokens(m.get("usage")),
+                     **dict(zip(("cache_read", "prompt"), cache_parts(m.get("usage"))))})      # #2396
     return first or "", rows, meta
 
 def _ts(v):
@@ -191,7 +198,7 @@ def record_headless(entity, model, usage=None, cost=None, now=None):
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "usage_headless.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": int(now or time.time()), "entity": entity, "model": model or "", "tokens": usage_tokens(usage),
-                                "cost": _num(cost)}) + "\n")
+                                **dict(zip(("cache_read", "prompt"), cache_parts(usage))), "cost": _num(cost)}) + "\n")
     except Exception: pass
 
 def log_start(entity, model="", now=None):
@@ -226,7 +233,8 @@ def _jsonl(name, since=0):
     return out
 
 def headless_rows(since):
-    return [{"entity": str(d.get("entity")), "model": d.get("model", ""), "effort": "", "tokens": _num(d.get("tokens")), "ts": d["ts"]}
+    return [{"entity": str(d.get("entity")), "model": d.get("model", ""), "effort": "", "tokens": _num(d.get("tokens")), "ts": d["ts"],
+             "cache_read": _num(d.get("cache_read")), "prompt": _num(d.get("prompt"))}
             for d in _jsonl("usage_headless.jsonl", since)]
 
 RESOLVE_CAP_MIN = 40      # #1654: = conflicts.RESOLVE_WAIT_MIN, the most a resolve round counts as running
@@ -387,7 +395,8 @@ def compute(now=None, root=None, known=None, terminals=None):
     wk = week_burn(_jsonl("usage_hist.jsonl"), now)
     rows = build(raw, wk, now=now)
     day = time.strftime("%Y-%m-%d", time.localtime(now))
-    return {"day": day, "rows": rows, "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "attention": [], "at": now}
+    import usage_roles
+    return {"day": day, "rows": rows, "roles": usage_roles.by_role(raw), "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "attention": [], "at": now}
 
 def split_of(raw, burn, day, runs=None):
     """#1306 the week meter split (system / owner's other sessions on this PC / unexplained) of the last 24 h: see usage_split. Reads the
@@ -422,6 +431,9 @@ def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
         import usage_split; sp = t.get("split") or {}
         usage_split.calibrate_file(t["day"], sp.get("units_today", 0), sp.get("burn"), RUNS)      # #1306: today's calibration sample
     except Exception as e: log(f"usage calibration not saved: {e!r}")
+    try:
+        import usage_roles; usage_roles.save_day(t["day"], t.get("roles") or {}, RUNS, now)      # #2396: per role and model, 7 days, with cache reads
+    except Exception as e: log(f"usage roles not saved: {e!r}")
     try:
         RUNS.mkdir(exist_ok=True)
         (RUNS / OUT_NAME).write_text(json.dumps(t), encoding="utf-8")

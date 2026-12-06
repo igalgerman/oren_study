@@ -508,7 +508,7 @@ function stop(keepPend){if(S){clearTimeout(S.idleT);clearTimeout(S.exT);hidePane
    clue()/narrow()/example()→html|'' , ansText() (a step holding it is swapped for the generic one), exHead, answer()→html, before, skip() (#616: to the next question; none = the skip ends the activity), first() (the activity's first question)};
    mc(host,o) for choice rows: o = {row, ans, clue (text), example, explain (html), reveal()} — step 2 fades one wrong option. ---------- */
 const BT={lbl:'עֶזְרָה',clue:'רֶמֶז',offer:'צָרִיךְ עֶזְרָה? הִנֵּה רֶמֶז',elim:'הוֹרַדְתִּי תְּשׁוּבָה אַחַת שֶׁלֹּא מַתְאִימָה.',again:'הַקְשֵׁב שׁוּב לַשְּׁאֵלָה וְחַשֵּׁב.',ans:'הַתְּשׁוּבָה הִיא',here:'הִנֵּה הַתְּשׁוּבָה',
-  narrow:'מְצַמְצְמִים',same:'נִפְתֹּר יַחַד שְׁאֵלָה דּוֹמָה',try:'וְעַכְשָׁיו נַסֵּה אַתָּה שׁוּב!'};
+  narrow:'מְצַמְצְמִים',idea:'הָרַעְיוֹן',same:'נִפְתֹּר יַחַד שְׁאֵלָה דּוֹמָה',try:'וְעַכְשָׁיו נַסֵּה אַתָּה שׁוּב!'};
 /* #1561 the ladder: 1 a thinking hint → 2 narrow it down → 3 a similar one solved together → 4 the answer (never before step 4).
    Generic per topic (math / read / know) when a type has nothing of its own; a step that would show the answer is swapped for the generic one. */
 const GEN={
@@ -526,20 +526,21 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');say(voice||html);};
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
-  function tap(auto){if(n>=4||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});
+  const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
+  function tap(auto){if(n>=S||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
     const F=window.FRIEND;
     if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;
       /* #409 the hint: in the friend's bubble, said by the friend (#53), no box */
       if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
-    else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${BT.narrow}:</b> ${c}`;if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
-    else if(n===3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
+    else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
+    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
     else{let e='';try{e=o.answer?o.answer():'';}catch(x){}b.disabled=true;w.classList.remove('offer');w.classList.add('done');show(e||BT.ans);}}
-  const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<4&&w.isConnected){n=3;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
+  const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<S&&w.isConnected){n=S-1;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
   w._help=api;return api;}
 function elim(row,ans){const bs=[...row.children].filter((x,k)=>k!==ans&&!x.disabled);if(row.children.length<=2||bs.length<1)return false;
   shuffle(bs).slice(0,1).forEach(x=>{x.disabled=true;x.classList.add('gone');});return true;}
 function mc(host,o){o=o||{};const rowOf=()=>typeof o.row==='function'?o.row():o.row,ansOf=()=>typeof o.ans==='function'?o.ans():o.ans;
-  return button(host,{before:o.before,skip:o.skip,first:o.first,topic:o.topic,get ans(){return ansOf();},
+  return button(host,{steps:o.steps,onStep:o.onStep,before:o.before,skip:o.skip,first:o.first,topic:o.topic,get ans(){return ansOf();},
     ansText:()=>{const row=rowOf(),a=row&&row.children[ansOf()];return a?a.textContent:'';},
     clue:()=>typeof o.clue==='function'?o.clue():o.clue,
     narrow:()=>{const row=rowOf();return row&&elim(row,ansOf())?BT.elim:'';},
