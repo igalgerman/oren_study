@@ -1,0 +1,73 @@
+"""#2468: the tests workflow keeps the runner pool from filling, without weakening a check.
+Static: short jobs folded (no `ci`/`setup` job; their steps live in `tools`), every job waits for `reuse`, `tests` still fails on any failed part, the
+tree status is written only after a green run that ran the game shards. Dynamic: the `reuse` step script runs against a fake `gh`:
+identical green tree -> reused=true; other tree / no PR / no status / API failure -> reused=false (full run); older queued main runs are cancelled."""
+import os, re, subprocess, sys, tempfile, pathlib, stat
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+txt = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+# No PyYAML (the `tools` CI job has none, so a yaml test would skip itself): plain text split. A job = a 2-space key under `jobs:`.
+body = txt[txt.index("\njobs:\n") + 7:]
+parts = re.split(r"^  ([a-z]+):\n", body, flags=re.M)
+J = {parts[i]: parts[i + 1] for i in range(1, len(parts), 2)}
+wfhead = txt[:txt.index("\njobs:\n")]
+
+# --- folded jobs
+assert set(J) == {"reuse", "changes", "shard", "tools", "console", "tests"}, sorted(J)
+names = re.findall(r"^      - (?:id: \w+\n        )?name: (.+)$", J["tools"], re.M)
+for need in ("Build check", "Game CI tests", "Python tool tests", "Panel tests", "setup.ps1 -DryRun"):
+    assert any(n.startswith(need) for n in names), "folded step missing from `tools`: " + need
+assert [i for i, n in enumerate(names) if n.startswith("Build check")][0] < [i for i, n in enumerate(names) if "game tree removed" in n][0], "game CI must run before the game tree is deleted"
+# --- every job waits for reuse and is skipped when reused
+for j in ("changes", "shard", "tools", "console"):
+    m = re.search(r"^    needs: (.+)$", J[j], re.M)
+    assert m and re.search(r"\breuse\b", m.group(1)), j
+    assert "needs.reuse.outputs.reused != 'true'" in re.search(r"^    if: (.+)$", J[j], re.M).group(1), j
+assert "needs: [reuse, changes]" in J["shard"]
+# --- tests: the one required check
+t = J["tests"]
+assert re.search(r"^    if: always\(\)", t, re.M) and "needs: [reuse, changes, shard, tools, console]" in t
+for must in ("needs.changes.result", "needs.shard.result", "needs.tools.result", "needs.console.result", "needs.reuse.result"):
+    assert must in t, "tests no longer checks " + must
+rec = t[t.index("Record the green merged tree"):]
+assert "github.event_name == 'pull_request'" in rec and "steps.checks.conclusion == 'success'" in rec
+assert 'GAME" = true' in rec and "game=true" in rec, "the tree is recorded only for a run that ran the game shards"
+assert re.search(r"statuses: write", t) and re.search(r"statuses: read", J["reuse"])
+assert re.search(r"cancel-in-progress: \$\{\{ github.ref != 'refs/heads/main'", wfhead)     # main runs still never cancelled by a newer main run
+
+# --- dynamic: run the reuse step against a fake gh and a real git tree
+r = J["reuse"]; r = r[r.index("      - id: reuse"):]; r = r[r.index("        run: |\n") + len("        run: |\n"):]
+step = "\n".join(l[10:] for l in r.splitlines())
+work = pathlib.Path(tempfile.mkdtemp())
+def sh(*a, **k): return subprocess.run(a, cwd=work / "repo", check=True, capture_output=True, text=True, **k).stdout.strip()
+(work / "repo").mkdir(); sh("git", "init", "-q"); sh("git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x")
+TREE = sh("git", "rev-parse", "HEAD^{tree}"); SHA = sh("git", "rev-parse", "HEAD")
+(work / "bin").mkdir(); fake = work / "bin" / "gh"
+fake.write_text('''#!/bin/bash
+echo "$@" >> "$FAKE_LOG"
+case "$*" in
+  *"-X POST"*"/cancel"*) exit 0;;
+  *"actions/workflows/tests.yml/runs"*) printf '%s\\n' $FAKE_QUEUED; exit 0;;
+  *"/commits/"*"/pulls"*) [ "$FAKE_PR" = fail ] && exit 1; echo "$FAKE_PR"; exit 0;;
+  *"/pulls/"*) echo headsha; exit 0;;
+  *"/statuses"*) [ "$FAKE_STATUS" = fail ] && exit 1; echo "$FAKE_STATUS"; exit 0;;
+esac
+exit 1
+''')
+fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+def run(pr="12", status="1", queued="90 95 120 130"):
+    out = work / "out"; out.write_text(""); log = work / "log"; log.write_text("")
+    env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r",
+               GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_QUEUED=queued, FAKE_LOG=str(log))
+    p = subprocess.run(["bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr
+    o = out.read_text(); return ("reused=true" in o), log.read_text()
+
+r, log = run(); assert r, "green PR with the identical tree must be reused"
+assert "--jq" in log and f"tree={TREE} game=true" in log, "the status description must carry the checked-out tree"
+assert "runs/90/cancel" in log and "runs/95/cancel" in log, "older queued main runs are cancelled"
+# the fake backlog is filtered by id < GITHUB_RUN_ID inside the jq (the fake ignores jq), so only check that cancel is called per listed id
+assert not run(status="0")[0], "no matching green status -> full run"
+assert not run(pr="")[0], "no PR for the commit -> full run"
+assert not run(pr="fail")[0] and not run(status="fail")[0], "an API failure -> full run, never a reuse"
+print("ok")

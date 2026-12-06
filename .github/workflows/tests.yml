@@ -10,7 +10,42 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  reuse:
+    # #2468: (a) a push to main whose tree is byte-identical to a PR merge tree that was green (status `tests-tree`, posted by the `tests` job of that PR run)
+    # needs no second run: reused=true skips every job below and `tests` is green. (b) older QUEUED main runs are cancelled: the newest main holds all
+    # their changes, deploy takes the newest green main, and a pile of queued full runs is what filled the 20-job runner pool.
+    # Any failure here means reused=false: the full run happens, nothing is weakened.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: read
+      actions: write
+    outputs:
+      reused: ${{ steps.reuse.outputs.reused || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+      - id: reuse
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo reused=false >> "$GITHUB_OUTPUT"
+          for id in $(gh api "repos/$REPO/actions/workflows/tests.yml/runs?branch=main&event=push&status=queued&per_page=50" --jq ".workflow_runs[] | select(.id < $GITHUB_RUN_ID) | .id" 2>/dev/null); do
+            gh api -X POST "repos/$REPO/actions/runs/$id/cancel" > /dev/null 2>&1 && echo "cancelled older queued main run $id"
+          done
+          tree=$(git rev-parse 'HEAD^{tree}') || exit 0
+          pr=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty' 2>/dev/null) || exit 0
+          [ -n "$pr" ] || { echo "no PR for $GITHUB_SHA: full run"; exit 0; }
+          head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha 2>/dev/null) || exit 0
+          n=$(gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq "[.[] | select(.context == \"tests-tree\" and .state == \"success\" and .description == \"tree=$tree game=true\")] | length" 2>/dev/null) || exit 0
+          if [ "${n:-0}" -gt 0 ]; then echo reused=true >> "$GITHUB_OUTPUT"; echo "tree $tree was green in PR #$pr (head $head): tests reused"; else echo "no green PR result for tree $tree: full run"; fi
   changes:
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     # #845: does this PR touch game files? (oren2/ci/changes.py: oren2/, .gitattributes, the shared actions, the game workflows.)
     # A tools-only or docs-only PR skips the 6 shards; a push to main always runs them. An empty or failed diff counts as game.
     runs-on: ubuntu-latest
@@ -31,8 +66,8 @@ jobs:
         if: hashFiles('oren2/ci/changes.py') == ''      # no game tree (INFRA after #797): nothing to test, shards skip and `tests` stays green
         run: echo game=false >> "$GITHUB_OUTPUT"
   shard:
-    needs: changes
-    if: needs.changes.outputs.game == 'true'
+    needs: [reuse, changes]
+    if: needs.reuse.outputs.reused != 'true' && needs.changes.outputs.game == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12      # #187: a shard takes ~2-4 min; RUN_BUDGET below fails it at 8
     strategy:
@@ -80,15 +115,24 @@ jobs:
           path: oren2/tests/.tmp/times.tsv
           retention-days: 35
           if-no-files-found: ignore
-  ci:
-    # Game CI helpers (oren2/ci): build check + their unit tests. Needs only the game files (#794).
+  tools:
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
+    # INFRA side only (#152, #794): runner / watchdog / ask / panel tests, python + node, no install, < 1 min.
+    # A game-only checkout has no tools/: the steps skip and the job is green.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25      # #2468: now holds the game CI helpers (ci, ~5) and the setup.ps1 dry run (~3) too. #2046: a 10 min cap cancelled #1997 while still passing; #2127: files now run in parallel (4 at a time), cap stays 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # the setup.ps1 step diffs against the PR base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      # #2468: folded in from the former jobs `ci` (game CI helpers) and `setup` (setup.ps1 dry run): one runner start instead of three
       - name: Build check (a fresh build_talents.py on the merged tree changes no built file, #503)
         if: hashFiles('oren2/ci/buildcheck.py') != ''
         run: python3 oren2/ci/buildcheck.py
@@ -100,19 +144,6 @@ jobs:
             echo "== $t"; python3 "$t" || { echo "FAILED: $t"; fail=1; }
           done
           exit $fail
-  tools:
-    # INFRA side only (#152, #794): runner / watchdog / ask / panel tests, python + node, no install, < 1 min.
-    # A game-only checkout has no tools/: the steps skip and the job is green.
-    runs-on: ubuntu-latest
-    timeout-minutes: 20      # #2046: a 10 min cap cancelled #1997 while still passing; #2127: files now run in parallel (4 at a time), cap stays 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Python tool tests
         if: hashFiles('tools/runner/runner.py') != ''
         run: python3 tools/run_tool_tests.py      # #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
@@ -133,7 +164,22 @@ jobs:
         run: |
           node tools/herdr/factory-board/test_board.mjs
           python3 tools/herdr/factory-board/test_board.py
+      - name: Did this PR touch the setup files?
+        id: touched
+        if: hashFiles('tools/setup/test_setup.ps1') != ''
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -E '^(tools/setup/|tools/runner/recover\.py$|tools/runner/config\.toml$|tools/recover\.cmd$|\.github/workflows/tests\.yml$)' > /dev/null && echo run=1 >> "$GITHUB_OUTPUT" || echo run=0 >> "$GITHUB_OUTPUT"
+          else
+            echo run=1 >> "$GITHUB_OUTPUT"
+          fi
+      - name: setup.ps1 -DryRun and -Check with mocks (pwsh)
+        if: steps.touched.outputs.run == '1' && hashFiles('tools/setup/test_setup.ps1') != ''
+        shell: pwsh
+        run: ./tools/setup/test_setup.ps1
   console:
+    needs: reuse
+    if: needs.reuse.outputs.reused != 'true'
     # #1379: the owner console lives in INFRA (tools/console/); its suites (worker routes + the /console page in a browser) run here,
     # not in the game shards. A game-only checkout has no tools/console: the steps skip and the job is green.
     runs-on: ubuntu-latest
@@ -153,42 +199,37 @@ jobs:
       - name: Console suites
         if: hashFiles('tools/console/tests/run.sh') != ''
         run: bash tools/console/tests/run.sh
-  setup:
-    # #868: setup.ps1 must keep planning the full PC setup. pwsh on ubuntu with mocked git/gh/hc/schtasks/winget/claude shims
-    # (tools/setup/test_setup.ps1): ~20 s and 1x minutes, a windows-latest runner costs 2x and starts slower; nothing here needs real Windows.
-    # Runs only when a PR touches the setup files (path filter below); no secret is used.
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Did this PR touch the setup files?
-        id: touched
-        if: hashFiles('tools/setup/test_setup.ps1') != ''
-        run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -E '^(tools/setup/|tools/runner/recover\.py$|tools/runner/config\.toml$|tools/recover\.cmd$|\.github/workflows/tests\.yml$)' > /dev/null && echo run=1 >> "$GITHUB_OUTPUT" || echo run=0 >> "$GITHUB_OUTPUT"
-          else
-            echo run=1 >> "$GITHUB_OUTPUT"
-          fi
-      - name: setup.ps1 -DryRun and -Check with mocks (pwsh)
-        if: steps.touched.outputs.run == '1' && hashFiles('tools/setup/test_setup.ps1') != ''
-        shell: pwsh
-        run: ./tools/setup/test_setup.ps1
   tests:
     # The one required check: a PR is mergeable when this is green.
     if: always()
-    needs: [changes, shard, ci, tools, console, setup]
+    needs: [reuse, changes, shard, tools, console]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write      # #2468: the green PR result is recorded on the head sha as `tests-tree` (the merged tree), for the reuse job of the push to main
     steps:
-      - run: |
+      - id: checks
+        run: |
+          # #2468: reused = the tree was green in its PR; `reuse` itself must have succeeded
+          if [ "${{ needs.reuse.outputs.reused }}" = true ]; then [ "${{ needs.reuse.result }}" = success ] || exit 1; echo "reused: tests of an identical tree were green in the PR"; exit 0; fi
+          [ "${{ needs.reuse.result }}" = success ] || { echo "the reuse job failed: ${{ needs.reuse.result }}"; exit 1; }
           [ "${{ needs.changes.result }}" = success ] || { echo "the changes job failed: ${{ needs.changes.result }}"; exit 1; }
           # #845: a skipped shard is success only when `changes` said no game files; failed or cancelled always fails
           shard="${{ needs.shard.result }}"
           [ "$shard" = skipped ] && [ "${{ needs.changes.outputs.game }}" = false ] && shard=success
           [ "$shard" = success ] || { echo "a test shard failed: ${{ needs.shard.result }} (game files changed: ${{ needs.changes.outputs.game }})"; exit 1; }
-          [ "${{ needs.ci.result }}" = success ] || { echo "the game CI tests failed: ${{ needs.ci.result }}"; exit 1; }
-          [ "${{ needs.tools.result }}" = success ] || { echo "the tools tests failed: ${{ needs.tools.result }}"; exit 1; }
+          [ "${{ needs.tools.result }}" = success ] || { echo "the tools tests failed (incl. game CI helpers, setup.ps1 dry run): ${{ needs.tools.result }}"; exit 1; }
           [ "${{ needs.console.result }}" = success ] || { echo "the console suites failed: ${{ needs.console.result }}"; exit 1; }
-          [ "${{ needs.setup.result }}" = success ] || { echo "the setup.ps1 dry-run test failed: ${{ needs.setup.result }}"; exit 1; }
+      - name: Record the green merged tree (PR runs only)
+        if: github.event_name == 'pull_request' && steps.checks.conclusion == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GAME: ${{ needs.changes.outputs.game }}
+        run: |
+          # github.sha on a pull_request run is the merge commit the jobs above tested; a push to main with the same tree reuses this result (reuse job).
+          # Only a run that really ran the game shards counts (GAME=true). A fork PR cannot write statuses: then there is no reuse, nothing else changes.
+          [ "$GAME" = true ] || exit 0
+          tree=$(gh api "repos/${{ github.repository }}/git/commits/${{ github.sha }}" --jq .tree.sha) || exit 0
+          [ -n "$tree" ] || exit 0
+          gh api -X POST "repos/${{ github.repository }}/statuses/$HEAD_SHA" -f state=success -f context=tests-tree -f description="tree=$tree game=true" > /dev/null || true
