@@ -11791,18 +11791,28 @@ function tdemo(ch,back,go){O.setScreen('sTal','valley',back);T.hudT(ch.name);con
   const sqs=ch.demo.lit?ch.demo.lit.map(sqOf):litFor(p,m);
   litShow(el,sqs,()=>setTimeout(()=>{if(!el.isConnected)return;const a=make(p,m);paint(el,a.b,{last:[m.f,m.t],chk:inCheck(a)?kingSq(a.b,a.t):null});},D(300)));
   const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);go();};wrap.appendChild(bt);CUR={solve:()=>bt.click(),demo:{p,m,sqs},coached:ch.id};}
+/* #2465 the hidden line of a discovered attack: a white rook/bishop/queen behind the moving piece (mv.f) that, once it moves, looks at a black piece. Returns [from,to] squares or null. */
+function hiddenLine(b,f){const D=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+  for(let s=0;s<64;s++){const x=b[s];if(!x||s===f||!isW(x))continue;const t=x.toLowerCase();if(t!=='r'&&t!=='b'&&t!=='q')continue;
+    for(const [dx,dy] of D){const diag=dx&&dy;if(t==='r'&&diag||t==='b'&&!diag)continue;let c=s&7,r=s>>3,hit=-1;
+      for(;;){c+=dx;r+=dy;if(c<0||c>7||r<0||r>7)break;const q=r*8+c;if(!b[q])continue;if(hit<0){if(q!==f)break;hit=q;continue;}if(!isW(b[q]))return [s,q];break;}}}
+  return null;}
+/* the arrow over the hidden line fades with each try: 1st 1, 2nd .6, 3rd .3, then gone */
+const ARROW_OP=[1,.6,.3];
 /* one puzzle: tap a piece, then a square. The engine decides: the intended move or any move that wins the same is right; a puzzle flagged save is "save your piece" (the prompt comes from the data, not from the engine) */
 function tactTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.fen);let p=p0;const G=tactGood(p0);const g0=G.good.find(g=>sqPair(g)===pz.sol)||G.good[0];const win=!pz.save;const [,def,fem]=NM[g0.pc.toUpperCase()];
   const dang=win?-1:p0.b.findIndex((x,k)=>x&&x!=='K'&&isW(x)&&attacked(p0.b,k,'b'));
-  prompt(wrap,win?ch.ask:(ch.askSave||ch.ask));const msg=note(wrap);let errs=0,lock=false,hs=null;
+  prompt(wrap,win?ch.ask:(ch.askSave||ch.ask));const msg=note(wrap);let errs=0,lock=false,hs=null,arrow=null;
   const okM=m=>!!m&&G.good.some(g=>g.f===m.f&&g.t===m.t);
   const end=()=>{if(lock)return;lock=true;hs=null;paint(el,p.b,{sel:g0.f,good:new Set([g0.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
-  const miss=m=>{errs++;sfx.no();msg.textContent=m?'כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.':'הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);};
+  const fade=()=>{if(!arrow)return;const o=ARROW_OP[errs];if(o==null){arrow.el.remove();arrow=null;return;}arrow.el.style.opacity=o;};
+  const miss=m=>{errs++;sfx.no();fade();msg.textContent=m?'כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.':'הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);};
   const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,onMove:m=>{
-    if(okM(m)){lock=true;hs=null;p=make(p,m);paint(el,p.b,{last:[m.f,m.t],chk:inCheck(p)?kingSq(p.b,p.t):null});msg.textContent=win?ch.right:(ch.rightSave||ch.right);sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}miss(m);}});
+    if(okM(m)){lock=true;hs=null;if(arrow){arrow.el.remove();arrow=null;}p=make(p,m);paint(el,p.b,{last:[m.f,m.t],chk:inCheck(p)?kingSq(p.b,p.t):null});msg.textContent=win?ch.right:(ch.rightSave||ch.right);sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}miss(m);}});
   mv.draw();wrap.appendChild(el);
+  if(win&&ch.id==='chess-disc'){const ln=hiddenLine(p0.b,g0.f);if(ln){const a=hintArrow(el,ln[0],ln[1]);a.style.animation='none';a.style.opacity=ARROW_OP[0];arrow={el:a,line:sqName(ln[0])+sqName(ln[1])};}}
   const hb=boardHelp(wrap,{clue:()=>{hs=win?g0.f:dang>=0?dang:g0.f;mv.draw();return win?ch.clue(def,fem):(ch.clueSave||ch.clue(def,fem));},answer:()=>{end();return ch.ans(def,fem);},wrong:()=>{if(!lock)miss(null);}});
-  return {el,pz,G,win,hb,lit:[g0.f,g0.t],sol:g0,get pos(){return p;},get hs(){return hs;},
+  return {el,pz,G,win,hb,lit:[g0.f,g0.t],sol:g0,get arrow(){return arrow;},get pos(){return p;},get hs(){return hs;},
     solve:()=>{el.querySelector(`[data-s="${g0.f}"]`).click();el.querySelector(`[data-s="${g0.t}"]`).click();}};};}
 /* the piece values as coins: a multiple choice with the help ladder */
 function valueTask(v){return (wrap,done)=>{const opts=shuffle(v[1].slice()),ans=opts.indexOf(v[1][v[2]]);
