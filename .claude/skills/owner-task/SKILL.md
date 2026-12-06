@@ -1,5 +1,5 @@
 ---
-name: task
+name: owner-task
 description: Owner worker (#2649). Start a worker for any task the owner names ("work on this: ..."), local herdr tab owner-task-<issue> (default) or cloud. Use when the owner tells the inspector or any session a task to do now.
 ---
 Run the ONE command (same code path as the inspector):

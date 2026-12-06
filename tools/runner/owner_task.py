@@ -138,14 +138,14 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
     out = "started" if rc == 0 else f"spawn-failed rc={rc}"
     write_log(log_line(now, None if rc == 0 else now, task, where, n, None, out), logpath)
     if rc != 0: return False, f"issue #{n} made but the herdr tab did not open ({out}); the runner picks it up as a normal fast task"
-    return True, f"owner worker #{n} started: herdr tab {term_name(n)} (attach it in sw-factory)"
+    return True, f"owner worker #{n} started: herdr tab {term_name(n)} (the tab is already open and focused)"
 
 def main(argv=None):
     """owner_task.py start [--where local|cloud] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
-    owner_task.py usage [--day|--week]      owner_task.py state"""
+    owner_task.py usage [--day|--week]   (no flag = today)"""
     import argparse
     a = list(sys.argv[1:] if argv is None else argv)
-    if a and a[0] == "usage":
+    if a and a[0] == "usage":  # no flag = today
         rows = parse_log((RUNS / LOG).read_text(encoding="utf-8") if (RUNS / LOG).exists() else "")
         since = time.strftime("%Y-%m-%d 00:00") if "--week" not in a else time.strftime("%Y-%m-%d 00:00", time.localtime(time.time() - 6 * 86400))
         print(usage_text(usage(rows, since))); return 0
@@ -157,8 +157,11 @@ def main(argv=None):
         except SystemExit: return 2
         import runner as R, fast_path as F
         def mk(title, body, labels):
-            rc, out = R.gh("issue", "create", "--title", title, "--body", body, "--label", ",".join(["ready-for-agent", "pack", *labels]))
-            return int(out.strip().rsplit("/", 1)[-1])
+            rc, out = R.run([sys.executable, str(HERE.parent / "file.py"), "issue", "--title", title, "--body", body, "--project", "infra"], timeout=120)
+            m = re.search(r"/issues/(\d+)", out or "")
+            if rc != 0 or not m: raise SystemExit(f"issue not created ({rc}): {(out or '')[-200:]}")
+            R.gh("issue", "edit", m.group(1), "--add-label", ",".join(["ready-for-agent", "pack", *labels]))
+            return int(m.group(1))
         src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
                "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, lambda c: R.run(c, timeout=30)[0])
