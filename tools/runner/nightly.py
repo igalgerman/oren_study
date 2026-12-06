@@ -243,6 +243,52 @@ def ask_claude(prompt):
 def gh(*args):
     return GH(["gh", *args, "--repo", R.REPO]) if args[0] != "api" else GH(["gh", *args])
 
+def close_old_retros(keep_title, log):
+    """#2483: at most ONE open 'Daily retro' issue: close every older one (with a short comment), keep `keep_title`."""
+    rc, out = gh("issue", "list", "--state", "open", "--label", "retro", "--limit", "100", "--json", "number,title")
+    if rc: log("retro: could not list open retro issues"); return 0
+    try: old = [i for i in json.loads(out or "[]") if str(i.get("title", "")).startswith("Daily retro ") and i.get("title") != keep_title]
+    except ValueError: return 0
+    for i in old:
+        gh("issue", "close", str(i["number"]), "--comment", f"Closed by the next retro ('{keep_title}', #2483): one open retro issue at a time.")
+    if old: log(f"retro: closed {len(old)} older retro issue(s)")
+    return len(old)
+
+_STOP = {"the", "a", "an", "to", "of", "and", "in", "on", "for", "at", "is", "it", "with", "by", "be"}
+def _words(t): return {w for w in re.findall(r"[a-z0-9]+", (t or "").lower()) if w not in _STOP}
+
+def adoption(props, issues):
+    """#2483 pure: [(proposal, 'filed #n' | 'merged #n' | 'none')]. A proposal is filed when an issue title shares >= 60% of its words; merged when that issue is closed."""
+    res = []
+    for prop, _ev in props:
+        w = _words(prop); best = None
+        for i in issues:
+            t = _words(i.get("title"))
+            if w and len(w & t) / len(w) >= 0.6: best = i; break
+        res.append((prop, "none" if not best else ("merged" if str(best.get("state", "")).upper() == "CLOSED" else "filed") + f" #{best['number']}"))
+    return res
+
+def adoption_line(ad):
+    if not ad: return "RETRO-ADOPTION: no recommendations yesterday"
+    filed = sum(1 for _, s in ad if s != "none"); merged = sum(1 for _, s in ad if s.startswith("merged"))
+    return f"RETRO-ADOPTION: {filed} of {len(ad)} filed, {merged} merged"
+
+def adoption_now(now):
+    """#2483: yesterday's retro issue -> its recommendations vs the issues filed since -> (rows, line). Never raises."""
+    try:
+        d = time.strftime("%Y-%m-%d", time.localtime(now - 86400))
+        rc, out = gh("issue", "list", "--state", "all", "--search", f'"Daily retro {d}" in:title', "--json", "number,title,body")
+        prev = next((i for i in json.loads(out or "[]") if i.get("title") == f"Daily retro {d}"), None) if rc == 0 else None
+        res = parse(prev.get("body")) if prev else None
+        props = res[0] if res else [(m.group(1), "") for m in re.finditer(r"^\d+\.\s+(.+)$", (prev or {}).get("body") or "", re.M)]
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "200", "--json", "number,title,state")
+        ad = adoption(props, json.loads(out or "[]") if rc == 0 else [])
+        return ad, adoption_line(ad)
+    except Exception as e: return [], f"RETRO-ADOPTION: unavailable ({e!r})"
+
+def adoption_comment(ad):
+    return "Yesterday's recommendations (#2483):\n" + ("\n".join(f"- {p}: {s}" for p, s in ad) if ad else "- none")
+
 def open_retro_issue(props, date, log):
     title = f"Daily retro {date}"
     rc, out = gh("issue", "list", "--state", "all", "--search", f'"{title}" in:title', "--json", "number,title")
@@ -250,6 +296,7 @@ def open_retro_issue(props, date, log):
     gh("label", "create", "retro", "--color", "c5def5", "--description", "Nightly retro proposals (#219)", "--force")
     rc, out = gh("issue", "create", "--title", title, "--label", "retro,P2", "--body", retro_body(props, date))
     log(f"retro: issue '{title}' rc {rc} {out.strip()[:120]}")
+    if rc == 0: close_old_retros(title, log)      # #2483
     return out.strip() if rc == 0 else None
 
 def write_inspector_handoff(text, log):
@@ -373,6 +420,10 @@ def cloud_retro(tell, log, hour, now):
     st = load_state(); st["retro_day"] = date
     if FALLBACK_MARK not in (found.get("body") or ""): st["proven"] = True
     save_state(st)
+    close_old_retros(title, log)      # #2483
+    if found.get("number"):
+        try: gh("issue", "comment", str(found["number"]), "--body", adoption_comment(adoption_now(start)[0]))
+        except Exception as e: log(f"retro: adoption comment failed: {e!r}")
     if insp: write_inspector_handoff(insp, log)
     pr = orchestrator_handoff_pr(orch, date, log) if orch else None
     tell(f"NIGHTLY RETRO {date} (cloud task): {len(props)} proposal(s) in {found.get('url') or '#' + str(found.get('number'))}"
@@ -512,6 +563,7 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     try:
         import causes, stats; text += "\n" + causes.line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400)      # #2472
     except Exception as e: text += f"\nCAUSES: unavailable ({e!r})"
+    text += "\n" + adoption_now(now)[1]      # #2483
     try:
         import stage_times, stats, ghcache; text += "\n" + stage_times.line(stats.read_events(R.RUNS / "stats.jsonl"), stage_times.created_times(ghcache.load() or {}), now)      # #2474
     except Exception as e: text += f"\nSTAGE-TIMES: unavailable ({e!r})"

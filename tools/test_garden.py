@@ -150,22 +150,38 @@ def gh_bytes(path):
     p = subprocess.run(["gh", "api", path], capture_output=True)
     return p.stdout if p.returncode == 0 else None
 
+def runs_repos():
+    """#2484: repos whose tests workflow may hold the times-* artifacts: the GAME repo first, then INFRA. While the game CI has no runs yet
+    (the move to three repos) the old data stayed unread and the gardener said 'no candidates' for weeks."""
+    return [RUNS_REPO] + ([REPO] if REPO != RUNS_REPO else [])
+
+def first_rows(fetch, repos):
+    """(rows, runs, repo) of the first repo whose fetch(repo) gives any rows; none -> ([], 0, None)."""
+    for r in repos:
+        rows, used = fetch(r)
+        if rows: return rows, used, r
+    return [], 0, None
+
 def ci_rows(now, cache=ROOT / "tools" / "runner" / ".runs" / "garden", max_runs=150):
-    """Rows from the times-* artifacts of the tests workflow (newest max_runs runs of the last 30 days). Cached by artifact id."""
+    """Rows from the times-* artifacts of the tests workflow (game repo, else infra; newest max_runs runs of the last 30 days). Cached by artifact id."""
+    rows, used, _ = first_rows(lambda repo: _repo_rows(repo, now, cache, max_runs), runs_repos())
+    return rows, used
+
+def _repo_rows(repo, now, cache, max_runs):
     since = time.strftime("%Y-%m-%d", time.gmtime(now - WINDOW_D * DAY))
-    rc, out = gh("api", f"repos/{RUNS_REPO}/actions/workflows/tests.yml/runs?per_page=100&created=>={since}", "--paginate", "--jq", ".workflow_runs[] | [.id, .created_at] | @tsv")
+    rc, out = gh("api", f"repos/{repo}/actions/workflows/tests.yml/runs?per_page=100&created=>={since}", "--paginate", "--jq", ".workflow_runs[] | [.id, .created_at] | @tsv")
     runs = [ln.split("\t") for ln in (out or "").splitlines() if "\t" in ln][:max_runs] if not rc else []
     cache.mkdir(parents=True, exist_ok=True)
     rows, used = [], 0
     for rid, created in runs:
         at = calendar.timegm(time.strptime(created[:19], "%Y-%m-%dT%H:%M:%S"))
-        rc, arts = gh("api", f"repos/{RUNS_REPO}/actions/runs/{rid}/artifacts", "--jq", '.artifacts[] | select(.name | startswith("times-")) | .id')
+        rc, arts = gh("api", f"repos/{repo}/actions/runs/{rid}/artifacts", "--jq", '.artifacts[] | select(.name | startswith("times-")) | .id')
         ids = (arts or "").split() if not rc else []
         used += bool(ids)
         for aid in ids:
             f = cache / f"{aid}.tsv"
             if not f.exists():
-                z = gh_bytes(f"repos/{RUNS_REPO}/actions/artifacts/{aid}/zip")
+                z = gh_bytes(f"repos/{repo}/actions/artifacts/{aid}/zip")
                 if not z: continue
                 try: f.write_text(zipfile.ZipFile(io.BytesIO(z)).read("times.tsv").decode("utf-8"), encoding="utf-8")
                 except (zipfile.BadZipFile, KeyError): continue
