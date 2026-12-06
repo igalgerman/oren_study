@@ -2937,6 +2937,14 @@ def gh(*args, **kw):
     """gh in INFRA (issues, labels); `gh pr ...` / `gh run ...` go to the repo of this lane's PR (INFRA unless find_pr found it in GAME)."""
     return run(["gh", *args, "--repo", cur_repo() if args and args[0] in ("pr", "run") else REPO], **kw)
 
+def main_red_checks():
+    """#2526: names of the checks failing on main's head now (a FIX for the same check is main's fault, not the worker's); [] when unknown."""
+    try:
+        rc, out = run(["gh", "api", f"repos/{REPO}/commits/main/check-runs?per_page=100", "--jq",
+                       '[.check_runs[] | select(.conclusion=="failure" or .conclusion=="timed_out") | .name] | join(",")'])
+        return [x for x in (out or "").strip().split(",") if x] if not rc else []
+    except Exception: return []
+
 def fixes_ref(n):
     """#792: what a worker writes after Fixes/Closes in its PR body: the bare #n in one-repo mode; with a GAME repo the full ref
     (a bare #n in a GAME PR points at a GAME number). The runner closes the INFRA issue itself after merge + deploy; `Closes` is a bonus."""
@@ -4579,7 +4587,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
-            stat(n, lane, "review_fix", cause=fcause, **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
+            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)

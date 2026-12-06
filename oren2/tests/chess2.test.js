@@ -140,6 +140,18 @@ ok('kid text: positive tone (no "wrong", no scolding)', KID.every(t => !/לא נ
   ok('piece values: the first questions are choices with a help button, in words (no digits)', tr.chs.length >= 2 && !/\d/.test(tr.q + tr.chs.join('')) && tr.help, JSON.stringify(tr));
   await shot('values');
 
+  // ---- B2b. #2465 discovered attack: the first try shows an arrow along the hidden line, it fades on later tries (same board, no extra screen) ----
+  await open('chess-disc'); await L.sleep(150); await p.evaluate(() => window.CHESS.solve()); await L.sleep(200);
+  const arrowState = () => p.evaluate(() => { const c = window.CHESS.cur, a = c.el.querySelector('.czarrow'); return { has: !!a, op: a ? parseFloat(a.style.opacity) : 0, boards: document.querySelectorAll('#sTal .czb').length, inBoard: !!a && c.el.contains(a), line: c.arrow ? c.arrow.line : null }; });
+  const wrongTry = () => p.evaluate(() => { const c = window.CHESS.cur, E = window.CHESS.ENG; const bad = E.legal(c.pos).find(m => !c.G.good.some(g => g.f === m.f && g.t === m.t)); c.el.querySelector(`[data-s="${bad.f}"]`).click(); c.el.querySelector(`[data-s="${bad.t}"]`).click(); });
+  const a0 = await arrowState();
+  ok('#2465 discovered attack, 1st try: an arrow along the hidden line is on the same board (one board, no extra screen)', a0.has && a0.inBoard && a0.boards === 1 && a0.op >= 0.99 && a0.line === 'b1b8', JSON.stringify(a0));
+  const ops = [a0.op]; for (let t = 0; t < 3; t++) { await wrongTry(); ops.push((await arrowState()).op); }
+  ok('#2465 the arrow fades on later tries (1st > 2nd > 3rd) and is gone on the 4th', ops[0] > ops[1] && ops[1] > ops[2] && ops[2] > 0 && ops[3] === 0, JSON.stringify(ops));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+  await open('chess-fork'); await L.sleep(150); await p.evaluate(() => window.CHESS.solve()); await L.sleep(200);
+  ok('#2465 other chapters show no arrow', !(await arrowState()).has);
+
   // ---- B3. the parent day view and the daily path show the chapter ----
   const pr = await p.evaluate(() => { const C = window.CHESS, S = window.TAL.S(); const keep = JSON.parse(JSON.stringify(S.tl)); C.unlockAll(); S.tl['chess-pin'].s = 1; const a = C.progress(), d = C.dayStep(); S.tl = keep; return { a, d }; });
   ok('progress: the parent sees the chapter reached (pin = step 9 of 20) and the day path offers it', pr.a.step === 9 && pr.a.total === 20 && pr.a.name === 'כְּלִי תָּקוּעַ' && pr.d === 'chess-pin', JSON.stringify(pr));

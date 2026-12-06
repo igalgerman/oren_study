@@ -92,3 +92,6 @@ Plain script, zero model tokens, never merges: `tools/runner/health.py`, `health
 A merged PR whose issue leaves a step only the owner can do needs one line `OWNER-ACTION: <step in plain words>` (optional `OWNER-SCRIPT: <path>`) in the PR body, the issue body or a comment, or the label `owner-action`. The watchdog (`tools/runner/owner_action.py`) turns it into ONE card in the owner to-do list plus one notice (key per issue, so no duplicates). No marker = no card.
 
 Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.
+
+## State files (#2488)
+- A change of a state file format (anything under `.runs`, e.g. `gh_limited.json`) must keep reading the old format: add the old shape as a fixture in `tools/runner/testdata/state/<name>` and keep its case in `tools/runner/test_state_formats.py` green. A new state file needs a fixture and a case there, or the test fails with its name (#2304).
