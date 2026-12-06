@@ -70,6 +70,20 @@ def stopped(runs, n):
 def clear_stop(runs, n):
     (Path(runs) / str(n) / "lanes_stop").unlink(missing_ok=True)
 
+def _restart(runs): return Path(runs) / "lanes_restart"
+
+def request_restart(runs, pid):
+    """#2595: the watchdog asks poller `pid` (older than the code on disk) to exit once its running lanes finish; it takes no new pick meanwhile."""
+    try: _restart(runs).write_text(str(int(pid)), encoding="utf-8")
+    except OSError: pass
+
+def restart_asked(runs, pid):
+    """-> True when a restart was asked for this pid. A request for another (dead) poller is dropped."""
+    try: want = int(_restart(runs).read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError): return False
+    if want == pid: return True
+    _restart(runs).unlink(missing_ok=True); return False
+
 def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
     sleep(s - clock() % s or s)
@@ -97,7 +111,8 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
         write_state(runs, pid, set(running), clock(), began)
         done(n, res)
     while True:
-        for issue in queued(runs):
+        draining = restart_asked(runs, pid)         # #2595: on old code: no new pick, exit once the running lanes finish
+        for issue in ([] if draining else queued(runs)):
             n = int(issue["number"])
             with lock:
                 if n in running: continue           # its earlier run is still ending (a #364 stop): start it after that
@@ -108,6 +123,8 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             start(lambda i=issue: lane(i))
         with lock: busy = bool(running)
         write_state(runs, pid, set(running), clock(), began)
+        if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
+            _restart(runs).unlink(missing_ok=True); clear_state(runs, pid); return served
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
             clear_state(runs, pid)

@@ -10,9 +10,10 @@ sf = lambda: Path(tempfile.mkdtemp()) / "sos.json"
 
 class IO:
     """The world the tick reads; every call is recorded."""
-    def __init__(self): self.lanes, self.ready, self.starts, self.poller, self.code, self.sent, self.killed, self.logs, self.rc = 0, 3, [], None, 0, [], [], [], 0
+    def __init__(self): self.lanes, self.ready, self.starts, self.poller, self.code, self.sent, self.killed, self.restarted, self.logs, self.rc = 0, 3, [], None, 0, [], [], [], [], 0
     def send(self, t): self.sent.append(t); return self.rc
     def kill(self, pid): self.killed.append(pid)
+    def restart(self, pid): self.restarted.append(pid)
     def log(self, t): self.logs.append(t)
 def tick(io, now, f): return S.tick(now, io, f)
 
@@ -32,11 +33,14 @@ assert b and "same error" in b and "hc run failed" in b                    # eve
 assert S.blocker(T0, {}, 1, 3, errs[:2], None, 0) is None                  # two are not enough
 assert S.blocker(T0, {}, 1, 3, errs + [{"at": T0 + 9, "ok": True, "err": ""}], None, 0) is None   # a later success breaks the streak
 assert S.blocker(T0, {}, 1, 3, errs[:2] + [{"at": 5, "ok": False, "err": "other"}], None, 0) is None
-b = S.blocker(T0, {}, 1, 3, [], (4242, T0 - 100), T0 + 5)
-assert b and "4242" in b and "older than the code" in b                    # poller started before the code changed
-assert S.blocker(T0, {}, 1, 3, [], (4242, T0 + 10), T0 + 5) is None
+assert S.blocker(T0, {}, 1, 3, [], (4242, T0 - 100, 0), T0 + 5) is None    # a stale poller the watchdog has not tried to restart yet: it fixes it itself, no SOS
+kst = {"killed_pid": 4242, "killed_at": T0 - 6 * MIN}
+b = S.blocker(T0, kst, 1, 3, [], (4242, T0 - 100, 0), T0 + 5)
+assert b and "4242" in b and "older than the code" in b and "still up" in b   # the kill did not take: SOS
+assert S.blocker(T0, {"killed_pid": 4242, "killed_at": T0 - 2 * MIN}, 1, 3, [], (4242, T0 - 100, 0), T0 + 5) is None   # within the grace
+assert S.blocker(T0, kst, 1, 3, [], (4242, T0 + 10, 0), T0 + 5) is None
 # the FIRST blocker is named first (stale poller before the others)
-b = S.blocker(T0, {}, 0, 3, errs, (4242, T0 - 100), T0 + 5)
+b = S.blocker(T0, dict(kst), 0, 3, errs, (4242, T0 - 100, 0), T0 + 5)
 assert "4242" in b and "same error" not in b
 
 # --- 2/5. a stalled factory: raised, repeated every 10 min (not closed by a receipt), cleared when a lane starts
@@ -48,13 +52,17 @@ assert "SOS" in io.sent[0] and "standing" in io.sent[0] and "ready" in io.sent[0
 assert tick(io, T0 + 35 * MIN, f) == "held" and len(io.sent) == 1          # not before 10 min
 assert tick(io, T0 + 40 * MIN, f) == "repeated" and len(io.sent) == 2
 assert tick(io, T0 + 50 * MIN, f) == "repeated" and len(io.sent) == 3      # again, with nobody receipting
-assert "SOS" in io.sent[2]
-io.lanes = 1                                                                # a lane runs and an issue started
-assert tick(io, T0 + 52 * MIN, f) == "cleared" and "cleared" in io.sent[-1].lower() and len(io.sent) == 4
-assert tick(io, T0 + 62 * MIN, f) == "ok" and len(io.sent) == 4            # silent after it clears
+assert "SOS #1 " in io.sent[2]                                              # a small counter, not an epoch
+io.lanes = 1                                                                # a lane runs, but no issue started since the SOS opened
+io.starts = [{"at": T0 + 5 * MIN, "ok": True, "err": ""}]                   # (an old start, before the SOS) does not count
+assert tick(io, T0 + 52 * MIN, f) == "held" and len(io.sent) == 3
+assert tick(io, T0 + 60 * MIN, f) == "repeated" and len(io.sent) == 4 and "no lane has run" in io.sent[-1]   # still open: re-sent with the last blocker
+io.starts.append({"at": T0 + 61 * MIN, "ok": True, "err": ""})              # an issue really started
+assert tick(io, T0 + 62 * MIN, f) == "cleared" and "cleared" in io.sent[-1].lower() and len(io.sent) == 5
+assert tick(io, T0 + 72 * MIN, f) == "ok" and len(io.sent) == 5            # silent after it clears
 io.lanes = 0
-assert tick(io, T0 + 63 * MIN, f) == "ok"                                  # a NEW stall needs its own 30 minutes
-assert tick(io, T0 + 93 * MIN, f) == "raised" and len(io.sent) == 5
+assert tick(io, T0 + 73 * MIN, f) == "ok"                                  # a NEW stall needs its own 30 minutes
+assert tick(io, T0 + 103 * MIN, f) == "raised" and len(io.sent) == 6 and "SOS #2 " in io.sent[-1]
 
 # a failed send is retried next tick, never counted as sent; a reload keeps the state (file)
 f2, io2 = sf(), IO(); io2.rc = 1
@@ -66,15 +74,60 @@ assert tick(io2, T0 + 32 * MIN, f2) == "held"
 f3, io3 = sf(), IO(); tick(io3, T0, f3); tick(io3, T0 + 31 * MIN, f3); io3.ready = 0
 assert tick(io3, T0 + 32 * MIN, f3) == "cleared"
 
-# --- 4. a stale poller is restarted by the watchdog by itself, with a log line, no owner
-f4, io4 = sf(), IO(); io4.lanes = 1; io4.poller = (4242, T0 - 100); io4.code = T0 + 5
-assert tick(io4, T0, f4) == "raised" and io4.killed == [4242]
+# --- 4. a stale poller is restarted by the watchdog by itself, with a log line, no owner, never cutting a live lane
+f4, io4 = sf(), IO(); io4.lanes = 1; io4.poller = (4242, T0 - 100, 0); io4.code = T0 + 5   # idle poller (no running lane)
+assert tick(io4, T0, f4) == "ok" and io4.killed == [4242] and not io4.sent  # killed at once; a restart that works needs no SOS
 assert any("4242" in l and "restart" in l for l in io4.logs)
-io4.poller = (5000, T0 + 60)                                                # the new poller is younger than the code
-assert tick(io4, T0 + 120, f4) == "cleared" and io4.killed == [4242]       # nothing killed twice, lane runs -> cleared
-io5 = IO(); io5.lanes = 1; io5.poller = (4242, T0 - 100); io5.code = T0 + 5; f5 = sf()
+io4.poller = (5000, T0 + 60, 0)                                             # the new poller is younger than the code
+assert tick(io4, T0 + 120, f4) == "ok" and io4.killed == [4242] and not io4.sent
+io5 = IO(); io5.lanes = 1; io5.poller = (4242, T0 - 100, 0); io5.code = T0 + 5; f5 = sf()
 tick(io5, T0, f5); tick(io5, T0 + 60, f5); assert io5.killed == [4242]     # a poller that is still up after the kill: no kill loop within 30 min
+assert tick(io5, T0 + 6 * MIN, f5) == "raised" and "still up" in io5.sent[-1]   # the kill did not take: SOS to the orchestrator
 tick(io5, T0 + 31 * MIN, f5); assert io5.killed == [4242, 4242]
+# a BUSY stale poller (live lane threads) is never killed: it is asked to exit once its lanes finish
+f6, io6 = sf(), IO(); io6.lanes = 2; io6.poller = (4242, T0 - 100, 2); io6.code = T0 + 5
+assert tick(io6, T0, f6) == "ok" and io6.killed == [] and io6.restarted == [4242] and not io6.sent
+assert any("4242" in l and "finish" in l for l in io6.logs)
+tick(io6, T0 + 2 * MIN, f6); tick(io6, T0 + 40 * MIN, f6); assert io6.killed == [] and io6.restarted == [4242]   # asked once, never killed
+io6.poller = (4242, T0 - 100, 0); tick(io6, T0 + 42 * MIN, f6); assert io6.killed == [4242]   # its lanes finished but it is still up: now an idle kill
+
+# --- 3. an open SOS never goes silent: the stale poller's kill took (no blocker), 0 lanes, ready work, stall clock < 30 min -> re-sent with the last blocker
+f7, io7 = sf(), IO(); io7.poller = (4242, T0 - 100, 0); io7.code = T0 + 5
+tick(io7, T0, f7); assert io7.killed == [4242]
+assert tick(io7, T0 + 6 * MIN, f7) == "raised"                             # still up after the kill
+io7.poller = None                                                           # now dead; nothing runs yet
+assert tick(io7, T0 + 8 * MIN, f7) == "held"
+assert tick(io7, T0 + 16 * MIN, f7) == "repeated" and "4242" in io7.sent[-1]   # kept blocker text, every 10 min
+assert tick(io7, T0 + 26 * MIN, f7) == "repeated" and len(io7.sent) == 3
+
+# --- 1. the real failing start path: refused cloud starts (the lanes `done` texts) raise the SOS; it clears only after a real start
+assert S.start_failed("WAITING: cloud start refused (rate limited 429), no local lane free")
+assert S.start_failed("BLOCKED: lanes error TypeError('x')") and S.start_failed("BLOCKED: runner error KeyError('y')")
+assert S.start_failed("RESULT: STUCK cloud start failed: boom") and not S.start_failed("RESULT: DONE https://x/pull/1")
+assert not S.start_failed("WAITING: cloud session silent 30 min, back in the queue (auto-resume 1/2)")
+r8 = Path(tempfile.mkdtemp()); f8, io8 = sf(), IO(); io8.lanes = 1          # a lane window is live the whole time
+for i, res in enumerate([f"WAITING: cloud start refused (session limit {i}), no local lane free" for i in range(3)]):
+    if S.start_failed(res): S.note_start(r8, False, res, now=T0 + i * MIN)
+io8.starts = S.starts(r8)
+assert tick(io8, T0 + 3 * MIN, f8) == "raised" and "same error" in io8.sent[-1] and "cloud start refused" in io8.sent[-1]
+S.note_start(r8, True, now=T0 + 5 * MIN); io8.starts = S.starts(r8)        # a worker session really started (runner save_session)
+assert tick(io8, T0 + 6 * MIN, f8) == "cleared"
+
+# runner.py records starts where they really happen: failures in the lanes `done`, ok when the cloud session starts, never a queued cloud pick
+import runner as R, inspect
+assert "sos.start_failed(res)" in inspect.getsource(R.main)
+src_r = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
+assert "def save_session(s):" in src_r and "sos.note_start(RUNS, True)" in src_r.split("def save_session(s):", 1)[1].split("def utc", 1)[0]
+_sv = {k: getattr(R, k) for k in ("set_labels", "set_where", "RUNS")}
+r9 = Path(tempfile.mkdtemp()); R.set_labels = lambda *a, **k: None; R.set_where = lambda *a: None; R.RUNS = r9
+try:
+    res9 = R.start_chosen([{"number": 901}, {"number": 902}], {901: "remote", 902: "local"}, spawn_=lambda a: (0, ""), terms_=lambda: [], lanes_=lambda: (1, "name_taken"))
+    assert res9 == [(901, "started"), (902, "started")], res9
+    assert len(S.starts(r9)) == 1 and S.starts(r9)[0]["ok"]                 # only the local run-902 spawn; the queued cloud pick is no start
+    R.start_chosen([{"number": 903}], {903: "remote"}, spawn_=lambda a: (0, ""), terms_=lambda: [], lanes_=lambda: (1, "hc down"))
+    assert S.starts(r9)[-1]["ok"] is False                                  # the lanes window could not start: a failed start
+finally:
+    for k, v in _sv.items(): setattr(R, k, v)
 
 # --- start recording (what runner.py calls)
 runs = Path(tempfile.mkdtemp())
@@ -85,7 +138,24 @@ S.note_start(runs, True, now=T0 + 20); assert S.starts(runs)[-1]["ok"] is True
 # lanes.py records when the poller started; poller_info reads it back
 import lanes
 r2 = Path(tempfile.mkdtemp()); lanes.write_state(r2, os.getpid(), {1}, T0 + 500, T0)
-assert S.poller_info(r2, lambda p: True) == (os.getpid(), float(T0)) and S.poller_info(r2, lambda p: False) is None
+assert S.poller_info(r2, lambda p: True) == (os.getpid(), float(T0), 1) and S.poller_info(r2, lambda p: False) is None
+
+# the poller honours a restart request: no new pick while its lanes run, exits when they finish, the queue stays for the next poller
+r3 = Path(tempfile.mkdtemp()); pending, done_ = [], []
+lanes.queue(r3, {"number": 11}); lanes.queue(r3, {"number": 12})
+clock = [T0]
+def nap(s):
+    clock[0] += s
+    if len(pending) == 2 and not lanes.restart_asked(r3, 77):
+        lanes.request_restart(r3, 77); lanes.queue(r3, {"number": 13})     # asked while #11/#12 run; #13 arrives
+    elif lanes.restart_asked(r3, 77) and pending: pending.pop(0)()           # one lane finishes per step
+    if clock[0] > T0 + 3600: raise SystemExit("serve never exited")
+pending_start = lambda fn: pending.append(fn)
+served = lanes.serve(r3, lambda i: "RESULT: DONE", lambda n, r: done_.append(n), pid=77, clock=lambda: clock[0], sleep=nap, start=pending_start)
+assert served == 2 and sorted(done_) == [11, 12], (served, done_)          # both running lanes ended normally (no kill)
+assert [i["number"] for i in lanes.queued(r3)] == [13]                      # the new pick waits for the poller on the new code
+assert not (r3 / "lanes_restart").exists() and not (r3 / "lanes.json").exists()
+lanes.request_restart(r3, 1); assert lanes.restart_asked(r3, 2) is False and not (r3 / "lanes_restart").exists()   # a request for another poller is dropped
 
 # the watchdog wires it in
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")

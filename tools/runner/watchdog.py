@@ -27,7 +27,7 @@ Every minute it checks, deterministically:
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
-  5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min until a lane runs; a stale poller is killed (restarted by the next pass) with a log line
+  5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. #1877 every tick (sync_minutes = 1): git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
@@ -63,7 +63,6 @@ def _gh_read(*a):
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
-import sos      # #2595: the stalled-factory SOS (also reloaded by its tick)
 import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
@@ -1971,7 +1970,7 @@ def main_idle_tick():
 
 _sos = {"last": 0}
 def sos_tick(rts, now=None):
-    """#2595: stalled factory = SOS (sos.py): a standing task to the orchestrator every 10 min until a lane runs; a poller older than the code is killed here. Every 2 min. Own step (#445)."""
+    """#2595: stalled factory = SOS (sos.py): a standing task to the orchestrator every 10 min until a lane runs and an issue started; a poller older than the code is restarted here (killed only when idle). Every 2 min. Own step (#445)."""
     now = now or time.time()
     if freeze.is_frozen(R.RUNS) or now - _sos["last"] < 120: return
     _sos["last"] = now

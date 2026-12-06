@@ -1,17 +1,27 @@
 """#2595 SOS: a stalled factory is detected by rules, handed to the orchestrator as ONE standing task, and its worst case (a poller on old code) is fixed by the watchdog itself.
 SOS = one of (the FIRST that holds is named):
-  1. the lanes poller started before the runner code on disk changed (a runner process older than the code it runs),
+  1. the lanes poller runs older code than the runner code on disk and the watchdog's own restart did not take (a runner process older than the code it runs),
   2. the last SAME_N start attempts all failed with the same error (numbers in the text do not count),
   3. no lane running for STALL_MIN minutes while ready work exists.
-In SOS the orchestrator gets the task at once and again every REPEAT_MIN minutes; a receipt never closes it (no receipt is read). It clears when no blocker holds
-and a lane runs (or no ready work is left). Case 1 is also fixed here without the owner: the poller is killed (the next pass starts a new one) and ONE log line says so.
+In SOS the orchestrator gets the task at once and again every REPEAT_MIN minutes while it is open (the last blocker text is kept); a receipt never closes it
+(no receipt is read). It clears only when no blocker holds and a lane runs AND a worker start succeeded after the SOS opened, or when no ready work is left.
+Case 1 is fixed here without the owner (ONE log line): an idle poller (no running lane) is killed (the next pass starts a new one); a busy poller is asked to
+exit once its running lanes finish (lanes.request_restart; it takes no new pick meanwhile), so a restart never cuts a live run.
 State (.runs/sos.json) survives a watchdog reload. Zero model tokens. The tick reads the world through an `io` object (tests give a fake one)."""
 import json, os, re, subprocess, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-STALL_MIN, REPEAT_MIN, SAME_N, KILL_GAP_MIN, KEEP = 30, 10, 3, 30, 10
+STALL_MIN, REPEAT_MIN, SAME_N, KILL_GAP_MIN, KILL_GRACE_MIN, KEEP = 30, 10, 3, 30, 5, 10
+
+# result texts of a lanes run (runner.py `done`) that mean the worker session never started
+START_FAILED = ("WAITING: cloud start refused", "BLOCKED: lanes error", "BLOCKED: runner error")
+
+def start_failed(res):
+    """-> True when a lanes run result says its start failed (a refused cloud start, a crashed lane, or any 'start failed')."""
+    r = (res or "").strip()
+    return r.startswith(START_FAILED) or "start failed" in r
 
 # ---------- start attempts (runner.py calls note_start; the watchdog reads starts) ----------
 def _starts_file(runs): return Path(runs) / "sos_starts.json"
@@ -33,12 +43,17 @@ def note_start(runs, ok, error="", now=None):
     except Exception: pass
 
 # ---------- the rules (pure) ----------
+def stale(poller, code_mtime):
+    return bool(poller and code_mtime and poller[1] < code_mtime)
+
 def blocker(now, st, lanes, ready, rows, poller, code_mtime):
-    """-> the text of the FIRST blocker, or None. st is the state dict (idle_since is kept in it). poller = (pid, started epoch) or None."""
+    """-> the text of the FIRST blocker, or None. st is the state dict (idle_since, killed_pid, killed_at are kept in it).
+    poller = (pid, started epoch[, running lanes]) or None. A stale poller is a blocker only when the watchdog's kill did not take
+    (the same pid still up KILL_GRACE_MIN after it was killed); before that the watchdog fixes it by itself (tick)."""
     if lanes > 0 or ready <= 0: st["idle_since"] = None
     elif st.get("idle_since") is None: st["idle_since"] = now
-    if poller and code_mtime and poller[1] < code_mtime:
-        return f"the lanes poller (pid {poller[0]}) is older than the code it runs (it started before the last change of the runner code)"
+    if stale(poller, code_mtime) and st.get("killed_pid") == poller[0] and now - st.get("killed_at", now) >= KILL_GRACE_MIN * 60:
+        return f"the lanes poller (pid {poller[0]}) is older than the code it runs and is still up {int((now - st['killed_at']) / 60)} min after the watchdog killed it"
     last = rows[-SAME_N:]
     if len(last) == SAME_N and all(not r.get("ok") for r in last) and len({norm_err(r.get("err")) for r in last}) == 1:
         return f"the last {SAME_N} starts all failed with the same error: {last[-1].get('err', '?')[:160]}"
@@ -46,33 +61,53 @@ def blocker(now, st, lanes, ready, rows, poller, code_mtime):
         return f"no lane has run for {int((now - st['idle_since']) / 60)} min (limit {STALL_MIN}) while {ready} ready issue(s) wait"
     return None
 
+def started_since(rows, since):
+    """-> True when a start succeeded at or after since."""
+    return any(r.get("ok") and (r.get("at") or 0) >= since for r in rows)
+
 def message(n, b, since, now):
     return (f"SOS #{n} (standing task, re-sent every {REPEAT_MIN} min until a lane runs and an issue starts; a receipt does not close it; open {int((now - since) / 60)} min). "
             f"FIRST BLOCKER: {b}. You own it now: find the cause, fix it (a restart, a stuck lock, a bad config, a fix PR), and in your reply every cycle say the blocker and what you tried. "
             f"Ask the owner only for a hard-stop action (money, a secret or login, an irreversible delete, a click only his account can make).")
 
 def tick(now, io, state_file):
-    """One check. io has: lanes (running lane count), ready (ready issue count), starts (rows), poller ((pid, started) or None), code (code mtime),
-    kill(pid), send(text) -> rc, log(text). -> 'ok' | 'raised' | 'repeated' | 'held' | 'cleared'."""
+    """One check. io has: lanes (running lane count), ready (ready issue count), starts (rows), poller ((pid, started, running) or None), code (code mtime),
+    kill(pid), restart(pid) (ask a busy poller to exit when its lanes finish), send(text) -> rc, log(text).
+    -> 'ok' | 'raised' | 'repeated' | 'held' | 'cleared'."""
     try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
     b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code)
-    if io.poller and io.code and io.poller[1] < io.code and now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
-        st["killed_at"] = now
-        io.log(f"sos: lanes poller (pid {io.poller[0]}) is older than the runner code on disk; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
-        try: io.kill(io.poller[0])
-        except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")
+    if stale(io.poller, io.code):
+        pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
+        if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
+            if st.get("restart_pid") != pid:
+                st["restart_pid"] = pid
+                io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
+                try: io.restart(pid)
+                except Exception as e: io.log(f"sos: restart request for the poller failed: {e!r}")
+        elif st.get("killed_pid") != pid or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
+            st["killed_pid"], st["killed_at"] = pid, now
+            io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk and idle; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
+            try: io.kill(pid)
+            except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")
     out = "ok"
+    is_open = bool(st.get("since"))
+    clear = is_open and not b and (io.ready <= 0 or (io.lanes >= 1 and started_since(io.starts, st["since"])))
+    if not b and is_open and not clear: b = st.get("blocker") or "the last blocker is gone but no lane runs a newly started issue yet"   # open SOS: keep re-sending
     if b:
-        if not st.get("since"): st["since"], st["n"], st["sent_at"] = now, int(now), None
+        if not is_open:
+            st["count"] = int(st.get("count") or 0) + 1
+            st["since"], st["n"], st["sent_at"], st["sent_once"] = now, st["count"], None, False
+        st["blocker"] = b
         if st.get("sent_at") is None or now - st["sent_at"] >= REPEAT_MIN * 60:
             out = "repeated" if st.get("sent_once") else "raised"
             if io.send(message(st["n"], b, st["since"], now)) == 0: st["sent_at"], st["sent_once"] = now, True    # a failed send is tried again next tick
         else: out = "held"
-    elif st.get("since") and (io.lanes >= 1 or io.ready <= 0):
-        io.send(f"SOS #{st['n']} cleared: no blocker holds and {'a lane runs' if io.lanes >= 1 else 'no ready work waits'} (open {int((now - st['since']) / 60)} min). The standing task ends.")
+    elif clear:
+        why = "no ready work waits" if io.ready <= 0 else "a lane runs and an issue started"
+        io.send(f"SOS #{st['n']} cleared: no blocker holds and {why} (open {int((now - st['since']) / 60)} min). The standing task ends.")
         io.log(f"sos: #{st['n']} cleared after {int((now - st['since']) / 60)} min")
-        for k in ("since", "n", "sent_at", "sent_once"): st.pop(k, None)
+        for k in ("since", "n", "sent_at", "sent_once", "blocker"): st.pop(k, None)
         out = "cleared"
     try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
@@ -103,13 +138,13 @@ def proc_start(pid):
     except Exception: return None
 
 def poller_info(runs, alive):
-    """-> (pid, started epoch) of the live lanes poller, or None. Its own `started` field (lanes.py) first, else the process start time (an old poller has none)."""
+    """-> (pid, started epoch, running lanes) of the live lanes poller, or None. Its own `started` field (lanes.py) first, else the process start time (an old poller has none)."""
     try: d = json.loads((Path(runs) / "lanes.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
     pid = d.get("pid")
     if not pid or not alive(int(pid)): return None
     t = d.get("started") or proc_start(pid)
-    return (int(pid), float(t)) if t else None
+    return (int(pid), float(t), len(d.get("issues") or [])) if t else None
 
 def kill(pid):
     if os.name == "nt": subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], capture_output=True, timeout=30, creationflags=_nw())
@@ -120,3 +155,4 @@ class World:
     def __init__(self, lanes, ready, runs, alive, send, log):
         self.lanes, self.ready, self.starts, self.poller, self.code = lanes, ready, starts(runs), poller_info(runs, alive), code_mtime()
         self.send, self.log, self.kill = send, log, kill
+        self.restart = lambda pid: __import__("lanes").request_restart(runs, pid)

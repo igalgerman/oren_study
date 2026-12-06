@@ -25,7 +25,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - The repo move (INFRA / GAME / DATA, owner priority): read `.claude/skills/three-repos/SKILL.md`; its live status is the `three repos:` line of `python3 tools/runner/startup.py state`.
 - Info-only notes (FYI/DONE/WATCHDOG restarted lines) go to a board file, not into your context (#1759): once per wake-up run `python3 tools/runner/notes.py board` (prints and empties it; one scan, no extra turn). Action lines, QUESTION and TASK still arrive by hc send.
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
-- SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
+- SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when something needs HIM. Never ask him to run what you can run.
 - Stats: `python3 tools/runner/dashboard.py --text`.
 - Token saving (#1513): run independent reads together in one turn and get the time in the same command; leave to the watchdog the checks it already does.
