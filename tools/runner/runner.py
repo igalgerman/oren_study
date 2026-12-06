@@ -432,6 +432,7 @@ def integrate_failure(rc, out):
     lines = [l.strip() for l in (out or "").splitlines() if l.strip()]
     if rc == 6 and lines and lines[0] == "CI RED": return "CI red: " + (", ".join(lines[1:]) or "?")
     if not lines: return f"merge step failed (exit {rc}, no output)"
+    if rc in (8, 9): return f"head moved again after the re-review (exit {rc}): " + lines[0][:200]   # #2033: the one re-review is spent; say why, not a generic 'merge step failed'
     return lines[0][:200] if lines[0].startswith("CI ") else "merge step failed: " + lines[0][:200]
 
 GATE_WAIT_RE = re.compile(r"owner gate\b.*\bCLOSED|no owner_q answer|waits for the owner's merge-OK", re.I)
@@ -1321,7 +1322,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
           "week_projected": None, "week_slope": None}
     try:
         import pace as _pace
-        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654: a slope over 24 h, never the 6 h fit; None = no slope yet
+        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654/#2579: a slope over the configured window (usage_slope_h, 8 h), never the 6 h fit; None = no slope yet
         gv["week_slope"] = gv["week_slope"] or None
     except Exception: pass
     return week_gate(gv, g, stalled_5h(usage, hist) if mode == "5h+week" else False)
@@ -1714,9 +1715,7 @@ def behind_step(gv, hist, now, ready):
         burn = usage_alarms.burn_3h(hist, now, w, reset, usage_alarms.CFG)
         out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.pool(now=now), CFG)
         if note and not DRY:
-            st = {}
-            try: st = json.loads((RUNS / "behind_fix.json").read_text(encoding="utf-8"))
-            except Exception: pass
+            st = _read_json("behind_fix.json")
             if behind_fix.once("guard", st, now):
                 (RUNS / "behind_fix.json").write_text(json.dumps(st), encoding="utf-8")
                 log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {note}")
@@ -1817,7 +1816,9 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
           "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
-          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE. "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
+          "(6, #2026) run `python3 tools/run_tool_tests.py` (or the whole suite the files you changed belong to) and fix every red test, also one that only your pin or config change broke; "
+          "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -2784,8 +2785,8 @@ TICK_TIMEOUT_S = int(CFG.get("tick_timeout_seconds", 60))
 
 class tick_mode:
     def __init__(self, cap=None): self.cap = cap
-    def __enter__(self): ghcache._TICK.cap, ghcache._TICK.gh_down = self.cap or TICK_TIMEOUT_S, False; return self
-    def __exit__(self, *a): ghcache._TICK.cap, ghcache._TICK.gh_down = None, False
+    def __enter__(self): ghcache._TICK.cap, ghcache._TICK.gh_down, ghcache._TICK.hc_down = self.cap or TICK_TIMEOUT_S, False, False; return self
+    def __exit__(self, *a): ghcache._TICK.cap, ghcache._TICK.gh_down, ghcache._TICK.hc_down = None, False, False
 
 def tick_timeout(timeout):
     """Inside a tick: the bounded timeout (None -> the tick cap; never above max(cap, 120) s). Outside: unchanged."""
@@ -2823,7 +2824,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if is_gh: cmd, input = scrub.scrub_cmd(cmd, input)   # #783: the kid's real name never reaches a GitHub write (titles, bodies, comments)
     if is_gh: cmd = list(map(str, cmd))                  # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
     orig = dict(e); orig.pop(ghauth.OWNER, None)
-    ghauth.apply(cmd, e)                                 # #363: gh runs as the GitHub App (own rate limits); claude/git keep the owner login
+    ghauth.apply(cmd, e, cfg=CFG)                                 # #363: gh runs as the GitHub App (own rate limits); claude/git keep the owner login
     alt_env = orig if is_gh and e.get("GH_TOKEN") and e.get("GH_TOKEN") != orig.get("GH_TOKEN") else None   # #469: same call as the owner
     def raw(env_=e):
         if cap and is_gh and ghcache._TICK.gh_down: return 124, "skipped: gh timed out earlier in this watchdog tick"
@@ -3204,7 +3205,11 @@ def space_args():
     return ["--label", f"herdr.space={_SPACE}"] if _SPACE else []
 
 def hc(*args, timeout=300):
-    return run([HC, *args], timeout=timeout)
+    cap = ghcache.tick_cap()
+    if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
+    rc, out = run([HC, *args], timeout=timeout)
+    if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
+    return rc, out
 
 def hc_json(*args):
     rc, out = hc(*args)
@@ -5001,7 +5006,7 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n) or remote.toolong_skipped(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:

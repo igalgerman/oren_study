@@ -17,6 +17,11 @@ for extra in ['arcade','runner','jump','invent','trip','airhockey','pinball','ch
 # #1082 the trial registry (oren2/trials.json: id, start, days only) goes into trials.js at its token
 trials=json.loads((d/'trials.json').read_text(encoding='utf-8'))['trials'] if (d/'trials.json').exists() else []
 trials=[{k:t[k] for k in ('id','start','days')} for t in trials]
+# #2397 the parent panel's log labels come from the one typed catalog (parent_actions.json)
+import pa_catalog
+js=js.replace('/*PA_LABELS*/{}',json.dumps(pa_catalog.panel_labels(),ensure_ascii=False,separators=(',',':')))
+_pab=json.dumps({k:e.get('buttons',{}) for k,e in pa_catalog.DATA['panel_actions'].items()},ensure_ascii=False,separators=(',',':'))
+js=js.replace('/*PA_PANEL*/{}',_pab)
 js=js.replace('/*TRIALS*/[]',json.dumps(trials,separators=(',',':')))
 assert '</script' not in js and '</style' not in css
 # gaps-math goes into the core before WORLDS (it needs the core's own helpers)

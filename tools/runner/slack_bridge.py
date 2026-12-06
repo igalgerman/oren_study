@@ -248,6 +248,7 @@ class Bridge:
         self.post = self._tracked_post if post else None
         self.reply, self.bot_id = reply, bot_id or ""      # #1873 reply(channel, thread_ts, text): an instant threaded post; bot_id = the bridge's own bot (its echoes are not flagged)
         self.state = {} if state is None else state
+        self.home = None      # #2453 the private folder for asks.json / dot_tasks.json (make_bridge sets it; None = the default home): tests with a temp home never share state
         self.digest, self.hs, self.view = Digest(clock, self.state.setdefault("digest", {})), Handshake(), None
         self.stats = {"last_event": 0, "last_out": 0, "last_roy": 0}
         self.threads = None          # #1857 slack_threads.QuestionThreads (set by the glue)
@@ -264,6 +265,7 @@ class Bridge:
         self._pub_alarmed = set()
         self.owner_channel = ""      # #2084 id of the private factory-owner channel (owner-ask and news go there; set by the glue from the private folder)
         self.dot_run = None          # #2034 dot_exec.execute (set by the glue): ROY REQUEST ASK / ADD TASK / STATUS runs by script and is answered in the thread
+        self.intake_home = None      # #2354 the private folder intake_trace.json lives in (None = OREN_HOME, the same one dot_exec writes)
         self.factory = None          # #1887 dot_factory.FactoryTasks (set by the glue): FACTORY TASK out, ROY RESULT/NEED back
         self.proto = None            # #2076 dot_protocol.RoyProtocol (set by the glue): receipt, ETA, nudge, status answers, own-request ack alarm
         self.approvals = None        # #1887 dot_approve.Approvals (set by the glue): ROY APPROVE / FACTORY CONFIRM / owner card reaction
@@ -355,8 +357,8 @@ class Bridge:
             if ev.get("user") != d.dot_id or not d.ids_ok() or ev.get("subtype") not in (None, "bot_message"): return
             import ask_registry as AR
             t = d.TOP.fullmatch((ev.get("text") or "").strip()); m = d.REPLY.match(ev.get("text") or "")
-            if t and not ev.get("thread_ts"): (AR.ack if t.group(1) == "ACK" else AR.answer)(t.group(2))
-            elif m: AR.answer(m.group(2))
+            if t and not ev.get("thread_ts"): (AR.ack if t.group(1) == "ACK" else AR.answer)(t.group(2), home=self.home)
+            elif m: AR.answer(m.group(2), home=self.home)
         except Exception: self.flag("ask_registry:failed")
     def _dot_channels(self): return {c for c in (self.dot_channel, self.dot_from_channel, getattr(self.dot, "channel", None), *self.cutover_reads()) if c}      # #2010 the only two channels the dot talks in
     def _in_dot(self, ev):
@@ -403,11 +405,23 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body)
+            try: res = self.dot_run(body, rid=rid)
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else ""); return True
+            self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt
         if not why and self.proto is not None and self.proto.auto_status(rid): rec["sent"] = True; return True      # #2076 a status-type request: answered by code from the live state
         self._send_roy(rid); return True
+
+    def _intake_receipt(self, rid, ch, ts):
+        """#2354 dot_run returned None but filed an issue (the OWNER_WORDS path): post the receipt line in the request's thread, once. Ids only."""
+        try:
+            import intake_trace as IT
+            r = IT.load(self.intake_home).get(rid)
+            if not r or self.reply is None: return False
+            line = IT.receipt(rid, r["issue"], r.get("label", "needs-triage"))
+            if scan(line, self.names): self.flag("out:receipt-withheld"); return False
+            self.reply(ch, ts, line); return True
+        except Exception: self.flag("out:receipt-failed"); return False
 
     def _send_roy(self, rid):
         r = self.roy[rid]
@@ -520,7 +534,7 @@ class Bridge:
                 if self.dot is None: self.flag("dot:ids-missing"); return "refused"
                 rid = self.dot.request(item.get("text") or ""); self.save()
                 if rid:
-                    try: import ask_registry; ask_registry.new(aid=rid, now=self.clock())      # #2439 tracked under the id the dot sees (REQ dq-...)
+                    try: import ask_registry; ask_registry.new(aid=rid, now=self.clock(), home=self.home)      # #2439 tracked under the id the dot sees (REQ dq-...)
                     except Exception: self.flag("ask_registry:failed")
                 return "queued" if rid else "dropped"
             if op == "report":                                                  # #2440 a finished report -> the PRIVATE dot channel as numbered parts, read back, one notice + one receipt
@@ -654,10 +668,12 @@ class Bridge:
             try: self.proto.tick()                                               # #2076 ETA after 10 min, nudges, own requests without ROY ACK
             except Exception: self.flag("proto:failed")
         if self.dot_channel:
-            try: import dot_reminder; dot_reminder.tick(lambda t: self.send("dot", t))      # #2195 blocked/waiting dot tasks: one neutral line after 4 h
+            try: import dot_reminder; dot_reminder.tick(lambda t: self.send("dot", t), home=self.home)      # #2195 blocked/waiting dot tasks: one neutral line after 4 h
             except Exception: self.flag("dot_reminder:failed")
+            try: import intake_trace; intake_trace.tick(lambda t: self.send("inspector", t), lambda t: self.send("dot", t))      # #2354 an issue from a request with no owner label for 30 min: one alarm
+            except Exception: self.flag("intake_trace:failed")
         if self.dot_channel:
-            try: import ask_registry; ask_registry.tick(lambda t: self.send("dot", t), lambda t: self.send("inspector", t), lambda t: self.send("questions", t), now=self.clock())      # #2439 ask reminders / escalation
+            try: import ask_registry; ask_registry.tick(lambda t: self.send("dot", t), lambda t: self.send("inspector", t), lambda t: self.send("questions", t), home=self.home, now=self.clock())      # #2439 ask reminders / escalation
             except Exception: self.flag("ask_registry:failed")
         if self.tasks is not None:                                               # #1867 an open dot task with no activity: one alarm to the inspector
             try: self.tasks.idle()

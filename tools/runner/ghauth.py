@@ -142,18 +142,13 @@ def token(cfg=None, now=None, post=None, sign=None, sleep=None):
         return ""
     finally: _unlock()
 
-def active(now=None):
-    """True when bots currently run with the App token (dashboard: show budgets per identity)."""
-    d, now = _read(), time.time() if now is None else now
-    return bool(app_cfg(_cfg()) and d.get("token") and d.get("expires_at", 0) > now)
-
-def apply(cmd, env, tok=None):
+def apply(cmd, env, tok=None, cfg=None):
     """Set GH_TOKEN in env (in place) for a `gh` command; other commands (claude, git, bash) keep the owner login.
     env[OWNER] = '1' -> this gh call runs as the owner (GH_TOKEN removed)."""
     owner = env.pop(OWNER, None)
     if not cmd or os.path.basename(str(cmd[0])).lower() not in ("gh", "gh.exe"): return env
     if owner:
         env.pop("GH_TOKEN", None); env.pop("GITHUB_TOKEN", None); return env
-    t = (tok or token)()
+    t = (tok or (lambda: token(cfg)))()   # #2033: cfg = the caller's loaded config (no config.toml re-parse per gh call)
     if t: env["GH_TOKEN"] = t
     return env

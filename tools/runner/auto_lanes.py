@@ -15,6 +15,7 @@ BAND_LO, BAND_HI = 16.0, 18.0   # soft daily limit, points of the week per day (
 RESERVE_DEFAULT = 3.0   # #2437: end-of-week reserve, points of the week kept free (config auto_week_reserve); the plan aims at goal - reserve
 PRIOR_COST = 0.20       # %/h per busy agent until a cost is measured
 DAY = 86400
+MIN_LIMIT = 1.0         # #2571: the day limit is never 0.0 (week at the target at day start): the floor lane still starts work
 
 def week_at_day_start(hist, day_start, week_pct, now):
     """pure: the week % when today started (see module doc). A week meter that dropped inside today (reset) does not occur: today starts at or after the week start."""
@@ -27,9 +28,9 @@ def week_at_day_start(hist, day_start, week_pct, now):
     return float(week_pct)
 
 def soft_limit(w0, week_reset, day_start, target=TARGET):
-    """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included), inside the band."""
+    """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included), inside the band; at least MIN_LIMIT (#2571), so it may pass the target by that little."""
     days_left = max(1.0, (week_reset - day_start) / DAY)
-    return max(0.0, min(max(BAND_LO, min(BAND_HI, (target - w0) / days_left)), target - w0))      # inside the band, never past the target
+    return max(MIN_LIMIT, min(max(BAND_LO, min(BAND_HI, (target - w0) / days_left)), target - w0))      # inside the band, never past the target
 
 def target_of(g):
     """pure: the week % the plan aims at: the goal minus the end-of-week reserve (never below 0)."""

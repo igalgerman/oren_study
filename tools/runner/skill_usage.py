@@ -131,6 +131,11 @@ def alarm_text(lines, now=None, since=DAY):
     if not miss: return ""
     return f"ALARM (skills): {n} session(s) ended without a required skill: " + ", ".join(f"{role} without {s} x{c}" for (role, s), c in sorted(miss.items()))
 
+def load_state(p):
+    """#2566: .runs/skill_usage_state.json ({alarm_at}); {} when missing or torn."""
+    try: return json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def tick(alarm=None, now=None, runs=None, log=print):
     """watchdog hook: at most one alarm per 3 h. Never raises."""
     now = now or time.time(); runs = Path(runs or RUNS)
@@ -139,8 +144,7 @@ def tick(alarm=None, now=None, runs=None, log=print):
         except OSError: lines = []
         txt = alarm_text(lines, now)
         st_p = runs / "skill_usage_state.json"
-        try: st = json.loads(st_p.read_text(encoding="utf-8"))
-        except (OSError, ValueError): st = {}
+        st = load_state(st_p)
         if txt and now - st.get("alarm_at", 0) >= 3 * 3600:
             st["alarm_at"] = now; (alarm or (lambda r, s, t: print(t)))("SKILL-USAGE", "", txt)
             runs.mkdir(parents=True, exist_ok=True); st_p.write_text(json.dumps(st), encoding="utf-8")

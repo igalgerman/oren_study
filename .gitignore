@@ -11,6 +11,7 @@ playlog/
 playlog*.json
 game_health/
 game_health*.json
+!tools/runner/testdata/state/game_health_weekly.json
 diag.key
 
 node_modules/

@@ -98,7 +98,7 @@ class Clk:
     def __init__(s): s.t = 100_000.0
     def __call__(s): return s.t
 
-def drive(br, clk, outbox=(), frames=(), seconds=60):
+def drive(br, clk, outbox=(), frames=(), seconds=60, recv_s=B.OUTBOX_POLL_S):
     """Run slack_bridge.run for `seconds` fake seconds. outbox = [(t, item)], frames = [(t, envelope)], t = seconds after the start. A recv advances the clock by its timeout."""
     t0 = clk.t; box, fr = sorted(outbox, key=lambda x: x[0]), sorted(frames, key=lambda x: x[0])
     class Conn:
@@ -114,7 +114,7 @@ def drive(br, clk, outbox=(), frames=(), seconds=60):
         due = []
         while box and box[0][0] <= clk.t - t0: due.append(box.pop(0)[1])
         return due
-    B.run(IO(), br, B.Heartbeat(Path(tempfile.mkdtemp()) / "beat", clk), sleep=lambda d: setattr(clk, "t", clk.t + 999), stop=lambda: clk.t - t0 >= seconds, outbox=out)
+    B.run(IO(), br, B.Heartbeat(Path(tempfile.mkdtemp()) / "beat", clk), sleep=lambda d: setattr(clk, "t", clk.t + 999), stop=lambda: clk.t - t0 >= seconds, outbox=out, recv_s=recv_s)
 
 def INS(**k): return {"by": "inspector", **k}
 def ROYEV(rid, text, ts, channel=DOT_CH): return EV(ROY, f"ROY REQUEST {rid} {text}", channel=channel, ts=ts, bot_id="B0ROY", subtype="bot_message")      # the real shape of the dot's post
@@ -177,7 +177,7 @@ def case16():
 def case17():
     """No answer in 4 h (#2032, config [dot_waits]): a forwarded dot request alarms the inspector once (ROY_ANSWER_S); a dot request the inspector sent alarms too (answer_minutes)."""
     clk = Clk(); br, hc, slack, flags = wired(clk)
-    drive(br, clk, [], [(1, ROYEV("e2e-n1", "anyone there?", "70.1"))], seconds=B.ROY_ANSWER_S - 30)
+    drive(br, clk, [], [(1, ROYEV("e2e-n1", "anyone there?", "70.1"))], seconds=B.ROY_ANSWER_S - 30, recv_s=60)   # #2453: a 4 h wait in 60 s steps (240 loops, not 7200); the alarm is a time threshold
     assert not [t for _, t in hc if "NO ANSWER" in t], "no alarm before 4 h"
     drive(br, clk, [], [], seconds=120)
     al = [t for r, t in hc if r == "inspector" and "ROY NO ANSWER" in t and "e2e-n1" in t]
@@ -185,7 +185,7 @@ def case17():
     drive(br, clk, [], [], seconds=300); assert len([1 for _, t in hc if "ROY NO ANSWER" in t]) == 1, "once, not every loop"
     br2, hc2, _s, _f = wired(clk); n_ids = br2.dot is not None
     assert n_ids, "the dot link is wired in the test"
-    drive(br2, clk, [(1, INS(op="dot", text="please check the lanes"))], [], seconds=4 * 3600 + 60)
+    drive(br2, clk, [(1, INS(op="dot", text="please check the lanes"))], [], seconds=4 * 3600 + 60, recv_s=30)
     al2 = [t for r, t in hc2 if "DOT NO ANSWER" in t]; assert len(al2) == 1, f"a request to the dot with no answer alarms once after 4 h (got {len(al2)})"
     return "forwarded request: 1 alarm at 4 h; sent request: 1 DOT NO ANSWER at 4 h"
 

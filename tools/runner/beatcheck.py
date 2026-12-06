@@ -14,6 +14,7 @@ def decide(beat, now, st):
     """Pure: -> (actions, new state). One alarm + one restart per stale beat value; a fresh beat (or none yet) resets."""
     if beat is None or now - beat <= STALE_S: return [], {}
     if st.get("beat") == beat: return [], st
+    if st.get("seen") != beat: return [], {"seen": beat}      # #2033: first stale read (maybe sleep/wake): wait for the next run; a healthy watchdog writes a new beat meanwhile
     return ["alarm", "restart"], {"beat": beat, "at": now}
 
 def decide_health(hbeat, wbeat, now, st):
@@ -24,6 +25,11 @@ def decide_health(hbeat, wbeat, now, st):
     if wbeat is None or now - wbeat > STALE_S: return [], st
     if st.get("beat") == hbeat: return [], st
     return ["alarm"], {"beat": hbeat, "at": now}
+
+def load_state(sf):
+    """#2566: .runs/beatcheck.json ({beat, at} of the last alarm); {} when missing or torn."""
+    try: return json.loads(Path(sf).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
 
 def parse_step(text):
     """#1871: watchdog.step holds '<step name> <epoch>' while a tick step runs, '' between steps -> the name or None."""
@@ -48,7 +54,8 @@ def check(d):
     if hst: d["state"]["health"] = hst
     if not acts: return []
     mins = int((now - beat) / 60)
-    for t in d["terminals"]():
+    terms = d["terminals"]()
+    for t in terms:
         if t.get("name") == "watchdog" and t.get("address"):
             if t.get("state") == "live": d["kill"](t["address"])
             d["rm"](t["address"])
@@ -61,7 +68,9 @@ def check(d):
     text = (f"WATCHDOG STALE (#365, beatcheck): {what}. Send ONE PushNotification to the owner now: "
             f"'שומר המערכת (watchdog) נתקע {mins} דקות; " + ("הופעל מחדש.'" if rc == 0 else "ההפעלה מחדש נכשלה, צריך לבדוק.'")
             + " Then check that watchdog.beat moves again.")
-    if d["tell"](text) != 0: d["comment"](f"ALARM (beatcheck #365): {what}. The orchestrator could not be told.")
+    orch_live = any(t.get("name") == "orchestrator" and t.get("state") == "live" for t in terms)
+    if d["tell"](text) != 0 or not orch_live:   # #2033: the push needs a live orchestrator: no live one = the owner issue comment too, not only when `hc send` fails
+        d["comment"](f"ALARM (beatcheck #365): {what}. The orchestrator could not be told.")
     return acts
 
 def install_cmd(python, script, user):
@@ -96,8 +105,7 @@ def main():
         try: return parse_step(stf.read_text(encoding="utf-8"))
         except OSError: return None
     sf, bf, hf = R.RUNS / "beatcheck.json", R.RUNS / "watchdog.beat", R.RUNS / "health" / "health.beat"
-    try: state = json.loads(sf.read_text(encoding="utf-8"))
-    except (OSError, ValueError): state = {}
+    state = load_state(sf)
     def beat():
         try: return int(bf.read_text(encoding="utf-8").strip())
         except (OSError, ValueError): return None

@@ -45,8 +45,25 @@ def _last_pass(): m("watchdog").last_pass_start()
 def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
 def _read_json(name): return lambda: m("runner")._read_json(name)
-def _spp(): m("starts_per_pr").starts_of(1) if hasattr(m("starts_per_pr"), "starts_of") else m("starts_per_pr")._starts(1)
 
+def _sub(name, sub):
+    """The reader looks in a sub-folder of .runs (issue folder, owner_apply): move the fixture there first."""
+    d = RUNS / sub; d.mkdir(exist_ok=True); shutil.copy(RUNS / name, d / name)
+def _answer(): _sub("answer.json", "1"); m("runner").pending_answer(1); m("runner").take_answer(1)
+def _approved(): _sub("approved.json", "owner_apply"); m("owner_apply").approved({"kinds": {}}, home=RUNS)
+def _remote(): _sub("remote.json", "1"); assert m("qwin").session_of(1) == "s"
+def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
+def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
+def _usage_mon(name): return lambda: m("usage_monitor")._read(name, {})
+def _pc_tick(): m("pcload").tick([], lambda *a: None, lambda *a: None, now=NOW, sample={"cpu": 1, "ram_free": 5, "procs": []}, runs=RUNS, st={})
+def _three(): m("three_repos").tick(lambda *a: None, now=NOW, gh=lambda *a, **k: (0, "[]"))
+def _main_idle(): m("main_idle").run(m("runner"), lambda *a: None, lambda *a: None, now=NOW, state_file=RUNS / "main_idle.json", read=lambda: None)
+def _credit_budget(): m("credit_watch").snapshot_tick(NOW, lambda *a, **k: None, runs=RUNS, path=RUNS / "credit_budget.json", log=lambda *a: None)
+def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
+
+def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
+def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
@@ -126,11 +143,63 @@ STATE_FILES = {
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
     "dot_tasks.json": call("dot_reminder", "load", RUNS),
+    "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
     "owner_round.json": lambda: m("owner_round").spent(NOW),
     "interaction_limit.json": lambda: m("interaction_limit").tick(tell=lambda *a: None, log=lambda *a: None, now=NOW, send=lambda *a, **k: None, fetch=lambda repo, login: (1, "no answer"), repos=["o/r"], private=lambda r: False),
     "gitid_alarm.json": lambda: m("gitid").alarm("remote: GH007 email privacy", RUNS, lambda *a: None, now=NOW),
     "disk.json": lambda: m("diskwatch").stop_lanes_now(RUNS / "disk.json"),
+    "act.json": lambda: m("health_act").load_act(RUNS),
+    "ai_governor.json": lambda: m("ai_governor")._load("ai_governor.json", None),
+    "ai_governor_hist.json": lambda: m("ai_governor")._load("ai_governor_hist.json", []),
+    "ai_governor_state.json": lambda: m("ai_governor")._load("ai_governor_state.json", {}),
+    "ai_governor_usage.json": lambda: m("ai_governor")._load("ai_governor_usage.json", []),
+    "answer.json": _answer,
+    "approved.json": _approved,
+    "ci_gate.json": _read_json("ci_gate.json"),
+    "ci_signals.json": _read_json("ci_signals.json"),
+    "control_sessions.json": _ctl_sessions,
+    "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
+    "freeze.json": _usage_mon("freeze.json"),
+    "plan.json": _usage_mon("plan.json"),
+    "owner_todo.json": _usage_mon("owner_todo.json"),
+    "usage.json": _usage_mon("usage.json"),
+    "main_ci.json": lambda: m("dot_reads").ci_state({}, now=NOW),
+    "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
+    "starts_per_pr.json": _spp,
+    "three_repos.json": _three,
+    "main_idle.json": _main_idle,
+    "wait_checkpoint.json": _waitcp,
+    "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
+    "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
+    "qwin_flags.json": lambda: m("qwin").st_flag("x"),
+    "qwin_nopush.json": lambda: m("qwin").nopush(),
+    "qwin_paged.json": lambda: m("qwin").paged(),
+    "remote.json": _remote,
+    "gh_cache.json": lambda: m("ghcache").load(),
+    "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
+    "credit_budget.json": _credit_budget,
+    "dot_digest.json": lambda: m("dot_digest").tick(now=NOW, post=lambda t: None, state=RUNS / "dot_digest.json", cfg={}),
+    "pc_fail.json": _pc_tick,
+    "pc_alarm.json": _pc_tick,
+    "behind_fix.json": _read_json("behind_fix.json"),
+    "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
+    "changed.json": _changed,
+    "control_state.json": _wd("control_state.json"),
+    "finish_alarm.json": lambda: m("watchdog").load_finish_state(RUNS / "finish_alarm.json"),
+    "game_health_weekly.json": _wd("game_health_weekly.json"),
+    "game_retro.json": _wd("game_retro.json"),
+    "handoff.json": _handoff,
+    "logkey_check.json": lambda: m("logkey_check").last_asked(RUNS / "logkey_check.json"),
+    "orphans_seen.json": _wd("orphans_seen.json"),
+    "report_registry.json": _wd("report_registry.json"),
+    "review_gap.json": _wd("review_gap.json"),
+    "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
+    "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
+    "slack_bridge_watch.json": _wd("slack_bridge_watch.json"),
+    "slack_state.json": lambda: m("console_now").dot_sync_text(NOW),
+    "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
+    "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -143,20 +212,16 @@ _other("append-only log (a line per event; readers skip a bad line)",
 _other("lock or heartbeat file: its content is not read",
        "credit_cap.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
 _other("static config or data shipped in the repo, not runner state",
-       "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json")
+       "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json ai_ready.json queue.json card.json page.json")
-_other("GAP: read inline in a long tick function, not callable alone (issue to follow)",
-       "act.json ai_governor.json ai_governor_hist.json ai_governor_state.json ai_governor_usage.json answer.json approved.json askback.json "
-       "behind_fix.json beatcheck.json changed.json ci_gate.json ci_signals.json console.json control_sessions.json "
-       "control_state.json credit_budget.json dot_digest.json express_cap.json finish_alarm.json freeze.json freeze.recovered.json freeze_spans.json "
-       "game_health_weekly.json game_retro.json gh_cache.json gh_gql_alarm.json handoff.json "
-       "logkey_check.json main_ci.json main_idle.json orch_wakeups.json orphans_seen.json owner_q_comments.json "
-       "owner_todo.json owner_weekly.json pc_alarm.json pc_fail.json plan.json q.answers.json q.json "
-       "qwin_flags.json qwin_nopush.json qwin_paged.json remote.json report_registry.json review_gap.json skill_usage_state.json slack_bridge_watch.json "
-       "slack_state.json starts_per_pr.json tick.json toolong.json three_repos.json usage.json "
-       "usage_alarm.json use_it_owner.json wait_checkpoint.json pass.json "
-       "roy_push.json")
+_other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
+_other("not a file: a result key in a test, not a state file", "toolong.json")
+_other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
+       "askback.json console.json tick.json q.json q.answers.json")
+_other("write-only or only renamed, nobody reads it back", "freeze.recovered.json owner_weekly.json")
+GAP = {}         # #2566: every state file has a reader call; a new file with no isolated reader needs a small reader first, not a GAP entry
+GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
        "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json .meta.json wait.json rename_backup.json")
@@ -213,5 +278,9 @@ if __name__ == "__main__":
         r = run_case(name, fn)
         if r: fails[name] = r
     assert not fails, "state files that crash on their old-format fixture:\n  " + "\n  ".join(f"{n}: {r}" for n, r in fails.items())
-    gap = sorted(n for n, why in OTHER.items() if why.startswith("GAP"))
+    gap = sorted(GAP)
+    assert len(gap) <= GAP_MAX and not (set(gap) & set(STATE_FILES)), f"GAP grew or lists a covered file: {len(gap)} > {GAP_MAX}"
+    assert not [n for n, why in OTHER.items() if why.startswith("GAP")], "a GAP entry in OTHER: give the file a small reader and a fixture instead"
+    stale = sorted(n for n in STATE_FILES if OTHER.get(n, "").startswith("GAP"))
+    assert not stale, f"in STATE_FILES but still GAP: {stale}"
     print(f"test_state_formats OK ({len(STATE_FILES)} state files with a fixture, {len(OTHER)} others classified, {len(gap)} still GAP: no reader call yet)")

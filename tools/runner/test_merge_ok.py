@@ -267,6 +267,15 @@ retired = []; OQ.retire_merge_ok = lambda gh=None: retired.append(1) or []
 OQ.flush_pending = lambda gh=None: None; OQ.archive_tick = lambda gh=None: None; OQ.find_issue = lambda gh=None: None
 OQ.answers_tick(lambda *_: None, gh=fake_gh); assert retired == [1], "answers_tick (the watchdog) retires stale merge-OK questions"
 OQ.retire_merge_ok = oq_retire
+# #2560: retire_stale never raises on a string where it expects an object (a stray string item, a string live read): such items are left, the rest still retire
+_q = mk(7, H1)
+for _bad in ("oops", "OPEN", ("OPEN",), 5):
+    _m = []
+    _r = M.retire_stale([_q, "stray string", {"key": "k2", "text": None}, {"key": "k3", "text": 5}], lambda pr, repo=None, b=_bad: b, lambda k, t="": _m.append(k) or True, {})
+    assert _r == [] and _m == [], (_bad, _r)
+_m = []
+assert M.retire_stale([_q, "stray"], lambda pr, repo=None: ("MERGED", H1), lambda k, t="": _m.append(k) or True, {}) == [_q["key"]]
+assert M.pending_stale(_q["text"], lambda pr, repo=None: "oops") is None          # a string live read = unreadable, nothing decided
 # #1664: the local per-(PR, head) record: a second post with other title/verdict/issue, even when GitHub does not yet show the first comment, posts nothing and returns the first card
 s_ = OQ._state(); s_["pending"] = []; s_.pop("merge_ok", None); OQ._save(s_)
 seen3 = []

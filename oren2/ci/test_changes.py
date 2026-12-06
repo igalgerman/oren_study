@@ -50,21 +50,21 @@ def job(name):
     m = re.search(rf"^  {name}:\n((?:    .*\n|\n)+)", wf, re.M); assert m, f"job {name} missing"; return m.group(1)
 assert "changes" in re.findall(r"^  (\w+):\n", wf, re.M)
 sh = job("shard")
-assert re.search(r"^    needs: \[?changes\]?\s*$", sh, re.M), "shard needs changes"
+assert re.search(r"^    needs: \[?(?:\w+, *)*changes(?:, *\w+)*\]?\s*$", sh, re.M), "shard needs changes"
 assert re.search(r"^    if: .*needs\.changes\.outputs\.game == 'true'", sh, re.M), "shard runs only when changes says game"
-for other in ("ci", "tools", "console", "setup"):
+for other in ("tools", "console"):
     assert not re.search(r"^    if: .*changes", job(other), re.M), f"{other} must run on every PR"
 g = job("tests")
 assert re.search(r"^    needs: \[[^\]]*\bchanges\b[^\]]*\bshard\b|^    needs: \[[^\]]*\bshard\b[^\]]*\bchanges\b", g, re.M), "tests needs changes and shard"
 assert re.search(r"^    if: always\(\)", g, re.M), "tests must run even when a needed job fails or is skipped"
-script = re.search(r"- run: \|\n((?:          .*\n)+)", g).group(1)
+script = re.search(r"run: \|\n((?:          .*\n)+)", g).group(1)
 def gate(**res):
     s = script
     for k, v in res.items(): s = s.replace("${{ needs.%s.result }}" % k.replace("__", "."), v).replace("${{ needs.%s }}" % k, v)
-    s = s.replace("${{ needs.changes.outputs.game }}", res.get("game", "true"))
+    s = s.replace("${{ needs.changes.outputs.game }}", res.get("game", "true")).replace("${{ needs.reuse.outputs.reused }}", res.get("reused", "false"))
     assert "${{" not in s, s
     return subprocess.run(["bash", "-e", "-c", s], capture_output=True, text=True).returncode
-ok = dict(changes="success", shard="success", ci="success", tools="success", console="success", setup="success", game="true")
+ok = dict(reuse="success", changes="success", shard="success", tools="success", console="success", game="true")
 assert gate(**ok) == 0, "all green passes"
 assert gate(**{**ok, "game": "false", "shard": "skipped"}) == 0, "skipped shard + no game files = success"
 assert gate(**{**ok, "game": "true", "shard": "skipped"}) != 0, "skipped shard while changes said game must fail"
@@ -72,6 +72,9 @@ assert gate(**{**ok, "shard": "failure"}) != 0 and gate(**{**ok, "shard": "cance
 assert gate(**{**ok, "game": "false", "shard": "failure"}) != 0 and gate(**{**ok, "game": "false", "shard": "cancelled"}) != 0
 assert gate(**{**ok, "changes": "failure", "shard": "skipped", "game": ""}) != 0, "a failed changes job fails tests"
 assert gate(**{**ok, "changes": "cancelled", "shard": "skipped", "game": ""}) != 0
-for k in ("ci", "tools", "console", "setup"):
+for k in ("tools", "console"):
     assert gate(**{**ok, k: "failure"}) != 0 and gate(**{**ok, k: "skipped"}) != 0, f"{k} must still gate"
+assert gate(**{**ok, "reuse": "failure"}) != 0, "a failed reuse job fails tests"
+assert gate(**{**ok, "reused": "true", "shard": "skipped", "tools": "skipped", "console": "skipped"}) == 0, "reused tree: green without running the jobs"
+assert gate(**{**ok, "reused": "true", "reuse": "failure"}) != 0, "reused needs the reuse job to succeed"
 print("ok tests.yml: shard if:, tests gate for every shard/changes combination")

@@ -318,6 +318,11 @@ def points_by_caller(t0, t1):
 GQL_ALARM_PER_H = 1500     # #2291: GraphQL calls in the last hour above which the alarm fires
 GQL_ALARM_FILE = RUNS / "gh_gql_alarm.json"
 
+def _gql_last(f):
+    """#2566: when the GraphQL alarm last fired (.runs/gh_gql_alarm.json); 0 when unknown."""
+    try: return json.loads(Path(f).read_text(encoding="utf-8")).get("at", 0)
+    except (OSError, ValueError): return 0
+
 def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=3600):
     """#2291: GraphQL calls of the last hour above `limit` -> ONE alarm (console + push through alerts.raise_alarm) naming the top caller, then silent for
     `every_s`. Returns the alarm text, or '' (below the limit, or already told this hour). `tell(text)` is injectable (tests)."""
@@ -328,8 +333,7 @@ def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=36
     n = sum(by.values())
     if n <= limit: return ""
     f = Path(state) if state else GQL_ALARM_FILE
-    try: last = json.loads(f.read_text(encoding="utf-8")).get("at", 0)
-    except (OSError, ValueError): last = 0
+    last = _gql_last(f)
     if now - last < every_s: return ""
     try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps({"at": now}), encoding="utf-8")
     except OSError: pass

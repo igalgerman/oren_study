@@ -131,7 +131,7 @@ def pr_live(pr, repo=None):
 
 def stale_reason(live, head):
     """Pure (#1389): why a merge-ok question for `head` must not be asked / stay open: '' = still valid, None = the PR was unreadable (decide nothing, retry)."""
-    if not live: return None
+    if not isinstance(live, (tuple, list)) or len(live) != 2 or not all(isinstance(x, str) for x in live): return None     # #2560: a string/odd read = unreadable
     state, now = live
     if state != "OPEN": return f"PR is {state.lower()}"
     return "" if now == head else f"PR head moved to {now[:7]}"
@@ -149,13 +149,20 @@ def retire_stale(open_qs, live, mark, carried=None):
     live(pr, repo) -> (state, head)|None. -> the retired keys."""
     out = []
     for q in open_qs or []:
-        mk = mark_of(q.get("text")) if is_merge_ok(q.get("text")) else None
-        if not mk: continue
-        u = URL_RE.search(q.get("text") or "")
-        lv = live(mk[0], u[1] if u else None)
-        if lv and lv[0] == "OPEN" and mk[1] in chain(mk[0], lv[1], carry_map() if carried is None else carried): continue      # #1784: carried forward (PR files unchanged): still the live question
-        why = stale_reason(lv, mk[1])
-        if why and mark(q["key"], f"retired: {why}"): out.append(q["key"])
+        if not isinstance(q, dict) or not isinstance(q.get("text"), str): continue      # #2560: a string where an object is expected: skip it, never raise
+        try:
+            mk = mark_of(q["text"]) if is_merge_ok(q["text"]) else None
+            if not mk: continue
+            u = URL_RE.search(q["text"])
+            lv = live(mk[0], u[1] if u else None)
+            why = stale_reason(lv, mk[1])
+            if why is None: continue
+            if not why: continue
+            if lv[0] == "OPEN" and mk[1] in chain(mk[0], lv[1], carry_map() if carried is None else carried): continue      # #1784: carried forward (PR files unchanged): still the live question
+            if mark(q["key"], f"retired: {why}"): out.append(q["key"])
+        except Exception as e:
+            try: import owner_q as OQ; OQ._log(f"retire_stale {q.get('key')}: {type(e).__name__}: {e}")
+            except Exception: pass
     return out
 
 def closed_stale(card, cs):

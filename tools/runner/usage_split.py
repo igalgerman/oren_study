@@ -5,12 +5,11 @@ The week meter (usage_hist `week`) is the whole account. The last 24 h of its mo
   - owner_pc: the owner's own other Claude sessions on this PC (entity 'other' and 'other/sub:*': a transcript no control prompt, name,
     tab or worktree claims);
   - unexplained: what the meter moved beyond both (use outside this PC, or not recorded). It is a LOWER bound.
-Tokens -> points needs one factor K = units per week-point. No outside use is ever negative, so the day with the MOST units per point is the
-closest to pure system use: K = the maximum of units/burn over the saved days (.runs/usage_calib.json, last 21 days, days with burn >= MIN_BURN).
+Tokens -> points needs one factor K = units per week-point. No outside use is ever negative, so the typical day is a robust estimate (the max let one odd day set K): K = the MEDIAN of units/burn over the saved days (#2579; was the max) (.runs/usage_calib.json, last 21 days, days with burn >= MIN_BURN).
 A K from fewer than MIN_DAYS days is "calibrating": the split then shows only shares of the recorded use. Config `usage_units_per_pct`
 (> 0) overrides K. coverage(): the control roles that have a recorded session but no row in 24 h are named, so a hole is visible before the
 unexplained part is trusted. Pure functions; file IO only in calibrate_file()/load()."""
-import json, os, time
+import json, os, statistics, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +31,7 @@ def units_per_pct(samples, override=None):
         if override and float(override) > 0: return float(override), None
     except (TypeError, ValueError): pass
     ratios = [u / b for u, b in (v for v in (samples or {}).values() if isinstance(v, (list, tuple)) and len(v) == 2) if b >= MIN_BURN and u > 0]
-    return (max(ratios) if ratios else None), len(ratios)
+    return (statistics.median(ratios) if ratios else None), len(ratios)      # #2579: the median, not the max (one low-outside-use day inflated K and the projection)
 
 def add_sample(samples, day, units, burn, keep=KEEP_DAYS):
     """pure: the day's newest sample replaces the older one of the same day; only the last `keep` days stay; no burn = unchanged."""

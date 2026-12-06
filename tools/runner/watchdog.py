@@ -456,8 +456,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
         if R.FileLock("recover").held_by_other(): return
     except Exception: pass
     f = R.RUNS / "control_state.json"
-    try: state = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError): state = {}
+    state = read_state(f)
     plan, state = recover.control_plan(state, ts, now)
     if not plan and recover.missing_control(ts) and (recheck or reread is not None):
         (sleep or time.sleep)(CONTROL_RECHECK_S)      # #935: tick length made 'two checks' ~5 min; the 2nd check is one `hc ls` after the grace
@@ -504,8 +503,7 @@ def orphan_tick(rts):
     if not any("in-progress" in i["labels"] for i in issues): return
     live = {int(m[1]) for t in rts if t.get("state") == "live" and (m := re.fullmatch(r"run-(\d+)", t.get("name") or ""))}
     f = R.RUNS / "orphans_seen.json"
-    try: seen = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError): seen = {}
+    seen = read_state(f)
     import lanes
     got = R.orphan_resumes(issues, live, R.resume_lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
@@ -873,6 +871,11 @@ def alarms_once(now=None):
     return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish, off) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
+def read_state(path, default=None):
+    """#2566: the one reader of the small on-disk state files of the watchdog ticks (a missing or torn file = the default)."""
+    try: return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {} if default is None else default
+
 FINISH_STATE = R.RUNS / "finish_alarm.json"   # on disk: a watchdog restart must not resend it
 
 def load_finish_state(path=None):
@@ -914,10 +917,26 @@ def starve_tick(now=None):
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"starve tick failed: {e!r}")
 
+_nightly = {}
+def nightly_ci_tick(now=None):
+    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator and Slack + Dot. Never raises."""
+    try:
+        import nightly_ci_watch
+        def get(path):
+            rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
+            try: return json.loads(out) if rc == 0 else None
+            except ValueError: return None
+        def say(t):
+            alarm("NIGHTLY-CI", "tests-nightly", t)
+            import dot_digest; dot_digest.slack_post(R.run, t)      # the same Slack + Dot path as the idle alarm
+        nightly_ci_watch.tick(_nightly, get, say, now)
+    except Exception as e: log(f"nightly ci tick failed: {e!r}")
+
 def alarm_tick():
     """Every 10 min: idle alarms to the orchestrator (+ watchdog.log); the same alarm at most once an hour (finish: #376)."""
     now = time.time()
     starve_tick(now)
+    nightly_ci_tick(now)
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []
@@ -1204,7 +1223,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
@@ -1576,8 +1595,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
-    try: seen = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError): seen = {}
+    seen = read_state(path)
     todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
     for pr, n, sha in todo:
         seen[str(pr)] = sha
@@ -1868,7 +1886,10 @@ def progress_signals(cache, busy, lanes):
     try: hold = R.gov_hold(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")), now)   # #1491: 0 lanes on purpose -> the real rule + the expected resume time
     except (OSError, ValueError): hold = None
     import progress_alarm as PA
-    s = {"gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes,
+    try: _gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): _gv = {}
+    import progress_alarm as PA
+    s = {"auto_limit0": PA.auto_limit0(_gv), "gov_hold": hold, "stop": canary.gov_stop(), "frozen": freeze.is_frozen(R.RUNS), "all_busy": lanes > 0 and busy >= lanes,
          "tester_wait": PA.waiting_testers(R.RUNS)}      # #1396: runs that wait for their tester
     try: s["beat_age_s"] = now - int((R.RUNS / "watchdog.beat").read_text(encoding="utf-8"))
     except (OSError, ValueError): s["beat_age_s"] = None
@@ -1940,6 +1961,12 @@ def main_idle_tick():
     r = main_idle.run(R, log, lambda t: alarm("MAIN-IDLE", "tests", t))
     if r == "alarmed": log("main_idle_tick: alarmed")
 
+def pool_wait_tick():
+    """#2468: job wait p90 over pool_wait_p90_min for pool_wait_for_min -> ONE alarm (Slack dot, no owner mention + orchestrator). Own step (#445)."""
+    import pool_wait; importlib.reload(pool_wait)
+    r = pool_wait.run(R, log, lambda t: alarm("POOL-WAIT", "runners", t))
+    if r == "alarm": log("pool_wait_tick: alarmed")
+
 def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
     import live_check, ghcache; importlib.reload(live_check)
@@ -1992,8 +2019,7 @@ def game_health_weekly_tick():
     import game_health_weekly as GW, alerts; importlib.reload(GW)
     f = R.RUNS / "game_health_weekly.json"      # done_slot, last_drop and the alarm week survive a watchdog restart
     if not _ghw:
-        try: _ghw.update(json.loads(f.read_text(encoding="utf-8")))
-        except (OSError, ValueError): pass
+        _ghw.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # the headless run takes minutes, never on the watchdog thread
     r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log)
     if r != "gate":
@@ -2006,8 +2032,7 @@ def game_retro_tick():
     import game_retro as GR, health_act, alerts; importlib.reload(GR)
     f = R.RUNS / "game_retro.json"
     if not _gr:
-        try: _gr.update(json.loads(f.read_text(encoding="utf-8")))
-        except (OSError, ValueError): pass
+        _gr.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # #2434: the headless run takes minutes, never on the watchdog thread
     r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log)
     if r != "gate":
@@ -2020,8 +2045,7 @@ def report_registry_tick():
     import report_registry as RG, health_act, alerts; importlib.reload(RG)
     f = R.RUNS / "report_registry.json"
     if not _rr:
-        try: _rr.update(json.loads(f.read_text(encoding="utf-8")))
-        except (OSError, ValueError): pass
+        _rr.update(read_state(f))
     r = RG.tick(time.time(), _rr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), runs=R.RUNS, log=log)
     if r != "gate":
         try: f.write_text(json.dumps(_rr), encoding="utf-8")
@@ -2050,8 +2074,7 @@ def slack_bridge_tick():
     _slack["last"] = time.time()
     import slack_bridge as SB, slack_io as SI; importlib.reload(SB); importlib.reload(SI)
     sp = R.RUNS / "slack_bridge_watch.json"
-    try: st = json.loads(sp.read_text(encoding="utf-8"))
-    except (OSError, ValueError): st = {}
+    st = read_state(sp)
     beat = SI.read_beat()
     def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
     def code_ts():   # #2008: commit time of the newest main commit touching the bridge's files
