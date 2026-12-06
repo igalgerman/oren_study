@@ -824,7 +824,8 @@ function cmpTask(z){return (wrap,done)=>{const x=fromFEN(z.a),y=fromFEN(z.b),sq=
 function runCompare(back){lesson(CMP.id,CMP.name,COMPARE.map(cmpTask),back,{done:CMP.done,again:()=>runCompare(back),coach:CMP_TXT.story});}
 const CMPACT={id:CMP.id,name:CMP.name,icon:()=>piece('B'),noMenu:1,run:runCompare,avail:()=>ok2('chess-open')};
 const RPL_TXT={name:'נְנַסֶּה שׁוּב',ask:'הִנֵּה מָקוֹם מֵהַמִּשְׂחָק שֶׁלְּךָ. אֵיזֶה מַהֲלָךְ אַתָּה בּוֹחֵר עַכְשָׁו?',same:'יָפֶה! זֶה בְּדִיּוּק הָרַעְיוֹן שֶׁל הֶחָבֵר.',other:'רַעְיוֹן טוֹב! הֶחָבֵר חָשַׁב עַל מַהֲלָךְ אַחֵר. הוּא מְסֻמָּן בְּחֵץ יָרֹק.'};
-function runReplay(back){const tp=ST().tp;if(!tp)return back&&back();O.setScreen('sTal','valley',back);T.hudT(RPL_TXT.name);const sc=$('#sTal');sc.innerHTML='';const wrap=h('div','tq cz');sc.appendChild(wrap);
+function runReplay(back){const tp=ST().tp;O.setScreen('sTal','valley',back);T.hudT(RPL_TXT.name);const sc=$('#sTal');sc.innerHTML='';const wrap=h('div','tq cz');sc.appendChild(wrap);
+  if(!tp){const t='אֵין עֲדַיִן מָקוֹם לְנַסּוֹת שׁוּב. נְשַׂחֵק מִשְׂחָק וְנִרְאֶה!';prompt(wrap,t);coach(t);const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);back&&back();};wrap.appendChild(bt);CUR={replay:true,none:true,el:wrap,solve:()=>{}};return;}
   const p=fromFEN(tp.fen);let moved=false;prompt(wrap,RPL_TXT.ask);coach(RPL_TXT.ask);const msg=note(wrap);const el=boardEl(null);wrap.appendChild(el);
   const mv=mover(el,()=>p,{dots:true,locked:()=>moved,onMove:m=>{if(!m){sfx.no();mv.draw();return;}moved=true;sfx.pop(2);const same=m.f===tp.f&&m.t===tp.t;mv.draw();
     msg.textContent=same?RPL_TXT.same:RPL_TXT.other;coachSay(msg.textContent);if(!same)hintArrow(el,tp.f,tp.t);

@@ -11990,7 +11990,8 @@ function cmpTask(z){return (wrap,done)=>{const x=fromFEN(z.a),y=fromFEN(z.b),sq=
 function runCompare(back){lesson(CMP.id,CMP.name,COMPARE.map(cmpTask),back,{done:CMP.done,again:()=>runCompare(back),coach:CMP_TXT.story});}
 const CMPACT={id:CMP.id,name:CMP.name,icon:()=>piece('B'),noMenu:1,run:runCompare,avail:()=>ok2('chess-open')};
 const RPL_TXT={name:'נְנַסֶּה שׁוּב',ask:'הִנֵּה מָקוֹם מֵהַמִּשְׂחָק שֶׁלְּךָ. אֵיזֶה מַהֲלָךְ אַתָּה בּוֹחֵר עַכְשָׁו?',same:'יָפֶה! זֶה בְּדִיּוּק הָרַעְיוֹן שֶׁל הֶחָבֵר.',other:'רַעְיוֹן טוֹב! הֶחָבֵר חָשַׁב עַל מַהֲלָךְ אַחֵר. הוּא מְסֻמָּן בְּחֵץ יָרֹק.'};
-function runReplay(back){const tp=ST().tp;if(!tp)return back&&back();O.setScreen('sTal','valley',back);T.hudT(RPL_TXT.name);const sc=$('#sTal');sc.innerHTML='';const wrap=h('div','tq cz');sc.appendChild(wrap);
+function runReplay(back){const tp=ST().tp;O.setScreen('sTal','valley',back);T.hudT(RPL_TXT.name);const sc=$('#sTal');sc.innerHTML='';const wrap=h('div','tq cz');sc.appendChild(wrap);
+  if(!tp){const t='אֵין עֲדַיִן מָקוֹם לְנַסּוֹת שׁוּב. נְשַׂחֵק מִשְׂחָק וְנִרְאֶה!';prompt(wrap,t);coach(t);const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);back&&back();};wrap.appendChild(bt);CUR={replay:true,none:true,el:wrap,solve:()=>{}};return;}
   const p=fromFEN(tp.fen);let moved=false;prompt(wrap,RPL_TXT.ask);coach(RPL_TXT.ask);const msg=note(wrap);const el=boardEl(null);wrap.appendChild(el);
   const mv=mover(el,()=>p,{dots:true,locked:()=>moved,onMove:m=>{if(!m){sfx.no();mv.draw();return;}moved=true;sfx.pop(2);const same=m.f===tp.f&&m.t===tp.t;mv.draw();
     msg.textContent=same?RPL_TXT.same:RPL_TXT.other;coachSay(msg.textContent);if(!same)hintArrow(el,tp.f,tp.t);
@@ -15745,7 +15746,7 @@ const G={T:{
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
  'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
- 'chess-world':'לָלֶכֶת בַּדֶּרֶךְ שֶׁל עוֹלַם הַשַּׁחְמָט','chess-daily':'לִפְתֹּר חִידַת שַׁחְמָט מִפֶּרֶק שֶׁכְּבָר לָמַדְנוּ','chess-practice':'לְתַרְגֵּל מַצָּב קָטָן בַּשַּׁחְמָט','chess-duo':'לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא, תּוֹר אַחַר תּוֹר','chess-safe':'לִבְדֹּק שֶׁהַכְּלִי שֶׁלִּי בָּטוּחַ',
+ 'chess-world':'לָלֶכֶת בַּדֶּרֶךְ שֶׁל עוֹלַם הַשַּׁחְמָט','chess-daily':'לִפְתֹּר חִידַת שַׁחְמָט מִפֶּרֶק שֶׁכְּבָר לָמַדְנוּ','chess-practice':'לְתַרְגֵּל מַצָּב קָטָן בַּשַּׁחְמָט','chess-duo':'לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא, תּוֹר אַחַר תּוֹר','chess-safe':'לִבְדֹּק שֶׁהַכְּלִי שֶׁלִּי בָּטוּחַ','chess-compare':'לִמְצֹא מָה הִשְׁתַּנָּה בֵּין שְׁנֵי לוּחוֹת','chess-replay':'לְנַסּוֹת שׁוּב מַצָּב מֵהַמִּשְׂחָק',
  /* building */
  'blk-plan':'לִבְנוֹת לְפִי תָּכְנִית','blk-count':'לִסְפֹּר קֻבִּיּוֹת, גַּם כָּאֵלֶּה שֶׁלֹּא רוֹאִים','blk-mirror':'לִבְנוֹת כְּמוֹ בְּמַרְאָה',
  'blk-view':'אֵיךְ דָּבָר נִרְאֶה מִלְמַעְלָה וּמִקָּדִימָה','blk-free':'לְתַכְנֵן וְלִבְנוֹת בְּעַצְמְךָ',
