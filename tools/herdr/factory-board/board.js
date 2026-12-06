@@ -73,27 +73,28 @@ function agentRows(agents, lanes, b) {
   })
   for (const n of lanes.issues || []) {
     const r = run.get(n)
-    rows.push({ kind: 'agent', name: `worker #${n}`, project: (r && r.project) || null, pill: pill('running', 'run'), rank: 0, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n), nolink: '' })
+    const m = (r && RUN_PILL[r.state]) || RUN_PILL.running   // #2645: a lane parked on CI or a review shows that word, not 'running'
+    rows.push({ kind: 'agent', name: `worker #${n}`, project: (r && r.project) || null, pill: pill(m[0], m[1]), rank: m[1] === 'run' ? 0 : 1, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n), nolink: '' })
   }
   return rows.map((r, i) => [r, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0])
 }
 
 function trend(today, yest) { return today > yest ? `up from ${yest}` : today < yest ? `down from ${yest}` : 'same as yesterday' }
 
-function headlineOf(b) {
-  const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : 0
-  if (!isN(q)) return A ? { text: pl(A, 'alarm') + ' open', tone: 'stuck', answer: null } : { text: 'No question data', tone: 'unknown', answer: null }
+function headlineOf(b) {   // #2645: the headline counts only what the owner must act on (questions); agent alarms are a separate line (`note`)
+  const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length + (b.main_ci === 'fail' ? 1 : 0) : 0
+  const note = A ? `${pl(A, 'agent alarm')}: not for you, the agents handle them` : ''
+  if (!isN(q)) return { text: 'No question data', tone: 'unknown', answer: null, note }
   const first = Array.isArray(b.owner_qs) && b.owner_qs[0] && typeof b.owner_qs[0].url === 'string' ? b.owner_qs[0].url : ''
-  const qt = q === 1 ? '1 question waits for you' : `${q} questions wait for you`, at = pl(A, 'alarm') + ' open'
-  return { text: q === 0 && !A ? 'Nothing needs you' : q === 0 ? `Needs you: ${at}` : A ? `${qt}, ${at}` : qt, tone: q > 0 ? 'need' : A ? 'stuck' : 'plain',
-    answer: q > 0 && first.startsWith('https://') ? first : null }
+  return { text: q === 0 ? 'Nothing needs you' : q === 1 ? '1 question waits for you' : `${q} questions wait for you`, tone: q > 0 ? 'need' : 'plain',
+    answer: q > 0 && first.startsWith('https://') ? first : null, note }
 }
 
 // #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
 // Red (tone 'stuck') only for a problem; a missing value is the word 'n/a' in the unknown tone, never green or red.
 function tilesOf(b) {
   const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
-  const need = isN(q) ? q + (A || 0) : A
+  const need = isN(q) ? q : null   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
   const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
   const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-12)
   const na = { value: 'n/a', tone: 'unknown' }
@@ -101,13 +102,13 @@ function tilesOf(b) {
   const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
   const weekT = tile('week', 'Week', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
   const busy = p && isN(p.busy) ? p.busy : null
-  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : '', subTone: 'need' })
+  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : isN(p.express) && p.express > 0 ? `+${p.express} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
   const m = T && Array.isArray(T.merged) && isN(T.merged[0]) && isN(T.merged[1]) ? T.merged : null
   const dif = m ? m[0] - m[1] : 0
   const prsT = tile('prs', 'PRs today', m && Array.isArray(b.prs) ? { value: `${m[0]}/${b.prs.length}`, tone: 'plain', sub: 'merged/open', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : na)
   const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
   const creditT = tile('credit', 'Credit', bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
-  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '' } : na)
+  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '', opens: 'needs' } : na)
   return [needsT, weekT, lanesT, prsT, creditT, ciT]
 }
 
@@ -136,6 +137,7 @@ function projectsOf(b, rows) {
       else if (q == null && b.moving == null) pillv = pill('unknown', 'unknown')
       else pillv = pill('waiting', 'quiet')
     } else pillv = p.prs == null ? pill('unknown', 'unknown') : R > 0 ? pill('running', 'run') : pill('waiting', 'quiet')
+    if (!tip && pillv.text === 'waiting') tip = 'no agent is working on this project right now'   // #2645: a row says what it means
     return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta }
   })
 }
@@ -149,11 +151,13 @@ function foldBodies(b, rows, now, hist) {
   if (q !== 0) { nBody.push(head('Questions for you'))
     if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: 'No question data.', tone: 'unknown' })
     else for (const x of b.owner_qs) nBody.push(questionRow(x)) }
-  if (M == null || M.length) { nBody.push(head('Alarms'))
+  const ciRed = b.main_ci === 'fail'   // #2645: a red main CI is one more agent alarm, with its check and its action
+  const nA = M == null ? null : M.length + (ciRed ? 1 : 0)
+  if (M == null || nA) { nBody.push(head('Agent alarms (the agents handle these; not questions for you)'))
     if (M == null) nBody.push({ kind: 'line', text: 'No alarm data.', tone: 'unknown' })
-    else for (const a of M) nBody.push(alarmRow(a, b)) }
+    else { for (const a of M) nBody.push(alarmRow(a, b)); if (ciRed) nBody.push(ciRow(b)) } }
   const needsSummary = [q == null ? unk('no question data') : seg(pl(q, 'question'), q === 0 ? 'dim' : 'need'), seg(', ', 'mute'),
-    M == null ? unk('no alarm data') : seg(pl(M.length, 'alarm'), M.length ? 'stuck' : 'dim')]
+    nA == null ? unk('no alarm data') : seg(pl(nA, 'agent alarm'), nA ? 'stuck' : 'dim')]
   // Agents
   const R = rows ? rows.filter(r => r.pill.tone === 'run').length : null
   const aBody = rows == null ? [{ kind: 'line', text: 'No agent data.', tone: 'unknown' }] : rows.length ? rows : [none('No agents.')]
@@ -190,7 +194,7 @@ function foldBodies(b, rows, now, hist) {
   else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
   if (b.plan && isN(b.plan.allowed)) {
     const rule = (String(b.plan.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
-    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
+    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${isN(b.plan.express) && b.plan.express > 0 ? ` + ${b.plan.express} express` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
   }
   const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]
   // Today
@@ -241,7 +245,7 @@ function foldBodies(b, rows, now, hist) {
 }
 
 // #1233 owner round: the running tasks (cloud lanes) on the first screen: '#n title', a state pill, a link (the PR once there is one). Six rows, then 'N more running'.
-const RUN_PILL = { running: ['running', 'run'], review: ['in review', 'run'], ci: ['in CI', 'run'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
+const RUN_PILL = { running: ['running', 'run'], review: ['in review', 'run'], ci: ['waiting for CI', 'quiet'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
 function runningOf(b) {
   const r = b.running
@@ -256,21 +260,31 @@ function runningOf(b) {
 
 // #1413: what each usage alarm means in plain words and what to do; the board never invents numbers, it adds the governor's own when it has them
 const ALARMS = {
-  OVERUSE: ['the week is on course to run out before it resets', 'lower governor_ceiling or park low-priority issues; nothing is stopped by this alarm itself'],
-  UNDERUSE: ['the week budget will be left over unused', 'add ready issues so more lanes can run'],
-  BEHIND: ['work is running slower than the week needs', 'add ready issues or more lanes'],
-  IDLE: ['some lanes are free while ready issues wait', 'check that the pass runs; issues parked on purpose or blocked do not count as ready'],
-  STOPPED: ['nothing is running while ready issues wait', 'check the governor line and the pass'],
-  SPLIT: ['the game project shows fewer issues than the open game-labelled ones', 'check the labels core / game of the open issues (board.json split_check lists the ones filed on the wrong side)'],
-  STALE: ['the usage reading is old, so lanes hold or drop to the floor', 'check that the herdr panel is open and writing usage.json'],
-  'PLAN CHANGED': ['the usage buckets changed', 'nothing is needed, the governor re-plans by itself'] }
+  OVERUSE: ['the week is on course to run out before it resets', 'lower governor_ceiling or park low-priority issues; nothing is stopped by this alarm itself', true],
+  UNDERUSE: ['the week budget will be left over unused', 'add ready issues so more lanes can run', true],
+  BEHIND: ['work is running slower than the week needs', 'add ready issues or more lanes', true],
+  IDLE: ['some lanes are free while ready issues wait', 'check that the pass runs; issues parked on purpose or blocked do not count as ready', true],
+  STOPPED: ['nothing is running while ready issues wait', 'check the governor line and the pass', true],
+  SPLIT: ['the game project shows fewer issues than the open game-labelled ones, or open issues name the game folder without a core / game label', 'put the label core or game on those issues', false],
+  'LANES OVER': ['more lanes work than the governor allows', 'the orchestrator checks which lane should not run; nothing for you', false],
+  STALE: ['the usage reading is old, so lanes hold or drop to the floor', 'check that the herdr panel is open and writing usage.json', true],
+  'PLAN CHANGED': ['the usage buckets changed', 'nothing is needed, the governor re-plans by itself', true] }
+// #2645: ONE week projection (the governor's lane plan, plan.projected) with its basis; the alarm never shows a second number.
 function alarmRow(a, b) {
-  const [what, todo] = ALARMS[String(a.name).toUpperCase()] || ['an alarm is on', 'see the watchdog log']
-  const pl_ = b.plan && isN(b.plan.projected) && /^OVERUSE$/i.test(a.name) ? ` (week projected at ${b.plan.projected}% by the lane plan)` : ''
-  const diff = /^OVERUSE$/i.test(a.name) ? ' The lane plan can differ: it uses fixed estimates when the week moved less than 3 points in 6 hours, while this alarm used a measured burn.' : ''
+  const key = String(a.name).toUpperCase(), known = ALARMS[key]
+  const [what, todo, usage] = known || [`${lowerFirst(a.name)}: no plain text is written for this alarm yet`, 'nothing for you; the orchestrator checks it (see the watchdog log)', false]
+  const P = b.plan && isN(b.plan.projected) ? b.plan.projected : null, wk = b.usage && isN(b.usage.week) ? b.usage.week : null
+  const proj = key === 'OVERUSE' || key === 'UNDERUSE' || key === 'BEHIND' ? (P != null ? ` The week is at ${wk != null ? wk + '%' : 'an unknown number'} now and projected at ${P}% by its end (the governor's lane plan: the pace so far, the same number it plans lanes with).` : ' No projection is available right now.') : ''
+  const cause = key === 'LANES OVER' && a.why ? ` (${a.why})` : key === 'SPLIT' && b.split_check && Array.isArray(b.split_check.mismatch) && b.split_check.mismatch.length ? ` (issues ${b.split_check.mismatch.slice(0, 5).map(n => '#' + n).join(', ')})` : ''
   const since = a.since ? `since ${a.since}${isN(a.age_min) ? ` (last sent ${a.age_min} min ago; it repeats every 3 h, so the cause may be older)` : ''}` : ''
-  return { kind: 'alarm', mark: MARK.stuck, text: `Usage alarm ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '', what: `${what[0].toUpperCase()}${what.slice(1)}${pl_}.`,
-    detail: since, todo: `What to do: ${todo}.${diff}` }
+  return { kind: 'alarm', mark: MARK.stuck, text: `${usage ? 'Usage alarm' : 'Alarm'} ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '', what: `${what[0].toUpperCase()}${what.slice(1)}${cause}.${proj}`,
+    detail: since, todo: `What to do: ${todo}.` }
+}
+// #2645: main CI red = the check that failed, and what to do
+function ciRow(b) {
+  const run = b.main_ci_run ? String(b.main_ci_run) : null
+  return { kind: 'alarm', mark: MARK.stuck, text: 'Main CI is red', since: '', what: run ? `The check "${run}" failed on main.` : 'A check failed on main (its name is not known).', detail: '',
+    todo: 'What to do: open the run on GitHub. An outside cause (a quota, an outage) clears by itself on the next run; a code failure gets a fix issue from the orchestrator. Nothing for you.' }
 }
 const ageMin = (now, at) => Math.round((now - at) / 60)
 
