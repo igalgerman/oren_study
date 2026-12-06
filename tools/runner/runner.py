@@ -4222,6 +4222,9 @@ def mech_update(pr, br, log=None):
                     import merge_ok
                     if merge_ok.carry(pr, old_head, new): log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
             except Exception as e: log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
+        if new and not rc and old_head:
+            try: import review_log; review_log.carry(pr, old_head, new, RUNS)      # #2644: a main-only merge keeps the Opus review of the old head
+            except Exception: pass
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
         log_to(log, "[runner] #840 " + line)
         if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
@@ -4301,6 +4304,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
                 disable_auto(pr, log)
                 return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
             log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
+            try: import review_log; review_log.carry(pr, sha, cur, RUNS)      # #2644
+            except Exception: pass
             sha = cur
         timeout_s = int(CFG.get("ci_timeout_minutes", 60)) * 60
         res = ci_merge(get_checks, rerun, merge, time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,

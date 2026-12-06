@@ -79,4 +79,11 @@ assert HS.merged_by(ev, 50, 200, True) == 1.0 and HS.merged_by(ev, 50, 200, Fals
 p = Path(tempfile.mkdtemp()) / "s.py"; p.write_text("print('hi')\n", encoding="utf-8")
 t = G.todo_title(p, "T"); assert "needs you: gate cannot run it:" in t and "--check" in t, t
 p.write_text("print(token)\n", encoding="utf-8"); assert "needs you: gate cannot run it: a secret shown or sent" in G.todo_title(p, "T")
+# --- a main-only merge keeps the Opus review (carry); a head with other commits does not
+L.record(20, H1, "opus", "medium", "review", "pass"); assert not L.opus_pass(20, H2)
+assert L.carry(20, H1, H2) and L.opus_pass(20, H2) and not L.carry(20, H1, H2)          # copied once, idempotent
+H3 = "c" * 40; assert not L.carry(20, "d" * 40, H3) and not L.opus_pass(20, H3)          # old head not reviewed: nothing carried
+L.record(21, H1, "sonnet", "medium", "review", "pass"); assert not L.carry(21, H1, H2) and not L.opus_pass(21, H2)   # a Sonnet review is never carried into an Opus pass
+assert L.opus_pass(20, H2) and not L.opus_pass(20, H3)                                   # a non-main commit (never carried) is still refused -> approver
+assert [r for r in L.rows() if r.get("kind") == "carry"][0]["carried_from"] == H1
 print("ok #2644 auto-merge by review model")

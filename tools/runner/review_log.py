@@ -41,6 +41,19 @@ def opus_pass(pr, head, runs=None):
     return any(r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES
                and qualifies(r.get("model"), r.get("effort")) for r in rows(runs))
 
+def carry(pr, old, new, runs=None):
+    """A head that is ONLY a merge of main on top of a reviewed head counts as reviewed (#344): copy the old head's qualifying PASS row to the new head
+    (kind review, same model + effort, `carried_from`). Only when the old head has one; the caller proves the move is main-only. -> True when a row was written."""
+    if not old or not new or old == new or opus_pass(pr, new, runs) or not opus_pass(pr, old, runs): return False
+    src = [r for r in rows(runs) if r.get("pr") == int(pr) and r.get("head") == old and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES and qualifies(r.get("model"), r.get("effort"))][-1]
+    return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs) and _mark_carried(pr, new, old, runs)
+
+def _mark_carried(pr, new, old, runs):
+    try:
+        with open(_runs(runs) / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(time.time()), "pr": int(pr), "head": new, "kind": "carry", "carried_from": old}) + "\n")
+        return True
+    except OSError: return False
+
 def opus_pass_share(prs_heads, runs=None):
     """(n with an Opus medium+ PASS, n total) for [(pr, head)] pairs: the 'last 30 merged PRs' report."""
     return sum(1 for p, h in prs_heads if opus_pass(p, h, runs)), len(prs_heads)
