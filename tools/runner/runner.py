@@ -2042,6 +2042,7 @@ def issue_over(n, since, run_=None):
 
 _FRESH = {}   # #364: file -> the newest loaded copy of that module
 _FRESH_FAILED = {}   # #378: file -> the mtime whose copy failed to load (logged once)
+_MISMATCH_RETRIED = set()   # #2591: issues already retried once after a TypeError-like mismatch
 _FRESH_LOCK = threading.RLock()   # #289: the lane threads of the one poller share these maps
 
 def _file_mtime(m):
@@ -2084,7 +2085,7 @@ def _fresh(mod, log=None):
     if log: log(f"fresh: reloaded {Path(f).name} (a merged fix applies to this run now)")
     return new
 
-def fresh_group(mods, log=None):
+def fresh_group(mods, log=None, force=False):
     """#1195: modules that call each other (budget <- ghcache <- remote) reload TOGETHER: one changed file reloads the whole
     group in the given order (dependencies first), so a new ghcache never runs with an old budget. -> the newest copies.
     A failed reload keeps the old copies of ALL (retried when a file changes again)."""
@@ -2092,7 +2093,7 @@ def fresh_group(mods, log=None):
         cur = [_FRESH.get(getattr(m, "__file__", None), m) for m in mods]
         for m in cur:
             if getattr(m, "_loaded_mtime", None) is None and _file_mtime(m) is not None: m._loaded_mtime = _file_mtime(m)
-        if all(_file_mtime(m) == getattr(m, "_loaded_mtime", None) for m in cur): return cur
+        if not force and all(_file_mtime(m) == getattr(m, "_loaded_mtime", None) for m in cur): return cur
         import importlib
         done = []
         try:
@@ -2106,10 +2107,50 @@ def fresh_group(mods, log=None):
         if log: log(f"fresh: reloaded {', '.join(Path(m.__file__).name for m in done)} together")
         return done
 
-def fresh_remote():
-    """#364: the status helpers (remote.py, and ghcache.py + budget.py under it) as they are on disk now, reloaded together (#1195)."""
+def _local_imports(m):
+    """#2591: the loaded tools/runner modules that module m imports (top level and inside functions), by its source."""
+    import ast
+    try: here = Path(m.__file__).resolve().parent; tree = ast.parse(Path(m.__file__).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError, TypeError, AttributeError): return []
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import): names |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level: names.add(node.module.split(".")[0])
+    out = []
+    for n in sorted(names):
+        d = sys.modules.get(n); f = getattr(d, "__file__", None)
+        try:
+            if d is not None and f and Path(f).resolve().parent == here and Path(f).stem not in ("runner", "watchdog", "__main__"): out.append(d)
+        except OSError: pass
+    return out
+
+def reload_closure(roots, force=False):
+    """#2591: roots + every local module they import (transitively) that changed on disk since it was loaded, dependencies first.
+    A reloaded remote.py never meets an old ghauth.py (apply() got an unexpected keyword argument 'cfg')."""
+    order, seen = [], set()
+    def visit(m, root):
+        if id(m) in seen: return
+        seen.add(id(m))
+        for d in _local_imports(m): visit(d, False)
+        cur = _FRESH.get(getattr(m, "__file__", None), m)
+        if root or force or (getattr(cur, "_loaded_mtime", None) is not None and _file_mtime(cur) != cur._loaded_mtime): order.append(m)
+    for m in roots: visit(m, True)
+    order += [m for m in roots if m not in order]           # a root met first as somebody's dependency is still in, and last
+    return [m for m in order if m not in roots] + list(roots)
+
+def fresh_remote(force=False):
+    """#364: the status helpers (remote.py, and ghcache.py + budget.py under it) as they are on disk now, reloaded together (#1195)
+    with every module they import that changed in the same pull (#2591: ghauth with remote). force = a full reload (the one retry)."""
     import budget
-    return fresh_group([budget, ghcache, remote], log_line)[-1]
+    stamp_closure([budget, ghcache, remote])        # a module a new remote imports for the first time is seen from now on
+    return fresh_group(reload_closure([budget, ghcache, remote], force=force), log_line, force=force)[-1]
+
+def stamp_closure(roots):
+    """#2591 review: stamp every module in the reload closure of roots (not a hand-kept list: issue_rest, pr_read, doublework,
+    scrub ... too) with its mtime, so a later change of any of them is seen and reloads with its caller. Stamped ones keep theirs."""
+    for m in reload_closure(roots, force=True):
+        cur = _FRESH.get(getattr(m, "__file__", None), m)
+        if getattr(cur, "_loaded_mtime", None) is None and _file_mtime(cur) is not None: cur._loaded_mtime = _file_mtime(cur)
 
 def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
@@ -4464,6 +4505,8 @@ def process_locked(issue, where="local"):
 
         def save_session(s):                             # #134: FIX points go back to this cloud session; freeze reads it too
             (d / "remote.json").write_text(json.dumps({"session": s.get("session", ""), "url": s.get("url", "")}), encoding="utf-8")
+            try: import sos; sos.note_start(RUNS, True)   # #2595: a cloud worker session really started (clears the SOS same-error streak)
+            except Exception: pass
         def utc():
             return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         over = lambda: lane_stopped(n) or fresh_self().issue_over(n, started)   # #234: every wait loop ends the run when the issue is closed / PR merged; #289: or the watchdog stopped this lane
@@ -4790,6 +4833,15 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] transient {e!r}: retry next pass")
             return f"RETRY next pass: {e!r}"
+        if isinstance(e, (TypeError, AttributeError, ImportError, NameError)) and n not in _MISMATCH_RETRIED:
+            _MISMATCH_RETRIED.add(n)            # #2591: old and new modules mixed by a reload: one full reload and one retry, then blocked
+            try: fresh_remote(force=True)
+            except Exception as e2: log_line(f"mismatch full reload failed: {e2!r}")
+            settle_waiting(n, base0, resumed[0], fixed[0], "retry")
+            stat(n, lane, "retry")
+            set_labels(n, remove=["in-progress"])
+            log_to(log, f"[runner] {e!r}: modules out of step; full reload, retry next pass (#2591)")
+            return f"RETRY next pass: {e!r}"
         stat(n, lane, "blocked")
         try:                                    # full traceback in run.log: a bare FileNotFoundError(2, ...) names no file (#158)
             import traceback
@@ -4878,6 +4930,10 @@ def main():
         import lanes
         def done(n, res):
             log_line(f"{now()} #{n}: {res}")
+            try:
+                import sos
+                if sos.start_failed(res): sos.note_start(RUNS, False, res)   # #2595: refused / crashed / failed start (same text every time = SOS)
+            except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
         served = lanes.serve(RUNS, lambda i: process(i, "remote"), done)
@@ -5006,6 +5062,13 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         elif may_give_back(n, out, terms_()):        # could not start: give it back, log it, don't count it
             set_labels(n, remove=["in-progress"]); results.append((n, "not started (hc run failed)"))
         else: results.append((n, "not started (run already live)"))
+    try:                                           # #2595: the SOS rule reads these. A queued cloud pick is no start (the poller records its real start or failure);
+        import sos                                 # a lanes window that could not start, and every local run-<n> spawn, are
+        cloud_n = {c["number"] for c in cloud}
+        for n, r in results:
+            if r == "not started (run already live)" or (n in cloud_n and r == "started"): continue
+            sos.note_start(RUNS, r == "started", r)
+    except Exception: pass
     return results
 
 def dprint(*a):
@@ -5100,6 +5163,8 @@ def run_pass():
 
 for _m in (remote, ghcache, sys.modules[__name__]):     # #364: the code this run started with; fresh() reloads when a file is newer
     if getattr(_m, "_loaded_mtime", None) is None: _m._loaded_mtime = _file_mtime(_m)
+import budget as _budget
+stamp_closure([_budget, ghcache, remote])              # #2591 review: every module remote's reload can reach, stamped at import
 
 if __name__ == "__main__":
     sys.exit(main())

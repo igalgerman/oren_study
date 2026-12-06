@@ -3092,3 +3092,22 @@ try:
     assert W.push_idle_slack(["y"]) is True and "slack_io.py" in " ".join(map(str, _real[0])) and "dot" in _real[0] and "--as" in _real[0], _real
 finally: W.R.run = _w_run
 print("ok #2329 idle alarm pushed to Slack/Dot")
+
+# #2591: a TypeError-like mismatch at start: one full reload + retry next pass, the second time blocked
+_saved = {k: getattr(r, k) for k in ("gh", "run", "set_labels", "stat", "remove_worktree", "close_windows", "block", "set_where", "fresh_remote")}
+_did = []
+r.gh = lambda *a, **k: (0, ""); r.run = lambda *a, **k: (0, ""); r.stat = lambda *a, **k: None; r.set_where = lambda *a: None
+r.set_labels = lambda *a, **k: None; r.remove_worktree = lambda *a, **k: None; r.close_windows = lambda n: None
+r.block = lambda *a, **k: _did.append("block")
+r.fresh_remote = lambda force=False: _did.append(("reload", force))
+def _boom(*a, **k): raise TypeError("apply() got an unexpected keyword argument 'cfg'")
+_s_start = r.remote.start; r.remote.start = _boom; r._MISMATCH_RETRIED.discard(2591)
+try:
+    _r1 = r.process_locked({"number": 2591, "labels": ["pack"]}, "remote")
+    _r2 = r.process_locked({"number": 2591, "labels": ["pack"]}, "remote")
+finally:
+    for k, v in _saved.items(): setattr(r, k, v)
+    r.remote.start = _s_start; r._MISMATCH_RETRIED.discard(2591)
+    import shutil as _sh2; _sh2.rmtree(r.RUNS / "2591", ignore_errors=True)   # its run.log names the repo: test_repos scans tools/runner
+assert _r1.startswith("RETRY") and ("reload", True) in _did and _r2.startswith("BLOCKED") and _did.count("block") == 1, (_r1, _r2, _did)
+print("ok #2591 mismatch: one full reload + retry, then blocked")
