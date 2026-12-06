@@ -20,7 +20,7 @@ prompts = [runner.remote_worker_prompt(7, "pack"), runner.remote_review_prompt(7
            runner.remote_resolve_prompt(7, ["a"]), runner.tester.prompt(7, 9, "T1", "https://x")]
 for p in prompts:
     f = Fake(); remote.launch(7, p, ".", run=f)
-    task = open(f.calls[-1][-1], encoding="utf-8").read()      # #2570: the prompt is a file (stdin)
+    task = f.calls[-1][-1]
     assert task.startswith(f"First run `git config user.email {NOREPLY}`"), task[:120]
 
 # alarm: a rejected push naming e-mail privacy -> own reason, one tell per hour

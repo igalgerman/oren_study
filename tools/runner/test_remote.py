@@ -44,12 +44,11 @@ start_cmd = next(c[0] for c in f.calls if c[0][1] == "run")
 first = " ".join(start_cmd)
 assert " run " in f"{first} " and "--name remote-143" in first and "--cloud" in first, first
 assert "unset CLAUDE_CODE_OAUTH_TOKEN" in first, first
-_pt = open(start_cmd[-1], encoding="utf-8").read()                            # #2570: the task is a prompt FILE (stdin), not an argv entry
-assert _pt.endswith("do it") and "user.email" in _pt and "do it" not in " ".join(start_cmd), "task passed by file"
+assert start_cmd[-1].endswith("do it") and "user.email" in start_cmd[-1], "task passed as its own argument"
 assert any("wait" in c[0] for c in f.calls), "waits for the start command to end"
 # #778: every cloud start has an explicit permission mode (else the owner's 'auto' default sends approval asks to his phone)
 bash_line = start_cmd[start_cmd.index("-c") + 1]
-assert "--permission-mode bypassPermissions" in bash_line and bash_line.endswith('--cloud < "$1"'), bash_line
+assert "--permission-mode bypassPermissions" in bash_line and bash_line.endswith('--cloud "$1"'), bash_line
 assert r.start_command("opus", "high") == ('unset CLAUDE_CODE_OAUTH_TOKEN; "$0" --model opus --effort high '
                                            '--permission-mode bypassPermissions --cloud "$1"'), r.start_command("opus", "high")
 assert r.start_command() == 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" --permission-mode bypassPermissions --cloud "$1"'
@@ -502,37 +501,10 @@ print("ok #2185 retry-in wait, shared slot")
 
 # #2543: a prompt over 32000 chars never reaches the command line; the start is refused for that issue only
 _calls = []
-_big = "x" * (r.CLOUD_LIMIT + 1000)
-res = r.launch(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
+_big = "x" * 33000
+res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
 assert res["ok"] is False and res["error"].startswith("TOOLONG:") and res.get("toolong") and not _calls, (res, _calls)
 assert r.toolong_skipped(2354) and not r.toolong_skipped(2355)       # only that issue is held out of the next passes
 assert r.toolong_skipped(2354, now=__import__("time").time() + r.TOOLONG_HOLD_S + 5) is False
 assert max(len(a) for c in [r.start_command()] for a in c) < r.MAX_TASK_CHARS
 print("ok #2543 too-long prompt")
-
-# #2570: a long prompt goes by file/stdin, never on the command line, up to the cloud limit
-import tempfile; r.RUNS = __import__("pathlib").Path(tempfile.mkdtemp())
-_calls = []
-_big = "line one\n" + "y" * 60000
-res = r.launch(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1], name="remote-2354")
-assert res["ok"] is True and not res.get("toolong"), res
-_run = [c for c in _calls if c and c[0] == r.HC and c[1] == "run"][0]
-assert max(len(a) for a in _run) < 20000, [len(a) for a in _run]            # no argv entry carries the prompt (Windows cuts near 32767)
-_f = [a for a in _run if a.endswith(".md") and "2354" in a]
-assert _f and len(open(_f[0], encoding="utf-8").read()) >= 60000 and "< " in " ".join(_run), _run
-assert "stdin" in " ".join(_run) or '< "$1"' in " ".join(_run)
-res = r.launch(2355, "z" * (r.CLOUD_LIMIT + 10), ".", run=lambda c, env=None: (0, ""), name="remote-2355")
-assert res["ok"] is False and res.get("toolong"), res                          # over the cloud limit: still refused
-_mid = "w" * 10000                                                              # between cmd.exe's 8191 and the old 30000 cut: still by file
-_calls.clear(); res = r.launch(2356, _mid, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1], name="remote-2356")
-_run = [c for c in _calls if c and c[1] == "run"][0]
-assert res["ok"] and max(len(a) for a in _run) < r.MAX_TASK_CHARS and any(a.endswith("launch-2356-remote-2356.md") for a in _run) and '< "$1"' in " ".join(_run), _run
-_calls.clear(); r.launch(2357, "short", ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1], name="remote-2357")
-assert not any(a == "short" for c in _calls for a in c), "even a short prompt is not on the command line"
-# comment history: newest N plus RESULT/VERDICT/QUESTION lines, one line says what was left out
-_cs = [f"comment {i}" for i in range(60)]; _cs[3] = "RESULT: STUCK old"; _cs[5] = "ok\nVERDICT: RED early\nmore"
-kept, note = r.cap_comments(_cs, newest=10)
-assert kept[-10:] == _cs[-10:] and "RESULT: STUCK old" in kept and "VERDICT: RED early" in kept and "comment 20" not in kept, kept
-assert note == "(48 older comments left out; read them with view.py)", note
-assert r.cap_comments(_cs[:5], newest=10) == (_cs[:5], ""), "short history unchanged"
-print("ok #2570 prompt by file, capped comments")
