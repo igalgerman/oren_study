@@ -88,13 +88,17 @@ def code_mtime(root=HERE):
         except OSError: pass
     return best
 
+def _nw():
+    """#1861: pythonw parent -> no console window for a child (same flag as every runner subprocess)."""
+    return __import__("runner").no_window()
+
 def proc_start(pid):
     """Epoch the process started (None when unknown)."""
     try:
         if os.name == "nt":
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"[DateTimeOffset]::new((Get-Process -Id {int(pid)}).StartTime).ToUnixTimeSeconds()"], capture_output=True, text=True, timeout=20)
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"[DateTimeOffset]::new((Get-Process -Id {int(pid)}).StartTime).ToUnixTimeSeconds()"], capture_output=True, text=True, timeout=20, creationflags=_nw())
             return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
-        r = subprocess.run(["ps", "-o", "etimes=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["ps", "-o", "etimes=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10, creationflags=_nw())
         return time.time() - float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
     except Exception: return None
 
@@ -108,7 +112,7 @@ def poller_info(runs, alive):
     return (int(pid), float(t)) if t else None
 
 def kill(pid):
-    if os.name == "nt": subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], capture_output=True, timeout=30)
+    if os.name == "nt": subprocess.run(["taskkill", "/PID", str(int(pid)), "/F"], capture_output=True, timeout=30, creationflags=_nw())
     else: os.kill(int(pid), 15)
 
 class World:
