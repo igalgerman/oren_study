@@ -1388,12 +1388,15 @@ for _says in (0, 9):
         _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 # #1137: config ai_governor = false turns the AI overlay off (core plan alone)
 r.DRY = False
+r.CFG["ai_governor"] = True       # #2479: off by default now; this block tests the overlay itself
 _core = _pass1137(8); assert _core["lanes"] == 2 and r.AI_ORDER == {5: 0}, _core      # #1342: the AI governor only orders issues: its 9 lanes are ignored, the count is the core's (no measure here)
 r.CFG["ai_governor"] = False; _calls1137.clear()
 _AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
 _g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
 del r.CFG["ai_governor"]
-assert "ai_governor = true" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+# #2479: off by default: the shipped config says false, and no key at all means off (no overlay step, no headless start)
+assert "ai_governor = false" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+_calls1137.clear(); _g = _pass1137(8); assert _calls1137 == [] and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
 _AG.maybe_start, _AG.overlay, r.DRY = _ai
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1137 override after the AI overlay, AI switch")

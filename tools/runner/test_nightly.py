@@ -279,4 +279,21 @@ N.retro_if_due(told.append, logs.append, hour=23, now=_nd - 3600, where="cloud")
 N.retro_if_due(told.append, logs.append, hour=23, now=_nd, where="cloud"); assert len(_dot) == 1, "cloud mode at 23:00: ran once"
 N.retro_if_due(told.append, logs.append, hour=23, now=_nd + 600, where="cloud"); assert len(_dot) == 1, "same day: not again"
 N.LAUNCH = _pre
+# #2483: at most one open retro issue; the last day's recommendations as filed / merged / none; adoption share in the nightly line
+class RetroGH(FakeGH):
+    def __init__(self, issues): super().__init__(); self.issues = issues
+    def __call__(self, argv, **kw):
+        if argv[1:3] == ["issue", "list"]: self.calls.append(argv[1:]); return 0, json.dumps(self.issues)
+        return super().__call__(argv, **kw)
+_ri = [{"number": 5, "title": "Daily retro 2026-12-03"}, {"number": 6, "title": "Daily retro 2026-12-04"}, {"number": 7, "title": "Daily retro 2026-12-05"}, {"number": 8, "title": "Other thing"}]
+g = N.GH = RetroGH(_ri); N.close_old_retros("Daily retro 2026-12-05", logs.append)
+_closed = [c[2] for c in g.calls if c[:2] == ["issue", "close"]]
+assert _closed == ["5", "6"], _closed                                                        # only the older retro issues; the kept one and other issues stay open
+_props = [("cap the core lane at two", "e"), ("rerun flaky reading suite alone", "e"), ("add a new owner dashboard", "e")]
+_iss = [{"number": 20, "title": "Cap the core lane at two", "state": "OPEN"}, {"number": 21, "title": "Rerun flaky reading suite alone", "state": "CLOSED"}, {"number": 22, "title": "Unrelated", "state": "OPEN"}]
+_ad = N.adoption(_props, _iss)
+assert [s for _, s in _ad] == ["filed #20", "merged #21", "none"], _ad
+assert N.adoption_line(_ad) == "RETRO-ADOPTION: 2 of 3 filed, 1 merged", N.adoption_line(_ad)
+assert N.adoption_line([]) == "RETRO-ADOPTION: no recommendations yesterday"
+print("ok #2483 retro")
 print("ok #1910 merged list")

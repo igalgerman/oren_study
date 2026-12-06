@@ -1211,7 +1211,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("ai_tick", ai_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("owner_order_tick", owner_order_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
             step(name, fn)
@@ -1231,7 +1231,7 @@ def resolve_start(a, launch=None):
         log(f"#1376 PR #{a['pr']} ({repo}): {err}")
         return False
     s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}")
-    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", round=a["round"], where="remote")
+    if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote")
     return bool(s.get("ok"))
 
 def conflicts_tick(ts):
@@ -1649,22 +1649,6 @@ def pass_lock_tick(now=None, kill=None, say=None):
     log(msg); (say or alarm)("PASS-LOCK", "", msg)
     return "ended"
 
-_ai = {"running": False}
-def ai_tick():
-    """#171: hourly AI assessment for the dashboard, in a background thread (claude -p can take a minute)."""
-    if _ai["running"] or not R.CFG.get("ai_model", "haiku") or not BO.due("ai"): return   # #842
-    import dashboard; importlib.reload(dashboard)
-    a = dashboard.ai_load()
-    if a and time.time() - a.get("at", 0) < dashboard.AI_EVERY_MIN * 60: return
-    _ai["running"] = True
-    def work():
-        try:
-            r = dashboard.ai_tick(log)
-            if r is not None: (BO.ok if r else BO.failed)("ai", alert=tell)
-        except Exception as e: log(f"ai assessment error: {e!r}"); BO.failed("ai", alert=tell)
-        finally: _ai["running"] = False
-    threading.Thread(target=work, daemon=True).start()
-
 _GH_BUSY = threading.Event()
 def ghcache_tick(start=None):
     """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
@@ -1724,7 +1708,7 @@ def ai_governor_refresh_tick():
     _aig["last"] = time.time()
     import ai_governor as AG
     gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")) if (R.RUNS / "governor.json").exists() else {}
-    if gv.get("n_hi") is not None and not gv.get("stop") and R.CFG.get("ai_governor", True): AG.refresh_stale(gv, time.time())
+    if gv.get("n_hi") is not None and not gv.get("stop") and R.CFG.get("ai_governor", False): AG.refresh_stale(gv, time.time())
 
 _usage = {"last": 0.0}
 def usage_tick():
@@ -1770,7 +1754,8 @@ def ramp_check_tick():
             try: R.hc("send", who, "ALARM (ramp): " + text, timeout=30)
             except Exception as e: log(f"ramp alarm to {who} failed: {e!r}")
         log("alarm ramp: " + text[:160])
-    ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why), dec_at)
+    if not R.CFG.get("ai_governor", False): dec_at = time.time()      # #2479: no AI decision exists while it is off: not a ramp cause, and no step is forced
+    ramp_check.run(time.time(), gv, live_idle_data(), say, lambda why: AG.maybe_start(gv, time.time(), force=why) if R.CFG.get("ai_governor", False) else None, dec_at)
 
 _useit = {"last": 0.0, "st": {}}
 _cig = {"last": 0.0, "hour": 0, "idle": None}
