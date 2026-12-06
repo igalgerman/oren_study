@@ -9,12 +9,14 @@ DEFAULT = "C:/Users/97254/miniforge3/python.exe"
 def python(cfg=None):
     """The python path to print: config `owner_python`, else DEFAULT. cfg=None reads the runner config (tools/runner/localcfg)."""
     if cfg is None:
+        rd = str(Path(__file__).resolve().parents[1] / "runner")
         try:
-            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
+            sys.path.insert(0, rd)
             import localcfg
             cfg = localcfg.load()
         except Exception: cfg = {}
-        finally: sys.path[:] = [x for x in sys.path if not x.endswith("runner")]
+        finally:      # remove only the one entry added here (a runner dir already on the path must stay)
+            if sys.path and sys.path[0] == rd: del sys.path[0]
     return str(cfg.get("owner_python") or DEFAULT)
 
 def cmd(args, python=None):
