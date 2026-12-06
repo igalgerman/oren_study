@@ -683,7 +683,7 @@ class Bridge:
         if not rt: return
         now = self.clock(); rt["tokens"] = min(float(RT_BURST), rt["tokens"] + max(0.0, now - rt["t"]) / RT_RATE_S); rt["t"] = now
         while rt["queue"] and rt["tokens"] >= 1:
-            topic, text, _h, qrid = rt["queue"][0][:4]; rt["queue"].pop(0); rt["tokens"] -= 1
+            it = rt["queue"].pop(0); rt["tokens"] -= 1; topic, text, _h = it[:3]; qrid = it[3] if len(it) > 3 else ""      # items saved by older code have 3 fields
             try:
                 chan = self.cutover_channel(topic) or (self.dot_channel if topic == "dot" else (self.owner_channel or self.dot_from_channel) if topic == "owner-ask" else self.owner_channel if topic == "news" and self.owner_channel and text.startswith(f"<@{self.owner_id}> ") else self.api_topics.ensure(topic))
                 ts = self.post(chan, text)
@@ -756,6 +756,8 @@ class Bridge:
         lines = list(lines); questions = list(lines)      # the question lines alone: the changing Roy status line must never become a thread (#1857)
         if self.roy_id and self.stats["last_out"] and self.stats["last_roy"] < self.stats["last_out"]:
             lines.append("Roy: " + no_answer(self.stats["last_out"], self.clock()))
+        qs = self.queue_status()
+        if qs["len"]: lines.append(f"Send queue (#2641): {qs['len']} of {RT_QUEUE_MAX} waiting, oldest {qs['oldest_s'] // 10 * 10} s")      # visible in the panel only while posts wait
         try:
             self.view.update(self.api_topics.ensure("questions"), lines)
             if self.threads is not None: self.threads.sync(self.api_topics.ensure("questions"), questions)      # #1857 one thread per open question

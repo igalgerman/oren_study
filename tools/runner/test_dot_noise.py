@@ -104,4 +104,22 @@ r = br.outbox({"by": "inspector", "op": "status", "topic": "news", "text": "SOS 
 check("outbox status urgent is posted at once", r == "posted" and posted == ["SOS lane stuck"])
 clk[0] += N.BATCH_S; br.flush(); check("flush posts the ONE summary", any(p.startswith("News summary") and "PR 9 merged" in p for p in posted))
 
+# fix round: old 3-field queue item never blocks the drain
+br, sent, flags, log, clk = bridge(); posted = []
+br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})()
+br.state["rt"] = {"tokens": 5.0, "t": clk[0], "queue": [["news", "old item", "h0"], ["news", "new item", "h1", "", clk[0]]], "last": {}}
+br._drain(); check("an old 3-field queue item is sent and the queue empties", posted == ["old item", "new item"] and not br.state["rt"]["queue"])
+# handled is fed by the real paths
+br, sent, flags, log, clk = bridge()
+br.roy["r-abc123"] = {"channel": "C", "ts": "1.1", "state": "received"}
+br.proto = type("P", (), {})(); import dot_protocol as DP
+rp = DP.RoyProtocol(br); rp.answered("r-abc123", "ok", "the answer")
+check("an answered request is marked handled", "r-abc123" in br.noise.st["handled"])
+br.send("inspector", "[dot result] ROY RESULT r-abc123 late"); check("a RESULT after the answer is not delivered", sent == [])
+# panel line
+br, sent, flags, log, clk = bridge(); lines = []
+br.view = type("V", (), {"update": lambda s, ch, l: lines.extend(l)})(); br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})()
+br.state["rt"] = {"queue": [["news", "x", "h", "", clk[0] - 25]]}; br.update_view([])
+check("the queue is shown in the panel", any(l.startswith("Send queue") and "oldest 20 s" in l for l in lines))
+
 print("FAILED: " + ", ".join(fails) if fails else "ALL OK"); sys.exit(1 if fails else 0)
