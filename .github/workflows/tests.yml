@@ -146,13 +146,13 @@ jobs:
           exit $fail
       - name: Python tool tests
         if: hashFiles('tools/runner/runner.py') != ''
-        run: python3 tools/run_tool_tests.py      # #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
+        run: python3 tools/run_tool_tests.py      # #2453: test_bench runs nightly (tests-nightly.yml). #2127: files run 4 at a time, seconds per file and the slowest 8 in the log
       - name: Python tool tests again with the game tree removed (#1378, #797)
         # game-tree-ok: this step DELETES the game tree. INFRA must not read from the game tree: delete it and run every INFRA test once more (tools/test_infra_no_game_tree.py lists the files that read it)
         if: hashFiles('tools/runner/runner.py') != ''
         run: |
           rm -rf oren2
-          python3 tools/run_tool_tests.py --label "without the game tree"
+          python3 tools/run_tool_tests.py --game-readers --label "without the game tree"      # #2453: only files that name the game tree; the weekly run (tests-nightly.yml) repeats ALL of them
       - name: Panel tests
         if: hashFiles('tools/mods/oren-lanes/run-tests.mjs') != ''
         run: node tools/mods/oren-lanes/run-tests.mjs
