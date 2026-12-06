@@ -137,13 +137,23 @@ def _alarms(runs, now):
     # `since` is the time the alarm was last SENT (it repeats at most every usage_alarm_every_h), not when the condition began (#1413)
     return [{"name": str(n), "since": _hhmm(sent[n]) if ok(n) else None, "age_min": max(0, round((now - sent[n]) / 60)) if ok(n) else None} for n in a["active"]]
 
-def _plan(runs, now, lanes):
+def _plan(runs, now, lanes, gh=None):
     """#1413: lanes allowed (the governor's last decision, governor.json < STALE_S old) vs working now, with the governor's own reason line and
     its week projection; None = no fresh governor file (unknown)."""
     g = _src(runs, "governor.json", now, "at")
     if g is None or not isinstance(g.get("lanes"), (int, float)): return None
     wp = g.get("week_projected")
-    return {"allowed": int(g["lanes"]), "busy": None if lanes is None else len(lanes.get("issues") or []), "stop": bool(g.get("stop")),
+    busy = None if lanes is None else len(lanes.get("issues") or [])
+    try:     # #2599: the same function as `startup.py state` (lane_count.plan): in-progress issues, local and cloud, when the GitHub cache has them
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
+        if gh and gh.get("open") is not None:
+            li = [{"number": i.get("number"), "labels": [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in gh["open"]]
+            try: import runner as R; rule = (R.off_lane, R.CANARY_SLOT > 0)
+            except Exception: rule = (None, False)
+            busy = len(lane_count.working(li, *rule))
+        pl = lane_count.plan(g, range(busy or 0))
+    except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
+    return {"allowed": pl["allowed"], "busy": busy, "warn": None if busy is None else busy != pl["allowed"], "stop": bool(g.get("stop")),
             "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
 
 def _pass(runs):
@@ -539,7 +549,7 @@ def build(runs, now=None, alive=None, windows=None):
     alarms = _alarms(runs, now)
     if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
     return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
-            "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes),
+            "lanes": lanes, "running": running, "plan": _plan(runs, now, lanes, gh),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
@@ -547,7 +557,7 @@ def build(runs, now=None, alive=None, windows=None):
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
             "alarms": alarms, "split_check": split,
             "gh_pct": gh_pct,
-            "main_ci": None if ci is None else _ci_state(ci),
+            "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
             "projects": proj_rows,
             "today": _today(runs, merged_ts, now),

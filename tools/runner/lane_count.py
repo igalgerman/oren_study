@@ -27,6 +27,11 @@ def ready(issues):
 def allowed_of(gv):
     return 0 if gv.get("stop") else int(gv.get("lanes") or 0)
 
+def plan(gv, nums, extra=0):
+    """#2599: THE one answer the panel and `startup.py state` both read: working N, allowed M (stop = 0), warn when N differs from M (express lanes above M count as allowed)."""
+    n, m = len(nums), allowed_of(gv or {})
+    return {"working": n, "allowed": m, "warn": n != m and not (n > m and n <= m + extra), "stop": bool((gv or {}).get("stop"))}
+
 def state_line(nums, allowed, extra=0):
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "")
 
