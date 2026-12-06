@@ -427,6 +427,19 @@
   "kind": "step"
  },
  {
+  "slug": "playwright-off-2533",
+  "project": "infra",
+  "issue": 2533,
+  "title_he": "לכבות את תוסף Playwright בסשנים של הבקרה (מוריד עומס זיכרון, I4 אדום)",
+  "steps_he": [
+   "להריץ: C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/1732_playwright_off.py --check ולקרוא מה ישתנה",
+   "להריץ שוב בלי --check ולהפעיל מחדש את סשני הבקרה",
+   "בדיקה: בקובץ .claude/settings.local.json התוסף playwright על false, ומדד I4 מתחת ל-90%; ללחוץ עשיתי"
+  ],
+  "check": "",
+  "kind": "step"
+ },
+ {
   "slug": "trim-skills-2055",
   "project": "infra",
   "issue": 2055,

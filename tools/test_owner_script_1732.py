@@ -37,3 +37,12 @@ script = HERE / "owner_scripts" / "1732_playwright_off.py"
 for flags in (["--bogus"], ["--check", "--bogus"]):
     r = subprocess.run([sys.executable, str(script), *flags], capture_output=True, text=True); assert r.returncode == 2, flags
 print("ok #1732 playwright-off owner script")
+
+# #2533: next-step lines print the configured python path (never bare python3); the owner to-do item exists (<=3 steps, done check in the last step)
+import io, contextlib
+t = root(BASE); b = io.StringIO()
+with contextlib.redirect_stdout(b): S.main(check=True, root=t, home=home())
+assert "miniforge3" in b.getvalue() and "python3 " not in b.getvalue(), b.getvalue()
+seed = json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))
+it = [x for x in seed if x.get("issue") == 2533]; assert len(it) == 1 and 1 <= len(it[0]["steps_he"]) <= 3 and "I4" in it[0]["steps_he"][-1], it
+print("ok #2533 next-step python + to-do item")
