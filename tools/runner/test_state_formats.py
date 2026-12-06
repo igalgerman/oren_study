@@ -149,6 +149,7 @@ STATE_FILES = {
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
     "dot_tasks.json": call("dot_reminder", "load", RUNS),
+    "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
     "owner_round.json": lambda: m("owner_round").spent(NOW),

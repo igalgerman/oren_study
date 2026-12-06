@@ -93,5 +93,8 @@ A merged PR whose issue leaves a step only the owner can do needs one line `OWNE
 
 Usage deep dives (#1336): only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet; owner work never limited. Off: revert this.
 
+## Owner asks ledger (#2602)
+Every owner chat message is split into items first, each item is ONE line in the private ledger (`tools/runner/ask_ledger.py`, file `ask_ledger.json` in the private folder, never GitHub): the owner's words, the issue number or the answer given, the status. The inspector runs `python3 tools/runner/ask_ledger.py add "<message>"` at the start of its turn and closes every item with `file <id> <issue>` or `answer <id> <text>`; `list` shows the queue (a repeated ask is `REPEAT`, keeps its first date and is listed first). An item with no issue and no answer after 10 min raises ONE alarm to the orchestrator (watchdog `ask_ledger_tick`, every loop; ids and counts only). Before ending a reply the inspector prints `python3 tools/runner/ask_ledger.py check` (`asks: asked N, answered or filed N`); a mismatch exits 1 and the Stop hook `.claude/hooks/ask_gate.py` blocks the inspector's reply (other roles are never gated; the hook fails open on any error). Test: `tools/runner/test_ask_ledger.py`.
+
 ## State files (#2488)
 - A change of a state file format (anything under `.runs`, e.g. `gh_limited.json`) must keep reading the old format: add the old shape as a fixture in `tools/runner/testdata/state/<name>` and keep its case in `tools/runner/test_state_formats.py` green. A new state file needs a fixture and a case there, or the test fails with its name (#2304).
