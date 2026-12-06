@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""#2623 daily D1 rows_read alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; at 50 / 75 / 90 percent of the
+5,000,000 a day limit ONE alarm per level per day through watchdog.alarm (Slack + Dot), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
+Usage: python3 tools/runner/d1_meter_tick.py [--check]"""
+import json, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import d1_meter as M
+
+LIMIT = 5_000_000
+LEVELS = (50, 75, 90)
+
+def pct(n): return int(n * 100 / LIMIT)
+def level(n): return max([l for l in LEVELS if pct(n) >= l] or [0])
+
+def home():
+    import playlog; return playlog.HOME   # the private data folder, never the repo
+
+def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
+    """-> {ok, skipped?, error?, rows?, pct?, alarmed?}. `read` returns (rows_read, rows_written) or None."""
+    now = time.time() if now is None else now
+    sf = Path(state_file) if state_file else home() / "d1_meter_tick.json"
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    if now - st.get("last", 0) < 3600: return {"ok": False, "skipped": "gate"}
+    st["last"] = now
+    def save():
+        try: sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+    if not M.read_token(token_home):
+        first = st.get("unknown_day") != day; st["unknown_day"] = day; save()
+        if first and alarm: alarm("D1-METER-UNKNOWN", "d1", "D1 rows_read meter unknown: no read-only Cloudflare token on this PC (owner card of #2635). The provider mail is the only warning until then.", info=True)
+        return {"ok": False, "skipped": "no token"}
+    r = (read or M.read_meter)(token_home) if read is None else read()
+    if r is None: save(); return {"ok": False, "error": "meter unreadable"}
+    n = int(r[0]); lv = level(n); sent = st.get("sent", {}) if st.get("sent_day") == day else {}
+    st["sent_day"] = day; alarmed = None
+    if lv and str(lv) not in sent and alarm:
+        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read of the last 24 h is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel. Find the top reader (D1 Query Insights).")
+        sent[str(lv)] = now; alarmed = lv
+    st["sent"] = sent; save()
+    return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed}
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] != "--check": print("unknown flag", file=sys.stderr); sys.exit(2)
+    import os; print(tick(state_file=os.devnull if "--check" in sys.argv else None)); sys.exit(0)
