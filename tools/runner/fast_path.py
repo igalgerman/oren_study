@@ -31,7 +31,7 @@ def in_scope_labels(labels):
     return not (set(GAME_LABELS) & set(labels or ()))
 
 def scope_ok(files):
-    """'' when every file is runner/tooling/docs, else why not. The game (oren2/ and anything else) is never a fast-path change."""
+    """'' when every file is runner/tooling/docs, else why not. The game folder and anything else is never a fast-path change."""
     files = list(files or ())
     if not files: return "no files named: a fast-path change lists its files"
     bad = [f for f in files if not str(f).startswith(SCOPE_OK)]
@@ -102,12 +102,17 @@ def settle(n, shas, check, revert, path=None, why="", files=(), now=None, reason
     log_use(n, why or "-", reason or why, list(files), f"{out} (check {check})", path=path, now=now)
     return out
 
+def _git(checkout, args, timeout):
+    """git in `checkout`: UTF-8 output (#1111), no console window on the owner's PC (#1861)."""
+    import subprocess
+    return subprocess.run(["git", "-C", str(checkout), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          timeout=timeout, creationflags=__import__("runner").no_window())
+
 def live_shas(n, checkout, run=None):
     """The live local commits of fast-path issue n: commits of the checkout not on origin/main whose message has the line `Fast-path: #n`
     (the worker writes it on every live commit), oldest first. [] when none or git fails."""
-    import subprocess
     try:
-        r = (run or (lambda a: subprocess.run(["git", "-C", str(checkout), *a], capture_output=True, text=True, timeout=60)))(
+        r = (run or (lambda a: _git(checkout, a, 60)))(
             ["log", "--reverse", "--format=%H", f"--grep=^Fast-path: #{n}$", "origin/main..HEAD"])
         return r.stdout.split() if r.returncode == 0 else []
     except Exception: return []
@@ -116,15 +121,14 @@ def finish(n, result, labels, checkout, files=(), path=None, now=None):
     """The end of a run of a fast-path issue: `result` is the string process() returned. DONE -> merged; BLOCKED -> the check failed:
     the live commits are reverted (git revert in `checkout`); anything else (PARKED, ...) is still waiting. Not a fast task -> None.
     Writes the one log line (path, why = the result line, files)."""
-    import subprocess
     if not is_fast(labels): return None
     res = str(result or "")
     if res.startswith("DONE"): check = "green"
     elif res.startswith("BLOCKED") or res.startswith("STUCK"): check = "red"
     else: return "waiting"
     def revert(shas):
-        r = subprocess.run(["git", "-C", str(checkout), *revert_cmd(shas)[1:]], capture_output=True, text=True, timeout=120)
-        if r.returncode != 0: subprocess.run(["git", "-C", str(checkout), "revert", "--abort"], capture_output=True, text=True, timeout=60)
+        r = _git(checkout, revert_cmd(shas)[1:], 120)
+        if r.returncode != 0: _git(checkout, ["revert", "--abort"], 60)
         return r.returncode == 0
     return settle(n, live_shas(n, checkout) if check == "red" else [], check, revert, path=path, why=path_of(labels), files=files, now=now, reason=res[:80])
 
