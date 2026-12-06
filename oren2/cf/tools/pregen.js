@@ -75,6 +75,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.READBANK2.speakList().forEach(add));
   tryf(() => T.storyWordList().forEach(add));   /* #420: a word tapped in a story is said alone; the "words we will meet" card */
   tryf(() => W.GAPS.speakList().forEach(add));   /* rhymes (#419) */
+  tryf(() => W.CHESS.speakList().forEach(s => add(sp(s))));   /* #2466 the start line of a game against the friend */
   tryf(() => W.EXPLORE2.kidTexts().forEach(s => add(sp(s))));
   tryf(() => { const fv = new Set(W.FRIEND.voiceList ? W.FRIEND.voiceList() : []); W.FRIEND.speakList().filter(s => !fv.has(s)).forEach(s => add(sp(s))); });   /* #53 the friend's own lines: below, in his voice */
   tryf(() => W.FRIEND.voiceList().forEach(s => { s = sp(s); if (/[א-ת]/.test(s)) window.__ttsParts(window.__fullSpell(s)).forEach(t => out.push({ t, v: W.FRIEND.VOICE, r: 0.9 })); }));   /* #53 the friend's own voice */

@@ -65,7 +65,7 @@ E.PUZ.forEach((f, i) => {
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);
   const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, `chess-${name}-${L.variant}.png`) }); };
   const solveAll = async (n = 60) => { for (let k = 0; k < n && !(await ovOpen()); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); } return ovOpen(); };
-  const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id);
+  const open = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await p.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
   const acts = () => p.evaluate(() => { const b = window.TAL.ACT['chess-board'].b; return b.acts.filter(a => /^chess-/.test(a.id) && !['chess-world', 'chess-duo', 'chess-daily'].includes(a.id) && (!a.avail || a.avail())).map(a => a.id); });   // #1750 the map, two players and the daily puzzle: chess4.test.js
   // #1742 the coach's show at the start of a lesson: the first task's squares light up one by one, then the friend says "עַכְשָׁו אַתָּה!"
   const coachShow = async name => { let sh = null; for (let k = 0; k < 60; k++) { sh = await p.evaluate(() => Object.assign({}, window.CHESS.SHOW)); if (sh.said) break; await L.sleep(50); }
@@ -245,12 +245,12 @@ E.PUZ.forEach((f, i) => {
   // ---- 6. game vs the gentle bot ----
   ok('game opens after the opening lesson', (await acts()).includes('chess-play'));
   await open('chess-play'); await L.sleep(200); await shot('game-start');
-  await coachShow('game');
   ok('game: one instruction line + a big arrow hint for the first move; no a–h/1–8 labels', await p.evaluate(() => document.querySelectorAll('#sTal .czarrow').length === 1 && document.querySelectorAll('#sTal .czq,#sTal .czsub').length === 0 && !document.querySelector('#sTal .rk,#sTal .fl') && !/[a-h][1-8]|\b[1-8]\b/.test(document.querySelector('#sTal .czb').textContent)));
   // #7: the one line is short, spoken, and points at the arrow; the arrow shows a legal first move (e2 → e4)
   const gi = await p.evaluate(() => { const t = document.querySelector('#sTal .czmsg').textContent; const s = String(window.OREN.sayNow || '');
-    const ln = document.querySelector('#sTal .czarrow line'); return { t, spoken: s.includes('הַחֵץ') || s.includes('החץ'), x1: ln && +ln.getAttribute('x1'), y1: ln && +ln.getAttribute('y1') }; });
-  ok('game: the start line is short, spoken and points at the arrow', gi.t.includes('הַחֵץ') && gi.t.replace(/[֑-ׇ]/g, '').length <= 32 && gi.spoken, JSON.stringify(gi));
+    const ln = document.querySelector('#sTal .czarrow line'); return { t, spoken: s.includes('הַחֵץ') || s.includes('החץ') || s.includes(window.CHESS.START_TXT), x1: ln && +ln.getAttribute('x1'), y1: ln && +ln.getAttribute('y1') }; });
+  ok('game: the board line is short and points at the arrow; the screen speaks (#2466: the start line is said on the start screen, once)', gi.t.includes('הַחֵץ') && gi.t.replace(/[֑-ׇ]/g, '').length <= 32 && gi.spoken, JSON.stringify(gi));
+  await coachShow('game');
   ok('game: the arrow starts on the e2 pawn', gi.x1 === 4 * 12.5 + 6.25 && gi.y1 === 6 * 12.5 + 6.25, JSON.stringify(gi));
   // the friend's hint: points at one of the kid's pieces in the friend's words, and never plays a move
   const hn = await p.evaluate(() => { const C = window.CHESS; const before = JSON.stringify(C.cur.pos); const m = C.cur.hint(); const F = window.FRIEND; return { same: JSON.stringify(C.cur.pos) === before, turn: C.cur.pos.t, piece: !!m, marked: document.querySelectorAll('#sTal .cq.hint').length, line: C.COACHED.slice(-1)[0], said: F ? F.said.slice(-1)[0] : '', hints: C.cur.hints, line2: C.hintLine('N') }; });
