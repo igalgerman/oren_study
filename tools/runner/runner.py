@@ -2016,6 +2016,7 @@ def issue_over(n, since, run_=None):
 
 _FRESH = {}   # #364: file -> the newest loaded copy of that module
 _FRESH_FAILED = {}   # #378: file -> the mtime whose copy failed to load (logged once)
+_MISMATCH_RETRIED = set()   # #2591: issues already retried once after a TypeError-like mismatch
 _FRESH_LOCK = threading.RLock()   # #289: the lane threads of the one poller share these maps
 
 def _file_mtime(m):
@@ -2058,7 +2059,7 @@ def _fresh(mod, log=None):
     if log: log(f"fresh: reloaded {Path(f).name} (a merged fix applies to this run now)")
     return new
 
-def fresh_group(mods, log=None):
+def fresh_group(mods, log=None, force=False):
     """#1195: modules that call each other (budget <- ghcache <- remote) reload TOGETHER: one changed file reloads the whole
     group in the given order (dependencies first), so a new ghcache never runs with an old budget. -> the newest copies.
     A failed reload keeps the old copies of ALL (retried when a file changes again)."""
@@ -2066,7 +2067,7 @@ def fresh_group(mods, log=None):
         cur = [_FRESH.get(getattr(m, "__file__", None), m) for m in mods]
         for m in cur:
             if getattr(m, "_loaded_mtime", None) is None and _file_mtime(m) is not None: m._loaded_mtime = _file_mtime(m)
-        if all(_file_mtime(m) == getattr(m, "_loaded_mtime", None) for m in cur): return cur
+        if not force and all(_file_mtime(m) == getattr(m, "_loaded_mtime", None) for m in cur): return cur
         import importlib
         done = []
         try:
@@ -2080,10 +2081,44 @@ def fresh_group(mods, log=None):
         if log: log(f"fresh: reloaded {', '.join(Path(m.__file__).name for m in done)} together")
         return done
 
-def fresh_remote():
-    """#364: the status helpers (remote.py, and ghcache.py + budget.py under it) as they are on disk now, reloaded together (#1195)."""
+def _local_imports(m):
+    """#2591: the loaded tools/runner modules that module m imports (top level and inside functions), by its source."""
+    import ast
+    try: here = Path(m.__file__).resolve().parent; tree = ast.parse(Path(m.__file__).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, SyntaxError, ValueError, TypeError, AttributeError): return []
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import): names |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level: names.add(node.module.split(".")[0])
+    out = []
+    for n in sorted(names):
+        d = sys.modules.get(n); f = getattr(d, "__file__", None)
+        try:
+            if d is not None and f and Path(f).resolve().parent == here and Path(f).stem not in ("runner", "watchdog", "__main__"): out.append(d)
+        except OSError: pass
+    return out
+
+def reload_closure(roots):
+    """#2591: roots + every local module they import (transitively) that changed on disk since it was loaded, dependencies first.
+    A reloaded remote.py never meets an old ghauth.py (apply() got an unexpected keyword argument 'cfg')."""
+    order, seen = [], set()
+    def visit(m, root):
+        if id(m) in seen: return
+        seen.add(id(m))
+        for d in _local_imports(m): visit(d, False)
+        cur = _FRESH.get(getattr(m, "__file__", None), m)
+        if root or (getattr(cur, "_loaded_mtime", None) is not None and _file_mtime(cur) != cur._loaded_mtime): order.append(m)
+    for m in roots: visit(m, True)
+    order += [m for m in roots if m not in order]           # a root met first as somebody's dependency is still in, and last
+    return [m for m in order if m not in roots] + list(roots)
+
+def fresh_remote(force=False):
+    """#364: the status helpers (remote.py, and ghcache.py + budget.py under it) as they are on disk now, reloaded together (#1195)
+    with every module they import that changed in the same pull (#2591: ghauth with remote). force = a full reload (the one retry)."""
     import budget
-    return fresh_group([budget, ghcache, remote], log_line)[-1]
+    for m in (ghauth, repos, trust, gitid, starts, localcfg, pr_rest):   # first look stamps them, so a later change is seen
+        if getattr(m, "_loaded_mtime", None) is None and _file_mtime(m) is not None: m._loaded_mtime = _file_mtime(m)
+    return fresh_group(reload_closure([budget, ghcache, remote]), log_line, force=force)[-1]
 
 def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
@@ -4742,6 +4777,15 @@ def process_locked(issue, where="local"):
             stat(n, lane, "retry")
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] transient {e!r}: retry next pass")
+            return f"RETRY next pass: {e!r}"
+        if isinstance(e, (TypeError, AttributeError, ImportError, NameError)) and n not in _MISMATCH_RETRIED:
+            _MISMATCH_RETRIED.add(n)            # #2591: old and new modules mixed by a reload: one full reload and one retry, then blocked
+            try: fresh_remote(force=True)
+            except Exception as e2: log_line(f"mismatch full reload failed: {e2!r}")
+            settle_waiting(n, base0, resumed[0], fixed[0], "retry")
+            stat(n, lane, "retry")
+            set_labels(n, remove=["in-progress"])
+            log_to(log, f"[runner] {e!r}: modules out of step; full reload, retry next pass (#2591)")
             return f"RETRY next pass: {e!r}"
         stat(n, lane, "blocked")
         try:                                    # full traceback in run.log: a bare FileNotFoundError(2, ...) names no file (#158)

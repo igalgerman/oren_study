@@ -175,3 +175,27 @@ write("zz_g_top", "def run(:\n", 9)
 g = r.fresh_group(G, logs.append)
 assert g[0].log_line(1) == "new" and "not reloaded yet" in logs[-1], logs
 print("ok #1195 group reload")
+
+# ---- #2591: a module the reloaded one imports (ghauth with remote) reloads in the same pull ----
+write("zz_h_auth", "def apply(cmd): return 'old'\n")
+write("zz_h_remote", "import zz_h_auth\ndef sh(): return zz_h_auth.apply('x')\n")
+import zz_h_auth, zz_h_remote
+for _m in (zz_h_auth, zz_h_remote): _m._loaded_mtime = r._file_mtime(_m)
+assert r.reload_closure([zz_h_remote]) == [zz_h_remote]            # nothing changed: just the root
+write("zz_h_auth", "def apply(cmd, cfg=None): return 'new'\n", 5)  # the pull changes the signature ...
+write("zz_h_remote", "import zz_h_auth\ndef sh(): return zz_h_auth.apply('x', cfg=1)\n", 5)   # ... and its caller
+cl = r.reload_closure([zz_h_remote])
+assert [m.__name__ for m in cl] == ["zz_h_auth", "zz_h_remote"], cl   # dependency first, both
+g = r.fresh_group(cl, logs.append)
+assert g[-1].sh() == "new", "remote and ghauth reload together"
+# only the dependency changed: it still comes along with the root
+write("zz_h_auth", "def apply(cmd, cfg=None): return 'newer'\n", 9)
+assert [m.__name__ for m in r.reload_closure([zz_h_remote])] == ["zz_h_auth", "zz_h_remote"]
+# a forced reload reloads even when nothing changed
+r.fresh_group(r.reload_closure([zz_h_remote]), logs.append)
+n0 = len(logs); r.fresh_group([zz_h_auth, zz_h_remote], logs.append, force=True)
+assert len(logs) == n0 + 1, logs
+# the crash handler: one retry after a full reload, then blocked
+_src = Path(r.__file__).read_text(encoding="utf-8")
+assert "n not in _MISMATCH_RETRIED" in _src and "fresh_remote(force=True)" in _src
+print("ok #2591 closure reload + one retry")
