@@ -66,6 +66,23 @@ with R.tick_mode(1):
     assert rc and "skipped" in out, (rc, out)
     assert R.ghcache.TRIES and R._tries() == 1                    # a rate-limited call is not slept on inside a tick
 assert R._tries() == R.ghcache.TRIES
+# #2033: one hung herdr call per tick: the later hc calls fail at once; the flag never leaks out of the tick
+real_hcrun = R.run
+R.run = lambda cmd, **k: (124, "timed out after 2 s: hc ls")
+with R.tick_mode(1):
+    assert R.hc("ls")[0] == 124
+    R.run = lambda cmd, **k: (_ for _ in ()).throw(AssertionError("hc called again after a timeout"))
+    rc, out = R.hc("ls"); assert rc == 124 and "skipped" in out, (rc, out)
+R.run = lambda cmd, **k: (0, "ok")
+assert R.hc("ls") == (0, "ok") and not getattr(R.ghcache._TICK, "hc_down", False)
+R.run = real_hcrun
+# #2033: a full gh.exe path gets the App token like a bare gh (remote.sh)
+import ghauth; _real_tok = ghauth.token; ghauth.token = lambda *a, **k: "ghs_x"
+_seen = []; _rsub = subprocess.run
+subprocess.run = lambda cmd, **k: _seen.append(k["env"].get("GH_TOKEN")) or subprocess.CompletedProcess(cmd, 0, "", "")
+try: remote.sh(["C:/Program Files/GitHub CLI/gh.exe", "api", "x"])
+finally: subprocess.run, ghauth.token = _rsub, _real_tok
+assert _seen == ["ghs_x"], _seen
 print("tick: ok")
 
 # ---------- (2) beatcheck ----------
@@ -76,19 +93,24 @@ assert B.decide(now - 60, now, {"beat": 5}) == ([], {})
 assert B.decide(None, now, {}) == ([], {})
 # stale: alarm + restart, once per stale beat value
 acts, st = B.decide(now - 301, now, {})
+assert acts == [] and st == {"seen": now - 301}, (acts, st)         # #2033: the first stale read waits (sleep/wake false alarm)
+assert B.decide(now + 100, now + 300, st) == ([], {})                 # the watchdog beat again: reset, no restart
+acts, st = B.decide(now - 301, now + 300, st)
 assert acts == ["alarm", "restart"] and st["beat"] == now - 301, (acts, st)
 assert B.decide(now - 301, now + 600, st) == ([], st)              # same hung beat: no second restart, no repeat alarm
-assert B.decide(now + 500, now + 900, st)[0] == ["alarm", "restart"]  # a new beat that went stale again: a new episode
+assert B.decide(now + 500, now + 900, st)[0] == []                   # a new beat gone stale: first read only
+assert B.decide(now + 500, now + 1200, {"seen": now + 500})[0] == ["alarm", "restart"]  # second read: a new episode
 
 # wiring with fakes: kill the hung watchdog by address, start ONE new watchdog line, alarm the orchestrator (push the owner)
 done = []
-def mk(beat_v, send_rc=0):
-    return dict(beat=lambda: beat_v, now=lambda: now, state={},
-                terminals=lambda: [{"name": "watchdog", "state": "live", "address": "t:9"}, {"name": "inspector", "state": "live", "address": "t:1"}],
+def mk(beat_v, send_rc=0, seen=True):
+    return dict(beat=lambda: beat_v, now=lambda: now, state={"seen": beat_v} if seen else {},   # seen: the earlier run already read this stale beat (#2033)
+                terminals=lambda: [{"name": "watchdog", "state": "live", "address": "t:9"}, {"name": "inspector", "state": "live", "address": "t:1"}, {"name": "orchestrator", "state": "live", "address": "t:2"}],
                 kill=lambda a: done.append(("kill", a)), rm=lambda a: done.append(("rm", a)),
                 lock_pid=lambda: 4242, stop_pid=lambda p: done.append(("stop", p)),
                 start=lambda: done.append(("start",)) or 0,
                 tell=lambda t: done.append(("tell", t)) or send_rc, comment=lambda t: done.append(("comment", t)), log=lambda m: None)
+B.check(mk(now - 400, seen=False)); assert done == [], done        # #2033: first stale read: nothing
 d = mk(now - 400); B.check(d)
 assert ("kill", "t:9") in done and ("rm", "t:9") in done and ("stop", 4242) in done, done
 assert [x for x in done if x[0] == "start"] == [("start",)], done
@@ -100,6 +122,9 @@ assert not any(x[0] == "comment" for x in done)
 done.clear(); B.check(d)                                            # next run, beat still stale: nothing more
 assert done == [], done
 done.clear(); B.check(mk(now - 400, send_rc=1))                     # orchestrator unreachable: owner issue comment instead
+assert any(x[0] == "comment" for x in done), done
+d2 = mk(now - 400); _t = d2["terminals"]; d2["terminals"] = lambda: [t for t in _t() if t["name"] != "orchestrator"]
+done.clear(); B.check(d2)                                           # #2033: hc send "worked" but no live orchestrator: the comment too
 assert any(x[0] == "comment" for x in done), done
 done.clear(); B.check(mk(now - 10))
 assert done == [], done
