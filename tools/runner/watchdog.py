@@ -920,10 +920,26 @@ def starve_tick(now=None):
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"starve tick failed: {e!r}")
 
+_nightly = {}
+def nightly_ci_tick(now=None):
+    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator and Slack + Dot. Never raises."""
+    try:
+        import nightly_ci_watch
+        def get(path):
+            rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
+            try: return json.loads(out) if rc == 0 else None
+            except ValueError: return None
+        def say(t):
+            alarm("NIGHTLY-CI", "tests-nightly", t)
+            import dot_digest; dot_digest.slack_post(R.run, t)      # the same Slack + Dot path as the idle alarm
+        nightly_ci_watch.tick(_nightly, get, say, now)
+    except Exception as e: log(f"nightly ci tick failed: {e!r}")
+
 def alarm_tick():
     """Every 10 min: idle alarms to the orchestrator (+ watchdog.log); the same alarm at most once an hour (finish: #376)."""
     now = time.time()
     starve_tick(now)
+    nightly_ci_tick(now)
     if now - _alarm["last"] < 600: return
     _alarm["last"] = now
     al = alarms_once(now) or []

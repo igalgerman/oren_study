@@ -1,0 +1,71 @@
+name: tests-nightly
+# #2453: what a PR run does not repeat, so the PR run is shorter and nothing is lost:
+#   every night: ALL game suites (the phone twins of help, explore2, gaps, english2, health, music2, chess that a PR skips), and ALL tool tests (test_bench too);
+#   every Sunday: the full second tool run with the game tree removed (a PR runs it only for files that name the game tree).
+# A failed run here is picked up by the watchdog (tools/runner/nightly_ci_watch.py) -> orchestrator + Slack + Dot. No secret is used.
+on:
+  schedule:
+    - cron: '41 0 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-nightly
+  cancel-in-progress: false
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install playwright
+        if: hashFiles('oren2/tests/run.sh') != ''
+        timeout-minutes: 7
+        env:
+          SHARD: ${{ matrix.shard }}
+        uses: ./.github/actions/playwright
+      - name: Run ALL suites (shard ${{ matrix.shard }}/6, phone twins included)
+        if: hashFiles('oren2/tests/run.sh') != ''
+        working-directory: oren2
+        env:
+          NIGHTLY: '1'
+          SUITES_SHARD: ${{ matrix.shard }}/6
+          RETRY_ALONE: '1'
+          JOBS: '3'
+          RUN_BUDGET: '480'
+          HARD_BUDGET: '540'
+        run: bash tests/run.sh
+  tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: All Python tool tests (test_bench included)
+        if: hashFiles('tools/runner/runner.py') != ''
+        run: python3 tools/run_tool_tests.py --all
+      - name: Full second run with the game tree removed (Sundays)
+        # game-tree-ok: this step DELETES the game tree (tools/test_infra_no_game_tree.py); a PR run repeats only the files that name it
+        if: hashFiles('tools/runner/runner.py') != ''
+        run: |
+          if [ "$(date -u +%u)" = 7 ] || [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            rm -rf oren2
+            python3 tools/run_tool_tests.py --all --label "without the game tree (weekly, all files)"
+          else
+            echo "not Sunday: the weekly full second run is skipped"
+          fi

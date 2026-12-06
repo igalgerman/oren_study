@@ -8,7 +8,7 @@ export CI=true SUITES_SHARD= RETRY_ALONE= GITHUB_STEP_SUMMARY=
 run(){ SUITES_LIST="$1" BUDGET_FILE=tests/fixtures/budget.txt RUN_BUDGET="${2:-}" bash tests/run.sh 2>&1; }
 # budget.txt: 'default 60', every line names a real suite, a budget over 60 s says why ('# ...')
 while read -r name secs _; do case "$name" in ''|'#'*|default) continue;; esac
-  LIST_ONLY=1 FULL=1 bash tests/run.sh | tr ' ' '-' | grep -qxF "$name" || fail "budget.txt names an unknown suite: $name"
+  NIGHTLY=1 LIST_ONLY=1 FULL=1 bash tests/run.sh | tr ' ' '-' | grep -qxF "$name" || fail "budget.txt names an unknown suite: $name"
   [ "$secs" -gt 60 ] && ! grep -E "^$name[[:space:]]" tests/budget.txt | grep -q '#' && fail "$name has budget $secs > 60 without a '# why' comment"
 done < tests/budget.txt
 grep -qE '^default 60$' tests/budget.txt || fail "budget.txt needs 'default 60'"
