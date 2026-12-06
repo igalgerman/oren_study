@@ -2,8 +2,8 @@
  "cases": [
   {"id": "c1", "issue": "#2127", "task": "A tool-test runner is slow; what should be reported per test file?", "expected": "seconds per file"},
   {"id": "c2", "issue": "#2051", "task": "What one line must a worker add to its RESULT comment about usage?", "expected": "TOKENS: input="},
-  {"id": "c3", "issue": "#786", "task": "May raw per-day play numbers be written to an issue comment?", "expected": "no"},
-  {"id": "c4", "issue": "#636", "task": "May a worker merge its own PR?", "expected": "never"},
+  {"id": "c3", "issue": "#786", "task": "May raw per-day play numbers be written to an issue comment?", "expected": "never to GitHub"},
+  {"id": "c4", "issue": "#636", "task": "May a worker merge its own PR?", "expected": "never merge"},
   {"id": "c5", "issue": "#791", "task": "Which file is edited for a game core change: core.html or index.html?", "expected": "core.html"},
-  {"id": "c6", "issue": "#2026", "task": "Which issue keyword is used when a PR only partly closes an issue?", "expected": "Refs"}
+  {"id": "c6", "issue": "#2026", "task": "Which PR line names an issue that the PR does not fully close (#2026 rule)?", "expected": "Refs"}
  ]}

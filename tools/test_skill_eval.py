@@ -11,7 +11,7 @@ td = Path(tempfile.mkdtemp())
 # fake runner: answers every case correctly only when the skill file says GOOD; BAD2 loses case c2
 (td / "fake.py").write_text('''import sys, json
 s = open(sys.argv[1], encoding="utf-8").read(); t = sys.argv[2]
-ans = "seconds per file TOKENS: input= no never core.html Refs" if "GOOD" in s else "nothing"
+ans = "seconds per file TOKENS: input= never to GitHub never merge core.html Refs" if "GOOD" in s else "nothing"
 if "BAD2" in s: ans = ans.replace("TOKENS: input=", "")
 print(json.dumps({"outcome": ans, "tokens": len(s)}))
 ''', encoding="utf-8")
@@ -37,6 +37,8 @@ need(p.returncode == 1, "a differing case must exit 1")
 need("DIFFERS: c2" in p.stdout, f"must list the differing case c2: {p.stdout}")
 need("5/6" in p.stdout, "after column must show 5/6")
 
+bad = run("mp-tdd", "--before", str(td / "b.md"), "--after", str(td / "a_same.md"), "--runner", sys.executable + " -c 'import sys;sys.exit(3)'")
+need("no usable answer" in bad.stderr and bad.returncode == 1, "a crashing runner must be reported on stderr and fail")
 need(run("mp-tdd", "--bogus").returncode == 2, "unknown flag must exit 2")
 env = dict(os.environ); env.pop("SKILL_EVAL_RUNNER", None)
 need(run("mp-tdd", "--before", str(td / "b.md"), "--after", str(td / "a_same.md"), env=env).returncode == 2, "no runner must exit 2")

@@ -34,7 +34,8 @@ def run_case(runner, skill_file, case):
         out, tok = str(d.get("outcome", "")), int(d.get("tokens", 0))
     except (ValueError, IndexError, TypeError):
         out, tok = "", 0
-    return {"pass": case["expected"].lower() in out.lower(), "tokens": tok}
+        print(f"runner gave no usable answer for {case['id']} (exit {p.returncode}): {(p.stderr or '').strip()[:200]}", file=sys.stderr)
+    return {"pass": case["expected"].lower() in out.lower(), "tokens": tok, "error": not out}
 
 
 def evaluate(runner, skill_file, cases):
@@ -83,8 +84,11 @@ def main(argv):
         # run on copies so the live skill is never touched
         ca = Path(td) / "after.md"; ca.write_text(after.read_text(encoding="utf-8"), encoding="utf-8")
         cb = Path(td) / "before_copy.md"; cb.write_text(before.read_text(encoding="utf-8"), encoding="utf-8")
-        text, diff = report(cases, evaluate(runner, cb, cases), evaluate(runner, ca, cases))
+        before_r, after_r = evaluate(runner, cb, cases), evaluate(runner, ca, cases)
+        text, diff = report(cases, before_r, after_r)
     print(text)
+    errs = [r for r in (before_r, after_r) for x in r.values() if x["error"]]
+    if errs: print(f"RUNNER ERRORS: {len(errs)} case runs gave no answer"); return 1
     if diff: print("DIFFERS: " + ", ".join(diff)); return 1
     return 0
 
