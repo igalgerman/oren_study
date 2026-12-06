@@ -366,7 +366,7 @@ n0 = len(asked)
 for bad in (sweep_pr("c" * 40, isDraft=True), sweep_pr("c" * 40, mergeable="CONFLICTING"), sweep_pr("c" * 40, labels=[]),
             sweep_pr("c" * 40, statusCheckRollup=[{"conclusion": "FAILURE"}]), sweep_pr("c" * 40, comments=[]),
             sweep_pr("c" * 40, comments=[{"body": "VERDICT: FIX x", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}]),
-            sweep_pr("c" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T1\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])):
+            sweep_pr("c" * 40, files=[{"path": "oren2/talents.js"}], comments=[{"body": "TEST: T2\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}])):
     assert R.merge_ok_sweep([bad], post=fake_post, issue_labels=nolab) == [], bad
 assert len(asked) == n0, "not reviewed / red / draft / conflicting / untested -> no card"
 print("ok #1769 merge-OK sweep: a moved head gets one card without a lane hold")

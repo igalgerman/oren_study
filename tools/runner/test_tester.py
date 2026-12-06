@@ -17,11 +17,11 @@ assert T.parse_level("TEST: T1\nTEST: T3") == "T3"              # the last line 
 assert T.parse_level("the tester posts `TEST: PASS`\nVERDICT: PASS") == "T2"   # a tester result is no level
 print("ok level")
 
-# who tests: T0 nobody; T1/T2 Sonnet; T3 Opus with two browsers
-assert not T.needs_test("T0") and all(T.needs_test(l) for l in ("T1", "T2", "T3"))
-assert T.model_for("T1") == T.model_for("T2") == "sonnet" and T.model_for("T3") == "opus"
+# who tests: T0 nobody; T2 Sonnet; T3 Opus with two browsers
+assert not T.needs_test("T0") and not T.needs_test("T1") and all(T.needs_test(l) for l in ("T2", "T3"))   # #2481: T1 is CI only
+assert T.model_for("T2") == "sonnet" and T.model_for("T3") == "opus"
 import runner as _R
-assert _R.floors("tester", T.model_for("T3"), "low") == ("opus", "medium") and _R.floors("tester", T.model_for("T1")) == ("sonnet", "medium")   # #714
+assert _R.floors("tester", T.model_for("T3"), "low") == ("opus", "medium") and _R.floors("tester", T.model_for("T2")) == ("sonnet", "medium")   # #714
 assert T.session_name(618) == "test-618"
 assert T.preview_url(640) == "https://pr-640.oren-game.pages.dev"
 print("ok roles")
@@ -60,15 +60,15 @@ assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "
 assert T.status(640, run=f, since="2026-11-27T11:00:00Z")["state"] == "working"
 print("ok status")
 
-# the order review -> test -> merge (T1+), T0 skips the tester; FAIL goes back like a RED review (same FIX loop)
+# the order review -> test -> merge (T2+), T0 skips the tester; FAIL goes back like a RED review (same FIX loop)
 ran = []
 def tester(level): ran.append(level); return ("shots + TEST: PASS", "TEST: PASS")
 assert T.gate("TEST: T0\nVERDICT: PASS", tester) == ("merge", "T0", "") and ran == []
-assert T.gate("TEST: T1\nVERDICT: PASS", tester)[0] == "merge" and ran == ["T1"]
-assert T.gate("VERDICT: PASS", tester)[:2] == ("merge", "T2") and ran == ["T1", "T2"]   # no line -> T2 -> tested
+assert T.gate("TEST: T1\nVERDICT: PASS", tester) == ("merge", "T1", "") and ran == []   # #2481: T1 goes to CI only
+assert T.gate("VERDICT: PASS", tester)[:2] == ("merge", "T2") and ran == ["T2"]   # no line -> T2 -> tested
 step, level, red = T.gate("TEST: T3\nVERDICT: PASS", lambda l: ("body", "TEST: FAIL parent +10 min -> kid still locked"))
 assert (step, level) == ("fix", "T3") and red.startswith("VERDICT: FIX") and "parent +10 min" in red, red
-step, _, why = T.gate("TEST: T1", lambda l: ("tester posted nothing in 60 min", ""))
+step, _, why = T.gate("TEST: T2", lambda l: ("tester posted nothing in 60 min", ""))
 assert step == "blocked" and "60 min" in why, why
 print("ok gate")
 
@@ -101,8 +101,8 @@ pack = d("tools/runner/runner.py", "x") + d("FLOW.md", "y")
 assert T.lower_level("T2", pack) == "T0" and T.lower_level("T3", pack) == "T0" and T.lower_level("T2", d("oren2/talents.js", "x")) == "T2"
 assert T.lower_level("T2", "") == "T2", "an unreadable diff keeps the reviewer's level"
 assert T.gate("TEST: T2\nVERDICT: PASS", tester2, pack) == ("merge", "T0", "") and ran == []
-assert T.gate("TEST: T1\nVERDICT: PASS", tester2, pack + d("oren2/talents.js", "x"))[:2] == ("merge", "T1") and ran == ["T1"]
-assert T.gate("VERDICT: PASS", tester2, "")[:2] == ("merge", "T2") and ran == ["T1", "T2"], "no diff -> as before"
+assert T.gate("TEST: T1\nVERDICT: PASS", tester2, pack + d("oren2/talents.js", "x"))[:2] == ("merge", "T1") and ran == []
+assert T.gate("VERDICT: PASS", tester2, "")[:2] == ("merge", "T2") and ran == ["T2"], "no diff -> as before"
 print("ok pack-only is T0")
 
 # after deploy: a tour fail opens a P0 bug with the repro; it undoes the last merge only when the tour passed on the previous deploy
