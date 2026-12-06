@@ -126,9 +126,10 @@ def run(argv, now=None, runs=None, home=None):
     body = table(days, o["name"]); concl = conclusion(days, o["name"])
     try:
         import playlog
-        d = Path(o.get("home") or home or playlog.HOME) / "governor_replay"; d.mkdir(parents=True, exist_ok=True)
-        f = d / (time.strftime("%Y-%m-%d", time.localtime(now)) + ".txt")
-        f.write_text(body + "\n\n" + concl + "\n", encoding="utf-8")
+        HOME = Path(o.get("home") or home or playlog.HOME)      # the private data folder
+        (HOME / "governor_replay").mkdir(parents=True, exist_ok=True)
+        f = HOME / "governor_replay" / (time.strftime("%Y-%m-%d", time.localtime(now)) + ".txt")
+        (HOME / "governor_replay" / f.name).write_text(body + "\n\n" + concl + "\n", encoding="utf-8")
         where = f"report: {f}"
     except Exception as e: where = f"report not saved ({e!r})"
     return 0, body + "\n\n" + concl + "\n" + where
