@@ -34,12 +34,15 @@ def fix_share_line(events):
     n = sum(1 for e in fixes if e.get("ci_rule"))
     return f"FIX-SHARE: {n} of {len(fixes)} review FIX rounds came from a CI rule ({round(100 * n / len(fixes))} percent; target under 30 for 3 days, #2061)"
 
+HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/run.sh", "check": "python3 oren2/ci/buildcheck.py after python3 build_talents.py"}   # #2455: the local command that reproduces a red CI job
+
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
     out = []
     bad = sorted({c.get("name") or c.get("context") or "check" for c in pr.get("statusCheckRollup") or []
                   if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}})
-    if bad: out.append("CI check failed: " + ", ".join(bad[:5]))
+    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS[b]})" for b in bad[:5] if b in HINTS))
+    if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
     if max_lines and lines > max_lines: out.append(f"PR too big: {lines} changed lines (cap {max_lines}); split it")
@@ -70,7 +73,7 @@ def main(argv):
     Exit 0 pass, 1 fail, 2 usage or unreadable (an unreadable PR is never a pass)."""
     if len(argv) == 3 and argv[0] == "--pr" and argv[1].isdigit() and argv[2].isdigit():
         import pr_rest
-        rc, out = pr_rest.view(argv[1], None, ["body", "labels", "files", "statusCheckRollup"], lambda cmd: _gh(cmd))
+        rc, out = pr_rest.view(argv[1], None, ["body", "labels", "files", "statusCheckRollup", "mergeable"], lambda cmd: _gh(cmd))
         if rc: print("pre-check: unreadable: " + str(out)[:200]); return 2
         pr, issue = json.loads(out), int(argv[2])
     elif len(argv) == 2 and not argv[0].startswith("-"):
