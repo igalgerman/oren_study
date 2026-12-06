@@ -46,9 +46,11 @@ def keep_one(prs):
     keep = min(pool, key=lambda p: (p.get("createdAt", ""), p.get("number", 0)))
     return keep, [p for p in prs if p is not keep]
 
+CLOSE_WORDS = r"(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)"   # #2594: the ONE closing-keyword regex (remote.fixes adds refs on top)
+
 def closed_issues(body, repo):
     """Pure: the issues a PR body closes: Closes/Fixes/Resolves #n (any case, also `Fixes: #n`) or the full ref `repo#n` (not Refs)."""
-    return [int(x) for x in re.findall(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s*:?\s+(?:#|{re.escape(repo)}#)(\d+)", body or "", re.I)]
+    return [int(x) for x in re.findall(rf"\b{CLOSE_WORDS}\s*:?\s+(?:#|{re.escape(repo)}#)(\d+)", body or "", re.I)]
 
 def log_double(runs, n, what, ts=None):
     """Append one record to .runs/doublework.jsonl (what: 'skipped start' | 'drafted PR')."""

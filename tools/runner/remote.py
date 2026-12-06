@@ -355,11 +355,12 @@ def live_session(n, run=sh, now=None):
 def fixes(body, n, repo=None):
     """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
     #792: or the full ref `<infra>#n`. A bare #n counts only for a PR in INFRA (repo None or INFRA): in a GAME PR it names a GAME number."""
+    import doublework
     full = re.escape(REPO) + "#" if REPO else None
     pre = (r"(?:" + full + r")" if full else "") + (r"|#" if repo in (None, REPO) else "")
     pre = pre.lstrip("|")
     if not pre: return False
-    return bool(re.search(rf"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
+    return bool(re.search(rf"\b(?:{doublework.CLOSE_WORDS}|refs?)\s*:?\s+(?:{pre}){n}(?!\d)", body or "", re.I))
 
 def _json(rc, out, default):
     try: return json.loads(out) if rc == 0 and out.strip() else default
