@@ -1,0 +1,95 @@
+"""#2597 one true working-lane count. N = issues in progress (local and cloud lanes alike, `manual` hand work excluded), M = the governor's allowed number
+(the same one governor.log uses; `stop` = 0). `python tools/runner/startup.py state` prints `lanes: working N (#a, #b), allowed M`.
+The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
+the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line;
+N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
+import json
+from pathlib import Path
+
+UNDER_S = 600                     # N < M with ready work this long = warn
+RAISE_EVERY_S = 1800              # a standing warning is re-raised this often until it clears
+
+def working(issues, off_lane=None, canary_slot=False):
+    """-> sorted numbers of the lanes really working, by the runner's own rule (#2597 review): in-progress (local and cloud), not `manual`, not the canary
+    when it has its own slot (#910), not a run that holds no lane (`off_lane(n)`: waits for a core slot, sits past review PASS, API-credit review)."""
+    off = off_lane or (lambda n: False)
+    return sorted(i["number"] for i in issues or [] if "in-progress" in i["labels"] and "manual" not in i["labels"]
+                  and not (canary_slot and "canary" in i["labels"]) and not off(i["number"]))
+
+def express_extra(issues, nums, express_limit):
+    """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
+
+def ready(issues):
+    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]) for i in issues or [])
+
+def allowed_of(gv):
+    return 0 if gv.get("stop") else int(gv.get("lanes") or 0)
+
+def plan(gv, nums, extra=0):
+    """#2599: THE one answer the panel and `startup.py state` both read: working N, allowed M (stop = 0), warn when N differs from M (express lanes above M count as allowed)."""
+    n, m = len(nums), allowed_of(gv or {})
+    return {"working": n, "allowed": m, "warn": n != m and not (n > m and n <= m + extra), "stop": bool((gv or {}).get("stop"))}
+
+def state_line(nums, allowed, extra=0):
+    return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "")
+
+def factor(gv, n_ready, poller_ok):
+    """Pure: the plain limiting factor. Order: poller down, no ready work, CI gate, day limit, governor."""
+    if not poller_ok: return "poller down"
+    if not n_ready: return "no ready work"
+    cg = (gv or {}).get("ci_gate") or {}
+    if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
+    a = (gv or {}).get("auto") or {}
+    if isinstance(a, dict) and a.get("room", 1) is not None and a.get("room", 1) <= 0: return "day limit used"
+    return "governor: " + str((gv or {}).get("rule") or (gv or {}).get("why") or "?")[:120]
+
+def check(st, n, m, n_ready, why, now, extra=0):
+    """Pure: -> (event or None, state). event = {"kind": under|over|clear, "text"}. under: N<M with ready work for UNDER_S; over: N>M at once."""
+    st = dict(st or {}); kind = st.get("kind")
+    base = f"working {n}, allowed {m}"
+    if n > m + extra: want = "over"
+    elif n < m and n_ready: want = "under"
+    else: want = None
+    if want is None:
+        st.pop("since", None)
+        if kind:
+            st.pop("kind", None); return {"kind": "clear", "text": f"CLEARED lanes count: {base}" + ("" if n == m else f" ({why})")}, st
+        return None, st
+    if want == "under":
+        st.setdefault("since", now)
+        if now - st["since"] < UNDER_S: return None, st
+    else: st.setdefault("since", now)
+    if kind == want: return None, st
+    st["kind"] = want
+    txt = (f"WARN over the cap: {base}: more lanes work than the governor allows. " if want == "over" else
+           f"WARN under-use: {base}, {n_ready} ready for {(now - st['since']) / 60:.0f} min; limiting factor: {why}. ") + \
+          "Owner: orchestrator, until working equals allowed or the blocker is named."
+    return {"kind": want, "text": txt}, st
+
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0):
+    """The minute step. issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
+    runs = Path(runs); sp = runs / "lane_count.json"
+    try: S = json.loads(sp.read_text(encoding="utf-8"))
+    except (OSError, ValueError): S = {}
+    if now - S.get("log_at", -60) < 55: return
+    S["log_at"] = now
+    try: gv = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): gv = {}
+    m = allowed_of(gv)
+    if issues is None:
+        log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
+    else:
+        nums, rd = working(issues, off_lane, canary_slot), ready(issues)
+        ex = express_extra(issues, nums, express_limit)
+        why = factor(gv, rd, True)
+        log(f"{state_line(nums, m, ex)}, limiting factor {why}, ready {rd}")
+        ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
+        if ev:
+            log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])
+            S["raised"] = now; alarm("LANES-COUNT", "lanes", ev["text"])
+        elif st.get("kind") and now - S.get("raised", now) >= RAISE_EVERY_S:
+            S["raised"] = now; alarm("LANES-COUNT", "lanes", "STILL " + f"{state_line(nums, m, ex)}; limiting factor {why}")
+    try: sp.write_text(json.dumps(S), encoding="utf-8")
+    except OSError: pass
