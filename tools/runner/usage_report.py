@@ -89,6 +89,10 @@ def tick(tell=print, now=None, enabled=True):
             import wasted; m["wasted"] = wasted.read(now, RUNS)      # #1756
         except Exception: pass
         text = line(m, now)
+        try:
+            import usage_roles; rl = usage_roles.line(usage_roles.load(RUNS))      # #2396: 7-day tokens per role with the cache-hit share, numbers only
+            if rl: text += " | " + rl
+        except Exception: pass
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "usage_report.txt", "a", encoding="utf-8") as f: f.write(text + "\n")
         (RUNS / "usage_report.json").write_text(json.dumps({"at": now}), encoding="utf-8")
