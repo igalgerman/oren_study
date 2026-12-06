@@ -1,8 +1,9 @@
-# orchestrator state (2026-12-06 ~19:00 Israel)
-- Standing: python=C:/Users/97254/miniforge3/python.exe; merge.py only; hc send no backticks; no PushNotification tool. Classifier denies kills (hc kill) and similar: do not work around. Orchestrator address t90q, inspector t8xj, executor t73s.
-- MAIN BLOCKER: lanes poller pid 9060 (window t91m, started 18:11) holds old ghauth.py -> every start from it blocks with TypeError cfg (2588, 2507, 2591). Fix = hc kill t91m + hc rm t91m (denied to me; asked inspector t8xj at ~18:55). After it: remove blocked/needs-orchestrator from 2507 and 2591 (2591 already unblocked), 2588 is in-progress (cloud run, check).
-- Merged this session: PRs 2500, 2536, 2574, 2581 (after flush_pending of queued owner answers). After 2500: note on 2468, close it; 2507 re-measure.
-- Open PRs to watch: 2426 (2397, auto-merge armed), 2410 (2393, wait tester PASS head 82d8378a then merge.py), 2459 (2456) + 2528 (2354) fix rounds; cloud-fix started 17:15 for 2033 and 2456.
-- Filed: 2582 (send-back reasons, 44% rate), 2586 (CI gate ignore owner-wait PRs), 2591 (reload ghauth with remote, P1). 2566, 2585 ready. 2588 (Dot messages, owner-order) running, ETA ~20:04.
-- Owner: cutover 796 = not now (parked manual). 1856 yes (ready-for-agent). 2493 waits on Dot (Blocked by 2588), Due 2026-12-07 12:00. Retired cards 00e7906f717b, 8f9739a7ba8a.
+# orchestrator state (2026-12-06 ~19:10 Israel)
+- Standing: python=C:/Users/97254/miniforge3/python.exe; merge.py only; hc send no backticks; no PushNotification tool. Classifier denies kills: ask inspector t8xj. Addresses: orchestrator t90q, inspector t8xj, executor t73s.
+- Fixed: stale lanes poller (old ghauth) killed by inspector; fresh poller 25760 at 18:54. Unblocked 2588 (PR 2590 at review), 2507, 2591 (ghauth reload fix, P1). Started 18:58: 2595 (SOS owner, P0).
+- Lanes held at 1 by CI gate (4 main runs cancelled/queued). Filed 2586 (gate ignores owner-wait PRs). Main RED: 2592 (pool_wait.json fixture) made P1 ready-for-agent express; 2507 needs 10 good main runs after.
+- Triaged: 2596 fast path (P1 owner-order, ETA ~20:49; 3 conflicts in comment), 2585 chess-duo, 2566 fixtures, 2582 send-back reasons. 2493 waits Dot (Blocked by 2588), Due 12-07 12:00.
+- Merged: PRs 2500, 2536, 2574, 2581. TODO: note on 2468, close it. Watch PR 2426 (armed), 2410 (tester PASS head 82d8378a then merge.py), 2459 (2456) and 2528 (2354) fix rounds, cloud-fix started 17:15 for 2033 and 2456.
+- Owner: 796 cutover not now (manual). 1856 yes (ready-for-agent). No open owner cards expected; check owner_q.py open.
 - Due: 1732 12-07 09:00, 2486 12-07 10:00, 2161 12-07 12:00, 2294 21:00 today, 2548 12-12 17:00.
+- UPDATE 19:27: 2586 (PR 2603, CI gate) auto-resumed at review; 2592 (main red fixture) running, 2595 running, 2588 fix round 3 (cloud, secret-scan drop gap). 2601/2602 ready-for-agent express (ETA ~22:23). Gate cause: waiting 8 PRs + 4 cancelled main runs (kidname/tests cancelled by next merge). Never write the text 'Blocked by: #n' in a comment unless meant (runner reads comments). 5/5 lanes status bar mismatch not found. Owner-script question for 2596 (ORCHESTRATOR.md exception = owner card; governor config = owner script) not sent yet. Fast path 2596 and Dot-verified relay = owner path.
