@@ -11856,10 +11856,10 @@ function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.
   const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
   prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
   const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();paint(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
-  const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,dead:ch.id==='chess-qmate'?()=>{sfx.no();msg.textContent=DEAD_MSG;}:null,onMove:m=>{
+  const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,dead:ch.id==='chess-qmate'||ch.id==='chess-qstep'?()=>{sfx.no();msg.textContent=DEAD_MSG;}:null,onMove:m=>{
     if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
     const a=make(p,m);
-    if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;coachSay(STALE_MSG);
+    if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;ev('cstale',{po:EVM.po,n:nst});if(!ch.once)coachSay(STALE_MSG);else if(!STALE_SAID){STALE_SAID=1;coach(STALE_MSG);}
       setTimeout(()=>{if(!el.isConnected)return;lock=false;mv.draw();helpAfter(hb,errs,4,end);},D(2200));return;}
     if(!good().some(g=>g.f===m.f&&g.t===m.t)){errs++;sfx.no();msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';mv.draw();helpAfter(hb,errs,4,end);return;}
     hs=null;const was=p;p=a;moves++;lastM=[m.f,m.t];sfx.pop(m.cap?4:2);
@@ -11870,7 +11870,26 @@ function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.
   const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){errs++;msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
   return {el,pz,hb,K,goal,lit:[],get pos(){return p;},get hs(){return hs;},get moves(){return moves;},get stales(){return nst;},
     solve:()=>{if(lock)return;const g=hintM();el.querySelector(`[data-s="${g.f}"]`).click();el.querySelector(`[data-s="${g.t}"]`).click();}};};}
-function runEnd(ch,back){tdemo(ch,back,()=>lesson(ch.id,ch.name,ch.puz.map(z=>endTask(ch,z)),back,{done:ch.done,again:()=>runEnd(ch,back)}));}
+let STALE_SAID=0;
+function runEnd(ch,back){STALE_SAID=0;tdemo(ch,back,()=>lesson(ch.id,ch.name,ch.puz.map(z=>endTask(ch,z)),back,{done:ch.done,again:()=>runEnd(ch,back)}));}
+/* #2462 two small lessons beside the chapters (they do not change the chain): a short step before the queen mate (the queen next to the friend king, one move to mate, nothing else on the board), and the stalemate trap taught alone (the friend explains it once; each stalemate is the event cstale, ids only) */
+const QSTEP={id:'chess-qstep',name:'מַלְכָּה וּמֶלֶךְ: צַעַד קָטָן',icon:'Q',done:'מוּכָן לְמָט עִם הַמַּלְכָּה!',
+  story:'הַמַּלְכָּה לְבַד לֹא יְכוֹלָה לָתֵת מָט, אֲבָל כְּשֶׁהַמֶּלֶךְ שֶׁלִּי עוֹמֵד לְיָדָהּ, הַמֶּלֶךְ הַשָּׁחֹר לֹא יָכוֹל לֶאֱכֹל אוֹתָהּ. הַצַּעַד הַקָּטָן: הַמַּלְכָּה נִכְנֶסֶת לְיַד הַמֶּלֶךְ הַשָּׁחֹר, וְהַמֶּלֶךְ שֶׁלִּי שׁוֹמֵר עָלֶיהָ.',
+  ask:'תֵּן מָט בְּמַהֲלָךְ אֶחָד עִם הַמַּלְכָּה!',right:'מָט! הַמַּלְכָּה וְהַמֶּלֶךְ עָבְדוּ יַחַד!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לָלֶכֶת לְמִשְׁבֶּצֶת שֶׁלְּיַד הַמֶּלֶךְ הַשָּׁחֹר, וְהַמֶּלֶךְ שֶׁלָּנוּ שׁוֹמֵר עָלֶיהָ.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט.`,
+  demo:{fen:'k7/8/2K5/8/8/8/8/1Q6',sol:'b1b7',lit:['b1','b7','c6','a8']},
+  puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/1K6/8/8/8/8/7Q','h1h8'],['7k/5K2/8/8/8/8/8/6Q1','g1g7']]};
+const STALETRAP={id:'chess-staletrap',name:'הַמַּלְכָּה וְהַפָּט',icon:'N',once:1,done:'מַכִּיר אֶת מַלְכֹּדֶת הַפָּט!',
+  story:'שִׂימוּ לֵב: כְּשֶׁלַּמֶּלֶךְ הַשָּׁחֹר אֵין שׁוּם מַהֲלָךְ, אֲבָל אֵין שַׁח, זֶה פָּט, וְהַמִּשְׂחָק נִגְמָר בְּתֵיקוּ. תֵּן מָט, וְלֹא פָּט!',
+  ask:'תֵּן מָט, וְאַל תַּשְׁאִיר לַמֶּלֶךְ הַשָּׁחֹר אֶת הָאֶפְשָׁרוּת הָאַחֲרוֹנָה!',right:'מָט! נִצַּחְתָּ, וְלֹא הָיָה פָּט!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. מָט צָרִיךְ שַׁח, וְלַמֶּלֶךְ הַשָּׁחֹר לֹא נִשְׁאָר מַהֲלָךְ. הִזָּהֵר מִפָּט!`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט, לֹא פָּט.`,
+  demo:{fen:'7k/8/5K2/8/8/8/8/6Q1',sol:'g1g6',lit:['g1','g6','h8'],stale:1},
+  puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/2K5/8/8/8/8/1Q6','b1b7']]};
+[QSTEP,STALETRAP].forEach(t=>{COACH[t.id]=t.story;t.puz=EP(t.puz);t.demo.fen+=' w - -';});
+const QSTEPACT={id:QSTEP.id,name:QSTEP.name,icon:()=>piece('Q'),noMenu:1,run:b=>runEnd(QSTEP,b),avail:()=>ok2('chess-backrank')};
+const TRAPACT={id:STALETRAP.id,name:STALETRAP.name,icon:()=>piece('N'),noMenu:1,run:b=>runEnd(STALETRAP,b),avail:()=>ok2('chess-qmate')};
 const ENDG_ACTS=ENDG.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runEnd(t,b),avail:()=>ok2(i?ENDG[i-1].id:TACT[TACT.length-1].id)}));
 
 /* ---------- #1750 part 4: the chess world (a map of islands), the daily puzzle, playing with Dad/Mom ---------- */
@@ -11915,9 +11934,9 @@ function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲק
     play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();}};}
 /* ---- the chess world: the course as a path of islands; each stone = a step with its stars and sticker; the next step glows ---- */
 const ISL=[{n:'אִי הַיְּסוֹדוֹת',e:'🏝️',ids:['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open']},
-  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id)},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-practice','chess-duo','chess-safe','chess-compare','chess-replay']}];
+  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id).flatMap(id=>id==='chess-qmate'?['chess-qstep',id,'chess-staletrap']:[id])},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-practice','chess-duo','chess-safe','chess-compare','chess-replay']}];
 const LOCKED='הַשָּׁלָב הַזֶּה עוֹד סָגוּר. קֹדֶם נְסַיֵּם אֶת הַשְּׁלַבִּים שֶׁלְּפָנָיו.';
-const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:id==='chess-safe'?SAFEACT:id==='chess-practice'?PRACT:id==='chess-compare'?CMPACT:id==='chess-replay'?RPLACT:null);
+const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:id==='chess-safe'?SAFEACT:id==='chess-practice'?PRACT:id==='chess-compare'?CMPACT:id==='chess-replay'?RPLACT:id==='chess-qstep'?QSTEPACT:id==='chess-staletrap'?TRAPACT:null);
 const isOpen=id=>{const a=actOf(id);return !!a&&(!a.avail||a.avail());};
 function runMap(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם הַשַּׁחְמָט');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz czmap');s.appendChild(wrap);
   const me=()=>runMap(back);const nx=dayStep()||'chess-play';let nb=null;
@@ -12016,7 +12035,7 @@ const DAILY={id:'chess-daily',name:'הַחִידָה הַיּוֹמִית',icon:
 const WORLD={id:'chess-world',name:'עוֹלַם הַשַּׁחְמָט',icon:()=>piece('N'),noDaily:1,run:runMap};
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
-function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,PRACT,DUO,DAILY,SAFEACT,CMPACT,RPLACT]});
+function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,PRACT,DUO,DAILY,SAFEACT,CMPACT,RPLACT,QSTEPACT,TRAPACT]});
   const g=(T.GROUPS||[]).find(x=>x.id==='explore');if(g&&!g.ids.includes('chess'))g.ids.push('chess');}
 function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:ST().mv}));}
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
@@ -12027,7 +12046,7 @@ function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail(
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
@@ -15759,7 +15778,7 @@ const G={T:{
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
- 'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
+ 'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-qstep':'לְקָרֵב אֶת הַמַּלְכָּה צַעַד קָטָן לִפְנֵי הַמָּט','chess-staletrap':'לֹא לָתֵת פָּט עִם הַמַּלְכָּה','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
  'chess-world':'לָלֶכֶת בַּדֶּרֶךְ שֶׁל עוֹלַם הַשַּׁחְמָט','chess-daily':'לִפְתֹּר חִידַת שַׁחְמָט מִפֶּרֶק שֶׁכְּבָר לָמַדְנוּ','chess-practice':'לְתַרְגֵּל מַצָּב קָטָן בַּשַּׁחְמָט','chess-duo':'לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא, תּוֹר אַחַר תּוֹר','chess-safe':'לִבְדֹּק שֶׁהַכְּלִי שֶׁלִּי בָּטוּחַ','chess-compare':'לִמְצֹא מָה הִשְׁתַּנָּה בֵּין שְׁנֵי לוּחוֹת','chess-replay':'לְנַסּוֹת שׁוּב מַצָּב מֵהַמִּשְׂחָק',
  /* building */
  'blk-plan':'לִבְנוֹת לְפִי תָּכְנִית','blk-count':'לִסְפֹּר קֻבִּיּוֹת, גַּם כָּאֵלֶּה שֶׁלֹּא רוֹאִים','blk-mirror':'לִבְנוֹת כְּמוֹ בְּמַרְאָה',

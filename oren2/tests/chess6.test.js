@@ -2,6 +2,7 @@
 // Part A (node, synthetic positions): diffSquares() finds the one changed square; every compare pair differs by exactly one piece; teachOf() turns a game review into a replay position.
 // Part B (browser): the compare lesson (tap the changed square on the right board, soft wrong answer), the replay screen (one board, one button, no stars, gems or score words, the
 //   friend's idea shown as an arrow after the kid's try), the replay is offered only after a game left one, every screen has Back and voice and fits the screen (walk.js, #745).
+// #2462: + the step before the queen mate and the stalemate-trap lesson (+ the cstale event).
 // Usage: node tests/chess6.test.js [desktop|phone]
 const { chromium } = require('playwright');
 const L = require('./lib.js');
@@ -72,6 +73,35 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
   const w = await W.walkScreens(['chess-compare', 'chess-replay'], async id => { await open(id); await L.sleep(350); }, rule);
   res.push(W.walkLine('every screen of the two steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w));
+
+  // ---- B5. #2462 a short step before the queen mate, and the stalemate trap taught alone ----
+  const qs = await p.evaluate(() => { const C = window.CHESS, a = window.TAL.ACT['chess-qstep'], b = window.TAL.ACT['chess-staletrap'], ids = C.ISL[2].ids;
+    return { a: !!a && a.noMenu, b: !!b && b.noMenu, before: ids.indexOf('chess-qstep') >= 0 && ids.indexOf('chess-qstep') < ids.indexOf('chess-qmate'), trap: ids.includes('chess-staletrap'),
+      texts: [a && a.name, b && b.name, C.QSTEP && C.QSTEP.story, C.STALETRAP && C.STALETRAP.story].concat((C.STALETRAP && C.STALETRAP.puz || []).map(z => z.tip)) }; });
+  ok('#2462 the step before the queen mate and the stalemate-trap lesson are on the endgame map; kid text has nikud, no digits', qs.a && qs.b && qs.before && qs.trap && qs.texts.filter(t => t).every(t => !/\d/.test(t) && !hebBad(t)), JSON.stringify(qs));
+  { const ids = await p.evaluate(() => [window.CHESS.QSTEP, window.CHESS.STALETRAP].map(c => c.puz.map(z => window.CHESS.ENG.winIn(window.CHESS.ENG.fromFEN(z.fen), 6, 'mate')).join()));
+    ok('#2462 every position of the two lessons is a forced mate (one move for the step before the queen mate)', ids[0].split(',').every(n => n === '1') && ids[1].split(',').every(n => +n >= 1), ids.join(' | ')); }
+  await open('chess-qstep'); await L.sleep(300);
+  const q1 = await p.evaluate(() => ({ boards: document.querySelectorAll('#sTal .czb').length, btns: document.querySelectorAll('#sTal .bigbtn').length }));
+  ok('#2462 the step before the queen mate: one board and one Continue button on its first screen, one action', q1.boards === 1 && q1.btns === 1, JSON.stringify(q1));
+  await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300);
+  const q2 = await p.evaluate(async () => { const c = window.CHESS.cur; c.solve(); await new Promise(r => setTimeout(r, 300)); return { st: window.CHESS.ENG.status(c.pos), boards: document.querySelectorAll('#sTal .czb').length }; });
+  ok('#2462 a puzzle of the step shows one board; the queen move that is asked gives mate', q2.boards === 1 && q2.st === 'mate', JSON.stringify(q2));
+  // the stalemate trap on a synthetic position: the stalemating move is taken back, one event with ids only, the friend speaks once
+  await open('chess-staletrap'); await L.sleep(300);
+  await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300);
+  const E0 = await p.evaluate(() => window.__EV.buf.length);
+  const t1 = await p.evaluate(async () => { const c = window.CHESS.cur, E = window.CHESS.ENG; window.CHESS.COACHED.length = 0;
+    const bad = E.legal(c.pos).find(m => E.status(E.make(c.pos, m)) === 'stale'); if (!bad) return { none: 1 };
+    const tap = () => { c.el.querySelector(`[data-s="${bad.f}"]`).click(); c.el.querySelector(`[data-s="${bad.t}"]`).click(); };
+    tap(); await new Promise(r => setTimeout(r, 300)); const said1 = window.CHESS.COACHED.length; await new Promise(r => setTimeout(r, 2800));
+    tap(); await new Promise(r => setTimeout(r, 300));
+    return { said1, said2: window.CHESS.COACHED.length, stales: c.stales, back: ['', 'check'].includes(E.status(c.pos)) }; });
+  const se = (await p.evaluate(n => window.__EV.buf.slice(n).filter(e => e.k === 'cstale').map(e => Object.assign({}, e)), E0));
+  ok('#2462 the stalemating move is refused and the board is back; the friend explains it only once', !t1.none && t1.stales === 2 && t1.said1 === 1 && t1.said2 === 1 && t1.back, JSON.stringify(t1));
+  ok('#2462 each stalemate is recorded as a cstale event through the chess event path: ids only (mode, lesson id, position id), no text', se.length === 2 && se.every(e => e.md === 'lesson' && e.ls === 'chess-staletrap' && typeof e.po === 'string' && e.po.length > 0 && Object.values(e).every(v => typeof v !== 'string' || !/[א-ת]/.test(v))), JSON.stringify(se));
+  const w2 = await W.walkScreens(['chess-qstep', 'chess-staletrap'], async id => { await open(id); await L.sleep(350); }, rule);
+  res.push(W.walkLine('#2462 every screen of the two new steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w2));
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess6', res);
 })();
