@@ -17,7 +17,7 @@ One line per term, as the repo uses it. Rules live in `FLOW.md`; this file only 
 ## Flow (`FLOW.md`, `tools/runner`)
 - **Owner** — the parent; decides only what only he can decide. **Owner lane** — what waits for him: `ready-for-human` and `needs-triage` issues (panel "YOUR LANE").
 - **Backlog** — the GitHub issues of igalgerman/oren_study, open and closed; the only source of truth for work.
-- **Lane** — the kind of an issue, one label each: `core` (core files, max `max_core` at once), `pack` (one pack file + its test, parallel), `review` (read-only report).
+- **Lane** — three different things, always say which: (1) **lane label** = the kind of an issue, one label each: `core` (core files, max `max_core` at once), `pack` (one pack file + its test, parallel), `review` (read-only report); (2) **running lane** = a running slot of the runner (`remote_lanes`, `auto_lanes`, `governor_floor` in `tools/runner/config.toml`; "idle lane" alarms in `watchdog.py`); (3) **lane branch** = `lane/<n>` (next line). In a sentence say "lane label", "running lane" or "lane branch", never bare "lane".
 - **Lane branch** — `lane/<n>`: the branch (and worktree `wt-<n>`) where issue n is built.
 - **Express** — label for a tiny issue that goes first in the queue (e.g. the canary).
 - **Runner** — `tools/runner/runner.py`: takes ready issues and drives worker → reviewer → merge → deploy → close.
@@ -35,3 +35,23 @@ One line per term, as the repo uses it. Rules live in `FLOW.md`; this file only 
 - **Canary** — `canary.py`: one rolling express issue, run every 6 h (at most hourly), that proves the whole flow still works end to end.
 
 **Kid tone** — everything the kid sees or hears is positive, growth-minded and specific (a mistake is a step; praise effort and strategy). Rule and banned-words list: `docs/kid-tone.md`, enforced by the `tone` rule of `oren2/tests/kidtext.test.js` (#1560).
+
+## Names across Dot, Herdr and Factory (#2394)
+One display name per thing. Docs only: no code, config, repo or message verb is renamed by this section.
+- **Factory** — the whole work system: backlog, runner, watchdog, control sessions, reviewers. Shows in: Slack lines `FACTORY ACK/OK/NO/ETA/BLOCKED` (`docs/agents/dot-protocol.md`), the Herdr board (`tools/herdr/factory-board/`).
+- **Herdr** — the terminal dock where the Factory's windows live: space `oren` (control tabs) and the worker windows. Shows in: the Herdr board only; it is a viewer, not a system of its own.
+- **Dot** — the owner's phone assistant (the "dot"), the Slack counterpart of the Factory. **Roy** is the same assistant by its person name: one assistant, two names. Use **Dot** in prose and docs; **Roy** stays only inside existing verbs and ids (`ROY REQUEST`, `ROY STATUS`, `role "roy"`) and in quotes of those. Shows in: Slack (`docs/agents/slack-map.md`), `docs/agents/dot-protocol.md`, `FLOW.md`.
+- **Inbox** — ONE meaning: the control session `inbox` (owner's requests → issues, runs `/batch`), also the cloud session "Game inbox (cloud)" (`tools/runner/desks.py`). It is not a mailbox and not a queue.
+- **Inspector Inbox** — no object has this name. It mixes two control sessions: the `inspector` (watches trends and checkers, reports) and the `inbox` (files issues). Retire the name; say "inspector" or "inbox". (Health score lists them as separate parts, `tools/runner/health_score.py:51`.)
+- **Owner lane** — a panel name for what waits for the owner; it is not a running lane or a lane label (see Lane).
+
+### Label mismatches found (nothing renamed here; follow-up issues only if the owner agrees)
+| Where | Now | Mismatch |
+|---|---|---|
+| `projects.toml:6` and `projects.toml:16` | game and infra both `igalgerman/oren_study` | `tools/runner/config.toml:3` `repo` is the INFRA repo (comment: "#796 renames it factory"), `config.toml:4` `game_repo = igalgerman/learn-quest`, `config.toml:259` `repos = [learn-quest]`; the game project in `projects.toml` still names oren_study (3-repo move not done, TODO at `projects.toml:16`). |
+| `FLOW.md:52` | "Roy: a plain status ask..." | Roy in FLOW.md, "the dot" / Dot in `docs/agents/dot-protocol.md:1`, "Dot sync" in `tools/runner/test_dot_factory.py:156`, "Dot ops" in `tools/runner/test_dot_ops.py:87`: one assistant, two names. |
+| `tools/runner/tiers.py:86` | "the dot and Roy get T0 and T1 only" | treats Dot and Roy as two roles, though they are one. |
+| `tools/runner/watchdog.py:910`, `:938`, `:2088` | "Slack/Dot" | the Dot is named here, Roy in `watchdog.py:2175` ("pushed to Roy"). |
+| `tools/runner/mission.py:21` | mission "Dot and Slack" | Dot only; its issues talk of Roy. |
+| `ORCHESTRATOR.md:6`, `tools/runner/recover.py:5` | 4 control sessions: orchestrator, inbox, inspector, executor | no "Inspector Inbox"; the name appears only in the audit. |
+| `tools/runner/config.toml:13,25,28` vs `CLAUDE.md` / `FLOW.md:17` | "lanes" = running slots | same word as the lane label and `lane/<n>` branch (see Lane). |
