@@ -224,9 +224,9 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
-    why = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)
-    if why is None: return None
-    if why: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why}"); return ""
+    stale = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)     # #2644: its own name, so the card's `why` reaches the card
+    if stale is None: return None
+    if stale: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {stale}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
         return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why)
 

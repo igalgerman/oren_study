@@ -817,7 +817,7 @@ def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
     return bool(checks) and all((c.get("bucket") or "") in ("pass", "skipping") for c in checks)
 
-def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
+def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
     """#1349: with green checks post the merge-OK question for this head (owner_q.post de-dups: once per head). Called when the wait starts
     AND on every pass while the head is held, so checks that turn green later still get their question. Never raises (a failed read = no post now)."""
     import merge_ok
@@ -829,7 +829,7 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
     except (ValueError, AttributeError, TypeError): return False
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
-    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr))   # #1389: open PR at this head, read now; #1252: one per head
+    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why)   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
     return True
 def merge_ok_sweep(prs, post=None, issue_labels=None):
     """#1769: post the merge-OK card for the CURRENT head of every open Tier R PR (label no-automerge / owner-merge, own, issue or path) that is
@@ -950,12 +950,40 @@ def merged_by_kind(pr, sha, issues):
         return "auto" if REVIEW_OK(pr, sha) else "approver" if _approved_for(pr, sha, issues) else "auto"
     except Exception: return "auto"
 
+APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
+APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
+APPROVER_WHY_HE = {"rejected": "הבודק העצמאי (Opus) דחה את השינוי", "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
+                   "no answer": "הבודק העצמאי (Opus) לא ענה"}
+
+def _approver_stuck(pr, sha, issues, now=None):
+    """#2644 (review fix): why the Opus approver will NOT clear this head by itself: 'rejected' (it posted REJECT for exactly this head), 'not started'
+    (a marker with its code but no approver row in the review log after APPROVER_START_MIN: remote.start failed, never retried) or 'no answer'
+    (started, silent after APPROVER_ANSWER_MIN). '' = still waiting (or no approver run of ours). Never raises."""
+    import approver, review_log
+    try:
+        code = _approver_code(pr, sha, issues)
+        if not code: return ""
+        age = (now or time.time()) - _approver_mark(pr, sha, issues).stat().st_mtime
+        if not any(r.get("pr") == int(pr) and r.get("head") == sha and r.get("kind") == "approver" for r in review_log.rows(RUNS)):
+            return "not started" if age >= APPROVER_START_MIN * 60 else ""
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        st = approver.approval_state(pr, sha, cs, code, _trusted)
+        if st == "rejected": return "rejected"
+        return "no answer" if st == "none" and age >= APPROVER_ANSWER_MIN * 60 else ""
+    except Exception: return ""
+APPROVER_STUCK = _approver_stuck          # tests swap in a fake (#2644)
+
 def model_gate_wait(pr, sha, d, issues, log=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
     approver (#1607, logs model + effort) looks at it first. Cleared -> returns. Else start the approver (once per head); an owner-only reason makes it the owner's card
     (with the area named). Raises MergeOkWaiting(model=True): held for this head, released by the review log or the approval, no card posted for the approver wait."""
-    if model_gate_cleared(pr, sha, issues): return
+    if model_gate_cleared(pr, sha, issues) or MERGE_OK(pr, sha, issues) == "open": return     # the owner's OK on the card below also clears it (as in merge_block)
     APPROVER_ASK(pr, sha, issues, d, log)
+    stuck = APPROVER_STUCK(pr, sha, issues)
+    if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
+        log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     if not _approver_code(pr, sha, issues):                              # the approver may not decide this one: the owner does, with the reason on the card
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
         raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
@@ -2672,6 +2700,8 @@ def held_merge_ok(n, info, gate=None):
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
     if h.get("model"):                                       # #2644: waits for the Opus approver, no owner card; released by an Opus review on the head or the approval
         if model_gate_cleared(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False
+        if APPROVER_STUCK(h.get("pr"), h.get("sha"), h.get("issues") or [n]):   # rejected / start failed / no answer: drop the hold; the merge step posts the owner card (model_gate_wait)
+            f.unlink(missing_ok=True); return False
         return True
     st = (gate or MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
     if st == "closed":

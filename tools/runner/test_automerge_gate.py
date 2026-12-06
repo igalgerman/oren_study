@@ -23,6 +23,8 @@ open(Path(os.environ["RUNNER_RUNS"]) / "review_log.jsonl", "a").write("not json\
 
 # --- both merge paths: review ok -> through; non-Opus / unlogged -> the Opus approver first (logged), merges only after it approves
 asked, posts, approved = [], [], [False]
+_real_code = R._approver_code
+R.MERGE_OK = lambda *a: "closed"
 R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: asked.append((pr, sha)) or True
 R._approver_code = lambda pr, head, issues: "0123456789abcdef"
 R._approved_for = lambda pr, sha, issues: approved[0]
@@ -45,6 +47,45 @@ n = 77; R.merge_ok_hold(n, R.MergeOkWaiting("x", pr=1, sha=H1, issues=[n], model
 info = {"sha": H1}; posts.clear()
 assert R.held_merge_ok(n, info) is True and posts == []             # still waiting for the approver: held, no card
 approved[0] = True; assert R.held_merge_ok(n, info) is False       # approved: released
+
+# --- review fix: an approver that REJECTs, never started or never answered is never parked silently: the hold drops and ONE owner card says why
+import time
+R._approver_code, R._trusted, approved[0] = _real_code, (lambda c: True), False
+comments = []
+R.gh = lambda *a, **k: (0, json.dumps({"comments": comments}), "")
+def start(pr, head, ago_min, logged=True):
+    mk = R._approver_mark(pr, head, [pr]); mk.parent.mkdir(parents=True, exist_ok=True); mk.write_text("fedcba9876543210")
+    t = time.time() - ago_min * 60; os.utime(mk, (t, t))
+    if logged: L.record(pr, head, "opus", "medium", "approver", "")
+def held(pr, head):
+    R.merge_ok_hold(pr, R.MergeOkWaiting("x", pr=pr, sha=head, issues=[pr], model=True)); return R.held_merge_ok(pr, {"sha": head})
+def card(pr, head):
+    posts.clear()
+    try: R.model_gate_wait(pr, head, d, [pr]); raise SystemExit("must wait")
+    except R.MergeOkWaiting as e: return e, posts[:]
+R.MERGE_OK_POST = lambda *a, **k: posts.append((a, k.get("why")))
+start(40, H1, 1)                                                    # started, no answer yet: still the approver's (held, no card)
+assert R.APPROVER_STUCK(40, H1, [40]) == "" and held(40, H1) is True
+comments[:] = [{"body": f"approver PR #40 head {H1} REJECT fedcba9876543210"}]
+assert R.APPROVER_STUCK(40, H1, [40]) == "rejected" and held(40, H1) is False and not R._resume_file(40, "merge_ok_hold").exists()   # REJECT: hold dropped
+e, p = card(40, H1)
+assert not e.model and len(p) == 1 and p[0][1] == R.APPROVER_WHY_HE["rejected"], p                         # ONE owner card with the reason, an owner wait
+comments[:] = []
+start(41, H1, 1, logged=False)                                      # the start failed (no approver row): not right away ...
+assert R.APPROVER_STUCK(41, H1, [41]) == "" and held(41, H1) is True
+start(41, H1, R.APPROVER_START_MIN + 1, logged=False)               # ... but after APPROVER_START_MIN: not held forever
+assert R.APPROVER_STUCK(41, H1, [41]) == "not started" and held(41, H1) is False
+e, p = card(41, H1); assert not e.model and p[0][1] == R.APPROVER_WHY_HE["not started"], p
+start(42, H1, R.APPROVER_ANSWER_MIN + 1)                            # started, silent too long
+assert R.APPROVER_STUCK(42, H1, [42]) == "no answer" and held(42, H1) is False
+comments[:] = [{"body": f"approver PR #43 head {H1} APPROVE fedcba9876543210"}]
+start(43, H1, R.APPROVER_ANSWER_MIN + 1); assert R.APPROVER_STUCK(43, H1, [43]) == ""                       # approved is never 'stuck'
+R.MERGE_OK = lambda *a: "open"; R.model_gate_wait(40, H1, d, [40])  # the owner tapped OK on that card: through (no endless re-hold)
+R.MERGE_OK = lambda *a: "closed"
+# the card's reason reaches the card text (ensure_item no longer shadows `why`)
+got = []
+M.ensure_item(44, [44], H1, "t", "VERDICT: PASS", "r/x", post=lambda key, q, gates=(): got.append(q) or "u", live=lambda: ("OPEN", H1), existing=[], why="הבודק העצמאי (Opus) דחה את השינוי")
+assert got and "אצלך כי: הבודק העצמאי (Opus) דחה" in got[0], got
 # the merge guard has the same rule: tested in test_merge_ok.py (#2644)
 
 # --- the owner-only areas: the list is code AND a doc; every area names itself in plain words
