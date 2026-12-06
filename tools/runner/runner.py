@@ -403,16 +403,20 @@ def integrate_with_resolve(integrate, resolve, max_rounds=2):
     """integrate() -> (rc, out); resolve(files) -> True when the worker merged main in and pushed.
     rc 2 (merge conflict), 5 (push rejected / CI timeout) or 6 (CI red after one rerun, #74) -> up to max_rounds resolve rounds, each followed by a retry.
     Returns ('merged', out) | ('giveup', files, out, rc) | ('failed', rc, out)."""
-    files = []
-    for rnd in range(max_rounds + 1):
+    files, last_rc, rounds, free = [], None, 0, 0
+    while True:
         rc, out = integrate()
         if rc == 0:
             return ("merged", out)
         if rc not in (2, 5, 6):
             return ("failed", rc, out)
-        files = conflict_files(out) or files
-        if rnd == max_rounds:
+        files = conflict_files(out) or (files if rc == last_rc else [])      # #931: never show check names of an earlier red round as conflicting files
+        last_rc = rc
+        if rc == 2 and (out or "").startswith("CONFLICT: main moved") and free < 2:
+            free += 1; continue                      # #931: a race with another merge: integrate() merges main again mechanically first; no resolver spent
+        if rounds == max_rounds:
             return ("giveup", files, out, rc)
+        rounds += 1
         if not resolve(files):
             return ("failed", rc, out)
 
