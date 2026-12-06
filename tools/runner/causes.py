@@ -38,10 +38,24 @@ def sent_text(fixes, total, split):
     """Pure (#2526): 'sent back 115 of 286 (main red N, own CI N, reviewer points N, conflict N)'."""
     return f"sent back {fixes} of {total} (" + ", ".join(f"{label} {split.get(k, 0)}" for k, label in SENT) + ")"
 
-def _top(names):
+TAGS = (("spec_miss", ("acceptance", "not implemented", "spec miss", "not done")), ("test_missing", ("no test", "test missing", "untested", "without a test", "missing test")),
+        ("loose_regex", ("regex", "too loose", "too broad")), ("style_rule", ("claude.md", "nikud", "style", "simplicity", "rule")))
+
+def point_tags(verdict):
+    """Pure (#2582): short reason tags of a reviewer FIX verdict (keyword match): spec_miss | test_missing | loose_regex | style_rule | other.
+    A CI-failure or empty verdict gives [] (those have their own `sent` cause)."""
+    v = (verdict or "").lower()
+    if not v.strip() or "ci check failed:" in v: return []
+    return [t for t, kws in TAGS if any(k in v for k in kws)] or ["other"]
+
+def top_tags(events, since=0, n=3):
+    """Pure (#2582): top n reason tags over review_fix events with ts >= since -> 'spec_miss 3, test_missing 2'."""
+    return _top([t for e in events if isinstance(e, dict) and e.get("event") == "review_fix" and e.get("ts", 0) >= since for t in e.get("tags") or ()], n)
+
+def _top(names, n=None):
     c = {}
     for x in names: c[x] = c.get(x, 0) + 1
-    return ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0])))
+    return ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:n])
 
 def line(events, since=0):
     """Pure: stats events -> the one CAUSES line for events with ts >= since (starts and fix events, top causes, % of fix events with a cause)."""
@@ -50,4 +64,5 @@ def line(events, since=0):
     fx = [e.get("cause") or "none" for e in ev if e.get("event") in FIX_EVENTS]
     if not st and not fx: return "CAUSES: none: no starts or fix events in 24 h"
     pct = f", recorded {round(100 * sum(1 for c in fx if c != 'none') / len(fx))}%" if fx else ""
-    return f"CAUSES: starts {len(st)} ({_top(st) or 'none'}); fix events {len(fx)} ({_top(fx) or 'none'}){pct}"
+    tt = top_tags(ev, since)
+    return f"CAUSES: starts {len(st)} ({_top(st) or 'none'}); fix events {len(fx)} ({_top(fx) or 'none'}){pct}" + (f"; top send-back reasons: {tt}" if tt else "")
