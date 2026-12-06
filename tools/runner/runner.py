@@ -2116,9 +2116,15 @@ def fresh_remote(force=False):
     """#364: the status helpers (remote.py, and ghcache.py + budget.py under it) as they are on disk now, reloaded together (#1195)
     with every module they import that changed in the same pull (#2591: ghauth with remote). force = a full reload (the one retry)."""
     import budget
-    for m in (ghauth, repos, trust, gitid, starts, localcfg, pr_rest):   # first look stamps them, so a later change is seen
-        if getattr(m, "_loaded_mtime", None) is None and _file_mtime(m) is not None: m._loaded_mtime = _file_mtime(m)
+    stamp_closure([budget, ghcache, remote])        # a module a new remote imports for the first time is seen from now on
     return fresh_group(reload_closure([budget, ghcache, remote], force=force), log_line, force=force)[-1]
+
+def stamp_closure(roots):
+    """#2591 review: stamp every module in the reload closure of roots (not a hand-kept list: issue_rest, pr_read, doublework,
+    scrub ... too) with its mtime, so a later change of any of them is seen and reloads with its caller. Stamped ones keep theirs."""
+    for m in reload_closure(roots, force=True):
+        cur = _FRESH.get(getattr(m, "__file__", None), m)
+        if getattr(cur, "_loaded_mtime", None) is None and _file_mtime(cur) is not None: cur._loaded_mtime = _file_mtime(cur)
 
 def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
@@ -5095,8 +5101,10 @@ def run_pass():
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0
 
-for _m in (remote, ghcache, ghauth, repos, trust, gitid, starts, localcfg, pr_rest, sys.modules[__name__]):     # #364: the code this run started with; fresh() reloads when a file is newer
+for _m in (remote, ghcache, sys.modules[__name__]):     # #364: the code this run started with; fresh() reloads when a file is newer
     if getattr(_m, "_loaded_mtime", None) is None: _m._loaded_mtime = _file_mtime(_m)
+import budget as _budget
+stamp_closure([_budget, ghcache, remote])              # #2591 review: every module remote's reload can reach, stamped at import
 
 if __name__ == "__main__":
     sys.exit(main())
