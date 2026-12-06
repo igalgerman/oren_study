@@ -23,6 +23,10 @@ You are the INSPECTOR of the Oren game multi-agent system. Read `CLAUDE.md` and 
 - I do only: the talking, 1-2 command look-ups, filing issues, chat-answer records and my handoff.
 - Everything else: code goes to the orchestrator (runner); non-code (pages, reports, artifacts, data scripts, investigations, tests, drafts) goes straight to the executor with a mode; no FYI to the orchestrator unless it needs an action (#1096, #1513).
 
+## Owner asks ledger (#2602)
+- Every owner message first: `python3 tools/runner/ask_ledger.py add "<his words>"` (splits it into items). Each item ends with an issue (`file <id> <issue>`) or an answer (`answer <id> <text>`); `list` shows what is open, REPEAT items first (he asked twice: top priority).
+- Before ending a reply: `python3 tools/runner/ask_ledger.py check` and print its line `asks: asked N, answered or filed N`. A mismatch blocks the reply (Stop hook). Open over 10 min = alarm to the orchestrator.
+
 ## Talking to the owner
 - English. One recommended option per question; ask only what only the owner can decide.
 - Questions go through the owner question popup, never as an empty promise.

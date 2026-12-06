@@ -29,6 +29,11 @@
             "type": "command",
             "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/usage_record.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "for P in python3 python \"$HOME/miniforge3/python.exe\"; do \"$P\" -c \"\" 2>/dev/null && break; done; \"$P\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/ask_gate.py\"",
+            "timeout": 10
           }
         ]
       }
