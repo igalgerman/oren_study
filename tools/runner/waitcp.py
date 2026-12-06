@@ -4,7 +4,7 @@ step with the same model, so it burns nothing while it waits. Pure + one small f
 A lost or broken checkpoint is rebuilt from the issue / PR by the caller's `rebuild(n)`; if that fails too, the step is 'review' (safe) and
 nothing blocks. Never kills a process: it only says whether a session MAY stop (should_stop); the caller ends its own session.
 Out of scope: control sessions (orchestrator, inbox, inspector, executor). Counts only, no message text."""
-import json, os, time
+import json, os, re, time
 from pathlib import Path
 
 RUNS = Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
@@ -38,11 +38,11 @@ def step_for(kind, event):
     if t == "verdict":
         v = str(event.get("verdict") or "").upper()
         if "VERDICT: FIX" in v or "VERDICT: RED" in v: return "fix"
-        if "VERDICT: PASS" in v: return "merge"
+        if "VERDICT: PASS" in v and kind == "idle_review": return "merge"      # a PASS never skips the tester or CI wait of another kind
         return SAFE_STEP
     if t == "ci":
         return "fix" if event.get("result") in ("failure", "failed", "red") else SAFE_STEP
-    if t == "owner_answer": return "worker"
+    if t == "owner_answer": return "worker" if kind == "parked_question" else SAFE_STEP
     return SAFE_STEP
 
 def on_event(n, event, runs=None, rebuild=None):
@@ -67,3 +67,29 @@ def tokens_by_kind(records, since=0):
 
 def line(m):
     return "WAITING tokens (last 24 h): " + ", ".join(f"{k} {m.get(k, 0)}" for k in KINDS)
+
+def windows(events):
+    """Pure: stats events -> [(issue, kind, start_ts, end_ts)] from `wait_save` to the next `wait_resume` of the same issue (open window: end = None)."""
+    ev = sorted((e for e in events or [] if isinstance(e, dict) and e.get("event") in ("wait_save", "wait_resume") and isinstance(e.get("ts"), (int, float))), key=lambda e: e["ts"])
+    open_, out = {}, []
+    for e in ev:
+        n = e.get("issue")
+        if e["event"] == "wait_save" and e.get("wait") in KINDS:
+            if n in open_: out.append((n, *open_.pop(n), e["ts"]))
+            open_[n] = (e["wait"], e["ts"])
+        elif e["event"] == "wait_resume" and n in open_:
+            out.append((n, *open_.pop(n), e["ts"]))
+    out += [(n, k, t, None) for n, (k, t) in open_.items()]
+    return out
+
+def tag_records(records, events):
+    """Pure: usage records (role '#n ...', ts, tokens) inside a wait window of issue n get `wait: kind`, so the tokens burned while waiting are counted per kind.
+    Records are copied; a record that already has `wait` or lies in no window is returned as it is."""
+    win = windows(events)
+    out = []
+    for r in records or []:
+        if not isinstance(r, dict) or r.get("wait"): out.append(r); continue
+        m = re.match(r"#(\d+)\b", str(r.get("role") or ""))
+        k = next((k for n, k, a, b in win if m and n == int(m.group(1)) and a <= r.get("ts", 0) and (b is None or r.get("ts", 0) <= b)), None)
+        out.append({**r, "wait": k} if k else r)
+    return out

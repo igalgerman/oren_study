@@ -48,5 +48,36 @@ rec = [{"ts": 100, "wait": "idle_review", "tokens": 50}, {"ts": 200, "wait": "id
        {"ts": 300, "wait": "waiting_ci", "tokens": 10}, {"ts": 400, "tokens": 999}, {"ts": 5, "wait": "waiting_ci", "tokens": 1}]
 m = W.tokens_by_kind(rec, since=50)
 assert m == {"idle_review": 75, "parked_question": 0, "waiting_ci": 10}, m
-assert "idle_review 75" in W.line(m) and "no message text" not in W.line(m)
+assert "idle_review 75" in W.line(m) and "waiting_ci 10" in W.line(m)
+
+# a PASS verdict never skips another kind's wait (CI / tester): back to review
+assert W.step_for("waiting_ci", {"type": "verdict", "verdict": "VERDICT: PASS"}) == "review"
+assert W.step_for("idle_review", {"type": "verdict", "verdict": "VERDICT: PASS"}) == "merge"
+assert W.step_for("idle_review", {"type": "owner_answer"}) == "review"
+
+# tokens burned inside a wait window are tagged per kind (before/after measure)
+ev = [{"ts": 100, "issue": 5, "event": "wait_save", "wait": "idle_review"}, {"ts": 200, "issue": 5, "event": "wait_resume"},
+      {"ts": 300, "issue": 6, "event": "wait_save", "wait": "parked_question"}]
+assert W.windows(ev) == [(5, "idle_review", 100, 200), (6, "parked_question", 300, None)]
+sess = [{"ts": 150, "role": "#5 reviewer", "tokens": 40}, {"ts": 250, "role": "#5 reviewer", "tokens": 7},
+        {"ts": 400, "role": "#6 worker", "tokens": 3}, {"ts": 160, "role": "#9 worker", "tokens": 99}]
+tg = W.tokens_by_kind(W.tag_records(sess, ev), 0)
+assert tg == {"idle_review": 40, "parked_question": 3, "waiting_ci": 0}, tg
+assert "wait" not in sess[0], "records are copied"
+
+# wired into the runner: park writes a checkpoint, the owner answer reads it once, the review wait writes and consumes one
+import sys; sys.argv.append("--dry-run")
+import runner as R
+R.RUNS = Path(RUNS); R.stat = lambda n, lane, event, **x: STAT.append((n, event, x)); STAT = []
+R.wait_note(20, "parked_question", "owner_answer", {})
+assert (Path(RUNS) / "20" / W.FILE).exists() and STAT[-1][1] == "wait_save"
+assert R.wait_done(20, {"type": "owner_answer"})["step"] == "worker" and STAT[-1][1] == "wait_resume"
+R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "ready-for-human"}]}))
+p = R.wait_done(21, {"type": "owner_answer"}, rebuild=R.rebuild_wait)      # lost checkpoint: rebuilt from the issue labels
+assert p["from"] == "rebuilt" and p["step"] == "worker"
+R.gh = lambda *a, **k: (1, "")
+assert R.wait_done(22, {"type": "verdict", "verdict": "VERDICT: PASS"}, rebuild=R.rebuild_wait)["step"] == "review", "gh down: safe step, no block"
+R.wait_note(23, "waiting_ci", "ci", {}); R.sleep = None
+assert R.wait_tools_green(23, 230, max_wait_s=0) == "green" and (Path(RUNS) / "23" / W.FILE).exists(), "max_wait 0 = off: no checkpoint taken or consumed"
+
 print("test_waitcp: ok")
