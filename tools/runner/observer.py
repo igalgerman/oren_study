@@ -41,6 +41,16 @@ def integrating():
     return R.pid_alive(pid)
 
 # ---------- snapshot ----------
+def label_times(n):
+    """#2489: {label: time of its latest 'labeled' event} of one issue ({} when the events cannot be read)."""
+    rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/events?per_page=100")
+    t = {}
+    try:
+        for e in json.loads(out) if rc == 0 else []:
+            if e.get("event") == "labeled": t[e["label"]["name"]] = max(t.get(e["label"]["name"], 0), ts(e.get("created_at")))
+    except Exception: return {}
+    return t
+
 def snapshot(now=None, st=None):
     now = now or time.time(); st = st if st is not None else load_state()
     rc, out = R.gh("issue", "list", "--state", "open", "--limit", "100", "--json", "number,title,labels,body,createdAt,updatedAt,comments")
@@ -49,6 +59,7 @@ def snapshot(now=None, st=None):
         last = max([ts(c.get("createdAt")) for c in (i.get("comments") or [])] + [ts(i["updatedAt"])])
         issues.append({"number": i["number"], "title": i["title"], "labels": [l["name"] for l in i["labels"]], "body": (i.get("body") or "")[:1500],
                        "createdAt": i["createdAt"], "updatedAt": i["updatedAt"], "touched_min_ago": int((now - last) / 60)})
+    for i in issues: i["label_times"] = label_times(i["number"]) if contradiction(i["labels"], {})[1] else {}   # #2489: events only for the suspects
     rc, out = R.hc("ls", "--json", timeout=30)
     terms = []
     try: terms = json.loads(out.strip().splitlines()[-1]).get("terminals", [])
@@ -95,14 +106,12 @@ P_LABELS = ("P0", "P1", "P2", "P3")
 def label_check(labels):
     """#1474 pure: label problems of one open issue -> (add, remove, fixes, unclear). No model.
     CLEAR (fixed by the observer with the safest rule):
-      - ready-for-agent + blocked: remove ready-for-agent (blocked wins: a blocked issue must not be started; make_ready/the orchestrator re-opens it).
+      - (ready-for-agent + blocked / ready-for-human: see contradiction(), #2489)
       - two P labels, none of them P0: keep the more urgent one (lowest number), remove the others.
       - no P label: add P2 (the default per FLOW.md).
     UNCLEAR (one line to the orchestrator, no edit): two P labels with P0 among them (never escalate to P0 by guessing),
       two `model:` labels, two `effort:` labels."""
     L, add, remove, fixes, unclear = set(labels), [], [], [], []
-    if "ready-for-agent" in L and "blocked" in L:
-        remove.append("ready-for-agent"); fixes.append("ready-for-agent together with blocked: removed ready-for-agent")
     ps = sorted(x for x in L if x in P_LABELS)
     if not ps:
         add.append("P2"); fixes.append("no P label: added P2 (default)")
@@ -115,13 +124,29 @@ def label_check(labels):
         if len(v) > 1: unclear.append((f"two-{pre}", f"has two {pre}: labels ({', '.join(v)})"))
     return add, remove, fixes, unclear
 
+def contradiction(labels, times):
+    """#2489 pure: ready-for-agent together with ready-for-human or blocked -> (label_to_remove, unclear_text).
+    Keeps the most recent intent (label event time in `times`); removes only the older label of the pair.
+    Intent not told (a time missing or equal) -> (None, text): flag, no edit."""
+    L = set(labels)
+    if "ready-for-agent" not in L: return None, None
+    other = [x for x in ("ready-for-human", "blocked") if x in L]
+    if not other: return None, None
+    o = other[0]; ta, to = times.get("ready-for-agent"), times.get(o)
+    if ta is None or to is None or ta == to:
+        return None, f"has ready-for-agent together with {o}, cannot tell which is newer"
+    return (o if ta > to else "ready-for-agent"), None
+
 def label_unclear(snap, st, now):
     """#1474 pure: [(key, issue, text)] unclear label problems not yet told within TELL_MIN (st['label_told'][key] = time)."""
     told, out = st.get("label_told", {}), []
     for i in snap["issues"]:
         L = i["labels"]
-        if "ready-for-human" in L or "manual" in L: continue
-        for kind, why in label_check(L)[3]:
+        if "manual" in L or ("ready-for-human" in L and "ready-for-agent" not in L): continue
+        unclear = list(label_check(L)[3])
+        c = contradiction(L, i.get("label_times") or {})[1]
+        if c: unclear.append(("contradict", c))
+        for kind, why in unclear:
             key = f"{kind}:{i['number']}"
             if now - told.get(key, 0) >= TELL_MIN * 60: out.append((key, i["number"], f"OBSERVER: #{i['number']} {why} -> orchestrator: pick the right one"))
     return out
@@ -148,10 +173,11 @@ def label_rules(snap, acts=()):
     out = []
     for i in snap["issues"]:
         L, n = i["labels"], i["number"]
-        if "ready-for-human" in L or "manual" in L: continue
+        if "manual" in L or ("ready-for-human" in L and "ready-for-agent" not in L): continue
         add, rem, fixes, _ = label_check(L)
-        if any(a[1] == n and a[0] in ("make_ready", "rerun") for a in acts) and "ready-for-agent" in rem:   # make_ready/rerun resolve ready+blocked themselves
-            rem = [x for x in rem if x != "ready-for-agent"]; fixes = [f for f in fixes if not f.startswith("ready-for-agent")]
+        old, _u = contradiction(L, i.get("label_times") or {})
+        if old and not any(a[1] == n and a[0] in ("make_ready", "rerun") for a in acts):   # make_ready/rerun resolve ready+blocked themselves
+            rem = rem + [old]; fixes = fixes + [f"ready-for-agent together with {'blocked' if 'blocked' in L else 'ready-for-human'}: removed the older label {old}"]
         if add or rem: out.append(("fix_labels", n, "; ".join(fixes)))
     return out
 
@@ -165,7 +191,8 @@ def select_actions(cands, snap, st, now):
         key = f"{a}:{n}"
         if key in seen or a not in ACTIONS: continue
         if a in ("make_ready", "rerun", "fix_blocked_by", "fix_labels"):
-            if n not in labels or "ready-for-human" in labels[n] or n in merging: continue
+            if n not in labels or n in merging: continue
+            if "ready-for-human" in labels[n] and not (a == "fix_labels" and "ready-for-agent" in labels[n]): continue
         if a in ("make_ready", "rerun") and snap.get("integrating"): continue
         if now - done.get(key, 0) < REPEAT_MIN * 60: continue
         seen.add(key); picked.append((a, n, why))
@@ -194,7 +221,10 @@ def execute(a, n, why, snap):
         if not ch: return False
         R.gh("issue", "edit", str(n), "--body", body); comment(n, a, why)
     elif a == "fix_labels":
-        add, rem, _, _ = label_check(next((i["labels"] for i in snap["issues"] if i["number"] == n), []))
+        iss = next((i for i in snap["issues"] if i["number"] == n), {"labels": []})
+        add, rem, _, _ = label_check(iss["labels"])
+        old = contradiction(iss["labels"], iss.get("label_times") or {})[0]
+        if old and old not in rem: rem = rem + [old]
         if not (add or rem): return False
         R.set_labels(n, add=add, remove=rem); comment(n, a, why)
     return True
