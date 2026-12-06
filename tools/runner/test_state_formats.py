@@ -220,6 +220,7 @@ _other("static config or data shipped in the repo, not runner state",
 _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json ai_ready.json queue.json card.json page.json")
 _other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
+_other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
 _other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
        "askback.json console.json tick.json q.json q.answers.json")

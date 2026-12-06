@@ -116,7 +116,7 @@ def _gh(*a):
 
 def live_state(cache=None, gh=_gh, runs=None):
     """-> a few plain lines: freeze, governor, open PRs, open issues by label. No model, nothing written. A source that fails says 'unknown'."""
-    runs = Path(runs or _runs()); L = []; c = cache if cache is not None else _cache()
+    runs = Path(runs or _runs()); L = []; c = cache if cache is not None else _cache(); g = None
     L.append("freeze: " + ("FROZEN" if (runs / "frozen").exists() else "off"))
     try:   # #2395: pct None in week-only mode is "no 5h limit on this plan" (no five_hour bucket on the owner's plan; no alarm unless one appears)
         g = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
@@ -126,6 +126,14 @@ def live_state(cache=None, gh=_gh, runs=None):
             L[-1] = (f"governor: auto lanes {a.get('lanes')}: burn {a.get('cost', 0):.2f}%/h per agent, week reserve {a.get('reserve', 0):g}% (aim {a.get('target', 0) - a.get('reserve', 0):g}%), "
                      f"today {a.get('used', 0):.1f} of {a.get('limit', 0):.1f}% -> " + ("lanes at the floor, day limit used" if a.get("room", 1) <= 0 else "room left today") + f" (stop={g.get('stop')})")   # #2412: `lanes` is the governor's PLANNED count (not running agents) and `pct` the 5h meter; the rule says where a high number comes from (e.g. use it or lose it = up to the ceiling)
     except Exception: L.append("governor: unknown")
+    try:      # #2597: one true working count (local and cloud) against the governor's allowed number
+        import lane_count
+        li = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in (c.get("open") or [])] if c else None
+        if li is None:
+            rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
+            if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
+        L.append(lane_count.state_line(lane_count.working(li), lane_count.allowed_of(g)) if li is not None and g else "lanes: unknown")
+    except Exception: L.append("lanes: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))
     else:
