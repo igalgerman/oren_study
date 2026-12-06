@@ -499,12 +499,17 @@ assert res == [(2068, "lane/2051")] * 3, res
 r._sleep = _sl
 print("ok #2185 retry-in wait, shared slot")
 
-# #2543: a prompt over 32000 chars never reaches the command line; the start is refused for that issue only
+# #2570: a 60000-char prompt is capped (never refused as TOOLONG); the cap keeps the head, the newest part and the RESULT/VERDICT/QUESTION lines
 _calls = []
-_big = "x" * 33000
-res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
-assert res["ok"] is False and res["error"].startswith("TOOLONG:") and res.get("toolong") and not _calls, (res, _calls)
-assert r.toolong_skipped(2354) and not r.toolong_skipped(2355)       # only that issue is held out of the next passes
-assert r.toolong_skipped(2354, now=__import__("time").time() + r.TOOLONG_HOLD_S + 5) is False
-assert max(len(a) for c in [r.start_command()] for a in c) < r.MAX_TASK_CHARS
-print("ok #2543 too-long prompt")
+_old = "".join(f"old comment {i} " + "x" * 190 + "\n" for i in range(400))
+_big = "HEAD instructions\n" + _old + "QUESTION: keep me old\n" + "".join(f"new comment {i} " + "y" * 190 + "\n" for i in range(40)) + "LAST STEP post RESULT: DONE"
+assert len(_big) > 60000
+res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, "Created cloud session https://claude.ai/code/session_x"))[1])
+assert res.get("error", "") == "" and not res.get("toolong"), res
+_task = next(a for c in _calls for a in c if isinstance(a, str) and "HEAD instructions" in a)
+assert len(_task) <= r.MAX_TASK_CHARS and "\n" not in _task, len(_task)
+assert "new comment 39" in _task and "LAST STEP" in _task and "QUESTION: keep me old" in _task and "old comment 200 " not in _task
+assert re.search(r"\d+ (chars|lines) left out", _task) and _task.count("left out") == 1
+assert max(len(a) for c in _calls for a in c) <= r.MAX_TASK_CHARS + 2000          # no argv entry beyond the known-good size
+assert not r.toolong_skipped(2354)
+print("ok #2570 capped long prompt")

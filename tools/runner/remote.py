@@ -112,9 +112,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
-    if len(task) > MAX_TASK_CHARS:                               # #2543: never hand the OS a command line it refuses
-        note_toolong(n)
-        return {"ok": False, "session": "", "url": "", "error": f"TOOLONG: prompt is {len(task)} chars (limit {MAX_TASK_CHARS}); skipped for #{n} only", "toolong": True}
+    task = cap_prompt(task)                                      # #2570: a long prompt is capped (the real CLI takes the description only as an argument), never refused
     task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
@@ -129,8 +127,19 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
 # #2543: the prompt is an argv entry of the cloud CLI; Windows cuts the command line near 32767 chars ('The command line is too long').
-# A longer prompt is refused for THAT issue only (no cloud pause for the others); the caller runs it locally or leaves it in the queue.
+# #2570: a longer prompt is capped by cap_prompt (not refused).
 MAX_TASK_CHARS = 30000
+
+def cap_prompt(task, limit=None):
+    """#2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and every middle
+    line with RESULT:/VERDICT:/QUESTION:; ONE line says how many chars were left out. The real `claude --cloud` accepts the prompt only as its
+    argument (stdin gives '--cloud requires a description', #2575), so the prompt is shortened, not moved."""
+    limit = limit or MAX_TASK_CHARS
+    if len(task) <= limit: return task
+    keep_head, keep_tail = limit // 4, limit // 2
+    head, tail, mid = task[:keep_head], task[-keep_tail:], task[keep_head:len(task) - keep_tail]
+    marks = [l.strip()[:300] for l in mid.splitlines() if re.match(r"\s*(RESULT|VERDICT|QUESTION):", l)][:20]
+    return f"{head}\n[#2570: {len(mid)} chars left out of the middle; kept: the RESULT/VERDICT/QUESTION lines below]\n" + "\n".join(marks) + "\n" + tail   # <= 3/4 limit + 6200 + note: under the limit
 TOOLONG_HOLD_S = 6 * 3600
 
 def _toolong_file(): return RUNS / "toolong.json"
