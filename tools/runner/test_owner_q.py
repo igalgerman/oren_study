@@ -51,7 +51,7 @@ def posts(g): return [c for i in g.issues.values() for c in i["comments"] if OQ.
 # ---- the watchdog part: fake herdr screens -> one post per question ----
 g = FakeGH()
 OQ.GH = g                              # the watchdog posts through the fake gh
-screens = {"issue-5": "● working\n● QUESTION: לשנות את הצבע? (כחול / ירוק)\n", "review-7": "● review\n● QUESTION: Is the nikud on שָׁלוֹם right? (yes / no)\n",
+screens = {"issue-5": "● working\n● QUESTION: PR #5: להוסיף מפתח סודי? המלצה: כן (כן / לא)\n", "review-7": "● review\n● QUESTION: Is the nikud on שָׁלוֹם right? (yes / no)\n",
            "intake-9": "grill\n● QUESTION: לכמה גילאים?\n", "issue-6": "Allow this command?\n❯ 1. Yes\n  2. No, tell Claude\n"}
 status = {"issue-5": "idle", "review-7": "done", "intake-9": "idle", "issue-6": "blocked"}
 told = []
@@ -75,7 +75,7 @@ assert "לשנות את הצבע" not in by["#5"] and "QUESTION:" not in by["#5"
 assert "שָׁלוֹם" not in by["#7"] and "`review-7`" in by["#7"] and "#9" in by
 assert "Yes" not in by["#6"] and "tell Claude" not in by["#6"]
 _tx = {q["window"]: q["text"] for q in OQ.open_list(g)}                      # the text comes from the private local store
-assert "לשנות את הצבע? (כחול / ירוק)" in _tx["#5"] and OQ.FALLBACK_HE in _tx["#7"], _tx
+assert "PR #5: להוסיף מפתח סודי? המלצה: כן (כן / לא)" in _tx["#5"] and OQ.FALLBACK_HE in _tx["#7"], _tx
 assert clock[0] - start <= 240 and all(any(f"#{n}" in t or f"-{n}" in t for t in told) for n in (5, 7, 9, 6)), told
 assert all("NEW OWNER QUESTION" in t and "PushNotification" in t for t in told), told
 assert sum("issue-5" in t for t in told) == 1                  # the orchestrator is told once per question
@@ -89,7 +89,7 @@ clock[0] += 60; W.check_windows([{"name": "issue-8", "status": "blocked", "state
 clock[0] += 60; W.check_windows([{"name": "issue-8", "status": "blocked", "state": "live"}]); assert len(posts(g2)) == 1   # within 2 minutes
 # a new question in the same window is posted again; gh down -> retried on the next tick
 _k8 = OQ.open_list(g2)[0]["key"]; assert OQ.mark_answered(_k8, "כן", gh=g2)   # #902: the first question is answered; only then a new one on the same issue is a new decision
-screens2["issue-8"] = "● QUESTION: עוד שאלה?\n"; g2.fail = True
+screens2["issue-8"] = "● QUESTION: PR #8: למחוק את הסוד? המלצה: כן\n"; g2.fail = True
 W.check_windows([{"name": "issue-8", "status": "idle", "state": "live"}]); g2.fail = False; assert len(posts(g2)) == 1
 W.check_windows([{"name": "issue-8", "status": "idle", "state": "live"}]); assert len(posts(g2)) == 2
 W.check_windows([{"name": "issue-8", "status": "idle", "state": "live"}]); assert len(posts(g2)) == 2
@@ -144,7 +144,7 @@ GC._clock = lambda: clk[0]
 GC.time.sleep = lambda s: (slept.append(s), clk.__setitem__(0, clk[0] + s))
 OQ.GH = R.gh
 try:
-    assert OQ.post("issue-77", "QUESTION: כחול או ירוק?") is None
+    assert OQ.post("issue-77", "QUESTION: PR #77: למחוק את הסוד, כן או לא? המלצה: כן") is None
     assert sum(slept) <= 10, slept
     slept.clear()
     assert OQ.main(["ask", "#78", "צבע?"]) == 0, "ask: queued, not an error"
@@ -154,7 +154,7 @@ finally:
 assert sum(slept) <= 10, slept
 assert [p["window"] for p in OQ._state().get("pending", [])] == ["issue-77", "#78"], OQ._state()
 OQ.answers_tick(told.append, gh=g)
-assert not OQ._state().get("pending") and any("כחול או ירוק?" in t["text"] for t in OQ._state()["texts"].values()) and any("צבע?" in t["text"] for t in OQ._state()["texts"].values()), "posted later"
+assert not OQ._state().get("pending") and any("למחוק את הסוד" in t["text"] for t in OQ._state()["texts"].values()) and any("צבע?" in t["text"] for t in OQ._state()["texts"].values()), "posted later"
 print("ok owner_q #469 a limited GitHub never blocks a question > 10 s, and it is posted later")
 
 # #608: an owner gate (design approved, merge OK, release OK) counts only through the owner channel = an owner_q answer record
@@ -767,7 +767,7 @@ qen, qhe = "QUESTION: Is X right? (yes / no)", "QUESTION: האם X נכון? (כ
 assert OQ.key_of("review-31", qen) == OQ.key_of("#31", qen) == OQ.key_of("issue-31", qen) != OQ.key_of("#32", qen), "the key comes from the issue number, not the window"
 u1 = OQ.post("review-31", qen)                                    # PURPLE question, English, from the reviewer window
 u2 = OQ.post("#31", qhe)                                          # the same decision in Hebrew from the issue window
-u3 = OQ.post("issue-31", "QUESTION: another wording of the same gate?")   # a second window asks the same gate
+u3 = OQ.post("issue-31", "QUESTION: PR #31: another wording of the same gate, delete the secret? I recommend yes")   # a second window asks the same gate
 assert u1 and u2 == u1 and u3 == u1, (u1, u2, u3)                 # the second and third ask print the existing url
 assert len(posts(g9)) == 1, [c["body"] for c in posts(g9)]       # one key, one comment, no twin
 assert len({OQ.KEY_RE.search(c["body"])[1] for c in posts(g9)}) == 1
@@ -929,3 +929,64 @@ print("ok owner_q #2114 merge_state matches questions like gate()")
 assert OQ.cli_reads(["open"]) and OQ.cli_reads(["gate", "#5"]) and OQ.cli_reads(["gate", "game#5"]) and OQ.cli_reads(["--repo", "game", "open"])
 assert not OQ.cli_reads(["ask", "k", "t"]) and not OQ.cli_reads([]) and not OQ.cli_reads(["answered", "k"])
 print("ok owner_q #2270 cli read mode")
+
+# #2379: a question that is no owner decision makes no owner card (it goes to the orchestrator)
+_al = []; _oa = OQ.nd_alarm; OQ.nd_alarm = lambda m, w="": _al.append(m)
+for _q in ("QUESTION: which fixes does the reviewer want? The reviewer text was not delivered to me",
+           "QUESTION: the review text is missing, what should I fix?",
+           "QUESTION: message from the system, details on GitHub",
+           "QUESTION: <placeholder>"):
+    assert OQ.non_decision(_q), _q
+    r = OQ.post("#2354", _q); assert r == "" and isinstance(r, OQ.Refused), ("no card, a separate value", _q)
+assert len(_al) == 4, "the orchestrator is alarmed each time"
+# a real KEEP question that merely ends in the placeholder words still makes a card
+assert not OQ.non_decision("QUESTION: Allow 20 USD more API credit this month? details on GitHub")
+assert not OQ.non_decision("QUESTION: add the Cloudflare token as a GitHub secret") and not OQ.non_decision("QUESTION: כחול או ירוק?")
+# a cloud-worker window (issue-N): only a KEEP kind with a PR link and a recommendation becomes a card
+assert OQ.non_decision("QUESTION: which colour?", "issue-2397") == "worker question, not a KEEP kind"
+assert OQ.non_decision("QUESTION: add the API key secret? I recommend yes", "issue-2397") == "card names no PR"
+assert OQ.non_decision("QUESTION: PR #5: add the API key secret?", "issue-2397") == "card has no recommendation"
+assert not OQ.non_decision("QUESTION: PR #5: add the API key secret? I recommend yes", "issue-2397")
+assert not OQ.non_decision("QUESTION: which colour?", "#2397"), "other windows (orchestrator, merge-ok) are unchanged"
+_n = len(_al); assert isinstance(OQ.post("issue-2397", "QUESTION: which colour?"), OQ.Refused) and len(_al) == _n + 1
+OQ.nd_alarm = _oa
+# the CLI says refused, not 'already posted'
+import io as _io2, contextlib as _cl2
+class _SIO(_io2.StringIO):
+    def reconfigure(self, **kw): pass
+_b = _SIO(); OQ.nd_alarm = lambda m, w="": None
+with _cl2.redirect_stdout(_b): assert OQ.main(["ask", "#2354", "the reviewer text is missing"]) == 0
+assert "refused: not an owner decision" in _b.getvalue() and "already posted" not in _b.getvalue(), _b.getvalue()
+OQ.nd_alarm = _oa
+# owner_q open lists only real decisions: sweep finds and closes the old non-decision cards
+gs = FakeGH(); OQ.GH = gs; _st0 = OQ.STATE; OQ.STATE = tmp / "owner_q_2379.json"; OQ.TRANSLATE = lambda t: "תרגום."
+OQ.post("#3002", "QUESTION: add the Cloudflare token as a GitHub secret")
+_old = OQ.body(OQ.key_of("#3003", "QUESTION: message from the system, details on GitHub"), "#3003", "QUESTION: message from the system, details on GitHub")   # an old card, written before the rule
+gs.issues[next(iter(gs.issues))]["comments"].append({"body": _old, "url": "https://github.com/x/y/issues/1#old", "reactionGroups": []})
+_ok = OQ.key_of("#3002", "QUESTION: add the Cloudflare token as a GitHub secret")
+_bad = OQ.key_of("#3003", "QUESTION: message from the system, details on GitHub")
+OQ._state().setdefault("texts", {})
+_s = OQ._state(); _s.setdefault("texts", {})[_bad] = {"text": "QUESTION: message from the system, details on GitHub", "en": ""}; OQ._save(_s)
+assert OQ.sweep(False, gs) == [_bad], "dry run lists only the non-decision card"
+assert OQ.sweep(True, gs) == [_bad] and OQ.sweep(False, gs) == [], "applied: the card is closed, open_list holds only real decisions"
+assert [q["key"] for q in OQ.open_list(gs)] == [_ok]
+# review round 2: the real old cards are TRANSLATED: `text` holds the Hebrew (or the FALLBACK_HE line + link), `en` the English non-decision
+_cards = {"#3004": ("QUESTION: the reviewer text was not delivered, which fixes does the reviewer want?", "הטקסט של הסוקר לא הגיע. אילו תיקונים?"),
+          "#3005": ("QUESTION: message from the system, details on GitHub", OQ.FALLBACK_HE + " https://github.com/x/y/issues/3005"),
+          "#3006": ("", OQ.FALLBACK_HE + " https://github.com/x/y/issues/3006")}      # the fallback line alone, no English original left
+_tr = {}
+for _w, (_en, _he) in _cards.items():
+    _k = OQ.key_of(_w, _en or _w); _tr[_k] = (_en, _he)
+    gs.issues[next(iter(gs.issues))]["comments"].append({"body": OQ.body(_k, _w, _en or "QUESTION: x"), "url": f"https://github.com/x/y/issues/1#{_k}", "reactionGroups": []})
+_s = OQ._state()
+for _k, (_en, _he) in _tr.items(): _s["texts"][_k] = {"text": _he, "en": _en}
+OQ._save(_s)
+assert OQ.non_decision(_tr[next(iter(_tr))][1]) == "", "the Hebrew text alone would be missed (English-only patterns)"
+assert sorted(OQ.sweep(False, gs)) == sorted(_tr), "translated and fallback cards are found by their English original"
+assert sorted(OQ.sweep(True, gs)) == sorted(_tr) and OQ.sweep(False, gs) == []
+assert [q["key"] for q in OQ.open_list(gs)] == [_ok], "open_list holds only the real decision"
+# a real translated decision (Hebrew text, English KEEP original) and the fallback of a real question are never swept
+assert not OQ.card_non_decision({"text": "להוסיף מפתח?", "en": "QUESTION: add the Cloudflare token as a GitHub secret"})
+assert not OQ.card_non_decision({"text": OQ.FALLBACK_HE + " https://github.com/x/y/issues/9", "en": "QUESTION: Allow 20 USD more API credit? details on GitHub"})
+OQ.GH = R.gh; OQ.STATE = _st0
+print("ok owner_q #2379 no card for non-decisions; sweep keeps open list real")

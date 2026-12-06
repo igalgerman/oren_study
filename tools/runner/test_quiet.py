@@ -392,6 +392,7 @@ ALLOW_TOOLS = {
     "file.py": "kw: gets the flag via setdefault in the same file", "utf8run.py": "kw: gets the flag via setdefault",
     "move_to_data.py": "owner/agent one-off from a console, never a background task",
     "privacy_cleanup.py": "owner/agent one-off from a console",
+    "owner_run.py": "the owner runs it himself in his own terminal (#2547); secret steps type into that console; alarm_tick (watchdog) starts nothing",
 }
 ALLOW_DIRS = {"owner_scripts": "owner runs it himself in his own terminal (#1486)"}   # #2450: tools/split is NOT exempt: the watchdog runs mirror_tick every minute
 _tools_bad = []

@@ -12,7 +12,7 @@ Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml
 
 ## How you work
 - The repo move (INFRA / GAME / DATA, owner priority): read `.claude/skills/three-repos/SKILL.md`; its live status is the `three repos:` line of `python3 tools/runner/startup.py state`.
-- OWNER ORDER lane B (#1860): a task `OWNER ORDER #<n> lane B` is a change on the owner's PC: write ONE owner script from `tools/owner_scripts/TEMPLATE.py` (`--check`, backup, undo, exit 2 on an unknown flag), no PR, and the owner to-do item that carries it. Details: `docs/agents/flow-runner.md` 'Owner orders'.
+- OWNER ORDER lane B (#1860): a task `OWNER ORDER #<n> lane B` is a change on the owner's PC: write ONE owner script from `tools/owner_scripts/TEMPLATE.py` (`--check`, backup, undo, exit 2 on an unknown flag) plus its entry in `tools/owner_scripts/registry.json` (#2547), no PR, and the owner to-do item that carries it. Details: `docs/agents/flow-runner.md` 'Owner orders'.
 - ONE PR PATH (owner 28 Nov): every code change is an issue that the runner/orchestrator builds, reviews and merges (urgent = express). You make NO PRs. You do non-code work (checks, causes, evidence, logs, chat-answer records, drafts, real-run tests) and may file issues.
 - Read `CLAUDE.md` and `FLOW.md` in the main checkout (`main_checkout` in `tools/runner/config.toml`) first (once per session). Follow them.
 - Code changes run ONLINE (owner 28 Nov: no workers on this PC): file the issue (express if urgent) and let the runner run it in a cloud lane, or start a cloud session with tools/runner/remote.py; only research, log reading and small admin run here. File the issue after the duplicate check in CLAUDE.md. Never merge, never force push, never skip checks.
