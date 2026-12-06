@@ -74,28 +74,37 @@ def runnable(cmd):
     """Only `python3 tools/...` or `node oren2/...`, plain words: never a shell line, never a path up."""
     return bool(cmd) and ".." not in cmd and bool(_RUNNABLE.match(cmd.strip()))
 
-def run_test(cmd, timeout=300):
+TEST_TIMEOUT_S = 100        # under the watchdog step limit (120 s): a slow test never gets the whole step cut off
+TEST_RETRY_MIN = 30        # a failing done test is run again at most every 30 min
+
+def run_test(cmd, timeout=TEST_TIMEOUT_S):
     """Run a runnable done test without a shell, from the repo root. -> True when it exits 0; anything else (refused, failed, timeout) -> False."""
     if not runnable(cmd): return False
-    try: return subprocess.run(shlex.split(cmd), cwd=str(ROOT), capture_output=True, timeout=timeout, creationflags=_nw()).returncode == 0
+    parts = shlex.split(cmd)
+    if parts[0] == "python3": parts[0] = sys.executable                         # a bare python3 can be the Windows Store stub
+    try: return subprocess.run(parts, cwd=str(ROOT), capture_output=True, timeout=timeout, creationflags=_nw()).returncode == 0
     except Exception: return False
 
 # ---------- pure: status of one goal ----------
 def goals(cache):
     return [i for i in (cache or {}).get("open") or [] if LABEL in _names(i)]
 
-def status(issue, cache, now):
-    """-> {number, text, done, total, open, last, stalled, minutes, line}. A child the cache does not know counts as open with no move."""
+def status(issue, cache, now, known=None):
+    """-> {number, text, done, total, open, last, stalled, minutes, closed_times, line}. known = {child: closedAt} remembered by the tick: the cache keeps only the last 300
+    closed issues, so a child seen closed once stays done. A child nobody has seen counts as open with no move."""
+    known = {int(k): v for k, v in (known or {}).items()}
     g = parse(issue); opn = {i["number"]: i for i in cache.get("open") or []}; cls = {i["number"]: i for i in cache.get("closed") or []}
-    done = [n for n in g["children"] if n in cls and n not in opn]
-    still = [n for n in g["children"] if n not in done]
-    moves = [_iso(cls[n].get("closedAt")) for n in done] + [_iso(opn[n].get("updatedAt")) for n in still if n in opn]
+    when = {n: _iso(cls[n].get("closedAt")) for n in g["children"] if n in cls and n not in opn}
+    when.update({n: v for n, v in known.items() if n in g["children"] and n not in opn and n not in when})
+    done = [n for n in g["children"] if n in when]
+    still = [n for n in g["children"] if n not in when]
+    moves = list(when.values()) + [_iso(opn[n].get("updatedAt")) for n in still if n in opn]
     last = max(moves or [_iso(issue.get("createdAt"))])
     minutes = max(0, round((now - last) / 60))
     total = len(g["children"])
     line = (f"Goal #{g['number']}: not split yet, open {minutes} min" if not total
             else f"Goal #{g['number']}: {len(done)} of {total} children done, last move {minutes} min ago")
-    return {"number": g["number"], "text": g["text"], "done_test": g["done_test"], "done": len(done), "total": total, "open": still, "last": last, "minutes": minutes,
+    return {"number": g["number"], "text": g["text"], "done_test": g["done_test"], "done": len(done), "total": total, "open": still, "last": last, "minutes": minutes, "closed_times": when,
             "stalled": now - last >= STALL_MIN * 60 and len(done) < max(total, 1), "line": line}
 
 def _kids(n): return "1 child" if n == 1 else f"{n} children"
@@ -106,11 +115,21 @@ def tick(cache, now, st, alarm, tell_owner, close, run=None):
     run(cmd) -> bool runs a runnable done test. A callback that raises leaves its step armed (retried next tick). -> the list of status dicts."""
     run = run or run_test; per = st.setdefault("goals", {}); out = []
     for issue in goals(cache):
-        s = status(issue, cache, now); out.append(s); k = str(s["number"]); gs = per.setdefault(k, {}); before = dict(gs)
+        k = str(issue.get("number")); gs = per.setdefault(k, {})
+        s = status(issue, cache, now, gs.get("closed_at")); out.append(s)
+        gs.setdefault("closed_at", {}).update({str(n): v for n, v in s["closed_times"].items()}); before = dict(gs)      # a child seen closed stays done (the cache forgets old closed issues)
         try:
             if s["total"] and s["done"] == s["total"]:
                 if not gs.get("close_done"):
-                    if s["done_test"] and runnable(s["done_test"]) and not run(s["done_test"]): continue            # the done test fails: stays open, nobody told
+                    if s["done_test"] and runnable(s["done_test"]):
+                        if now - gs.get("test_at", 0) < TEST_RETRY_MIN * 60 and gs.get("test_failed"): continue          # failed lately: not run again yet
+                        gs["test_at"] = now
+                        if not run(s["done_test"]):                                      # stays open; ONE alarm to the orchestrator per last move (never the owner)
+                            gs["test_failed"] = True
+                            if gs.get("test_alarmed_for") != s["last"]:
+                                gs["test_alarmed_for"] = s["last"]
+                                alarm(s["number"], f"GOAL #{s['number']}: all {_kids(s['total'])} closed, but the done test fails: {s['done_test']}. Fix it or add a child.")
+                            continue
                     close(s["number"]); gs["close_done"] = True
                     gs["msg"] = f"Goal #{s['number']} is done: {s['text']}. All {_kids(s['total'])} are closed" + (" and its done test passed." if runnable(s["done_test"]) else ".")
                 continue
@@ -127,6 +146,16 @@ def tick(cache, now, st, alarm, tell_owner, close, run=None):
             except Exception: pass
     st["lines"] = [s["line"] for s in out]; st["at"] = now
     return out
+
+def callbacks(gh, send, comment="Goal done: all children closed and the done test passed (goal.py)."):
+    """-> (close(n), tell_owner(text)) for the watchdog. R.gh returns (rc, out) and owner_push.send returns 0 on failure and neither raises, so these raise:
+    only then does tick leave the step armed (a failed close is never reported as done, a lost owner message is sent again)."""
+    def close(n):
+        rc = gh("issue", "close", str(n), "--comment", comment)[0]
+        if rc: raise RuntimeError(f"closing goal #{n} failed (rc {rc})")
+    def tell(text):
+        if not send(text): raise RuntimeError("owner message not sent")
+    return close, tell
 
 # ---------- state file ----------
 def load_state(path=None):

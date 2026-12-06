@@ -71,8 +71,10 @@ dc = {"open": [goal_issue(done_body)], "closed": [cl(61, NOW - 600), cl(62, NOW 
 sent.clear(); ran = []; st = {}
 def run_test(c): ran.append(c); return False
 G.tick(dc, NOW, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), run_test)
-assert ran == ["python3 tools/runner/test_goal.py"] and not sent, (ran, sent)               # the test fails: the goal stays open, nobody told
-G.tick(dc, NOW + 300, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), lambda c: True)
+assert ran == ["python3 tools/runner/test_goal.py"] and [x[0] for x in sent] == [50] and "done test fails" in sent[0][1], (ran, sent)   # the test fails: stays open, ONE alarm to the orchestrator, the owner is not told
+G.tick(dc, NOW + 300, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), run_test); assert len(ran) == 1 and len(sent) == 1, "a failed test is not run again for 30 min, no second alarm"
+sent.clear()
+G.tick(dc, NOW + 1900, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), lambda c: True)
 assert [x[0] for x in sent] == ["close", "owner"] and "Goal #50 is done" in sent[1][1] and "2 children" in sent[1][1], sent
 G.tick(dc, NOW + 600, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), lambda c: True); assert len(sent) == 2, "told once"
 # half done: never closes, even with a passing test
@@ -87,6 +89,39 @@ st = {}; closes = []
 def boom(t): raise OSError("send failed")
 G.tick(dc, NOW, st, alarm, boom, closes.append, lambda c: True); assert closes == [50] and not st["goals"]["50"].get("told"), st
 sent.clear(); G.tick(dc, NOW + 60, st, alarm, lambda t: sent.append(("owner", t)), closes.append, lambda c: True); assert closes == [50] and [x[0] for x in sent] == ["owner"], (closes, sent)
+
+# 7. the watchdog's callbacks: R.gh returns (rc, out) and owner_push.send returns 0, neither raises; a failure must leave the step armed (review round 1, points 1)
+closes, told, rc, ok = [], [], [1], [0]
+close, tell = G.callbacks(lambda *a: (rc[0], ""), lambda t: told.append(t) or ok[0])
+st = {}
+G.tick(dc, NOW, st, alarm, tell, close, lambda c: True)
+assert not st["goals"]["50"].get("close_done") and not told, "a failed close (rc 1) is not 'done' and the owner is not told"
+rc[0] = 0; G.tick(dc, NOW + 60, st, alarm, tell, close, lambda c: True)
+assert st["goals"]["50"]["close_done"] and len(told) == 1 and not st["goals"]["50"].get("told"), "closed now; the unsent message (send returned 0) stays armed"
+ok[0] = 1; G.tick(dc, NOW + 120, st, alarm, tell, close, lambda c: True); assert len(told) == 2 and st["goals"]["50"]["told"]
+G.tick(dc, NOW + 180, st, alarm, tell, close, lambda c: True); assert len(told) == 2, "told once"
+
+# 8. a child seen closed stays done when the cache forgets it (it keeps only the last 300 closed issues)
+st = {}; full = {"open": [goal_issue(b2), op(62, NOW - 20 * 60), op(63, NOW - 30 * 60)], "closed": [cl(61, NOW - 10 * 60)]}
+G.tick(full, NOW, st, alarm, lambda t: None, lambda n: None, lambda c: True)
+gone = {"open": full["open"], "closed": []}; sent.clear()
+o = G.tick(gone, NOW + 600, st, alarm, lambda t: None, lambda n: None, lambda c: True)[0]
+assert (o["done"], o["total"], o["last"]) == (1, 3, NOW - 10 * 60) and o["line"].startswith("Goal #50: 1 of 3"), o
+assert not sent, "no false stall"
+allgone = {"open": [goal_issue(done_body)], "closed": [cl(61, NOW - 600)]}; st = {}; sent.clear()
+G.tick(allgone, NOW, st, alarm, lambda t: None, lambda n: None, lambda c: True)                       # 62 seen closed here only
+G.tick({"open": [goal_issue(done_body)], "closed": []}, NOW + 60, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), lambda c: True)
+assert not sent, "62 was never seen closed: still open"
+st = {"goals": {"50": {"closed_at": {"61": NOW - 600, "62": NOW - 300}}}}
+G.tick({"open": [goal_issue(done_body)], "closed": []}, NOW, st, alarm, lambda t: sent.append(("owner", t)), lambda n: sent.append(("close", n)), lambda c: True)
+assert [x[0] for x in sent] == ["close", "owner"], "both children left the cache: the goal still closes"
+
+# 9. the done test runs with the interpreter of the watchdog and a timeout under its 120 s step limit
+import inspect; assert G.TEST_TIMEOUT_S < 120 and inspect.signature(G.run_test).parameters["timeout"].default == G.TEST_TIMEOUT_S
+seen_cmd = []
+real = G.subprocess.run; G.subprocess.run = lambda cmd, **kw: seen_cmd.append((cmd, kw)) or type("P", (), {"returncode": 0})()
+try: assert G.run_test("python3 tools/runner/test_goal.py") and seen_cmd[0][0][0] == sys.executable and seen_cmd[0][1]["timeout"] < 120, seen_cmd
+finally: G.subprocess.run = real
 
 # the command in a done test is never a shell: only python3 tools/ or node oren2/ scripts, no shell characters
 for ok in ("python3 tools/runner/test_goal.py", "node oren2/cf/tools/voicecheck.js"): assert G.runnable(ok), ok

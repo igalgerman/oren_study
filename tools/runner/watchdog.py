@@ -1949,8 +1949,8 @@ def goal_tick():
     c = ghcache.load()
     if not c: return
     f = str(R.RUNS / "goals.json"); st = GL.load_state(f)
-    GL.tick(c, time.time(), st, lambda n, t: alarm("GOAL", f"#{n}", t),
-            owner_push.send, lambda n: R.gh("issue", "close", str(n), "--comment", "Goal done: all children closed and the done test passed (goal.py)."))
+    close, tell_owner = GL.callbacks(R.gh, owner_push.send)             # they raise on a failed close / unsent message, so tick retries
+    GL.tick(c, time.time(), st, lambda n, t: alarm("GOAL", f"#{n}", t), tell_owner, close)
     GL.save_state(st, f)
 
 def owner_order_tick():
