@@ -30,6 +30,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
       const lit = () => !!document.querySelector('#sTal .chb.show, #sTal .cq.good, #sTal .hq-a');
       const tap = () => { h.tap(); out.steps.push(h.step); out.lit = (out.lit || []).concat(lit()); };
       tap(); tap(); tap(); tap(); tap();                         // five taps: only three steps exist
+      out.noBoard = !document.querySelector('#sTal .czb'); out.look1 = (window.__said[0] || '');
       out.said = window.__said.length; out.dup = window.__said.length !== new Set(window.__said).size;
       out.ev = window.__evs.map(e => e.k + e.n).join(','); out.evKeys = window.__evs.every(e => Object.keys(e).every(k => /^(k|n|sec|po|md|ls)$/.test(k)));
       return out; });
@@ -37,6 +38,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
     if (r.lit[0] || r.lit[1]) return 'step 1 or 2 already shows the answer';
     if (!r.lit[2]) return 'step 3 does not show the move';
     if (r.dup || r.said > 3) return 'a step is spoken more than once (' + r.said + ' lines)';
+    if (r.look1 && r.noBoard && /לוּחַ|הַלּוּחַ/.test(r.look1)) return 'step 1 talks about a board on a screen with no board';
     if (r.ev !== 'l1,i2,a3') return 'help steps recorded as ' + r.ev;
     if (!r.evKeys) return 'a help record holds more than ids';
     return true; });
