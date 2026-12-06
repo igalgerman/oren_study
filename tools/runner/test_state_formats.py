@@ -59,7 +59,12 @@ def _pc_tick(): m("pcload").tick([], lambda *a: None, lambda *a: None, now=NOW, 
 def _three(): m("three_repos").tick(lambda *a: None, now=NOW, gh=lambda *a, **k: (0, "[]"))
 def _main_idle(): m("main_idle").run(m("runner"), lambda *a: None, lambda *a: None, now=NOW, state_file=RUNS / "main_idle.json", read=lambda: None)
 def _credit_budget(): m("credit_watch").snapshot_tick(NOW, lambda *a, **k: None, runs=RUNS, path=RUNS / "credit_budget.json", log=lambda *a: None)
+def _pool_wait():
+    job = {"created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 600)), "started_at": None}     # a 10-min wait: decide() uses the saved streak
+    m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
+
+def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
 
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
@@ -121,6 +126,7 @@ STATE_FILES = {
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "core_limit.json": _core_limit,
     "core_wait.json": _read_json("core_wait.json"),
+    "pool_wait.json": _pool_wait,
     "usage_monitor.json": call("usage_monitor", "_read", "usage_monitor.json", {}),
     "usage_alarms.json": _read_json("usage_alarms.json"),
     "usage_report.json": _read_json("usage_report.json"),
@@ -143,6 +149,7 @@ STATE_FILES = {
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
     "dot_tasks.json": call("dot_reminder", "load", RUNS),
+    "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
     "owner_round.json": lambda: m("owner_round").spent(NOW),
@@ -169,6 +176,7 @@ STATE_FILES = {
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
     "main_idle.json": _main_idle,
+    "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),

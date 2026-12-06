@@ -3,7 +3,7 @@ Signals (.runs/ci_signals.json, written every 5 min by the watchdog's ci_gate_ti
 push runs cancelled or queued (last 10), `merges_h` / `finishes_h` = merges and finished worker runs per hour (stats events, last 3 h).
 Rule (pure `decide`, one step of 1 lane per STEP_S = 5 min, so a change shows in the lane number within 10 min): backlog up (waiting >= WAIT_HI, or
 main runs cancelled/queued >= CANCEL_HI, or finishes outrun merges 2:1 with a waiting backlog) -> one lane fewer; backlog clear (waiting <= WAIT_LO, no
-cancelled run) -> one lane more, up to what the other rules allow. It only LOWERS the count the core plan gave (budget first); the floor and the owner override still run after it.
+cancelled run) -> one lane more, up to what the other rules allow. #2606: the gate no longer lowers lanes: it only warns (log and panel); the PR/merge path handles busy or red CI.
 Manual cap: the override record may carry `until_merged: [issue numbers]`; it expires when all of them are closed (`merged_done`), not by a note. A cap older than
 CAP_ALARM_S, or lanes running far below allowed while ready work exists, is an alarm (no owner tag). Hourly line: lanes running, allowed, reason.
 State: .runs/ci_gate.json {allowed, at}. Pure functions, never raise."""
@@ -50,16 +50,11 @@ def decide(state, sig, cap, lo, now):
     except Exception: return cap, "error", state or {}
 
 def apply(gv, state, sig, now):
-    """-> (gv, new state). Only lowers the lane count; a stop or an unknown count is left alone."""
+    """#2606: never changes the lane count. Busy or red CI is only a warning: gv["ci_gate"] = {allowed (= lanes), reason, warning}. State is passed through."""
     try:
         if gv.get("stop") or gv.get("lanes") is None: return gv, state
-        lo = 1 if gv.get("ready") else 0
-        allowed, why, st = decide(state, sig, int(gv["lanes"]), min(lo, int(gv["lanes"])), now)
-        out = {**gv, "ci_gate": {"allowed": allowed, "reason": why}}
-        if allowed < gv["lanes"]:
-            out["why"] = f"CI gate {gv['lanes']} -> {allowed} lanes ({why}); " + str(gv.get("why", ""))
-            out["lanes"] = allowed
-        return out, st
+        p, why = pressure(sig)
+        return {**gv, "ci_gate": {"allowed": int(gv["lanes"]), "reason": ("warning: " + why) if p == "up" else why, "warning": p == "up"}}, state
     except Exception: return gv, state
 
 def merged_done(ov, state_of):

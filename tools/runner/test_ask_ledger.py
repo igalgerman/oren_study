@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""#2602 Owner asks ledger: every owner chat message is split into items, each item is one ledger line (words, issue or answer, status);
+an item with no issue and no answer after 10 min raises ONE alarm to the orchestrator; the inspector prints `asks: asked N, answered or filed N`
+and a mismatch blocks its reply; a repeated ask is REPEAT, first in the queue with its first date; the watchdog tick catches a dropped item.
+Synthetic data only. Run: python3 tools/runner/test_ask_ledger.py"""
+import os, sys, tempfile, subprocess, json
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ledger-runs-")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ask_ledger as L
+
+fails = []
+def check(c, m):
+    if not c: fails.append(m); print("FAIL", m)
+
+H = tempfile.mkdtemp(prefix="ledger-")
+T0 = 1_700_000_000
+
+# 1. a message is split into items; each item is one ledger line with the words, no issue/answer, status open
+items = L.split_items("Make the clock bigger.\n- add a sound to the win screen\n2) why is the build slow?  Also fix the menu.")
+check(items == ["Make the clock bigger.", "add a sound to the win screen", "why is the build slow?", "Also fix the menu."], f"split into items: {items}")
+ids = L.add("Make the clock bigger.\n- add a sound to the win screen", home=H, now=T0)
+led = L.load(H)
+check(len(ids) == 2 and len(led["items"]) == 2, "two items -> two ledger lines")
+it = led["items"][0]
+check(it["words"] == "Make the clock bigger." and it["status"] == "open" and not it["issue"] and not it["answer"], f"line holds words, open, no issue/answer: {it}")
+check(L.add("   \n\n", home=H, now=T0) == [], "an empty message adds nothing")
+
+# 2. a closing step: issue number or answer -> done
+a, b = ids
+L.file_issue(a, 2610, home=H, now=T0 + 5)
+L.answer(b, "done in chat: yes", home=H, now=T0 + 6)
+led = L.load(H); byid = {i["id"]: i for i in led["items"]}
+check(byid[a]["issue"] == 2610 and byid[a]["status"] == "done", "issue number closes the line")
+check(byid[b]["answer"] and byid[b]["status"] == "done", "an answer closes the line")
+check(L.counts(H) == (2, 2), f"counts after closing: {L.counts(H)}")
+
+# 3. the count line and the gate: mismatch blocks, match passes
+H3 = tempfile.mkdtemp(prefix="ledger3-")
+x, y, z = L.add("one thing\nsecond thing\nthird thing", home=H3, now=T0)
+ok, line = L.gate(H3)
+check(not ok and "asked 3" in line and "answered or filed 0" in line, f"mismatch blocks: {ok} {line}")
+L.file_issue(x, 1, H3, T0); L.answer(y, "ok", H3, T0)
+ok, line = L.gate(H3); check(not ok and "asked 3" in line and "answered or filed 2" in line, f"still short: {line}")
+L.file_issue(z, 2, H3, T0)
+ok, line = L.gate(H3); check(ok and line == "asks: asked 3, answered or filed 3", f"match passes: {line}")
+check("words" not in line and "thing" not in line, "the count line holds numbers only")
+
+# 4. repeat: same words twice -> REPEAT, first date kept, first in the queue
+H4 = tempfile.mkdtemp(prefix="ledger4-")
+p, = L.add("fix the menu", home=H4, now=T0)
+q, = L.add("another thing", home=H4, now=T0 + 100)
+r, = L.add("  Fix the MENU!! ", home=H4, now=T0 + 200)
+byid = {i["id"]: i for i in L.load(H4)["items"]}
+check(byid[r]["repeat"] and byid[r]["first_at"] == T0 and byid[r]["repeat_of"] == p, f"repeat marked with the first date: {byid[r]}")
+check(byid[p]["repeat"], "the first one is marked REPEAT too")
+check(not byid[q]["repeat"], "a different ask is not a repeat")
+qu = L.queue(H4)
+check({qu[0]["id"], qu[1]["id"]} == {p, r} and qu[2]["id"] == q, f"repeats go first: {[i['id'] for i in qu]}")
+check(L.render(H4).splitlines()[0].startswith("REPEAT"), "the queue text starts with the REPEAT item")
+L.file_issue(p, 9, H4, T0 + 300)
+check(all(i["id"] != p for i in L.queue(H4)), "a closed item leaves the queue")
+
+# 5. alarm: no issue and no answer after 10 min -> ONE alarm line to the orchestrator, ids and counts only
+H5 = tempfile.mkdtemp(prefix="ledger5-")
+d1, d2 = L.add("dropped one\nhandled one", home=H5, now=T0)
+L.file_issue(d2, 5, H5, T0 + 60)
+check(L.due(L.load(H5), T0 + 9 * 60) == [], "9 min: quiet")
+sent = []
+got = L.tick(lambda who, t: sent.append((who, t)), home=H5, now=T0 + 11 * 60)
+check(len(got) == 1 and sent and sent[0][0] == "orchestrator", f"watchdog tick catches the dropped item: {sent}")
+check(d1 in sent[0][1] and "dropped one" not in sent[0][1] and "inspector" in sent[0][1], f"alarm names the id and the inspector, not the words: {sent}")
+check(L.tick(lambda *a: sent.append(a), home=H5, now=T0 + 99 * 60) == [] and len(sent) == 1, "ONE alarm per item")
+check(next(i for i in L.load(H5)["items"] if i["id"] == d1)["alarmed"], "the line is marked alarmed")
+
+# a send that fails is retried on the next tick (item not marked)
+H6 = tempfile.mkdtemp(prefix="ledger6-")
+L.add("lost one", home=H6, now=T0)
+def boom(w, t): raise OSError("hc down")
+try: L.tick(boom, home=H6, now=T0 + 700)
+except OSError: pass
+check(len(L.tick(lambda *a: None, home=H6, now=T0 + 760)) == 1, "a failed send is retried next tick")
+
+# the old/empty/garbage file reads without raising
+Hg = tempfile.mkdtemp(prefix="ledger-g-"); (Path(Hg) / "ask_ledger.json").write_text("not json", encoding="utf-8")
+check(L.load(Hg) == {"items": []} and L.counts(Hg) == (0, 0) and L.gate(Hg)[0], "garbage file reads as empty")
+
+# 6. CLI: add / file / answer / check (exit 1 on mismatch) / unknown flag exits 2
+def cli(*a):
+    return subprocess.run([sys.executable, str(HERE / "ask_ledger.py"), *a], capture_output=True, text=True, env={**os.environ, "OREN_HOME": H3 + "-cli"})
+r = cli("add", "ask one\nask two")
+check(r.returncode == 0 and "asked" not in r.stdout and r.stdout.split(), f"cli add prints ids: {r.stdout!r} {r.stderr!r}")
+r = cli("check"); check(r.returncode == 1 and "asked 2" in r.stdout, f"cli check mismatch exits 1: {r.returncode} {r.stdout!r}")
+iid = r"".join(cli("add", "ask three").stdout.split())
+r = cli("--bogus"); check(r.returncode == 2, "unknown flag exits 2")
+
+# 7. the Stop hook: blocks only the inspector, only on a mismatch, never loops
+HOOK = HERE.parent.parent / ".claude" / "hooks" / "ask_gate.py"
+check(HOOK.exists(), "the Stop hook file exists")
+if HOOK.exists():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ask_gate", HOOK); G = importlib.util.module_from_spec(spec); spec.loader.exec_module(G)
+    Hh = tempfile.mkdtemp(prefix="ledger-h-"); L.add("an open ask", home=Hh, now=T0)
+    block = G.decide({"hook_event_name": "Stop"}, role="inspector", home=Hh)
+    check(block and block.get("decision") == "block" and "asked 1" in block.get("reason", ""), f"inspector with an open item is blocked: {block}")
+    check(G.decide({"hook_event_name": "Stop"}, role="orchestrator", home=Hh) is None, "other roles are never blocked")
+    check(G.decide({"hook_event_name": "Stop", "stop_hook_active": True}, role="inspector", home=Hh) is None, "already continuing from this hook: no loop")
+    Hk = tempfile.mkdtemp(prefix="ledger-k-")
+    check(G.decide({"hook_event_name": "Stop"}, role="inspector", home=Hk) is None, "no open items: reply passes")
+
+if fails: print(f"{len(fails)} failed"); sys.exit(1)
+print("ask_ledger: all ok")
