@@ -970,5 +970,23 @@ _s = OQ._state(); _s.setdefault("texts", {})[_bad] = {"text": "QUESTION: message
 assert OQ.sweep(False, gs) == [_bad], "dry run lists only the non-decision card"
 assert OQ.sweep(True, gs) == [_bad] and OQ.sweep(False, gs) == [], "applied: the card is closed, open_list holds only real decisions"
 assert [q["key"] for q in OQ.open_list(gs)] == [_ok]
+# review round 2: the real old cards are TRANSLATED: `text` holds the Hebrew (or the FALLBACK_HE line + link), `en` the English non-decision
+_cards = {"#3004": ("QUESTION: the reviewer text was not delivered, which fixes does the reviewer want?", "הטקסט של הסוקר לא הגיע. אילו תיקונים?"),
+          "#3005": ("QUESTION: message from the system, details on GitHub", OQ.FALLBACK_HE + " https://github.com/x/y/issues/3005"),
+          "#3006": ("", OQ.FALLBACK_HE + " https://github.com/x/y/issues/3006")}      # the fallback line alone, no English original left
+_tr = {}
+for _w, (_en, _he) in _cards.items():
+    _k = OQ.key_of(_w, _en or _w); _tr[_k] = (_en, _he)
+    gs.issues[next(iter(gs.issues))]["comments"].append({"body": OQ.body(_k, _w, _en or "QUESTION: x"), "url": f"https://github.com/x/y/issues/1#{_k}", "reactionGroups": []})
+_s = OQ._state()
+for _k, (_en, _he) in _tr.items(): _s["texts"][_k] = {"text": _he, "en": _en}
+OQ._save(_s)
+assert OQ.non_decision(_tr[next(iter(_tr))][1]) == "", "the Hebrew text alone would be missed (English-only patterns)"
+assert sorted(OQ.sweep(False, gs)) == sorted(_tr), "translated and fallback cards are found by their English original"
+assert sorted(OQ.sweep(True, gs)) == sorted(_tr) and OQ.sweep(False, gs) == []
+assert [q["key"] for q in OQ.open_list(gs)] == [_ok], "open_list holds only the real decision"
+# a real translated decision (Hebrew text, English KEEP original) and the fallback of a real question are never swept
+assert not OQ.card_non_decision({"text": "להוסיף מפתח?", "en": "QUESTION: add the Cloudflare token as a GitHub secret"})
+assert not OQ.card_non_decision({"text": OQ.FALLBACK_HE + " https://github.com/x/y/issues/9", "en": "QUESTION: Allow 20 USD more API credit? details on GitHub"})
 OQ.GH = R.gh; OQ.STATE = _st0
 print("ok owner_q #2379 no card for non-decisions; sweep keeps open list real")

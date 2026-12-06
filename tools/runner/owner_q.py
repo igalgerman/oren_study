@@ -589,11 +589,23 @@ def nd_alarm(msg, window=""):
     try: alerts.raise_alarm("owner-q-non-decision", str(window), msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
 
+_FALLBACK_ONLY = re.compile(re.escape(FALLBACK_HE) + r"\s*(https?://\S+)?\s*")
+
+def card_non_decision(q):
+    """#2379: why an open card {text, en} is no owner decision, or ''. The English original (`en`) first: for a translated card `text` is
+    the Hebrew and the patterns are English. Then `text` (an untranslated card). The Hebrew fallback line (plus its link) with no English
+    original left carries no question at all: a placeholder."""
+    en, text = (q.get("en") or "").strip(), (q.get("text") or "").strip()
+    if en and (why := non_decision(en, "")): return why
+    if text and (why := non_decision(text, "")): return why
+    if not en and _FALLBACK_ONLY.fullmatch(text): return "placeholder text"
+    return ""
+
 def sweep(apply=False, gh=None):
     """#2379: the open cards that are no owner decision (old ones, written before the rule). apply=True closes each with an answer record. -> list of keys, None = unreadable."""
     qs = open_list(gh)
     if qs is None: return None
-    bad = [q for q in qs if non_decision(q.get("text") or q.get("en") or "", "")]
+    bad = [q for q in qs if card_non_decision(q)]
     if apply:
         for q in bad: mark_answered(q["key"], "not an owner decision (#2379), sent to the orchestrator", gh)
     return [q["key"] for q in bad]
