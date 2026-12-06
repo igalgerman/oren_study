@@ -6914,8 +6914,9 @@ function finish(id,score,stars,extra){if(cur){cur.stop();cur=null;}T.setKey(null
   if(brk){T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:brkEnd});return;}/* #428 a break: one round, then back to the story */
   /* #2391 practice is offered after a loss only (one star): "again" then starts an obstacles-only round, "continue" skips it (no new button) */
   const pr=PRACTICE[id]&&stars<=1;
-  T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,extra:pr?'<div class="sub">רוֹצֶה לְהִתְאַמֵּן עַל הַמִּכְשׁוֹלִים?</div>':'',stars,gems:0,back:()=>openArcade(),again:()=>pr?PRACTICE[id]():start(id)});}
-const PRACTICE={};
+  T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,extra:pr?`<div class="sub">${PRQ}</div>`:'',stars,gems:0,back:()=>openArcade(),again:()=>pr?PRACTICE[id]():start(id,true)});
+  if(pr){try{O.say(PRQ);}catch(e){}}}   /* the offer is spoken too: a child who cannot read yet hears it */
+const PRACTICE={};const PRQ='רוֹצֶה לְהִתְאַמֵּן עַל הַמִּכְשׁוֹלִים?';T.addSay&&T.addSay([PRQ]);
 /* #351 difficulty: a level 0..CAP per game (not the record). 3 stars -> one step up, 1 star -> one step down; wider numbers (1-20) only after 3 good rounds in a row */
 const CAP=4;
 const tune=id=>{const a=A(),l=brk?0:Math.max(0,Math.min(CAP,(a.lv||{})[id]|0)),w=!brk&&((a.gr||{})[id]|0)>=3;/* #428 a break round: the calm base level */
@@ -7160,7 +7161,7 @@ const RUN={balloon,soccer,basket,swim,mole,frog,tower};
 /* #667 a game in its own pack file adds its cabinet here (pinball.js) */
 T.arcAdd=(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&&T.addChoices([gm.n]);};
 T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
-function start(id){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id]();}
+function start(id,again){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id](!!again);}
 /* #428 a short break in the day's path: ONE round of the game the friend picked, then next() (back to the story) */
 let brk=null;
 function brkEnd(){const n=brk&&brk.next;brk=null;if(n)n();}
@@ -7217,7 +7218,7 @@ function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSe
   function bump(o){o.done=1;hits++;inv=1100;sfx.no();me.classList.add('oops');setTimeout(()=>me.classList.remove('oops'),D(500));}   /* calm: a stumble costs nothing but a moment */
   const loop=now=>{if(!alive||!F.field.isConnected){alive=false;return;}if(O.paused){last=now;requestAnimationFrame(loop);return;}
     const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=(practice?PRACTICE_MS:ROUND)){done();return;}requestAnimationFrame(loop);};
-  function done(){if(!alive)return;alive=false;if(practice){run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
+  function done(){if(!alive)return;alive=false;if(practice){if(O.evMission)O.evMission('arc-runner');run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
   /* test + no-hands helper: the next thing ahead is answered the right way */
   const hit=()=>{const o=items.filter(x=>!x.done&&x.x>PX&&x.x<PX+.2).sort((a,b)=>a.x-b.x)[0];if(!o)return;if(o.kind==='rock'&&o.x<PX+.12)jump();else if(o.kind==='bar'&&o.x<PX+.12)duck();else if(o.kind==='star'&&o.y&&o.x<PX+.1)jump();};
   K.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)stars=sc;done();},hit,get score(){return stars;}});
@@ -7227,7 +7228,7 @@ function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSe
 const PRACTICE_RULE='🏃 מִתְאַמְּנִים: קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים!';
 const PRACTICE_SAY='מִתְאַמְּנִים. קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים';
 T.addSay&&T.addSay([PRACTICE_SAY+'.']);
-T.arcAdd(GAME,()=>run());
+T.arcAdd(GAME,again=>{if(!again)introSeen=false;run();});   /* every visit from the hall plays the intro; only again and practice skip it */
 if(T.arcKit&&T.arcKit.practice)T.arcKit.practice.runner=()=>run(true);   /* #2391 offered after a loss only (arcade.js finish) */
 })();
 
@@ -11028,7 +11029,7 @@ const KIND={
     const judge=()=>{clearTimeout(idle);if(phase!=='tap')return;phase='judge';const feel=copyFeel(on.map(o=>o*D(beat)),taps,Math.max(60,D(280))),good=feel==='ok';
       if(good){msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';sfx.ok(tries);done(tries,!tries,dr);return;}
       tries++;sfx.no();if(tries>=2){msg.textContent='לֹא נוֹרָא, נַמְשִׁיךְ.';done(2,false,null);return;}
-      msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מוּקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
+      msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מֻקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=setTimeout(()=>{if(wrap.isConnected)judge();},D(3*beat));};
@@ -16154,7 +16155,7 @@ P.priv=(rows,week,tops)=>{const R=(rows||[]).filter(e=>e&&!'pxsfbhkl'.includes(e
 function privSec(box,d,sec){const pool=T.dailyPool();const tops=Object.keys(TOP).filter(tp=>tp==='math'?!!(T.nextLevel&&T.nextLevel()):pool.some(id=>topOf(id)===tp));
   const v=P.priv(DL.rows(d),[...Array(7)].map((_,i)=>DL.rows(dayAt(i))),tops);const UN='לא ידוע';
   const row=(n,c)=>`<div class="prow"><span class="pn">${n}</span><span class="pc">${c}</span></div>`;
-  const s=sec(box,'חזרות ועזרה',row('חזרות מרצון',v.rep==null?UN:v.rep)+row('עזרה',v.help==null?UN:'×'+v.help)+row('ההצעה הבאה',v.next?`${TOP[v.next.tp]} — ${SUG[v.next.k]}`:UN));s.classList.add('pdpriv');}
+  const s=sec(box,'חזרות ועזרה',row('חזרות',v.rep==null?UN:v.rep)+row('עזרה',v.help==null?UN:'×'+v.help)+row('ההצעה הבאה',v.next?`${TOP[v.next.tp]} — ${SUG[v.next.k]}`:UN));s.classList.add('pdpriv');}
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
 /* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */

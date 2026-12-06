@@ -41,7 +41,7 @@ function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSe
   function bump(o){o.done=1;hits++;inv=1100;sfx.no();me.classList.add('oops');setTimeout(()=>me.classList.remove('oops'),D(500));}   /* calm: a stumble costs nothing but a moment */
   const loop=now=>{if(!alive||!F.field.isConnected){alive=false;return;}if(O.paused){last=now;requestAnimationFrame(loop);return;}
     const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=(practice?PRACTICE_MS:ROUND)){done();return;}requestAnimationFrame(loop);};
-  function done(){if(!alive)return;alive=false;if(practice){run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
+  function done(){if(!alive)return;alive=false;if(practice){if(O.evMission)O.evMission('arc-runner');run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
   /* test + no-hands helper: the next thing ahead is answered the right way */
   const hit=()=>{const o=items.filter(x=>!x.done&&x.x>PX&&x.x<PX+.2).sort((a,b)=>a.x-b.x)[0];if(!o)return;if(o.kind==='rock'&&o.x<PX+.12)jump();else if(o.kind==='bar'&&o.x<PX+.12)duck();else if(o.kind==='star'&&o.y&&o.x<PX+.1)jump();};
   K.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)stars=sc;done();},hit,get score(){return stars;}});
@@ -51,6 +51,6 @@ function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSe
 const PRACTICE_RULE='🏃 מִתְאַמְּנִים: קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים!';
 const PRACTICE_SAY='מִתְאַמְּנִים. קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים';
 T.addSay&&T.addSay([PRACTICE_SAY+'.']);
-T.arcAdd(GAME,()=>run());
+T.arcAdd(GAME,again=>{if(!again)introSeen=false;run();});   /* every visit from the hall plays the intro; only again and practice skip it */
 if(T.arcKit&&T.arcKit.practice)T.arcKit.practice.runner=()=>run(true);   /* #2391 offered after a loss only (arcade.js finish) */
 })();

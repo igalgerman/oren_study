@@ -253,8 +253,14 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     const day = await A.evaluate(() => { const D = window.DAYLOG, O = window.OREN, f = k => { const y = new Date(); y.setDate(y.getDate() - k); return y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0'); };
       const d = f(5), id = Object.keys(window.TAL.ACT)[0]; D.add(d, [600, id, 3, 4, 4, 2, 'c']); D.add(d, [620, id, 2, 3, 4, 1, 'c']); D.add(d, [640, id, 2, 3, 4, 0, 'c']); O.persist(); return { d, none: f(7) }; });
     const view = async d => { await A.evaluate(d => { window.PDAY.vd = d; window.TAL.parentPanel('day'); }, d); await sleep(300); return A.evaluate(() => { const e = document.querySelector('#sPar .pdpriv'); return e ? e.textContent : null; }); };
-    const w = await W.walkScreens([day.d, day.none], async d => { A.__t = await view(d); }, d => { const t = A.__t; if (!t) return 'no private section'; if (/[ְ-ׇ]/.test(t)) return 'nikud in parent text'; if (d === day.d) return /חזרות מרצון\s*2/.test(t) && /×3/.test(t) ? true : 'wrong numbers: ' + t; return (t.match(/לא ידוע/g) || []).length === 3 || (t.match(/לא ידוע/g) || []).length >= 2 ? true : 'unknown not shown: ' + t; });
+    const w = await W.walkScreens([day.d, day.none], async d => { A.__t = await view(d); }, d => { const t = A.__t; if (!t) return 'no private section'; if (/[ְ-ׇ]/.test(t)) return 'nikud in parent text'; if (d === day.d) return /חזרות\s*2/.test(t) && /×3/.test(t) ? true : 'wrong numbers: ' + t; return (t.match(/לא ידוע/g) || []).length >= 2 ? true : 'unknown not shown: ' + t; });
     res.push(W.walkLine('#2391 the private lines show the numbers, or "לא ידוע" where data is missing', w));
+    // every section of the day view: parent text without nikud, no new button besides the existing ones
+    await view(day.d);
+    const secs = await A.evaluate(() => [...document.querySelectorAll('#sPar .pday .psec')].map((e, i) => i));
+    const w2 = await W.walkScreens(secs, async () => {}, async i => { const r = await A.evaluate(i => { const e = document.querySelectorAll('#sPar .pday .psec')[i]; return { t: e.textContent, h: (e.querySelector('h3') || {}).textContent || '', priv: e.classList.contains('pdpriv'), b: e.querySelectorAll('button').length }; }, i);
+      if (r.priv && (r.b || /[ְ-ׇ]/.test(r.t))) return r.h + ': nikud or a button in the private lines'; return true; });
+    res.push(W.walkLine('#2391 day view sections: the private lines have no nikud and no button', w2));
     const html = await A.evaluate(() => document.documentElement.innerHTML.includes('pdpriv') && !document.querySelector('#sPar .pdpriv button'));
     ok('#2391 no new button or setting in the private lines', html); }
   // ---------- #660 a fixture day: summary on top, details on tap, same numbers ----------

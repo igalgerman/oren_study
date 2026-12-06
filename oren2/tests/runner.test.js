@@ -44,10 +44,12 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    await p.locator('#ov [data-act=again]').click();await sleep(250);
    const again=await p.evaluate(()=>({intro:window.__run.intro,cd:!!document.querySelector('.cdown'),pr:window.__run.practice}));
    ok('#2391 the intro plays once: "again" starts at once, no countdown',!again.intro&&!again.cd&&!again.pr,JSON.stringify(again));
-   await sleep(400);await p.evaluate(()=>window.__arc.finish(0));await sleep(250);   // a loss (1 star)
+   await sleep(400);await p.evaluate(()=>{window.__said=[];const O=window.OREN,sy=O.say;O.say=function(t,...r){window.__said.push(String(t));return sy.call(this,t,...r);};});await p.evaluate(()=>window.__arc.finish(0));await sleep(250);   // a loss (1 star)
    const loss=await ovTxt();ok('#2391 practice is offered after a loss',loss.includes('לְהִתְאַמֵּן'),loss.slice(0,80));
    const wl=await W.walkScreens(['loss'],async()=>{},async()=>{const t=await ovTxt();return /[ְ-ׇ]/.test(t)&&await p.locator('#ov .bigbtn').count()<=2?true:'no nikud or too many buttons';});
    res.push(W.walkLine('#2391 result card: nikud, at most two buttons',wl));
+   // the offer is spoken (a child who cannot read yet hears it)
+   ok('#2391 the practice offer is spoken',await p.evaluate(()=>{const t=window.__said||[];return t.some(x=>x.includes('לְהִתְאַמֵּן'));}),'');
    await p.locator('#ov [data-act=again]').click();await sleep(300);
    const pr=await p.evaluate(()=>({pr:window.__run.practice,intro:window.__run.intro,cd:!!document.querySelector('.cdown'),rule:document.querySelector('.rule').textContent}));
    ok('#2391 practice starts at once, says it is practice',pr.pr&&!pr.cd&&/[ְ-ׇ]/.test(pr.rule)&&pr.rule.includes('מִתְאַמְּנִים'),JSON.stringify(pr));
@@ -60,5 +62,18 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    await p.evaluate(()=>window.__arc.finish(0));await sleep(250);   // skip: "continue" leaves practice out
    await p.locator('#ov [data-act=next]').click();await sleep(300);
    ok('#2391 practice can be skipped: continue goes back to the hall',await p.evaluate(()=>!!document.querySelector('.cabs')&&document.querySelector('#ov').hidden));}
+ // #2391 (#745) the walk: the intro plays again on every visit from the hall; every arcade game's result card follows the rules
+ { const W=require('./walk');
+   await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.open();});await sleep(200);
+   await p.locator('.cab',{hasText:'רִיצָה'}).click();await sleep(250);
+   ok('#2391 a new visit from the hall plays the intro again',await p.evaluate(()=>window.__run.intro===true),'');
+   await p.evaluate(()=>{window.__arc.finish(0);document.querySelector('#ov').hidden=true;});
+   const ids=await p.evaluate(()=>window.TAL.arcGames.map(g=>g.id));
+   const w=await W.walkScreens(ids,async id=>{await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.open();});await sleep(60);await p.evaluate(id=>window.__arc.start(id),id);await sleep(350);await p.evaluate(()=>window.__arc.finish(0));await sleep(250);},
+     async id=>{const r=await p.evaluate(()=>({t:document.querySelector('#ov').textContent,b:document.querySelectorAll('#ov .bigbtn').length,v:!document.querySelector('#ov').hidden}));
+       const pr=await p.evaluate(id=>!!window.TAL.arcKit.practice[id],id);
+       if(!r.v)return 'no result card';if(!/[ְ-ׇ]/.test(r.t))return 'no nikud';if(r.b>2)return r.b+' buttons';
+       if(r.t.includes('לְהִתְאַמֵּן')!==pr)return 'practice offer '+(pr?'missing':'shown without practice');return true;});
+   res.push(W.walkLine('#2391 every arcade game: result card has nikud, at most 2 buttons, practice offered only where it exists',w));}
  await p.evaluate(()=>window.OREN.showMap());await sleep(300);
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));await b.close();L.finish('runner-'+L.variant,res);})();

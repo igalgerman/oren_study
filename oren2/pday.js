@@ -259,7 +259,7 @@ P.priv=(rows,week,tops)=>{const R=(rows||[]).filter(e=>e&&!'pxsfbhkl'.includes(e
 function privSec(box,d,sec){const pool=T.dailyPool();const tops=Object.keys(TOP).filter(tp=>tp==='math'?!!(T.nextLevel&&T.nextLevel()):pool.some(id=>topOf(id)===tp));
   const v=P.priv(DL.rows(d),[...Array(7)].map((_,i)=>DL.rows(dayAt(i))),tops);const UN='לא ידוע';
   const row=(n,c)=>`<div class="prow"><span class="pn">${n}</span><span class="pc">${c}</span></div>`;
-  const s=sec(box,'חזרות ועזרה',row('חזרות מרצון',v.rep==null?UN:v.rep)+row('עזרה',v.help==null?UN:'×'+v.help)+row('ההצעה הבאה',v.next?`${TOP[v.next.tp]} — ${SUG[v.next.k]}`:UN));s.classList.add('pdpriv');}
+  const s=sec(box,'חזרות ועזרה',row('חזרות',v.rep==null?UN:v.rep)+row('עזרה',v.help==null?UN:'×'+v.help)+row('ההצעה הבאה',v.next?`${TOP[v.next.tp]} — ${SUG[v.next.k]}`:UN));s.classList.add('pdpriv');}
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
 /* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */

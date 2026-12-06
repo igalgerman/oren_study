@@ -222,7 +222,7 @@ const KIND={
     const judge=()=>{clearTimeout(idle);if(phase!=='tap')return;phase='judge';const feel=copyFeel(on.map(o=>o*D(beat)),taps,Math.max(60,D(280))),good=feel==='ok';
       if(good){msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';sfx.ok(tries);done(tries,!tries,dr);return;}
       tries++;sfx.no();if(tries>=2){msg.textContent='לֹא נוֹרָא, נַמְשִׁיךְ.';done(2,false,null);return;}
-      msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מוּקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
+      msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מֻקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=setTimeout(()=>{if(wrap.isConnected)judge();},D(3*beat));};

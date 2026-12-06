@@ -129,7 +129,7 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   ok('#2391 a clap too slow is told "a bit late", in Hebrew with nikud', cpBad.includes('מְאֻחָּר') && /[ְ-ׇ]/.test(cpBad), cpBad);
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap();
   const cpEarly = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach((o, k) => c.hit(10000 + (k ? c.on[k] * c.beat * .2 : 0))); return document.querySelector('#sTal .m2msg').textContent; });
-  ok('#2391 a clap too soon is told "a bit early"', cpEarly.includes('מוּקְדָּם'), cpEarly);
+  ok('#2391 a clap too soon is told "a bit early"', cpEarly.includes('מֻקְדָּם'), cpEarly);
   ok('#2391 nothing was recorded during the copy game: no microphone request, no recorder', await p.evaluate(() => !(window.__micAsked | 0)), '');
   ok('#615 copy the rhythm round plays through', await playThrough('cp', 'mus3-copy', () => { const c = window.MUSIC2.cur; if (c && c.solve) c.solve(); }));
   ok('#615 a 2nd good round', await p.evaluate(() => window.MUSIC2.ST().good === 2));
