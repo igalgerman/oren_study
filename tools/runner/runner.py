@@ -3337,8 +3337,8 @@ def argv_prompt(name, text):
     return f"Read {p.as_posix()} and follow it exactly."
 
 def one_line(text):
-    """#390: for a prompt that cannot point at a PC file (cloud sessions): the lines joined with a space."""
-    return re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", text).strip()
+    """#390: for a prompt that cannot point at a PC file (cloud sessions): the lines joined with a space (one copy: remote.one_line)."""
+    return remote.one_line(text)
 
 def spawn(extra_args):
     """From inside a run terminal: start another run (one issue, or a pass) as its own terminal, reporting to the same main session."""
