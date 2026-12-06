@@ -7,7 +7,7 @@ Roles of a child: worker (code: ready-for-agent + a lane label, default pack), e
 Every child body has `Goal: #n`, `Role: <role>` and a `## Acceptance` list; the goal body keeps one line `Children: #a #b ...`.
 Progress = children closed of the `Children:` line, `Goal #n: N of M children done, last move X min ago`, saved by the watchdog (goal_tick, every 5 min) to .runs/goals.json.
 Stalled: no child moved (closed, or updated) for 60 min -> ONE alarm to the orchestrator per last move (a new move re-arms it); a goal with no children yet is told once ('split it') and alarms the same way.
-Closes only when ALL children are closed AND its done test passes. A done test that is `python3 tools/<script>` or `node oren2/<script>` (no shell characters) is run; anything else is a sentence: all children done is then the test.
+Closes only when ALL children are closed AND its done test passes. A done test that is `python3 tools/<script>` or `node oren2/<script>` (no shell characters) is run; anything else is a sentence: all children done is then the test.  game-tree-ok: prose in the docstring, reads nothing
 Then the issue is closed and the owner gets ONE plain message (the step is retried when a callback fails). Never writes play data or the kid's name."""
 import calendar, json, os, re, shlex, subprocess, sys, time
 from pathlib import Path
@@ -19,7 +19,7 @@ LABEL = "goal"
 STALL_MIN = 60
 ROLES = ("worker", "executor", "inspector")
 NO_TEST = "(none: all children done)"
-_RUNNABLE = re.compile(r"^(python3 tools/|node oren2/)[\w./-]+( [\w./=:,-]+)*$")
+_RUNNABLE = re.compile(r"^(python3 tools/|node oren2/)[\w./-]+( [\w./=:,-]+)*$")  # game-tree-ok: regex text only, nothing is read
 
 def _nw(): return 0x08000000 if os.name == "nt" else 0        # #1861: no console window from a pythonw parent (same value as runner.no_window())
 def _runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -71,7 +71,7 @@ def split_plan(goal_n, items):
 
 # ---------- the done test ----------
 def runnable(cmd):
-    """Only `python3 tools/...` or `node oren2/...`, plain words: never a shell line, never a path up."""
+    """Only `python3 tools/...` or `node oren2/...`, plain words: never a shell line, never a path up. game-tree-ok: prose, reads nothing"""
     return bool(cmd) and ".." not in cmd and bool(_RUNNABLE.match(cmd.strip()))
 
 TEST_TIMEOUT_S = 100        # under the watchdog step limit (120 s): a slow test never gets the whole step cut off
