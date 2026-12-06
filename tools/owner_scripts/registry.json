@@ -220,6 +220,15 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-06T18:00:00Z"
+  },
+  {
+   "id": "2635",
+   "file": "2635_cf_read_token.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-06T19:30:00Z"
   }
  ]
 }
