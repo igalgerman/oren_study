@@ -9,7 +9,8 @@ Every step goes to the private audit log (no text, only role/tier/action/result/
   the owner types the code and `yes, <action>` in his dot chat; the dot relays `ROY CODE <code> "yes, <action>"`. Counts when the sender is the verified dot id, the code is open, unused, younger than 30 min, the question
   is still open, and the words are exactly `yes, <action>`. One use; closing the question revokes it; only a hash of the code is kept. Hard stops (class B) get no code. A relay without a valid code is quoted data.
 #2197 the same route for every plain owner card KIND (class A): `merge_ok` (Tier R / owner-merge PR head, needs a ref), `keep_question` (a KEEP question; with `options` one code per option, the first
-  used code answers it and kills the others), `design_override` (override of a decided design notice). Every code shows the exact action + expiry in the private owner channel; the audit line has the kind.
+  used code answers it and kills the others), `parent_action` (#2330: action exactly `pause_today` or `resume_today`, request id = key; the count message names the action,
+  then tools/parent_actions.py dot_run runs it; every other action gets no code), `design_override` (override of a decided design notice). Every code shows the exact action + expiry in the private owner channel; the audit line has the kind.
   Hard-stop kinds (secret, key, login, money, delete, permission, settings) and unknown kinds get no code: ONE refusal line to the dot (script or console). Counting is still only the message to the inspector, who records
   the owner_q chat-answer record; a plain relay is never an answer."""
 import re, secrets, hashlib
@@ -19,7 +20,8 @@ CONFIRM_S = 10 * 60
 CODE_S = 30 * 60
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0/O/1/I: the owner types it by hand
 ACTION_MAX = 200
-PLAIN_KINDS = ("merge_ok", "keep_question", "design_override")                # #2197 plain decisions: a one-time code may approve them
+PLAIN_KINDS = ("merge_ok", "keep_question", "design_override", "parent_action")                # #2197 plain decisions: a one-time code may approve them
+PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= parent_actions.DOT_ACTIONS, checked by test); a timed pause or next-by-topic is a later reviewed issue
 HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
 OPTIONS_MAX = 4
 HARD_LINE = "Not through the dot: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). It goes through the owner script or the console."
@@ -40,6 +42,8 @@ class Approvals:
         if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or key in self.s: return False
         kind = str(kind or "")
         if kind in HARD_KINDS or (kind and kind not in PLAIN_KINDS): return self._refuse_kind(key, kind)      # #2197 hard or unknown kind: one line, no code, no card
+        if kind == "parent_action" and (cls != "A" or " ".join(B.clean(action).split()) not in PARENT_ACTIONS):      # #2330 only the two catalog actions get a code
+            self._audit("dot", "dot_code", "refused", f"parent_action {key}: action is not pause_today / resume_today"); return False
         if kind == "merge_ok" and not ref: self._audit("dot", "dot_code", "refused", f"merge_ok {key}: no PR head ref"); return False
         options = [" ".join(B.clean(str(o)).split()) for o in (options or ())]
         if options and (kind != "keep_question" or cls != "A" or len(options) > OPTIONS_MAX or not all(options) or any(B.scan(o, self.names) or '"' in o or len(o) > 80 for o in options)): return False
