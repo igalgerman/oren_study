@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """#2588 The dot's plain messages in the two dot channels must never vanish. Until now only protocol lines (ROY ACK/NACK/RESULT/NEED, ROY REQUEST ...) were read;
 a plain question from the dot's account was swallowed by the dot link, so the inspector never saw it and the dot waited for an answer that could not come.
+ - A message held by the secret filter is still recorded: the inspector gets a neutral line (channel, ts, no text) and the 10-min alarm names it.
  - feed(ev): a message from the dot's id (not edited, not a protocol line another module owns) in a dot channel -> ONE hc message to the inspector as quoted data (channel, ts, how to reply
    in its thread), remembered in state `dot_inbox`. A failed hc send is retried by the next loop (nothing lost). Redelivered events are forwarded once.
  - close(channel, thread): a reply of the inspector in that thread (slack_io.py reply, FACTORY OK|NO|INFO ...) closes the message.
@@ -33,14 +34,16 @@ class DotInbox:
         if not isinstance(text, str) or not text.strip() or not isinstance(ts, str) or not isinstance(ch, str) or owned(text): return False
         key = f"{B._id(ch)}:{B._ts(ts)}"
         if key in self.items: return True                                  # a redelivered event: once
-        if B.scan(B.clean(text), br.names): br.flag("in:dot-inbox-secret"); return True      # a name/secret never goes on (flagged, as every dropped inbound)
+        why = B.scan(B.clean(text), br.names, private=br.data_ok(ch))      # #2425 in a verified private dot channel a name or play data passes; only a real secret is held
         thr = f", in thread {B._ts(ev['thread_ts'])}" if ev.get("thread_ts") and ev.get("thread_ts") != ts else ""
-        msg = HEADER + f"> (from the dot, channel {B._id(ch)}, ts {B._ts(ts)}{thr})\n" + B.quote(text)
-        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text, "alarmed": False, "msg": msg}
+        where = f"channel {B._id(ch)}, ts {B._ts(ts)}{thr}"
+        if why: br.flag("in:dot-inbox-" + why); msg = f"SLACK-DOT-MESSAGE HELD (#2588): a message from the dot was held by the {why} filter and not copied here; read it in Slack ({where}) and answer in its thread: `python3 tools/runner/slack_io.py reply --channel <C> --thread <ts> --text 'FACTORY OK|NO ...' --as inspector`."
+        else: msg = HEADER + f"> (from the dot, {where})\n" + B.quote(text)
+        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text or bool(why), "alarmed": False, "msg": msg}
         for k in list(self.items)[:-KEEP]: del self.items[k]
         self._send(rec); br.note_thread(ch, ts); return True
     def _send(self, rec):
-        if self.br.send("inspector", rec["msg"]) == 0: rec["sent"] = True
+        if self.br.send("inspector", rec["msg"]) == 0: rec["sent"] = True; self.br.save()      # saved at once: a restart never forwards it twice
         else: self.br.flag("in:send-failed")
     def close(self, channel, thread):
         r = self.items.get(f"{B._id(channel)}:{B._ts(thread)}")

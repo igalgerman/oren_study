@@ -311,7 +311,7 @@ class Bridge:
                 self._ask_close(ev)
                 r = self.dot.feed(ev)
                 if r and self.send("inspector", HEADER + quote(f"dot answer to request {r[1]}: {r[0]} (dot user id verified, same thread)")) != 0: self.flag("in:send-failed")
-                if r or ev.get("user") == getattr(self.dot, "dot_id", None) and (self.inbox is None or _inbox.owned(ev.get("text"))): self.save(); return ack      # #2010 only the dot's own protocol lines end here; #2588 its plain messages go on to the inbox below (they used to vanish here); the owner's post (and a stranger's, flagged) goes on to the normal path
+                if r or (ev.get("user") == getattr(self.dot, "dot_id", None) and (self.inbox is None or _inbox.owned(ev.get("text")))): self.save(); return ack      # #2010 only the dot's own protocol lines end here; #2588 its plain messages go on to the inbox below (they used to vanish here); the owner's post (and a stranger's, flagged) goes on to the normal path
             if self.inbox is not None and self.inbox.feed(ev): self.save(); return ack      # #2588 every plain message of the dot reaches the inspector and waits for a reply
             if accept(ev, self.owner_id, self.seen, self.roy_id):
                 role = role_of(ev.get("user"), self.owner_id, self.roy_id)

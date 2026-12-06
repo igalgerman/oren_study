@@ -56,6 +56,16 @@ br.send = lambda role, text: (hc.append((role, text)), 0 if ok[0] else 1)[1]
 br.handle(dot("are you there?", "200.1")); assert "in:send-failed" in flags, "a failed hc send is flagged"
 ok[0] = True; br.flush(); assert to_inspector(hc, "are you there?"), "the forward is retried by the next loop"
 
+# 6b a dot message that holds a real secret is not copied, but it is recorded, the inspector hears of it and the alarm names it
+br, hc, slack, flags = wired()
+br.handle(dot("is this key ok? xoxb-123456789012-abcdefabcdef", "250.1"))
+held = to_inspector(hc, "HELD")
+assert len(held) == 1 and "xoxb" not in held[0] and "250.1" in held[0] and "CFROMDOT1" in held[0], f"a held message gets a neutral line with channel and ts, no text (got {held})"
+now[0] += 11 * 60; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWERED") if "250.1" in t]) == 1, "the held message alarms after 10 min"
+# in a verified private dot channel a name does not hold a message (#2425)
+br, hc, slack, flags = wired(); br.data_ok = lambda ch: True
+br.handle(dot(f"is {E.NAMES[0]} ok?", "260.1")); assert to_inspector(hc, E.NAMES[0]) and not to_inspector(hc, "HELD"), "a name in a private dot channel passes"
+
 # 7 a refused CONFIRM (ROY NACK) gets ONE short reply to the dot, never an owner answer
 br, hc, slack, flags = wired()
 rid = br.factory.create("check", "page up", "inspector")
