@@ -76,7 +76,8 @@ def needs_owner(files, labels=(), patches=None):
         if isinstance(f, dict) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/"):
             return f"deletes a file ({p})"
         if p.startswith(".github/workflows/") and workflow_sensitive(patches.get(p)): return f"changes a workflow's secrets, permissions or merge gate ({p})"
-    return ""
+    import owner_areas
+    return owner_areas.extra_reason(files)       # #2644: stable release, hardware, outward sends, the three-repos cutover
 
 def _edited(c):
     """A comment changed after it was posted (GraphQL includesCreatedEdit / REST updated_at) never counts as the approver's word."""

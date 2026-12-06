@@ -6,6 +6,7 @@ os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real prege
 HERE = Path(__file__).resolve().parent
 sys.argv.append("--dry-run"); sys.path.insert(0, str(HERE))
 import runner as R, remote, watchdog as W, ai_observer as A, nightly as N
+R.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 # 1. one helper: CREATE_NO_WINDOW on Windows, 0 elsewhere
 assert R.no_window("nt") == 0x08000000, hex(R.no_window("nt"))
