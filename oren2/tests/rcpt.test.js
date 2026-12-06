@@ -63,5 +63,5 @@ function fakeD1() {
   for (const t of D.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()) { const c = D.prepare('PRAGMA table_info(' + t.name + ')').all().map(x => x.name); const k = ['id', 'k', 'dev'].find(x => c.includes(x)); if (k && t.name !== 'evlog') try { D.prepare('DELETE FROM ' + t.name + ' WHERE ' + k + '=?').run(TEST); } catch (e) {} } kv.delete(TEST); const none = await call('pause_today');
   ok('test profile with no test save: error, never falls back to the real save', none.err && get(FAM) === REAL, none.text);
   for (const t of ['get_day_summary', 'get_play_log']) { const x = await call(t); ok(t + ' refused on the test profile', x.err && /test profile/.test(x.text)); }
-  console.log(res.join('\n')); process.exit(res.some(x => x.startsWith('FAIL')) ? 1 : 0);
-})().catch(e => { console.log(res.join('\n')); console.log('FAIL crash — ' + e.stack); process.exit(1); });
+  L.finish('rcpt', res);   // prints the RESULT line run.sh needs (without it the suite counts as failed)
+})().catch(e => { console.log(res.join('\n')); console.log('FAIL crashed — ' + e.stack); console.log('RESULT rcpt 0 1'); process.exitCode = 1; });
