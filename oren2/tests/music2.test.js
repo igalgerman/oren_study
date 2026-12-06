@@ -127,8 +127,9 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   const cpBad = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach((o, k) => c.hit(10000 + o * c.beat + (k === c.on.length - 1 ? 3 * c.beat : 0))); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#615 copy the rhythm: a clap far off the rhythm is "almost, again"', cpBad.includes('כִּמְעַט'), cpBad);
   ok('#2391 a clap too slow is told "a bit late", in Hebrew with nikud', cpBad.includes('מְאֻחָּר') && /[ְ-ׇ]/.test(cpBad), cpBad);
-  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap();
-  const cpEarly = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach((o, k) => c.hit(10000 + (k ? c.on[k] * c.beat * .2 : 0))); return document.querySelector('#sTal .m2msg').textContent; });
+  /* fast mode shrinks the beat to 40 ms and the tolerance floor is 60 ms: "too soon" can only be told for a pattern whose last clap is 2+ beats in, so draw again until there is one */
+  for (let g = 0; g < 30; g++) { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap(); if (await p.evaluate(() => window.MUSIC2.cur.on[window.MUSIC2.cur.on.length - 1] >= 2)) break; }
+  const cpEarly = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach(() => c.hit(10000)); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#2391 a clap too soon is told "a bit early"', cpEarly.includes('מֻקְדָּם'), cpEarly);
   ok('#2391 nothing was recorded during the copy game: no microphone request, no recorder', await p.evaluate(() => !(window.__micAsked | 0)), '');
   ok('#615 copy the rhythm round plays through', await playThrough('cp', 'mus3-copy', () => { const c = window.MUSIC2.cur; if (c && c.solve) c.solve(); }));
