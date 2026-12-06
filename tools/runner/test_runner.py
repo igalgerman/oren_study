@@ -3108,5 +3108,6 @@ try:
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
     r.remote.start = _s_start; r._MISMATCH_RETRIED.discard(2591)
+    import shutil as _sh2; _sh2.rmtree(r.RUNS / "2591", ignore_errors=True)   # its run.log names the repo: test_repos scans tools/runner
 assert _r1.startswith("RETRY") and ("reload", True) in _did and _r2.startswith("BLOCKED") and _did.count("block") == 1, (_r1, _r2, _did)
 print("ok #2591 mismatch: one full reload + retry, then blocked")
