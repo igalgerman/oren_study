@@ -128,7 +128,6 @@ inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nigh
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
 deploy_in_ci = true             # #192: deploy + voice pregen run in GitHub Actions (.github/workflows/deploy.yml); false = the runner deploys from the PC with .env
 code_mode_every = 3             # Code Mode trial (owner 26 Nov): issues # divisible by 3 run Claude with CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1; 0 = off
-ai_model = "haiku"              # #171: model for the dashboard AI assessment (hourly, watchdog); "" = off
 
 live_tries = 3                  # #1343: the post-deploy live check that could not run is tried again by itself this many times
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
