@@ -11,6 +11,7 @@ import trust
 _login = trust.login            # fixtures have no author: default to the owner (test_trust.py covers the real rules)
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
 import cloudwatch as CW
+_real_enabled = CW.enabled; CW.enabled = lambda cfg=None: _real_enabled({"cloud_watch": True} if cfg is None else cfg)   # the code stays tested as if on; #2482 retired the switch (last block)
 import due as D
 import stuck as ST
 
@@ -132,7 +133,6 @@ assert not CW.sync(r.gh, told.append, now, {}, on=False), "cloud_watch = false: 
 assert not CW.sync(lambda *a, **k: (1, "boom"), told.append, now, {}, on=True), "gh error: the PC runs the check"
 old_runs = Runs([(14, now - 2 * 3600, did("x"))]); told = []
 assert not CW.sync(old_runs.gh, told.append, now, {}, on=True) and told == [] and old_runs.views == [], "older than an hour: not relayed"
-assert re.search(r"(?m)^cloud_watch = true\b", (ROOT / "tools/runner/config.toml").read_text(encoding="utf-8")), "on since the owner chose option 1 (#1741)"
 assert CW.enabled({"cloud_watch": True}) and not CW.enabled({"cloud_watch": False}) and not CW.enabled({})
 
 # 7) the PC-side checks honour the skip: due runs only `owner` issues, stuck stays quiet (no alarm), parked keeps only its alarms
@@ -174,15 +174,8 @@ lines = []
 assert CW.main(api=vis(False), log=lines.append, runner=lambda: {"ok": 1}) == 0 and not any(CW.TELL in l for l in lines), "public: runs"
 assert CW.main(api=lambda *a: (1, "x"), log=lambda l: None, runner=lambda: {"ok": 1}) == 0, "visibility unreadable: runs (never blocks on a read error)"
 
-# 8) the workflow (read as text: the CI job has no PyYAML): schedule every 10 min + dispatch, least permissions, runs cloudwatch.py,
-#    a short timeout, and the job is gated on the repo variable CLOUD_WATCH (money, KEEP: unset = skipped, nothing billed)
-wf = (ROOT / ".github/workflows/cloud-watch.yml").read_text(encoding="utf-8")
-assert re.search(r"(?m)^on:\n  schedule:\n    - cron: '\*/10 \* \* \* \*'\n  workflow_dispatch:", wf), "schedule + dispatch"
-assert re.search(r"(?m)^  cancel-in-progress: false$", wf)
-assert re.search(r"(?m)^permissions:\n  contents: read\n  issues: write\n  pull-requests: write\n  actions: read\n(?!  )", wf), "least permissions"
-job = wf[wf.index("\n  watch:\n"):]
-assert re.search(r"(?m)^    if: vars\.CLOUD_WATCH == 'true'$", job), "the job runs only when the owner set CLOUD_WATCH"
-assert int(re.search(r"(?m)^    timeout-minutes: (\d+)$", job)[1]) <= 5
-assert "python3 tools/runner/cloudwatch.py" in job and "actions/checkout" in job
-assert not re.search(r"herdr|hc\.exe|\.runs|pip install|yaml", job)
+# 8) #2482: the 10-minute cron ran ~3 times a day (GitHub throttles schedules), so it is retired: no workflow, no cloud idle job, switch off
+assert not (ROOT / ".github/workflows/cloud-watch.yml").exists(), "cloud-watch workflow retired (#2482)"
+assert not (ROOT / "tools/runner/cloud_idle.py").exists(), "cloud idle job retired (#2482)"
+assert not _real_enabled(), "cloud_watch = false in config.toml: the PC runs every check"
 print("cloudwatch tests OK")
