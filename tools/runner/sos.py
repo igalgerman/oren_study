@@ -96,9 +96,9 @@ def proc_start(pid):
     """Epoch the process started (None when unknown)."""
     try:
         if os.name == "nt":
-            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"[DateTimeOffset]::new((Get-Process -Id {int(pid)}).StartTime).ToUnixTimeSeconds()"], capture_output=True, text=True, timeout=20, creationflags=_nw())
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", f"[DateTimeOffset]::new((Get-Process -Id {int(pid)}).StartTime).ToUnixTimeSeconds()"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=_nw())
             return float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
-        r = subprocess.run(["ps", "-o", "etimes=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10, creationflags=_nw())
+        r = subprocess.run(["ps", "-o", "etimes=", "-p", str(int(pid))], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, creationflags=_nw())
         return time.time() - float(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
     except Exception: return None
 
