@@ -20,6 +20,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
       white: pic.filter(x => x.classList.contains('w')).length, said: window.__said.slice(), scroll: document.documentElement.scrollWidth <= innerWidth + 1, ev: window.__evs.slice(), txt: st ? st.textContent : '' }; });
   ok('the start screen shows, no board yet', s.has && !s.board, JSON.stringify(s));
   ok('exactly one big start button, fully on the screen (no scroll)', s.btns === 1 && s.big && s.inView && s.scroll, JSON.stringify(s));
+  ok('the button is a start word (not continue)', /מַתְחִילִים/.test(s.txt) && !/הַמְשֵׁךְ/.test(s.txt) && /מַתְחִילִים/.test(await p.evaluate(() => window.CHESS.START_TXT)), s.txt);
   ok('your colour is a picture (a white piece)', s.white >= 1);
   const line = await p.evaluate(() => window.CHESS.START_TXT);
   ok('the line says who plays which colour and what to tap', /הַלְּבָנִים/.test(line) && /הַשְּׁחוֹרִים/.test(line) && /לְחַץ|לוֹחֲצִים|תִּלְחַץ|לָחַץ/.test(line), line);
@@ -39,7 +40,14 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('the start button opens the board with the game running', g.board && !g.start && g.cur);
   ok('one game start event', g.ev.filter(e => e.a === 'start').length === 1 && g.ev.filter(e => e.a === 'leave').length === 0, JSON.stringify(g.ev));
   ok('the start line is not said again on the board', !g.said.some(t => t.replace(/[֑-ׇ]/g, '') === line.replace(/[֑-ׇ]/g, '')), JSON.stringify(g.said));
-  // a new game after a result and a resumed game do not get a second start screen (the resume offer is already one action)
+  // play again (after a result) and a resumed game go straight to the board
+  await p.evaluate(() => { window.CHESS.cur.end('win'); });
+  for (let k = 0; k < 60 && !(await p.evaluate(() => !!document.querySelector('#ov') && !document.querySelector('#ov').hidden)); k++) await L.sleep(100);
+  await p.evaluate(() => { window.CHESS.ST().rs = window.CHESS.ENG.toSave(window.CHESS.ENG.fromFEN(window.CHESS.ENG.PUZ[0])); window.OREN.persist(); document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-play'].run(() => {}); });
+  await L.sleep(150);
+  ok('a game in progress shows the resume offer, not the start screen', await p.evaluate(() => !!document.querySelector('#sTal .czresume') && !document.querySelector('#sTal .czstart')));
+  await p.click('#sTal .czresume button'); await L.sleep(200);
+  ok('resume goes straight to the board', await p.evaluate(() => !!document.querySelector('#sTal .czb') && !document.querySelector('#sTal .czstart')));
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await br.close(); L.finish('chess8', res);
 })();

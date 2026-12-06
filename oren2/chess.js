@@ -527,13 +527,13 @@ function runGame(back,o={}){const cz0=ST(),sv=!o.fen&&!o.fresh?loadSave(cz0.rs):
   evLeave(el,()=>over,gd);mv.draw();
   CUR={get pos(){return p;},get lvl(){return lvl;},get hints(){return hints;},get rec(){return rec;},hint:giveHint,play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();},end};}
 /* #2466 the start of a game against the friend: one picture (your colour against his), one spoken line (once), one big start button; a leave in the first seconds is one cgame leave event (ids and numbers only) */
-const START_TXT='אַתָּה הַלְּבָנִים וְהֶחָבֵר הַשְּׁחוֹרִים. לוֹחֲצִים עַל הַכַּפְתּוֹר וְשׂוֹחֲקִים!';
+const START_TXT='אַתָּה הַלְּבָנִים וְהֶחָבֵר הַשְּׁחוֹרִים. לוֹחֲצִים עַל הַכַּפְתּוֹר וּמַתְחִילִים!';
 function gameStart(back,o){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים!');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz czstart');s.appendChild(wrap);
   const lvl=Math.max(1,Math.min(BOT_MAX,ST().gl|0||1));EVM.md='game';EVM.ls='';EVM.po='';EVM.t0=Date.now();const t0=Date.now();
   wrap.innerHTML=`<div class="czvs"><span class="czvk">${piece('K')}<i>אַתָּה</i></span><b>נֶגֶד</b><span class="czvk">${piece('k')}<i>הֶחָבֵר</i></span></div>`;
-  const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');wrap.appendChild(go);say(START_TXT);O.say(T.spk?T.spk(START_TXT):START_TXT);
-  let left=false;const t=setInterval(()=>{const sc=document.getElementById('sTal');if(left){clearInterval(t);return;}if(!wrap.isConnected||(sc&&sc.hidden)){left=true;clearInterval(t);ev('cgame',{a:'leave',at:'start',md:'game',lv:lvl,sec:Math.round((Date.now()-t0)/1000)});}},500);
-  go.onclick=()=>{left=true;clearInterval(t);sfx.pop(2);runGame(back,Object.assign({},o,{go:1}));};}
+  const go=h('button','bigbtn',piece('N')+'<span>מַתְחִילִים!</span>');wrap.appendChild(go);say(START_TXT);O.say(T.spk?T.spk(START_TXT):START_TXT);
+  let left=false;evLeave(wrap,()=>left,()=>({at:'start',md:'game',lv:lvl,sec:Math.round((Date.now()-t0)/1000)}));
+  go.onclick=()=>{left=true;sfx.pop(2);runGame(back,Object.assign({},o,{go:1}));};}
 /* #2382 a game in progress: offered once (continue is the one main action); "new game" or finishing clears the save */
 const PRACTICE_TXT=['תִּרְגּוּל קָטָן! אַתָּה הַלְּבָנִים. נַסֵּה לְנַצֵּחַ.','הַמִּשְׂחָק חוֹזֵר! אַתָּה הַלְּבָנִים, וְזֶה תּוֹרְךָ.','יֵשׁ מִשְׂחָק שֶׁלֹּא סִיַּמְנוּ. רוֹצֶה לְהַמְשִׁיךְ?'];
 function resumeOffer(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים!');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz czresume');s.appendChild(wrap);

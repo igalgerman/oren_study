@@ -65,7 +65,7 @@ E.PUZ.forEach((f, i) => {
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);
   const shot = async name => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: path.join(SHOTS, `chess-${name}-${L.variant}.png`) }); };
   const solveAll = async (n = 60) => { for (let k = 0; k < n && !(await ovOpen()); k++) { await p.evaluate(() => window.CHESS.solve()); await L.sleep(160); } return ovOpen(); };
-  const open = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await L.sleep(400); if (id === 'chess-play') await p.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
+  const open = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.TAL.ACT[id].run(() => {}); }, id); if (id === 'chess-play') await p.evaluate(() => { const b = document.querySelector('#sTal .czstart button'); if (b) b.click(); }); };
   const acts = () => p.evaluate(() => { const b = window.TAL.ACT['chess-board'].b; return b.acts.filter(a => /^chess-/.test(a.id) && !['chess-world', 'chess-duo', 'chess-daily'].includes(a.id) && (!a.avail || a.avail())).map(a => a.id); });   // #1750 the map, two players and the daily puzzle: chess4.test.js
   // #1742 the coach's show at the start of a lesson: the first task's squares light up one by one, then the friend says "עַכְשָׁו אַתָּה!"
   const coachShow = async name => { let sh = null; for (let k = 0; k < 60; k++) { sh = await p.evaluate(() => Object.assign({}, window.CHESS.SHOW)); if (sh.said) break; await L.sleep(50); }
