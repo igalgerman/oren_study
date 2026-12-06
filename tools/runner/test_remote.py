@@ -510,6 +510,9 @@ _task = next(a for c in _calls for a in c if isinstance(a, str) and "HEAD instru
 assert len(_task) <= r.MAX_TASK_CHARS and "\n" not in _task, len(_task)
 assert "new comment 39" in _task and "LAST STEP" in _task and "QUESTION: keep me old" in _task and "old comment 200 " not in _task
 assert re.search(r"\d+ (chars|lines) left out", _task) and _task.count("left out") == 1
-assert max(len(a) for c in _calls for a in c) <= r.MAX_TASK_CHARS + 2000          # no argv entry beyond the known-good size
-assert not r.toolong_skipped(2354)
+assert max(len(a) for c in _calls for a in c) <= r.MAX_TASK_CHARS + 1000          # no argv entry beyond the limit (+ the fixed start command)
+for _lim in (1000, 7000, 9000):                                                     # the cap fits ANY limit, marks budget included
+    _many = "HEAD\n" + "".join(f"QUESTION: q{i} " + "z" * 280 + "\n" for i in range(100)) + "".join("t" * 100 + "\n" for i in range(300))
+    assert len(r.cap_prompt(_many, _lim)) <= _lim, _lim
+assert r.MAX_TASK_CHARS < 10000 and r.cap_prompt("short") == "short"
 print("ok #2570 capped long prompt")
