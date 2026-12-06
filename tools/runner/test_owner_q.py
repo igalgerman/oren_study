@@ -929,3 +929,18 @@ print("ok owner_q #2114 merge_state matches questions like gate()")
 assert OQ.cli_reads(["open"]) and OQ.cli_reads(["gate", "#5"]) and OQ.cli_reads(["gate", "game#5"]) and OQ.cli_reads(["--repo", "game", "open"])
 assert not OQ.cli_reads(["ask", "k", "t"]) and not OQ.cli_reads([]) and not OQ.cli_reads(["answered", "k"])
 print("ok owner_q #2270 cli read mode")
+
+# #2379: a worker QUESTION about missing reviewer/worker text, or a placeholder, makes no owner card (it goes to the orchestrator)
+_al = []; _oa = OQ.alarm; OQ.alarm = lambda m: _al.append(m)
+_g = FakeGh() if "FakeGh" in globals() else None
+for _q in ("QUESTION: which fixes does the reviewer want? The reviewer text was not delivered to me",
+           "QUESTION: the review text is missing, what should I fix?",
+           "QUESTION: message from the system, details on GitHub",
+           "QUESTION: <placeholder>"):
+    assert OQ.non_decision(_q), _q
+    assert OQ.post("issue-2354", _q) == "", ("no card", _q)
+assert not OQ.non_decision("QUESTION: add the Cloudflare token as a GitHub secret"), "a real KEEP question stays"
+assert not OQ.non_decision("QUESTION: כחול או ירוק?")
+assert _al, "the orchestrator is alarmed"
+OQ.alarm = _oa
+print("ok owner_q #2379 no card for missing reviewer text or placeholder")

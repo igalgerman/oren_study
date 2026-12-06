@@ -482,10 +482,23 @@ def question_comments(gh=None):
 _UNSET = object()
 ALARM_TRIES = int(R.CFG.get("owner_q_post_tries", 5))   # #1329: a queued question that still fails after this many ticks -> one alarm
 
+_NON_DECISION = re.compile(
+    r"(reviewer|review|worker)\s+(text|comment|feedback|findings?)[^.?!]{0,60}(missing|not (delivered|received|sent|passed)|never (arrived|delivered))"
+    r"|(missing|no|without)\s+(the\s+)?(reviewer|review|worker)\s+(text|comment|feedback)"
+    r"|which fix(es)? does the review(er)? want"
+    r"|message from the system|details on github|<placeholder>|\bplaceholder text\b|\blorem ipsum\b", re.I)
+
+def non_decision(question):
+    """#2379: a question that is no owner decision (the reviewer/worker text was not delivered, or bare placeholder text). It goes to the orchestrator, never an owner card."""
+    return bool(_NON_DECISION.search(question or ""))
+
 def post(window, question, tail="", gh=None, gates=()):
     """Post the question once per window+question. -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
     #1329: the Hebrew translation (up to TR_TIMEOUT_S) runs BEFORE the quick GitHub budget and is kept with the queued entry."""
+    if non_decision(question):
+        alarm(f"#2379: no owner card for {window}: not a decision (missing reviewer/worker text or placeholder): {question[:120]!r}. Orchestrator: re-deliver the text to the worker.")
+        return ""
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
