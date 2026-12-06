@@ -103,7 +103,10 @@ class Tiers:
         def seen(d):      # #2231 an optional "exclude" pattern first removes text that names the thing only to rule it out ("no credentials"); a real ask still matches
             t = re.sub(d["exclude"], " ", text, flags=re.I | re.M) if d.get("exclude") else text
             return re.search(d["pattern"], t, re.I | re.M)
-        return next((d["name"] for d in self.r.get("decline", ()) if seen(d)), None)
+        for d in self.r.get("decline", ()):
+            m = seen(d)
+            if m: return d["name"] + ": matched '" + m.group(0)[:40].replace("\n", " ") + "'"      # #2621 the reason shows what matched
+        return None
 
     def inbound(self, user_id, action, text=""):
         """#1867 EVERY inbound Slack event: sender id -> role -> tier, audited (no text in the log). -> {'ok','role','tier','reason'}.
@@ -114,7 +117,7 @@ class Tiers:
         if role == "unknown": return res(False, "-", "sender not verified (wrong or missing id)")
         if role in ("dot", "roy") and not PROTO.match(t.lstrip()):      # #1909 ROY ACK/NACK/RESULT/NEED lines are data; ROY APPROVE keeps the rule (hard stop, #1887)
             hit = self._declined(t)
-            if hit: return res(False, "T3", "hard stop (" + hit + "): the text asks for something on the decline list")      # #2044 only the data list in tiers.json declines; plain words never do
+            if hit: return res(False, "T3", "hard stop (" + hit + "): the text asks for something on the decline list; rephrase without it")      # #2044 only the data list in tiers.json declines; plain words never do
         return res(True, "T0", "quoted data only, nothing runs")
 
     def bind(self, action_id, msg_ts):
