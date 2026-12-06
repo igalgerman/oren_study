@@ -1,12 +1,11 @@
-"""#2454: pre-push check of the conflict-resolve step. A merge of main into a lane branch must not lose parts of oren2/tests/run.sh
-(the FULL=1 playthrough line) or leave oren2/tests/budget.txt naming a suite that run.sh does not have (budget.test.sh logic).
+"""#2454: pre-push check of the conflict-resolve step. A merge of main into a lane branch must not lose parts of the game's tests/run.sh
+(the FULL=1 playthrough line) or leave its tests/budget.txt naming a suite that run.sh does not have (budget.test.sh logic).
+No game tree (the checkout has no run.sh or budget.txt): one note, exit 0.
 Usage (repo root): python3 tools/runner/resolve_guard.py [--base origin/main] [--issue-file F] [--check]
 Exit 1 and the missing names when the check fails; exit 0 otherwise. Changes nothing, never disables a test."""
-import re, subprocess, sys
+import os, re, subprocess, sys
 
-RUN_SH, BUDGET = "oren2/tests/run.sh", "oren2/tests/budget.txt"
-KEEP_MAIN_RULE = (f"keep main's version of {RUN_SH} and {BUDGET} (take them from {{remote}}/{{branch}}) unless the issue is about them "
-                  f"(a merge must never drop the `FULL=1` playthrough line after `SUITES=(...)`)")
+RUN_SH, BUDGET = "oren2/tests/run.sh", "oren2/tests/budget.txt"   # game-tree-ok: main() checks both files exist first (no game tree: note, exit 0)
 
 def suite_names(run_sh):
     """Suite names run.sh can run, as budget.txt writes them (spaces -> '-'): the SUITES=(...) list plus the FULL=1 additions."""
@@ -50,10 +49,12 @@ def main(argv):
     while i < len(argv):
         a = argv[i]
         if a == "--check": pass
+        elif a in ("--base", "--issue-file") and i + 1 >= len(argv): print(f"{a} needs a value", file=sys.stderr); return 2
         elif a == "--base": base = argv[i + 1]; i += 1
         elif a == "--issue-file": issue = open(argv[i + 1], encoding="utf-8").read(); i += 1
         else: print(f"unknown flag {a}", file=sys.stderr); return 2
         i += 1
+    if not (os.path.isfile(RUN_SH) and os.path.isfile(BUDGET)): print("resolve_guard: no game run.sh/budget.txt here, nothing to check"); return 0
     run_sh = open(RUN_SH, encoding="utf-8").read(); budget = open(BUDGET, encoding="utf-8").read()
     bad = problems(run_sh, budget, _git("show", f"{base}:{RUN_SH}"), about_run_sh(issue))
     for p in bad: print("BLOCK:", p)

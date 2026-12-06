@@ -23,5 +23,5 @@ own = OLD.replace("c)", "c d)"); assert G.about_run_sh("change oren2/tests/run.s
 assert G.problems(own, "default 60\nd 5\n", MAIN, about_run_sh=True) == []
 # 4) the CLI on the real repo files is green and refuses unknown flags
 assert G.main(["--check"]) == 0
-assert G.main(["--bogus"]) == 2
+assert G.main(["--bogus"]) == 2 and G.main(["--issue-file"]) == 2
 print("RESULT resolve_guard ok")
