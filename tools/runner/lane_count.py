@@ -16,6 +16,32 @@ def working(issues, off_lane=None, canary_slot=False):
     return sorted(i["number"] for i in issues or [] if "in-progress" in i["labels"] and "manual" not in i["labels"]
                   and not (canary_slot and "canary" in i["labels"]) and not off(i["number"]))
 
+def split(issues, nums):
+    """#2614: (local, cloud) counts of the working lanes; a cloud worker is an issue labelled `cloud` (remote.py's own marker)."""
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    c = sum("cloud" in lab.get(n, []) for n in nums)
+    return len(nums) - c, c
+
+WORKING_MAX_AGE_S = 300
+
+def write_working(runs, now, nums=None, local=0, cloud=0):
+    """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it."""
+    rec = {"at": now, "unknown": True} if nums is None else {"at": now, "n": len(nums), "local": local, "cloud": cloud, "labels": list(nums)}
+    try: (Path(runs) / "working.json").write_text(json.dumps(rec), encoding="utf-8")
+    except OSError: pass
+
+def read_working(runs, now):
+    """-> the last written count, or None when unknown / stale (older than WORKING_MAX_AGE_S)."""
+    try: r = json.loads((Path(runs) / "working.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+    if r.get("unknown") or now - r.get("at", 0) > WORKING_MAX_AGE_S: return None
+    return r
+
+def running_for_governor(runs, now, fallback_n):
+    """#2614: what governor.tick / over_alarm get as `running`: the working count (reviewers and CI excluded); the old figure only when unknown."""
+    r = read_working(runs, now)
+    return {"n": r["n"], "labels": r["labels"]} if r else {"n": fallback_n, "labels": []}
+
 def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
     lab = {i["number"]: i["labels"] for i in issues or []}
@@ -79,12 +105,14 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
     except (OSError, ValueError): gv = {}
     m = allowed_of(gv)
     if issues is None:
+        write_working(runs, now)
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
     else:
         nums, rd = working(issues, off_lane, canary_slot), ready(issues)
         ex = express_extra(issues, nums, express_limit)
         why = factor(gv, rd, True)
-        log(f"{state_line(nums, m, ex)}, limiting factor {why}, ready {rd}")
+        loc, cl = split(issues, nums); write_working(runs, now, nums, loc, cl)
+        log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:
             log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])

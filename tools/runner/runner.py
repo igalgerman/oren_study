@@ -1735,6 +1735,14 @@ def behind_step(gv, hist, now, ready):
         return out
     except Exception: return gv
 
+def lane_running(running, remote_busy, now):
+    """#2614: the governor log's `running` = the one working count (lane_count.py, local + cloud, reviewers and CI excluded); the pipeline figure only when unknown."""
+    try:
+        import lane_count; w = lane_count.read_working(RUNS, now)
+    except Exception: w = None
+    base = dict(running or {"n": remote_busy})
+    return {**base, "working": w["n"], "labels": w["labels"]} if w else base
+
 def lane_stamp(gv, name, step):
     """#2414: run one governor step; when it changes the lane count (or the stop), the decision's `lane_rule` names that step and its reason (the governor log's 'rule that caused it')."""
     out = step(gv)
@@ -1802,7 +1810,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
             except Exception: ov = None
             try: import usage_entities as UE; burn = GL.burn_by_role((UE.load() or {}).get("rows"))
             except Exception: burn = {}
-            GL.log_decision(gv, now, running or {"n": remote_busy}, ov, RUNS, burn=burn, express_lanes=int(CFG.get("express_lanes", 0)))
+            GL.log_decision(gv, now, lane_running(running, remote_busy, now), ov, RUNS, burn=burn, express_lanes=int(CFG.get("express_lanes", 0)))
         except Exception: pass
         pc = plan_change(prev_mode, gv.get("mode"))
         if pc: log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change

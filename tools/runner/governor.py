@@ -80,13 +80,13 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
         why_diff = "formula unknown (no formula count in this decision)" if formula is None else "same as the formula" if formula == allowed else \
             f"formula {formula}, allowed {allowed}: {rule}"
     cg = gv.get("ci_gate") or {}
-    nrun = int(sum(types.values()) or running.get("n", 0))
+    nrun = int(running["working"]) if running.get("working") is not None else int(sum(types.values()) or running.get("n", 0))   # #2614: the one working count wins over pipeline runs
     ex = min(types["express"], max(0, nrun - allowed))
     p0 = {"extra": ex, "of": int(express_lanes or 0), "labels": list(running.get("labels") or [])} if ex > 0 and express_lanes else None
     return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need,
             "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
-            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": int(sum(types.values()) or running.get("n", 0)),
+            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
             "running_labels": list(running.get("labels") or []), "types": types, "rule": rule, "why_diff": why_diff, "stop": bool(gv.get("stop"))}}
 
 def change(old, new, rule, now):
