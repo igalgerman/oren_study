@@ -193,4 +193,30 @@ assert (E2[1]["role"], E2[1]["input"], E2[1]["output"], E2[1]["cache_read"]) == 
 R.note_tokens(8, "worker", ["TOKENS: input=9 output=9 cache_read=9"]); R.stat(8, "pack", "start"); R.stat(8, "pack", "worker_done")
 assert json.loads((R.RUNS / "stats.jsonl").read_text().splitlines()[-1])["input"] == 0
 assert "TOKENS:" in R.remote_fix_prompt(8, "x") and "TOKENS:" in R.TOKEN_NOTE
+# #2051 reopened (only 166 of 790 runs had tokens): the line is found whatever the model wrapped it in; the session's own transcript is read
+# (by CLAUDE_CODE_SESSION_ID, with its sub-agents); a coverage line says how many runs reported
+for body in ["TOKENS: input=1,200 output=5 cache_read=900", "`TOKENS: input=1200 output=5 cache_read=900`", "- **TOKENS**: input=1200, output=5, cache_read=900", "TOKENS: cache_read=900 input=1200 output=5", "x\nTOKENS: input=1_200 output=5 cache-read=900 (RESULT: DONE)"]:
+    assert M.parse_tokens([body]) == {"input": 1200, "output": 5, "cache_read": 900}, body
+assert M.parse_tokens(["TOKENS: input=1 output=2"]) is None and M.parse_tokens(["tokens used: 5"]) is None
+import os
+proj = Path(tempfile.mkdtemp(prefix="proj-2051-")); (proj / "-w").mkdir(); (proj / "-w" / "sess1" / "subagents").mkdir(parents=True)
+u = lambda i, o, c: json.dumps({"type": "assistant", "message": {"id": f"m{i}{o}", "usage": {"input_tokens": i, "output_tokens": o, "cache_read_input_tokens": c}}})
+(proj / "-w" / "sess1.jsonl").write_text(u(1, 2, 3)); (proj / "-w" / "sess1" / "subagents" / "agent-a.jsonl").write_text(u(10, 20, 30))
+(proj / "-w" / "other.jsonl").write_text(u(500, 500, 500))        # newer, another session: must not be read when the id is known
+os.utime(proj / "-w" / "sess1.jsonl", (1, 1))
+assert RT.session_files(proj, "sess1") == [proj / "-w" / "sess1.jsonl", proj / "-w" / "sess1" / "subagents" / "agent-a.jsonl"], RT.session_files(proj, "sess1")
+assert RT.line(None, root=proj, sid="sess1") == "TOKENS: input=11 output=22 cache_read=33", RT.line(None, root=proj, sid="sess1")
+assert RT.line(None, root=proj, sid="").startswith("TOKENS: input=500"), "no id: the newest main transcript (a sub-agent file is never the 'newest')"
+(proj / "-w" / "sess1" / "subagents" / "agent-b.jsonl").write_text(u(1, 1, 1)); os.utime(proj / "-w" / "sess1" / "subagents" / "agent-b.jsonl", (2e9, 2e9))
+assert RT.newest(proj) == proj / "-w" / "other.jsonl" or RT.newest(proj).name != "agent-b.jsonl"
+# coverage: reported runs of the total, per role; a run line that reported nothing is counted as a gap
+cov = M.token_coverage([{"event": "worker_done", "role": "worker", "input": 5, "output": 1, "cache_read": 0, "ts": 5, "issue": 1, "where": "remote"},
+                        {"event": "worker_done", "role": "worker", "input": 0, "output": 0, "cache_read": 0, "ts": 6, "issue": 2},
+                        {"event": "review_pass", "role": "reviewer", "input": 0, "output": 0, "cache_read": 0, "ts": 7, "issue": 2},
+                        {"event": "merged", "ts": 8, "issue": 2}])
+assert cov == "Token coverage: 1 of 3 runs reported (33%); worker 1/2, reviewer 0/1", cov
+assert "Token coverage: 1 of 3 runs reported" in M.report([], [], now=__import__("time").time(), events=[{"event": "worker_done", "role": "worker", "input": 5, "output": 1, "cache_read": 0, "ts": __import__("time").time(), "issue": 1}, {"event": "worker_done", "role": "worker", "input": 0, "output": 0, "cache_read": 0, "ts": __import__("time").time(), "issue": 2}, {"event": "review_pass", "role": "reviewer", "input": 0, "output": 0, "cache_read": 0, "ts": __import__("time").time(), "issue": 2}])
+# the reviewer's TOKENS line may sit in its own comment beside the VERDICT (review_status hands over the round's comments, test_remote.py)
+R.RUNS = Path(tempfile.mkdtemp(prefix="runs-2051b-")); R.note_tokens(9, "reviewer", ["TOKENS: input=7 output=8 cache_read=9", "VERDICT: PASS"]); R.stat(9, "pack", "review_pass")
+assert json.loads((R.RUNS / "stats.jsonl").read_text().splitlines()[-1])["input"] == 7
 print("ok")

@@ -220,7 +220,7 @@ REPO_MOVE_NOTE = " The repo move (infra, game, data) has a skill: read .claude/s
 SKILL_NOTE = (" Skills (#1597): load each skill by its plugin name (mattpocock-skills:<name>); if that cannot load, load the project copy `mp-<name>` "
               "(.claude/skills/mp-<name>/SKILL.md; the skills alarm accepts the project copy as the required skill, list it in SKILLS-USED and do not write SKILL-LOAD-FAILED for the plugin name). If neither loads, put the line `SKILL-LOAD-FAILED: <name>` in your comment and do the step by hand. "
               "As its own line just before your final RESULT:/VERDICT: line put `SKILLS-USED: <short names of the skills you really loaded, comma separated>` (names only). ")
-TOKEN_NOTE = " Also run `python3 tools/runner/run_tokens.py` and put the one line it prints (`TOKENS: input=N output=N cache_read=N`) in the same comment (#2051; numbers only). "   # cloud worker + cloud reviewer only
+TOKEN_NOTE = " Also run `python3 tools/runner/run_tokens.py` and put the one line it prints (`TOKENS: input=N output=N cache_read=N`) in the same comment as your RESULT:/VERDICT:/TEST: line, as its own plain line (no code quotes), run it as your last command so the numbers are complete (#2051; numbers only; a run without it counts as unrecorded). "   # cloud worker + cloud reviewer only
 LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
                 "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
 NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
@@ -3529,7 +3529,7 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
-    note_tokens(n, "reviewer", [st.get("body") or ""])                         # #2051
+    note_tokens(n, "reviewer", (st.get("comments") or []) + [st.get("body") or ""])                       # #2051
     note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
 
@@ -3582,7 +3582,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
                 except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
             continue
-        note_tokens(n, "tester", [st.get("body") or ""])           # #2051
+        note_tokens(n, "tester", (st.get("comments") or []) + [st.get("body") or ""])         # #2051
         return st.get("body") or st["line"], st["line"]
 
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points

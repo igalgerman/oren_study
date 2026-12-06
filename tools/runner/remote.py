@@ -470,7 +470,7 @@ def review_status(pr, run=sh, since=None, repo=None):
     except ValueError:
         comments = []
     line, body = verdict_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body}
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
 
 SESSION = re.compile(r"https://claude\.ai/code/session_\w+")
 STALE_MIN = int(float(CFG.get("stuck_hours", 1)) * 60)   # same threshold as the runner's stuck rule and the watchdog alarm
