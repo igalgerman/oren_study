@@ -141,6 +141,8 @@ def plain(r):
     """pure: one record -> a plain sentence."""
     if r.get("kind") == "change":
         return f"{r['time']}  CHANGE: allowed lanes {r['old']} -> {r['new']} because {r['rule']}"
+    if r.get("kind") == "ask":
+        return f"{r['time']}  ASK {r.get('cmd', 'ask')}: {r.get('text', '')} (owner quote: \"{r.get('quote', '')}\") -> {r['answer']}"
     f = lambda v, p="{:.1f}": "?" if v is None else p.format(v)
     t = r["types"]
     return (f"{r['time']}  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left, needs {f(r['need_pct_h'], '{:.2f}')}%/h; "
@@ -167,8 +169,59 @@ def hourly(now, runs=None):
     except (OSError, ValueError): pass
     return f"lanes {r['running']} running, {r['allowed']} allowed: {r['why_diff']}" + proj
 
+def status(now, runs=None):
+    """#2411: the read command: the hourly line first, then the numbers (lanes, cap + expiry, week, hours left, pace for 99 %, reason). No gh, no GraphQL."""
+    head = hourly(now, runs)
+    if not head: return "no governor line yet"
+    r = [x for x in read(runs) if x.get("kind") == "tick"][-1]
+    f = lambda v, p: "?" if v is None else p.format(v)
+    try: cap, exp = _cap(json.loads((Path(runs or RUNS) / "override.json").read_text(encoding="utf-8")), now)     # live: a cap set after the last tick shows at once
+    except (OSError, ValueError): cap, exp = r["cap"], r["cap_expiry"]
+    r = {**r, "cap": cap, "cap_expiry": exp}
+    return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"
+            f"  cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + "\n"
+            f"  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left; needs {f(r['need_pct_h'], '{:.2f}')}%/h for 99% at week end\n"
+            f"  reason: {r['rule']} ({r['why_diff']})")
+
+def _cfg():
+    try:
+        import localcfg; return localcfg.load(HERE)
+    except Exception: return {}
+
+def ask(argv, now, runs=None):
+    """#2411: `ask "<text>" --quote Q` (logged only) or `cap <n> --for <hours> --reason R --quote Q` (a lane cap in override.json, always with an expiry).
+    The inspector runs it ONLY with an exact owner quote. Bounds from config.toml (governor_floor..governor_ceiling, governor_cap_max_h, default 24); the owner override stays config.toml.
+    Every call is one audit line (kind ask) with its answer; refused says why. No paid API, no settings or permissions edit. -> (exit code, text)"""
+    runs = Path(runs or RUNS); cmd = argv[0]; opts, pos, i = {}, [], 1
+    while i < len(argv):
+        if argv[i] in ("--quote", "--for", "--reason") and i + 1 < len(argv): opts[argv[i][2:]] = argv[i + 1]; i += 2
+        elif argv[i].startswith("--"): return 2, f"unknown flag {argv[i]}"
+        else: pos.append(argv[i]); i += 1
+    text = " ".join(pos) if cmd == "ask" else f"cap {' '.join(pos)} for {opts.get('for', '?')} h"
+    rec = {"at": now, "time": _il(now), "kind": "ask", "cmd": cmd, "text": text, "quote": (opts.get("quote") or "").strip(), "reason": opts.get("reason", ""), "answer": ""}
+    def done(answer, rc):
+        rec["answer"] = answer; write(rec, runs); return rc, answer
+    if not rec["quote"]: return done("refused: an exact owner quote is needed (--quote)", 1)
+    if cmd == "ask":
+        if not pos: return 2, "usage: governor.py ask \"<text>\" --quote \"<owner words>\""
+        return done("logged (no setting changed)", 0)
+    cfg = _cfg(); lo, hi, mx = int(cfg.get("governor_floor", 1)), int(cfg.get("governor_ceiling", 24)), float(cfg.get("governor_cap_max_h", 24))
+    try: n = int(pos[0]); hours = float(opts["for"])
+    except (IndexError, ValueError, KeyError): return done("refused: need a lane number and --for <hours> (a cap always has an expiry)", 1)
+    if not opts.get("reason"): return done("refused: --reason is needed", 1)
+    if not (0 < hours <= mx): return done(f"refused: hours must be above 0 and at most {mx:g} (governor_cap_max_h)", 1)
+    if not (lo <= n <= hi): return done(f"refused: lanes must be between the floor {lo} and the ceiling {hi} (config.toml)", 1)
+    try:
+        runs.mkdir(exist_ok=True)
+        (runs / "override.json").write_text(json.dumps({"mode": "lanes", "n": n, "set": now, "until": now + hours * 3600, "until_reset": False, "by": "governor_ask"}), encoding="utf-8")
+    except OSError as e: return done(f"refused: could not write the cap ({e})", 1)
+    return done(f"applied: lanes {n} for {hours:g} h (ends {_il(now + hours * 3600)}), inside the core bounds", 0)
+
 def main(argv, now=None):
     now = now or time.time()
+    if argv[:1] == ["status"] and len(argv) == 1: print(status(now)); return 0
+    if argv[:1] in (["ask"], ["cap"]):
+        rc, out = ask(argv, now); print(out); return rc
     if len(argv) >= 1 and argv[0] == "log":
         span, i = 7200, 1
         while i < len(argv):
@@ -176,9 +229,9 @@ def main(argv, now=None):
                 try: span = parse_span(argv[i + 1])
                 except ValueError as e: print(e); return 2
                 i += 2
-            else: print("usage: governor.py log [--last 2h]"); return 2
+            else: print("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
         rows = [r for r in read() if r.get("at", 0) >= now - span]
         print("\n".join(plain(r) for r in rows) if rows else "no governor lines in that time"); return 0
-    print("usage: governor.py log [--last 2h]"); return 2
+    print("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

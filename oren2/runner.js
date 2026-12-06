@@ -5,7 +5,9 @@ const RULE='🏃 קְפֹץ מֵעַל הָאֲבָנִים, הִתְכּוֹפ�
 const SAY='קְפֹץ מֵעַל הָאֲבָנִים, הִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים, וַאֲסֹף כּוֹכָבִים';
 T.addChoices&&T.addChoices([GAME.n]);T.addSay&&T.addSay([SAY+'.']);   /* #266 for pregen */
 const PX=.18,ROUND=36000,JUMP=760,DUCK=650;   /* player x (fraction of the width), round ms, jump ms, duck ms */
-function run(){const K=T.arcKit,F=K.frame('runner');const t=K.tune('runner');
+/* #2391 the intro (the rule line, spoken, and the 3-2-1) plays once; later rounds (again, practice) start at once */
+let introSeen=false;const PRACTICE_MS=14000;
+function run(practice){const K=T.arcKit,F=K.frame('runner');const intro=!introSeen;introSeen=true;const t=K.tune('runner');
   const SPEED=.2*(1+t.lv*.07);   /* field widths per second: calm base, the level (0..4) is the hard cap (#351) */
   const GAPMS=2300-t.lv*80;
   F.field.classList.add('runf');
@@ -22,7 +24,7 @@ function run(){const K=T.arcKit,F=K.frame('runner');const t=K.tune('runner');
   T.setKey(e=>{if(e.key===' '||e.key==='ArrowUp'||e.key==='w'){e.preventDefault();jump();}else if(e.key==='ArrowDown'||e.key==='s'){e.preventDefault();duck();}});
   const add=(kind,y)=>{const el=h('div','rn-i '+kind+(y?' hi':''),kind==='star'?'⭐':'');F.field.appendChild(el);items.push({kind,y:y|0,x:1.08,el});};
   const make=()=>{seq++;const r=seq%4;   /* rock, stars, branch, stars: always fair and slow */
-    if(r===1)add('rock');else if(r===3)add('bar');else{const hi=seq%8===2?1:0;for(let i=0;i<3;i++){add('star',hi);items[items.length-1].x+=i*.07;}}};
+    if(r===1)add('rock');else if(r===3)add('bar');else if(practice){add(seq%8===2?'rock':'bar');}else{const hi=seq%8===2?1:0;for(let i=0;i<3;i++){add('star',hi);items[items.length-1].x+=i*.07;}}};
   const sync=()=>{me.style.bottom=`calc(18% + ${(hgt()*46).toFixed(1)}%)`;
     items.forEach(o=>{o.el.style.left=(o.x*100)+'%';});};
   const step=ms=>{clock+=ms;if(jt>=0){jt+=ms;if(jt>=JUMP)jt=-1;}if(dt_>=0){dt_+=ms;if(dt_>=DUCK){dt_=-1;me.classList.remove('duck');}}if(inv>0)inv-=ms;
@@ -38,13 +40,17 @@ function run(){const K=T.arcKit,F=K.frame('runner');const t=K.tune('runner');
   const GAMEMS=()=>GAPMS;
   function bump(o){o.done=1;hits++;inv=1100;sfx.no();me.classList.add('oops');setTimeout(()=>me.classList.remove('oops'),D(500));}   /* calm: a stumble costs nothing but a moment */
   const loop=now=>{if(!alive||!F.field.isConnected){alive=false;return;}if(O.paused){last=now;requestAnimationFrame(loop);return;}
-    const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=ROUND){done();return;}requestAnimationFrame(loop);};
-  function done(){if(!alive)return;alive=false;const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
+    const ms=Math.min(50,now-last)*(window.__fast?4:1);last=now;step(ms);F.time('⏱️ '+Math.max(0,Math.ceil((ROUND-clock)/1000)));if(clock>=(practice?PRACTICE_MS:ROUND)){done();return;}requestAnimationFrame(loop);};
+  function done(){if(!alive)return;alive=false;if(practice){if(O.evMission)O.evMission('arc-runner');run();return;}/* #2391 practice has no result card and no stars: the real round follows */const st=stars>=9?3:stars>=5?2:1;K.finish('runner',stars,st);}
   /* test + no-hands helper: the next thing ahead is answered the right way */
   const hit=()=>{const o=items.filter(x=>!x.done&&x.x>PX&&x.x<PX+.2).sort((a,b)=>a.x-b.x)[0];if(!o)return;if(o.kind==='rock'&&o.x<PX+.12)jump();else if(o.kind==='bar'&&o.x<PX+.12)duck();else if(o.kind==='star'&&o.y&&o.x<PX+.1)jump();};
   K.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)stars=sc;done();},hit,get score(){return stars;}});
-  F.rule(RULE,SAY);sync();
-  K.countdown(F,()=>{last=performance.now();requestAnimationFrame(loop);});
-  window.__run={jump,duck,get state(){return {h:hgt(),jumping:jt>=0,ducking:dt_>=0,stars,hits,items:items.length,alive,clock,speed:SPEED};}};}
-T.arcAdd(GAME,run);
+  F.rule(practice?PRACTICE_RULE:RULE,intro||practice?(practice?PRACTICE_SAY:SAY):null);sync();
+  const go=()=>{last=performance.now();requestAnimationFrame(loop);};if(intro)K.countdown(F,go);else go();
+  window.__run={practice:!!practice,intro,jump,duck,get state(){return {h:hgt(),jumping:jt>=0,ducking:dt_>=0,stars,hits,items:items.length,alive,clock,speed:SPEED};}};}
+const PRACTICE_RULE='🏃 מִתְאַמְּנִים: קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים!';
+const PRACTICE_SAY='מִתְאַמְּנִים. קְפֹץ מֵעַל הָאֲבָנִים וְהִתְכּוֹפֵף מִתַּחַת לַעֲנָפִים';
+T.addSay&&T.addSay([PRACTICE_SAY+'.']);
+T.arcAdd(GAME,again=>{if(!again)introSeen=false;run();});   /* every visit from the hall plays the intro; only again and practice skip it */
+if(T.arcKit&&T.arcKit.practice)T.arcKit.practice.runner=()=>run(true);   /* #2391 offered after a loss only (arcade.js finish) */
 })();

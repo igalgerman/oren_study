@@ -112,6 +112,9 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
+    if len(task) > MAX_TASK_CHARS:                               # #2543: never hand the OS a command line it refuses
+        note_toolong(n)
+        return {"ok": False, "session": "", "url": "", "error": f"TOOLONG: prompt is {len(task)} chars (limit {MAX_TASK_CHARS}); skipped for #{n} only", "toolong": True}
     task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
@@ -124,6 +127,29 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     if rc:
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
+
+# #2543: the prompt is an argv entry of the cloud CLI; Windows cuts the command line near 32767 chars ('The command line is too long').
+# A longer prompt is refused for THAT issue only (no cloud pause for the others); the caller runs it locally or leaves it in the queue.
+MAX_TASK_CHARS = 30000
+TOOLONG_HOLD_S = 6 * 3600
+
+def _toolong_file(): return RUNS / "toolong.json"
+
+def toolong_skipped(n, now=None):
+    """#2543: True while issue n is held out of cloud starts because its prompt was too long."""
+    import time
+    now = time.time() if now is None else now
+    try: return now - float(json.loads(_toolong_file().read_text(encoding="utf-8")).get(str(n), -TOOLONG_HOLD_S)) < TOOLONG_HOLD_S
+    except (OSError, ValueError, TypeError, AttributeError): return False
+
+def note_toolong(n, now=None):
+    import time
+    try:
+        try: d = json.loads(_toolong_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError): d = {}
+        d[str(n)] = time.time() if now is None else now
+        RUNS.mkdir(parents=True, exist_ok=True); _toolong_file().write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
 
 START_WAIT_S = 180      # #1237: how long the window may stay empty after `hc wait` before a start counts as failed
 START_POLL_S = 5
@@ -470,7 +496,7 @@ def review_status(pr, run=sh, since=None, repo=None):
     except ValueError:
         comments = []
     line, body = verdict_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body}
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
 
 SESSION = re.compile(r"https://claude\.ai/code/session_\w+")
 STALE_MIN = int(float(CFG.get("stuck_hours", 1)) * 60)   # same threshold as the runner's stuck rule and the watchdog alarm

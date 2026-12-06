@@ -89,7 +89,8 @@ def snapshot(now=None):
     else:
         age, st = _part(u, um, now, LIMITS["usage"]); f, w = _bucket(u, "five_hour", "five_h_pct"), _bucket(u, "seven_day", "week_pct")
         show = lambda v: "no data" if v is None else f"{v:.0f}%"
-        out.append(f"meters: week {show(w)}, 5h {show(f)} ({_age(age, st)})")
+        no5h = f is None and w is not None and isinstance(u.get("buckets"), list)      # #2395: a week-only plan has no 5h limit: not 'no data', no alarm
+        out.append(f"meters: week {show(w)}, 5h {'no 5h limit on this plan' if no5h else show(f)} ({_age(age, st)})")
     out.append(_runs_usage(now))
     k, km = _read("health/card.json")
     if k is None: out.append("health card: no data")

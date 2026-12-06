@@ -1,0 +1,77 @@
+// Chess thinking games, packet 4 (#2390): "compare two boards that differ by one piece" and "replay one teachable position after a game, no ranking".
+// Part A (node, synthetic positions): diffSquares() finds the one changed square; every compare pair differs by exactly one piece; teachOf() turns a game review into a replay position.
+// Part B (browser): the compare lesson (tap the changed square on the right board, soft wrong answer), the replay screen (one board, one button, no stars, gems or score words, the
+//   friend's idea shown as an arrow after the kid's try), the replay is offered only after a game left one, every screen has Back and voice and fits the screen (walk.js, #745).
+// Usage: node tests/chess6.test.js [desktop|phone]
+const { chromium } = require('playwright');
+const L = require('./lib.js');
+const W = require('./walk.js');
+const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+const E = require('../chess.js');
+const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת]/g) || []).length > 1 && !/[ְ-ׇ]/.test(w));
+
+// ---- A. the engine side ----
+const a = E.fromFEN('4k3/8/8/8/3p4/2N5/8/4K3 w - -'), b = E.fromFEN('4k3/8/8/8/3p4/8/8/4K3 w - -'), same = E.fromFEN('4k3/8/8/8/3p4/2N5/8/4K3 w - -');
+ok('diffSquares: one missing piece = that one square; equal boards = none', E.diffSquares(a, b).map(E.sqName).join() === 'c3' && E.diffSquares(a, same).length === 0, E.diffSquares(a, b).join());
+ok('diffSquares: a piece of another kind on the same square counts as the one difference', E.diffSquares(a, E.fromFEN('4k3/8/8/8/3p4/2B5/8/4K3 w - -')).map(E.sqName).join() === 'c3');
+ok('compare pairs: at least 3, every pair differs by exactly one square, both boards are real positions', E.COMPARE.length >= 3 && E.COMPARE.every(z => { const x = E.fromFEN(z.a), y = E.fromFEN(z.b); return E.diffSquares(x, y).length === 1 && E.diffSquares(x, y)[0] === E.sqOf(z.sq) && x.b.filter(p => p === 'K').length === 1 && y.b.filter(p => p === 'K').length === 1; }));
+{ const p = E.fromFEN('4k3/8/8/3q4/8/8/3R4/4K3 w - -'), poor = E.legal(p).find(m => E.sqName(m.f) === 'e1' && E.sqName(m.t) === 'f1');
+  const rv = E.gameReview([{ p, m: poor }]), t = E.teachOf(rv);
+  ok('teachOf: a game with a clearly better move gives that position (start of the move) and the better move', !!t && t.fen === E.toFEN(p) && E.legal(p).some(m => m.f === t.f && m.t === t.t) && !('score' in t) && !('rank' in t), JSON.stringify(t));
+  ok('teachOf: a game with nothing to teach gives nothing', E.teachOf({ best: null, next: null }) === null); }
+
+(async () => {
+  const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(L.URL); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; window.CHESS.unlockAll(); window.__backs = 0; });
+  const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.OREN.sayNow = ''; window.CHESS.COACHED.length = 0; window.TAL.ACT[id].run(() => { window.__backs++; }); }, id);
+  const rule = async id => { const r = await p.evaluate(() => { const bk = document.querySelector('#btnBack'); const r = bk && bk.getBoundingClientRect();
+      const bs = [...document.querySelectorAll('#sTal .czb')].map(c => { const q = c.getBoundingClientRect(); return q.left >= -1 && q.right <= innerWidth + 1 && q.bottom <= innerHeight + 1; });
+      return { back: !!bk && !bk.hidden && r.width > 0, say: String(window.OREN.sayNow || '') || (window.CHESS.COACHED.length ? 'coach' : ''), fit: bs.every(x => x), sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
+    const bad = []; if (!r.back) bad.push('no Back button'); if (!r.say.trim()) bad.push('nothing spoken'); if (!r.fit) bad.push('board outside the screen'); if (!r.sw) bad.push('horizontal scroll'); return bad.length ? bad.join(' + ') : true; };
+
+  // ---- B1. compare ----
+  const cmp = await p.evaluate(() => { const a = window.TAL.ACT['chess-compare']; return { has: !!a, isl: window.CHESS.ISL[3].ids.join(), noMenu: a && a.noMenu, texts: [a.name, ...Object.values(window.CHESS.CMP_TXT)] }; });
+  ok('compare: a step on the games island, off the menu, kid text with nikud and no digits', cmp.has && cmp.isl.includes('chess-compare') && cmp.noMenu && cmp.texts.every(t => typeof t === 'string' && t && !/\d/.test(t) && !hebBad(t)), JSON.stringify(cmp));
+  await open('chess-compare'); await L.sleep(300);
+  const c1 = await p.evaluate(() => { const c = window.CHESS.cur; return { boards: document.querySelectorAll('#sTal .czb').length, btns: document.querySelectorAll('#sTal .bigbtn').length, kind: c && c.cmp }; });
+  ok('compare: two boards on one screen, no extra button, a timer-free question', c1.boards === 2 && c1.btns === 0 && c1.kind === 'compare', JSON.stringify(c1));
+  const wr = await p.evaluate(async () => { const c = window.CHESS.cur; const bad = [...c.right.querySelectorAll('.cq')].find(q => +q.dataset.s !== c.sq); bad.click(); await new Promise(r => setTimeout(r, 200)); return { msg: document.querySelector('#sTal .czmsg').textContent, ov: !document.querySelector('#ov').hidden, still: window.CHESS.cur.cmp === 'compare' }; });
+  ok('compare: a wrong square is soft (text, no failure screen, the question stays)', wr.still && !wr.ov && !/לא נכון|טעית|שגיאה/.test(wr.msg) && wr.msg.length > 3, JSON.stringify(wr));
+  const all = await p.evaluate(async () => { const C = window.CHESS; const seen = []; for (let k = 0; k < 3 && C.cur && C.cur.cmp; k++) { const c = C.cur; seen.push(C.ENG.sqName(c.sq)); c.solve(); await new Promise(r => setTimeout(r, 400)); } return { seen, ov: !document.querySelector('#ov').hidden }; });
+  for (let k = 0; k < 60 && !(await p.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(100);
+  ok('compare: tapping the changed square on each pair finishes the lesson with a result card', all.seen.length === 3 && await p.evaluate(() => !document.querySelector('#ov').hidden && (window.TAL.S().tl['chess-compare'] || {}).n >= 1), JSON.stringify(all));
+
+  // ---- B2. replay ----
+  await p.evaluate(() => { const C = window.CHESS; delete C.ST().tp; });
+  ok('replay: not offered when no game left a teachable position', await p.evaluate(() => !window.TAL.ACT['chess-replay'].avail()));
+  await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
+  const rp = await p.evaluate(() => { const a = window.TAL.ACT['chess-replay']; return { open: a.avail(), isl: window.CHESS.ISL[3].ids.join(), noMenu: a.noMenu, texts: [a.name, ...Object.values(window.CHESS.RPL_TXT)] }; });
+  ok('replay: offered after a game left a position; kid text with nikud and no digits, none of rank/score words', rp.open && rp.isl.includes('chess-replay') && rp.noMenu && rp.texts.every(t => typeof t === 'string' && t && !/\d/.test(t) && !hebBad(t) && !/נִקּוּד|מָקוֹם רִאשׁוֹן|דֵּרוּג|נְקֻדּוֹת|כּוֹכָבִים/.test(t)), JSON.stringify(rp));
+  const before = await p.evaluate(() => ({ g: window.OREN.save.gems | 0, n: (window.TAL.S().tl['chess-replay'] || {}).n | 0 }));
+  await open('chess-replay'); await L.sleep(300);
+  const r1 = await p.evaluate(() => ({ boards: document.querySelectorAll('#sTal .czb').length, btns: document.querySelectorAll('#sTal .bigbtn').length, arrows: document.querySelectorAll('#sTal .czarrow').length, text: document.querySelector('#sTal').textContent }));
+  ok('replay: one board, no button before the try, no arrow yet, no number or score on the screen', r1.boards === 1 && r1.btns === 0 && r1.arrows === 0 && !/\d/.test(r1.text.replace(/[a-h]\d/g, '')), JSON.stringify({ ...r1, text: r1.text.slice(0, 60) }));
+  const r2 = await p.evaluate(async () => { const c = window.CHESS.cur, E = window.CHESS.ENG; const m = E.legal(c.pos).find(x => E.sqName(x.f) === 'e1' && E.sqName(x.t) === 'f1'); c.play(m); await new Promise(r => setTimeout(r, 400));
+    return { arrows: document.querySelectorAll('#sTal .czarrow').length, btns: document.querySelectorAll('#sTal .bigbtn').length, msg: document.querySelector('#sTal .czmsg').textContent }; });
+  ok('replay: after the kid\'s try the friend\'s idea shows as one arrow and one Continue button, kind text', r2.arrows === 1 && r2.btns === 1 && r2.msg.length > 3 && !/לא נכון|טעית|שגיאה/.test(r2.msg), JSON.stringify(r2));
+  const fin = await p.evaluate(async () => { const n0 = window.__backs; document.querySelector('#sTal .bigbtn').click(); await new Promise(r => setTimeout(r, 300)); return { backs: window.__backs - n0, ov: !document.querySelector('#ov').hidden, tp: !!window.CHESS.ST().tp, g: window.OREN.save.gems | 0, n: (window.TAL.S().tl['chess-replay'] || {}).n | 0 }; });
+  ok('replay: Continue goes back, no result card, no stars or gems, the position is used up', fin.backs === 1 && !fin.ov && !fin.tp && fin.g === before.g && fin.n === before.n, JSON.stringify({ fin, before }));
+  await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
+  await open('chess-replay'); await L.sleep(300);
+  const r3 = await p.evaluate(async () => { const c = window.CHESS.cur, E = window.CHESS.ENG; c.play(E.legal(c.pos).find(x => E.sqName(x.f) === 'd2' && E.sqName(x.t) === 'd5')); await new Promise(r => setTimeout(r, 300)); return { msg: document.querySelector('#sTal .czmsg').textContent, arrows: document.querySelectorAll('#sTal .czarrow').length }; });
+  ok('replay: playing the friend\'s idea is praised, no arrow needed', /יָפֶה/.test(r3.msg) && r3.arrows === 0, JSON.stringify(r3));
+
+  // ---- B3. a game that ends leaves its teachable position (the normal game) ----
+  const sv = await p.evaluate(async () => { const C = window.CHESS; delete C.ST().tp; const t = C.teachOf({ next: { r: { p: C.ENG.fromFEN('4k3/8/8/3q4/8/8/3R4/4K3 w - -'), m: {} }, better: { f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') } } }); C.ST().tp = t; return { ok: !!window.TAL.ACT['chess-replay'].avail(), t }; });
+  ok('a position from teachOf is what the replay step reads', sv.ok, JSON.stringify(sv.t));
+
+  // ---- B4. every screen of both steps: Back, voice, fits the screen (#745) ----
+  await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
+  const w = await W.walkScreens(['chess-compare', 'chess-replay'], async id => { await open(id); await L.sleep(350); }, rule);
+  res.push(W.walkLine('every screen of the two steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w));
+  ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
+  await br.close(); L.finish('chess6', res);
+})();
