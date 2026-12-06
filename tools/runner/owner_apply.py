@@ -26,6 +26,11 @@ def homedir(): return Path(__import__("playlog").HOME) / "owner_apply"   # the p
 def load_allow(): return json.loads(ALLOW.read_text(encoding="utf-8"))
 def digest(allow): return hashlib.sha256(json.dumps(allow["kinds"], sort_keys=True).encode()).hexdigest()
 
+def last_notice(f0):
+    """#2566: when the 'allow-list changed' to-do was last raised (owner_apply/changed.json); two days ago when unknown."""
+    try: return json.loads(Path(f0).read_text())["at"]
+    except (OSError, ValueError, KeyError): return -86400 * 2
+
 def approved(allow, home=None):
     try: return json.loads(((home or homedir().parent) / "owner_apply" / "approved.json").read_text())["digest"] == digest(allow)
     except (OSError, ValueError, KeyError): return False
@@ -103,8 +108,7 @@ def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
             # review fix: the gate stays OPEN after his first answer, so it is NOT a word for a changed list. A changed list is refused
             # until the owner confirms its exact digest (`owner_apply.py approve --digest <d>`); one to-do item a day says so.
             f0 = home / "owner_apply" / "changed.json"
-            try: last = json.loads(f0.read_text())["at"]
-            except (OSError, ValueError, KeyError): last = -86400 * 2
+            last = last_notice(f0)
             if todo and now - last >= 86400:
                 todo(f"owner_apply allow-list changed since his approval (digest {digest(allow)[:12]}): confirm with: owner_apply.py approve --digest {digest(allow)[:12]}")
                 f0.write_text(json.dumps({"at": now}))

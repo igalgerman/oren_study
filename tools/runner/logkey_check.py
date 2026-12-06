@@ -91,6 +91,11 @@ def close_if_done(gh):
         gh("issue", "close", ISSUE, "--comment", "log key ok")
 
 
+def last_asked(sp):
+    """#2566: when the owner was last asked (state file .runs/logkey_check.json); 0 when unknown."""
+    try: return json.loads(Path(sp).read_text()).get("asked", 0)
+    except (OSError, ValueError): return 0
+
 def run(get=None, ask=None, state=None, now=None, gh=None, plain=None):
     """-> (rc, line). Asks the owner at most once per 24 h while the key is missing."""
     code = status(get)
@@ -103,8 +108,7 @@ def run(get=None, ask=None, state=None, now=None, gh=None, plain=None):
     sp = Path(state) if state else None
     if sp is None:
         import runner as R; sp = R.RUNS / "logkey_check.json"
-    try: last = json.loads(sp.read_text()).get("asked", 0)
-    except (OSError, ValueError): last = 0
+    last = last_asked(sp)
     if now - last >= DAY_S:
         if gh or not os.environ.get("OREN_TEST"): keep_open(g)
         if ask is None:

@@ -25,6 +25,11 @@ def decide_health(hbeat, wbeat, now, st):
     if st.get("beat") == hbeat: return [], st
     return ["alarm"], {"beat": hbeat, "at": now}
 
+def load_state(sf):
+    """#2566: .runs/beatcheck.json ({beat, at} of the last alarm); {} when missing or torn."""
+    try: return json.loads(Path(sf).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def parse_step(text):
     """#1871: watchdog.step holds '<step name> <epoch>' while a tick step runs, '' between steps -> the name or None."""
     parts = (text or "").split()
@@ -96,8 +101,7 @@ def main():
         try: return parse_step(stf.read_text(encoding="utf-8"))
         except OSError: return None
     sf, bf, hf = R.RUNS / "beatcheck.json", R.RUNS / "watchdog.beat", R.RUNS / "health" / "health.beat"
-    try: state = json.loads(sf.read_text(encoding="utf-8"))
-    except (OSError, ValueError): state = {}
+    state = load_state(sf)
     def beat():
         try: return int(bf.read_text(encoding="utf-8").strip())
         except (OSError, ValueError): return None

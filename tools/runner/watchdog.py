@@ -456,8 +456,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
         if R.FileLock("recover").held_by_other(): return
     except Exception: pass
     f = R.RUNS / "control_state.json"
-    try: state = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError): state = {}
+    state = read_state(f)
     plan, state = recover.control_plan(state, ts, now)
     if not plan and recover.missing_control(ts) and (recheck or reread is not None):
         (sleep or time.sleep)(CONTROL_RECHECK_S)      # #935: tick length made 'two checks' ~5 min; the 2nd check is one `hc ls` after the grace
@@ -504,8 +503,7 @@ def orphan_tick(rts):
     if not any("in-progress" in i["labels"] for i in issues): return
     live = {int(m[1]) for t in rts if t.get("state") == "live" and (m := re.fullmatch(r"run-(\d+)", t.get("name") or ""))}
     f = R.RUNS / "orphans_seen.json"
-    try: seen = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError): seen = {}
+    seen = read_state(f)
     import lanes
     got = R.orphan_resumes(issues, live, R.resume_lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
@@ -873,6 +871,11 @@ def alarms_once(now=None):
     return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish, off) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
+def read_state(path, default=None):
+    """#2566: the one reader of the small on-disk state files of the watchdog ticks (a missing or torn file = the default)."""
+    try: return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {} if default is None else default
+
 FINISH_STATE = R.RUNS / "finish_alarm.json"   # on disk: a watchdog restart must not resend it
 
 def load_finish_state(path=None):
@@ -1576,8 +1579,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
     except (ValueError, KeyError, TypeError): parked = set()
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
-    try: seen = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError): seen = {}
+    seen = read_state(path)
     todo = [g for g in unreviewed_green(prs, now, owned) if seen.get(str(g[0])) != g[2]]
     for pr, n, sha in todo:
         seen[str(pr)] = sha
@@ -1995,8 +1997,7 @@ def game_health_weekly_tick():
     import game_health_weekly as GW, alerts; importlib.reload(GW)
     f = R.RUNS / "game_health_weekly.json"      # done_slot, last_drop and the alarm week survive a watchdog restart
     if not _ghw:
-        try: _ghw.update(json.loads(f.read_text(encoding="utf-8")))
-        except (OSError, ValueError): pass
+        _ghw.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # the headless run takes minutes, never on the watchdog thread
     r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log)
     if r != "gate":
@@ -2009,8 +2010,7 @@ def game_retro_tick():
     import game_retro as GR, health_act, alerts; importlib.reload(GR)
     f = R.RUNS / "game_retro.json"
     if not _gr:
-        try: _gr.update(json.loads(f.read_text(encoding="utf-8")))
-        except (OSError, ValueError): pass
+        _gr.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # #2434: the headless run takes minutes, never on the watchdog thread
     r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log)
     if r != "gate":
@@ -2023,8 +2023,7 @@ def report_registry_tick():
     import report_registry as RG, health_act, alerts; importlib.reload(RG)
     f = R.RUNS / "report_registry.json"
     if not _rr:
-        try: _rr.update(json.loads(f.read_text(encoding="utf-8")))
-        except (OSError, ValueError): pass
+        _rr.update(read_state(f))
     r = RG.tick(time.time(), _rr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), runs=R.RUNS, log=log)
     if r != "gate":
         try: f.write_text(json.dumps(_rr), encoding="utf-8")
@@ -2053,8 +2052,7 @@ def slack_bridge_tick():
     _slack["last"] = time.time()
     import slack_bridge as SB, slack_io as SI; importlib.reload(SB); importlib.reload(SI)
     sp = R.RUNS / "slack_bridge_watch.json"
-    try: st = json.loads(sp.read_text(encoding="utf-8"))
-    except (OSError, ValueError): st = {}
+    st = read_state(sp)
     beat = SI.read_beat()
     def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
     def code_ts():   # #2008: commit time of the newest main commit touching the bridge's files

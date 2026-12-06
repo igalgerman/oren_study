@@ -1714,9 +1714,7 @@ def behind_step(gv, hist, now, ready):
         burn = usage_alarms.burn_3h(hist, now, w, reset, usage_alarms.CFG)
         out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.pool(now=now), CFG)
         if note and not DRY:
-            st = {}
-            try: st = json.loads((RUNS / "behind_fix.json").read_text(encoding="utf-8"))
-            except Exception: pass
+            st = _read_json("behind_fix.json")
             if behind_fix.once("guard", st, now):
                 (RUNS / "behind_fix.json").write_text(json.dumps(st), encoding="utf-8")
                 log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {note}")

@@ -45,7 +45,6 @@ def _last_pass(): m("watchdog").last_pass_start()
 def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
 def _read_json(name): return lambda: m("runner")._read_json(name)
-def _spp(): m("starts_per_pr").starts_of(1) if hasattr(m("starts_per_pr"), "starts_of") else m("starts_per_pr")._starts(1)
 
 def _sub(name, sub):
     """The reader looks in a sub-folder of .runs (issue folder, owner_apply): move the fixture there first."""
@@ -62,6 +61,9 @@ def _main_idle(): m("main_idle").run(m("runner"), lambda *a: None, lambda *a: No
 def _credit_budget(): m("credit_watch").snapshot_tick(NOW, lambda *a, **k: None, runs=RUNS, path=RUNS / "credit_budget.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
 
+def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
+def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
@@ -180,6 +182,24 @@ STATE_FILES = {
     "dot_digest.json": lambda: m("dot_digest").tick(now=NOW, post=lambda t: None, state=RUNS / "dot_digest.json", cfg={}),
     "pc_fail.json": _pc_tick,
     "pc_alarm.json": _pc_tick,
+    "behind_fix.json": _read_json("behind_fix.json"),
+    "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
+    "changed.json": _changed,
+    "control_state.json": _wd("control_state.json"),
+    "finish_alarm.json": lambda: m("watchdog").load_finish_state(RUNS / "finish_alarm.json"),
+    "game_health_weekly.json": _wd("game_health_weekly.json"),
+    "game_retro.json": _wd("game_retro.json"),
+    "handoff.json": _handoff,
+    "logkey_check.json": lambda: m("logkey_check").last_asked(RUNS / "logkey_check.json"),
+    "orphans_seen.json": _wd("orphans_seen.json"),
+    "report_registry.json": _wd("report_registry.json"),
+    "review_gap.json": _wd("review_gap.json"),
+    "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
+    "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
+    "slack_bridge_watch.json": _wd("slack_bridge_watch.json"),
+    "slack_state.json": lambda: m("console_now").dot_sync_text(NOW),
+    "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
+    "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -197,36 +217,11 @@ _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json ai_ready.json queue.json card.json page.json")
 _other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
-# GAP (#2566): read inline in a long tick function with no isolated reader yet; ONE line of reason per file. The list may only shrink (GAP_MAX).
-GAP = {
-    "askback.json": "relay._asked(words, h) reads the private OREN_HOME folder, not .runs",
-    "beatcheck.json": "read inline in beatcheck.main()",
-    "behind_fix.json": "read inline in the runner pass (runner.py behind-fix step)",
-    "changed.json": "read inline in owner_apply.tick(), under ~/.oren/owner_apply",
-    "console.json": "read from ~/.oren/console.json (OREN_CONSOLE_JSON) by console_mirror/owner_q, not .runs",
-    "control_state.json": "read inline in a watchdog tick (watchdog.py control state)",
-    "finish_alarm.json": "read inline in the watchdog finish alarm",
-    "freeze.recovered.json": "only renamed by recover.py, never read",
-    "game_health_weekly.json": "read inline in a watchdog weekly tick",
-    "game_retro.json": "read inline in a watchdog retro tick",
-    "gh_gql_alarm.json": "read in ghcache.gql_alarm only above the call limit (needs the call log)",
-    "handoff.json": "read by overlap.tick / dashboard inline with a role set",
-    "logkey_check.json": "read inline in logkey_check.main()",
-    "orphans_seen.json": "read inline in a watchdog tick",
-    "owner_weekly.json": "write-only producer proof (#2435)",
-    "q.answers.json": "read inside canary.run (a question window)",
-    "q.json": "read inside canary.run (a question window)",
-    "report_registry.json": "read inline in a watchdog tick",
-    "review_gap.json": "read inline in watchdog review_gap_tick",
-    "roy_push.json": "read in roy_push.tick after a GitHub read (owner_q)",
-    "skill_usage_state.json": "read inside skill_usage.tick (never raises, no value to return)",
-    "slack_bridge_watch.json": "read inline in a watchdog tick",
-    "slack_state.json": "read inline in console_now and slack_accept",
-    "usage_alarm.json": "read inline in usage_entities.tick (needs the whole usage table)",
-    "tick.json": "game_health_tick.GH.jload (never raises, gate state)",
-}
-GAP_MAX = 25     # may only go down: a new GAP entry fails the test
-_other("GAP: no isolated reader yet (see GAP above)", " ".join(GAP))
+_other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
+       "askback.json console.json tick.json q.json q.answers.json")
+_other("write-only or only renamed, nobody reads it back", "freeze.recovered.json owner_weekly.json")
+GAP = {}         # #2566: every state file has a reader call; a new file with no isolated reader needs a small reader first, not a GAP entry
+GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
        "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json .meta.json wait.json rename_backup.json")
@@ -285,6 +280,7 @@ if __name__ == "__main__":
     assert not fails, "state files that crash on their old-format fixture:\n  " + "\n  ".join(f"{n}: {r}" for n, r in fails.items())
     gap = sorted(GAP)
     assert len(gap) <= GAP_MAX and not (set(gap) & set(STATE_FILES)), f"GAP grew or lists a covered file: {len(gap)} > {GAP_MAX}"
+    assert not [n for n, why in OTHER.items() if why.startswith("GAP")], "a GAP entry in OTHER: give the file a small reader and a fixture instead"
     stale = sorted(n for n in STATE_FILES if OTHER.get(n, "").startswith("GAP"))
     assert not stale, f"in STATE_FILES but still GAP: {stale}"
     print(f"test_state_formats OK ({len(STATE_FILES)} state files with a fixture, {len(OTHER)} others classified, {len(gap)} still GAP: no reader call yet)")
