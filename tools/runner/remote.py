@@ -67,12 +67,12 @@ def parse_start(out):
 
 PERMISSION_MODE = "bypassPermissions"
 
-def start_command(model=None, effort=None, stdin=False):
+def start_command(model=None, effort=None):
     """#778: the bash -c line of every cloud start ($0 = claude, $1 = task). The mode is explicit: without it the CLI forwards the
     owner's settings default ('auto') to the cloud session and the classifier's asks land on the owner's phone (many lanes = many asks).
     The cloud VM is the sandbox; the repo hook .claude/hooks/guard.py (#800) and the prompt rules (NO_MERGE) still apply."""
     return (f'unset {TOKEN_VAR}; "$0" ' + (f"--model {model} " if model else "") + (f"--effort {effort} " if effort else "")
-            + f"--permission-mode {PERMISSION_MODE} " + ('--cloud < "$1"' if stdin else '--cloud "$1"'))   # #2570: stdin = the prompt file, never argv
+            + f"--permission-mode {PERMISSION_MODE} " + '--cloud "$1"')
 
 WRONG_REPO = "RESULT: STUCK wrong repo"
 
@@ -112,12 +112,10 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
-    if len(task) > CLOUD_LIMIT:                                  # #2543: over what the cloud takes at all: skipped for THAT issue only
+    if len(task) > MAX_TASK_CHARS:                               # #2543: never hand the OS a command line it refuses
         note_toolong(n)
-        return {"ok": False, "session": "", "url": "", "error": f"TOOLONG: prompt is {len(task)} chars (limit {CLOUD_LIMIT}); skipped for #{n} only", "toolong": True}
-    pfile = RUNS / "prompts" / f"launch-{n}-{name or 'remote'}.md"   # #2570: EVERY prompt goes by file (stdin of the CLI): claude.CMD / cmd.exe cuts a command line near 8191 chars
-    pfile.parent.mkdir(parents=True, exist_ok=True)
-    pfile.write_text(task, encoding="utf-8", newline="")
+        return {"ok": False, "session": "", "url": "", "error": f"TOOLONG: prompt is {len(task)} chars (limit {MAX_TASK_CHARS}); skipped for #{n} only", "toolong": True}
+    task = re.sub(r"[ \t]*[\r\n]+[ \t]*", " ", task.replace('"', "'")).strip()   # #390: cmd.exe cuts argv at a newline                             # double quotes break the Windows argv to bash ('file not found')
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
     if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
@@ -125,28 +123,14 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
         except starts.LimitHit as e: return {"ok": False, "session": "", "url": "", "error": f"LIMIT: {e}", "limit": True}
     run([HC, "rm", name])                                        # leftover finished terminal of an earlier start
     rc, out = run([HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels,
-                   BASH, "-c", start_command(model, effort, stdin=True), CLAUDE, pfile.as_posix()])   # model: #303
+                   BASH, "-c", start_command(model, effort), CLAUDE, task])   # model: #303
     if rc:
         return {"ok": False, "session": "", "url": "", "error": out.strip()[:300] or f"hc run exit {rc}"}
     return {"ok": True, "session": "", "url": "", "error": "", "name": name}
 
 # #2543: the prompt is an argv entry of the cloud CLI; Windows cuts the command line near 32767 chars ('The command line is too long').
 # A longer prompt is refused for THAT issue only (no cloud pause for the others); the caller runs it locally or leaves it in the queue.
-MAX_TASK_CHARS = 8000       # #2570: no argv entry of a start command is longer (cmd.exe cuts near 8191)
-CLOUD_LIMIT = 200000        # #2570: above this the cloud takes no prompt at all
-
-def cap_comments(comments, newest=15):
-    """#2570: -> (kept, note). The newest `newest` comments plus every older comment with a RESULT:/VERDICT:/QUESTION: line;
-    note = ONE line saying how many were left out ('' when none)."""
-    comments = list(comments or [])
-    if len(comments) <= newest: return comments, ""
-    old, new = comments[:-newest], comments[-newest:]
-    kept = []
-    for c in old:
-        lines = [l.strip() for l in str(c).splitlines() if re.match(r"\s*(RESULT|VERDICT|QUESTION):", l)]
-        if lines: kept.append(lines[0] if len(str(c).splitlines()) > 1 else str(c))
-    left = len(old) - len(kept)
-    return kept + new, (f"({left} older comments left out; read them with view.py)" if left else "")
+MAX_TASK_CHARS = 30000
 TOOLONG_HOLD_S = 6 * 3600
 
 def _toolong_file(): return RUNS / "toolong.json"
