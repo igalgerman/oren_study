@@ -1,7 +1,7 @@
 """#891 No-progress alarm: the owner hears on his phone when work is ready but nothing has moved for `progress_alarm_min` (60) minutes.
 One number, time since the last real progress, read from the GitHub cache (.runs/gh_cache.json, no new gh calls). Progress = the newest of:
 a PR merged, a PR opened, a commit on a PR / lane branch, an issue closed, a RESULT or VERDICT comment, an issue moving to in-progress (stats 'start').
-decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) that the cloud job of #866 (cloud_idle.py) reuses with its own min_ and remind_h.
+decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) (the cloud twin of #866 was retired, #2482).
 cause() picks ONE probable cause by rules. State (.runs/progress_alarm.json) survives a restart; its 'text' is the NEEDS-ATTENTION line
 for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped."""
 import calendar, json, os, re, time

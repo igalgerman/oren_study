@@ -1,5 +1,5 @@
-"""#860 cloud-watch: the watchdog checks that only read and write GitHub, run in GitHub Actions (.github/workflows/cloud-watch.yml,
-every 10 min), so they keep working with the PC off. Plain gh only: no herdr, no .runs from the PC. State that must persist lives
+"""#860 cloud-watch: the watchdog checks that only read and write GitHub, were meant to run in GitHub Actions (cloud-watch.yml, every 10 min) so they keep working with the PC off;
+RETIRED (#2482): GitHub ran that cron only ~3 times a day, the workflow is gone and `cloud_watch = false`. The code stays dormant. Plain gh only: no herdr, no .runs from the PC. State that must persist lives
 on GitHub itself (a marker line in a comment, from a trusted author only, #800), so a fresh runner every time is fine.
 Checks (each one is the existing module, run through an injected gh):
   conflicts  an open PR that conflicts with main and has auto-merge or a review PASS is LISTED once per head (one PR comment).
