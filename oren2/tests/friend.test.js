@@ -238,7 +238,8 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const W1326 = await p.evaluate(() => { const O = window.OREN, T = window.TAL, F = window.FRIEND, M = window.STORYMIX, K = M.kind; const wrong = [], seen = { n: 0, free: 0, nomore: 0 }, last5 = []; let order = true;
     for (let c = 1; c <= M.SCRIPT.length; c++) for (const dm of ['math', 'b:read', 'b:eng', 'b:think', 'b:art']) {
       O.save.mix = { c, s: 1 }; T.S().daily = null; T.chooseDay(dm, null, 1); const d = T.dailyEnsure(), played = [];
-      d.t.forEach((id, i) => { const k = M.stepKind(id), p0 = M.pos(); if (p0.c !== c) return;
+      d.t.forEach((id, i) => { if (/^ask:/.test(id)) { d.done[i] = 1; return; }   /* the #685 break (every 3rd day) plays no scene */
+        const k = M.stepKind(id), p0 = M.pos(); if (p0.c !== c) return;
         const left = []; for (let j = p0.s; j <= 5; j++) if (j < 5 || j === p0.s) left.push(K(M.scene({ c, s: j, o: p0.o }).topic));   /* the kinds of the scenes still to play in this chapter (scene 5, the ending, never moves) */
         d.done[i] = 0; F.stepStart(i); const sc = M.scene(), q = M.pos(); seen.n++; if (q.o && q.o[4] !== 5) last5.push(`${c}.${p0.s} ${dm} o=${q.o}`);
         if (!k || !['math', 'read', 'think', 'eng'].includes(k)) seen.free++; else if (!left.includes(k)) seen.nomore++;
