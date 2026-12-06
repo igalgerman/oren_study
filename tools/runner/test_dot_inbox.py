@@ -56,15 +56,18 @@ br.send = lambda role, text: (hc.append((role, text)), 0 if ok[0] else 1)[1]
 br.handle(dot("are you there?", "200.1")); assert "in:send-failed" in flags, "a failed hc send is flagged"
 ok[0] = True; br.flush(); assert to_inspector(hc, "are you there?"), "the forward is retried by the next loop"
 
-# 6b a dot message that holds a real secret is not copied, but it is recorded, the inspector hears of it and the alarm names it
+# 6b a secret-looking token: recorded, forwarded with the secret redacted, alarms when unanswered (channel+ts, never the text)
 br, hc, slack, flags = wired()
 br.handle(dot("is this key ok? xoxb-123456789012-abcdefabcdef", "250.1"))
-held = to_inspector(hc, "HELD")
-assert len(held) == 1 and "xoxb" not in held[0] and "250.1" in held[0] and "CFROMDOT1" in held[0], f"a held message gets a neutral line with channel and ts, no text (got {held})"
-now[0] += 11 * 60; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWERED") if "250.1" in t]) == 1, "the held message alarms after 10 min"
-# in a verified private dot channel a name does not hold a message (#2425)
-br, hc, slack, flags = wired(); br.data_ok = lambda ch: True
-br.handle(dot(f"is {E.NAMES[0]} ok?", "260.1")); assert to_inspector(hc, E.NAMES[0]) and not to_inspector(hc, "HELD"), "a name in a private dot channel passes"
+got = to_inspector(hc, "is this key ok")
+assert len(got) == 1 and "xoxb" not in got[0] and "[REDACTED]" in got[0] and "250.1" in got[0] and "CFROMDOT1" in got[0], f"forwarded with the secret redacted (got {got})"
+now[0] += 11 * 60; br.flush(); al = [t for t in to_inspector(hc, "UNANSWERED") if "250.1" in t]
+assert len(al) == 1 and "xoxb" not in al[0] and "is this key" not in al[0], "the secret message alarms by channel+ts only"
+# the kid dummy name (any dot channel, even unverified) reaches the inspector unredacted and alarms when unanswered
+br, hc, slack, flags = wired()
+br.handle(dot(f"is {E.NAMES[0]} ok?", "260.1"))
+got = to_inspector(hc, E.NAMES[0]); assert len(got) == 1 and "REDACTED" not in got[0], "a name is not redacted"
+now[0] += 11 * 60; br.flush(); assert len([t for t in to_inspector(hc, "UNANSWERED") if "260.1" in t]) == 1, "the name message alarms when unanswered"
 
 # 7 a refused CONFIRM (ROY NACK) gets ONE short reply to the dot, never an owner answer
 br, hc, slack, flags = wired()

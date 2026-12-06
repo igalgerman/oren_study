@@ -58,6 +58,12 @@ def scan(text, names=(), private=False):
     if _PLAY.search(t): return "playdata"
     return None
 
+def redact(text):
+    """#2588 only real secrets (tokens/keys) are replaced by [REDACTED]; names and play data stay (the target is the inspector chat, #2425)."""
+    t = text or ""
+    for p in _SECRET: t = p.sub("[REDACTED]", t)
+    return t
+
 def clean(text, cap=MAXLEN):
     """Strip control characters, cut to MAXLEN (cap=None: no cut; #2076 outbound texts are split into numbered parts instead, dot_protocol.split_parts)."""
     t = _CTRL.sub("", str(text or "")).replace("\r", "")
