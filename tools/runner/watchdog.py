@@ -653,6 +653,10 @@ def todo_tick():
     try: owner_apply.tick(todo=owner_apply._todo); BO.ok("owner_apply", alert=tell)
     except subprocess.TimeoutExpired as e: BO.failed("owner_apply", alert=tell)
 
+def console_probe_tick():
+    """#2642: console probe at 02:05 and 03:00 Israel (hourly until 200 twice) + hourly D1 rows_read alarm; one push line each (console_probe.py, no model)."""
+    import console_probe; importlib.reload(console_probe); console_probe.tick(log=log)
+
 def disk_tick():
     """#1863: free-disk check (diskwatch.py, no model): warning line, ONE owner alarm below disk_alarm_gb, stop-lanes below disk_stop_gb."""
     import diskwatch; diskwatch.tick(cfg=R.CFG, log=log)
@@ -1202,6 +1206,7 @@ def tick():
         step("console_now_tick", console_now_tick)  # #880
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863
+        step("console_probe_tick", console_probe_tick)   # #2642
         step("check_lanes", check_lanes, ts)
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts

@@ -26,12 +26,12 @@ def post(body, tok):
     try: return st, json.loads(raw)
     except ValueError: return st, None
 
-def read_meter(home=None, call=None, now=None):
-    """-> (rows_read, rows_written) of the last 24 h, or None when there is no token / no usable answer."""
+def read_meter(home=None, call=None, now=None, window=86400):
+    """-> (rows_read, rows_written) of the last `window` seconds (24 h; #2642: 3600 for the hourly alarm), or None when there is no token / no usable answer."""
     tok = read_token(home)
     if not tok: return None
     t = time.time() if now is None else now; iso = lambda x: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(x))
-    st, d = (call or post)({"query": QUERY, "variables": {"a": ACC, "s": iso(t - 86400), "e": iso(t)}}, tok)
+    st, d = (call or post)({"query": QUERY, "variables": {"a": ACC, "s": iso(t - window), "e": iso(t)}}, tok)
     try:
         groups = d["data"]["viewer"]["accounts"][0]["d1AnalyticsAdaptiveGroups"]
         return sum(g["sum"]["rowsRead"] for g in groups), sum(g["sum"]["rowsWritten"] for g in groups)
