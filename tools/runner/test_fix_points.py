@@ -62,4 +62,8 @@ for bare in ("VERDICT: FIX", "VERDICT: FIX  \n", "FIX", "VERDICT: FIX see the la
     pts, why = r.fix_points(bare, [("tools-tests", "FAIL test_x")])
     assert "tools-tests" in pts and "test_x" in pts, pts
 assert r.has_points("VERDICT: FIX wrong colour") and r.has_points("a real point\nVERDICT: FIX")
+# #2618: a resume at fix with no real point starts the review, not a fix round
+assert r.fix_resume("VERDICT: FIX see the last VERDICT comment on PR #5", {}) == ("review", "", "")
+assert r.fix_resume("VERDICT: FIX", {"verdict": "VERDICT: FIX"}) == ("review", "", "")
+assert r.fix_resume("VERDICT: FIX a point", {})[0] == "fix"
 print("ok fix points")

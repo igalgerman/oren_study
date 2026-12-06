@@ -2439,8 +2439,8 @@ def fix_resume(red0, info):
     v = (info or {}).get("verdict", "")
     kind, text, _ = parse_verdict(v)
     if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
-    if kind == "fix": return "fix", v, ""
-    if parse_verdict(red0)[0] == "fix" or tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    if kind == "fix" and has_points(v): return "fix", v, ""           # #2618: a FIX with no point is no fix round: the review starts
+    if (parse_verdict(red0)[0] == "fix" and has_points(red0)) or tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
     return "review", "", ""
 
 def _resume_file(n, name):
