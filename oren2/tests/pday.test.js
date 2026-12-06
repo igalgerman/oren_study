@@ -168,8 +168,11 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     /* each test page has its own fake clock from its load, so C's write gets a later time by hand (like a device whose clock runs ahead) */
     await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; return O.famNow(); });
     /* famNow() does nothing while another sync of that page is still in flight (it only marks the save dirty), so ask again until C's save is on the server (a fixed sleep was too short under load) */
-    const srvOk = () => { const st = JSON.parse(KV.values().next().value).set || {}; return st.brk === 30 && (st.pc || []).some(c => c.i === nid); };   /* #2377 wait for the whole condition (C's save is in AND the skip is still there), with a timeout, not only for C's save */
-    for (let k = 0, t0 = Date.now(); !srvOk() && Date.now() - t0 < 20000; k++) { await sleep(100); await C.evaluate(() => window.OREN.famNow()); }
+    /* #2377 keep the other writers out of this window: A is offline, B is blocked too, so only C's own write can change the server; a skip missing afterwards is then a real drop (#614), not B writing it back */
+    await B.route('**/api/save/**', r => r.abort());
+    const brkOnServer = () => (JSON.parse(KV.values().next().value).set || {}).brk;
+    for (let k = 0, t0 = Date.now(); brkOnServer() !== 30 && Date.now() - t0 < 20000; k++) { await sleep(100); await C.evaluate(() => { const O = window.OREN, s = window.TAL.S().set; if (s.brk !== 30) { s.brk = 30; O.persist(); O.save.setT = Date.now() + 600000; } return O.famNow(); }); }   /* wait only for C's own save, with a timeout; a late first pull of C can put its local setting back (seen under load: C kept brk 25), so C's edit is made again then */
+    await B.unroute('**/api/save/**');
     const srvPc = (JSON.parse(KV.values().next().value).set || {}).pc || [];
     ok('#614 a later save from another parent copy keeps the skip on the server', srvPc.some(c => c.i === nid) && JSON.parse(KV.values().next().value).set.brk === 30, JSON.stringify({ k: srvPc.map(c => c.k), skip: srvPc.some(c => c.i === nid), brk: JSON.parse(KV.values().next().value).set.brk }));
     await C.context().close();
