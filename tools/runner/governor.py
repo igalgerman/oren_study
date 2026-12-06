@@ -83,7 +83,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     nrun = int(running["working"]) if running.get("working") is not None else int(sum(types.values()) or running.get("n", 0))   # #2614: the one working count wins over pipeline runs
     ex = min(types["express"], max(0, nrun - allowed))
     p0 = {"extra": ex, "of": int(express_lanes or 0), "labels": list(running.get("labels") or [])} if ex > 0 and express_lanes else None
-    return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need,
+    return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need, "target_pct": gv.get("c"), "reserve_pct": gv.get("reserve"),
             "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
             "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
@@ -137,6 +137,14 @@ def tick(now, runs=None, running=None):
         write(entry(gv, now, running, ov), runs); return True
     except Exception: return False
 
+def need_formula(r):
+    """#2630: the check-it-yourself text for the need figure: the target really used, its reserve, (target - used) / hours left, and what base burn + tail take off."""
+    t, w, h, n = r.get("target_pct"), r.get("week_pct"), r.get("hours_left"), r.get("need_pct_h")
+    if None in (t, w, h, n) or not h: return "needs ?%/h"
+    res = r.get("reserve_pct") or 0; allh = (t - w) / h
+    tgt = f"target {t:.0f}%" + (f" (99% minus {res:.0f}% reserve)" if abs(t + res - 99) < 0.5 and res else "")
+    return f"needs {max(n, 0):.2f}%/h for lanes ({tgt}: ({t:.0f} - {w:.0f}) / {h:.0f} h = {allh:.2f}%/h in all, minus {allh - n:.2f} for base burn and the tail)"
+
 def plain(r):
     """pure: one record -> a plain sentence."""
     if r.get("kind") == "change":
@@ -145,7 +153,7 @@ def plain(r):
         return f"{r['time']}  ASK {r.get('cmd', 'ask')}: {r.get('text', '')} (owner quote: \"{r.get('quote', '')}\") -> {r['answer']}"
     f = lambda v, p="{:.1f}": "?" if v is None else p.format(v)
     t = r["types"]
-    return (f"{r['time']}  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left, needs {f(r['need_pct_h'], '{:.2f}')}%/h; "
+    return (f"{r['time']}  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left, {need_formula(r)}; "
             f"one busy lane-hour costs {f(r['cost_per_lane_h'], '{:.2f}')}% ({r['cost_src']}); formula wants {f(r['formula_lanes'], '{:.0f}')} lanes; "
             f"cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + f"; CI/merge gate: {r['ci_gate']}; "
             f"ALLOWED {r['allowed']}" + (" (STOP)" if r.get("stop") else "") + f", running {r['running']} (new {t['new']}, review {t['review']}, fix {t['fix']}, express {t['express']})"
@@ -180,7 +188,7 @@ def status(now, runs=None):
     r = {**r, "cap": cap, "cap_expiry": exp}
     return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"
             f"  cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + "\n"
-            f"  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left; needs {f(r['need_pct_h'], '{:.2f}')}%/h for 99% at week end\n"
+            f"  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left; {need_formula(r)}\n"
             f"  reason: {r['rule']} ({r['why_diff']})")
 
 def _cfg():

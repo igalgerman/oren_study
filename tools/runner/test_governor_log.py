@@ -85,3 +85,12 @@ h = G.hourly(T + 1000, RUNS); assert "allowed" in h and "running" in h, h
 # a formula the decision does not carry is never "the same as the formula"
 assert "formula unknown" in G.entry({"lanes": 2, "stop": False, "why": "x"}, T)["why_diff"]
 print("OK")
+
+# --- #2630: the need line names the target really used and the formula (week 18, 141 h, target 94 = 99 - 5 reserve, need 0.44 after base burn + tail)
+_r = {"week_pct": 18, "hours_left": 141, "need_pct_h": 0.44, "target_pct": 94, "reserve_pct": 5}
+_t = G.need_formula(_r)
+assert "target 94% (99% minus 5% reserve)" in _t and "(94 - 18) / 141 h = 0.54%/h in all" in _t and "needs 0.44%/h" in _t, _t
+_t = G.need_formula({**_r, "target_pct": 99, "reserve_pct": 0, "need_pct_h": 0.57})     # no reserve: the plain 0.57
+assert "target 99%" in _t and "= 0.57%/h in all" in _t and "minus 0.00" in _t, _t
+assert "for 99% at week end" not in G.plain({**ticks()[0], "target_pct": 94}) and "(94 - " in G.plain({**ticks()[0], "target_pct": 94, "reserve_pct": 5, "week_pct": 18, "hours_left": 141, "need_pct_h": 0.44})
+print("need formula ok")
