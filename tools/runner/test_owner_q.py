@@ -430,7 +430,7 @@ print("ok owner_q #912 comments cache: hit, TTL expiry, dirty after our write")
 # which identity ran the query: App token first (the same path as every bot call)
 seen_env = []
 _apply, _rr = ghauth.apply, R.subprocess.run
-def fake_apply(cmd, env, tok=None): seen_env.append((list(cmd), ghauth.OWNER in env)); return env   # OWNER marker = "run as the owner"
+def fake_apply(cmd, env, tok=None, cfg=None): seen_env.append((list(cmd), ghauth.OWNER in env)); return env   # OWNER marker = "run as the owner"
 class _PP:
     returncode, stderr = 0, ""
     stdout = json.dumps({"data": {"repository": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}})

@@ -54,6 +54,8 @@ assert B.check({**base, "health_beat": lambda: T0 - 16 * M}) == [] and len(told)
 B.check({**base, "health_beat": lambda: T0 - 16 * M}); assert len(told) == 1, "beatcheck state keeps the one-alarm rule between runs"
 told.clear(); st2 = {}
 B.check({**base, "state": st2, "beat": lambda: T0 - 20 * M, "health_beat": lambda: T0 - 16 * M})
+assert told == [], "#2033: the first stale watchdog read only notes it (maybe sleep/wake); nothing is sent yet"
+B.check({**base, "state": st2, "beat": lambda: T0 - 20 * M, "health_beat": lambda: T0 - 16 * M, "terminals": lambda: [{"name": "orchestrator", "state": "live"}]})
 assert len(told) == 1 and "WATCHDOG STALE" in told[0], "stale watchdog: only the restart path"
 assert "health_beat" in Path(B.__file__).read_text(encoding="utf-8") and "health.beat" in Path(B.__file__).read_text(encoding="utf-8")
 

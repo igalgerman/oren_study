@@ -28,12 +28,19 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.
 
 APP_ONLY = "OREN_GH_APP_ONLY"   # #800: env marker: this gh call must run as the App bot, never fall back to the owner login
 
+_CFG = None
+def cfg():
+    """#2033: config.toml is read once per process, not on every gh call."""
+    global _CFG
+    if _CFG is None: _CFG = localcfg.load(HERE)
+    return _CFG
+
 def sh(cmd, env=None):
     alt_env = None; app_only = False
-    if cmd and str(cmd[0]) in ("gh", "gh.exe"):
+    if cmd and os.path.basename(str(cmd[0])).lower() in ("gh", "gh.exe"):   # #2033: a full gh.exe path gets the App token too
         import scrub; cmd, _ = scrub.scrub_cmd(cmd)      # #783: the kid's real name never reaches a GitHub write (canary writes through here)
         orig = dict(os.environ if env is None else env); orig.pop(ghauth.OWNER, None)
-        env = ghauth.apply(cmd, dict(os.environ if env is None else env))   # #363: the App token
+        env = ghauth.apply(cmd, dict(os.environ if env is None else env), cfg=cfg())   # #363: the App token
         app_only = bool(orig.pop(APP_ONLY, None)); env.pop(APP_ONLY, None)
         if app_only and not env.get("GH_TOKEN"): return 1, "no App token: not posting under another login (#800)"
         if env.get("GH_TOKEN") and env.get("GH_TOKEN") != orig.get("GH_TOKEN") and not app_only: alt_env = orig   # #469: same call as the owner; #800: never for App-only posts
