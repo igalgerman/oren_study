@@ -432,6 +432,7 @@ def integrate_failure(rc, out):
     lines = [l.strip() for l in (out or "").splitlines() if l.strip()]
     if rc == 6 and lines and lines[0] == "CI RED": return "CI red: " + (", ".join(lines[1:]) or "?")
     if not lines: return f"merge step failed (exit {rc}, no output)"
+    if rc in (8, 9): return f"head moved again after the re-review (exit {rc}): " + lines[0][:200]   # #2033: the one re-review is spent; say why, not a generic 'merge step failed'
     return lines[0][:200] if lines[0].startswith("CI ") else "merge step failed: " + lines[0][:200]
 
 GATE_WAIT_RE = re.compile(r"owner gate\b.*\bCLOSED|no owner_q answer|waits for the owner's merge-OK", re.I)
@@ -2784,8 +2785,8 @@ TICK_TIMEOUT_S = int(CFG.get("tick_timeout_seconds", 60))
 
 class tick_mode:
     def __init__(self, cap=None): self.cap = cap
-    def __enter__(self): ghcache._TICK.cap, ghcache._TICK.gh_down = self.cap or TICK_TIMEOUT_S, False; return self
-    def __exit__(self, *a): ghcache._TICK.cap, ghcache._TICK.gh_down = None, False
+    def __enter__(self): ghcache._TICK.cap, ghcache._TICK.gh_down, ghcache._TICK.hc_down = self.cap or TICK_TIMEOUT_S, False, False; return self
+    def __exit__(self, *a): ghcache._TICK.cap, ghcache._TICK.gh_down, ghcache._TICK.hc_down = None, False, False
 
 def tick_timeout(timeout):
     """Inside a tick: the bounded timeout (None -> the tick cap; never above max(cap, 120) s). Outside: unchanged."""
@@ -2823,7 +2824,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     if is_gh: cmd, input = scrub.scrub_cmd(cmd, input)   # #783: the kid's real name never reaches a GitHub write (titles, bodies, comments)
     if is_gh: cmd = list(map(str, cmd))                  # #1102: ONE list: ghcache.call() puts -i / -H on it for a conditional read and raw() runs it as it is then
     orig = dict(e); orig.pop(ghauth.OWNER, None)
-    ghauth.apply(cmd, e)                                 # #363: gh runs as the GitHub App (own rate limits); claude/git keep the owner login
+    ghauth.apply(cmd, e, cfg=CFG)                                 # #363: gh runs as the GitHub App (own rate limits); claude/git keep the owner login
     alt_env = orig if is_gh and e.get("GH_TOKEN") and e.get("GH_TOKEN") != orig.get("GH_TOKEN") else None   # #469: same call as the owner
     def raw(env_=e):
         if cap and is_gh and ghcache._TICK.gh_down: return 124, "skipped: gh timed out earlier in this watchdog tick"
@@ -3204,7 +3205,11 @@ def space_args():
     return ["--label", f"herdr.space={_SPACE}"] if _SPACE else []
 
 def hc(*args, timeout=300):
-    return run([HC, *args], timeout=timeout)
+    cap = ghcache.tick_cap()
+    if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
+    rc, out = run([HC, *args], timeout=timeout)
+    if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
+    return rc, out
 
 def hc_json(*args):
     rc, out = hc(*args)
