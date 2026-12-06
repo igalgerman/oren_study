@@ -76,10 +76,10 @@ class DotLink:
             except Exception as e: self.log(f"out dot failed {type(e).__name__}"); raise      # #1959 never only 'queued': the request stays queued and the reason is logged
             self.queue.pop(0); self.sent.append(now); out.append(r["id"])
         return out
-    def _send(self, rid, text, tries=1):
+    def _send(self, rid, text, tries=1, lines=None):
         """#2626 post `REQ id: text` as numbered parts (each <= the post cap, none cut), read every part back, keep the verdict and log it."""
         import dot_protocol as P, dot_delivery as DD
-        lines = P.split_parts(f"REQ {rid}: {text}", head=f"REQ {rid}:")
+        lines = lines or P.split_parts(f"REQ {rid}: {text}", head=f"REQ {rid}:")
         tss = [self.post(self.channel, l) for l in lines]
         now = self.clock(); self.log(f"out dot posted ts={tss[0]} id={rid}")      # #1963 the id lets a live check follow THIS request
         try: v = self.verify(self.channel, tss, lines)
@@ -97,21 +97,12 @@ class DotLink:
             if d.get("status") != "NOT VERIFIED": continue
             age = self.clock() - d.get("last", d["at"])
             if d["tries"] < 2 and age >= DD.RETRY_S:
-                try: self._send_again(rid, d)
+                try: self._send(rid, "", tries=2, lines=d["lines"])
                 except Exception as e: self.log(f"out dot retry failed {type(e).__name__}"); d["tries"] = 2
             if d["status"] == "NOT VERIFIED" and (d["tries"] >= 2 or self.clock() - d["at"] >= DD.ALARM_S):
                 d["status"] = "FAILED"; DD.log(rid, "FAILED", d["tries"], self.clock())
                 m = f"DOT LINK NOT DELIVERED (#2626): request {rid} could not be read back in Slack after {d['tries']} post(s) ({d.get('why', '')}). Check the bridge and the dot channel, then re-send."
                 self.alarm(m); self.alarm_dot(m)
-    def _send_again(self, rid, d):
-        import dot_protocol as P
-        lines = d["lines"]; d["tries"] = 2
-        tss = [self.post(self.channel, l) for l in lines]
-        try: v = self.verify(self.channel, tss, lines)
-        except Exception as e: v = f"NOT VERIFIED (read failed: {type(e).__name__})"
-        import dot_delivery as DD
-        d["last"] = self.clock()
-        if v.startswith("FOUND"): d.update(status="FOUND", ts=tss[0]); d.pop("lines", None); self.pending[rid] = {"ts": tss[0], "at": self.pending.get(rid, {}).get("at", self.clock())}; DD.log(rid, "FOUND", 2, self.clock())
     def feed(self, ev):
         """A message event: -> ('OK'|'NO', id) once, only from the dot's id, in the thread of that request. A bot echo, a stranger or another thread never matches."""
         if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") not in (None, "bot_message") or (ev.get("subtype") and not ev.get("bot_id")) or ev.get("user") != self.dot_id or not self.ids_ok(): return None

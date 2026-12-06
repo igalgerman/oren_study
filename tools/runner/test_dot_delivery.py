@@ -53,3 +53,18 @@ seen = []
 S.queue_wait = lambda item, role, fail="NOT VERIFIED": seen.append((item["op"], fail)) or 0
 assert S.main(["dot", "--text", "x", "--as", "inspector"]) == 0 and seen == [("dot", "FAILED")], seen
 print("test_dot_delivery OK")
+
+# 6 the REAL bridge wiring (make_bridge, fake Slack that cannot read back): after the retry fails the alarm is really posted into the dot channel (#2626 review)
+import slack_e2e as E
+class NoRead(E.FakeSlack):
+    def read(s, ch, ts, th=None): return None
+now = [90_000.0]; slack = NoRead(); hc = []
+conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, "CTODOT01", "CFROMDOT1")
+br = __import__("slack_io").make_bridge(conf, send=lambda r, t: hc.append((r, t)) or 0, msgs=slack, topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dd-"), clock=lambda: now[0])
+assert br.outbox({"by": "inspector", "op": "dot", "text": "please reply"}) == "queued"; br.flush(); assert br.dot.deliv, "request posted by the tick"
+rid = next(iter(br.dot.deliv)); assert br.dot.deliv[rid]["status"] == "NOT VERIFIED"
+now[0] += DD.RETRY_S + 1; br.flush()
+alarm = [t for ch, t, _ in slack.posts if ch == "CTODOT01" and "NOT DELIVERED" in t and rid in t]
+assert len(alarm) == 1, f"the alarm text is posted into the dot channel by the real wiring, once: {slack.posts}"
+assert [1 for r, t in hc if r == "inspector" and "NOT DELIVERED" in t], "and to the inspector pane"
+print("test_dot_delivery wiring OK")

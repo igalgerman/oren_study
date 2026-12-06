@@ -262,7 +262,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
         br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
-        br.dot.verify = lambda ch, tss, lines: DP.verify(br, ch, tss, lines); br.dot.alarm_dot = lambda m: br.send("dot", m)      # #2626 read back, alarm to Slack + dot
+        br.dot.verify = lambda ch, tss, lines: DP.verify(br, ch, tss, lines); br.dot.alarm_dot = lambda m: msgs.post(conf.dot_channel, m)      # #2626 read back; the alarm is posted INTO the dot channel (br.send serves only the inspector pane)
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")
     if names and conf.dot_channel and not conf.dot_from_channel: _flag("dot:from-channel-missing")      # #2010 the dot would have nowhere to ask or report
