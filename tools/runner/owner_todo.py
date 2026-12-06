@@ -196,10 +196,10 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None):
     return {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
             "title_he": title, "steps_he": steps, "check": check or ""}
 
-def add(c, it, ctx, record_done=False, skip_if=""):
+def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
     skip_if (#1586): a state check that only decides 'already set = no ask' (nothing recorded); the item's own check stays '' when the owner must confirm."""
-    have = {x["key"]: x for x in (fetch(c, "all") or [])}
+    if have is None: have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: "full" = every row (the bounded "all" would forget old done items)
     if it["key"] in have: return "exists"
     old = have.get(make_key(it["project"], it["repo"], slugify(it["title_he"])))   # #1523: an item made before the hash keeps its old key; the same title is still 'exists'
     if old and old.get("title_he") == it["title_he"]: return "exists"
@@ -213,14 +213,17 @@ def add(c, it, ctx, record_done=False, skip_if=""):
 def seed(c, ctx, cfg=None):
     """Idempotent: a second run adds nothing (the keys exist)."""
     n = {"added": 0, "done": 0, "exists": 0, "failed": 0}
+    have = {x["key"]: x for x in (fetch(c, "full") or [])}   # #2628: ONE full read per seed, not one per seed entry (that was the ~6.7 s poll)
     for s in json.loads(SEED.read_text(encoding="utf-8")):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
-        n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""))] += 1
+        n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
 
 # ---------- the watchdog tick ----------
+POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)
+SEED_EVERY_S = 3600   # #2628: the seed's full read at most once an hour
 def _st():
     try: return json.loads(STATE.read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
@@ -317,8 +320,12 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         if send is None:
             import owner_push; send = owner_push.send
         ctx = ctx or Ctx(now=now)
-        try: seed(c, ctx)                                             # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below)
-        except Exception as e: log(f"seed failed: {type(e).__name__}: {e}")
+        st0 = _st()
+        if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
+        st0["poll_at"] = now; _save(st0)
+        if now - st0.get("seed_at", 0) >= SEED_EVERY_S:               # #2628: the seed (one full read) at most once an hour
+            try: seed(c, ctx); st0["seed_at"] = now; _save(st0)       # #2116: a merged seed entry appears by itself (idempotent; its new keys ping below)
+            except Exception as e: log(f"seed failed: {type(e).__name__}: {e}")
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), False
