@@ -120,7 +120,11 @@ def live_state(cache=None, gh=_gh, runs=None):
     L.append("freeze: " + ("FROZEN" if (runs / "frozen").exists() else "off"))
     try:
         g = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
-        L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), g.get("pct")) + " rule=%s" % (g.get("rule") or "?"))   # #2412: `lanes` is the governor's PLANNED count (not running agents) and `pct` the 5h meter; the rule says where a high number comes from (e.g. use it or lose it = up to the ceiling)
+        L.append("governor: lanes=%s stop=%s pct=%s" % (g.get("lanes"), g.get("stop"), g.get("pct")) + " rule=%s" % (g.get("rule") or "?"))
+        a = g.get("auto")
+        if isinstance(a, dict) and g.get("rule") == "auto lanes":      # #2437: the rule in one plain line
+            L[-1] = (f"governor: auto lanes {a.get('lanes')}: burn {a.get('cost', 0):.2f}%/h per agent, week reserve {a.get('reserve', 0):g}% (aim {a.get('target', 0) - a.get('reserve', 0):g}%), "
+                     f"today {a.get('used', 0):.1f} of {a.get('limit', 0):.1f}% -> " + ("lanes at the floor, day limit used" if a.get("room", 1) <= 0 else "room left today") + f" (stop={g.get('stop')})")   # #2412: `lanes` is the governor's PLANNED count (not running agents) and `pct` the 5h meter; the rule says where a high number comes from (e.g. use it or lose it = up to the ceiling)
     except Exception: L.append("governor: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))

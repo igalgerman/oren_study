@@ -139,7 +139,7 @@ def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
         if st.get("behind_day") != day:
             st["behind_day"] = day
             msg = f"{info['line']}. About {extra} extra reviews a day would use it up (the credit lane now runs {lanes} in parallel, cap {cap})."
-            if info["spent_24h"] < 0.7 * info["need_per_day"] and _outage_end(runs, now) is None:      # #2053: not on an outage day; #2053 / #2021 stall alarm: in the same daily line (behind always holds when spend is under 70 percent)
+            if info["spent_24h"] < 0.7 * info["need_per_day"] and _outage_end(runs, now) is None and not ((cfg or {}).get('credit_cap') or {}).get('enabled', False):      # #2053: not on an outage day; #2478 the cap holds the lane back on purpose, so no stall text while it is on; #2053 / #2021 stall alarm: in the same daily line (behind always holds when spend is under 70 percent)
                 msg += (f" Credit stall: spend is under 70 percent of the pace. Check .runs/credit_errors.log, the usage limit and the key: the lane or its jobs may not be running.")
             if prs_waiting is not None and prs_waiting < extra: msg += f" not enough PRs to review ({prs_waiting} waiting): the lane cannot use it all; consider read-only Opus work (a proposal only)."
             diff = abs(info["balance"] - float(s["console_balance_usd"])) if float(s["console_balance_usd"]) > 0 and not info["from_console"] else 0

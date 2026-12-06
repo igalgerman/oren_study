@@ -257,4 +257,23 @@ for code, word in ((403, "403"), (0, "network")):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = T.main(["list"])
     assert rc != 0 and out.getvalue() == "" and word in err.getvalue() and len(err.getvalue().strip().splitlines()) == 1, (code, rc, out.getvalue(), err.getvalue())
+# ---- #2469: the merge-OK cards come as ONE batched list at fixed Israel hours (the gate itself is untouched) ----
+import datetime as _dt
+qtxt = lambda n, t: f"אישור מיזוג: PR #{n} - {t}. בדיקה עצמאית: PASS. 1) מאשר מיזוג 2) לא עכשיו\nhttps://github.com/o/r/pull/{n}\nmerge-ok PR #{n} head {'a' * 40}"
+cards = T.merge_ok_cards([{"text": qtxt(7, "Fix the menu"), "at": 1}, {"text": "other question"}, {"text": qtxt(9, "New map")}])
+assert [(c["pr"], c["title"]) for c in cards] == [(7, "Fix the menu"), (9, "New map")], cards
+lt = T.merge_ok_list_text(cards)
+assert "PR #7" in lt and "Fix the menu" in lt and "PR #9" in lt and lt.count("\n") == 2, lt        # every card names its PR, one line each
+assert T.merge_ok_list_text([]) == ""
+hrs = T.merge_ok_slots({"merge_ok_slots": "9,13,18"})
+assert hrs == [9, 13, 18] and T.merge_ok_slots({}) == list(T.MERGE_OK_SLOTS)
+mk = lambda h: _dt.datetime(2026, 12, 6, h, 5)
+assert T.merge_ok_due(mk(8), [9, 13], "") is None                         # before the first slot
+assert T.merge_ok_due(mk(9), [9, 13], "") == "2026-12-06T09"
+assert T.merge_ok_due(mk(10), [9, 13], "2026-12-06T09") is None            # this slot was already sent
+assert T.merge_ok_due(mk(14), [9, 13], "2026-12-06T09") == "2026-12-06T13"
+# tick: one list at the slot, none a second time, none when no card is open
+T.merge_ok_cards_now = lambda: [{"pr": 7, "title": "Fix the menu"}]
+sent2 = []; st_slot = T.merge_ok_batch(1_800_000_000, sent2.append, {})
+assert len(sent2) == 1 and "PR #7" in sent2[0], sent2
 print("ok")

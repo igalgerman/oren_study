@@ -247,7 +247,8 @@ DB.ci_voice(); DB.ci_deploys(); DB.R.run = saved_dr
 assert seen and all(f"repos/{I}/" in x for x in seen if "deployments" in x or "commits" in x) and not any(f"repos/{G}/" in x for x in seen), seen
 repos.ROUTE_GAME = True
 src = (ROOT / "tools" / "test_garden.py").read_text(encoding="utf-8")
-assert "actions/workflows/tests.yml" in src and "repos/{RUNS_REPO}/actions" in src and "repos/{REPO}/actions" not in src   # suite times: GAME
+# suite times: GAME first, INFRA only as the fallback while the game repo has no runs (#2484)
+assert "actions/workflows/tests.yml" in src and "repos/{repo}/actions" in src and "return [RUNS_REPO] + ([REPO] if REPO != RUNS_REPO else [])" in src
 print("ok #792 same-number refs, trusted authors on GAME, deploy readers")
 
 # ---- #793: ONE route rule (table), wrong-repo flip, checkout per route, sibling line, full command strings

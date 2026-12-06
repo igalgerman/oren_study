@@ -254,6 +254,14 @@ def _drive(results):
 # #931: a giveup after CI red / push failure was reported as "merge conflicts" with check names as "files" (#847 'tests, ci', #935 'tools')
 (o, c) = _drive([(6, "CI RED\ntests\nci\n")] * 3);                          assert o[0] == "giveup" and o[1] == ["tests", "ci"] and o[3] == 6
 (o, c) = _drive([(2, "CONFLICTS\ntools/runner/watchdog.py\n")] * 3);       assert o[3] == 2
+# #931 (2425/2422/2445): "Conflicting files: tests, tools" = CI check names of an EARLIER red round carried into a later conflict; and a
+# "main moved after green CI" conflict is a race with other merges, so the mechanical main merge retries it free before a resolve round is spent
+(o, c) = _drive([(6, "CI RED\ntests\ntools\n"), (2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI")] + [(2, "CONFLICT: main moved after green CI")] * 2)
+assert o[0] == "giveup" and o[3] == 2 and o[1] == [], o          # no check names shown as conflicting files
+(o, c) = _drive([(2, "CONFLICT: main moved after green CI"), (2, "CONFLICT: main moved after green CI"), (0, "ok")])
+assert o[0] == "merged" and (c["i"], c["r"]) == (3, 0), (o, c)    # two free retries, no resolver spent
+(o, c) = _drive([(2, "CONFLICT: main moved after green CI")] * 9)
+assert o[0] == "giveup" and c["i"] <= 6, c                        # the free retries are bounded
 kind, txt = r.giveup_text(6, ["tests", "ci"])
 assert "CI red" in txt and "tests, ci" in txt and "Conflicting files" not in txt and "CI red" in kind
 kind, txt = r.giveup_text(2, ["tools/runner/watchdog.py"])
@@ -570,6 +578,7 @@ for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
     assert "never report an unmet point as met" in p
 assert r.ACCEPT in r.worker_prompt(7, "pack") and r.ACCEPT in r.remote_worker_prompt(7, "pack")
 assert "issue comments" in r.ACCEPT and "tools/test_projects.py" in r.ACCEPT and "Fixes" in r.ACCEPT     # #2026 F6: the three repeated worker misses behind review FIX verdicts are named in the worker self-check
+assert "real request" in r.ACCEPT and "Acceptance point" in r.ACCEPT and "(5, #2026)" in r.ACCEPT     # #2026 F6 round 2: a route/script/secret that works only against a fake is the next repeated review FIX cause
 # #1591: reviewer prompt unchanged (no new worker rule leaks into it)
 for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
     assert "Before RESULT: DONE" not in p and "really called by CI" not in p
@@ -1388,12 +1397,15 @@ for _says in (0, 9):
         _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 # #1137: config ai_governor = false turns the AI overlay off (core plan alone)
 r.DRY = False
+r.CFG["ai_governor"] = True       # #2479: off by default now; this block tests the overlay itself
 _core = _pass1137(8); assert _core["lanes"] == 2 and r.AI_ORDER == {5: 0}, _core      # #1342: the AI governor only orders issues: its 9 lanes are ignored, the count is the core's (no measure here)
 r.CFG["ai_governor"] = False; _calls1137.clear()
 _AG.overlay = lambda gv, now, labels: _calls1137.append("overlay") or {**gv, "lanes": 9}
 _g = _pass1137(8); assert _calls1137 == [] and _g["lanes"] != 9 and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
 del r.CFG["ai_governor"]
-assert "ai_governor = true" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+# #2479: off by default: the shipped config says false, and no key at all means off (no overlay step, no headless start)
+assert "ai_governor = false" in open(os.path.join(os.path.dirname(r.__file__), "config.toml"), encoding="utf-8").read()
+_calls1137.clear(); _g = _pass1137(8); assert _calls1137 == [] and "ai" not in _g and r.AI_ORDER == {}, (_g, _calls1137)
 _AG.maybe_start, _AG.overlay, r.DRY = _ai
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1137 override after the AI overlay, AI switch")

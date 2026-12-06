@@ -23,7 +23,7 @@ ran = []
 STEPS = ["fresh", "ghcache_tick", "windows", "check_windows", "qwin_tick", "resume_tick", "check_lanes", "check_intake",
          "check_control", "cleanup", "reap_tick", "stuck_tick", "net_due_tick", "conflicts_tick", "observer_tick",
          "ai_observer_tick", "nightly_tick", "parked_tick", "due_tick", "garden_tick", "issues_stuck_tick", "desks_tick",
-         "canary_tick", "sync_tick", "alarm_tick", "trends_tick", "ai_tick", "lock_tick", "orch_idle_tick"]
+         "canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick"]
 def rec(name):
     def f(*a, **k): ran.append(name); return [] if name == "windows" else None
     return f
@@ -37,7 +37,7 @@ beat = R.RUNS / "watchdog.beat"
 if beat.exists(): beat.unlink()
 logs.clear(); W._step_err.clear()
 W.tick()
-for n in ["canary_tick", "sync_tick", "alarm_tick", "trends_tick", "ai_tick", "lock_tick", "orch_idle_tick", "check_control", "cleanup"]:
+for n in ["canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick", "check_control", "cleanup"]:
     assert n in ran, (n, ran)
 assert beat.exists(), "beat not written"
 assert logs.count("step canary_tick failed: RuntimeError('canary broke')") == 1, logs
