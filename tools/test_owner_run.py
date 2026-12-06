@@ -1,0 +1,97 @@
+"""#2547: the permanent owner runner tools/owner_run.py. Fake registry + fake scripts: check table, stop on failed check, one y/n, order, secret steps
+prompted apart, stop at first failure, done marks, nothing pending, one undo, the 2 h alarm. Plus the REAL registry: every script of tools/owner_scripts/
+is registered (an unregistered script fails CI), owner-only has a KEEP reason, 2425 2055 1732 1858 are owner-only, secrets are owner-only.
+Run: python3 tools/test_owner_run.py"""
+import json, shutil, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import owner_run as R
+
+def setup(fail_check=None, fail_apply=None, extra=None, reg=None):
+    t = Path(tempfile.mkdtemp(prefix="t2547-")); sd = t / "scripts"; sd.mkdir(); root = t / "repo"; (root / "tools/runner").mkdir(parents=True); home = t / "home"; home.mkdir()
+    (root / "CLAUDE.md").write_text("orig\n", encoding="utf-8")
+    for n in ("1", "2", "3", "4"):
+        (sd / f"{n}_x.py").write_text(
+            "import sys,os\nfrom pathlib import Path\n"
+            f"if '--check' in sys.argv: sys.exit({1 if fail_check == n else 0})\n"
+            f"Path('CLAUDE.md').write_text('changed by {n}\\n'); Path('tools/runner/config.local.toml').write_text('x')\n"
+            f"print('Done. Undo: copy back'); open(os.environ['OREN_HOME']+'/log','a').write('{n}');sys.exit({1 if fail_apply == n else 0})\n", encoding="utf-8")
+    E = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "agent", "added": "2026-12-06T00:00:00Z"}, **k)
+    reg = reg or [E("1"), E("2", kind="owner-only", reason="settings"), E("3", status="blocked", note="later"), E("4", kind="owner-only", reason="secret", secret=True)]
+    (sd / "registry.json").write_text(json.dumps({"scripts": reg}), encoding="utf-8")
+    return t, sd, root, home
+
+def go(t, sd, root, home, answers=("y", "y"), check=False):
+    asked = []; ran = []; ans = list(answers)
+    def run(p, flags, cwd, env=None, interactive=False):
+        ran.append((p.name, tuple(flags), interactive)); return R.run_script(p, flags, cwd, env)
+    rc = R.main(check=check, root=root, scripts_dir=sd, home=home, backup_root=t / "bak", ask=lambda q: asked.append(q) or (ans.pop(0) if ans else "n"), run=run)
+    return rc, asked, ran
+
+# ok: checks of ALL pending (blocked skipped), ONE question for the batch (1, 2), then the secret (4) as its own question, in registry order, one backup folder
+t, sd, root, home = setup(); rc, asked, ran = go(t, sd, root, home)
+assert rc == 0 and len(asked) == 2 and "1, 2" in asked[0] and "Secret step 4" in asked[1], (rc, asked)
+assert [(n, f) for n, f, _ in ran] == [("1_x.py", ("--check",)), ("2_x.py", ("--check",)), ("4_x.py", ("--check",)), ("1_x.py", ()), ("2_x.py", ()), ("4_x.py", ())], ran
+assert ran[-1][2] is True and ran[3][2] is False          # only the secret script is interactive
+folders = list((t / "bak").glob("owner-run-*")); assert len(folders) == 1
+assert (folders[0] / "scripts" / "log").read_text() == "124"
+assert (root / "CLAUDE.md").read_text() == "changed by 4\n"
+done = R.read_state(t / "bak"); assert set(done) == {"1", "2", "4"}, done
+# next run: nothing pending (3 is blocked), prints nothing to run, no question, no new backup
+rc, asked, ran = go(t, sd, root, home); assert rc == 0 and asked == [] and ran == [] and len(list((t / "bak").glob("owner-run-*"))) == 1
+# one undo reverses all
+assert R.undo(folders[0]) == 0
+assert (root / "CLAUDE.md").read_text() == "orig\n" and not (root / "tools/runner/config.local.toml").exists()
+assert R.undo(t) == 1
+
+# a secret step answered n stays pending; the batch is still applied
+t, sd, root, home = setup(); rc, asked, ran = go(t, sd, root, home, answers=("y", "n"))
+assert rc == 0 and ("4_x.py", (), True) not in ran and set(R.read_state(t / "bak")) == {"1", "2"}
+# failed check: stop, no question, nothing changed
+t, sd, root, home = setup(fail_check="2"); rc, asked, ran = go(t, sd, root, home)
+assert rc == 1 and asked == [] and all(f == ("--check",) for _, f, _ in ran) and (root / "CLAUDE.md").read_text() == "orig\n" and not (t / "bak").exists()
+# answer n: nothing changed
+t, sd, root, home = setup(); rc, asked, ran = go(t, sd, root, home, answers=("n",))
+assert rc == 1 and len(asked) == 1 and (root / "CLAUDE.md").read_text() == "orig\n" and not (t / "bak").exists()
+# --check: no question, no backup
+t, sd, root, home = setup(); rc, asked, ran = go(t, sd, root, home, check=True)
+assert rc == 0 and asked == [] and not (t / "bak").exists() and (root / "CLAUDE.md").read_text() == "orig\n"
+# stop at first failure: 2 fails, secret 4 never runs, 1 is marked done, 2 is not
+t, sd, root, home = setup(fail_apply="2"); rc, asked, ran = go(t, sd, root, home)
+assert rc == 2 and ("4_x.py", (), True) not in ran and set(R.read_state(t / "bak")) == {"1"}
+f = next((t / "bak").glob("owner-run-*")); assert json.loads((f / "manifest.json").read_text())["applied"] == ["1_x.py"]
+R.undo(f); assert (root / "CLAUDE.md").read_text() == "orig\n"
+
+# an unregistered script fails (here and in the real folder below)
+t, sd, root, home = setup(); (sd / "9_new.py").write_text("print(1)\n")
+assert any("9_new.py" in b and "not in the registry" in b for b in R.problems(R.load_registry(sd / "registry.json"), sd))
+rc, asked, ran = go(t, sd, root, home); assert rc == 1 and asked == [] and ran == [] and not (t / "bak").exists()   # the runner itself refuses too
+# registry rules
+t, sd, root, home = setup(); reg = R.load_registry(sd / "registry.json")
+bad = R.problems([dict(reg[0], kind="owner-only", reason="because")] + reg[1:], sd); assert any("KEEP reason" in b for b in bad), bad
+bad = R.problems([dict(reg[0], secret=True)] + reg[1:], sd); assert any("secret script is owner-only" in b for b in bad), bad
+bad = R.problems([dict(reg[0], status="maybe")] + reg[1:], sd); assert any("status" in b for b in bad), bad
+bad = R.problems([dict(reg[0], file="nope.py")] + reg[1:], sd); assert any("does not exist" in b for b in bad), bad
+assert R.problems(reg, sd) == []
+
+# the 2 h alarm: only pending (not blocked / done) older than 2 h; one call to the alarm; agent and owner-only both named
+T0 = R.epoch("2026-12-06T00:00:00Z"); reg = R.load_registry(sd / "registry.json")
+assert R.stale_pending(reg, {}, T0 + 3600) == []                                       # 1 h: quiet
+st = R.stale_pending(reg, {}, T0 + 7300); assert [e["id"] for e in st] == ["1", "2", "4"], st   # 3 is blocked
+assert [e["id"] for e in R.stale_pending(reg, {"1": "x"}, T0 + 7300)] == ["2", "4"]   # a done one is quiet
+sent = []; alarm = lambda *a, **k: sent.append(a)
+import time as _t; real = _t.time; _t.time = lambda: T0 + 7300
+try: txt = R.alarm_tick(alarm, registry=sd / "registry.json", backup_root=t / "bak")
+finally: _t.time = real
+assert len(sent) == 1 and sent[0][0] == "OWNER-RUN-PENDING" and "script_gate.py" in txt and "owner-only: secret" in txt, (sent, txt)
+assert R.alarm_tick(alarm, now=T0 + 60, registry=sd / "registry.json", backup_root=t / "bak") == "" and len(sent) == 1
+
+# REAL registry: valid, every script registered, the owner-only list of the owner (CLAUDE.md/settings edits + secrets)
+reg = R.load_registry(); assert R.problems(reg) == [], R.problems(reg)
+by = {e["id"]: e for e in reg}
+for i in ("2425", "2055", "1732", "1858", "2422"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "settings", i
+for i in ("2240", "2415", "2091"): assert by[i]["secret"] and by[i]["kind"] == "owner-only" and by[i]["reason"] == "secret", i
+for i in ("1890", "1837", "2067"): assert by[i]["kind"] == "agent", i
+# the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)
+tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
+assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
+print("ok #2547 owner_run")

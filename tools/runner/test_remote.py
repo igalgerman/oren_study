@@ -261,8 +261,11 @@ assert r.verdict_from(["end with `VERDICT: PASS`", "no verdict"]) == ("", "")
 f = Fake(("pr view", 0, json.dumps({"comments": [{"body": "VERDICT: FIX old", "createdAt": "2026-11-26T08:00:00Z"},
                                                  {"body": "VERDICT: PASS-NOTES a; b", "createdAt": "2026-11-26T09:30:00Z"}]})))
 st = r.review_status(201, run=f, since="2026-11-26T09:00:00Z")
-assert st == {"state": "done", "line": "VERDICT: PASS-NOTES a; b", "body": "VERDICT: PASS-NOTES a; b"}, st
+assert st == {"state": "done", "line": "VERDICT: PASS-NOTES a; b", "body": "VERDICT: PASS-NOTES a; b", "comments": ["VERDICT: PASS-NOTES a; b"]}, st   # #2051: + the round's comments
 assert f.calls[0][0][:4] == ["gh", "pr", "view", "201"]
+f2 = Fake(("pr view", 0, json.dumps({"comments": [{"body": "TOKENS: input=7 output=8 cache_read=9", "createdAt": "2026-11-26T09:20:00Z"}, {"body": "VERDICT: PASS", "createdAt": "2026-11-26T09:30:00Z"}]})))
+st2 = r.review_status(201, run=f2, since="2026-11-26T09:00:00Z")
+assert st2["body"] == "VERDICT: PASS" and "TOKENS: input=7 output=8 cache_read=9" in st2["comments"], st2     # #2051: a TOKENS comment beside the VERDICT is still seen
 assert r.review_status(201, run=f, since="2026-11-26T10:00:00Z")["state"] == "working"     # only comments of this round count
 assert r.review_status(201, run=Fake(("pr view", 1, "error")))["state"] == "working"
 print("ok review_status")
@@ -495,3 +498,13 @@ res = [r.pr_where(2051, run=restfake.wrap(_proc()))[:2] for _ in range(3)]      
 assert res == [(2068, "lane/2051")] * 3, res
 r._sleep = _sl
 print("ok #2185 retry-in wait, shared slot")
+
+# #2543: a prompt over 32000 chars never reaches the command line; the start is refused for that issue only
+_calls = []
+_big = "x" * 33000
+res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
+assert res["ok"] is False and res["error"].startswith("TOOLONG:") and res.get("toolong") and not _calls, (res, _calls)
+assert r.toolong_skipped(2354) and not r.toolong_skipped(2355)       # only that issue is held out of the next passes
+assert r.toolong_skipped(2354, now=__import__("time").time() + r.TOOLONG_HOLD_S + 5) is False
+assert max(len(a) for c in [r.start_command()] for a in c) < r.MAX_TASK_CHARS
+print("ok #2543 too-long prompt")

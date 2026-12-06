@@ -48,6 +48,19 @@ seen.clear()
 r.remote.pr_for = lambda n, **k: (None, None)
 r.limit_park(78, 10, "worker")
 assert [s for s in seen if s[0] == "labels"] and [s for s in seen if s[0] == "tell"], "not merged: parked as before"
+
+# #2526: every sent-back review under ONE cause (fixture of 10 reviews, all four causes)
+fx = [("CI check failed: tools", ["tools"]), ("CI check failed: tools, tests", ["tools"]),          # main red (same check red on main): 1st only
+      ("CI check failed: tests", []), ("CI check failed: tools", []),                              # own CI
+      ("VERDICT: FIX the loop is wrong", []), ("VERDICT: FIX missing test", []), ("VERDICT: FIX points 1-3", []),
+      ("VERDICT: FIX merge conflict with main", []), ("VERDICT: FIX PR has merge conflicts", []), ("CI check failed: tools", ["tools"])]
+got = [C.sent_cause(v, m) for v, m in fx]
+assert got == ["main_red", "own_ci", "own_ci", "own_ci", "reviewer", "reviewer", "reviewer", "conflict", "conflict", "main_red"], got
+ev10 = [{"event": "review_fix", "sent": s} for s in got] + [{"event": "review_pass"}] * 3 + [{"event": "review_fix"}]   # last: old event, no field -> reviewer
+sp = C.sent_split(ev10)
+assert sp == {"main_red": 2, "own_ci": 3, "reviewer": 4, "conflict": 2}, sp
+assert C.sent_text(2, 8, sp) is not None
+assert C.sent_text(11, 14, sp) == "sent back 11 of 14 (main red 2, own CI 3, reviewer points 4, conflict 2)", C.sent_text(11, 14, sp)
 print("test_causes OK")
 # the watchdog's conflict resolves carry a cause too (100% of fix events)
 import inspect, watchdog

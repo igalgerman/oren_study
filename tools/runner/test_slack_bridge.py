@@ -491,6 +491,13 @@ B.watch(NOW + 900, old | hb(900) | {"started": NOW + 100}, st, alarm=w.alarm, re
 w, st = W(), {}
 B.watch(NOW, fresh | {"started": NOW - 10}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 0 and not w.alarms, "newer than the code: quiet"
 B.watch(NOW, old, st, alarm=w.alarm, restart=w.restart, code_ts=None); assert w.restarts == 0, "unknown code time: quiet"
+# #2522: a commit inside the 30 min restart gap raises no alarm; the clock starts when the restart is allowed
+w, st = W(), {"code_restart": CT - 500, "code_restart_at": NOW - 100}   # last code restart 100 s ago: next allowed at NOW + GAP - 100
+due = NOW - 100 + B.CODE_RESTART_GAP_S
+B.watch(NOW + 700, {**old, **hb(700)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 0 and not w.alarms, "inside the gap: no restart, no alarm (even >10 min after the commit)"
+B.watch(due - 5, {**old, **hb(due - NOW - 5)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 0 and not w.alarms, "gap not over yet: still quiet"
+B.watch(due + 5, {**old, **hb(due - NOW + 5)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert w.restarts == 1 and not w.alarms, "gap over: the restart happens"
+B.watch(due + 5 + B.OLD_CODE_ALARM_S + 10, {**old, **hb(due - NOW + 15 + B.OLD_CODE_ALARM_S)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT); assert len(w.alarms) == 1 and "OLD CODE" in w.alarms[0].upper(), "restart was due and did not take: one alarm"
 import tempfile, subprocess as _sp
 def code_ts(root):
     out = _sp.run(["git", "-C", str(root), "log", "-1", "--format=%ct", "--", *B.bridge_files(root)], capture_output=True, text=True).stdout.strip()

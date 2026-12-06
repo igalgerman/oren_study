@@ -63,9 +63,14 @@ def line(m, now):
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
             + ("" if m.get("empty_wakeups") is None else f" | empty orchestrator wake-ups {m['empty_wakeups']} (last 24 h)")      # #1751
+            + ("" if m.get("waiting") is None else " | " + __import__("waitcp").line(m["waiting"]))      # #2471
             + ("" if "wasted" not in m else " | " + __import__("wasted").text(m["wasted"])))      # #1756: dead / stuck / restarted runs
 
-def tick(tell=print, now=None, enabled=True):
+def to_private(rid, text):
+    """#2493 the finished report goes to the PRIVATE dot channel through the outbox op `report` (what `slack_io.py report --id --text --as inspector` queues; the bridge refuses a channel that is not the private allow-listed one, #2440). Queue only, no wait."""
+    import slack_io; slack_io.queue_as({"op": "report", "id": rid, "text": text}, "inspector")
+
+def tick(tell=print, now=None, enabled=True, report=None):
     """Watchdog hook: at most once a day. -> the line, or None (off, not due, or any error: never raises, changes nothing else)."""
     if not enabled: return None
     now = now or time.time()
@@ -81,13 +86,23 @@ def tick(tell=print, now=None, enabled=True):
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
         except Exception: pass
         try:
+            import waitcp, stats; ev = stats.read_events()      # #2471: tokens burned inside a wait window, per kind (last 24 h)
+            m["waiting"] = waitcp.tokens_by_kind(waitcp.tag_records(M.records_with_cloud(now - DAY), ev), now - 86400)
+        except Exception: pass
+        try:
             import wasted; m["wasted"] = wasted.read(now, RUNS)      # #1756
         except Exception: pass
         text = line(m, now)
+        try:
+            import usage_roles; rl = usage_roles.line(usage_roles.load(RUNS))      # #2396: 7-day tokens per role with the cache-hit share, numbers only
+            if rl: text += " | " + rl
+        except Exception: pass
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "usage_report.txt", "a", encoding="utf-8") as f: f.write(text + "\n")
         (RUNS / "usage_report.json").write_text(json.dumps({"at": now}), encoding="utf-8")
         tell(text)
+        try: (report or to_private)(f"usage-report-{int(now // DAY)}", text)      # #2493 once per report (the tick runs once a day); a failure never stops the report
+        except Exception: pass
         return text
     except Exception: return None
 

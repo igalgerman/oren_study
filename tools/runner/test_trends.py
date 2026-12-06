@@ -20,6 +20,10 @@ f = T.findings(log, ev, iss, now)
 assert f["repeats"] == {"runner error FileNotFoundError": [79, 72, 41]}, f["repeats"]
 assert [k for k, _ in f["alarms"]] == ["finish", "fix", "noprio"], f["alarms"]
 assert f["alarms"][0][1] == "runner finished only 1 of 6 issues it started in 24 h by itself", f["alarms"]
+# #2526: the alarm line carries the split; reviews sent back only because main was red are not counted against the worker
+assert "sent back 3 of 5 (main red 0, own CI 0, reviewer points 3, conflict 0)" in f["alarms"][1][1], f["alarms"]
+evm = [{"ts": now - 600, "issue": 1, "event": "review_fix", "sent": "main_red"}] * 4 + [{"ts": now - 600, "issue": 1, "event": "review_pass"}] * 2
+assert not [a for a in T.findings(log, evm, iss, now)["alarms"] if a[0] == "fix"], "main red is not the worker's"
 # #302: repeats count only the last 6 h (the 3 FileNotFoundError lines are 49-63 min old; one 7 h old line is not counted)
 f6 = T.findings(log + "\n2026-11-26 02:00:00 #3: BLOCKED: lane.sh failed\n2026-11-26 08:00:00 #4: BLOCKED: lane.sh failed\n2026-11-26 08:10:00 #6: BLOCKED: lane.sh failed", ev, iss, now)
 assert "lane.sh failed" not in f6["repeats"], f6["repeats"]

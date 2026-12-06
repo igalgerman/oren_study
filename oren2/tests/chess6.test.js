@@ -1,0 +1,125 @@
+// Chess thinking games, packet 4 (#2390): "compare two boards that differ by one piece" and "replay one teachable position after a game, no ranking".
+// Part A (node, synthetic positions): diffSquares() finds the one changed square; every compare pair differs by exactly one piece; teachOf() turns a game review into a replay position.
+// Part B (browser): the compare lesson (tap the changed square on the right board, soft wrong answer), the replay screen (one board, one button, no stars, gems or score words, the
+//   friend's idea shown as an arrow after the kid's try), the replay is offered only after a game left one, every screen has Back and voice and fits the screen (walk.js, #745).
+// #2462: + the step before the queen mate and the stalemate-trap lesson (+ the cstale event).
+// #2463: + the map moves on after FAIL_MAX honest tries on one lesson and brings it back on a later day (node, synthetic profile + fake dates; browser: the map's next stone).
+// Usage: node tests/chess6.test.js [desktop|phone]
+const { chromium } = require('playwright');
+const L = require('./lib.js');
+const W = require('./walk.js');
+const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+const E = require('../chess.js');
+const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת]/g) || []).length > 1 && !/[ְ-ׇ]/.test(w));
+
+// ---- A. the engine side ----
+const a = E.fromFEN('4k3/8/8/8/3p4/2N5/8/4K3 w - -'), b = E.fromFEN('4k3/8/8/8/3p4/8/8/4K3 w - -'), same = E.fromFEN('4k3/8/8/8/3p4/2N5/8/4K3 w - -');
+ok('diffSquares: one missing piece = that one square; equal boards = none', E.diffSquares(a, b).map(E.sqName).join() === 'c3' && E.diffSquares(a, same).length === 0, E.diffSquares(a, b).join());
+ok('diffSquares: a piece of another kind on the same square counts as the one difference', E.diffSquares(a, E.fromFEN('4k3/8/8/8/3p4/2B5/8/4K3 w - -')).map(E.sqName).join() === 'c3');
+ok('compare pairs: at least 3, every pair differs by exactly one square, both boards are real positions', E.COMPARE.length >= 3 && E.COMPARE.every(z => { const x = E.fromFEN(z.a), y = E.fromFEN(z.b); return E.diffSquares(x, y).length === 1 && E.diffSquares(x, y)[0] === E.sqOf(z.sq) && x.b.filter(p => p === 'K').length === 1 && y.b.filter(p => p === 'K').length === 1; }));
+{ const p = E.fromFEN('4k3/8/8/3q4/8/8/3R4/4K3 w - -'), poor = E.legal(p).find(m => E.sqName(m.f) === 'e1' && E.sqName(m.t) === 'f1');
+  const rv = E.gameReview([{ p, m: poor }]), t = E.teachOf(rv);
+  ok('teachOf: a game with a clearly better move gives that position (start of the move) and the better move', !!t && t.fen === E.toFEN(p) && E.legal(p).some(m => m.f === t.f && m.t === t.t) && !('score' in t) && !('rank' in t), JSON.stringify(t));
+  ok('teachOf: a game with nothing to teach gives nothing', E.teachOf({ best: null, next: null }) === null); }
+
+// ---- A2. #2463 the map moves on after a few honest tries ----
+{ const pf = { tl: {} }, d1 = '2026-12-05', d2 = '2026-12-06';
+  ok('#2463 the rule is one plain constant: 3 tries', E.FAIL_MAX === 3);
+  E.tryNote(pf, 'chess-check', 1, d1); E.tryNote(pf, 'chess-check', 1, d1);
+  ok('#2463 two failed tries: the lesson is still the one to do', !E.easedOn(pf, 'chess-check', d1));
+  E.tryNote(pf, 'chess-check', 1, d1);
+  ok('#2463 the third failed try puts the lesson aside for that day', E.easedOn(pf, 'chess-check', d1) && !E.easedOn(pf, 'chess-mate', d1));
+  ok('#2463 on a later day the lesson comes back, with fresh tries', !E.easedOn(pf, 'chess-check', d2) && (pf.fl['chess-check'] | 0) === 0);
+  E.tryNote(pf, 'chess-check', 2, d2); E.tryNote(pf, 'chess-mate', 1, d2); E.tryNote(pf, 'chess-mate', 3, d2); E.tryNote(pf, 'chess-mate', 1, d2); E.tryNote(pf, 'chess-mate', 1, d2);
+  ok('#2463 a good try (2+ stars) starts the count again', !E.easedOn(pf, 'chess-mate', d2) && !E.easedOn(pf, 'chess-check', d2)); }
+
+(async () => {
+  const br = await chromium.launch(); const ctx = await br.newContext(L.VIEWPORT);
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(L.URL); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; window.CHESS.unlockAll(); window.__backs = 0; });
+  const open = id => p.evaluate(id => { document.querySelector('#ov').hidden = true; window.OREN.sayNow = ''; window.CHESS.COACHED.length = 0; window.TAL.ACT[id].run(() => { window.__backs++; }); }, id);
+  const rule = async id => { const r = await p.evaluate(() => { const bk = document.querySelector('#btnBack'); const r = bk && bk.getBoundingClientRect();
+      const bs = [...document.querySelectorAll('#sTal .czb')].map(c => { const q = c.getBoundingClientRect(); return q.left >= -1 && q.right <= innerWidth + 1 && q.bottom <= innerHeight + 1; });
+      return { back: !!bk && !bk.hidden && r.width > 0, say: String(window.OREN.sayNow || '') || (window.CHESS.COACHED.length ? 'coach' : ''), fit: bs.every(x => x), sw: document.documentElement.scrollWidth <= innerWidth + 1 }; });
+    const bad = []; if (!r.back) bad.push('no Back button'); if (!r.say.trim()) bad.push('nothing spoken'); if (!r.fit) bad.push('board outside the screen'); if (!r.sw) bad.push('horizontal scroll'); return bad.length ? bad.join(' + ') : true; };
+
+  // ---- B1. compare ----
+  const cmp = await p.evaluate(() => { const a = window.TAL.ACT['chess-compare']; return { has: !!a, isl: window.CHESS.ISL[3].ids.join(), noMenu: a && a.noMenu, texts: [a.name, ...Object.values(window.CHESS.CMP_TXT)] }; });
+  ok('compare: a step on the games island, off the menu, kid text with nikud and no digits', cmp.has && cmp.isl.includes('chess-compare') && cmp.noMenu && cmp.texts.every(t => typeof t === 'string' && t && !/\d/.test(t) && !hebBad(t)), JSON.stringify(cmp));
+  await open('chess-compare'); await L.sleep(300);
+  const c1 = await p.evaluate(() => { const c = window.CHESS.cur; return { boards: document.querySelectorAll('#sTal .czb').length, btns: document.querySelectorAll('#sTal .bigbtn').length, kind: c && c.cmp }; });
+  ok('compare: two boards on one screen, no extra button, a timer-free question', c1.boards === 2 && c1.btns === 0 && c1.kind === 'compare', JSON.stringify(c1));
+  const wr = await p.evaluate(async () => { const c = window.CHESS.cur; const bad = [...c.right.querySelectorAll('.cq')].find(q => +q.dataset.s !== c.sq); bad.click(); await new Promise(r => setTimeout(r, 200)); return { msg: document.querySelector('#sTal .czmsg').textContent, ov: !document.querySelector('#ov').hidden, still: window.CHESS.cur.cmp === 'compare' }; });
+  ok('compare: a wrong square is soft (text, no failure screen, the question stays)', wr.still && !wr.ov && !/לא נכון|טעית|שגיאה/.test(wr.msg) && wr.msg.length > 3, JSON.stringify(wr));
+  const all = await p.evaluate(async () => { const C = window.CHESS; const seen = []; for (let k = 0; k < 3 && C.cur && C.cur.cmp; k++) { const c = C.cur; seen.push(C.ENG.sqName(c.sq)); c.solve(); await new Promise(r => setTimeout(r, 400)); } return { seen, ov: !document.querySelector('#ov').hidden }; });
+  for (let k = 0; k < 60 && !(await p.evaluate(() => !document.querySelector('#ov').hidden)); k++) await L.sleep(100);
+  ok('compare: tapping the changed square on each pair finishes the lesson with a result card', all.seen.length === 3 && await p.evaluate(() => !document.querySelector('#ov').hidden && (window.TAL.S().tl['chess-compare'] || {}).n >= 1), JSON.stringify(all));
+
+  // ---- B2. replay ----
+  await p.evaluate(() => { const C = window.CHESS; delete C.ST().tp; });
+  ok('replay: not offered when no game left a teachable position', await p.evaluate(() => !window.TAL.ACT['chess-replay'].avail()));
+  await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
+  const rp = await p.evaluate(() => { const a = window.TAL.ACT['chess-replay']; return { open: a.avail(), isl: window.CHESS.ISL[3].ids.join(), noMenu: a.noMenu, texts: [a.name, ...Object.values(window.CHESS.RPL_TXT)] }; });
+  ok('replay: offered after a game left a position; kid text with nikud and no digits, none of rank/score words', rp.open && rp.isl.includes('chess-replay') && rp.noMenu && rp.texts.every(t => typeof t === 'string' && t && !/\d/.test(t) && !hebBad(t) && !/נִקּוּד|מָקוֹם רִאשׁוֹן|דֵּרוּג|נְקֻדּוֹת|כּוֹכָבִים/.test(t)), JSON.stringify(rp));
+  const before = await p.evaluate(() => ({ g: window.OREN.save.gems | 0, n: (window.TAL.S().tl['chess-replay'] || {}).n | 0 }));
+  await open('chess-replay'); await L.sleep(300);
+  const r1 = await p.evaluate(() => ({ boards: document.querySelectorAll('#sTal .czb').length, btns: document.querySelectorAll('#sTal .bigbtn').length, arrows: document.querySelectorAll('#sTal .czarrow').length, text: document.querySelector('#sTal').textContent }));
+  ok('replay: one board, no button before the try, no arrow yet, no number or score on the screen', r1.boards === 1 && r1.btns === 0 && r1.arrows === 0 && !/\d/.test(r1.text.replace(/[a-h]\d/g, '')), JSON.stringify({ ...r1, text: r1.text.slice(0, 60) }));
+  const r2 = await p.evaluate(async () => { const c = window.CHESS.cur, E = window.CHESS.ENG; const m = E.legal(c.pos).find(x => E.sqName(x.f) === 'e1' && E.sqName(x.t) === 'f1'); c.play(m); await new Promise(r => setTimeout(r, 400));
+    return { arrows: document.querySelectorAll('#sTal .czarrow').length, btns: document.querySelectorAll('#sTal .bigbtn').length, msg: document.querySelector('#sTal .czmsg').textContent }; });
+  ok('replay: after the kid\'s try the friend\'s idea shows as one arrow and one Continue button, kind text', r2.arrows === 1 && r2.btns === 1 && r2.msg.length > 3 && !/לא נכון|טעית|שגיאה/.test(r2.msg), JSON.stringify(r2));
+  const fin = await p.evaluate(async () => { const n0 = window.__backs; document.querySelector('#sTal .bigbtn').click(); await new Promise(r => setTimeout(r, 300)); return { backs: window.__backs - n0, ov: !document.querySelector('#ov').hidden, tp: !!window.CHESS.ST().tp, g: window.OREN.save.gems | 0, n: (window.TAL.S().tl['chess-replay'] || {}).n | 0 }; });
+  ok('replay: Continue goes back, no result card, no stars or gems, the position is used up', fin.backs === 1 && !fin.ov && !fin.tp && fin.g === before.g && fin.n === before.n, JSON.stringify({ fin, before }));
+  await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
+  await open('chess-replay'); await L.sleep(300);
+  const r3 = await p.evaluate(async () => { const c = window.CHESS.cur, E = window.CHESS.ENG; c.play(E.legal(c.pos).find(x => E.sqName(x.f) === 'd2' && E.sqName(x.t) === 'd5')); await new Promise(r => setTimeout(r, 300)); return { msg: document.querySelector('#sTal .czmsg').textContent, arrows: document.querySelectorAll('#sTal .czarrow').length }; });
+  ok('replay: playing the friend\'s idea is praised, no arrow needed', /יָפֶה/.test(r3.msg) && r3.arrows === 0, JSON.stringify(r3));
+
+  // ---- B3. a game that ends leaves its teachable position (the normal game) ----
+  const sv = await p.evaluate(async () => { const C = window.CHESS; delete C.ST().tp; const t = C.teachOf({ next: { r: { p: C.ENG.fromFEN('4k3/8/8/3q4/8/8/3R4/4K3 w - -'), m: {} }, better: { f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') } } }); C.ST().tp = t; return { ok: !!window.TAL.ACT['chess-replay'].avail(), t }; });
+  ok('a position from teachOf is what the replay step reads', sv.ok, JSON.stringify(sv.t));
+
+  // ---- B4. every screen of both steps: Back, voice, fits the screen (#745) ----
+  await p.evaluate(() => { const C = window.CHESS; C.ST().tp = { fen: '4k3/8/8/3q4/8/8/3R4/4K3 w - -', f: C.ENG.sqOf('d2'), t: C.ENG.sqOf('d5') }; });
+  const w = await W.walkScreens(['chess-compare', 'chess-replay'], async id => { await open(id); await L.sleep(350); }, rule);
+  res.push(W.walkLine('every screen of the two steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w));
+
+  // ---- B5. #2462 a short step before the queen mate, and the stalemate trap taught alone ----
+  const qs = await p.evaluate(() => { const C = window.CHESS, a = window.TAL.ACT['chess-qstep'], b = window.TAL.ACT['chess-staletrap'], ids = C.ISL[2].ids;
+    return { a: !!a && a.noMenu, b: !!b && b.noMenu, before: ids.indexOf('chess-qstep') >= 0 && ids.indexOf('chess-qstep') < ids.indexOf('chess-qmate'), trap: ids.includes('chess-staletrap'),
+      texts: [a && a.name, b && b.name, C.QSTEP && C.QSTEP.story, C.STALETRAP && C.STALETRAP.story].concat((C.STALETRAP && C.STALETRAP.puz || []).map(z => z.tip)) }; });
+  ok('#2462 the step before the queen mate and the stalemate-trap lesson are on the endgame map; kid text has nikud, no digits', qs.a && qs.b && qs.before && qs.trap && qs.texts.filter(t => t).every(t => !/\d/.test(t) && !hebBad(t)), JSON.stringify(qs));
+  { const ids = await p.evaluate(() => [window.CHESS.QSTEP, window.CHESS.STALETRAP].map(c => c.puz.map(z => window.CHESS.ENG.winIn(window.CHESS.ENG.fromFEN(z.fen), 6, 'mate')).join()));
+    ok('#2462 every position of the two lessons is a forced mate (one move for the step before the queen mate)', ids[0].split(',').every(n => n === '1') && ids[1].split(',').every(n => +n >= 1), ids.join(' | ')); }
+  await open('chess-qstep'); await L.sleep(300);
+  const q1 = await p.evaluate(() => ({ boards: document.querySelectorAll('#sTal .czb').length, btns: document.querySelectorAll('#sTal .bigbtn').length }));
+  ok('#2462 the step before the queen mate: one board and one Continue button on its first screen, one action', q1.boards === 1 && q1.btns === 1, JSON.stringify(q1));
+  await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300);
+  const q2 = await p.evaluate(async () => { const c = window.CHESS.cur; c.solve(); await new Promise(r => setTimeout(r, 300)); return { st: window.CHESS.ENG.status(c.pos), boards: document.querySelectorAll('#sTal .czb').length }; });
+  ok('#2462 a puzzle of the step shows one board; the queen move that is asked gives mate', q2.boards === 1 && q2.st === 'mate', JSON.stringify(q2));
+  // the stalemate trap on a synthetic position: the stalemating move is taken back, one event with ids only, the friend speaks once
+  await open('chess-staletrap'); await L.sleep(300);
+  await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300);
+  const E0 = await p.evaluate(() => window.__EV.buf.length);
+  const t1 = await p.evaluate(async () => { const c = window.CHESS.cur, E = window.CHESS.ENG; window.CHESS.COACHED.length = 0;
+    const bad = E.legal(c.pos).find(m => E.status(E.make(c.pos, m)) === 'stale'); if (!bad) return { none: 1 };
+    const tap = () => { c.el.querySelector(`[data-s="${bad.f}"]`).click(); c.el.querySelector(`[data-s="${bad.t}"]`).click(); };
+    tap(); await new Promise(r => setTimeout(r, 300)); const said1 = window.CHESS.COACHED.length; await new Promise(r => setTimeout(r, 2800));
+    tap(); await new Promise(r => setTimeout(r, 300));
+    return { said1, said2: window.CHESS.COACHED.length, stales: c.stales, back: ['', 'check'].includes(E.status(c.pos)) }; });
+  const se = (await p.evaluate(n => window.__EV.buf.slice(n).filter(e => e.k === 'cstale').map(e => Object.assign({}, e)), E0));
+  ok('#2462 the stalemating move is refused and the board is back; the friend explains it only once', !t1.none && t1.stales === 2 && t1.said1 === 1 && t1.said2 === 1 && t1.back, JSON.stringify(t1));
+  ok('#2462 each stalemate is recorded as a cstale event through the chess event path: ids only (mode, lesson id, position id), no text', se.length === 2 && se.every(e => e.md === 'lesson' && e.ls === 'chess-staletrap' && typeof e.po === 'string' && e.po.length > 0 && Object.values(e).every(v => typeof v !== 'string' || !/[א-ת]/.test(v))), JSON.stringify(se));
+  const w2 = await W.walkScreens(['chess-qstep', 'chess-staletrap'], async id => { await open(id); await L.sleep(350); }, rule);
+  res.push(W.walkLine('#2462 every screen of the two new steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w2));
+  // #2463 browser: three weak finishes of the first lesson -> the map's next stone is the one after it; the next day the first lesson is next again
+  { const r = await p.evaluate(() => { const O = window.OREN, C = window.CHESS, T = window.TAL;
+      { const s = T.S(); s.tl = {}; s.cz = { mv: 0, mate: 1 }; } const a = C.dayStep(); const real = O.today; let day = '2026-12-05'; O.today = () => day;
+      for (let i = 0; i < 3; i++) C.tryNote(T.S().cz, a, 1, day);
+      const b = C.dayStep(), pr = C.progress().done; C.runMap(() => {}); const stick = !!document.querySelector('#sTal .czstone[data-id="' + a + '"] .czsk'); day = '2026-12-06'; const c = C.dayStep(); O.today = real; return { a, b, c, pr, stick }; });
+    ok('#2463 the day path: after three weak tries the next lesson is offered, the next day the hard one is back, no sticker and no progress for it', r.a === 'chess-board' && r.b !== r.a && r.b && r.c === r.a && r.pr === 0 && !r.stick, JSON.stringify(r)); }
+  ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
+  await br.close(); L.finish('chess6', res);
+})();

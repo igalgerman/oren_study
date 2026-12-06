@@ -55,6 +55,12 @@ def gh(*a):
 S._cache = lambda: None                                   # no usable cache -> R.gh
 t = S.live_state(gh=gh, runs=runs); assert "open PRs: 1" in t and "open issues: 1 (pack 1)" in t, t
 t = S.live_state(gh=lambda *a: (1, ""), runs=runs); assert "open PRs: unknown" in t and "open issues: unknown" in t and "governor: unknown" in t, t
+# #2395: no five_hour bucket (week-only plan) -> "no 5h limit on this plan", never pct=None; with a 5h bucket the number stays
+(runs / "governor.json").write_text(json.dumps({"lanes": 2, "stop": False, "pct": None, "mode": "week-only", "rule": "x"}), encoding="utf-8")
+t = S.live_state(cache, runs=runs); assert "no 5h limit on this plan" in t and "pct=None" not in t, t
+(runs / "governor.json").write_text(json.dumps({"lanes": 2, "stop": False, "pct": 41.0, "mode": "5h+week", "rule": "x"}), encoding="utf-8")
+t = S.live_state(cache, runs=runs); assert "pct=41.0" in t and "no 5h limit" not in t, t
+print("ok #2395 startup: no 5h limit on this plan")
 # closed issues: the cache answers; only an issue it does not know costs one R.gh read
 seen = []
 def gh2(*a): seen.append(a); return 0, json.dumps({"state": "CLOSED"} if a[2] == "77" else {"state": "OPEN"})
