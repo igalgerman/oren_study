@@ -499,12 +499,25 @@ assert res == [(2068, "lane/2051")] * 3, res
 r._sleep = _sl
 print("ok #2185 retry-in wait, shared slot")
 
-# #2543: a prompt over 32000 chars never reaches the command line; the start is refused for that issue only
+# #2570: a 60000-char prompt is capped (never refused as TOOLONG); the cap keeps the head, the newest part and the RESULT/VERDICT/QUESTION lines
 _calls = []
-_big = "x" * 33000
-res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, ""))[1])
-assert res["ok"] is False and res["error"].startswith("TOOLONG:") and res.get("toolong") and not _calls, (res, _calls)
-assert r.toolong_skipped(2354) and not r.toolong_skipped(2355)       # only that issue is held out of the next passes
-assert r.toolong_skipped(2354, now=__import__("time").time() + r.TOOLONG_HOLD_S + 5) is False
-assert max(len(a) for c in [r.start_command()] for a in c) < r.MAX_TASK_CHARS
-print("ok #2543 too-long prompt")
+_old = "".join(f"old comment {i} " + "x" * 190 + "\n" for i in range(400))
+_big = "HEAD instructions\n" + _old + "QUESTION: keep me old\n" + "".join(f"new comment {i} " + "y" * 190 + "\n" for i in range(40)) + "LAST STEP post RESULT: DONE"
+assert len(_big) > 60000
+res = r.start(2354, _big, ".", run=lambda c, env=None: (_calls.append(c), (0, "Created cloud session https://claude.ai/code/session_x"))[1])
+assert res.get("error", "") == "" and not res.get("toolong"), res
+_task = next(a for c in _calls for a in c if isinstance(a, str) and "HEAD instructions" in a)
+assert "\n" not in _task, len(_task)
+assert "new comment 39" in _task and "LAST STEP" in _task and "QUESTION: keep me old" in _task and "old comment 200 " not in _task
+assert re.search(r"\d+ (chars|lines) left out", _task) and _task.count("left out") == 1
+_run = next(c for c in _calls if "run" in c)
+assert r.MAX_CMD_CHARS == 8191 and len(" ".join(_run)) <= 8191, len(" ".join(_run))   # the WHOLE hc run line fits cmd.exe's limit
+_calls.clear()                                                                      # a long cwd, a model and an effort leave less room for the prompt
+r.start(2354, _big, "C:\\Users\\someone\\projects\\" + "deep\\" * 30, run=lambda c, env=None: (_calls.append(c), (0, "Created cloud session https://claude.ai/code/session_x"))[1], model="opus", effort="high")
+_run = next(c for c in _calls if "run" in c)
+assert len(__import__("subprocess").list2cmdline(_run)) <= 8191 and "LAST STEP" in _run[-1], len(__import__("subprocess").list2cmdline(_run))   # Windows-quoted line too
+for _lim in (1000, 7000, 9000):                                                     # the cap fits ANY limit, marks budget included
+    _many = "HEAD\n" + "".join(f"QUESTION: q{i} " + "z" * 280 + "\n" for i in range(100)) + "".join("t" * 100 + "\n" for i in range(300))
+    assert len(r.cap_prompt(_many, _lim)) <= _lim, _lim
+assert r.cap_prompt("short", 1000) == "short"
+print("ok #2570 capped long prompt")
