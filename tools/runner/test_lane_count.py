@@ -67,4 +67,16 @@ assert any("CLEAR" in l for l in logs) and alarms[-1][1].startswith("CLEARED"), 
 logs.clear(); L.tick(T + 60 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
 # reading them failed (None) = poller down, no warning, logged
 logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
+# 5) #2614: ONE count for the governor log, alarm and panel: tick writes working.json (local + cloud split), governor.tick reads it
+import governor as G
+wc = L.read_working(d, T + 90 * M + 10); assert wc is None, wc            # poller down: unknown, never a stale number
+L.tick(T + 100 * M, [iss(1, "in-progress"), iss(2, "in-progress", "cloud"), iss(3, "in-progress", "cloud", "manual"), iss(4, "ready-for-agent")], d, logs.append, lambda *a: None)
+wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M}, wc
+assert L.read_working(d, T + 100 * M + 1000) is None                      # stale = unknown
+assert "cloud 1" in logs[-1] and "local 1" in logs[-1], logs[-1]
+e = G.entry(gate | {"lanes": 3}, T, {"n": wc["n"], "labels": wc["labels"]}); assert e["running"] == 2
+assert L.running_for_governor(d, T + 100 * M + 30, 7) == {"n": 2, "labels": [1, 2]}          # the same number the panel prints
+assert L.running_for_governor(d, T + 999 * M, 7) == {"n": 7, "labels": []}                    # unknown: fallback, never silent zero
+e = G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 2, "review": 3}, "working": 1, "labels": [9]}); assert e["running"] == 1 and e["types"]["review"] == 3, e   # #2614: pipeline runs (5) no longer the running figure
+assert G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 5}})["running"] == 5        # unknown working: old figure
 print("OK")
