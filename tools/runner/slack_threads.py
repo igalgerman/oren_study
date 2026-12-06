@@ -55,6 +55,8 @@ class DotLink:
         self.post, self.dot_id, self.bot_id, self.st, self.clock, self.alarm = post, dot_id, bot_id, st, clock, alarm
         self.cfg = cfg or allow()["dot"]; self.channel = channel
         self.pending, self.queue, self.sent = st.setdefault("dot_pending", {}), st.setdefault("dot_queue", []), st.setdefault("dot_sent", [])
+        self.deliv = st.setdefault("dot_deliv", {})      # #2626 id -> {"at", "status": FOUND|NOT VERIFIED|FAILED, "tries", "lines"}: every post read back and logged
+        self.verify = lambda ch, tss, lines: ""; self.alarm_dot = lambda m: None      # #2626 the glue sets the read-back and the alarm to the dot
         self.n = st.get("dot_n", 0); self.log = lambda line: None      # #1959 log(line): the glue writes it to the bridge log (result + ts or failure reason, never the text)
     def ids_ok(self):
         """Both bot ids are known and different before anything is posted or believed."""
@@ -64,17 +66,52 @@ class DotLink:
         if not self.ids_ok() or not can_post(self.cfg["to_channel"]) or B.scan(B.clean(text)): return None
         self.n += 1; self.st["dot_n"] = self.n
         rid = "dq-" + hashlib.sha1(f"{self.n}:{text}".encode("utf-8")).hexdigest()[:6]
-        self.queue.append({"id": rid, "text": B.clean(text)[:B.LINE_MAX]}); return rid
+        self.queue.append({"id": rid, "text": B.clean(text, cap=None)}); return rid      # #2626 never cut: flush() splits a long text into numbered parts
     def flush(self):
         """Post queued requests TOP-LEVEL (this is what wakes the dot), at most rate_max per rate_window_s; the rest stays queued."""
         now = self.clock(); self.sent[:] = [t for t in self.sent if now - t < self.cfg["rate_window_s"]]; out = []
         while self.queue and len(self.sent) < self.cfg["rate_max"]:
             r = self.queue[0]
-            try: ts = self.post(self.channel, f"REQ {r['id']}: {r['text']}")
+            try: self._send(r["id"], r["text"])
             except Exception as e: self.log(f"out dot failed {type(e).__name__}"); raise      # #1959 never only 'queued': the request stays queued and the reason is logged
-            self.log(f"out dot posted ts={ts} id={r['id']}")      # #1963 the id lets a live check follow THIS request
-            self.queue.pop(0); self.sent.append(now); self.pending[r["id"]] = {"ts": ts, "at": now}; out.append(r["id"])
+            self.queue.pop(0); self.sent.append(now); out.append(r["id"])
         return out
+    def _send(self, rid, text, tries=1):
+        """#2626 post `REQ id: text` as numbered parts (each <= the post cap, none cut), read every part back, keep the verdict and log it."""
+        import dot_protocol as P, dot_delivery as DD
+        lines = P.split_parts(f"REQ {rid}: {text}", head=f"REQ {rid}:")
+        tss = [self.post(self.channel, l) for l in lines]
+        now = self.clock(); self.log(f"out dot posted ts={tss[0]} id={rid}")      # #1963 the id lets a live check follow THIS request
+        try: v = self.verify(self.channel, tss, lines)
+        except Exception as e: v = f"NOT VERIFIED (read failed: {type(e).__name__})"
+        ok = v.startswith("FOUND")
+        d = self.deliv.setdefault(rid, {"at": now, "lines": lines}); d.update(status="FOUND" if ok else ("POSTED" if not v else "NOT VERIFIED"), tries=tries, last=now, ts=tss[0], why="" if ok else (v or "no read-back configured"))      # POSTED = no read-back configured: never retried, never alarmed
+        if ok: d.pop("lines", None)
+        else: d["lines"] = lines
+        self.pending[rid] = {"ts": tss[0], "at": self.pending.get(rid, {}).get("at", now)}
+        DD.log(rid, d["status"], tries, now); self.log(f"out dot {d['status']} id={rid} tries={tries}")
+    def _deliv_check(self):
+        """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm (Slack + dot), logged FAILED."""
+        import dot_delivery as DD
+        for rid, d in list(self.deliv.items()):
+            if d.get("status") != "NOT VERIFIED": continue
+            age = self.clock() - d.get("last", d["at"])
+            if d["tries"] < 2 and age >= DD.RETRY_S:
+                try: self._send_again(rid, d)
+                except Exception as e: self.log(f"out dot retry failed {type(e).__name__}"); d["tries"] = 2
+            if d["status"] == "NOT VERIFIED" and (d["tries"] >= 2 or self.clock() - d["at"] >= DD.ALARM_S):
+                d["status"] = "FAILED"; DD.log(rid, "FAILED", d["tries"], self.clock())
+                m = f"DOT LINK NOT DELIVERED (#2626): request {rid} could not be read back in Slack after {d['tries']} post(s) ({d.get('why', '')}). Check the bridge and the dot channel, then re-send."
+                self.alarm(m); self.alarm_dot(m)
+    def _send_again(self, rid, d):
+        import dot_protocol as P
+        lines = d["lines"]; d["tries"] = 2
+        tss = [self.post(self.channel, l) for l in lines]
+        try: v = self.verify(self.channel, tss, lines)
+        except Exception as e: v = f"NOT VERIFIED (read failed: {type(e).__name__})"
+        import dot_delivery as DD
+        d["last"] = self.clock()
+        if v.startswith("FOUND"): d.update(status="FOUND", ts=tss[0]); d.pop("lines", None); self.pending[rid] = {"ts": tss[0], "at": self.pending.get(rid, {}).get("at", self.clock())}; DD.log(rid, "FOUND", 2, self.clock())
     def feed(self, ev):
         """A message event: -> ('OK'|'NO', id) once, only from the dot's id, in the thread of that request. A bot echo, a stranger or another thread never matches."""
         if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") not in (None, "bot_message") or (ev.get("subtype") and not ev.get("bot_id")) or ev.get("user") != self.dot_id or not self.ids_ok(): return None
@@ -91,6 +128,7 @@ class DotLink:
         """One alarm (to the inspector) per request with no answer after answer_minutes. -> [ids].
         #1971 While an open P0 names the bridge, the alarms collapse: ONE per hour with a count of dot ids."""
         out = []
+        self._deliv_check()
         for k, p in self.pending.items():
             if self.clock() - p["at"] > self.cfg["answer_minutes"] * 60 and not p.get("alarmed"):
                 p["alarmed"] = True; out.append(k)
