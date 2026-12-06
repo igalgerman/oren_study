@@ -129,6 +129,7 @@ STATE_FILES = {
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
     "owner_round.json": lambda: m("owner_round").spent(NOW),
     "interaction_limit.json": lambda: m("interaction_limit").tick(tell=lambda *a: None, log=lambda *a: None, now=NOW, send=lambda *a, **k: None, fetch=lambda repo, login: (1, "no answer"), repos=["o/r"], private=lambda r: False),
+    "gitid_alarm.json": lambda: m("gitid").alarm("remote: GH007 email privacy", RUNS, lambda *a: None, now=NOW),
     "disk.json": lambda: m("diskwatch").stop_lanes_now(RUNS / "disk.json"),
 }
 
@@ -147,15 +148,18 @@ _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json ai_ready.json queue.json card.json page.json")
 _other("GAP: read inline in a long tick function, not callable alone (issue to follow)",
        "act.json ai_governor.json ai_governor_hist.json ai_governor_state.json ai_governor_usage.json answer.json approved.json askback.json "
-       "behind_fix.json beatcheck.json cases.json changed.json ci_gate.json ci_signals.json conclusions.json console.json control_sessions.json "
+       "behind_fix.json beatcheck.json changed.json ci_gate.json ci_signals.json console.json control_sessions.json "
        "control_state.json credit_budget.json dot_digest.json express_cap.json finish_alarm.json freeze.json freeze.recovered.json freeze_spans.json "
-       "game_health_weekly.json game_retro.json gh_cache.json gh_gql_alarm.json gitid_alarm.json handoff.json "
+       "game_health_weekly.json game_retro.json gh_cache.json gh_gql_alarm.json handoff.json "
        "logkey_check.json main_ci.json main_idle.json orch_wakeups.json orphans_seen.json owner_q_comments.json "
-       "owner_run_state.json owner_todo.json owner_weekly.json pc_alarm.json pc_fail.json plan.json privacy_cleanup_plan.json q.answers.json q.json "
+       "owner_todo.json owner_weekly.json pc_alarm.json pc_fail.json plan.json q.answers.json q.json "
        "qwin_flags.json qwin_nopush.json qwin_paged.json remote.json report_registry.json review_gap.json skill_usage_state.json slack_bridge_watch.json "
-       "slack_state.json starts_per_pr.json state.json tick.json toolong.json three_repos.json trial_conclusions.json trials.json usage.json "
-       "usage_alarm.json use_it_owner.json vapid_backup.json wait_checkpoint.json wait.json pass.json .meta.json "
-       "rename_backup.json roy_push.json")
+       "slack_state.json starts_per_pr.json tick.json toolong.json three_repos.json usage.json "
+       "usage_alarm.json use_it_owner.json wait_checkpoint.json pass.json "
+       "roy_push.json")
+
+_other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json .meta.json wait.json rename_backup.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 
