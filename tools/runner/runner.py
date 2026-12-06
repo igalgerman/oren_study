@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import causes, stats, owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import causes, stats, owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -2972,12 +2972,37 @@ def precheck_text(n, pr, log=None):
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
 
+def wait_note(n, kind, waits_for, state=None, model=""):
+    """#2471: a session that only waits saves its checkpoint (and a `wait_save` stat). Never raises, never blocks."""
+    try:
+        waitcp.save(n, kind, waits_for, state, model, runs=RUNS)
+        stat(n, "", "wait_save", wait=kind)
+    except Exception as e: log_line(f"wait checkpoint: {e!r}")
+
+def wait_done(n, event, rebuild=None):
+    """#2471: the event the session waited for arrived: the checkpoint is read once (rebuilt from the issue / PR when lost, else the safe step) and a
+    `wait_resume` stat is written. -> {step, model, kind, from, state}. Never raises."""
+    try:
+        plan = waitcp.on_event(n, event, runs=RUNS, rebuild=rebuild)
+        stat(n, "", "wait_resume", wait=plan["kind"], step=plan["step"], src=plan["from"])
+        return plan
+    except Exception as e:
+        log_line(f"wait resume: {e!r}"); return {"step": waitcp.SAFE_STEP, "model": "", "kind": "", "from": "default", "state": {}}
+
+def rebuild_wait(n):
+    """#2471: a lost checkpoint rebuilt from the issue's labels: parked for the owner -> parked_question, else the PR's review wait."""
+    rc, out = gh("issue", "view", str(n), "--json", "labels")
+    if rc != 0 or not out.strip(): return None      # unreadable: no guess, the safe step
+    names = [l.get("name") for l in json.loads(out).get("labels", [])]
+    return {"kind": "parked_question" if "ready-for-human" in names else "idle_review", "model": reviewer_model(names), "state": {}}
+
 def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
     """#2061: the review does not start while the `tools` check of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).
     -> "green" (finished, or unreadable: the review starts as before) or "timeout" (still pending: the review starts, as before #2061). A red check is item 1 of precheck_text."""
     sleep = sleep or poll_sleep
     max_wait_s = int(CFG.get("precheck_wait_min", 20)) * 60 if max_wait_s is None else max_wait_s
     waited = 0
+    if max_wait_s: wait_note(n, "waiting_ci", "ci", {"pr": pr})      # #2471: waiting for the tools check
     try:
         while max_wait_s:
             if ghcache.budget.level() != "normal":     # #2162: this poll loop spent the GitHub budget (up to 20 reads per review): below 40% left it does not poll, the review starts (precheck_text still reads once)
@@ -2989,6 +3014,8 @@ def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
             sleep(step_s); waited += step_s
     except Exception as e:
         log_to(log, f"[runner] #2061 #{pr}: tools wait skipped: {e!r}")
+    finally:
+        if max_wait_s: wait_done(n, {"type": "ci", "result": "done"})      # #2471
     return "green"
 
 def pr_size(text):
@@ -3531,7 +3558,9 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if not s.get("ok"):
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
                 "the orchestrator reviews the PR"), ""
+    wait_note(n, "idle_review", "verdict", {"pr": pr}, reviewer_model([]))      # #2471
     st = wait_remote(get_verdict, sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
+    wait_done(n, {"type": "verdict", "verdict": st.get("line") or ""}, rebuild=rebuild_wait)      # #2471
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
@@ -3711,6 +3740,8 @@ def park_remote(n, line):
     try:
         import owner_q; owner_q.post(f"remote-{n}", line)          # 'needs you': questions issue -> question window, panel, dashboard
     except Exception: pass
+    if waitcp.should_stop({"state": "waiting", "kind": "parked_question"}, True):      # #2471: the parked session only waits for the owner: checkpoint, the lane ends
+        wait_note(n, "parked_question", "owner_answer", {"question": line[:200]})
     tell_orchestrator(f"#{n} parked: its cloud session asks the owner: {line[:300]} - a question window asks him; "
                       f"his answer posted on #{n} resumes the session by itself (watchdog, within a minute).")
     raise Parked(f"cloud session of #{n}: {line[:200]}")
@@ -3732,6 +3763,7 @@ def resume_remote(n, answer):
     """#135: unpark a cloud issue: keep the answer for the next run (it sends it to the session), labels back, the next pass starts it."""
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     answer_file(n).write_text(json.dumps({"answer": answer}, ensure_ascii=False), encoding="utf-8")
+    wait_done(n, {"type": "owner_answer"}, rebuild=rebuild_wait)      # #2471
     set_labels(n, remove=["blocked", "ready-for-human"])
     gh("issue", "comment", str(n), "--body", redact("Runner: the owner answered; the cloud session gets the answer and the issue resumes."))
     tell_orchestrator(f"#{n} unparked: the owner answered ({answer[:200]}); the runner resumes its cloud session.")

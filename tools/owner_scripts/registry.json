@@ -1,0 +1,217 @@
+{
+ "scripts": [
+  {
+   "id": "2422",
+   "file": "2422_script_gate_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "2425",
+   "file": "2425_claude_privacy_wording.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "2055",
+   "file": "2055_trim_skills.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "1732",
+   "file": "1732_playwright_off.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "1890",
+   "file": "1890_recover_task.py",
+   "status": "pending",
+   "kind": "agent",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "1837",
+   "file": "1837_config_local.py",
+   "status": "pending",
+   "kind": "agent",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "2067",
+   "file": "2067_game_checkout_key.py",
+   "status": "pending",
+   "kind": "agent",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "1858",
+   "file": "1858_allow_rules.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "2240",
+   "file": "2240_drop_write_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "2415",
+   "file": "2415_drop_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "2091",
+   "file": "2091_dot_read_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-06T05:56:00Z"
+  },
+  {
+   "id": "1881",
+   "file": "1881_restart_all.py",
+   "status": "blocked",
+   "kind": "agent",
+   "note": "needs the other scripts first, restarts the runner"
+  },
+  {
+   "id": "2251",
+   "file": "2251_week_stop.py",
+   "status": "blocked",
+   "kind": "agent",
+   "note": "own step: a week-stop time, not part of the batch"
+  },
+  {
+   "id": "796a",
+   "file": "796_cf_token.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "796b",
+   "file": "796_game_checkout.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "862",
+   "file": "862_merge_secrets.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1607",
+   "file": "1607_owner_load.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1831",
+   "file": "1831_slack_bridge_setup.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1855",
+   "file": "1855_relay_rules.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1873",
+   "file": "1873_slack_dot_id.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1887",
+   "file": "1887_dot_approval.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1899",
+   "file": "1899_slack_dot_link.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1900",
+   "file": "1900_slack_rename.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1910",
+   "file": "1910_merge_rule_wording.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "1951",
+   "file": "1951_credit_snapshot.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "2010",
+   "file": "2010_slack_dot_channels.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "2084",
+   "file": "2084_slack_owner_channel.py",
+   "status": "done",
+   "kind": "agent",
+   "note": "old script (issue closed), registered as done"
+  },
+  {
+   "id": "2088",
+   "file": "2088_diag_key_secret.py",
+   "status": "done",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "note": "old script (issue closed), registered as done"
+  }
+ ]
+}
