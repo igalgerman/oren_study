@@ -3,7 +3,7 @@
    Revoke = set a new MCP_TOKEN secret (and redeploy): the old one is dead at once. The token is never accepted in a URL.
    Read tools: get_day_summary, get_play_log, get_progress (only whitelisted fields of the save: never the parent password, the family id or any key).
    Write tools = only what the parent panel can already do: send_message, send_reminder (set.rem), change_plan (set.pc command, same format as the panel),
-   pause_today / resume_today (set.lim.today). No delete tool. Each write is appended to set.mcpLog (newest 30; shown in the parent panel under the reminder tab).
+   pause_today / resume_today (set.lim.today; resume restores the previous value, #2330). No delete tool. Each write is appended to set.mcpLog (newest 30; shown in the parent panel under the reminder tab).
    Limits per token: MCP_RATE calls/minute (60), MCP_WRITES writes/hour (60); counters live in the worker instance. */
 const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'];
 const mcpCnt=new Map();
@@ -19,7 +19,7 @@ const MCP_TOOLS=[
  {name:'send_reminder',description:'A reminder for {{KID_NAME_EN}}: water, toilet or eat, now or in up to 60 minutes. Same as the parent panel.',inputSchema:{type:'object',properties:{kind:{type:'string',enum:MCP_REM},in_minutes:{type:'integer',description:'0-60, default 0'}},required:['kind']}},
  {name:'change_plan',description:"Change today's mission plan like the parent panel: drop/add/up/down a mission, off (a topic not today), know (he knows this level), reset (back to the regular plan) or new (a new path). 'mission' = the mission/step id for drop, add, up, down, know; the topic id for off.",inputSchema:{type:'object',properties:{op:{type:'string',enum:MCP_PLAN},mission:{type:'string'}},required:['op']}},
  {name:'pause_today',description:"Stop play for today (today's limit = what he has already played). Back to normal tomorrow, or call resume_today.",inputSchema:{type:'object',properties:{}}},
- {name:'resume_today',description:"Undo pause_today: today's limit goes back to the regular daily limit.",inputSchema:{type:'object',properties:{}}}];
+ {name:'resume_today',description:"Undo pause_today: today's limit goes back to the value it had before the first pause today (a grant stays). Error when there was no pause_today today.",inputSchema:{type:'object',properties:{}}}];
 async function mcpAuth(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');const t=env.MCP_TOKEN;
  if(!m||typeof t!=='string'||t.length<20)return null;const a=await sha(m[1]);return a===(await sha(t))?a:null;}
 async function mcpTz(env){try{const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();return r?+r.tz||0:0;}catch(e){return 0;}}
@@ -52,7 +52,10 @@ async function mcpWrite(name,a,env,tokH){if(!mcpHit('w'+tokH,+env.MCP_WRITES||60
   const day=evDay(now,await mcpTz(env)),c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:op,d:day,t:now,to:'kid',by:'ai'};if(need)c.a=a.mission;
   set.pc=[...(Array.isArray(set.pc)?set.pc:[]).filter(x=>x&&x.d===day),c].slice(-40);note=op+(need?' '+a.mission:'');}
  else if(name==='pause_today'||name==='resume_today'){const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
-  l.today=name==='pause_today'?{d:day,min:Math.floor((+((s.time||{})[day])||0)/60)}:null;}
+  /* #2330 resume puts back the EXACT value that was there before the first pause of today (kept in set.mcpPrev), once; no pause of today to undo = an error, nothing changes */
+  const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;
+  if(name==='pause_today'){if(!pv)set.mcpPrev={d:day,v:l.today===undefined?null:l.today};l.today={d:day,min:Math.floor((+((s.time||{})[day])||0)/60)};}
+  else{if(!pv)return mcpT('nothing to resume: no pause_today of today to undo',1);l.today=pv.v;delete set.mcpPrev;}}
  else return null;
  set.mcpLog=[...(Array.isArray(set.mcpLog)?set.mcpLog:[]),{t:now,tool:name,x:note.slice(0,120)}].slice(-30);
  s.setT=Math.max(now,(+s.setT||0)+1);await famWrite(env,JSON.stringify(s),await famEnforced(env));return mcpT({ok:true});}
