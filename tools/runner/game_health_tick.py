@@ -15,7 +15,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools"))
 import game_health as GH, game_health_sessions as GS, game_health_trials as TR, playlog, israel_time
 
-STEP_S, PUT_S, WINDOW_MS = 300, 3600, 36 * 3600 * 1000
+STEP_S, PUT_S, WINDOW_MS = 3600, 3600, 24 * 3600 * 1000   # #2623: hourly (was 5 min) and 24 h window (was 36 h): the production D1 rows_read quota was at 91 pct
 UNIVERSE = ROOT / "oren2" / "ci" / "universe.json"   # game-tree-optional: without the game tree there is no universe and the coverage checks are grey
 
 def load_universe():
