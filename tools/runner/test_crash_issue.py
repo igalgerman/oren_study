@@ -7,9 +7,10 @@ import crash_issue as C
 
 T0 = 1_800_000_000; H = 3600
 class Fake:
-    def __init__(s): s.filed = []; s.state = Path(tempfile.mkdtemp(prefix="ci-")) / "crash_issue.json"; s.c = {}; s.next = 700
+    def __init__(s): s.filed = []; s.comments = []; s.state = Path(tempfile.mkdtemp(prefix="ci-")) / "crash_issue.json"; s.c = {}; s.next = 700
     def file(s, title, body, labels): s.filed.append((title, body, labels)); s.next += 1; return s.next
-    def rec(s, name, exc, t): return C.record(name, exc, t, file=s.file, state_file=s.state, counts=s.c)
+    def comment(s, num, text): s.comments.append((num, text)); return True
+    def rec(s, name, exc, t): return C.record(name, exc, t, file=s.file, state_file=s.state, counts=s.c, comment=s.comment)
 
 def boom():
     raise KeyError("secret-play-detail")
@@ -35,13 +36,34 @@ assert len(f.filed) == 1
 # a watchdog reload keeps the filed mark (state file): a fresh counter still does not file again
 f2 = Fake(); f2.state = f.state
 for i in range(4): f2.rec("x_tick", E, T0 + 600 + i)
-assert f2.filed == []
-# after 24 h the same crash is filed again (the first issue was not enough)
-for i in range(3): r = f.rec("x_tick", E, T0 + 25 * H + i)
-assert len(f.filed) == 2
-# another step / another exception type = its own issue
-for i in range(3): f.rec("y_tick", E, T0 + 25 * H + 10 + i)
-assert len(f.filed) == 3 and "y_tick" in f.filed[2][0]
+assert f2.filed == [] and f2.comments == [(701, C.comment_of("x_tick", 3))][:len(f2.comments)]
+# #2487: even after 24 h the same group never files a new issue
+for i in range(3): f.rec("x_tick", E, T0 + 25 * H + i)
+assert len(f.filed) == 1 and f.comments == []
+# #2487: 3 steps with one cause = ONE issue listing 3 steps (the 1st in the issue, the others as comments); a 4th step with another cause = a 2nd issue
+g3 = Fake()
+for st_name in ("a_tick", "b_tick", "c_tick"):
+    for i in range(3): g3.rec(st_name, E, T0 + i)
+assert len(g3.filed) == 1 and [c[0] for c in g3.comments] == [701, 701], (g3.filed, g3.comments)
+assert "a_tick" in g3.filed[0][1] and "b_tick" in g3.comments[0][1] and "c_tick" in g3.comments[1][1]
+assert json.loads(g3.state.read_text())[C.sig("a_tick", E)]["steps"] == ["a_tick", "b_tick", "c_tick"]
+for i in range(5): g3.rec("b_tick", E, T0 + 100 + i)                   # an already listed step adds nothing
+assert len(g3.comments) == 2
+def boom2():
+    raise KeyError("other")
+try: boom2()
+except KeyError as e2: E2 = e2
+for i in range(3): g3.rec("d_tick", E2, T0 + 200 + i)
+assert len(g3.filed) == 2 and len(g3.comments) == 2 and "d_tick" in g3.filed[1][0], "another cause = its own issue"
+assert "boom2" in g3.filed[1][1] and "boom2" not in g3.filed[0][1]
+# same exception type at another line is another group
+assert C.sig("a", E) != C.sig("a", E2) and C.sig("a", E).startswith("KeyError @ test_crash_issue.py:")
+# a failed comment leaves no mark: the next crash adds it
+g4 = Fake()
+for i in range(3): g4.rec("a_tick", E, T0 + i)
+g4.comment = lambda *a: False
+for i in range(3): g4.rec("b_tick", E, T0 + 10 + i)
+assert g4.comments == [] and json.loads(g4.state.read_text())[C.sig("a_tick", E)]["steps"] == ["a_tick"]
 # a filing failure is retried on the next crash (not marked)
 g = Fake(); g.file = lambda *a: None
 for i in range(4): g.rec("z_tick", E, T0 + i)

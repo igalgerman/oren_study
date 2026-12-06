@@ -1,8 +1,9 @@
 """#1827 (4): an agent-owned script that keeps crashing goes to a worker lane by itself, as ONE issue. The watchdog runs its checks as steps
 (watchdog.step); a step that raises is logged (once per error per hour, #445) but nobody was told to fix it. Now the 3rd crash in a row of the
 same step files an issue through tools/file.py (P1 bug, pack lane, ready-for-agent: the runner starts it; the duplicate check there refuses an
-exact twin), at most once per step+exception type per 24 h; a success resets the count. State: counts in memory (a reload restarts the count), the
-filed marks in .runs/crash_issue.json (so a reload never files twice).
+exact twin); a success resets the count. #2487: crashes are grouped by exception type + crash site (file:line of the innermost frame): ONE issue per
+group, the crashing steps listed inside it; a later crash of the group (another step) adds a comment to that issue, never a new issue; a new group
+files a new issue. State: counts in memory (a reload restarts the count), the groups {issue, steps} in .runs/crash_issue.json (so a reload never files twice).
 Privacy (#786): the issue names the step, the exception TYPE and the crash site (file:line, function) only, never the exception text (it may
 hold play data). Never raises out of the watchdog."""
 import json, os, subprocess, sys, threading, time, traceback
@@ -12,13 +13,15 @@ HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 NOWIN = 0x08000000 if os.name == "nt" else 0       # no console window flashes (#284, test_quiet)
 FAILS = 3                       # crashes in a row before an issue
-REPEAT_S = 24 * 3600            # the same crash is filed again only after this long
 LABELS = ("P1", "bug", "ready-for-agent", "pack", "model:sonnet", "effort:high")
 _lock = globals().get("_lock") or threading.Lock()   # record() runs in a background thread, ok() in the watchdog loop: the count is changed under this lock
 _filing = globals().get("_filing") or set()
 _counts = globals().get("_counts") or {}          # kept across a watchdog reload of this module (same trick as the other modules)
 
-def sig(name, e): return f"{name}: {type(e).__name__}"
+def sig(name, e):
+    """#2487: the group of a crash = exception type + file:line of the innermost frame (never the step: 3 steps with one cause are one group)."""
+    fr = traceback.extract_tb(e.__traceback__)
+    return f"{type(e).__name__} @ {Path(fr[-1].filename).name}:{fr[-1].lineno}" if fr else f"{type(e).__name__} @ unknown"
 
 def site(e):
     """The crash site of the exception: 'file.py:LINE in function' of the innermost frame, never the message."""
@@ -37,12 +40,12 @@ def ok(name, counts=None):
     """A step that ran fine: its crash count starts again."""
     with _lock: (counts if counts is not None else _counts).pop(name, None)
 
-def title_of(name, e): return f"Watchdog step {name} keeps crashing: {type(e).__name__}"
+def title_of(name, e): return f"Watchdog step {name} keeps crashing: {type(e).__name__} at {sig(name, e).split(' @ ')[1]}"
 
 def body_of(name, e, n):
-    return (f"The watchdog step `{name}` raised `{type(e).__name__}` {n} times in a row (crash site: {site(e)}). Nothing else was told to fix it, so it is filed here "
+    return (f"The watchdog step `{name}` raised `{type(e).__name__}` {n} times in a row (crash site: {site(e)}). Steps crashing here are listed below (a later one is added as a comment). Nothing else was told to fix it, so it is filed here "
             f"by the watchdog (#1827). The exception text is left out on purpose (it may hold play data).\n\n"
-            f"## Acceptance\n\n- [ ] 1. The cause of the crash at the site above is fixed (find it from the site and the step's code in tools/runner/watchdog.py).\n"
+            f"Steps: `{name}`\n\n## Acceptance\n\n- [ ] 1. The cause of the crash at the site above is fixed (find it from the site and the step's code in tools/runner/watchdog.py).\n"
             f"- [ ] 2. A test in tools/runner/test_*.py fails before the fix and passes after it (the input that crashed the step).\n"
             f"- [ ] 3. tools CI green.\n\nOut of scope: other steps, new features.\n")
 
@@ -50,12 +53,19 @@ def file_cmd(title, body, labels):
     import main_red                                         # the ONE way to file (#956): tools/file.py, its duplicate check included
     return main_red.file_cmd(title, body, labels, root=HERE.parent.parent)
 
+def real_comment(num, text):
+    import runner as R                                      # gh writes go through R.gh (privacy scrub, #783)
+    rc, _ = R.gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{num}/comments", "-f", f"body={text}")
+    return rc == 0
+
+def comment_of(name, n): return f"Steps crashing here: also `{name}` ({n} times in a row, same exception type and crash site) (#2487)."
+
 def real_file(title, body, labels):
     import main_red
     r = subprocess.run(file_cmd(title, body, labels), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=NOWIN)
     return main_red.issue_number(r.stdout) if r.returncode == 0 else None
 
-def record(name, e, now=None, file=None, state_file=None, counts=None, log=None):
+def record(name, e, now=None, file=None, state_file=None, counts=None, log=None, comment=None):
     """One crash of step `name`. Counting is quick and happens in the caller's thread; only the FILING (a subprocess, up to 2 min) goes to a background
     thread when `file` is the real filer (so a tick never waits and no thread starts for a crash that files nothing). With an injected `file` (tests) it is
     synchronous. -> the issue number when this call filed one (synchronous mode), else None. Never raises."""
@@ -67,22 +77,29 @@ def record(name, e, now=None, file=None, state_file=None, counts=None, log=None)
         if n_now < FAILS: return None
         if file is None and os.environ.get("OREN_TEST") == "1": return None   # #2148: a test crashes steps on purpose; it never reaches the real filer (it filed #2147-#2158)
         st = _load(state_file); key = sig(name, e)
-        if now - float(st.get(key) or 0) < REPEAT_S: return None
+        g = st.get(key)
+        if isinstance(g, dict) and name in g.get("steps", []): return None     # this step is already listed in the group's issue
         if file is None:
             with _lock:
                 if key in _filing: return None                     # one filing at a time per crash
                 _filing.add(key)
-            threading.Thread(target=_file_now, args=(name, e, n_now, key, now, state_file, log), daemon=True).start()
+            threading.Thread(target=_file_now, args=(name, e, n_now, key, now, state_file, log, None, comment), daemon=True).start()
             return None
-        return _file_now(name, e, n_now, key, now, state_file, log, file)
+        return _file_now(name, e, n_now, key, now, state_file, log, file, comment)
     except Exception:
         return None
 
-def _file_now(name, e, n, key, now, state_file, log=None, file=None):
+def _file_now(name, e, n, key, now, state_file, log=None, file=None, comment=None):
     try:
+        st = _load(state_file); g = st.get(key)
+        if isinstance(g, dict) and g.get("issue"):               # known group: list this step in its issue, no new issue
+            if not (comment or real_comment)(g["issue"], comment_of(name, n)): return None   # not commented: no mark, the next crash tries again
+            g["steps"] = list(g.get("steps", [])) + [name]; _save(state_file, st)
+            if log: log(f"step {name} crashes like #{g['issue']} -> commented (#2487)")
+            return None
         num = (file or real_file)(title_of(name, e), body_of(name, e, n), list(LABELS))
         if not num: return None                                  # not filed: no mark, the next crash tries again
-        st = _load(state_file); st[key] = now; _save(state_file, st)
+        st = _load(state_file); st[key] = {"issue": num, "steps": [name], "t": now}; _save(state_file, st)
         if log: log(f"step {name} keeps crashing -> filed #{num} (#1827)")
         return num
     except Exception:
