@@ -1,0 +1,82 @@
+# #2597: working lanes N vs allowed M: one state line, under-use / over-cap warning, clear, one log line a minute. python3 tools/runner/test_lane_count.py
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import sys, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lane_count as L
+
+T = 1_800_000_000.0; M = 60
+iss = lambda n, *lb: {"number": n, "labels": list(lb)}
+
+# working = in-progress issues (local and cloud alike), never `manual` ones
+w = L.working([iss(5, "in-progress"), iss(3, "in-progress", "core"), iss(9, "manual", "in-progress"), iss(7, "ready-for-agent")])
+assert w == [3, 5], w
+# review fix 1: runs that hold no lane are not counted (post-PASS, core wait), nor the canary with its own slot; a cloud issue counts like a local one
+off = lambda n: n in (21, 22)
+w2 = L.working([iss(20, "in-progress", "cloud"), iss(21, "in-progress"), iss(22, "in-progress", "core"), iss(23, "in-progress", "canary")], off, True)
+assert w2 == [20], w2
+assert L.working([iss(23, "in-progress", "canary")], None, False) == [23]
+# express runs may go above allowed by the express limit, no further
+exi = [iss(30, "in-progress", "express"), iss(31, "in-progress", "express"), iss(32, "in-progress")]
+assert L.express_extra(exi, [30, 31, 32], 4) == 2 and L.express_extra(exi, [30, 31, 32], 1) == 1 and L.express_extra(exi, [32], 4) == 0
+ev, st = L.check({}, 3, 1, 2, "g", T, 2); assert ev is None, ev            # allowed 1 + 2 express in use: 3 is not over
+ev, st = L.check({}, 4, 1, 2, "g", T, 2); assert ev and ev["kind"] == "over"
+# 1) the state line
+assert L.state_line([3, 5], 4) == "lanes: working 2 (#3, #5), allowed 4", L.state_line([3, 5], 4)
+assert L.state_line([], 0) == "lanes: working 0 (none), allowed 0"
+# limiting factor names why
+gate = {"lanes": 1, "ci_gate": {"reason": "6 PRs waiting for CI/merge"}, "rule": "x", "why": "CI gate 3 -> 1 lanes (6 PRs waiting for CI/merge); week"}
+assert "CI gate" in L.factor(gate, 3, True) and "6 PRs waiting" in L.factor(gate, 3, True)
+assert "CI gate" not in L.factor({"lanes": 3, "rule": "r", "why": "week budget", "ci_gate": {"allowed": 3, "reason": "backlog clear (1 PRs waiting)"}}, 2, True)   # review fix 2: the gate is present but holds nothing
+assert L.factor({"lanes": 3, "auto": {"room": 0}, "why": "w", "ci_gate": {"allowed": 3, "reason": "2 PRs waiting"}}, 2, True) == "day limit used"
+assert L.factor({"lanes": 3, "rule": "r"}, 0, True) == "no ready work"
+assert L.factor({"lanes": 3}, 2, False) == "poller down"
+assert "day limit" in L.factor({"lanes": 3, "auto": {"room": 0}}, 2, True)
+assert L.factor({"lanes": 3, "rule": "week budget"}, 2, True).startswith("governor")
+# 2) under-use: N<M with ready work; warn only after 10 min; names the factor
+st = {}
+ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T); assert ev is None
+ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 9 * M); assert ev is None
+ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 10 * M)
+assert ev and ev["kind"] == "under" and "CI gate" in ev["text"] and "working 1" in ev["text"] and "allowed 3" in ev["text"], ev
+ev, st = L.check(st, 1, 3, 4, "CI gate: 6 PRs waiting", T + 11 * M); assert ev is None           # one raise per warning (the watchdog re-raises it by period)
+# cleared when N == M, once
+ev, st = L.check(st, 3, 3, 4, "x", T + 12 * M); assert ev and ev["kind"] == "clear" and "warn" not in st.get("kind", ""), ev
+ev, st = L.check(st, 3, 3, 4, "x", T + 13 * M); assert ev is None
+# under-use with no ready work is no warning
+ev, st = L.check({}, 0, 3, 0, "no ready work", T); ev, st = L.check(st, 0, 3, 0, "no ready work", T + 30 * M); assert ev is None
+# 3) over the cap: at once, and clears
+ev, st = L.check({}, 5, 3, 2, "governor", T); assert ev and ev["kind"] == "over" and "working 5" in ev["text"], ev
+ev, st = L.check(st, 3, 3, 2, "governor", T + M); assert ev and ev["kind"] == "clear"
+# under-use warning also clears when N rises to M, and when the ready work is gone
+ev, st = L.check({}, 1, 3, 4, "g", T); ev, st = L.check(st, 1, 3, 4, "g", T + 10 * M); assert ev["kind"] == "under"
+ev, st = L.check(st, 1, 3, 0, "no ready work", T + 11 * M); assert ev and ev["kind"] == "clear"
+
+# 4) the minute tick: one log line per minute with N, M, factor, ready; warn and clear each write one line; state in a file
+logs, alarms = [], []
+d = Path(tempfile.mkdtemp()); (d / "governor.json").write_text(json.dumps(gate | {"lanes": 3}), encoding="utf-8")
+issues = [iss(1, "in-progress")] + [iss(10 + i, "ready-for-agent") for i in range(4)]
+def tick(now, issues=issues): return L.tick(now, issues, d, logs.append, lambda r, s, t: alarms.append((r, t)))
+tick(T); assert len(logs) == 1 and "working 1" in logs[0] and "allowed 3" in logs[0] and "ready 4" in logs[0] and "CI gate" in logs[0], logs   # the log names the CI gate
+tick(T + 30); assert len(logs) == 1                                  # not twice in one minute
+tick(T + 10 * M); assert any("WARN under-use" in l for l in logs) and alarms and alarms[-1][0] == "LANES-COUNT" and "CI gate" in alarms[-1][1], (logs, alarms)
+n = len(alarms); tick(T + 11 * M); assert len(alarms) == n          # the standing task is raised once, not every minute
+tick(T + 20 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")])    # N == M
+assert any("CLEAR" in l for l in logs) and alarms[-1][1].startswith("CLEARED"), (logs, alarms)
+# the tick uses the runner's rule: a post-PASS run (off lane) is not counted
+logs.clear(); L.tick(T + 60 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
+# reading them failed (None) = poller down, no warning, logged
+logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
+# 5) #2614: ONE count for the governor log, alarm and panel: tick writes working.json (local + cloud split), governor.tick reads it
+import governor as G
+wc = L.read_working(d, T + 90 * M + 10); assert wc is None, wc            # poller down: unknown, never a stale number
+L.tick(T + 100 * M, [iss(1, "in-progress"), iss(2, "in-progress", "cloud"), iss(3, "in-progress", "cloud", "manual"), iss(4, "ready-for-agent")], d, logs.append, lambda *a: None)
+wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M}, wc
+assert L.read_working(d, T + 100 * M + 1000) is None                      # stale = unknown
+assert "cloud 1" in logs[-1] and "local 1" in logs[-1], logs[-1]
+e = G.entry(gate | {"lanes": 3}, T, {"n": wc["n"], "labels": wc["labels"]}); assert e["running"] == 2
+assert L.running_for_governor(d, T + 100 * M + 30, 7) == {"n": 2, "labels": [1, 2]}          # the same number the panel prints
+assert L.running_for_governor(d, T + 999 * M, 7) == {"n": 7, "labels": []}                    # unknown: fallback, never silent zero
+e = G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 2, "review": 3}, "working": 1, "labels": [9]}); assert e["running"] == 1 and e["types"]["review"] == 3, e   # #2614: pipeline runs (5) no longer the running figure
+assert G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 5}})["running"] == 5        # unknown working: old figure
+print("OK")

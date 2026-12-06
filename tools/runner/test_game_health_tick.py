@@ -46,13 +46,26 @@ def test_tick_writes_private_files_and_beat():
         assert (d / "sessions.jsonl").is_file() and (d / "conclusions.json").is_file()
         assert calls and calls[0]["from"] < calls[0]["to"]
 
-def test_tick_gate_five_minutes_and_force():
+def test_tick_gate_hourly_and_force():
+    """#2623: the production D1 rows_read quota: at most one fetch an hour (was every 5 min), force still runs."""
+    assert T.STEP_S >= 3600, T.STEP_S
     with tempfile.TemporaryDirectory() as h:
         calls = []
         T.tick(now=NOW / 1000, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)
         n = len(calls)
-        assert T.tick(now=NOW / 1000 + 120, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)["skipped"] == "gate" and len(calls) == n
-        assert T.tick(now=NOW / 1000 + 301, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200).get("ok") and len(calls) > n
+        for later in (120, 301, 1800, 3599):
+            assert T.tick(now=NOW / 1000 + later, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)["skipped"] == "gate" and len(calls) == n, later
+        assert T.tick(now=NOW / 1000 + 600, force=True, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200).get("ok") and len(calls) > n
+        n = len(calls)
+        assert T.tick(now=NOW / 1000 + 600 + 3601, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200).get("ok") and len(calls) > n
+
+def test_fetch_window_is_at_most_24_hours():
+    """#2623: the fetch asks for a narrow window (24 h, was 36 h), so each read scans fewer rows."""
+    assert T.WINDOW_MS <= 24 * 3600 * 1000, T.WINDOW_MS
+    with tempfile.TemporaryDirectory() as h:
+        calls = []
+        T.tick(now=NOW / 1000, home=h, get=fake_get(calls), uni=UNI, put=lambda *a, **k: 200)
+        assert calls and all(q["to"] - q["from"] <= 24 * 3600 * 1000 for q in calls), calls
 
 def test_failed_fetch_writes_no_beat_and_never_raises():
     with tempfile.TemporaryDirectory() as h:
@@ -60,15 +73,16 @@ def test_failed_fetch_writes_no_beat_and_never_raises():
         r = T.tick(now=NOW / 1000, home=h, get=bad, uni=UNI, put=lambda *a, **k: 200)
         assert not r["ok"] and not (Path(h) / "game_health" / "game_health.beat").exists()    # a silent job must show as a stale beat
 
-def test_failed_fetch_still_holds_the_five_minute_gate():
+def test_failed_fetch_still_holds_the_hourly_gate():
     with tempfile.TemporaryDirectory() as h:
         calls = []
         def bad(q): calls.append(q); raise OSError("down")
         T.tick(now=NOW / 1000, home=h, get=bad, uni=UNI)
         T.tick(now=NOW / 1000 + 60, home=h, get=bad, uni=UNI)
-        T.tick(now=NOW / 1000 + 200, home=h, get=bad, uni=UNI)
-        assert len(calls) == 1, calls                                                           # one try per 5 minutes, not one per 60 s watchdog tick
-        T.tick(now=NOW / 1000 + 301, home=h, get=bad, uni=UNI); assert len(calls) == 2
+        T.tick(now=NOW / 1000 + 301, home=h, get=bad, uni=UNI)
+        T.tick(now=NOW / 1000 + 3599, home=h, get=bad, uni=UNI)
+        assert len(calls) == 1, calls                                                           # one try per hour, not one per 60 s watchdog tick (#2623)
+        T.tick(now=NOW / 1000 + 3601, home=h, get=bad, uni=UNI); assert len(calls) == 2
 
 def test_no_key_and_test_mode_make_no_fetch():
     with tempfile.TemporaryDirectory() as h:

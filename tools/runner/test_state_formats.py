@@ -59,7 +59,12 @@ def _pc_tick(): m("pcload").tick([], lambda *a: None, lambda *a: None, now=NOW, 
 def _three(): m("three_repos").tick(lambda *a: None, now=NOW, gh=lambda *a, **k: (0, "[]"))
 def _main_idle(): m("main_idle").run(m("runner"), lambda *a: None, lambda *a: None, now=NOW, state_file=RUNS / "main_idle.json", read=lambda: None)
 def _credit_budget(): m("credit_watch").snapshot_tick(NOW, lambda *a, **k: None, runs=RUNS, path=RUNS / "credit_budget.json", log=lambda *a: None)
+def _pool_wait():
+    job = {"created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 600)), "started_at": None}     # a 10-min wait: decide() uses the saved streak
+    m("pool_wait").tick(NOW, lambda: [job], lambda t: None, lambda t: None, RUNS / "pool_wait.json", log=lambda *a: None)
 def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""))
+
+def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
 
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
@@ -75,6 +80,7 @@ STATE_FILES = {
     "lanes.json": _lanes,
     "stuck.json": call("stuck", "_load"),
     "canary.json": call("canary", "_load"),
+    "working.json": lambda: m("lane_count").read_working(RUNS, NOW),
     "cloudwatch.json": call("cloudwatch", "_load"),
     "console_state.json": call("console_state", "_load"),
     "console_msgs.json": call("console", "_load"),
@@ -101,6 +107,7 @@ STATE_FILES = {
     "usage_review.json": call("usage_review", "load"),
     "usage_by_entity.json": _usage_by_entity,
     "mission.json": call("mission", "load_state"),
+    "goals.json": call("goal", "load_state"),
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
     "red_stale.json": lambda: m("red_stale")._load(RUNS / "red_stale.json"),
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
@@ -121,6 +128,7 @@ STATE_FILES = {
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "core_limit.json": _core_limit,
     "core_wait.json": _read_json("core_wait.json"),
+    "pool_wait.json": _pool_wait,
     "usage_monitor.json": call("usage_monitor", "_read", "usage_monitor.json", {}),
     "usage_alarms.json": _read_json("usage_alarms.json"),
     "usage_report.json": _read_json("usage_report.json"),
@@ -143,6 +151,7 @@ STATE_FILES = {
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
     "dot_tasks.json": call("dot_reminder", "load", RUNS),
+    "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
     "owner_round.json": lambda: m("owner_round").spent(NOW),
@@ -169,6 +178,7 @@ STATE_FILES = {
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
     "main_idle.json": _main_idle,
+    "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
@@ -200,6 +210,8 @@ STATE_FILES = {
     "slack_state.json": lambda: m("console_now").dot_sync_text(NOW),
     "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
+    "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
+    "sos_starts.json": lambda: m("sos").starts(RUNS),
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -216,6 +228,7 @@ _other("static config or data shipped in the repo, not runner state",
 _other("display output, written only (nobody reads it back as state)",
        "board.json inspector_mod.json desks.json stuck_lanes.json pr_conflicts.json ai_ready.json queue.json card.json page.json")
 _other("written only, nobody reads it back as state (the dashboard/board copy it)", "pass.json")
+_other("read back with a safe default: an unreadable file counts as empty (the warning restarts, nothing breaks)", "lane_count.json")
 _other("not a file: a result key in a test, not a state file", "toolong.json")
 _other("not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check",
        "askback.json console.json tick.json q.json q.answers.json")

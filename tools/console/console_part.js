@@ -73,8 +73,10 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/todos'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  const st=u.searchParams.get('state')||'open';if(!/^(open|all)$/.test(st))return J({error:'bad request'},400);
-  return J({todos:conTodoRows(((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":'')+' ORDER BY created_at DESC LIMIT 400').all()).results)||[])});}
+  const st=u.searchParams.get('state')||'open';if(!/^(open|all|full)$/.test(st))return J({error:'bad request'},400);
+  /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
+  const q=env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos'+(st==='open'?" WHERE status='open'":st==='all'?" WHERE status='open' OR done_at>?":'')+' ORDER BY created_at DESC LIMIT 400');
+  return J({todos:conTodoRows(((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[])});}
  /* #971 safeguard: an answer that did NOT come from the owner's own tap on the card (inspector chat #803) is shown on the card for 10 min with בטל / אשר.
     The watchdog pushes it (state pending), reads the owner's tap (decision) and clears it (final|undone|closed). It never writes a question. */
  if(p==='/api/console/pending'){
@@ -242,9 +244,10 @@ const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:
 function conRows(rows){return rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]')}));}
 async function conaInit(env){if(!conaReady){if(env.DB.exec)await env.DB.exec(CONA_SQL+CON_SQL);conaReady=true;}}
 async function conQuestions(env){await conaInit(env);
- const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions ORDER BY asked_at DESC LIMIT 400').all()).results)||[];
- const trs=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos ORDER BY created_at DESC LIMIT 400').all()).results)||[];
- const now=Date.now(),raw=conRows(rows).concat(conTodoRows(trs).map(conTodoQ)).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
+ const now=Date.now(),since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
+ const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions WHERE answered_at IS NULL OR answered_at>? ORDER BY asked_at DESC LIMIT 400').bind(since).all()).results)||[];
+ const trs=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 400').bind(since).all()).results)||[];
+ const raw=conRows(rows).concat(conTodoRows(trs).map(conTodoQ)).filter(q=>q.answered_at==null||now-q.answered_at<=864e5);const v=conSortCollapse(raw,now);v.raw=raw;
  v.pending=((await env.DB.prepare("SELECT repo,key,answer,quote,at,until,decision FROM pending_answers WHERE state='pending' AND until>? ORDER BY at LIMIT 20").bind(now-36e5).all()).results)||[];return v;}
 async function conNewOtc(env){const c=conRand(24),now=Date.now();await env.DB.prepare('DELETE FROM con_otc WHERE exp<?').bind(now).run();await env.DB.prepare('INSERT INTO con_otc(hash,exp) VALUES(?,?)').bind(await conH(env,'otc',c),now+CON_OTC_MS).run();return c;}
 async function conUseOtc(env,c){if(typeof c!=='string'||c.length!==48)return false;const r=await env.DB.prepare('DELETE FROM con_otc WHERE hash=? AND exp>?').bind(await conH(env,'otc',c),Date.now()).run();return !!(r&&r.meta&&r.meta.changes===1);}

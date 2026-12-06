@@ -127,6 +127,8 @@ The dot talks in exactly two private channels. `oren-tasks` and `oren-questions`
 
 ## Pre-screen decline list (#2044)
 
+#2621: `secret` and `settings_edit` match only an ASK (a verb like show/send/paste/rotate or edit/change/update near the word), not a bare mention ("the owner owns the secrets", "is CLAUDE.md unchanged?"). The decline reason names the rule and the matched words and tells the dot to rephrase.
+
 #2231: an entry may have an `exclude` pattern; text it matches (e.g. "no credentials", "without any password or api key") is removed before the entry's `pattern` is tried, so naming a secret only to rule it out is not declined. A later answer to a pre-screen refusal is still dropped, but flagged `out:answer-after-prescreen` (never silent).
 The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `tools/runner/tiers.json` (data, case-insensitive regex per entry, edited by a human; tests: `test_relay_tiers.py` (each entry is still declined, harmless texts accepted), `test_slack_threads.py` (forwarded, not declined; corrected answer)). Words like shell, merge, approval, task, ping, status, check, delete, token alone never decline: everything not on the list is accepted and the inspector answers.
 
@@ -176,3 +178,11 @@ The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `
 - Applies to posts into the dot channels, the owner channel (owner-ask, news) and thread answers there. Topic channels, the pinned view, digests, DMs, GitHub paths (`dot_request`) and the kidname CI stay strict. Test: `tools/runner/test_slack_private.py`.
 - Slack-safe summary rule: a summary for a PRIVATE channel may include data; a summary that also goes to GitHub stays neutral (conclusions only, #786).
 - CLAUDE.md wording: owner script `tools/owner_scripts/2425_claude_privacy_wording.py [--check]` (agents do not edit CLAUDE.md).
+
+## The dot's plain messages and refused requests (#2588)
+- Cause found: the dot link swallowed EVERY message of the dot's account in the dot channels (only the lines it matched were meant to end there), so a plain question in `factory-from-dot` never reached the inspector, and a dot NACK of a `FACTORY CONFIRM` got no word back.
+- Now `dot_inbox.DotInbox`: a plain message of the dot (id verified, not edited, not a protocol line another module owns: `ROY ACK|NACK|APPROVE|CONFIRM|CODE|STATUS|REQUEST`, `FACTORY OK|NO|...`) goes to the inspector as ONE quoted-data message (`SLACK-DOT-MESSAGE`, channel and ts, the `slack_io.py reply` command). A failed hc send is retried every loop. A message the tier rules refuse (injection words) is still never forwarded (audit + TIERS ALARM as before).
+- The inspector's reply in that thread (`slack_io.py reply ... FACTORY OK|NO|INFO ...`) closes it. A question (a `?` in the text) with no reply after 10 min: ONE `DOT MESSAGE UNANSWERED (#2588)` line to the inspector naming channel and ts (never the text). State: `dot_inbox` in the bridge state.
+- A `ROY NACK` is answered once by the bridge in the dot channel: `FACTORY NOTED your NACK of <id> (duplicate|stale head|scope|refused): recorded, not an owner answer, nothing counted.` (reason word by keyword; older nacks without a reply get ONE combined line). It never counts as an owner answer and touches no gate.
+- Test: `tools/runner/test_dot_inbox.py` (a dot message replayed through the wired bridge: reaches the inspector, is closed by a reply, alarms when not; nack reply once).
+- A dot message that holds a real secret is still recorded and forwarded to the inspector as quoted data with only the secret (token/key) replaced by `[REDACTED]`; names and play data stay (#2425). It joins the `DOT MESSAGE UNANSWERED` alarm (channel and ts, never the text) (#2588).
