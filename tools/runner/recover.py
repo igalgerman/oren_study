@@ -518,7 +518,8 @@ def refresh(role, d):
         hpy = d.get("handoff_py") or "tools/runner/handoff.py"
         d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
         deadline = d["now"]() + d["wait_min"] * 60
-        while live.exists() and live.stat().st_mtime < ot and d["now"]() < deadline:
+        for _ in range(int(d["wait_min"] * 60 / 5) + 1):      # bounded by count too: a stuck clock must not loop forever
+            if not (live.exists() and live.stat().st_mtime < ot and d["now"]() < deadline): break
             say("waiting for the new handoff", force=False)
             d["sleep"](5)
     if ot is not None and live.exists() and live.stat().st_mtime < ot:

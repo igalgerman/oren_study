@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """#2396: per-role, per-model tokens kept for 7 days, with cache reads and cache-hit share; shown in the usage report in one line. Synthetic rows only."""
+import os
+os.environ["OREN_TEST"] = "1"
 import json, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
