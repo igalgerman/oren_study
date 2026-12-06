@@ -220,7 +220,7 @@ REPO_MOVE_NOTE = " The repo move (infra, game, data) has a skill: read .claude/s
 SKILL_NOTE = (" Skills (#1597): load each skill by its plugin name (mattpocock-skills:<name>); if that cannot load, load the project copy `mp-<name>` "
               "(.claude/skills/mp-<name>/SKILL.md; the skills alarm accepts the project copy as the required skill, list it in SKILLS-USED and do not write SKILL-LOAD-FAILED for the plugin name). If neither loads, put the line `SKILL-LOAD-FAILED: <name>` in your comment and do the step by hand. "
               "As its own line just before your final RESULT:/VERDICT: line put `SKILLS-USED: <short names of the skills you really loaded, comma separated>` (names only). ")
-TOKEN_NOTE = " Also run `python3 tools/runner/run_tokens.py` and put the one line it prints (`TOKENS: input=N output=N cache_read=N`) in the same comment (#2051; numbers only). "   # cloud worker + cloud reviewer only
+TOKEN_NOTE = " Also run `python3 tools/runner/run_tokens.py` and put the one line it prints (`TOKENS: input=N output=N cache_read=N`) in the same comment as your RESULT:/VERDICT:/TEST: line, as its own plain line (no code quotes), run it as your last command so the numbers are complete (#2051; numbers only; a run without it counts as unrecorded). "   # cloud worker + cloud reviewer only
 LIGHT_REVIEW = ("This is a lighter review (#1478): the PR only changes docs. Skip the code-review skill. Check only: it does what the issue's Acceptance list says, "
                 "facts and paths are right, no private data (no kid name, no play data), no unrelated changes. Keep the comment short.")
 NO_POLISH = ("This PR works off a 'Polish backlog' list: post no new polish notes (no `PASS-NOTES` except a `decided:` note); "
@@ -950,11 +950,16 @@ def ci_fix_prompt(n, names, br=None):
             + REBUILD + PC_TESTS + f"Commit, and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
+RESOLVE_KEEP = ("#2454: keep main's version of oren2/tests/run.sh and oren2/tests/budget.txt (`git checkout origin/main -- <file>`) unless the issue is about them "
+                "(a merge must never drop the `FULL=1` playthrough line after `SUITES=(...)`). Before the push run `python3 tools/runner/resolve_guard.py "
+                "--base origin/main` (add `--issue-file <file with the issue text>` when the issue is about run.sh or budget.txt): it prints `BLOCK: ...` "
+                "with the missing names and exits 1; then fix it and do NOT push until it exits 0. Never skip or disable a test to pass it. ")
+
 def resolve_prompt(n, files, br=None):
     br = br or f"lane/{n}"
     return (f"Issue #{n}: merging {br} into {BRANCH} failed because {BRANCH} moved on" + (f" (conflicting files: {', '.join(files)})" if files else "") + ". "
             f"In this worktree run `git fetch {REMOTE} && git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent, "
-            + REBUILD + PC_TESTS + "Commit, "
+            + RESOLVE_KEEP + REBUILD + PC_TESTS + "Commit, "
             f"and `{GIT_PUSH} {REMOTE} {push_ref(n, br)}`. Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "The very last line of your final message must be `RESULT: DONE` or `RESULT: STUCK <why>`.")
 
@@ -972,7 +977,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} in repo {REPO}")
     return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
-            f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + REBUILD + "Run the tests you touched, commit "
+            f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
             f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
@@ -1368,10 +1373,11 @@ def override_text(o):
 
 def override_step(gv, now):
     """Read .runs/override.json and apply it; an expired one is deleted and logged ('back to normal'). Never raises."""
-    if auto_on() and gv.get("rule") == "auto lanes": return gv      # #2412: nobody sets the lane count; an old override.json (cap 8) is ignored
     f = RUNS / "override.json"
     try: ov = json.loads(f.read_text(encoding="utf-8"))
-    except Exception: return gv
+    except Exception: ov = None
+    if auto_on() and gv.get("rule") == "auto lanes" and not (isinstance(ov, dict) and ov.get("by") == "governor_ask"): return gv      # #2412: nobody sets the lane count; an old override.json (cap 8) is ignored; #2411: only a bounded, audited governor.py cap counts
+    if ov is None: return gv
     done = False
     if isinstance(ov, dict) and ov.get("until_merged"):          # #2358: a condition-based cap: gone when its issues are closed (read from the watchdog's signal file, no gh here)
         import ci_gate
@@ -3528,7 +3534,7 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=360
     if st["state"] == "ended": raise Ended("cloud review")
     if st["state"] == "timeout":
         return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
-    note_tokens(n, "reviewer", [st.get("body") or ""])                         # #2051
+    note_tokens(n, "reviewer", (st.get("comments") or []) + [st.get("body") or ""])                       # #2051
     note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
 
@@ -3581,7 +3587,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
                 try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
                 except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
             continue
-        note_tokens(n, "tester", [st.get("body") or ""])           # #2051
+        note_tokens(n, "tester", (st.get("comments") or []) + [st.get("body") or ""])         # #2051
         return st.get("body") or st["line"], st["line"]
 
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
