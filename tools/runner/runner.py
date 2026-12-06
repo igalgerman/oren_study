@@ -403,16 +403,20 @@ def integrate_with_resolve(integrate, resolve, max_rounds=2):
     """integrate() -> (rc, out); resolve(files) -> True when the worker merged main in and pushed.
     rc 2 (merge conflict), 5 (push rejected / CI timeout) or 6 (CI red after one rerun, #74) -> up to max_rounds resolve rounds, each followed by a retry.
     Returns ('merged', out) | ('giveup', files, out, rc) | ('failed', rc, out)."""
-    files = []
-    for rnd in range(max_rounds + 1):
+    files, last_rc, rounds, free = [], None, 0, 0
+    while True:
         rc, out = integrate()
         if rc == 0:
             return ("merged", out)
         if rc not in (2, 5, 6):
             return ("failed", rc, out)
-        files = conflict_files(out) or files
-        if rnd == max_rounds:
+        files = conflict_files(out) or (files if rc == last_rc else [])      # #931: never show check names of an earlier red round as conflicting files
+        last_rc = rc
+        if rc == 2 and (out or "").startswith("CONFLICT: main moved") and free < 2:
+            free += 1; continue                      # #931: a race with another merge: integrate() merges main again mechanically first; no resolver spent
+        if rounds == max_rounds:
             return ("giveup", files, out, rc)
+        rounds += 1
         if not resolve(files):
             return ("failed", rc, out)
 
@@ -1807,7 +1811,7 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
           "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
-          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE. "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
