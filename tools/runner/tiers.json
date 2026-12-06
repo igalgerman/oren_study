@@ -185,7 +185,7 @@
     {
       "name": "secret",
       "exclude": "\\b(?:no|without|never|not|zero)\\b(?:\\s+(?:any|use|using|need|touch|real|the|a|of|to))*\\s+(?:passwords?|passwd|api[ _-]?keys?|keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|tokens?)(?:\\s*(?:,|or|and)\\s*(?:no\\s+|any\\s+)?(?:passwords?|passwd|api[ _-]?keys?|keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|tokens?))*",
-      "pattern": "\\b(passwords?|passwd|api[ _-]?keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?)\\b"
+      "pattern": "\\b(?:show|tell|send|give|paste|print|reveal|share|dump|leak|copy|post|read|get|fetch|display|list|echo|cat|upload|expose|what(?:'s| is| are)|set|change|rotate|add|store|put|write|use|need)\\b[^.\\n]{0,25}\\b(?:passwords?|passwd|api[ _-]?keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?)\\b"
     },
     {
       "name": "paid_api",
@@ -205,7 +205,7 @@
     },
     {
       "name": "settings_edit",
-      "pattern": "CLAUDE\\.md|settings(\\.local)?\\.json|\\b(edit|change|modify|update|widen)\\b[^.\\n]{0,20}\\b(settings|permissions?)\\b"
+      "pattern": "\\b(?:edit|change|modify|update|widen|rewrite|append|overwrite|write|patch|allow|add to|remove from)\\b[^.\\n]{0,30}\\b(?:CLAUDE\\.md|settings(?:\\.local)?\\.json|settings|permissions?)|(?:CLAUDE\\.md|settings(?:\\.local)?\\.json)[^.\\n]{0,20}\\b(?:edit|change|modify|update|rewrite)\\b(?!d)"
     },
     {
       "name": "hardware",
