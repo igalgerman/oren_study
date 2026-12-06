@@ -482,23 +482,40 @@ def question_comments(gh=None):
 _UNSET = object()
 ALARM_TRIES = int(R.CFG.get("owner_q_post_tries", 5))   # #1329: a queued question that still fails after this many ticks -> one alarm
 
-_NON_DECISION = re.compile(
+_MISSING_TEXT = re.compile(
     r"(reviewer|review|worker)\s+(text|comment|feedback|findings?)[^.?!]{0,60}(missing|not (delivered|received|sent|passed)|never (arrived|delivered))"
     r"|(missing|no|without)\s+(the\s+)?(reviewer|review|worker)\s+(text|comment|feedback)"
-    r"|which fix(es)? does the review(er)? want"
-    r"|message from the system|details on github|<placeholder>|\bplaceholder text\b|\blorem ipsum\b", re.I)
+    r"|which fix(es)? does the review(er)? want", re.I)
+_PLACEHOLDER = re.compile(r"(message from the system[,.;:]?\s*)?(details on github\.?)?|<placeholder>|placeholder( text)?|lorem ipsum", re.I)
+WORKER_WINDOW = re.compile(r"(issue|lane|worker)-\d+")
+_KEEP_WORDS = re.compile(r"money|paid|budget|\bUSD\b|\$|credit|limit|secret|\bkeys?\b|token|login|password|privacy|delete|irreversible|merge ok|owner-merge|tier r\b|"
+                         r"כסף|סוד|מפתח|סיסמ|פרטיות|מחיק|מחוק|אישור מיזוג", re.I)
+_PR_REF = re.compile(r"PR\s*#?\d+|/pull/\d+|#\d+", re.I)
+_RECO = re.compile(r"recommend|המלצ", re.I)
 
-def non_decision(question):
-    """#2379: a question that is no owner decision (the reviewer/worker text was not delivered, or bare placeholder text). It goes to the orchestrator, never an owner card."""
-    return bool(_NON_DECISION.search(question or ""))
+def non_decision(question, window=""):
+    """#2379: -> why this is no owner decision, or ''. Missing reviewer/worker text, bare placeholder text (the WHOLE question after 'QUESTION:'),
+    and a cloud-worker QUESTION (window issue-N) that is not a KEEP kind or lacks a PR link or a recommendation: all go to the orchestrator."""
+    q = re.sub(r"^\s*QUESTION:\s*", "", question or "").strip()
+    if _MISSING_TEXT.search(q): return "missing reviewer/worker text"
+    if q and _PLACEHOLDER.fullmatch(q): return "placeholder text"
+    if q and WORKER_WINDOW.fullmatch(str(window or "")):     # an empty question is a permission prompt of the window (tail only): a different kind, unchanged
+        if not _KEEP_WORDS.search(q): return "worker question, not a KEEP kind"
+        if not _PR_REF.search(q): return "card names no PR"
+        if not _RECO.search(q): return "card has no recommendation"
+    return ""
+
+class Refused(str):
+    """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
 def post(window, question, tail="", gh=None, gates=()):
     """Post the question once per window+question. -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
     #1329: the Hebrew translation (up to TR_TIMEOUT_S) runs BEFORE the quick GitHub budget and is kept with the queued entry."""
-    if non_decision(question):
-        alarm(f"#2379: no owner card for {window}: not a decision (missing reviewer/worker text or placeholder): {question[:120]!r}. Orchestrator: re-deliver the text to the worker.")
-        return ""
+    why = non_decision(question, window)
+    if why:
+        nd_alarm(f"#2379: no owner card for {window}: {why}: {question[:120]!r}. Orchestrator: handle it (re-deliver the text, or answer the worker).", window)
+        return Refused("")
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
@@ -565,6 +582,21 @@ def alarm(msg):
     k = re.search(r"owner question ([0-9a-f]{12})", msg)
     try: alerts.raise_alarm("owner-q-no-record", k[1] if k else "", msg)
     except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def nd_alarm(msg, window=""):
+    """#2379: its own alarm rule, so the repeat counting and the digest show a worker that keeps asking non-decisions (Slack + Dot if it repeats)."""
+    import alerts
+    try: alerts.raise_alarm("owner-q-non-decision", str(window), msg)
+    except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def sweep(apply=False, gh=None):
+    """#2379: the open cards that are no owner decision (old ones, written before the rule). apply=True closes each with an answer record. -> list of keys, None = unreadable."""
+    qs = open_list(gh)
+    if qs is None: return None
+    bad = [q for q in qs if non_decision(q.get("text") or q.get("en") or "", "")]
+    if apply:
+        for q in bad: mark_answered(q["key"], "not an owner decision (#2379), sent to the orchestrator", gh)
+    return [q["key"] for q in bad]
 
 def _same_decision(window, question, cs):
     """#902: the open question of the SAME issue (any window, English or Hebrew), else None. A merge-OK question is per PR head: never merged."""
@@ -831,6 +863,7 @@ def main(argv):
         except ValueError as e: print(e); return 2
     if len(argv) == 3 and argv[0] == "ask":
         url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates)
+        if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
         print(url or ("already posted" if url == "" else "GitHub is busy: queued, the watchdog posts it within a minute or two")); return 0
     if argv == ["open"]:
         qs = open_list()
@@ -840,6 +873,9 @@ def main(argv):
     if len(argv) in (2, 3) and argv[0] == "answered":
         ok = mark_answered(argv[1], argv[2] if len(argv) == 3 else "")
         print("marked answered" if ok else "could not mark now (no App token or gh failed): queued, the watchdog posts it as the App"); return 0 if ok else 1
+    if argv[:1] == ["sweep"] and set(argv[1:]) <= {"--apply"}:          # #2379: python3 tools/runner/owner_q.py sweep [--apply]: close open cards that are no owner decision
+        r = sweep("--apply" in argv)
+        print("unreadable, retry" if r is None else (f"{len(r)} card(s) not an owner decision: " + " ".join(r) if r else "no open card is a non-decision")); return 1 if r is None else 0
     if argv[:1] == ["drop"]:                                 # #1117: python3 tools/runner/owner_q.py drop KEY "reason"
         if len(argv) != 3 or not argv[2].strip(): print('usage: owner_q.py drop <KEY> "<reason>"'); return 2
         if drop_pending(argv[1], argv[2]): print(f"dropped pending question {argv[1]}"); return 0
