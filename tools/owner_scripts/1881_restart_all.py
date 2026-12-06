@@ -9,6 +9,7 @@ Rules: backup first (outside the repo, path printed); change nothing if somethin
 Run from the repo root: python3 tools/owner_scripts/1881_restart_all.py [--check]"""
 import argparse, json, os, shutil, signal, subprocess, sys, time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
 # name -> (state file under .runs, how to read the pid, script of the process, args to start it)
 PROCS = {
@@ -120,7 +121,7 @@ def main(check=False, root=None, runs=None, backup_dir=None, remote=None, starte
             if name == "watchdog": (runs / PROCS[name][0]).unlink(missing_ok=True)   # its lock holds the old pid; the new loop takes the file itself
             started[name] = (starter(root, name), clock())
     except Exception as e:
-        print(f"Stopped half-way ({type(e).__name__}: {e}). Undo/finish: start what is not running (python3 tools/runner/<script>), state files saved in {bak}"); return 2
+        print(f"Stopped half-way ({type(e).__name__}: {e}). Undo/finish: start what is not running ({_py.cmd("tools/runner/<script>")}), state files saved in {bak}"); return 2
     mt = git(root, "log", "-1", "--format=%ct", "HEAD")[1]
     mts = int(mt) if mt.isdigit() else 0
     for name, (pid, at) in started.items():

@@ -7,6 +7,8 @@ Rules: backup first (outside the repo, print the path); change nothing if someth
   no flags = the owner's real run.
 Run from the repo root: python3 tools/owner_scripts/<name>.py [--check]"""
 import argparse, sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print (config owner_python), never `python3`
 
 def main(check=False):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
@@ -14,7 +16,7 @@ def main(check=False):
     if check:
         print("CHECK: would back up X, change Y. Nothing changed."); return 0
     # 2. backup first, print its path; 3. the change; 4. print "Undo: ..."
-    print("Done. Undo: ...")
+    print("Done. Undo: " + _py.cmd("tools/owner_scripts/<name>.py --undo"))   # next-step/undo lines always go through _py.cmd (#2431)
     return 0
 
 def parse(argv):

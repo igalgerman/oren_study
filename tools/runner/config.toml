@@ -50,6 +50,7 @@ merge_ok_hold = true            # #1259: a PR waiting for the owner's merge-OK i
 worktree_prefix = "C:/work/Oren_study/wt-"
 bash = "C:/Program Files/Git/bin/bash.exe"   # Git Bash (not WSL's bash)
 extra_path = "/c/work/Oren_study/bin"        # python3 shim
+owner_python = "C:/Users/97254/miniforge3/python.exe"   # #2431: the python the owner scripts print in next-step/undo lines (`python3` is the broken Store alias on this PC)
 main_checkout = "C:/work/Oren_study/a"   # fast-forwarded after each integrate and every sync_minutes by the watchdog
 sync_minutes = 1   # #1877: every watchdog tick
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off

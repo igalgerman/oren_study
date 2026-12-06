@@ -10,10 +10,11 @@ If the bot lacks a scope (groups:write to create, groups:read to list), nothing 
 Run from the repo root: python3 tools/owner_scripts/2084_slack_owner_channel.py [--check]"""
 import argparse, json, os, re, shutil, sys, time, urllib.parse, urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
 NAME = "factory-owner"      # PREFIX "factory-" (tools/runner/slack_bridge.py) + "owner"
 FILE = "owner_channel"
-SELF = "python3 tools/owner_scripts/2084_slack_owner_channel.py"
+SELF = _py.cmd("tools/owner_scripts/2084_slack_owner_channel.py")
 USER = r"[UW][A-Z0-9]{6,}"
 
 def folder():      # the same private folder as the dot channels script (one place decides it)
