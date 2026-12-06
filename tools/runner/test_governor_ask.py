@@ -16,13 +16,13 @@ def ov():
     except OSError: return None
 
 # synthetic usage: week 40 %, 80 h left, need 0.7 %/h, 6 lanes allowed, 2 running
-gv = {"lanes": 6, "stop": False, "week_pct": 40, "hours": 80, "need": 0.7, "b": 0.3, "fit": False, "why": "core", "rule": "core plan", "core_lanes": 6, "ci_gate": None}
+gv = {"lanes": 6, "stop": False, "week_pct": 40, "hours": 80, "need": 0.7, "c": 99, "reserve": 0, "b": 0.3, "fit": False, "why": "core", "rule": "core plan", "core_lanes": 6, "ci_gate": None}
 G.log_decision(gv, T - 60, {"labels": [11, 12], "types": {"new": 2}}, None, RUNS)
 (RUNS / "governor.json").write_text(json.dumps({**gv, "week_projected": 97.0}), encoding="utf-8")
 
 rc, out = run(["status"])
 assert rc == 0, out
-for want in ("6 allowed", "2 running", "week 40%", "80 h left", "needs 0.70%/h for 99%", "cap: none", "reason: core plan"):
+for want in ("6 allowed", "2 running", "week 40%", "80 h left", "needs 0.70%/h for lanes (target 99%: (99 - 40) / 80 h = 0.74%/h in all", "cap: none", "reason: core plan"):
     assert want in out, (want, out)
 assert G.hourly(T, RUNS).startswith("lanes 2 running, 6 allowed"), G.hourly(T, RUNS)
 assert G.hourly(T, RUNS) in out                                   # the hourly line IS the first line of status
