@@ -34,8 +34,9 @@ def queued(runs):
 def take(runs, n):
     (_q(runs) / f"{n}.json").unlink(missing_ok=True)
 
-def write_state(runs, pid, nums, now=None):
-    try: _state(runs).write_text(json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time())}), encoding="utf-8")
+def write_state(runs, pid, nums, now=None, started=None):
+    """started = when this poller process began (#2595: the watchdog compares it with the code on disk)."""
+    try: _state(runs).write_text(json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time()), "started": int(started or time.time())}), encoding="utf-8")
     except OSError: pass
 
 def clear_state(runs, pid):
@@ -69,6 +70,20 @@ def stopped(runs, n):
 def clear_stop(runs, n):
     (Path(runs) / str(n) / "lanes_stop").unlink(missing_ok=True)
 
+def _restart(runs): return Path(runs) / "lanes_restart"
+
+def request_restart(runs, pid):
+    """#2595: the watchdog asks poller `pid` (older than the code on disk) to exit once its running lanes finish; it takes no new pick meanwhile."""
+    try: _restart(runs).write_text(str(int(pid)), encoding="utf-8")
+    except OSError: pass
+
+def restart_asked(runs, pid):
+    """-> True when a restart was asked for this pid. A request for another (dead) poller is dropped."""
+    try: want = int(_restart(runs).read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError): return False
+    if want == pid: return True
+    _restart(runs).unlink(missing_ok=True); return False
+
 def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
     sleep(s - clock() % s or s)
@@ -79,6 +94,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     pid = pid or os.getpid()
     start = start or (lambda fn: threading.Thread(target=fn, daemon=True).start())
     running, served, idle_since = set(), 0, clock()
+    began = clock()
     lock = threading.Lock()
     retried = set()
     def lane(issue):
@@ -88,27 +104,30 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             if n not in retried:             # #1195: old and new modules mixed by a reload: not the issue's fault, run it again once
                 retried.add(n)
                 with lock: running.discard(n)
-                write_state(runs, pid, set(running), clock()); queue(runs, issue); return
+                write_state(runs, pid, set(running), clock(), began); queue(runs, issue); return
             res = f"BLOCKED: lanes error {e!r}"
         except Exception as e: res = f"BLOCKED: lanes error {e!r}"
         with lock: running.discard(n)
-        write_state(runs, pid, set(running), clock())
+        write_state(runs, pid, set(running), clock(), began)
         done(n, res)
     while True:
-        for issue in queued(runs):
+        draining = restart_asked(runs, pid)         # #2595: on old code: no new pick, exit once the running lanes finish
+        for issue in ([] if draining else queued(runs)):
             n = int(issue["number"])
             with lock:
                 if n in running: continue           # its earlier run is still ending (a #364 stop): start it after that
                 running.add(n)
             take(runs, n)
             clear_stop(runs, n); served += 1
-            write_state(runs, pid, set(running), clock())
+            write_state(runs, pid, set(running), clock(), began)
             start(lambda i=issue: lane(i))
         with lock: busy = bool(running)
-        write_state(runs, pid, set(running), clock())
+        write_state(runs, pid, set(running), clock(), began)
+        if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
+            _restart(runs).unlink(missing_ok=True); clear_state(runs, pid); return served
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
             clear_state(runs, pid)
             if not queued(runs): return served      # a pick that arrived while we stopped keeps us going
-            write_state(runs, pid, set(), clock()); idle_since = clock()
+            write_state(runs, pid, set(), clock(), began); idle_since = clock()
         sleep(step_s)

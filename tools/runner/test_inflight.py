@@ -175,3 +175,69 @@ write("zz_g_top", "def run(:\n", 9)
 g = r.fresh_group(G, logs.append)
 assert g[0].log_line(1) == "new" and "not reloaded yet" in logs[-1], logs
 print("ok #1195 group reload")
+
+# ---- #2591: a module the reloaded one imports (ghauth with remote) reloads in the same pull ----
+write("zz_h_auth", "def apply(cmd): return 'old'\n")
+write("zz_h_remote", "import zz_h_auth\ndef sh(): return zz_h_auth.apply('x')\n")
+import zz_h_auth, zz_h_remote
+for _m in (zz_h_auth, zz_h_remote): _m._loaded_mtime = r._file_mtime(_m)
+assert r.reload_closure([zz_h_remote]) == [zz_h_remote]            # nothing changed: just the root
+write("zz_h_auth", "def apply(cmd, cfg=None): return 'new'\n", 5)  # the pull changes the signature ...
+write("zz_h_remote", "import zz_h_auth\ndef sh(): return zz_h_auth.apply('x', cfg=1)\n", 5)   # ... and its caller
+cl = r.reload_closure([zz_h_remote])
+assert [m.__name__ for m in cl] == ["zz_h_auth", "zz_h_remote"], cl   # dependency first, both
+g = r.fresh_group(cl, logs.append)
+assert g[-1].sh() == "new", "remote and ghauth reload together"
+# only the dependency changed: it still comes along with the root
+write("zz_h_auth", "def apply(cmd, cfg=None): return 'newer'\n", 9)
+assert [m.__name__ for m in r.reload_closure([zz_h_remote])] == ["zz_h_auth", "zz_h_remote"]
+# a forced reload reloads even when nothing changed
+r.fresh_group(r.reload_closure([zz_h_remote]), logs.append)
+n0 = len(logs); r.fresh_group([zz_h_auth, zz_h_remote], logs.append, force=True)
+assert len(logs) == n0 + 1, logs
+# the crash handler: one retry after a full reload, then blocked
+_src = Path(r.__file__).read_text(encoding="utf-8")
+assert "n not in _MISMATCH_RETRIED" in _src and "fresh_remote(force=True)" in _src
+print("ok #2591 closure reload + one retry")
+
+# ---- #2591 review: stamp gap + forced full reload ----
+write("zz_i_auth", "def apply(cmd): return 'old'\n")
+write("zz_i_remote", "import zz_i_auth\ndef sh(): return zz_i_auth.apply('x')\n")
+import zz_i_auth, zz_i_remote
+for _m in (zz_i_auth, zz_i_remote): _m._loaded_mtime = r._file_mtime(_m)   # both stamped when the runner imports them
+write("zz_i_auth", "def apply(cmd, cfg=None): return 'new'\n", 5)            # a pull changes both before any fresh_remote() call
+write("zz_i_remote", "import zz_i_auth\ndef sh(): return zz_i_auth.apply('x', cfg=1)\n", 5)
+assert r.fresh_group(r.reload_closure([zz_i_remote]), logs.append)[-1].sh() == "new"
+# nothing changed: force still brings every local import
+assert [m.__name__ for m in r.reload_closure([zz_i_remote], force=True)] == ["zz_i_auth", "zz_i_remote"]
+assert [m.__name__ for m in r.reload_closure([zz_i_remote])] == ["zz_i_remote"]
+assert "stamp_closure([_budget, ghcache, remote])" in Path(r.__file__).read_text(encoding="utf-8")   # stamped at import
+assert "reload_closure([budget, ghcache, remote], force=force)" in Path(r.__file__).read_text(encoding="utf-8")
+print("ok #2591 stamp gap + forced closure")
+
+# ---- #2591 re-review: every closure module is stamped at import, not a hand-kept list ----
+import issue_rest, pr_read, doublework, scrub
+for _m in (issue_rest, pr_read, doublework, scrub, r.ghauth, r.remote):     # the real runner import stamped them all
+    assert getattr(r._FRESH.get(_m.__file__, _m), "_loaded_mtime", None) is not None, _m.__name__
+# a dependency no list names (like issue_rest) changes together with remote: both reload
+write("zz_j_issue", "def read(): return 'old'\n")
+write("zz_j_remote", "import zz_j_issue\ndef rest(): return zz_j_issue.read()\n")
+import zz_j_issue, zz_j_remote
+zz_j_remote._loaded_mtime = r._file_mtime(zz_j_remote)                       # only the root stamped by hand ...
+r.stamp_closure([zz_j_remote])                                               # ... the closure stamp reaches the dependency
+assert zz_j_issue._loaded_mtime == r._file_mtime(zz_j_issue)
+write("zz_j_issue", "def read(cfg=None): return 'new'\n", 5)
+write("zz_j_remote", "import zz_j_issue\ndef rest(): return zz_j_issue.read(cfg=1)\n", 5)
+cl = r.reload_closure([zz_j_remote])
+assert [m.__name__ for m in cl] == ["zz_j_issue", "zz_j_remote"], cl
+assert r.fresh_group(cl, logs.append)[-1].rest() == "new"
+# the live case of the review: issue_rest and remote both newer -> both in the reload
+_ir = r._FRESH.get(issue_rest.__file__, issue_rest); _rm = r._FRESH.get(r.remote.__file__, r.remote)
+_old = (_ir._loaded_mtime, _rm._loaded_mtime)
+try:
+    _ir._loaded_mtime -= 10; _rm._loaded_mtime -= 10
+    import budget
+    names = [m.__name__ for m in r.reload_closure([budget, r.ghcache, r.remote])]
+    assert "issue_rest" in names and names.index("issue_rest") < names.index("remote"), names
+finally: _ir._loaded_mtime, _rm._loaded_mtime = _old
+print("ok #2591 closure stamped at import (issue_rest with remote)")

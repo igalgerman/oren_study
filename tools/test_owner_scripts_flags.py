@@ -1,7 +1,7 @@
 """#1673: EVERY script in tools/owner_scripts/ (new ones are picked up by the glob) has a real --check (changes nothing, exit 0)
 and refuses an unknown flag with exit 2 before any change. Run in a temp copy of the repo skeleton; compares a snapshot before/after.
 Run: python3 tools/test_owner_scripts_flags.py"""
-import shutil, subprocess, sys, tempfile
+import os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPTS = sorted(p for p in (HERE / "owner_scripts").glob("*.py") if not p.name.startswith("_"))  # _name.py = helper module of a script, not a script
@@ -11,7 +11,7 @@ assert any(p.name == "TEMPLATE.py" for p in SCRIPTS), "the template must exist"
 def snap(root): return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and "__pycache__" not in p.relative_to(root).parts and ".git" not in p.relative_to(root).parts}
 
 def run(tmp, script, *flags):
-    return subprocess.run([sys.executable, "-B", str(tmp / "tools" / "owner_scripts" / script.name), *flags], cwd=tmp, capture_output=True, text=True, timeout=60)
+    return subprocess.run([sys.executable, "-B", str(tmp / "tools" / "owner_scripts" / script.name), *flags], cwd=tmp, capture_output=True, text=True, timeout=60, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})  # #2224: no .pyc from child processes either
 
 for s in SCRIPTS:
     tmp = Path(tempfile.mkdtemp(prefix="t1673-"))
