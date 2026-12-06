@@ -66,7 +66,11 @@ def line(m, now):
             + ("" if m.get("waiting") is None else " | " + __import__("waitcp").line(m["waiting"]))      # #2471
             + ("" if "wasted" not in m else " | " + __import__("wasted").text(m["wasted"])))      # #1756: dead / stuck / restarted runs
 
-def tick(tell=print, now=None, enabled=True):
+def to_private(rid, text):
+    """#2493 the finished report goes to the PRIVATE dot channel through the outbox op `report` (what `slack_io.py report --id --text --as inspector` queues; the bridge refuses a channel that is not the private allow-listed one, #2440). Queue only, no wait."""
+    import slack_io; slack_io.queue_as({"op": "report", "id": rid, "text": text}, "inspector")
+
+def tick(tell=print, now=None, enabled=True, report=None):
     """Watchdog hook: at most once a day. -> the line, or None (off, not due, or any error: never raises, changes nothing else)."""
     if not enabled: return None
     now = now or time.time()
@@ -93,6 +97,8 @@ def tick(tell=print, now=None, enabled=True):
         with open(RUNS / "usage_report.txt", "a", encoding="utf-8") as f: f.write(text + "\n")
         (RUNS / "usage_report.json").write_text(json.dumps({"at": now}), encoding="utf-8")
         tell(text)
+        try: (report or to_private)(f"usage-report-{int(now // DAY)}", text)      # #2493 once per report (the tick runs once a day); a failure never stops the report
+        except Exception: pass
         return text
     except Exception: return None
 
