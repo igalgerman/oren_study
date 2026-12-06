@@ -716,9 +716,11 @@ def app_why():
     """#2634: why the App post cannot be written, for the alarm and the owner card: the missing token says what the owner must add."""
     try: last = [l for l in LOG.read_text(encoding="utf-8").splitlines() if "post_app" in l][-1]
     except Exception: last = ""
-    if "no App token" in last or not last: return "no App token on this PC: owner card 'put the App token on the PC': run tools/owner_run.py 2634_app_token (script asks for the token itself, never in chat)"
+    if not last or "failed" not in last: return "the last App post did not fail: the record waits for the next flush"
+    if "no App token" in last: return "no App token on this PC: owner card 'put the App key on the PC': run tools/owner_run.py (the script asks for the path of the .pem file, never the key in chat)"
     return "token present, the post failed: " + last[-120:]
 
+# #2634: a queued record leaves pending_answers after flush_pending posts it; the PC chat record then drops out and the GitHub record keeps the gate open.
 def queue_answer(n, text, now=None):
     s = _state(); p = s.setdefault("pending_answers", [])
     if not any(x.get("n") == n and x.get("text") == text for x in p): p.append({"n": n, "text": text, "at": time.time() if now is None else now})

@@ -18,7 +18,7 @@ assert not any("FAKEFAKE" in x for x in msgs), "the key is never printed"
 assert m.main(home=h, ask=lambda p: 1 / 0, out=out) == 0, "already there = nothing asked"
 assert m.main(check=True, revoke=True, home=h, out=out) == 0 and (h / "app.pem").exists()
 assert m.main(revoke=True, home=h, out=out) == 0 and not (h / "app.pem").exists(), "no backup before = revoke deletes"
-(h / "app.pem").write_text("-----BEGIN PRIVATE KEY-----\nOLD\n"); (h / "app.pem").write_text("old, not a key")   # an unexpected old file is backed up, then replaced
+(h / "app.pem").write_text("old, not a key")   # an unexpected old file is backed up, then replaced
 assert m.main(home=h, ask=ask, out=out) == 0 and list((h / "backups" / "2634_app_token").glob("*.pem")), "backup first"
 assert m.main(revoke=True, home=h, out=out) == 0 and (h / "app.pem").read_text() == "old, not a key", "revoke restores the backup"
 r = subprocess.run([sys.executable, str(SCRIPT), "--force"], capture_output=True, text=True)

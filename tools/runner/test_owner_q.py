@@ -1030,7 +1030,8 @@ OQ.CHAT_STATE.write_text("[1]", encoding="utf-8"); assert OQ.local_chat() == {};
 # the alarm / card says why and what the owner adds
 _l, OQ.LOG = OQ.LOG, Path(tempfile.mkdtemp(prefix="al-")) / "owner_q.log"
 OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 failed rc=1: 'no App token: not posting under another login (#800)'\n", encoding="utf-8")
-w = OQ.app_why(); assert "no App token" in w and "2634_app_token" in w, w
+w = OQ.app_why(); assert "no App token" in w and "owner_run.py (" in w and ".pem" in w and "2634_app_token" not in w, w
 OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 failed rc=1: 'HTTP 403 rate limit'\n", encoding="utf-8")
-assert "token present" in OQ.app_why() and "rate limit" in OQ.app_why(); OQ.LOG = _l
+assert "token present" in OQ.app_why() and "rate limit" in OQ.app_why()
+OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 ok\n", encoding="utf-8"); assert "did not fail" in OQ.app_why(); OQ.LOG = _l
 print("ok owner_q #2634 local chat gate + alarm reason")
