@@ -53,4 +53,5 @@ reg = json.loads((HERE / "owner_scripts" / "registry.json").read_text())["script
 assert e["file"] == SCRIPT.name and e["secret"] is True and e["kind"] == "owner-only" and e["reason"] == "secret" and e["status"] == "pending"
 seed = [x for x in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text()) if x.get("issue") == 2635][0]
 assert 1 <= len(seed["steps_he"]) <= 3 and seed["check"] == "cf-read-token" and all(re.search(r"[א-ת]", s) for s in seed["steps_he"])
+assert not any(s.split("ואז ")[-1].startswith("python3") or ": python3" in s or s.startswith("python3") or "python3 " in s for s in seed["steps_he"]), "#2431: python3 is the broken Store alias on the PC"
 print("ok #2635 owner script (cf read token) + d1 meter")

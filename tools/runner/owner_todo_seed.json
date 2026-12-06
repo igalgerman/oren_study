@@ -470,9 +470,9 @@
  "issue": 2635,
  "title_he": "לשמור את טוקן הקריאה בלבד של Cloudflare במחשב (מד D1)",
  "steps_he": [
-  "בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/2635_cf_read_token.py --check",
+  "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2635_cf_read_token.py --check",
   "אם נראה בסדר: להריץ בלי --check ולהדביק את הטוקן (לא מוצג)",
-  "בדיקה: python3 tools/d1_meter.py מדפיס שורה אחת; ללחוץ עשיתי"
+  "בדיקה: C:\\Users\\97254\\miniforge3\\python.exe tools/d1_meter.py מדפיס שורה אחת; ללחוץ עשיתי"
  ],
  "check": "cf-read-token",
  "kind": "step"
