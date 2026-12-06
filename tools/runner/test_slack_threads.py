@@ -263,10 +263,15 @@ assert fl2 == ["out:answer-after-prescreen"], "#2231 the dropped answer after a 
 br.handle(RQ("rq-neg1", "design only, no credentials and no real data, synthetic tests", "64.9"))
 assert not br.roy["rq-neg1"].get("prescreen") and any("id rq-neg1" in t for _, t in hc), "#2231 a text that only excludes credentials is not declined: it reaches the inspector"
 assert br.outbox({"op": "answer", "id": "rq-neg1", "verdict": "ok", "by": "inspector"}) == "answered" and slack.posts[-1][1].startswith("FACTORY OK rq-neg1"), "#2231 its owner-approved answer is posted"
+# #2453 a bridge with its own home never reads asks from the default home (a stray due ask there sent an extra reminder: flaky CI when tests share the default home)
+_oh_old = os.environ.get("OREN_HOME"); _oh = tempfile.mkdtemp(prefix="stray-home-"); os.environ["OREN_HOME"] = _oh
+import ask_registry as _AR; _AR.new(aid="dq-stray", now=1.0); assert _AR.load()["asks"]["dq-stray"]["state"] == "open"
 # a failed hc send or a failed Slack post is retried by the loop, not lost
 br2, hc2, slack2, _ = wired(lambda: clk[0], fail_send=1); br2.handle(RQ("rq-ret1", "retry me", "70.1")); assert hc2 == []
 br2.flush(); assert len(hc2) == 1 and "id rq-ret1" in hc2[0][1]; br2.flush(); assert len(hc2) == 1, "sent once"
 slack2.fail = 1; br2.outbox({"op": "answer", "id": "rq-ret1", "verdict": "ok", "by": "inspector"}); assert [t for _, t, _ in slack2.posts] == ["FACTORY ACK rq-ret1"]; br2.flush(); assert [t for _, t, _ in slack2.posts] == ["FACTORY ACK rq-ret1", "FACTORY OK rq-ret1"]; br2.flush(); assert len(slack2.posts) == 2      # #2076 the receipt went out before the failing post
+assert _AR.load()["asks"]["dq-stray"]["sent"] == 0 and not any("dq-stray" in t for _, t in hc2), "#2453 the default home's ask was not touched"
+os.environ.pop("OREN_HOME") if _oh_old is None else os.environ.__setitem__("OREN_HOME", _oh_old)
 # no answer in N minutes: one alarm to the inspector
 br3, hc3, slack3, _ = wired(lambda: clk[0]); br3.handle(RQ("rq-slow", "x", "71.1")); hc3.clear(); clk[0] += 4 * 3600 + 60; br3.flush(); br3.flush()
 assert len([t for _, t in hc3 if "ROY NO ANSWER" in t]) == 1, "one alarm"
