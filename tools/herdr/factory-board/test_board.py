@@ -366,6 +366,31 @@ class Install(unittest.TestCase):
         game = next((p["name"] for p in b["projects"] if p["kind"] == "game"), None)
         if game: self.assertEqual(by[7], game)
         self.assertEqual(by[8], b["projects"][0]["name"])
+    # ---- #2645: one lane count everywhere, express lanes named, over-cap alarm with the reason
+    def _lanes3(self, n_express, working=(2619, 2626, 2642), local=()):
+        op = [{"number": n, "title": f"t{n}", "labels": [{"name": "in-progress"}] + ([{"name": "express"}] if i < n_express else [])} for i, n in enumerate(working)]
+        files = {"gh_cache.json": {"ts": NOW, "open": op, "prs": []}, "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}}
+        if local: files["lanes.json"] = {"at": NOW, "issues": list(local)}
+        return mk(files)
+    def test_2645_three_working_lanes_show_three_rows_and_one_count(self):
+        orig = B._config_table; B._config_table = lambda: {"express_lanes": 4}
+        try: b = B.build(self._lanes3(2, local=(2619,)), NOW)
+        finally: B._config_table = orig
+        self.assertEqual([r["n"] for r in b["running"]], [2619, 2626, 2642])
+        self.assertEqual(b["lanes"]["issues"], [2619, 2626, 2642])
+        p = b["plan"]; self.assertEqual((p["busy"], p["allowed"], p["express"], p["warn"]), (3, 2, 1, False))   # 3 working = allowed 2 + express 1
+        self.assertFalse([a for a in b["alarms"] or [] if a["name"] == "LANES OVER"])
+    def test_2645_over_the_cap_raises_one_alarm_with_the_reason(self):
+        orig = B._config_table; B._config_table = lambda: {"express_lanes": 4}
+        try: b = B.build(self._lanes3(0), NOW)
+        finally: B._config_table = orig
+        self.assertTrue(b["plan"]["warn"])
+        over = [a for a in b["alarms"] if a["name"] == "LANES OVER"]
+        self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"]); self.assertIn("allowed 2", over[0]["why"])
+    def test_2645_a_pr_waiting_on_ci_row_is_marked_ci(self):
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
+        b = B.build(mk({"gh_cache.json": gh}), NOW)
+        self.assertEqual(b["running"][0]["state"], "ci")
     def test_1413_history_snapshots_are_kept_and_capped(self):
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
         for i in range(B.HIST_MAX + 5): B.write(d, d / "board.json", NOW + i * B.HIST_EVERY_S)
