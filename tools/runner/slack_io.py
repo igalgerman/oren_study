@@ -182,7 +182,7 @@ def _write_result(rid, d):
             if time.time() - f.stat().st_mtime > 3600: f.unlink()
     except OSError: pass
 
-def queue_wait(item, role):
+def queue_wait(item, role, fail="NOT VERIFIED"):
     """#2074 queue a write and wait for the bridge's read-back: print FOUND (channel, ts, link) -> 0, or NOT VERIFIED (+ why) -> 3. Never just 'queued'."""
     rid = f"{int(time.time() * 1000)}-{os.getpid()}"
     queue_as({**item, "rid": rid}, role)
@@ -193,7 +193,7 @@ def queue_wait(item, role):
     try: f.unlink()
     except OSError: pass
     if d and d.get("status") == "FOUND": print(f"FOUND channel={d.get('channel')} ts={d.get('ts')} {d.get('link')}"); return 0
-    print("NOT VERIFIED: " + (d.get("why") if d else "no answer from the bridge in time (is it running? the item may still be posted later)") + " (nothing proves the owner or the dot can see it)"); return 3
+    print(fail + ": " + (d.get("why") if d else "no answer from the bridge in time (is it running? the item may still be posted later)") + " (nothing proves the owner or the dot can see it)"); return 3
 
 def _outbox():
     items = []
@@ -262,6 +262,7 @@ def make_bridge(conf, send=_hc_send, msgs=None, topics=None, st=None, names=None
     if names and conf.dot_id and conf.bot_id and conf.dot_channel:      # #1857/#2010 dot link: only with both ids and the private factory-to-dot id
         br.dot = T.DotLink(lambda ch, t: msgs.post(ch, t), conf.dot_id, conf.bot_id, st, alarm=lambda m: br.send("inspector", m), channel=conf.dot_channel, clock=clock, p0_open=bridge_p0_open)
         br.dot.log = lambda l: br.outlog(l)      # #1959
+        br.dot.verify = lambda ch, tss, lines: DP.verify(br, ch, tss, lines); br.dot.alarm_dot = lambda m: msgs.post(conf.dot_channel, m)      # #2626 read back; the alarm is posted INTO the dot channel (br.send serves only the inspector pane)
         if not br.dot.ids_ok(): br.dot = None; _flag("dot:ids-missing")
     else: _flag("dot:ids-missing")
     if names and conf.dot_channel and not conf.dot_from_channel: _flag("dot:from-channel-missing")      # #2010 the dot would have nowhere to ask or report
@@ -400,8 +401,7 @@ def main(argv):
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0
     if a.cmd == "dot":
-        queue_as({"op": "dot", "text": a.text}, a.role)
-        print("queued"); return 0      # #2439 the bridge registers the ask under its dq- id when it queues the request
+        return queue_wait({"op": "dot", "text": a.text}, a.role, fail="FAILED")      # #2626 posted now, read back: FOUND or FAILED, never only queued (#2439 the bridge registers the ask under its dq- id)
     if a.cmd == "topic" and a.op == "dot-public": return dot_public(a.check)
     if a.topic not in B.ALLOWED_TOPICS: print("topic not on the allow-list: " + ", ".join(B.ALLOWED_TOPICS)); return 2
     if a.cmd == "post": return queue_wait({"op": "post", "topic": a.topic, "text": a.text}, a.role)

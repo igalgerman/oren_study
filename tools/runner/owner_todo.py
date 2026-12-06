@@ -9,6 +9,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   slack-owner-channel (#2084: the id file owner_channel of the private factory-owner channel exists)
   slack-dot-channels (#2010: the private slack folder holds the ids of both dot channels, factory-to-dot and factory-from-dot, made by the owner script)
   drop-key-stored (#2420: the marker file in the private folder exists)
+  cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -155,6 +156,11 @@ def run_check(check, repo, ctx):
             return None if p.returncode or not p.stdout.strip().isdigit() else since > int(p.stdout.strip())
         if name == "drop-key-stored":  # #2420: the marker file that 2415_drop_key.py writes exists
             return (Path(__import__("playlog").HOME) / "drop_key_stored").is_file()   # the private data folder, as tools/playlog.py
+        if name == "cf-read-token":  # #2635: the file the owner script saves holds something that looks like a token (the value is never read out)
+            import re as _re
+            try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()
+            except OSError: return False
+            return bool(_re.match(r"^[A-Za-z0-9_\-]{20,}$", v))
         if name == "repo-exists":
             rc, d = ctx.gh(f"repos/{repo}")
             return True if not rc and isinstance(d, dict) else None if rc and d is not None else False
