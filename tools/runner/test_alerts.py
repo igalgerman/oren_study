@@ -90,7 +90,10 @@ print("test_alerts: ok")
 told.clear(); W.R.CFG["alert_repeat_minutes"] = 180
 W._alarm.update(last=0.0, sent={}); W.alarms_once = lambda now: ["PR #31 quiet"]; W.load_finish_state = lambda: {}
 W.pick_alarms = lambda al, sent, fin, f, now: (al, sent, fin); W.save_finish_state = lambda f: None
+import dot_digest; slack_sent = []; dot_digest.slack_post = lambda run, t: slack_sent.append(t) or True   # #2453: never the real Slack post (it waited 25 s per call)
+W.nightly_ci_tick = lambda now=None: None   # #2453: no GitHub read in this test (test_nightly_ci_watch.py)
 W.alarm_tick(); assert len(told) == 1 and told[0].startswith("IDLE ALARM"), told
+assert len(slack_sent) == 1 and slack_sent[0].startswith("IDLE ALARM"), slack_sent   # the idle alarm also goes to Slack + Dot (#2329)
 W._alarm["last"] = 0.0; W.alarm_tick(); assert len(told) == 1, told                  # identical IDLE ALARM merged
 n = W.alarm("WAITING-REVIEW", "prs-7", "WATCHDOG (#225): you are idle while PRs wait for review: #7"); assert n == "told"
 n = W.alarm("WAITING-REVIEW", "prs-7", "WATCHDOG (#225): you are idle while PRs wait for review: #7"); assert n == "suppressed"

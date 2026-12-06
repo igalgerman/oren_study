@@ -85,6 +85,8 @@ ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
+pool_wait_p90_min = 5            # #2468: job wait p90 (minutes) over this ...
+pool_wait_for_min = 30           # ... for this many minutes -> ONE alarm (Slack dot + orchestrator, no owner tag; pool_wait.py)
 # progress_quiet_hours = "23-7"   # #891: local hours with no no-progress alarm (default: none)
 canary_minutes = 360             # #538: at most one canary run (canary.py) per this many minutes (#1218: 60 -> 360)
 usage_cuts_3 = true             # #1218 break-glass: false = the old canary 60 min, desk ping 12 h and governor steps on any trigger

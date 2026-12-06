@@ -138,3 +138,8 @@ A.RUNS.mkdir(parents=True, exist_ok=True); A.LOCK_FILE.write_text("x"); slept.cl
 try: assert A.token(CFG, now=NOW, post=bad_post, sign=fake_sign, sleep=slept.append) == "" and slept == [], f"tick waited for the mint lock: {slept}"
 finally: ghcache._TICK.cap = None; A.LOCK_FILE.unlink()
 print("ok #1148: tick never waits for the mint lock")
+# #2033: apply() hands the caller's loaded cfg to token() (no config.toml re-parse per gh call); active() is gone (unused)
+_got = []; _rt = A.token; A.token = lambda cfg=None, **k: _got.append(cfg) or "t"
+try: A.apply(["gh", "x"], {"PATH": "x"}, cfg=CFG)
+finally: A.token = _rt
+assert _got == [CFG] and not hasattr(A, "active")

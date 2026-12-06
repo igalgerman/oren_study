@@ -1859,6 +1859,7 @@ print("ok core wait (#277)")
 assert r.integrate_failure(6, "CI RED\ntests") == "CI red: tests"
 assert r.integrate_failure(4, "no open PR for issue #12") == "merge step failed: no open PR for issue #12"
 assert r.integrate_failure(7, "CI green but `gh pr merge` failed: GraphQL: Head branch was modified") == "CI green but `gh pr merge` failed: GraphQL: Head branch was modified"
+assert r.integrate_failure(8, "HEAD MOVED after the review: abc1234 has new commits") == "head moved again after the re-review (exit 8): HEAD MOVED after the review: abc1234 has new commits"   # #2033
 assert r.integrate_failure(3, "") == "merge step failed (exit 3, no output)"
 assert "integrate.sh exit" not in _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 _int = _src.split("def integrate():", 1)[1].split("def resolve(", 1)[0]
