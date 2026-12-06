@@ -299,3 +299,12 @@ js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").rea
 assert "WHERE answered_at IS NULL OR answered_at>?" in js and "WHERE status=\\'open\\' OR done_at>?" in js, "conQuestions reads every row"
 assert "st==='all'?\" WHERE status='open' OR done_at>?\"" in js, "state=all is not bounded"
 print("ok")
+# #2634: app-key-present = the file named by github_app_key is a PEM private key (fake value)
+import ghauth as _GA
+_ak = Path(tempfile.mkdtemp(prefix="ak-")) / "app.pem"; _cf0 = _GA._cfg
+_GA._cfg = lambda: {"github_app_id": 1, "github_app_installation_id": 2, "github_app_key": str(_ak)}
+assert T.run_check("app-key-present", "o/a", ctx()) is False, "no file: missing"
+_ak.write_text("junk"); assert T.run_check("app-key-present", "o/a", ctx()) is False, "not a key"
+_ak.write_text("-----BEGIN RSA PRIVATE KEY-----\nFAKE\n"); assert T.run_check("app-key-present", "o/a", ctx()) is True
+_GA._cfg = lambda: {}; assert T.run_check("app-key-present", "o/a", ctx()) is False, "App not configured"
+_GA._cfg = _cf0
