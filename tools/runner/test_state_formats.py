@@ -218,7 +218,7 @@ STATE_FILES = {
 OTHER = {}
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
-       "actions.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
+       "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl")
 _other("lock or heartbeat file: its content is not read",

@@ -485,6 +485,7 @@ class Bridge:
             def note(ch, th, text, ts): rec.append((ch, ts, text, th)); return ts      # (channel, ts, text, thread ts or None)
             if o_post: self.post = lambda ch, text: note(ch, None, text, o_post(ch, text))
             if o_reply: self.reply = lambda ch, th, text: note(ch, th, text, o_reply(ch, th, text))
+        self._dot_rid = ""
         try: r = self._outbox(item)
         except Exception as e:
             self.outlog(f"out {op} {topic} failed {type(e).__name__}")
@@ -492,8 +493,18 @@ class Bridge:
             raise
         finally: self.post, self.reply = o_post, o_reply
         self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else ""))
+        if rid and op == "dot": self._prove_dot(rid, self._dot_rid); return r      # #2626 proof = the read-back of every part
         if rid: self._prove(rid, [] if r == "queued" else rec, f"not posted ({r}: waiting for a rate-limit token, nothing sent yet)" if r == "queued" else f"not posted ({r})")      # a queued item sent nothing: an older waiting post may have gone out, it is not proof for this one
         return r
+
+    def _prove_dot(self, rid, did):
+        """#2626 FOUND only when every part of the dot request was read back; else the reason (never the text)."""
+        d = (self.dot.deliv.get(did) if self.dot is not None and did else None) or {}
+        if d.get("status") == "FOUND": r = {"status": "FOUND", "channel": self.dot_channel, "ts": d.get("ts"), "link": f"https://slack.com/app_redirect?channel={_id(self.dot_channel)}&message_ts={_ts(d.get('ts'))}"}
+        else: r = {"status": "NOT VERIFIED", "why": (d.get("why") or "not posted yet (rate limit or refused)") + f" (id {did or 'none'}; it is retried once and alarmed)"}
+        self.outlog(f"proof {rid} {r['status']}")
+        try: self.result(rid, r)
+        except Exception: self.flag("out:result-write-failed")
 
     def _prove(self, rid, rec, why_none):
         """#2074 read every write back from Slack: FOUND (channel, ts, link) or NOT VERIFIED (+ why). Never raises, never logs the text."""
@@ -541,7 +552,11 @@ class Bridge:
                 self.tiers.bind(r["action_id"], ts); self.tiers.pending[r["action_id"]]["channel"] = ch; return "queued"
             if op == "dot":                                                     # #1857 a request for the dot: queued, posted top-level by flush()
                 if self.dot is None: self.flag("dot:ids-missing"); return "refused"
-                rid = self.dot.request(item.get("text") or ""); self.save()
+                rid = self.dot.request(item.get("text") or ""); self._dot_rid = rid
+                if rid and item.get("rid"):      # #2626 the CLI waits: post now (rate limit permitting), the read-back verdict is its proof
+                    try: self.dot.flush()
+                    except Exception: self.flag("dot:flush-now-failed")
+                self.save()
                 if rid:
                     try: import ask_registry; ask_registry.new(aid=rid, now=self.clock(), home=self.home)      # #2439 tracked under the id the dot sees (REQ dq-...)
                     except Exception: self.flag("ask_registry:failed")
