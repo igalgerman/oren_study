@@ -2286,6 +2286,7 @@ def local_lanes_now(is_busy, local=None):
 def refusal_pauses(error, runs=None, now=None):
     """#293 (14:52): a cloud start that failed with no output while the PC is busy was the PC: it sets no cloud pause."""
     if (error or "").startswith("LIMIT:"): return False   # #1425: one issue's start limit never pauses cloud starts for the others
+    if (error or "").startswith("TOOLONG:") or "command line is too long" in (error or "").lower(): return False   # #2543: one issue's prompt, not the cloud
     if "name_taken" in (error or ""): return False        # #1364: a same-named local window, not a cloud refusal
     pcload.local_failure(error, runs or RUNS, now)       # #1144
     return not pcload.pc_not_cloud(error, pcload.busy(runs or RUNS, now))
@@ -4960,7 +4961,7 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n) or remote.toolong_skipped(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:
