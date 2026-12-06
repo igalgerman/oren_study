@@ -11,6 +11,7 @@ Lesson of the first real run (5 Dec): the deploy succeeded but the old 5 min wai
 After the run restart the factory (tools/owner_scripts/1881_restart_all.py) so running processes read the variable."""
 import argparse, importlib.util, json, re, secrets, sys, time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 _s = importlib.util.spec_from_file_location("owner2091", Path(__file__).resolve().parent / "2091_dot_read_key.py")
 B = importlib.util.module_from_spec(_s); _s.loader.exec_module(B)      # the same Cloudflare helpers (token, http, redeploy, backup): one tested copy
 NAME = "DROP_WRITE_KEY"
@@ -110,17 +111,17 @@ def main(check=False, revoke=False, call=None, dispatch=None, probe=None, gen=No
     st, d = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: {"type": "secret_text", "value": key}}}}})
     if st != 200: out("Could not set the secret (HTTP %s%s). Nothing changed." % (st, B.err_text(d))); return 1
     if not B.redeploy(dispatch or B.dispatch_deploy, lambda: live("PUT", "/api/drop/selftest-2240", {"x-drop-key": key}, "selftest-2240") == 200, wait, tries, out):
-        out("The secret is set but the redeploy did not finish. The key was NOT stored. Undo: python3 tools/owner_scripts/2240_drop_write_key.py --revoke (then run again)."); return 2
+        out("The secret is set but the redeploy did not finish. The key was NOT stored. Undo: " + _py.cmd("tools/owner_scripts/2240_drop_write_key.py --revoke") + " (then run again)."); return 2
     bad = verify(live, key)
-    if bad: out("VERIFY FAILED: %s. The key was NOT stored. Undo: python3 tools/owner_scripts/2240_drop_write_key.py --revoke" % bad); return 2
+    if bad: out(("VERIFY FAILED: %s. The key was NOT stored. Undo: " + _py.cmd("tools/owner_scripts/2240_drop_write_key.py --revoke") + "") % bad); return 2
     out("Verified on the live site (synthetic test document written, deleted, refused without the key).")
     bad = store(key, home, get, put, env_path, out)
     if bad:
-        out("STORE FAILED: %s. The key is lost (never printed). Undo: python3 tools/owner_scripts/2240_drop_write_key.py --revoke, then run again." % bad); return 2
+        out(("STORE FAILED: %s. The key is lost (never printed). Undo: " + _py.cmd("tools/owner_scripts/2240_drop_write_key.py --revoke") + ", then run again.") % bad); return 2
     bad = verify(live, get())
-    if bad: out("The stored value fails the live test: %s. Undo: python3 tools/owner_scripts/2240_drop_write_key.py --revoke" % bad); return 2
-    out("OK: the drop key is made, live-tested and stored. Restart the factory so running processes read it: python3 tools/owner_scripts/1881_restart_all.py")
-    out("Undo / revoke: python3 tools/owner_scripts/2240_drop_write_key.py --revoke (also removes the stored variable)")
+    if bad: out(("The stored value fails the live test: %s. Undo: " + _py.cmd("tools/owner_scripts/2240_drop_write_key.py --revoke") + "") % bad); return 2
+    out("OK: the drop key is made, live-tested and stored. Restart the factory so running processes read it: " + _py.cmd("tools/owner_scripts/1881_restart_all.py") + "")
+    out("Undo / revoke: " + _py.cmd("tools/owner_scripts/2240_drop_write_key.py --revoke") + " (also removes the stored variable)")
     return 0
 
 def _backup(home, have):

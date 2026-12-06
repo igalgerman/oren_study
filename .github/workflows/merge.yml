@@ -1,6 +1,6 @@
 # #862 merge in GitHub Actions: when review, tests and gates are in, merge the PR here, not on the owner's PC.
 # Runs tools/runner/merge.py --pr <n> (or --issue <n> after an owner answer): the SAME rules as the runner (tools/runner/merge_rules.py +
-# runner.merge_block): VERDICT PASS for the head, TEST: PASS for T1+, tests green, not draft / no-automerge / blocked / owner-merge
+# runner.merge_block): VERDICT PASS for the head, TEST: PASS for T2+, tests green, not draft / no-automerge / blocked / owner-merge
 # (unless the owner's merge-OK for this head), owner gate open, trusted authors only (#800). Squash merge pinned to the head (--match-head-commit).
 # Only when tools/runner/config.toml says merge_where = "actions" (default "pc": this workflow ends green after one cheap step and merges nothing).
 # The merge uses a GitHub App token: a merge made with GITHUB_TOKEN does not start the push workflows (tests + deploy on main).
