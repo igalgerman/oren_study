@@ -1195,11 +1195,11 @@ import usage_alarms as _UA
 _fl = [{"at": _now - (104 - i) * 900, "week": 1 + i * 0.3, "pct": None, "reset": "R2", "wlanes": [1, 18, 3, 10, 2, 14][i % 6], "busy": 4} for i in range(105)]   # #1654: 26 h of samples (the projection is a 24 h slope)
 _f1 = r.burn_fit(_fl, _now); assert _f1["fit"] and 1.1 < _f1["b0"] < 1.3 and _f1["b"] == r.GOV["b"], _f1
 _g1 = r.governor(_ux(8, 163), _fl, _now, {"stale_s": 900}, busy=4, ready=9)
-assert _g1["week_projected"] is not None and _g1["week_projected"] > 100 and _g1["b0"] > 1.1 and _g1["week_slope"] == "24 h slope", _g1
+assert _g1["week_projected"] is not None and _g1["week_projected"] > 100 and _g1["b0"] > 1.1 and _g1["week_slope"] == "8 h slope", _g1
 _gs = r.governor(_ux(8, 163), _fl[-24:], _now, {"stale_s": 900}, busy=4, ready=9); assert _gs["week_projected"] is None, _gs      # 6 h of samples: no slope, never the 6 h fit
 assert "week ->" in r.governor_text(_g1)
 _a1 = dict((n, t) for n, t, _ in _UA.evaluate({**_g1, "week_reset": _now + 163 * 3600}, 4, _fl, _now, {})[0])
-assert "OVERUSE" in _a1 and "24 h slope" in _a1["OVERUSE"], _a1
+assert "OVERUSE" in _a1 and "8 h slope" in _a1["OVERUSE"], _a1
 # #1654: a day with NO worker lane but review/test/resolve runs: base burn is the chat share (0.10 %/h), the stage runs (0.4 %/h each) are not booked as base
 _sg, _wv = [], 10.0
 for _i in range(25):

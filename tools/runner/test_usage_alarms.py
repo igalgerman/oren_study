@@ -4,7 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 os.environ["OREN_TEST"] = "1"
 import json, sys
 import usage_alarms as U, pace as _P0
-_P0.SLOPE_H = 24      # #2579: these #1654/#1384 cases are shaped for a 24 h slope; the 8 h default is tested in test_slope_window.py
+_P0._cfg_span = lambda: 24 * 3600      # #2579: these #1654/#1384 cases are shaped for a 24 h slope; the 8 h default is tested in test_slope_window.py
 
 T0 = 1_800_000_000; H = 3600
 reset = T0 + 50 * H

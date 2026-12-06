@@ -50,7 +50,7 @@ def projected(hist, week_pct, week_reset, now, span=DAY):
     burn = sum(max(0, b["week"] - a["week"]) for a, b in zip(rows, rows[1:]))      # a drop = reset, ignored
     return week_pct + burn / hours * max(0.0, (week_reset - now) / 3600)
 
-SLOPE_MIN_H = 22.0              # #1654: a projection needs a slope over about a day (a 6 h fit of whole-point samples made a false 131%); 22 h of samples inside the 24 h window count as "24 h" (the samples are not exactly on the hour)
+SLOPE_MIN_H = 22.0              # (#2579: scaled by span/24 h, so an 8 h window accepts 7.3 h of samples on purpose)              # #1654: a projection needs a slope over about a day (a 6 h fit of whole-point samples made a false 131%); 22 h of samples inside the 24 h window count as "24 h" (the samples are not exactly on the hour)
 
 SLOPE_H = 8                     # #2579: the default slope window in hours (config usage_slope_h): the recent slope, not the whole burst of the day
 
@@ -66,8 +66,8 @@ def _cfg_span():
     except Exception: return slope_span()
 
 def slope_projection(hist, week_pct, week_reset, now, span=None, min_h=None):
-    """pure (#1654): the week % at the reset if the burn of the last `span` s (24 h) continues -> (percent, name of the slope) or (None, '').
-    The 24 h slope is used when the samples (since the last weekly reset) cover at least `min_h` hours; else (None, ''): the caller says there is no
+    """pure (#1654): the week % at the reset if the burn of the last `span` s (the configured window, 8 h by default) continues -> (percent, name of the slope) or (None, '').
+    The slope of the configured window (usage_slope_h, default 8 h; `span`) is used when the samples (since the last weekly reset) cover at least `min_h` hours; else (None, ''): the caller says there is no
     slope yet. Never a fit over fewer hours."""
     if week_pct is None or week_reset is None or week_reset <= now: return None, ""
     span = span or _cfg_span()
