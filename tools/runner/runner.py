@@ -1321,7 +1321,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
           "week_projected": None, "week_slope": None}
     try:
         import pace as _pace
-        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654: a slope over 24 h, never the 6 h fit; None = no slope yet
+        gv["week_projected"], gv["week_slope"] = _pace.slope_projection(hist, wk, wreset, now)      # #1654/#2579: a slope over the configured window (usage_slope_h, 8 h), never the 6 h fit; None = no slope yet
         gv["week_slope"] = gv["week_slope"] or None
     except Exception: pass
     return week_gate(gv, g, stalled_5h(usage, hist) if mode == "5h+week" else False)
@@ -1817,7 +1817,9 @@ ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the
           "(2) run `python3 tools/test_projects.py` (no hard-coded repo name, read it from projects.toml); "
           "(2b, #2061) a change under tools/: run the static CI rules yourself and fix them before the PR: `python3 tools/test_localcfg_readers.py` (config.toml read without localcfg), "
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
-          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE. "
+          "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
+          "(6, #2026) run `python3 tools/run_tool_tests.py` (or the whole suite the files you changed belong to) and fix every red test, also one that only your pin or config change broke; "
+          "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -5001,7 +5003,7 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n) or remote.toolong_skipped(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:

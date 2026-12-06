@@ -43,11 +43,19 @@ def pace_alarm(hist, now, target_h, hours=3, hi=1.5, lo=0.5):
     except Exception: return ""
     return ""
 
-def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split=""):
+def _cloud_estimated():
+    """#2579: True when the last usage table counts cloud runs by the run-minute proxy (the split's coverage says cloud). Never raises."""
+    try:
+        import usage_split; return bool(((usage_split.load() or {}).get("coverage") or {}).get("cloud"))
+    except Exception: return False
+
+def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=False):
     """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix.
     live = (ready issues, busy lanes, lanes) read now from GitHub/lanes (#1067): IDLE uses ONLY this, never the governor file (a stuck pass leaves it stale); None = no IDLE."""
     out, st = [], dict(st or {})
     sp = f" {split}." if split else ""          # #1306: how much of the burn is the system's own and how much is outside it
+    est = " Cloud runs are estimated by run-minutes (proxy), not measured." if estimated else ""      # #2579
+    sp += est
     mode = gv.get("mode")
     if mode and st.get("mode") and mode != st["mode"] and "none" not in (mode, st["mode"]):
         out.append(("PLAN CHANGED", f"The usage buckets changed: {st['mode']} -> {mode}. Fix: none needed, the governor re-plans by itself (info only)", True))
@@ -141,7 +149,7 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
         try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")
         except OSError as e: log(f"usage alarms not saved: {e!r}")
         return []
-    found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split)
+    found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split, estimated=_cloud_estimated())
     texts, sent = due(found, d.get("sent", {}), now)
     try:
         RUNS.mkdir(exist_ok=True)

@@ -186,7 +186,7 @@ assert "inspector" not in {r["entity"] for r in c4off}, c4off
 import usage_split as SP
 clean = {f"2026-11-{20 + i}": [1000.0, 5.0] for i in range(4)}                 # four days with no outside use: 200 units per week point
 assert SP.units_per_pct(clean) == (200.0, 4) and SP.units_per_pct({"a": [1000, 1.0]}) == (None, 0)          # a day under MIN_BURN teaches nothing
-assert SP.units_per_pct({"a": [1000, 5.0], "b": [500, 5.0]}) == (200.0, 2)                                 # the day with MOST units per point wins (least outside use)
+assert SP.units_per_pct({"a": [1000, 5.0], "b": [500, 5.0]}) == (150.0, 2)                                 # #2579: the MEDIAN of the days, not the max
 assert SP.units_per_pct({}, override=123) == (123.0, None) and SP.units_per_pct({"a": [1000, 5.0]}, override=0) == (200.0, 1)
 parts = [("orchestrator", 1000, False), ("orchestrator/sub:Explore", 200, False), ("#7 local", 100, False), ("#9 worker", 200, True), ("other", 400, False), ("other/sub:agent", 100, False)]
 sp = SP.compute(parts, 15.0, 200.0, 4, {"orchestrator", "inspector"})
