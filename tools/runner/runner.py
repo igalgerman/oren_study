@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import causes, stats, owner_order, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -67,7 +67,7 @@ OWNER_ORDER = "owner-order"      # #1860: an order the owner gave himself: first
 def queue_key(i):
     """#1860: owner-order first; #437: express, then P0 (any tier), then tier 1 < 2 < 3, then bug, then P1..P3, then oldest."""
     l = i["labels"]; p = priority_of(l)
-    return (OWNER_ORDER not in l, "express" not in l, p != 0, AI_ORDER.get(i.get("number"), 10**6), tier_of(l), "bug" not in l, p, i["createdAt"])    # #707: the AI governor's order sits after express/P0
+    return (fast_path.NOW not in l, OWNER_ORDER not in l, "express" not in l, p != 0, AI_ORDER.get(i.get("number"), 10**6), tier_of(l), "bug" not in l, p, i["createdAt"])    # #707: the AI governor's order sits after express/P0
 
 MODEL_IDS = {"haiku": "haiku", "sonnet": "sonnet", "opus": "opus", "fable": "claude-fable-5-2"}
 _MODEL_RANK = ["haiku", "sonnet", "opus", "fable"]
@@ -349,7 +349,11 @@ def glass_ok(labels, glass):
     """#1261: True when an express issue may use the extra lane / start on a stop: glass None = every express issue (old rule), else it must carry a break-glass label from config; the canary always counts (its own lane, #450)."""
     return "express" in labels and (glass is None or "canary" in labels or bool(set(glass) & set(labels)))   # canary: always its own lane (#450); stop_filter still keeps it out on a stop
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0):
+def fast_ok(labels):
+    """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
+    return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
+
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -361,7 +365,9 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #1337: hold(labels) -> True = this ready issue waits now (far ahead of the daily pace: normal work); it takes no slot, so urgent work gets it.
     #1624: tester(n) -> True = a reviewed PR (resume step merge) that only waits for its read-only tester: it takes no lane slot and starts even when all are busy.
     #910: canary_slot = 1 reserves one lane for the canary (label canary), outside the normal lanes and outside the express lanes: a running canary holds
-    no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary."""
+    no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary.
+    #2596: fast_lanes = extra slots for the fast path (labels fast-path / owner-now, runner and tooling work only): such an issue starts at once even when
+    every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot."""
     open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     can_free = 0
@@ -369,6 +375,10 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         can_free = max(0, canary_slot - sum("canary" in i["labels"] for i in active))
         active = [i for i in active if "canary" not in i["labels"]]
     core_running = max(core_held, sum(lane_of(i["labels"]) == "core" for i in active))
+    fast_free = 0
+    if fast_lanes > 0:                                                  # #2596: the fast path has its own slot(s), outside the governor count
+        fast_free = max(0, fast_lanes - sum(fast_ok(i["labels"]) for i in active))
+        active = [i for i in active if not fast_ok(i["labels"])]
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
@@ -377,6 +387,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     if hold: ready = [i for i in ready if not hold(i["labels"])]
     free = [i for i in ready if tester and tester(i["number"])]       # #1624
     chosen += free
+    if fast_free > 0:                                                   # #2596: fast path first (owner-now before fast-path), in its own slot(s)
+        for i in [i for i in sorted(ready, key=queue_key) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
     for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], active, lanes=max_parallel):   # #437: express, P0, tier, bug, P1..P3, oldest; #1228: then about half game, half infra
@@ -1454,11 +1466,11 @@ def core_waiting(issues, gv, core_held_n=0):
     hold = None
     if gv.get("pace_far"):
         import pace
-        hold = lambda labels: not pace.urgent(labels)
+        hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     off = {i["number"] for i in pool if "in-progress" in i["labels"] and off_lane(i["number"])}
     big = 10 ** 6
-    free_ = {i["number"] for i in select(pool, big, big, EXPRESS, core_held_n, BREAK_GLASS, off, hold, None, CANARY_SLOT)}
-    lim = {i["number"] for i in select(pool, big, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, off, hold, None, CANARY_SLOT)}
+    free_ = {i["number"] for i in select(pool, big, big, EXPRESS, core_held_n, BREAK_GLASS, off, hold, None, CANARY_SLOT, FAST_LANES)}
+    lim = {i["number"] for i in select(pool, big, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, off, hold, None, CANARY_SLOT, FAST_LANES)}
     return sorted(n for n in free_ - lim if any(i["number"] == n and lane_of(i["labels"]) == "core" for i in pool))
 
 def core_limit_pass(issues, gv, now=None, core_held_n=0):
@@ -1535,10 +1547,10 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     hold = None
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
-        hold = lambda labels: not pace.urgent(labels)
+        hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT)
+        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT, FAST_LANES)
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -1576,9 +1588,9 @@ def stop_filter(chosen, gv, glass=None):
     if (W is not None and W >= 99) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
     if gv.get("pace_far"):                                                       # #1337: far ahead of the daily pace: only P0 / express / main-red start (not a stop)
         import pace
-        chosen = [c for c in chosen if pace.urgent(c.get("labels", []))]
+        chosen = [c for c in chosen if pace.urgent(c.get("labels", [])) or fast_ok(c.get("labels", []))]    # #2596: a fast-path task is urgent too
     if not gv["stop"]: return chosen
-    ok = lambda c: glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) and "canary" not in c.get("labels", [])
+    ok = lambda c: (glass_ok(c.get("labels", []), BREAK_GLASS if glass is None else glass) or fast_ok(c.get("labels", []))) and "canary" not in c.get("labels", [])
     return [c for c in chosen if ok(c)] if (gv.get("pct") or 0) < 100 and (W is None or W < 98) else []
 
 AI_LABELS = {}      # #707: issue number -> labels, filled by run_pass for the AI governor floors
@@ -1804,7 +1816,7 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
     for i in chosen:
         if lf > 0: lf -= 1; out.append((i, "local"))
         elif rf > 0: rf -= 1; out.append((i, "remote"))
-        elif glass_ok(i.get("labels", []), glass): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
+        elif glass_ok(i.get("labels", []), glass) or fast_ok(i.get("labels", [])): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
     return out
 
 ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
@@ -4234,6 +4246,7 @@ CORE_LIMIT_FILE = RUNS / "core_limit.json"
 def core_limit_now(): return min(MAX_CORE, core_limit.current(CFG, CORE_LIMIT_FILE))
 CANARY_SLOT = int(CFG.get("canary_slot", 0))     # #910: lanes reserved for the canary, outside express and outside the governor count (0 = off)
 EXPRESS = int(CFG.get("express_lanes", 0))
+FAST_LANES = int(CFG.get("fast_lanes", 1))     # #2596: extra slot(s) for the fast path (labels fast-path / owner-now), outside the governor lane count; 0 = off
 GAME_SHARE = float(CFG.get("game_share", 50))     # #1228: percent of normal lanes for game work (rest infra)
 QUEUE_SPLIT = bool(CFG.get("queue_split", True))   # #1228: false = the old order (tier, bugs, priority, age)
 BREAK_GLASS = list(CFG.get("express_break_glass", ["P0"]))     # #1261: only these express issues run beyond the budget (extra lane, start on a stop)
@@ -4779,7 +4792,7 @@ def issue_by_number(n):
     return {**d, "labels": [l["name"] for l in d["labels"]]}
 
 def ensure_labels():
-    for lbl, color in (("in-progress", "fbca04"), ("blocked", "b60205"), ("ready-for-human", "0e8a16"), ("needs-orchestrator", "d93f0b")):
+    for lbl, color in (("in-progress", "fbca04"), ("blocked", "b60205"), ("ready-for-human", "0e8a16"), ("needs-orchestrator", "d93f0b"), ("fast-path", "d93f0b"), ("owner-now", "b60205")):    # #2596
         gh("label", "create", lbl, "--color", color, "--force")   # no-op when present
 
 def log_line(line):
@@ -5029,6 +5042,8 @@ def run_pass():
         if not chosen and not stuck: dprint("[dry-run] nothing to do")
         return 0
     ensure_labels()
+    for c in chosen:                                         # #2596: ONE log line per fast-path use (time | issue | path | why | files | outcome)
+        if fast_ok(c.get("labels", [])): fast_path.log_use(c["number"], "owner" if fast_path.NOW in c["labels"] else "fast", c.get("title", ""), [], f"started ({wmap.get(c['number'], 'remote')})")
     for s in stuck:
         set_labels(s["number"], add=stuck_labels(), remove=["in-progress"])
         gh("issue", "comment", str(s["number"]), "--body", f"Runner: in-progress for over {CFG['stuck_hours']}h with no runner process; marked blocked.")

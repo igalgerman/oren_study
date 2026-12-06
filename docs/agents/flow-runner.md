@@ -63,3 +63,22 @@ An issue the owner ordered himself (via the inspector) carries the label `owner-
 - **Labeler**: `python3 tools/runner/express_cap.py label <issue> express|showstopper` refuses (exit 2) when there is no `Reason:` line.
 - **Alarm** (Slack + Dot, no Telegram): express share over 30 percent for 2 hours, with the list. **Daily line**: express count, show stoppers, share. The share is also in `.runs/express_cap.json` (the governor log, #2461, reads that field).
 - The queue order and the existing P0 xor P1 rule are unchanged.
+
+## Fast path (#2596)
+The normal PR path is too slow for an urgent runner fix (a stalled factory once sat for hours). The fast path starts the task at once; review, tests and CI run in parallel as usual and the PR merges only when green. Different from `owner-order` above (#1860: queue order only, no extra lane, no brake bypass).
+- **Scope**: runner and tooling files only (`tools/`, `docs/agents/`, `.claude/`), never the game (`oren2/`; a `core`/`game` label gets no fast slot). `python3 tools/runner/fast_path.py scope <files>` exits 2 for a file outside it.
+- **Three paths, same flow** (code: `tools/runner/fast_path.py`, test: `tools/runner/test_fast_path.py`):
+
+  | Path | Trigger | Who starts it | Label | Log line `path` |
+  |---|---|---|---|---|
+  | SOS | the factory is stalled (#2595 detects it) | the orchestrator | `fast-path` | `sos` |
+  | Warning | working lanes differ from allowed lanes (#2597) or another warning state | the orchestrator, who owns it | `fast-path` | `warning` |
+  | OWNER | the owner says do it now (chat, or Dot relaying him) | the inspector or orchestrator; local or remote, or as the owner names it | `owner-now` | `owner` |
+
+- **Flow**: label -> the runner starts it in the extra fast slot at once (`fast_lanes = 1` in `config.toml`, outside the governor lane count, so it starts when the day limit is used, all lanes are busy or the governor plans 0 lanes; `owner-now` goes before the whole queue; the pace hold and a governor stop below the week stop do not hold it) -> the worker fixes the running tools directly (live, locally or in the cloud) and runs only the quick tests of the touched `tools/runner` module (never `oren2/tests/run.sh` or a browser, #284) -> opens the PR in parallel -> review and CI as usual -> merges only when green. Where it runs follows the usual local/remote assignment; there is no daily limit.
+- **Revert rule**: if review or CI fails, the live local change is reverted at once (`git revert --no-edit` of the commits, newest first; `fast_path.settle`) and the outcome is logged (`reverted`, or `revert-failed`, said loudly to the orchestrator).
+- **Labeler**: `python3 tools/runner/fast_path.py label <issue> fast-path` needs a `Reason: <one line>` in the issue (like `express`). `... label <issue> owner-now --via chat|slack|dot --quote "<owner words>" [--user <slack id> --thread <ts> --order-thread <ts> --from-owner]` needs the owner's own words: a chat quote, or Slack text from the owner's verified user id in the same thread, or a Dot relay that says it is from the owner with that verified id and the quote (owner decision 6 Dec 2026). Dot unsure = the owner confirms first and the task starts only after it (`--unsure --confirmed`). A Dot ACK, idea or refusal, any bot or agent text, or text without the owner quote never makes an `owner-now` task (#608).
+- **Log**: one line per use in `.runs/fast_path.log` (also by `fast_path.py log <issue> <path> <why> <outcome> [files]`): `time | #issue | path | why | files | outcome` (`started`, `merged`, `reverted`, `revert-failed`). The runner writes the `started` line itself; the worker or orchestrator writes the outcome.
+- **Hard stops stay**: settings and permissions, paid API, secrets, force push, merging without green CI, a used-up week (stop at 99 %). Nothing here lets an agent merge (#636) or answer for the owner (#608).
+- **First user**: #2595 (SOS detection) carries `fast-path` and uses this path.
+- **PROPOSAL for the owner** (agents do not edit role/CLAUDE.md files): add to `ORCHESTRATOR.md`, where it says local sub-agents are read-only: "Exception, fast path (#2596): for a `fast-path` or `owner-now` task you may start ONE local worker that fixes the running tools directly (scope: tools/, docs/agents/, .claude/). It reverts its change if review or CI fails. The game is never touched."
