@@ -299,7 +299,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: after each full move the game is saved with the FEN and the move count and nothing else', sv.keys === 'fen,n' && sv.n === 2 && sv.ply === 2 && sv.same, JSON.stringify(sv));
   // a synthetic mid-game, then a real reload (a second browser context that keeps its storage through the reload)
   const ctx2 = await b.newContext(L.VIEWPORT);
-  await ctx2.addInitScript(() => { try { if (!sessionStorage.getItem('__k')) { localStorage.clear(); sessionStorage.setItem('__k', '1'); } } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  await ctx2.addInitScript(() => { window.__fast = true; window.__noFamily = true; });   // #2535: no storage clear here: a new context starts empty, and a clear keyed on sessionStorage wiped the saved game when the reloaded page came up without its sessionStorage (blank 529-byte save, no resume offer)
   const q = await ctx2.newPage(); const errs2 = []; q.on('pageerror', e => errs2.push(e.message));
   await q.goto(L.URL); await L.noCoach(q);
   await q.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; ['chess-board', 'chess-moves', 'chess-mini', 'chess-capture', 'chess-check', 'chess-mate', 'chess-open'].forEach(id => window.TAL.record(id, 2)); window.CHESS.ST().mv = 6;
@@ -311,6 +311,8 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('resume: the saved game reached storage before the reload', stored, 'no stored save with the expected FEN after 10 s');
   await L.sleep(200);
   await q.reload(); await L.noCoach(q);
+  const szAfter = await q.evaluate(() => (localStorage.getItem('oren4-v1') || '').length).catch(() => -1);
+  ok('resume: the stored save still holds the game after the reload (not replaced by a blank one)', await q.evaluate(() => (localStorage.getItem('oren4-v1') || '').replace(/\s/g, '').includes('"rs":{"fen":')).catch(() => false), 'oren4-v1 is ' + szAfter + ' bytes after the reload');
   // #2529: under load the page can still be booting when noCoach returns; wait (up to 10 s) until the loaded save is there, instead of reading an empty one
   for (let k = 0; k < 100; k++) { if (await q.evaluate(() => !!(window.CHESS && window.CHESS.ST().rs)).catch(() => false)) break; await L.sleep(100); }
   const q0 = await q.evaluate(() => { const rs = window.CHESS.ST().rs; if (!rs) return { rs: 'undefined', fen: '' }; return { rs: JSON.stringify(rs), fen: window.CHESS.ENG.toFEN(window.CHESS.ENG.fromFEN(rs.fen)) }; });
