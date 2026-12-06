@@ -89,13 +89,17 @@ def _private():
     try: import slack_bridge as SB; c = SB.load_conf(); return bool(getattr(c, "owner_channel", ""))
     except Exception: return False
 
+def load_state(path):
+    """#2566: .runs/roy_push.json (what was pushed); {} when missing or torn."""
+    try: return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
 def tick(now=None):
     """Every watchdog tick: read the open owner cards and push the new ones. Never raises. -> number of cards seen, -1 when GitHub is unreadable
     (transient: the next tick reads again), or -2 when the tick itself failed (logged in roy_push.log)."""
     import runner as R, owner_q, slack_io
     now = now or time.time(); path = R.RUNS / "roy_push.json"
-    try: st = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError): st = {}
+    st = load_state(path)
     try:
         cs = owner_q.question_comments()
         if cs is None: return -1

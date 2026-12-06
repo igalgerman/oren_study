@@ -414,12 +414,16 @@ def split_of(raw, burn, day, runs=None):
     sp["units_today"] = round(sum(u for _, u, _ in parts))
     return sp
 
+def load_sent(runs=None):
+    """#2566: the alarms already sent (.runs/usage_alarm.json); {} when missing or torn."""
+    try: return json.loads((Path(runs or RUNS) / "usage_alarm.json").read_text(encoding="utf-8"))
+    except Exception: return {}
+
 def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
     """Watchdog hook: write the table, send the due alarms (watchdog tell + owner push) and keep them as NEEDS-ATTENTION."""
     now = now or time.time()
     t = compute(now, **kw)
-    try: sent = json.loads((RUNS / "usage_alarm.json").read_text(encoding="utf-8"))
-    except Exception: sent = {}
+    sent = load_sent()
     texts, sent = alarms(t["rows"], sent, now)
     try:        # #1087: the alarm is not only a message: the role is handed off and restarted at the first idle gap (handoff.tick)
         import handoff
