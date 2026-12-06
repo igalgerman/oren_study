@@ -60,6 +60,10 @@ function hlPair(lv,rnd=Math.random){const [lo,hi]=HLGAP[Math.min(HLGAP.length,Ma
 const COPY=[[[0,1],[0,1,2],[0,2],[0,1,2]],[[0,1,2],[0,1,1.5],[0,.5,1.5],[0,1,3]],[[0,1,2,3],[0,.5,1,2],[0,1,1.5,2.5],[0,1,2,2.5]]];
 /* right when he taps as many times as the friend and every tap is within tol (ms) of the rhythm, counted from his first tap */
 function copyJudge(on,taps,tol){if(!taps||taps.length!==on.length)return false;return on.every((o,k)=>Math.abs((taps[k]-taps[0])-(o-on[0]))<tol);}
+/* #2391 the same judgement, said as a word: 'ok' · 'early' (his taps came too soon after each other) · 'late' (too slow) · 'count' (not the same number of taps).
+   Only the tap times are looked at; nothing is recorded (no microphone, no audio is stored). */
+function copyFeel(on,taps,tol){if(!taps||taps.length!==on.length)return 'count';if(copyJudge(on,taps,tol))return 'ok';
+  const d=on.reduce((a,o,k)=>a+((taps[k]-taps[0])-(o-on[0])),0);return d<0?'early':'late';}
 /* color memory: 4 keys (do re mi sol); 'ok' = all repeated, 'more' = right so far, 'bad' = a wrong key */
 const MEMKEYS=[0,1,2,4];
 function memCheck(seq,taps){for(let k=0;k<taps.length;k++)if(taps[k]!==seq[k])return 'bad';return taps.length>=seq.length?'ok':'more';}
@@ -71,7 +75,7 @@ function songPlan(notes){let at=0;return notes.map((n,k)=>{if(k)at+=Math.min(.9,
 /* #1078 ear training, the high/low levels: the pitch gap (semitones) of the second sound; the first level is the easiest (nearly an octave), the later one is fine */
 const EARGAP={'hl-big':[10,12],'hl-small':[2,4]};
 const GOOD=3;   /* good play rounds that open the theory */
-const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
+const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,copyFeel,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.MUSIC2={ENG};
@@ -215,10 +219,10 @@ const KIND={
     const demo=()=>{phase='demo';taps=[];clearTimeout(idle);again.disabled=true;[...dots.children].forEach(d=>d.className='');msg.textContent='הַקְשֵׁב...';
       on.forEach((o,j)=>later(()=>{bump();dot(j,'on');},o*beat));
       later(()=>{phase='tap';again.disabled=false;[...dots.children].forEach(d=>d.className='');msg.textContent='עַכְשָׁו אַתָּה!';},on[on.length-1]*beat+beat);};
-    const judge=()=>{clearTimeout(idle);if(phase!=='tap')return;phase='judge';const good=copyJudge(on.map(o=>o*D(beat)),taps,Math.max(60,D(280)));
+    const judge=()=>{clearTimeout(idle);if(phase!=='tap')return;phase='judge';const feel=copyFeel(on.map(o=>o*D(beat)),taps,Math.max(60,D(280))),good=feel==='ok';
       if(good){msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';sfx.ok(tries);done(tries,!tries,dr);return;}
       tries++;sfx.no();if(tries>=2){msg.textContent='לֹא נוֹרָא, נַמְשִׁיךְ.';done(2,false,null);return;}
-      msg.textContent='כִּמְעַט! הַקְשֵׁב שׁוּב.';later(demo,1200);};
+      msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מוּקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=setTimeout(()=>{if(wrap.isConnected)judge();},D(3*beat));};

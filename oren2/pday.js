@@ -248,6 +248,18 @@ function sugSec(box,sec){const days=[...Array(7)].map((_,i)=>DL.rows(dayAt(i)));
     if(x.k==='easy'){const id=openOf(x.tp);if(id&&(id==='math'||T.ACT[id])&&!cmds().some(c=>c.k==='know'&&c.a===id))bt('הוא כבר יודע',()=>P.send('know',id));}
     if(x.k==='miss'&&d&&!openOf(x.tp)){const id=pickOf(x.tp,d);if(id)bt('+ להוסיף להיום',()=>P.send('add',id));}
     s.appendChild(r);});}
+/* #2391 private parent lines for one day, only from numbers the day log already holds (no new collection, nothing sent anywhere):
+   repeats = finished lines of the same mission beyond the first (he chose "again"); help = the help taps on his lines; both null (shown "לא ידוע") when the data is missing;
+   next = the first suggestion of P.suggest (or null). Pure: the tests call it with synthetic rows. */
+P.priv=(rows,week,tops)=>{const R=(rows||[]).filter(e=>e&&!'pxsfbhkl'.includes(e[6]));
+  const done={};R.filter(e=>e[6]==='c').forEach(e=>{done[e[1]]=(done[e[1]]|0)+1;});
+  const rep=R.length?Object.values(done).reduce((a,n)=>a+Math.max(0,n-1),0):null;
+  const hv=R.filter(e=>typeof e[5]==='number');const help=hv.length?hv.reduce((a,e)=>a+e[5],0):null;
+  const sg=P.suggest(week||[],tops||[]);return {rep,help,next:sg.length?sg[0]:null};};
+function privSec(box,d,sec){const pool=T.dailyPool();const tops=Object.keys(TOP).filter(tp=>tp==='math'?!!(T.nextLevel&&T.nextLevel()):pool.some(id=>topOf(id)===tp));
+  const v=P.priv(DL.rows(d),[...Array(7)].map((_,i)=>DL.rows(dayAt(i))),tops);const UN='לא ידוע';
+  const row=(n,c)=>`<div class="prow"><span class="pn">${n}</span><span class="pc">${c}</span></div>`;
+  const s=sec(box,'חזרות ועזרה',row('חזרות מרצון',v.rep==null?UN:v.rep)+row('עזרה',v.help==null?UN:'×'+v.help)+row('ההצעה הבאה',v.next?`${TOP[v.next.tp]} — ${SUG[v.next.k]}`:UN));s.classList.add('pdpriv');}
 /* #429 what he learned on day d: up to 3 lines from the goal table (goals.js, x.lg on his finished lines); none -> hidden */
 /* #1742 the chess course step he reached (one line; hidden until he played chess) */
 /* #1750 + the level vs the friend, the games vs the friend that day, the chapters done */
@@ -286,6 +298,6 @@ P.view=(box,opts)=>{const d=P.vd&&P.vd<=today()&&P.vd>=dayAt(13)?P.vd:today();P.
   if(d===today()){const nb=h('div','pnow');box.appendChild(nb);opts.nowTop&&opts.nowTop(nb);}
   askRow(box,d);
   const sec0=((T.S().time||{})[d]|0);box.appendChild(h('div','pdtot',`⏱️ ${d===today()?'היום':'ביום הזה'}: <b>${Math.floor(sec0/60)} דק׳</b> משחק`));
-  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
+  learnSec(box,d,sec);chessSec(box,d,sec);didSec(box,d,sec);privSec(box,d,sec);typSec(box,d,sec);if(d===today()){planSec(box,sec);sugSec(box,sec);}strongSec(box,d,sec);weekSec(box,d,sec);window.HEALTH&&window.HEALTH.lqView&&window.HEALTH.lqView(box,d,sec,P.refresh);askSec(box,d);};
 P.refresh=()=>{if(last&&last.box.isConnected)P.view(last.box,last.opts);};
 })();

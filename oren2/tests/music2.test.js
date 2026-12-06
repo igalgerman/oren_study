@@ -41,6 +41,12 @@ ok('#615 copy the rhythm: 2-4 claps, growing slowly by level', E.COPY && E.COPY.
   ok('#615 rhythm copy: a tap too late is wrong', E.copyJudge && !E.copyJudge(on, [5000, 5600, 5900, 6900], tol));
   ok('#615 rhythm copy: too few or too many taps are wrong', E.copyJudge && !E.copyJudge(on, [5000, 5600, 5900], tol) && !E.copyJudge(on, [5000, 5600, 5900, 6500, 6800], tol));
   ok('#615 rhythm copy: even taps for an uneven rhythm are wrong', E.copyJudge && !E.copyJudge([0, 300, 1200], [0, 600, 1200], tol)); }
+// #2391 two-beat listen-and-repeat: early / late feedback, and nothing is recorded (no microphone, no audio stored)
+{ const on2 = E.COPY[0][0].map(o => o * 600), tol = 280;
+  ok('#2391 two-beat pattern at level 1', on2.length === 2);
+  ok('#2391 feel: right = ok, too soon = early, too slow = late, wrong count = count', E.copyFeel && E.copyFeel(on2, [0, 600], tol) === 'ok' && E.copyFeel(on2, [0, 150], tol) === 'early' && E.copyFeel(on2, [0, 1500], tol) === 'late' && E.copyFeel(on2, [0], tol) === 'count' && E.copyFeel(on2, [0, 600, 1200], tol) === 'count');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'music2.js'), 'utf8');
+  ok('#2391 no audio is stored: the music pack never touches the microphone, a recorder or sound storage', !/getUserMedia|MediaRecorder|AudioWorklet|createMediaStreamSource|captureStream|createScriptProcessor/.test(src)); }
 ok('#615 color memory: right so far = more, all = ok, a wrong key = bad', E.memCheck && E.memCheck([0, 2, 1], [0]) === 'more' && E.memCheck([0, 2, 1], [0, 2]) === 'more' && E.memCheck([0, 2, 1], [0, 2, 1]) === 'ok' && E.memCheck([0, 2, 1], [0, 1]) === 'bad' && E.memCheck([0, 2, 1], [1]) === 'bad');
 ok('#615 color memory: the melody grows by one each time', E.memSeqs && (() => { const s = E.memSeqs(1, seq([.1, .6, .3, .9, .2, .5, .8])); return s.length >= 3 && s.length <= 5 && s.every((x, k) => k === 0 || (x.length === s[k - 1].length + 1 && x.slice(0, -1).join() === s[k - 1].join())) && s.flat().every(k => k >= 0 && k < E.MEMKEYS.length); })());
 ok('#615 every note keeps its own color (the same in every octave), 7 different colors', E.colOf && E.colOf(0) === E.colOf(7) && E.colOf(2) === E.colOf(-5) && new Set([0, 1, 2, 3, 4, 5, 6].map(E.colOf)).size === 7);
@@ -48,7 +54,7 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
 
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
-  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__micAsked = 0; try { const md = navigator.mediaDevices; if (md) md.getUserMedia = () => { window.__micAsked++; return Promise.reject(new Error('no mic')); }; } catch (e) {} const MR = window.MediaRecorder; window.MediaRecorder = function () { window.__micAsked++; throw new Error('no recorder'); }; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await L.noCoach(p);
   if (!(await p.evaluate(() => !!(window.MUSIC2 && window.MUSIC2.register)))) {
@@ -120,6 +126,11 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   await L.sleep(250); await waitTap();
   const cpBad = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach((o, k) => c.hit(10000 + o * c.beat + (k === c.on.length - 1 ? 3 * c.beat : 0))); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#615 copy the rhythm: a clap far off the rhythm is "almost, again"', cpBad.includes('כִּמְעַט'), cpBad);
+  ok('#2391 a clap too slow is told "a bit late", in Hebrew with nikud', cpBad.includes('מְאֻחָּר') && /[ְ-ׇ]/.test(cpBad), cpBad);
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap();
+  const cpEarly = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach((o, k) => c.hit(10000 + (k ? c.on[k] * c.beat * .2 : 0))); return document.querySelector('#sTal .m2msg').textContent; });
+  ok('#2391 a clap too soon is told "a bit early"', cpEarly.includes('מוּקְדָּם'), cpEarly);
+  ok('#2391 nothing was recorded during the copy game: no microphone request, no recorder', await p.evaluate(() => !(window.__micAsked | 0)), '');
   ok('#615 copy the rhythm round plays through', await playThrough('cp', 'mus3-copy', () => { const c = window.MUSIC2.cur; if (c && c.solve) c.solve(); }));
   ok('#615 a 2nd good round', await p.evaluate(() => window.MUSIC2.ST().good === 2));
 
