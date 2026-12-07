@@ -136,6 +136,15 @@ J.append(source="runner", event="b", ts=T + 2 * DAY, runs=RUNS6, now=T + 2 * DAY
 check([e["event"] for e in J.read(runs=RUNS6)] == ["a", "b"], "rotation by age keeps both events")
 check(len(list((RUNS6 / "journal").glob("events.*.jsonl"))) == 1, "a day-old live file is rotated by the next append")
 
+# review of #2902: old-dated events (a backfill) appended NOW do not rotate the live file: the age rotation counts from when the file was started, not from the event time
+RUNS7 = Path(tempfile.mkdtemp(prefix="journal-old-"))
+real = time.time()
+for i in range(30): J.append(source="runner", event="old", task=i, ts=real - (3 + i) * DAY, runs=RUNS7)
+check(len(list((RUNS7 / "journal").glob("events*.jsonl"))) == 1, "30 events dated weeks ago, written now, stay in ONE file: %r" % sorted(p.name for p in (RUNS7 / "journal").glob("events*.jsonl")))
+check(len(J.read(runs=RUNS7)) == 30 and J.read(runs=RUNS7)[0]["task"] == 29, "and they are read back oldest first")
+J.append(source="runner", event="late", ts=real + 2 * DAY, runs=RUNS7, now=real + 2 * DAY)
+check(len(list((RUNS7 / "journal").glob("events.[0-9]*.jsonl"))) == 1, "the file started 2 days (by the clock) before is rotated by the next append")
+
 # --- Acceptance 2c: safe with several writers (processes appending at once)
 RUNS3 = Path(tempfile.mkdtemp(prefix="journal-par-"))
 code = ("import sys; sys.path.insert(0, %r); import factory_journal as J, pathlib\n"

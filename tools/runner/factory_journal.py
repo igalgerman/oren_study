@@ -14,7 +14,7 @@ WRITERS (every Factory component uses the same call):
     J.append(source="runner", event="lane_started", severity="info", worker="w1", task=2757, correlation_id=None, detail={"lane": "pack"})
 Event = {id, ts (event time, epoch s), source, severity, event, correlation_id, worker?, task?, detail?}. A missing correlation_id is generated.
 Several writers at once are safe: an exclusive flock on events.lock around every append/trim; each event is ONE write of one full line.
-HISTORY AND TRIM (#2895): the live file `events.jsonl` is rotated to `events.<epoch>.jsonl` (the rotation time) when it is a day old or at SEGMENT_BYTES, so a
+HISTORY AND TRIM (#2895): the live file `events.jsonl` is rotated to `events.<epoch>.jsonl` (the rotation time) when it was STARTED a day ago (by the append clock in its first event id, not by the event time: a backfilled event is dated weeks back but written now) or at SEGMENT_BYTES, so a
 file holds about a day. Files are dropped ONLY by age: when the whole file is older than KEEP_DAYS (90 days). The total size is capped at MAX_BYTES (150 MB, about
 100x the 1.5 MB a day the factory writes now); the cap is only a safety net: if it ever had to drop a file younger than KEEP_DAYS, `journal/trim.json` says so
 (`early: true`, how old the dropped history was) and `info()` returns it. One event is at most 2 KB; every replace is atomic (temp file + os.replace).
@@ -129,6 +129,14 @@ def _first_ts(path):
         return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
     except (OSError, ValueError, AttributeError): return None
 
+def _started(path):
+    """When the live file was STARTED: the append time stamped in the id of its first event (`<ms hex>-<rand>`), never that event's own time (a backfilled event is dated
+    weeks back but written now, and must not make the file look old, #2902 review). None = empty or unreadable."""
+    try:
+        with open(path, "rb") as f: ln = f.readline(4096)
+        return int(json.loads(ln)["id"].split("-")[0], 16) / 1000
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError): return None
+
 def _rotate(path, now):
     """The live file becomes `events.<now>.jsonl` (a rename: atomic; the next append creates a fresh live file)."""
     n = int(now)
@@ -216,7 +224,8 @@ def append(source, event, severity="info", worker=None, task=None, correlation_i
     names = _names()
     if severity not in SEVERITIES: raise Refused(f"severity must be one of {SEVERITIES}")
     if ts is not None and (isinstance(ts, bool) or not isinstance(ts, (int, float))): raise Refused("ts: epoch seconds")
-    ev = {"id": f"{int(time.time() * 1000):x}-{uuid.uuid4().hex[:8]}", "ts": ts if ts is not None else time.time(),
+    t_now = time.time() if now is None else now      # the append clock: stamped in the id, decides the age rotation and the trim
+    ev = {"id": f"{int(t_now * 1000):x}-{uuid.uuid4().hex[:8]}", "ts": ts if ts is not None else t_now,
           "source": _ident("source", source, names, True), "severity": severity, "event": _ident("event", event, names, True),
           "correlation_id": _ident("correlation_id", correlation_id, names) or uuid.uuid4().hex[:12]}
     w, t, d = _ident("worker", worker, names), _ident("task", task, names), _detail(detail, names)
@@ -228,12 +237,11 @@ def append(source, event, severity="info", worker=None, task=None, correlation_i
     path = store_path(runs)
     fh = _lock(path)
     try:
-        t_now = time.time() if now is None else now
         try: size = path.stat().st_size
         except OSError: size = 0
         seg = max(1, min(segment_bytes, max_bytes // 8))          # a small cap (tests) gets small files, so dropping a file is possible
         if size:
-            first = _first_ts(path)
+            first = _started(path)
             if size + len(line) > seg or (first is not None and t_now - first >= ROTATE_AGE_S): _rotate(path, t_now); size = 0
         _trim(path, len(line), max_bytes, t_now, keep_days)
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)

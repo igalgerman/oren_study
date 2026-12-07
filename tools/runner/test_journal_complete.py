@@ -158,5 +158,18 @@ check("NOT filled in" in doc and "owner questions" in doc, "the module says what
 # ---- the command line: refuses unknown flags
 check(M.main(["bogus"]) == 2 and M.main(["check", "--nope"]) == 2, "the command line refuses what it does not know")
 
+# ---- review of #2902: a backfill with a REAL clock (events many days old) must not rotate on every append: a handful of files, not one per event
+import time as _t
+r10 = fresh(); real = _t.time()
+(r10 / "stats.jsonl").write_text("\n".join(json.dumps({"ts": int(real) - (63 - i) * 3600 * 7, "issue": 9000 + i, "event": "merged", "by": "auto"}) for i in range(60)) + "\n", encoding="utf-8")
+for i in range(40): review_log.record(950 + i, "aa", "opus", "high", "review", "pass", runs=r10, now=int(real) - (42 - i) * 3600 * 9)
+for f in (r10 / "journal").glob("*"): f.unlink()          # the live writes of review_log.record are not the backfill: start empty
+check(M.backfill_stats(r10, real) == 60 and M.backfill_reviews(r10, real) == 40, "backfill with the real clock writes every old event")
+nf = len(list((r10 / "journal").glob("events*.jsonl")))
+check(nf <= 2, "100 old events written at once make at most 2 files, not one each: %d files" % nf)
+check(len(evs(r10)) == 100 and [e["ts"] for e in evs(r10)] == sorted(e["ts"] for e in evs(r10)), "all of them are read back, in time order")
+check(M.tick(fresh(), real, lambda *a: (0, json.dumps([{"number": 1000 + i, "mergedAt": _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(real - (5 + i) * 86400)), "body": ""} for i in range(30)]))) == 30,
+      "the first tick writes the old merges")
+
 print("FAILED: %d" % len(fails) if fails else "ok test_journal_complete")
 sys.exit(1 if fails else 0)
