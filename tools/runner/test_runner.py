@@ -2080,6 +2080,9 @@ assert "VERDICT" in _calls[-1] and "70" in _calls[-1]
 assert r.cloud_job(7, "fix", "FIX a; b", pr_for=lambda n: (70, "claude/x"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}) == "started u"
 assert "FIX a; b" in _calls[-1] and "claude/x" in _calls[-1]
 assert r.cloud_job(7, "review", "", pr_for=lambda n: (None, None), start=None) == "no open PR for #7"
+# #2668 review: staged_call holds stage-<n> while it runs and frees it after
+_seen = []
+assert r.staged_call("fix", 987654, lambda x, y=0: _seen.append((r.RUNS / "stage-987654").read_text()) or (x, y), 1, y=2) == (1, 2) and _seen == ["fix"] and not (r.RUNS / "stage-987654").exists()
 # #2668: --cloud-fix respects the lane cap; the refusal says so and nothing starts (P0 / express are let through by the cap check itself)
 _n = len(_calls)
 assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (False, "over the cap: working 4, allowed 2")).startswith("refused: over the cap") and len(_calls) == _n

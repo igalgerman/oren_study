@@ -80,6 +80,15 @@ assert L.running_for_governor(d, T + 999 * M, 7) == {"n": 7, "labels": []}      
 e = G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 2, "review": 3}, "working": 1, "labels": [9]}); assert e["running"] == 1 and e["types"]["review"] == 3, e   # #2614: pipeline runs (5) no longer the running figure
 assert G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 5}})["running"] == 5        # unknown working: old figure
 
+# 7) #2668 review: a stale worker1.out is cleared at run start (runner.process_locked) and a local fix stage keeps the lane
+import inspect, runner as _R
+assert 'glob("worker*.out")' in inspect.getsource(_R.process_locked), "old worker outputs must be removed at run start"
+assert 'staged_call("fix"' in inspect.getsource(_R.process_locked), "the local fix agent must be staged"
+sd = Path(tempfile.mkdtemp()); (sd / "70").mkdir(); (sd / "70" / "worker1.out").write_text("RESULT: STUCK x\n", encoding="utf-8")
+assert L.finished(sd, 70)                       # stale output alone: finished (so the run start must clear it, tested above)
+(sd / "70" / "worker1.out").unlink(); assert L.working([iss(70, "in-progress")], None, False, None, lambda n: L.finished(sd, n)) == [70]   # new live run, output gone: counts
+(sd / "70" / "worker1.out").write_text("RESULT: DONE u\n", encoding="utf-8"); (sd / "stage-70").write_text("fix")
+assert L.working([iss(70, "in-progress")], None, False, None, lambda n: L.finished(sd, n)) == [70]   # local fix round: stage file keeps the lane
 # 6) #2668: cloud fix rounds count, finished lanes leave, the cap holds for --cloud-fix
 rd = Path(tempfile.mkdtemp()); (rd / "fixlock").mkdir()
 (rd / "fixlock" / "40-abc123.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")      # live fix round, issue 40 has no in-progress label

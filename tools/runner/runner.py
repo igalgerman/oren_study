@@ -3694,6 +3694,10 @@ def staged(kind):
         return wrapper
     return deco
 
+def staged_call(kind, n, fn, *a, **k):
+    """#2668: run fn(*a, **k) with .runs/stage-<n> = kind (like `staged`, for a call that is not a lane step function)."""
+    return staged(kind)(lambda _n, *x, **y: fn(*x, **y))(n, *a, **k)
+
 @staged("fix")
 def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None):
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
@@ -4580,6 +4584,7 @@ def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
     n = issue["number"]; lane = lane_of(issue["labels"])
     d = RUNS / str(n); d.mkdir(parents=True, exist_ok=True)
+    for old in d.glob("worker*.out"): old.unlink(missing_ok=True)       # #2668: an earlier run's RESULT line must not make this live run look finished (lane_count.finished)
     set_where(n, where)
     log = d / "run.log"
     wt = Path(CFG["worktree_prefix"] + str(n))
@@ -4835,7 +4840,7 @@ def process_locked(issue, where="local"):
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), failing=lambda: failing_check_points(pr))      # #1756: a fix session silent 60 min is stopped; #1997
                 remote_question(res)
             else:
-                out, res = agent(f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)
+                out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
