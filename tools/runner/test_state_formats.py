@@ -186,6 +186,7 @@ STATE_FILES = {
     "qwin_flags.json": lambda: m("qwin").st_flag("x"),
     "qwin_nopush.json": lambda: m("qwin").nopush(),
     "qwin_paged.json": lambda: m("qwin").paged(),
+    "qwin_page_answers.json": lambda: m("qwin").page_answers(NOW, runs=RUNS),
     "remote.json": _remote,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
