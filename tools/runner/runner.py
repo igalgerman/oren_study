@@ -3100,6 +3100,7 @@ in_repo, cur_repo = repos.in_repo, repos.pr_repo   # #792: `with in_repo(r):` PR
 
 def gh(*args, **kw):
     """gh in INFRA (issues, labels); `gh pr ...` / `gh run ...` go to the repo of this lane's PR (INFRA unless find_pr found it in GAME)."""
+    if args and args[0] == "api": return run(["gh", *args], **kw)   # #2725: `gh api` rejects --repo (the repo is in the path)
     return run(["gh", *args, "--repo", cur_repo() if args and args[0] in ("pr", "run") else REPO], **kw)
 
 def main_red_checks():
