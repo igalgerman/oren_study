@@ -67,3 +67,23 @@ assert r.fix_resume("VERDICT: FIX see the last VERDICT comment on PR #5", {}) ==
 assert r.fix_resume("VERDICT: FIX", {"verdict": "VERDICT: FIX"}) == ("review", "", "")
 assert r.fix_resume("VERDICT: FIX a point", {})[0] == "fix"
 print("ok fix points")
+# #2682: a --cloud-fix with no points and no review of the head refuses (even with failing checks); the review of the head's FIX gives the points
+import json as _j
+def _pv(comments, head="2026-12-01T10:00:00Z"):
+    return _j.dumps({"number": 5, "mergeable": "MERGEABLE", "headRefOid": "abc1234", "commits": [{"committedDate": head}], "comments": comments})
+_gh = r.gh
+_started = []
+_st = lambda n, t, c: _started.append(t) or {"ok": True, "url": "u"}
+_cj = lambda: r.cloud_job(7, "fix", "", pr_for=lambda k: (5, "lane/7"), start=_st)
+r.gh = lambda *a, **k: (0, _pv([]))
+out = _cj(); assert out.startswith("refused") and "review" in out and not _started, out        # no review at all
+r.failing_check_points = lambda *a, **k: [("tools-tests", "FAIL test_x")]
+out = _cj(); assert out.startswith("refused") and not _started, out                            # failing checks alone start nothing
+r.gh = lambda *a, **k: (0, _pv([{"body": "VERDICT: FIX", "createdAt": "2026-12-01T11:00:00Z", "author": {"login": "igalgerman"}}]))
+assert _cj().startswith("refused") and not _started                                            # a bare FIX holds no point
+r.gh = lambda *a, **k: (0, _pv([{"body": "wrong colour\nVERDICT: FIX wrong colour", "createdAt": "2026-12-01T09:00:00Z", "author": {"login": "igalgerman"}}]))
+assert _cj().startswith("refused") and not _started                                            # a FIX for an older head does not count
+r.gh = lambda *a, **k: (0, _pv([{"body": "wrong colour\nVERDICT: FIX wrong colour", "createdAt": "2026-12-01T11:00:00Z", "author": {"login": "igalgerman"}}]))
+assert r.head_fix_points(5) and "wrong colour" in r.head_fix_points(5)
+r.gh = _gh
+print("ok 2682")
