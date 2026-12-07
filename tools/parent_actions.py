@@ -371,7 +371,7 @@ def dot_run(req, state, day, now, approvals):
     return execute(req, state, day, now)
 
 
-# ---- #2799 TEST-only Dot entry: the factory-side model of the worker's real TEST route (oren2/cf/tools/mcp_part.js, header x-test-profile: test) ----
+# ---- #2799 TEST-only Dot entry: the factory-side model of the worker's real TEST route (the game's mcp_part.js, header x-test-profile: test) ----
 TEST_PROFILE = "test"      # the isolated TEST profile (the worker's `x-test-profile: test` save); never the family save
 
 
