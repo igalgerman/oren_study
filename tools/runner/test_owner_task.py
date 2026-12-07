@@ -10,7 +10,52 @@ OWN = "UOWNER"
 # dummy task: spawns a named terminal at once, issue labelled owner-now, first line says the task, quote kept
 ok, line = O.start("dummy: add a hello file", "do the dummy", "local", {"via": "chat"}, OWN, mk, sp, now="2026-12-06 22:50", logpath=lg)
 assert ok and "owner-task-9001" in line and cmds[0][cmds[0].index("--name") + 1] == "owner-task-9001", line
-assert "owner-now" in made[0][2] and "do the dummy" in made[0][1] and "--focus" in cmds[0] and cmds[0][-1].startswith("Owner task: dummy")
+assert "owner-now" in made[0][2] and "do the dummy" in made[0][1] and cmds[0][-1].startswith("Owner task: dummy")
+# #2791: every flag of the spawn command is one `hc run` accepts (hc_run_help.txt = recorded `hc run --help`; hc is not on CI)
+import re
+HELP = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hc_run_help.txt"), encoding="utf-8").read()
+KNOWN = {m[0]: bool(m[1]) for m in re.findall(r"^\s+(?:-\w, )?(--[\w-]+)( <)?", HELP, re.M)}     # flag -> takes a value
+assert "--name" in KNOWN and KNOWN["--name"] and not KNOWN["--bg"] and "--focus" not in KNOWN, KNOWN
+def unknown_flags(cmd):
+    assert cmd[1] == "run", cmd
+    i, bad = 2, []
+    while i < len(cmd) and cmd[i].startswith("-"):       # options end at the program
+        if cmd[i] not in KNOWN: bad.append(cmd[i])
+        i += 2 if KNOWN.get(cmd[i]) else 1
+    assert cmd[i] == "claude" and i == len(cmd) - 2, (bad, cmd[i:])
+    return bad
+for sid in ("", "spc1"):
+    c = O.spawn_cmd("hc", 9001, "t", "local", ".", sid)
+    assert unknown_flags(c) == [] and ("herdr.space=spc1" in c) == bool(sid), c
+assert unknown_flags(c[:2] + ["--focus"] + c[2:]) == ["--focus"]      # the check does fail on an unknown flag
+# #2791: a failed spawn says why (hc's own words)
+ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, '{"error":"unexpected argument\n --x"}'), logpath=lg)
+assert not ok and "rc=2" in line and "unexpected argument --x" in line and "\n" not in line, line
+# #2791: the owner SEES a tab named owner-task-<issue>: the tab holding the terminal is renamed, success only after Herdr shows the name
+import json
+def herdr(tab_name="3", has=True, rename_works=True):
+    st = {"name": tab_name, "calls": []}
+    def run(cmd):
+        st["calls"].append(cmd)
+        if cmd[1] == "ls":
+            tabs = [{"id": "tb0", "name": "1", "terminals": [{"name": "inspector"}]}]
+            if has: tabs.append({"id": "tb9", "name": st["name"], "terminals": [{"name": "owner-task-9001"}]})
+            return 0, json.dumps({"spaces": [{"id": "spc1", "name": "sw-factory", "tabs": tabs}]})
+        if rename_works: st["name"] = cmd[cmd.index("--name") + 1]
+        return (0, "{}") if rename_works else (1, '{"error":"no such tab"}')
+    return run, st
+def clk(): t = iter(range(0, 999, 4)); return lambda: next(t)
+run, st = herdr()
+assert O.show_tab(9001, "app", run, clk(), lambda s: None) == "" and st["name"] == "owner-task-9001"
+assert ["app", "do", "tab.rename", "--id", "tb9", "--name", "owner-task-9001"] in st["calls"], st
+assert "no tab holds" in O.show_tab(9001, "app", herdr(has=False)[0], clk(), lambda s: None)
+assert "no such tab" in O.show_tab(9001, "app", herdr(rename_works=False)[0], clk(), lambda s: None)
+assert "cannot read" in O.show_tab(9001, "app", lambda c: (1, "app not running"), clk(), lambda s: None)
+ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, space="spc1", show=lambda n: "")
+assert ok and "herdr tab owner-task-9001" in line and "herdr.space=spc1" in cmds[-1] and "focused" not in line, line
+ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, show=lambda n: "no tab holds it")
+assert not ok and "is running" in line and "no tab holds it" in line, line
+assert O.parse_log(open(lg).read())[-1]["outcome"] == "started-no-tab"
 # cloud: a link, no terminal
 n = len(cmds); ok, line = O.start("x", "q", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg); assert ok and "cloud" in line and len(cmds) == n
 # no quote refused; Dot: verified relay starts, unsure waits, ACK without quote refused
