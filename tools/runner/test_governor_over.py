@@ -49,4 +49,8 @@ g1, ex = R.override_apply(g, {"mode": "lanes", "n": 8, "until": None, "until_res
 g2, ex = R.override_apply(g, {"mode": "lanes", "n": 8, "until": T + 3600, "until_reset": False}, T); assert g2["lanes"] == 8
 g3, ex = R.override_apply({**g, "lanes": 5}, {"mode": "lanes", "n": 2, "until": None, "until_reset": False}, T); assert g3["lanes"] == 2
 g4, ex = R.override_apply(g, {"mode": "lanes", "n": 8, "until": None, "until_reset": False, "until_merged": [5]}, T); assert g4["lanes"] == 8
+# 5) #1136 polish (#2742): an owner cap of 3 beats an AI decision of 0 lanes (the override runs AFTER the AI overlay, inside the core's bounds)
+ai0 = {"lanes": 0, "stop": False, "n_hi": 8, "n_lo": 0, "week_reset": T + 99999, "why": "AI governor: 0 lanes"}
+g5, ex = R.override_apply(ai0, {"mode": "lanes", "n": 3, "until": T + 3600, "until_reset": False}, T)
+assert g5["lanes"] == 3 and "override" in g5["why"], g5
 print("OK")
