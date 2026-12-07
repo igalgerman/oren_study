@@ -2071,6 +2071,7 @@ def sos_tick(rts, now=None):
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
     try: st = json.loads(sf.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
+    sos.held_tick(now, c.get("held") or {}, lanes, c["raw"], c["ready"], R.RUNS / "sos_held.json", _send_orch)     # #2746: held-only backlog = one notice with the holders, no SOS
     sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, c["raw"], c["ready"], c["refusal"], st, st.get("blocker", "")))
     if r in ("raised", "cleared"): log(f"sos_tick: {r}")
 
