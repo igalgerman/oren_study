@@ -210,4 +210,13 @@ assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and defaul
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 assert wd.index('step("console_now_tick"') < wd.index('step("journal_view_tick"'), "the view tick runs after console_now (it reads that tick's model)"
 
+# ---- #2895: 90 days of history in the store; the console still gets a small page (the last 24 h, inside the size limit and the 120-event page)
+reset()
+for d in range(90):
+    for k in range(40): J.append(runs=TMP, source="runner", event="work_started", task=d * 100 + k, ts=NOW - d * 86400 - k * 600 - 60, now=NOW - d * 86400 - k * 600 - 60)
+b = JV.build(TMP, NOW, None, None, {})
+assert b["store"]["state"] == "ok" and len(b["events"]) <= JV.MAX_EVENTS and all(e["t"] >= NOW - JV.WINDOW_S for e in b["events"]), "only the last 24 h reach the console, whatever the store holds"
+assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the page stays inside the console size limit with 90 days stored"
+assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the page is cut, the history is not)"
+
 print("ok test_journal_view")

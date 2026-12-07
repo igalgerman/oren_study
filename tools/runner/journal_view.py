@@ -89,12 +89,12 @@ def _forecast(now, model, model_at, windows):
 
 def build(runs, now, model, model_at, windows):
     """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""
-    every = J.read(runs=runs)                           # one local file read; an event may be stamped earlier than the one written before it (an incident closed at its last alarm time)
-    if not every: st = {"state": "unknown", "newest_age_s": None}
+    newest = J.newest_ts(runs)                          # #2895: the store holds 90 days in rotated files; the console gets ONLY the last 24 h (one small page) and the newest event time
+    if newest is None: st = {"state": "unknown", "newest_age_s": None}
     else:
-        age = max(0, int(now - max(e["ts"] for e in every)))
+        age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    evs = sorted((e for e in every if e["ts"] >= now - WINDOW_S), key=lambda e: e["ts"])[-MAX_EVENTS:]
+    evs = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])[-MAX_EVENTS:]
     st["n"] = len(evs)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)

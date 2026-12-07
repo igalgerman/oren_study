@@ -14,12 +14,14 @@ WRITERS (every Factory component uses the same call):
     J.append(source="runner", event="lane_started", severity="info", worker="w1", task=2757, correlation_id=None, detail={"lane": "pack"})
 Event = {id, ts (event time, epoch s), source, severity, event, correlation_id, worker?, task?, detail?}. A missing correlation_id is generated.
 Several writers at once are safe: an exclusive flock on events.lock around every append/trim; each event is ONE write of one full line.
-SIZE CAP: the file never grows above `max_bytes` (default 2 MB); when a new event would not fit, the OLDEST lines are dropped (down to ~75 %), the file is
-replaced atomically (temp file + os.replace), so a reader never sees a half file. One event is at most 2 KB.
+HISTORY AND TRIM (#2895): the live file `events.jsonl` is rotated to `events.<epoch>.jsonl` (the rotation time) when it is a day old or at SEGMENT_BYTES, so a
+file holds about a day. Files are dropped ONLY by age: when the whole file is older than KEEP_DAYS (90 days). The total size is capped at MAX_BYTES (150 MB, about
+100x the 1.5 MB a day the factory writes now); the cap is only a safety net: if it ever had to drop a file younger than KEEP_DAYS, `journal/trim.json` says so
+(`early: true`, how old the dropped history was) and `info()` returns it. One event is at most 2 KB; every replace is atomic (temp file + os.replace).
 PRIVACY (refused with `Refused`, nothing is stored): field names or values that look like prompts, credentials, personal data or the kid's name
 (secret words as whole parts of a detail key, known key/token/password shapes, emails, phone numbers, long free text, the names list of scrub.py). Short scalars only. Never play data (#786).
-READER: `read(since, until, source, severity, min_severity, worker, task, event, correlation_id, limit)` -> list of events, oldest first (limit keeps the newest);
-a damaged line is skipped. Command line: `python3 tools/runner/factory_journal.py [--source s] [--event e] [--worker w] [--task n] [--severity s] [--limit n]`."""
+READER: `read(since, until, source, severity, min_severity, worker, task, event, correlation_id, limit)` -> list of events across ALL files, oldest first by event time
+(limit keeps the newest); a damaged line is skipped; files that end before `since` are not even opened. `newest_ts()` = the time of the newest event (cheap). Command line: `python3 tools/runner/factory_journal.py [--source s] [--event e] [--worker w] [--task n] [--severity s] [--limit n]`."""
 import argparse, json, os, re, sys, time, uuid
 from pathlib import Path
 try: import fcntl
@@ -27,9 +29,12 @@ except ImportError: fcntl = None            # Windows PC: msvcrt lock below
 
 HERE = Path(__file__).resolve().parent
 SEVERITIES = ("debug", "info", "warn", "error", "critical")
-MAX_BYTES = 2_000_000          # the whole store
+MAX_BYTES = 150_000_000        # the whole store (all files); a safety net, the real limit is the age (KEEP_DAYS)
+SEGMENT_BYTES = 1_000_000      # a live file is rotated at this size ...
+ROTATE_AGE_S = 86400           # ... or when its first event is this old
+KEEP_DAYS = 90                 # history kept (#2895); a file whose whole content is older is deleted
 MAX_EVENT_BYTES = 2048         # one event
-KEEP_AFTER_TRIM = 0.75
+KEEP_AFTER_TRIM = 0.75         # the size cap drops files down to this part of it
 MAX_DETAIL_KEYS = 12
 MAX_STR = 120
 
@@ -104,21 +109,109 @@ def _lock(path):
             except OSError: time.sleep(0.05)
     return fh
 
-def _trim(path, need, max_bytes):
-    """Drop the oldest whole lines so the file plus `need` more bytes is at most max_bytes * 75 %; atomic replace."""
-    try: raw = path.read_bytes()
-    except OSError: return
-    lines = raw.splitlines(keepends=True)
-    keep, size = [], 0
-    for ln in reversed(lines):
-        if size + len(ln) + need > max_bytes * KEEP_AFTER_TRIM: break
-        keep.append(ln); size += len(ln)
-    tmp = path.with_name(f"events.{os.getpid()}.tmp")
-    tmp.write_bytes(b"".join(reversed(keep)))
-    os.replace(tmp, path)
+SEG_RE = re.compile(r"^events\.(\d{9,12})\.jsonl$")
+
+def _segments(path):
+    """-> [(rotated_epoch, Path)] of the rotated files next to the live file, oldest first."""
+    out = []
+    try:
+        for f in path.parent.iterdir():
+            m = SEG_RE.match(f.name)
+            if m: out.append((int(m[1]), f))
+    except OSError: pass
+    return sorted(out)
+
+def _first_ts(path):
+    """Time of the first event of a file (None = empty or unreadable). Reads one line."""
+    try:
+        with open(path, "rb") as f: ln = f.readline(4096)
+        t = json.loads(ln).get("ts")
+        return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+    except (OSError, ValueError, AttributeError): return None
+
+def _rotate(path, now):
+    """The live file becomes `events.<now>.jsonl` (a rename: atomic; the next append creates a fresh live file)."""
+    n = int(now)
+    while (path.parent / f"events.{n}.jsonl").exists(): n += 1
+    try: os.replace(path, path.parent / f"events.{n}.jsonl")
+    except OSError: pass
+
+def _note_trim(path, now, dropped, early, oldest_age_days):
+    """journal/trim.json: the last time files were dropped (a plain file, not an event, so the journal itself stays the neutral history)."""
+    try:
+        tmp = path.with_name(f"trim.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"at": int(now), "files": dropped, "early": early, "oldest_dropped_age_days": oldest_age_days, "keep_days": KEEP_DAYS}), encoding="utf-8")
+        os.replace(tmp, path.parent / "trim.json")
+    except OSError: pass
+
+def _trim(path, need, max_bytes, now, keep_days=KEEP_DAYS):
+    """Drop whole rotated files: first those older than keep_days, then (only if the total is still over max_bytes) the oldest ones down to 75 % of it, and say so
+    in trim.json when that dropped history younger than keep_days. The live file is never dropped here."""
+    segs = _segments(path)
+    cut = now - keep_days * 86400
+    drop = [(t, f) for t, f in segs if t < cut]
+    keep = [(t, f) for t, f in segs if t >= cut]
+    def size(f):
+        try: return f.stat().st_size
+        except OSError: return 0
+    total = sum(size(f) for _, f in keep) + (size(path) if path.exists() else 0) + need
+    early = []
+    if total > max_bytes:
+        while keep and total > max_bytes * KEEP_AFTER_TRIM:
+            t, f = keep.pop(0); total -= size(f); early.append((t, f))
+    gone = drop + early
+    for _, f in gone:
+        try: f.unlink()
+        except OSError: pass
+    if gone: _note_trim(path, now, len(gone), bool(early), int((now - min(t for t, _ in gone)) / 86400))
+
+def info(runs=None):
+    """-> {files, bytes, oldest_ts, newest_ts, keep_days, max_bytes, last_trim}: what the store holds and the last time files were dropped (None = never)."""
+    path = store_path(runs); files = [f for _, f in _segments(path)] + ([path] if path.exists() else [])
+    ts = [t for t in (_first_ts(f) for f in files) if t is not None]
+    try: last = json.loads((path.parent / "trim.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): last = None
+    return {"files": len(files), "bytes": sum(f.stat().st_size for f in files if f.exists()), "oldest_ts": min(ts) if ts else None, "newest_ts": newest_ts(runs),
+            "keep_days": KEEP_DAYS, "max_bytes": MAX_BYTES, "last_trim": last}
+
+def _last_ts(f):
+    """Newest event time of a file by its last lines (None = none readable)."""
+    try:
+        with open(f, "rb") as fh:
+            fh.seek(0, 2); n = fh.tell(); fh.seek(max(0, n - 8192)); tail = fh.read()
+    except OSError: return None
+    best = None
+    for ln in tail.splitlines()[-20:]:
+        try: t = json.loads(ln).get("ts")
+        except (ValueError, AttributeError): continue
+        if isinstance(t, (int, float)) and not isinstance(t, bool) and (best is None or t > best): best = t
+    return best
+
+def _sidecar(path): return path.parent / "newest.json"
+
+def _bump_newest(path, ts):
+    """newest.json = the newest event time ever stored (a backfilled old event at the end of a file must not look like the newest one). Called under the lock."""
+    try: cur = json.loads(_sidecar(path).read_text(encoding="utf-8")).get("ts")
+    except (OSError, ValueError, AttributeError): cur = None
+    if isinstance(cur, (int, float)) and cur >= ts: return
+    try:
+        tmp = path.with_name(f"newest.{os.getpid()}.tmp"); tmp.write_text(json.dumps({"ts": ts}), encoding="utf-8"); os.replace(tmp, _sidecar(path))
+    except OSError: pass
+
+def newest_ts(runs=None):
+    """Time of the newest event of the store (None = empty): newest.json, else the end of the live file / the newest rotated file."""
+    path = store_path(runs)
+    try:
+        t = json.loads(_sidecar(path).read_text(encoding="utf-8")).get("ts")
+        if isinstance(t, (int, float)) and not isinstance(t, bool): return t
+    except (OSError, ValueError, AttributeError): pass
+    for f in [path] + [f for _, f in reversed(_segments(path))][:1]:
+        t = _last_ts(f)
+        if t is not None: return t
+    return None
 
 def append(source, event, severity="info", worker=None, task=None, correlation_id=None, detail=None, ts=None,
-           runs=None, max_bytes=MAX_BYTES, max_event_bytes=MAX_EVENT_BYTES):
+           runs=None, max_bytes=MAX_BYTES, max_event_bytes=MAX_EVENT_BYTES, segment_bytes=SEGMENT_BYTES, keep_days=KEEP_DAYS, now=None):
     """THE writer. Validates, then appends ONE line. -> the stored event dict. Raises Refused (nothing stored) on a bad or sensitive event."""
     names = _names()
     if severity not in SEVERITIES: raise Refused(f"severity must be one of {SEVERITIES}")
@@ -135,37 +228,48 @@ def append(source, event, severity="info", worker=None, task=None, correlation_i
     path = store_path(runs)
     fh = _lock(path)
     try:
+        t_now = time.time() if now is None else now
         try: size = path.stat().st_size
         except OSError: size = 0
-        if size + len(line) > max_bytes: _trim(path, len(line), max_bytes)
+        seg = max(1, min(segment_bytes, max_bytes // 8))          # a small cap (tests) gets small files, so dropping a file is possible
+        if size:
+            first = _first_ts(path)
+            if size + len(line) > seg or (first is not None and t_now - first >= ROTATE_AGE_S): _rotate(path, t_now); size = 0
+        _trim(path, len(line), max_bytes, t_now, keep_days)
         fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
         try: os.write(fd, line)
         finally: os.close(fd)
+        _bump_newest(path, ev["ts"])
     finally: fh.close()
     return ev
 
 def read(since=None, until=None, source=None, severity=None, min_severity=None, worker=None, task=None, event=None,
          correlation_id=None, limit=None, runs=None):
-    """THE reader. Filters combine with AND. since/until: epoch seconds (ts >= since, ts < until). -> events, oldest first; limit keeps the newest."""
-    try: raw = store_path(runs).read_bytes().decode("utf-8", "replace")
-    except OSError: return []
+    """THE reader. Filters combine with AND. since/until: epoch seconds (ts >= since, ts < until). Reads the live file and every rotated file (a rotated file
+    that ended before `since` is skipped). -> events, oldest first by event time; limit keeps the newest."""
+    path = store_path(runs)
+    files = [(t, f) for t, f in _segments(path) if since is None or t >= since] + [(None, path)]
     floor = SEVERITIES.index(min_severity) if min_severity in SEVERITIES else 0
     want_task = None if task is None else str(task)
     out = []
-    for ln in raw.splitlines():
-        try: e = json.loads(ln)
-        except ValueError: continue
-        if not isinstance(e, dict) or not isinstance(e.get("ts"), (int, float)): continue
-        if since is not None and e["ts"] < since: continue
-        if until is not None and e["ts"] >= until: continue
-        if source is not None and e.get("source") != source: continue
-        if severity is not None and e.get("severity") != severity: continue
-        if e.get("severity") in SEVERITIES and SEVERITIES.index(e["severity"]) < floor: continue
-        if worker is not None and e.get("worker") != worker: continue
-        if want_task is not None and str(e.get("task")) != want_task: continue
-        if event is not None and e.get("event") != event: continue
-        if correlation_id is not None and e.get("correlation_id") != correlation_id: continue
-        out.append(e)
+    for _, f in files:
+        try: raw = f.read_bytes().decode("utf-8", "replace")
+        except OSError: continue                       # missing = empty store, or a file trimmed while we read
+        for ln in raw.splitlines():
+            try: e = json.loads(ln)
+            except ValueError: continue
+            if not isinstance(e, dict) or not isinstance(e.get("ts"), (int, float)): continue
+            if since is not None and e["ts"] < since: continue
+            if until is not None and e["ts"] >= until: continue
+            if source is not None and e.get("source") != source: continue
+            if severity is not None and e.get("severity") != severity: continue
+            if e.get("severity") in SEVERITIES and SEVERITIES.index(e["severity"]) < floor: continue
+            if worker is not None and e.get("worker") != worker: continue
+            if want_task is not None and str(e.get("task")) != want_task: continue
+            if event is not None and e.get("event") != event: continue
+            if correlation_id is not None and e.get("correlation_id") != correlation_id: continue
+            out.append(e)
+    if len(files) > 1 or any(out[i]["ts"] > out[i + 1]["ts"] for i in range(len(out) - 1)): out.sort(key=lambda e: e["ts"])      # stable: equal times keep their order
     return out[-limit:] if limit else out
 
 def main(argv=None):
