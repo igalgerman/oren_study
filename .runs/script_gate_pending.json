@@ -1,8 +1,0 @@
-{
- "good.py": {
-  "title": "T",
-  "reason": "approver said no",
-  "script": "/tmp/gate-test-5idjhe8j/good.py",
-  "why": "owner_todo add exited 1"
- }
-}

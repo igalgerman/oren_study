@@ -5,7 +5,7 @@ import json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import script_gate as G
-T = Path(tempfile.mkdtemp(prefix="gate-test-")); HOME = T / "home"; MARK = T / "mark.txt"
+T = Path(tempfile.mkdtemp(prefix="gate-test-")); os.environ["RUNNER_RUNS"] = str(T / "runs"); HOME = T / "home"; MARK = T / "mark.txt"
 GOOD = '''#!/usr/bin/env python3
 """Owner script synthetic. backup first; Undo printed; Nothing changed on error."""
 import argparse, sys
@@ -87,7 +87,7 @@ try:
     t = seen[0][seen[0].index("--title") + 1]; assert "[needs you]" in t and "auto-run" not in t and "--script" not in seen[0], t
     assert seen[0][seen[0].index("--check") + 1] == "script:good.py"
     os.environ["OREN_HOME"] = str(T / "ohome1")       # fresh home: the first card above recorded good.py as refused
-    _P.returncode = 1; al = []; assert G.default_card("T", "why", good, alarm=al.append) is False and len(al) == 1 and "NOT added" in al[0]
+    _P.returncode = 1; al = []; assert G.default_card("T", "why", good, alarm=al.append, home=T / "ohome1") is False and len(al) == 1 and "NOT added" in al[0]
     # approver DENY on an eligible script, real default_card: the card title says "needs you"
     _P.returncode = 0; seen.clear(); r = G.request(good, [], "w", approver=deny, home=HOME)
     t = seen[-1][seen[-1].index("--title") + 1]; assert r["status"] == "owner_card" and "needs you" in t and "auto-run" not in t, t

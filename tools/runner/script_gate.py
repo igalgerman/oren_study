@@ -177,7 +177,8 @@ def run_reviewed(script, args, rev, home=None, card=None):
     except (OSError, subprocess.TimeoutExpired) as e: back = f"read-back failed: {e}"
     audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}; args={list(args)}")
     if code == 2 and ADMIN.search(out or ""):      # #2674: nothing changed, the owner must run it in an administrator terminal: a card says so
-        (card or default_card)(f"סקריפט {script.name} מחכה לך", "needs an administrator terminal (exit 2); nothing changed", script)
+        t, w = f"סקריפט {script.name} מחכה לך", "needs an administrator terminal (exit 2); nothing changed"
+        card(t, w, script) if card else default_card(t, w, script, home=home)
     return {"status": "ran" if code == 0 else "failed", "exit": code, "output": out, "readback": back}
 
 def request(script, args, who, approver=None, home=None, card=None):
