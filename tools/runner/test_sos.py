@@ -237,3 +237,29 @@ c = R.stall_counts([_ok(1, labels=("ready-for-agent", "owner-merge")), _ok(2)], 
 assert c["raw"] == 0 and set(c["held"]) == {1, 2} and c["held"][1] and c["held"][2] and c["held"][1] != c["held"][2], c
 
 print("test_sos: ok")
+
+# --- #2750: one definition of a working lane for SOS
+# a leftover tab of a finished run does not count, so it cannot reset the idle timer
+fin = lambda n: n == 7
+n_, nums_ = S.lane_view(["run-7"], {"n": 0, "labels": []}, fin)
+assert n_ == 0 and not nums_, (n_, nums_)
+st = {}; S.blocker(T0, st, n_, 0, [], None, 0, raw=2)
+assert S.blocker(T0 + 31 * MIN, st, n_, 0, [], None, 0, raw=2) is not None          # the finished tab did not hold the idle timer back
+# an in-progress cloud issue with no tab is a lane
+n_, nums_ = S.lane_view([], {"n": 1, "labels": [9]}, fin)
+assert n_ == 1 and nums_ == {"9"}, (n_, nums_)
+n_, _ = S.lane_view(["run-5"], {"n": 2, "labels": [5, 9]}, fin); assert n_ == 2     # tab + cloud lane, no double count
+# a stale / unreadable GitHub cache with no live tab is 'unknown' (None), not 0; a live tab still counts
+assert S.lane_view([], None, fin)[0] is None
+assert S.lane_view(["run-5"], None, fin)[0] == 1
+assert S.lane_view(["run-7"], None, fin)[0] is None                                  # only a finished tab and no cache: unknown
+# a mismatch between the tab count and the working count longer than 10 min writes ONE line
+ms = {}
+assert S.mismatch(ms, 1, 0, T0) is None and S.mismatch(ms, 1, 0, T0 + 9 * MIN) is None
+m1 = S.mismatch(ms, 1, 0, T0 + 10 * MIN); assert m1 and "tabs 1" in m1 and "working 0" in m1, m1
+assert S.mismatch(ms, 1, 0, T0 + 20 * MIN) is None                                   # once per mismatch
+assert S.mismatch(ms, 1, 1, T0 + 21 * MIN) is None and not ms                        # agreement re-arms
+assert S.mismatch(ms, 1, None, T0 + 30 * MIN) is None and not ms                     # unknown is no mismatch
+src2 = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8").split("def sos_tick")[1].split("def pool_wait_tick")[0]
+assert "sos.lane_view(" in src2 and "sos.mismatch(" in src2
+print("sos #2750 ok")

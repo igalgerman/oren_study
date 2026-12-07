@@ -274,6 +274,31 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-06T22:10:00Z"
+  },
+  {
+   "id": "2785",
+   "file": "2785_fam_switch.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "gate",
+   "gate_reason": "never: a kid-data access switch (privacy); the owner turns it on after a parent device is connected",
+   "added": "2026-12-07T15:40:00Z"
+  },
+  {
+   "id": "2799",
+   "file": "2799_mcp_test_access.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "secret",
+   "added": "2026-12-07T17:00:00Z"
+  },
+  {
+   "id": "2807",
+   "file": "2807_dot_act_route.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-07T17:23:00Z"
   }
  ]
 }

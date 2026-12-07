@@ -62,6 +62,7 @@ def _gh_read(*a):
         if r is not None and r[0] == 0: return r
     except Exception: pass
     return R.gh(*a)
+import merge_rules  # #2805: the one green-rollup rule
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
@@ -649,6 +650,11 @@ def journal_view_tick():
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
+def login_probe_tick():
+    """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
+    import login_watch; importlib.reload(login_watch)
+    login_watch.tick()
+
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
     if not BO.due("todo"): return
@@ -766,6 +772,7 @@ def restart_self():
     """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits).
     The child gets no BOOT_ENV (it would keep the OLD boot head and restart every 5 min); the lock is taken back if the spawn fails."""
     import mainsync
+    __import__("testguard").popen("watchdog.restart_self")   # #2802: before the lock is freed
     lock = R.FileLock("watchdog", note="watchdog loop")
     try:
         lock.__exit__()
@@ -1120,6 +1127,11 @@ STEP_SLOW_S = 5
 # a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
 # watchdog.step naming it and the beat stops, so beatcheck restarts the loop (which clears the hang) and names the step in its stale line
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
+# #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
+# These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
+BG_STEPS = frozenset(("todo_tick", "sos_tick", "check_lanes"))
+LOOP_LIMIT_S = 120
+_times, _bg = {}, {}
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
 _exit = os._exit   # tests inject a fake
 
@@ -1179,6 +1191,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         return None
     _beat_write("")
     if box.get("down"): R.ghcache._TICK.gh_down = True
+    _times[name] = round(took, 1)
     if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s")
     e = box.get("e")
     if e is None:
@@ -1187,6 +1200,26 @@ def step(name, fn, *a, now=None, limit=None, **k):
         return box.get("v")
     if not isinstance(e, Exception): raise e
     return _step_failed(name, e, now)
+
+def _bg_alive(name):
+    t = _bg.get(name)
+    return t is not None and t.is_alive()
+
+def bg_step(name, fn, *a, **k):
+    """#2803: start step(name, fn) in its own thread and return at once; a run still going is not started again."""
+    if _bg_alive(name): return None
+    t = threading.Thread(target=step, args=(name, fn) + a, kwargs=k, name=f"tick-bg-{name}", daemon=True)
+    _bg[name] = t; t.start()
+    return None
+
+def slowest(n=5):
+    return sorted(_times.items(), key=lambda kv: -kv[1])[:n]
+
+def loop_alarm(seconds):
+    """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps."""
+    if seconds <= LOOP_LIMIT_S: return None
+    top = ", ".join(f"{n} {v:.0f} s" for n, v in slowest(3))
+    return alarm("loop-slow", "", f"WATCHDOG (#2803): one loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}", info=True, every=60)
 
 def _step_failed(name, e, now):
     """#445: a failed step is logged once per error text per hour. -> None"""
@@ -1230,7 +1263,7 @@ def tick():
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
-        step("check_lanes", check_lanes, ts)
+        bg_step("check_lanes", check_lanes, ts)   # #2803
         step("check_intake", check_intake, ts)
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
         step("check_control", check_control, all_ts, recheck=True)
@@ -1252,11 +1285,13 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)):    # #1827
-            step(name, fn)
-    try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
+            (bg_step if name in BG_STEPS else step)(name, fn)   # #2803
+    try: import health_score; health_score.write_tick(time.time() - t0, steps=slowest(8))      # #1224 H13: the loop time (steps never raise: step() isolates them)
+    except Exception: pass
+    try: loop_alarm(time.time() - t0)
     except Exception: pass
 
 # ---------- #262: a green/approved PR that conflicts with main gets a resolve run by itself ----------
@@ -1442,7 +1477,7 @@ def lock_alarm(info, alive, now, waiting=()):
 def green_waiting():
     rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
     if rc: return []
-    ok = lambda p: p.get("statusCheckRollup") and all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in p["statusCheckRollup"])
+    ok = lambda p: p.get("statusCheckRollup") and merge_rules.rollup_green(p["statusCheckRollup"])
     return [p["number"] for p in json.loads(out) if not p.get("isDraft") and ok(p)]
 
 def lock_state(now=None):
@@ -1486,7 +1521,7 @@ def waiting_reviews(prs, now, tier_r=frozenset()):
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY): continue
         if p["number"] in tier_r and reviewed_pass(p): continue
         checks = p.get("statusCheckRollup") or []
-        if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
+        if not checks or not merge_rules.rollup_green(checks): continue
         t = _age_min(p.get("updatedAt") or p.get("createdAt"), now)
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
@@ -1613,7 +1648,7 @@ def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN):
     for p in prs:
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned: continue
         checks = p.get("statusCheckRollup") or []
-        if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
+        if not checks or not merge_rules.rollup_green(checks): continue
         commits = p.get("commits") or []
         head = (commits[-1].get("committedDate") or "") if commits else ""
         verdicts = [c.get("createdAt") or "" for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
@@ -2093,10 +2128,15 @@ def sos_tick(rts, now=None):
     _sos["last"] = now
     import sos; importlib.reload(sos)
     tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass")]
-    lanes = len(tabs)
+    import lane_count; wk = lane_count.read_working(R.RUNS, now)       # #2750: the one working count (None = stale / unknown)
+    lanes, _ids = sos.lane_view(tabs, wk, lambda n: lane_count.finished(R.RUNS, n))
+    mt = sos.mismatch(_sos.setdefault("mm", {}), len([t for t in tabs if not re.match(r"run-(\d+)", t) or not lane_count.finished(R.RUNS, int(re.match(r"run-(\d+)", t).group(1)))]), wk["n"] if wk else None, now)
+    if mt: log(mt)
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
     if rc:                                           # unreadable: nothing changes, but the row says so
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
+    if lanes is None:                                  # #2750: lane count unknown (stale cache, no tab): no verdict, the idle timer neither starts nor resets
+        sos.log_tick(R.RUNS, sos.tick_row(now, tabs, None, None, None, "lanes-unknown", {}, "")); return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     c = R.stall_counts(issues, refuse_unreadable(R.stall_refuse()))     # #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved

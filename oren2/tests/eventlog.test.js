@@ -320,7 +320,8 @@ function fakeD1() {
         const he = cnt('heroev').slice(h0); window.__hero = false; return he.map(e => [e.m, e.off, e.why]); });
       ok('#1926 hero offer evaluation is logged: not offered (too few questions left), with the rule', r.length === 1 && r[0][1] === 0 && r[0][2] === 'few-left', JSON.stringify(r)); }
     await cq.close();
-    await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });   await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
+    await p.evaluate(() => { document.querySelectorAll('.tlock').forEach(e => e.remove()); document.body.classList.remove('tlocked'); window.TAL.S().set.lim.bedOff = window.OREN.today(); });
+    await p.evaluate(() => { const O = window.__oren4; O.playLevel(O.ALLLV[0]); }); await sleep(400); }
   ok('session end on page hide', K('se').length === 1 && K('se')[0].dur >= 0, '');
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
@@ -361,7 +362,9 @@ function fakeD1() {
       ok('#1736 the drop / send-state markers of an automated page carry bot:1', m.length >= 1 && B.every(e => e.bot === 1), JSON.stringify({ n: B.length, m: m.length, nobot: B.filter(e => e.bot !== 1).map(e => e.k) })); }
     // a failed send puts the batch back: when the buffer is full again the cut events are counted too
     const d0 = st.drop; await p.evaluate(() => { for (let k = 0; k < 50; k++) window.OREN.track('tap', { s: 'x', tg: '#e' + k }); }); const d1 = (await p.evaluate(() => window.OREN.evlog())).drop;
-    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
+    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 === d0 + 50, d0 + ' -> ' + d1);   // #2774 exact: the buffer is full, so each of the 50 new events cuts exactly one old one
+    { await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('hide'); }); await sleep(300); const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('oren4-ev') || 'null')); const lg = await p.evaluate(() => window.OREN.evlog());
+      ok('#2774 the drop count is kept with the buffer on the device (survives a reload)', kept && kept.drop > 0 && kept.drop <= lg.drop && typeof kept.dm === 'number', JSON.stringify({ kd: kept && kept.drop, kdm: kept && kept.dm, d: lg.drop })); }
     FAIL = false; await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(600);
     ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
     { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await (await fetch(BASE + '/api/log/raw?k=drp&sid=' + (await p.evaluate(() => window.OREN.evlog().sid)) + '&n=5000', H)).json()).ev || []).sort((a, b) => a.i - b.i);   // #1728 asked by kind: the backlog now lands in one go, so the marker is no longer among the newest 500

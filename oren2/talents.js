@@ -1367,7 +1367,7 @@ function tryTab(box){const ts=sec(box,'משתמש הורה',`<div class="pnote">
   const r=h('div','btnrow');const go=h('button','bigbtn','🎮 <span>לשחק כהורה</span>');go.onclick=()=>{enterTry();O.showMap();};
   const rs=h('button','bigbtn plain sm','↺ <span>להתחיל מחדש</span>');rs.onclick=()=>{try{localStorage.removeItem('oren4-v1-parent');}catch(e){}enterTry(true);O.showMap();};r.append(go,rs);ts.appendChild(r);}
 (()=>{const bar=h('div','pbar2',`<span class="pbt">👤 מצב הורה — ניסיון. {{KID_NAME}} לא מושפע.</span>`);bar.hidden=true;
-  const sk=h('button','pchip','⏭ דלג / סיים');sk.onclick=()=>{$('#ov').hidden=true;if(O.skipLevel())return toast('דילגת על השלב ✓');if(!$('#sTal').hidden){const l=T.S().last;if(l&&ACT[l.id]){T.record(l.id,3);toast('סומן כהושלם ✓');}$('#btnBack').click();}else $('#btnBack').click();};
+  const sk=h('button','pchip','⏭ דלג / סיים');sk.onclick=()=>{$('#ov').hidden=true;if(O.skipLevel())return toast('דילגת על השלב ✓');if(!$('#sTal').hidden){const l=T.S().last;if(l&&ACT[l.id]){T.record(l.id,3);toast('סומן כהושלם ✓');}if(O.backTo)O.backTo();else $('#btnBack').click();}else $('#btnBack').click();};
   const hm=h('button','pchip','🏠 בית');hm.onclick=()=>O.showMap();const ex=h('button','pchip on','🚪 חזרה ללוח ההורים');ex.onclick=()=>{O.parentPlay(false);parentOn=true;panel('try');};
   bar.append(sk,hm,ex);document.body.appendChild(bar);O.on('mode',on=>{bar.hidden=!on;});})();
 /* --- screen time ---
@@ -1509,7 +1509,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
     box2.appendChild(send);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */

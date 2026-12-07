@@ -588,6 +588,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await start833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(400);
  const b4=await st833();
  ok('#833 back before the mission is finished goes home (phone gesture too), step not done',b4.home&&b4.n===1&&b4.d[0]===0,JSON.stringify(b4));
+ { const q4=await p.evaluate(()=>{const d=window.TAL.S().daily;return {q:(d.q||[]).includes(window.__a833),t:d.t.includes(window.__a833)};});/* #732: the early leave lists the mission as skipped today and swaps it out of the path */
+  ok('#833 #732 back in under 10 s lists the mission as skipped today and swaps it out of the path',q4.q&&!q4.t,JSON.stringify(q4)); }
  // the daily time limit still stops him: time is up -> continue does not start the next mission, the time-up screen comes
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,s=T.S();s.time=s.time||{};s.time[O.today()]=40*60;s.set.lim={daily:30,bed:0,today:null};});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);const n0=await p.evaluate(()=>window.__started.length);

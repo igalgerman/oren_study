@@ -41,14 +41,18 @@ def summary(r):
     return (f"## Deploy: {'ok' if r['ok'] else 'FAILED'}\n\n"
             f"- deployment URL: {r['url'] or '-'}\n- D1 bound: {'yes' if r['d1'] else 'no'}\n")
 
+LAST = [""]    # #2675: why the last request failed: "HTTP 404" or the error type. Never a body, never a save id.
+
 def _req(method, url, body=None, headers=None):
     data = body.encode() if body is not None else None
     h = dict(UA, **({"content-type": "application/json"} if data else {}), **(headers or {}))
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=h), timeout=30) as r:
-            return r.status, r.read().decode("utf-8", "replace")
+            LAST[0] = f"HTTP {r.status}"; return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
+        LAST[0] = f"HTTP {e.code}"; return e.code, e.read().decode("utf-8", "replace")
+    except Exception as e:
+        LAST[0] = type(e).__name__ + (f" ({type(e.reason).__name__})" if isinstance(getattr(e, "reason", None), Exception) else ""); raise
 
 def _page(base):
     s, t = _req("GET", base + "/"); return s == 200 and "<html" in t.lower()
@@ -70,16 +74,21 @@ def _d1(base): return _status(base).get("d1") is True       # the live worker se
 
 def _tts(base): return _status(base).get("ok") is True
 
-def smoke(base, tries=5, wait=6, skip=()):
-    """-> [(name, passed)]. Each check is retried: a brand-new deployment URL can take a few seconds to answer. skip: check names left out."""
+SMOKE_TRIES, SMOKE_WAIT = 16, 6    # #2675: 15 waits x 6 s = 90 s before a check fails (a new deployment URL can be slow)
+
+def smoke(base, tries=SMOKE_TRIES, wait=SMOKE_WAIT, skip=(), why=None):
+    """-> [(name, passed)]. Each check is retried for ~90 s: a brand-new deployment URL can take a while to answer. skip: check names left out.
+    why: optional dict, filled with name -> the HTTP status or error type of the last try of a failed check (#2675)."""
     base = base.rstrip("/"); res = []
     for name, f in (("page loads", _page), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts)):
         if name in skip: continue
         ok = False
         for i in range(tries):
+            LAST[0] = ""
             try: ok = f(base)
             except Exception: ok = False
             if ok: break
+            if why is not None: why[name] = LAST[0] or "check failed"
             if i < tries - 1: time.sleep(wait)
         res.append((name, ok))
     return res
@@ -426,8 +435,8 @@ def main(argv, attempted=attempted_cache):
     if len(argv) >= 2 and argv[0] == "smoke":
         good = True
         for url in argv[1:]:
-            res = smoke(url, tries=int(os.environ.get("SMOKE_TRIES", "5"))); good = good and all(ok for _, ok in res)
-            text = f"\n## Live smoke check: {url}\n\n" + "".join(f"- {'ok' if ok else 'FAILED'}: {n}\n" for n, ok in res)
+            why = {}; res = smoke(url, tries=int(os.environ.get("SMOKE_TRIES", SMOKE_TRIES)), why=why); good = good and all(ok for _, ok in res)
+            text = f"\n## Live smoke check: {url}\n\n" + "".join(f"- {'ok' if ok else 'FAILED'}: {n}" + ("" if ok else f" (last try: {why.get(n, '?')})") + "\n" for n, ok in res)
             _append("GITHUB_STEP_SUMMARY", text); print(text)
         _append("GITHUB_OUTPUT", f"smoke={str(good).lower()}\n")
         return 0 if good else 1

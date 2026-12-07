@@ -21,6 +21,7 @@ const { chromium } = require('playwright');
   const atHub = () => p.evaluate(() => !document.querySelector('#sTal').hidden && !!document.querySelector('#sTal .gdoors') && document.querySelector('#dlg').hidden);
   const skipped = [];
   // #100: every read-aloud speaker button (.rdb, .hagain) that is visible on a screen is at least 44x44 px (measured while walking the same screens)
+  // size is measured on each activity's first screen only: fine while .rdb has one global size (#1201)
   const spk = () => p.evaluate(() => [...document.querySelectorAll('.rdb,.hagain')].filter(e => e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden')
     .map(e => ({ width: e.offsetWidth, height: e.offsetHeight })).filter(r => r.width < 44 || r.height < 44).map(r => r.width + 'x' + r.height));   // layout size: a screen's pop-in animation does not count
   const wSpk = { total: 0, broken: [] };
@@ -30,7 +31,7 @@ const { chromium } = require('playwright');
     await p.evaluate(() => { const ov = document.querySelector('#ov'); if (!ov.hidden) ov.hidden = true; });
   }, async id => {
     if (await atHub()) { skipped.push(id); return true; }   // not open for the kid yet: went straight back
-    wSpk.total++; { const bad = await spk(); if (bad.length) wSpk.broken.push(id + ': ' + bad[0]); }
+    wSpk.total++; { const bad = await spk(); if (bad.length) wSpk.broken.push(id + ': ' + bad.join(' ')); }
     const seen = await p.evaluate(() => ['btnBack', 'btnHome'].some(i => { const e = document.getElementById(i); if (!e || e.hidden || getComputedStyle(e).visibility === 'hidden') return false;
       const r = e.getBoundingClientRect(); if (!r.width) return false; const t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!t && (t === e || e.contains(t)); }));
     return seen || 'no back control';

@@ -200,6 +200,23 @@ class T(unittest.TestCase):
             clean = B.build(mk({"gh_cache.json": {"ts": NOW, "open": op[:-1], "prs": []}}), NOW)
             self.assertFalse(clean["split_check"]["alarm"]); self.assertEqual(B.split_alarm(clean), "")
         finally: os.environ.pop("PROJECTS_TOML", None)
+    def test_2857_polish_backlog_list_is_not_a_mismatch(self):
+        """#2857: a rolling 'Polish backlog (...)' list naming the game folder is skipped; other such issues still count; project counts unchanged."""
+        reg = Path(tempfile.mkdtemp()) / "projects.toml"
+        reg.write_text('default = "main"\n[project.main]\nrepo = "a/b"\nkind = "infra"\npaths = ["tools/"]\n[project.toy]\nrepo = "a/c"\nkind = "game"\npaths = ["oren2/"]\n', encoding="utf-8")
+        os.environ["PROJECTS_TOML"] = str(reg)
+        try:
+            base = [{"number": 1, "labels": ["game"]}, {"number": 10, "labels": ["pack"], "title": "tools thing"}]
+            pol = {"number": 30, "labels": ["pack"], "title": "Polish backlog (pack)", "body": "- review note: oren2/talents.js label too long"}
+            b = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base + [pol], "prs": []}}), NOW)
+            self.assertEqual(b["split_check"]["mismatch"], []); self.assertFalse(b["split_check"]["alarm"])
+            ref = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base, "prs": []}}), NOW)
+            self.assertEqual([p["issues"] for p in b["projects"]][0] - 1, [p["issues"] for p in ref["projects"]][0])   # the list still counts as an infra issue
+            self.assertEqual([p["issues"] for p in b["projects"]][1], [p["issues"] for p in ref["projects"]][1])
+            other = {"number": 31, "labels": ["pack"], "title": "Fix it", "body": "oren2/talents.js"}
+            b2 = B.build(mk({"gh_cache.json": {"ts": NOW, "open": base + [pol, other], "prs": []}}), NOW)
+            self.assertEqual(b2["split_check"]["mismatch"], [31])
+        finally: os.environ.pop("PROJECTS_TOML", None)
     def test_2416_alarm_when_game_row_below_labelled(self):
         """#2416: the game row shows fewer issues than the open game-labelled ones -> alarm."""
         self.assertTrue(B._split_check({"open": [{"number": 1, "labels": ["game"]}, {"number": 2, "labels": ["core"]}]}, [{"name": "m", "issues": 5}, {"name": "g", "kind": "game", "issues": 1}])["alarm"])

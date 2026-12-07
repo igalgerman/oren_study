@@ -1,0 +1,42 @@
+"""#2802: under OREN_TEST=1 a real hc send, a Slack API call/bridge start and a Console HTTP write are refused loudly (like the real-gh block, #1161);
+a whole watchdog tick with recording fakes reaches no real channel; no detached process is left behind. Run: python3 tools/runner/test_testguard.py"""
+import os, sys, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runner as R, slack_io as SI, console_mirror as CM, credit_jobs as CJ, health_act as HA, watchdog as W0, console_now as CN
+
+def refused(fn, *a, **k):
+    try: fn(*a, **k)
+    except RuntimeError as e: return "#2802" in str(e)
+    return False
+
+# 1. each real channel is refused loudly
+assert refused(R.hc, "send", "orchestrator", "x"), "real hc send must be blocked"
+assert refused(SI.api, "chat.postMessage", "tok", channel="c", text="x"), "Slack API must be blocked"
+assert refused(SI.spawn_detached, [sys.executable, "-c", "pass"], open(os.devnull, "w")), "detached start must be blocked"
+assert refused(CM.http, "POST", "https://example.invalid/api/x", "k", {"a": 1}), "Console HTTP must be blocked"
+
+for what, fn in (("credit_jobs.spawn", lambda: CJ.spawn({}, "x")), ("health_act._start_pass", HA._start_pass), ("watchdog.restart_self", W0.restart_self),
+                 ("console_now.spawn_freeze", lambda: CN.Ctl().spawn_freeze())):
+    try: fn()
+    except RuntimeError as e: assert "#2802" in str(e) and what in str(e), (what, e)
+    except Exception as e: raise AssertionError(f"{what}: not refused: {e!r}")
+    else: raise AssertionError(f"{what}: a real detached start was not refused")
+
+# 2. a fake still works: the guard only stops the real thing
+calls = []
+CM.http = lambda *a, **k: calls.append(a) or (200, {})
+assert CM.http("GET", "u", "k") == (200, {}) and calls
+
+# 3. a whole tick with recording fakes: nothing reaches a real channel (a real one would raise #2802 inside a step -> logged)
+import watchdog as W
+logs = []; W.log = logs.append
+reached = []
+import subprocess
+class _P: returncode, stdout, stderr = 0, "", ""
+def fake_run(cmd, *a, **k): reached.append(list(map(str, cmd))); return _P()   # a recording fake: nothing real is reached
+fake_run.__module__ = "test_testguard"
+subprocess.run = fake_run
+W.tick()
+assert any(c[0].endswith("hc") or "hc" in c[0] for c in reached), "the tick hit the recording fake"
+assert not [l for l in logs if "#2802" in l], [l for l in logs if "#2802" in l]
+print("OK test_testguard")

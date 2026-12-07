@@ -260,4 +260,17 @@ src = Path(P.__file__).read_text(encoding="utf-8")
 import re as _re
 assert not _re.search(r"import\s+\w*(slack|alerts)|\[\"gh\"|gh (issue|api|pr)", src, _re.I), "pcload must not post anywhere"
 
+# #2679: the powershell fallback may block a watchdog tick for at most 15 s
+import subprocess as _sp, types as _t, builtins as _b
+_seen = {}
+_real_run, _real_os, _real_imp = _sp.run, P.os, _b.__import__
+def _imp(name, *a, **k):
+    if name == "psutil": raise ImportError
+    return _real_imp(name, *a, **k)
+def _fake_run(cmd, **kw): _seen.update(kw); return _t.SimpleNamespace(stdout='{"procs":[],"cpu":1,"free":1,"total":2}')
+_sp.run, _b.__import__, P.os = _fake_run, _imp, _t.SimpleNamespace(name="nt", environ=_real_os.environ, path=_real_os.path)
+try: P.collect()
+finally: _sp.run, _b.__import__, P.os = _real_run, _real_imp, _real_os
+assert _seen.get("timeout") and _seen["timeout"] <= 15, _seen
+
 print("pcload tests OK")

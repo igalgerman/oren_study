@@ -113,6 +113,21 @@ runs4 = tempfile.mkdtemp(prefix="tg-")
 gh4 = FakeGH([issue(70, state="CLOSED")]); filed4 = []
 o4 = G.tick(NOW, runs4, gh4, lambda t, b: (filed4.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=[{"ts": NOW - 60, "issue": 70, "event": "blocked"}])
 assert o4["filed"] == 1 and len(filed4) == 1 and "#70" in filed4[0][0]
+# #2821: a failed run whose issue was closed at/after the failed event is handled: nothing filed
+def _closed(n, t): return {**issue(n, state="CLOSED"), "closedAt": iso(t)}
+for ev in ("blocked", "red_escalated"):
+    res = G.analyze([_closed(71, NOW - 30)], [{"ts": NOW - 60, "issue": 71, "event": ev}], NOW)
+    assert res["file"] == [], (ev, res)
+# closed before the failed event, no open ticket names it: still one ticket
+res = G.analyze([_closed(72, NOW - 600)], [{"ts": NOW - 60, "issue": 72, "event": "blocked"}], NOW)
+assert len(res["file"]) == 1 and "#72" in res["file"][0][0], res
+# an open issue: nothing filed
+assert G.analyze([issue(73)], [{"ts": NOW - 60, "issue": 73, "event": "blocked"}], NOW)["file"] == []
+# the gh list call asks for closedAt, and tick() uses it
+gh5 = FakeGH([_closed(74, NOW - 30)]); filed5 = []
+o5 = G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), gh5, lambda t, b: (filed5.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=[{"ts": NOW - 60, "issue": 74, "event": "blocked"}])
+lst = [c for c in gh5.calls if c[:2] == ("issue", "list")][0]
+assert "closedAt" in lst[lst.index("--json") + 1].split(",") and filed5 == [] and o5["filed"] == 0, (lst, filed5)
 # a comment is not repeated the next day (state remembers key per issue+kind for 7 days)
 runs5 = tempfile.mkdtemp(prefix="tg-")
 dup = [issue(40, "Fix the back button", age=5), issue(41, "Fix the back button", age=1)]
