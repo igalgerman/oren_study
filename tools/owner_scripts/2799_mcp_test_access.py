@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Owner script (#2799): revoke or grant the Dot's TEST-profile access (pause_today / resume_today on the isolated TEST save). Agents never run it.
+The switch is the Pages variable MCP_TEST_OFF (plain text, no secret). Set = both TEST actions are refused (and audited) after the redeploy; absent = access is on.
+It never touches the family save, the MCP_TOKEN or any secret, and prints no secret.
+  no flag   = REVOKE: set MCP_TEST_OFF=1 and redeploy. Undo = --grant.
+  --grant   = delete MCP_TEST_OFF and redeploy (access back on).
+  --check   = dry run: only reads the Pages project (variable NAMES), changes NOTHING and prints what it would do.
+  any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit) in the environment or in <repo>/.env.
+Run from the repo root: python3 tools/owner_scripts/2799_mcp_test_access.py [--check | --grant]"""
+import argparse, importlib.util, json, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
+_spec = importlib.util.spec_from_file_location("owner2091", Path(__file__).resolve().parent / "2091_dot_read_key.py")
+K = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(K)     # the same Cloudflare helpers (token, http, names_of, redeploy) as the dot-key script
+
+NAME = "MCP_TEST_OFF"
+ME = "tools/owner_scripts/2799_mcp_test_access.py"
+
+def backup(home, have):
+    """Variable NAMES before the change, outside the repo. -> the path."""
+    bk = Path(home or K.HOME) / "backups" / "2799_mcp_test_access" / (time.strftime("%Y%m%d-%H%M%S") + ".json")
+    bk.parent.mkdir(parents=True, exist_ok=True)
+    bk.write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "variable_names_before": sorted(have)}), encoding="utf-8")
+    return bk
+
+def main(check=False, grant=False, call=None, dispatch=None, home=None, tok=None, wait=10, tries=60, out=print):
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+    tok = K.token() if tok is None else tok
+    if not tok: out("No CLOUDFLARE_API_TOKEN (environment or .env). Nothing changed."); return 1
+    cf = call or (lambda m, p, b=None: K.http(m, K.API + p, {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}, b))
+    st, d = cf("GET", "")
+    have = K.names_of(d) if st == 200 else None
+    if have is None: out("Cannot read the Pages project %s (token or access). Nothing changed." % K.PROJECT); return 1
+    off = NAME in have
+    if grant and not off: out("Access is already on (%s is not set). Nothing changed." % NAME); return 0
+    if not grant and off: out("Access is already revoked (%s is set). Nothing changed." % NAME); return 0
+    if check:
+        out("CHECK: would %s and redeploy production. Nothing changed." % ("delete %s (TEST access back on)" % NAME if grant else "set %s=1 (TEST access revoked)" % NAME)); return 0
+    out("Backup (variable names): %s" % backup(home, have))
+    st, _ = cf("PATCH", "", {"deployment_configs": {"production": {"env_vars": {NAME: None if grant else {"type": "plain_text", "value": "1"}}}}})
+    if st != 200: out("Could not change %s (HTTP %s). Nothing changed." % (NAME, st)); return 1
+    if not K.redeploy(dispatch or K.dispatch_deploy, None, wait, tries, out):
+        out("The variable is changed but the redeploy did not finish. Undo: " + _py.cmd(ME + (" --grant" if not grant else "")) + " or deploy by hand (step above)."); return 2
+    out("Done: TEST access is %s after the deployment is live. Undo: %s" % ("back ON" if grant else "REVOKED", _py.cmd(ME + ("" if grant else " --grant"))))
+    return 0
+
+def parse(argv):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    ap.add_argument("--grant", action="store_true", help="delete MCP_TEST_OFF and redeploy (access back on); without it the script revokes")
+    return ap.parse_args(argv)
+
+if __name__ == "__main__":
+    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, grant=a.grant))
