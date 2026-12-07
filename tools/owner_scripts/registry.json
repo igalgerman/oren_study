@@ -299,6 +299,14 @@
    "kind": "owner-only",
    "reason": "privacy",
    "added": "2026-12-07T17:23:00Z"
+  },
+  {
+   "id": "2885",
+   "file": "2885_wake_rule_text.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-07T23:05:00Z"
   }
  ]
 }

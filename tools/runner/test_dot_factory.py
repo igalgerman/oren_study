@@ -17,6 +17,7 @@ class Out:
 def mk(sync=False):
     out = Out(); rep = Path(tempfile.mkdtemp(prefix="dotrep-"))
     br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=[KID], clock=lambda: now[0], api_topics=object(), post=out.post)
+    br.noise.hold_alarm = lambda t: False   # #2885: this test covers the alarm logic; the 3 h digest hold is tested in test_wake_rule_2885.py
     br.dot_channel = DCH; br.tiers = TI.Tiers(tempfile.mkdtemp(prefix="tiers-"), {"owner": OWNER, "dot": DOT}, alarm=out.alarms.append, clock=lambda: now[0])
     br.factory = DF.FactoryTasks(br.state.setdefault("factory", {}), br, reports=rep, clock=lambda: now[0], names=[KID], sync=sync)
     return br, out, rep

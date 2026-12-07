@@ -291,6 +291,7 @@ class Bridge:
 
     def _filtered_send(self, role, text):
         self.noise.suffix = ""
+        if role == "inspector" and self.noise.hold_alarm(text): return 0      # #2885: no-ack / no-answer / not-delivered go into the 3 h digest
         if role == "inspector" and not self.noise.admit(text): return 0
         return self._raw_send(role, text + (self.noise.suffix if role == "inspector" else ""))
 
@@ -766,6 +767,8 @@ class Bridge:
         if self.dot is not None:
             try: self.dot.flush(); self.dot.check(); self.save()
             except Exception: self.flag("dot:failed")
+        ad = self.noise.alarm_digest_due()      # #2885 ONE digest of the held dot alarms (a plain send to the inspector, no Slack post needed)
+        if ad: self._raw_send("inspector", ad)
         if not self.post or self.api_topics is None: return
         self._drain()      # #1889 posts that waited for a token
         self.noise.st["last_out"] = self.stats["last_out"]
