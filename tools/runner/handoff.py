@@ -67,6 +67,16 @@ def push(role, text, gh, repo, base, runs, now=None, sleep=None, gh_owner=None):
                 "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
     return (rc == 0), ("pushed" if rc == 0 else "push failed")
 
+def _read_within(stream, secs):
+    """#2719: stream.read() in a daemon thread, '' if it does not finish in `secs` (an open pipe that never closes)."""
+    import threading
+    box = []
+    def run():
+        try: box.append(stream.read() or "")
+        except (OSError, ValueError): box.append("")
+    th = threading.Thread(target=run, daemon=True); th.start(); th.join(secs)
+    return box[0] if box else ""
+
 def piped_text(stream=None):
     """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
     stream = sys.stdin if stream is None else stream
@@ -75,8 +85,8 @@ def piped_text(stream=None):
         try:
             import select
             if not select.select([stream], [], [], 0.2)[0]: return ""
-        except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: read directly
-        return stream.read() or ""
+        except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: select cannot poll it
+        return _read_within(stream, 0.5)
     except (OSError, ValueError): return ""
 
 def save(role, d, piped=""):
