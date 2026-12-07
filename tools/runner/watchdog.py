@@ -1917,13 +1917,13 @@ def ticket_groom_tick():
     orchestrator; if the day's run did not happen by hour + 2 the deterministic alarm TICKET-GROOM-MISSED fires. Own step (#445)."""
     if time.time() - _tgwatch["last"] < 120: return
     _tgwatch["last"] = time.time()
-    import ticket_groom as TG; importlib.reload(TG)
-    hour = int(R.CFG.get("ticket_groom_hour", TG.HOUR))
+    import ticket_groom as TGR; importlib.reload(TGR)
+    hour = int(R.CFG.get("ticket_groom_hour", TGR.HOUR))
     def file_issue(title, body):
         return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
                       "--label", "P2", "--label", "needs-triage"], timeout=120)
-    TG.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log)
-    text = TG.missed(time.time(), R.RUNS, hour=hour)
+    TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log)
+    text = TGR.missed(time.time(), R.RUNS, hour=hour)
     if text: alarm("TICKET-GROOM-MISSED", "daily", text)
 
 _fwatch = {"last": 0.0}
