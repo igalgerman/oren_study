@@ -172,8 +172,8 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,post?env.CONSOLE_PUSH_KEY:env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
-  if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>CON_STATE_MAX)return J({error:'too big (max '+CON_STATE_MAX+' bytes)'},413);
-  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
+  const smax=o.project==='journal'?CON_JOURNAL_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
+  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  return J({error:'not found'},404);}
@@ -440,6 +440,7 @@ const CON_TOPICS_CSS=`#sub{margin:-4px 0 12px;color:var(--mut)}#rg{display:flex;
 function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>נושאים</title><style>'+CON_CARD_CSS+CON_TOPICS_CSS+'</style></head><body><h1 id="t">נושאים</h1><p id="sub"></p><div id="rg"></div><div id="l"><p class="none">טוען…</p></div><p id="fresh" class="mut"></p><script>'+(CON_RPC_JS+CON_TOPICS_JS).replace(/<\//g,'<\\/')+'</script></body></html>';}
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
+const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
 /* the pushed state, checked and cut to the known fields (counts, short issue titles, one governor line); anything else is dropped */
 function conStateClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
@@ -468,6 +469,29 @@ function conNowClean(o){
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
 const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
+/* #2760 the Factory journal view (project 'journal', tools/runner/journal_view.py): the last 24 h of the ONE journal + a next-24-hours forecast in its own key.
+   Only these fields are kept; short ids and scrubbed titles, no prompts, no credentials, no play data (#786). The forecast is data of the scheduler, never an event. */
+function conJournalClean(o){
+ const nn=x=>Number.isInteger(x)&&x>=0&&x<=1e12,sx=(x,n,min)=>typeof x==='string'&&x.length>=(min==null?1:min)&&x.length<=n,arr=(x,n)=>Array.isArray(x)&&x.length<=n,ob=x=>x&&typeof x==='object'&&!Array.isArray(x);
+ const ST=['ok','stale','unknown'],nul=(x,f)=>x==null||f(x);
+ if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nn(o.incidents_open))return null;
+ const w=o.workers,l=o.lanes,f=o.forecast;
+ if(!ob(w)||!ST.includes(w.state)||!nul(w.age_s,nn)||!nn(w.n)||!ob(l)||!ob(f))return null;
+ const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
+ for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return null;out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
+ if(!arr(o.events,150))return null;
+ for(const e of o.events){
+  if(!ob(e)||!Number.isFinite(e.t)||e.t<0||!sx(e.s,64)||!['debug','info','warn','error','critical'].includes(e.v)||!sx(e.e,64)||!sx(e.c,64)||(e.w!=null&&!sx(e.w,64))||(e.k!=null&&!(nn(e.k)||sx(e.k,64)))||(e.d!=null&&!sx(e.d,100,0)))return null;
+  const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
+ if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return null;
+ const fc={state:f.state,source:f.source,updated_at:f.updated_at==null?null:f.updated_at,items:[],windows:[],more:f.more||0};
+ for(const i of f.items){
+  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return null;
+  const r={n:i.n,t:i.t,p:i.p,st:i.st,blockers:i.blockers,eta:i.eta==null?null:{lo:i.eta.lo,hi:i.eta.hi},in24:i.in24};if(i.why)r.why=i.why;fc.items.push(r);}
+ for(const x of f.windows){
+  if(!ob(x)||!['retro','mode','frozen'].includes(x.what)||!ST.includes(x.state)||!nul(x.at,nn)||!nul(x.until,nn)||(x.name!=null&&!sx(x.name,30)))return null;
+  const r={what:x.what,state:x.state};if(x.at!==undefined)r.at=x.at;if(x.until!==undefined)r.until=x.until;if(x.name)r.name=x.name;fc.windows.push(r);}
+ out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */
 function conHealthClean(o){
@@ -500,13 +524,13 @@ function conWeeklyClean(o){
   for(const i of f.items||[]){if(!ob(i)||!['system','game'].includes(i.src)||!sx(i.id,20)||!sx(i.label==null?'':i.label,80,0)||!nn(i.n))return null;out.fixed.items.push({src:i.src,id:i.id,label:i.label||'',n:i.n});}}
  return out;}
 async function conStates(env,project){
- const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state WHERE '+(project?'project=?':"project<>'now'")+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
+ const rows=((await env.DB.prepare('SELECT project,repo,json,at FROM console_state WHERE '+(project?'project=?':"project NOT IN ('now','journal')")+' ORDER BY project LIMIT 100').bind(...(project?[project]:[])).all()).results)||[];
  return rows.map(r=>{let s={};try{s=JSON.parse(r.json);}catch(e){}return {project:r.project,repo:r.repo,at:r.at,state:s};});}
 /* ONE pure function (also run by the card, and tested alone): the pushed rows + the chosen project (or none = all) + now (ms) -> what the card draws.
    A card is stale ('ישן: אולי המחשב כבוי') when its push is older than 30 min; the watchdog pushes at least every 10 min while the PC is on. */
 function conStatusView(rows,project,now){
  now=now||Date.now();
- const all=(rows||[]).filter(r=>r.project!=='weekly').sort((a,b)=>a.project<b.project?-1:a.project>b.project?1:0),names=all.map(r=>r.project);
+ const all=(rows||[]).filter(r=>r.project!=='weekly'&&r.project!=='journal').sort((a,b)=>a.project<b.project?-1:a.project>b.project?1:0),names=all.map(r=>r.project);
  const sel=project&&names.indexOf(project)>=0?project:null;
  const ago=m=>m<1?'עכשיו':m===1?'לפני דקה':m<60?'לפני '+m+' דקות':m<120?'לפני שעה':m<1440?'לפני '+Math.floor(m/60)+' שעות':'לפני '+Math.floor(m/1440)+' ימים';
  const cards=(sel?all.filter(r=>r.project===sel):all).map(r=>{

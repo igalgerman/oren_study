@@ -645,6 +645,11 @@ def console_state_tick():
     import console_state; importlib.reload(console_state)
     (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
 
+def journal_view_tick():
+    """#2760: the Factory journal view (events + next-24-hours forecast) pushed to the console as project `journal` (a plain script, no model, local files only)."""
+    import journal_view; importlib.reload(journal_view)
+    (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
+
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
@@ -1254,6 +1259,7 @@ def tick():
         step("topics_tick", topics_tick)  # #949
         step("console_state_tick", console_state_tick)  # #888
         step("console_now_tick", console_now_tick)  # #880
+        step("journal_view_tick", journal_view_tick)  # #2760 (after console_now: it reads that tick's saved model)
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
