@@ -24,6 +24,7 @@ PLAIN_KINDS = ("merge_ok", "keep_question", "design_override", "parent_action") 
 PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= parent_actions.DOT_ACTIONS, checked by test); a timed pause or next-by-topic is a later reviewed issue
 HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
 OPTIONS_MAX = 4
+YES_WORDS = ("yes", "ok", "okay", "approve", "approved", "go", "merge")      # #2865 first word of the owner's relayed answer
 HARD_LINE = "Not through the dot: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). It goes through the owner script or the console."
 CODE_RE = re.compile(r'ROY CODE ([A-Z2-9]{8}) "([^"]{1,300})"')
 APPROVE_RE = re.compile(r'ROY APPROVE ([A-Za-z0-9_-]{4,40}) "([^"]{1,300})"')
@@ -129,6 +130,10 @@ class Approvals:
         if rec is None or rec["state"] not in ("waiting", "confirming"): self._audit("dot", "dot_approve" if a else "dot_confirm", "refused", "unknown or closed question key"); return True
         quote = B.clean((a or c)[3] if c else a[2])
         if B.scan(quote, self.names): self.br.flag("in:approval-text"); self._audit("dot", "dot_approve", "refused", "secret or name in the words"); return True
+        if a and rec["cls"] == "A":      # #2865 ordinary approval: the owner's yes in the dot chat counts at once, no FACTORY CONFIRM step (the dot cannot attest who typed it, and the sender id is already verified)
+            if rec["state"] != "waiting": return True
+            if quote.lower().strip(" .!").split(" ")[0].strip(",") not in YES_WORDS: self._audit("dot", "dot_approve", "refused", "no explicit yes in the words"); return True
+            rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_approve", "done", "counted without a second step"); self._count(key, rec, via="dot chat"); self.br.save(); return True
         if a:
             if rec["state"] != "waiting": return True
             rec.update(state="confirming", quote=quote, asked=self.clock())

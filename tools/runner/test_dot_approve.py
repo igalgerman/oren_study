@@ -26,29 +26,25 @@ def react(user, ts, ch=ICH): return {"envelope_id": "E", "type": "events_api", "
 def audit(H): return [json.loads(l) for l in (TI.home(H) / "audit" / "actions.jsonl").read_text(encoding="utf-8").splitlines()] if (TI.home(H) / "audit" / "actions.jsonl").exists() else []
 def counted(out): return [s for s in out.sent if "DOT APPROVAL COUNTS" in s[1]]
 
-# ---- class A: ROY APPROVE -> FACTORY CONFIRM posted -> ROY CONFIRM yes counts, audited with quote and sender=dot-relay ----
+# ---- #2865 class A: ROY APPROVE from the verified dot counts at once, no FACTORY CONFIRM step; audited with quote and sender=dot-relay ----
 br, out, H = mk(); assert br.approvals.expect("q-merge1", "A")
 br.handle(msg('ROY APPROVE q-merge1 "yes merge it"'))
-assert any(p[0] == DCH and p[1].startswith("FACTORY CONFIRM q-merge1") for p in out.posted), "the confirm question goes to the dot"
-assert not counted(out), "an approval alone does not count yet"
-now[0] += 60; br.handle(msg('ROY CONFIRM q-merge1 yes "yes it is from me, merge"', ts="9.2"))
-c = counted(out); assert len(c) == 1 and "q-merge1" in c[0][1] and "yes it is from me, merge" in c[0][1], "counts once, with the quote"
-assert any(e.get("reason", "").find("dot-relay") >= 0 or e["action"] == "dot_approval" for e in audit(H)), "audited"
-br.handle(msg('ROY CONFIRM q-merge1 yes "again"', ts="9.3")); assert len(counted(out)) == 1, "counts once"
+assert not any(p[1].startswith("FACTORY CONFIRM") for p in out.posted), "no second step is asked"
+c = counted(out); assert len(c) == 1 and "q-merge1" in c[0][1] and "yes merge it" in c[0][1], "counts once, with the quote"
+assert any(e["action"] == "dot_approval" for e in audit(H)), "audited"
+br.handle(msg('ROY APPROVE q-merge1 "yes again"', ts="9.3")); assert len(counted(out)) == 1, "counts once"
 
-# ---- refused: other sender, unknown key, wrong id on confirm, a no, no answer in 10 min ----
+# ---- refused: other sender, unknown key, no explicit yes, closed question, hard kind ----
 br, out, H = mk(); br.approvals.expect("q-aaa", "A")
-br.handle(msg('ROY APPROVE q-aaa "fake"', user=OTHER)); assert not out.posted, "approval from another user is refused"
-br.handle(msg('ROY APPROVE q-zzz "x"', ts="9.2")); assert not out.posted, "unknown question key refused"
-br.handle(msg('ROY APPROVE q-aaa ""', ts="9.3")); assert not out.posted, "no quote refused"
-br.handle(msg('ROY APPROVE q-aaa "ok go"', ts="9.4")); assert len(out.posted) == 1
-br.handle(msg('ROY CONFIRM q-wrong yes "x"', ts="9.5")); assert not counted(out), "wrong id on confirm refused"
-br.handle(msg('ROY CONFIRM q-aaa yes "x"', user=OTHER, ts="9.6")); assert not counted(out), "confirm from another sender refused"
-br.handle(msg('ROY CONFIRM q-aaa no "not me"', ts="9.7")); assert not counted(out), "a no does not count"
-assert any("owner is asked again" in s[1] for s in out.sent), "after a no the owner is asked again"
-br, out, H = mk(); br.approvals.expect("q-bbb", "A"); br.handle(msg('ROY APPROVE q-bbb "go"'))
-now[0] += 11 * 60; br.approvals.tick(); br.handle(msg('ROY CONFIRM q-bbb yes "late"', ts="9.8"))
-assert not counted(out) and any("owner is asked again" in s[1] for s in out.sent), "no answer in 10 min: does not count, owner asked again"
+br.handle(msg('ROY APPROVE q-aaa "yes fake"', user=OTHER)); assert not counted(out), "approval from another user is refused"
+br.handle(msg('ROY APPROVE q-aaa "yes fake"', user=OWNER, ts="9.1")); assert not counted(out), "the owner's own id is not the relay"
+br.handle(msg('ROY APPROVE q-zzz "yes x"', ts="9.2")); assert not counted(out), "unknown question key refused"
+br.handle(msg('ROY APPROVE q-aaa ""', ts="9.3")); assert not counted(out), "no quote refused"
+br.handle(msg('ROY APPROVE q-aaa "not sure, maybe later"', ts="9.4")); assert not counted(out), "no explicit yes refused"
+br.handle(msg('ROY APPROVE q-aaa "yes, token xoxb-123456789012-abcdefghijkl"', ts="9.5")); assert not counted(out), "secret in the words refused"
+br.approvals.close("q-aaa"); br.handle(msg('ROY APPROVE q-aaa "yes go"', ts="9.6")); assert not counted(out), "closed question refused"
+br, out, H = mk(); assert not br.approvals.expect("q-hk1", "A", kind="money", action="pay 5") and not br.approvals.s, "hard kind: no record"
+br.handle(msg('ROY APPROVE q-hk1 "yes pay"')); assert not counted(out), "a hard-stop kind never counts from the dot"
 
 # ---- class B: dot yes alone refused; dot yes + owner 👍 on the card passes, either order ----
 br, out, H = mk(); br.approvals.expect("q-hard", "B")
@@ -190,7 +186,9 @@ for kind, (kw2, act) in KINDS.items():
     now[0] += 31 * 60; br.handle(line(code, Y, ts="9.6")); assert not counted(out) and refused(H, "expired"), f"{kind}: expired"
     br, out, H, code = fresh(); br.approvals.close(key); br.handle(line(code, Y)); assert not counted(out) and refused(H, "closed"), f"{kind}: closed question"
     br, out, H, code = fresh(); br.handle(msg(Y, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", ts="9.9"))
-    assert not counted(out), f"{kind}: a plain relay is never an approval (the old route only asks for the owner's confirm)"
+    assert len(counted(out)) == 1 and not any(p[1].startswith("FACTORY CONFIRM") for p in out.posted), f"{kind}: #2865 one verified relay yes counts, no second step"
+    br, out, H, code = fresh(); br.handle(msg(Y, user=OTHER, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", user=OTHER, ts="9.9"))
+    assert not counted(out), f"{kind}: a relay from any other sender never counts"
 # ---- #2330 parent_action: a code only for pause_today / resume_today; the counted code lets parent_actions.dot_run run exactly that action, once ----
 sys.path.insert(0, str(HERE.parent)); import parent_actions as PA
 if not PA.catalog(): print("ok no game tree: the parent_action part needs the catalog file (#2397), skipped"); sys.exit(0)   # INFRA-only checkout
