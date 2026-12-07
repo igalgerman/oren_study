@@ -428,6 +428,24 @@ def c6(c):
     if not base: return v, "g"
     return v, "r" if v > 1.5 * base else "y" if v > 1.25 * base else "g"
 
+def ready_split(cache, R=None):
+    """#2724: ready_hold.split of the gh cache (startable / owner-held / core-held ready issues); None when it cannot be computed (then every ready tick counts, as before)."""
+    try:
+        import ready_hold
+        R = R or __import__("runner")
+        open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in (cache or {}).get("open") or []]
+        issues, _ = R.gate(open_)
+        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R)
+    except Exception: return None
+
+def idle_split(c):
+    """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
+    cnt = lambda ts: float(sum(1 for t in ts if c["now"] - DAY < t <= c["now"]) * STEP_S / 60)
+    held = c.get("idle_held") or []
+    out = {"startable": cnt(c.get("idle_ticks") or []), "owner": cnt([t for t, k in held if k == "owner"]), "core": cnt([t for t, k in held if k == "core"])}
+    import ready_hold
+    return {**out, "main": ready_hold.main_cause(out)}
+
 def _issue_signs(i, prs):
     """Newest sign of life (epoch) of an in-progress issue: a comment on it or a commit on its lane branch."""
     t = [iso(x.get("createdAt")) for x in i.get("comments") or []]
@@ -723,8 +741,13 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         st["blocked_free"] = {str(k): v for k, v in bf.items() if k in blk}
         ctx["blocked_free"] = {k: v for k, v in bf.items() if k in blk}
         idle = [t for t in st.get("idle_ticks") or [] if now - t <= DAY]
-        if free and ctx.get("ready"): idle.append(now)
+        held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
+        if free and ctx.get("ready"):
+            sp = ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
+            if sp is None or sp["startable"]: idle.append(now)
+            else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle
+        st["idle_held"] = ctx["idle_held"] = held
     def p_hist():
         try: ctx["hist"] = [json.loads(l) for l in (runs / "usage_hist.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
         except OSError: ctx["hist"] = []
@@ -817,6 +840,7 @@ def tick(now=None, runs=None, snap=None, **kw):
         ctx = (snap or snapshot)(now, runs, trk, **kw)
         if prev_beat is not None: ctx.setdefault("beat_age", {})["health"] = now - prev_beat
         rows, errs = collect(ctx)
+        if ctx.get("idle_ticks") is not None: st["idle_split"] = idle_split(ctx)      # #2724: C2 minutes by cause + the main cause, in state.json
         if "sust" in ctx and snap is None: trk["sust"] = ctx["sust"]
         first = not (d / "rollup.jsonl").exists() and not st.get("backfilled")
         if first:

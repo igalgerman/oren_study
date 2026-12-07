@@ -1,0 +1,93 @@
+"""#2724: ready issues that cannot start (owner merge-OK on an open PR, core cap full) are not 'work ready'. Run: python3 tools/runner/test_ready_hold.py"""
+import os as _o; _D = _o.path.dirname(_o.path.abspath(__file__))
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import ready_hold as RH
+
+def iss(n, *labels, body=""): return {"number": n, "labels": ["ready-for-agent", *labels], "body": body, "createdAt": "2026-12-07T00:00:00Z"}
+def pr(n, *labels): return {"number": 900 + n, "state": "OPEN", "headRefName": f"lane/{n}", "body": f"Fixes #{n}", "labels": [{"name": l} for l in labels]}
+
+# a plain ready issue is startable
+assert RH.split([iss(1)], [], max_core=1) == {"startable": [1], "owner": [], "core": []}
+# an issue whose open PR waits for the owner's merge-OK is held by the owner, not startable
+assert RH.split([iss(2)], [pr(2, "owner-merge")], max_core=1) == {"startable": [], "owner": [2], "core": []}
+# the issue's own Tier R label too
+assert RH.split([iss(3, "no-automerge")], [], max_core=1)["owner"] == [3]
+# core cap full: a core issue is held by the core limit; a pack issue still starts
+r = RH.split([iss(4, "core"), iss(5, "pack")], [], max_core=1, core_held=1)
+assert r == {"startable": [5], "owner": [], "core": [4]}, r
+# core cap free: it starts
+assert RH.split([iss(4, "core")], [], max_core=1, core_held=0)["startable"] == [4]
+# Blocked by an open issue: not ready at all (in none of the lists)
+assert RH.split([iss(6, body="Blocked by: #1"), iss(1)], [], max_core=1) == {"startable": [1], "owner": [], "core": []}
+# main cause: the largest held bucket, 'none' when nothing is held
+assert RH.main_cause({"owner": 5, "core": 2, "startable": 1}) == "owner merge-OK on an open PR"
+assert RH.main_cause({"owner": 0, "core": 3, "startable": 0}) == "core limit full"
+assert RH.main_cause({"owner": 0, "core": 0, "startable": 4}) == "startable work (governor / pass)"
+assert RH.main_cause({}) == "none"
+print("ok")
+
+# health: a free lane + only owner-held ready work is NOT an idle minute; it is counted under its holder
+import health as H, time
+class FakeR:
+    MAX_CORE = 1
+    @staticmethod
+    def core_held(): return 0
+    @staticmethod
+    def core_limit_now(): return 1
+    @staticmethod
+    def gate(i): return i, []
+    import runner as _r
+    ready_issues = staticmethod(_r.ready_issues); lane_of = staticmethod(_r.lane_of)
+cache = {"open": [{"number": 2, "labels": [{"name": "ready-for-agent"}], "body": ""}], "prs": [pr(2, "owner-merge")]}
+assert H.ready_split(cache, FakeR)["owner"] == [2] and H.ready_split(cache, FakeR)["startable"] == []
+cache["prs"] = []
+assert H.ready_split(cache, FakeR)["startable"] == [2]
+now = 1_800_000_000.0
+c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "owner"] for i in range(5)] + [[now - 3000, "core"]]}
+assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
+print("ok2")
+
+# review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
+import runner as RN
+assert "core_limit_now()" in open(_o.path.join(_D, "health.py")).read() and "core_limit_now()" in open(_o.path.join(_D, "watchdog.py")).read() and "R.MAX_CORE" not in open(_o.path.join(_D, "watchdog.py")).read()
+r = RH.split([iss(4, "core")], [], max_core=3, core_held=3, runner=RN)       # slot ceiling 8, live limit 3 and full -> held, not startable
+assert r["core"] == [4] and r["startable"] == []
+import tempfile, json
+from pathlib import Path
+d = Path(tempfile.mkdtemp()); (d / "health").mkdir()
+rows = H.tick(now=now, runs=d, snap=lambda n, r, t, **k: {"now": n, "idle_ticks": [n - 300], "idle_held": [[n - 600, "owner"], [n - 900, "owner"]]})
+st = json.loads((d / "health" / "state.json").read_text())
+assert st["idle_split"]["main"] == "owner merge-OK on an open PR" and st["idle_split"]["owner"] == 10.0 and st["idle_split"]["startable"] == 5.0, st.get("idle_split")
+import usage_alarms as U
+s = {}
+_, s = U.evaluate({}, 0, [], now, s, live=(0, 1, 4, {"owner": 3, "core": 1}))
+out, s = U.evaluate({}, 0, [], now + 3600, s, live=(0, 1, 4, {"owner": 3, "core": 1}))
+t = [x for x in out if x[0] == "IDLE-HELD"]
+assert t and "owner merge-OK on an open PR" in t[0][1] and "not the governor" in t[0][1], out
+assert not [x for x in U.evaluate({}, 0, [], now + 3600, {}, live=(0, 1, 4, {}))[0] if x[0] == "IDLE-HELD"]
+print("ok3")
+
+# round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
+import sys; sys.argv.append("--dry-run")
+import watchdog as W, ghcache, ramp_check, use_it, findwork, starve
+fake = {"open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
+                 {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
+_load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
+ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
+try:
+    live, full = W.live_idle_data(), W.live_idle_full()
+    assert live == (1, 0, 4), live
+    assert full[:3] == live and full[3] == {"owner": 1, "core": 0}, full
+    ready, busy, lanes = live                                                              # the shape starve_tick / findwork / ramp / use_it unpack
+    findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
+    ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
+    called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
+    seen, _starve_check = [], starve.check
+    starve.check = lambda st, busy, allowed, ready, now, why, blocking=None: seen.append((busy, ready)) or None
+    try: W.starve_tick(now)
+    finally: starve.check = _starve_check
+    assert seen == [(0, 1)], seen                                                          # starve_tick reached the check (no swallowed ValueError)
+    assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
+finally:
+    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+print("ok4")
