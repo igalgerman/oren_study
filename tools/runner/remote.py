@@ -193,7 +193,9 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
 def send(session, text, run=sh, n=None):
     """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
     if n is not None: starts.take(n, "send")
-    rc, out = run([CLAUDE, "-p", "--cloud", session, "--output-format", "json", text], env=clean_env())
+    fixed = [CLAUDE, "-p", "--cloud", session, "--output-format", "json"]
+    text = one_line(cap_prompt(text, task_budget(fixed)).replace('"', "'"))   # #2832: like launch (#390, #2570): one line, capped; a newline cut the argv after the header, so a running worker got a fix round with no points
+    rc, out = run([*fixed, text], env=clean_env())
     for line in out.splitlines():
         try:
             d = json.loads(line)
