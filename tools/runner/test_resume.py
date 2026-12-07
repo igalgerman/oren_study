@@ -284,10 +284,18 @@ assert dw.fresh_branch([("lane/70", ago(1)), ("claude/github-issue-77-x", ago(1)
 assert dw.closed_issues(f"FIXES #843 and closes {remote.REPO}#9; Refs #5; resolved: #6", remote.REPO) == [843, 9, 6]
 assert r.pr_issues(f"fixes {remote.REPO}#12") == [12] and remote.fixes("Closes: #5", 5, remote.REPO)
 C = lambda b, t: {"body": b, "createdAt": t}
-STARTED_C = C("Runner: started (pack lane)", ago(1.5))
+STARTED_C = C("Runner: started (pack lane)", ago(0.1))
 assert dw.live_session([STARTED_C], NOW, remote.current_run, remote.state_from, remote._epoch)
 assert not dw.live_session([STARTED_C, C("RESULT: DONE x", ago(1))], NOW, remote.current_run, remote.state_from, remote._epoch)
 assert not dw.live_session([C("Runner: started (x)", ago(5))], NOW, remote.current_run, remote.state_from, remote._epoch)   # dead long ago
+# #2751: a refused start is not a live session; no comment for 20 min = stale; a comment within 20 min = live (no second worker)
+mins = lambda m: _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(NOW - m * 60))
+dwl = lambda cs: dw.live_session(cs, NOW, remote.current_run, remote.state_from, remote._epoch)
+assert not dwl([C("Runner: started (pack lane)", mins(5)), C("Runner: cloud start refused (usage limit); no local lane free, back in the queue.", mins(4))])
+assert not dwl([C("Runner: started (pack lane)", mins(5)), C("Runner: cloud start refused (x); running locally instead.", mins(4))])
+assert not dwl([C("Runner: started (pack lane)", mins(25))])                                   # silent 25 min: stale
+assert dwl([C("Runner: started (pack lane)", mins(25)), C("STATUS: working", mins(10))])      # a comment 10 min ago: live
+assert dwl([C("Runner: started (pack lane)", mins(15))])
 # fresh claude/* branch without a PR -> no start; a free issue starts; the skip is counted for the dashboard
 probe = lambda n: {800: "branch claude/github-issue-800-x has a commit in the last 2 h"}.get(n, "")
 recs = []; logs = []
