@@ -53,11 +53,16 @@ def card_reason(pr):
         return owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
     except Exception: return ""
 
+def short_head(head):
+    """#2869: the short head id the owner sees on the card (7 characters of the head sha)."""
+    return (head or "")[:7]
+
 def question(pr, head, title, verdict, repo, why=""):
-    """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the options), then the link and the machine marker of the head."""
+    """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the tests, the short head id, the options), then the link and the machine marker of the head.
+    #2869: the caller posts it only with a review PASS and green tests on `head`, so the line says the tests passed; the one action 'מאשר מיזוג' merges ONLY this head."""
     v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()[:120]
     t = re.sub(r"\s+", " ", title or "").strip()[:100]
-    return (f"{PREFIX}: PR #{pr} - {t}. בדיקה עצמאית: {v}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip()[:120] + '.') if why else ''} 1) {OK} 2) {LATER}\n"
+    return (f"{PREFIX}: PR #{pr} - {t}. בדיקה עצמאית: {v}. בדיקות אוטומטיות: עברו. גרסה {short_head(head)}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip()[:120] + '.') if why else ''} 1) {OK} 2) {LATER}\n"
             f"https://github.com/{repo}/pull/{pr}\nmerge-ok PR #{pr} head {head}")
 
 CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer back with this suffix (#803); qwin.chat_answer allows only the two options here
@@ -256,3 +261,37 @@ def recorded(pr, head):
     """(#1816) True when a card for this PR head was already asked (the local record ensure_item keeps in the owner_q state file)."""
     import owner_q as OQ
     return bool((OQ._state().get("merge_ok") or {}).get(f"{pr}:{head}"))
+
+
+# ---- #2869: the owner console merge card: refusals and receipts (the answer path is the console card only) ----
+CONSOLE_VIA = ("console", "chat-card")      # the owner's own console login: the page (answer key) or the card in the Claude chat (OAuth + one-time code)
+WHY_RELAY = "התשובה לא הגיעה מהקונסולה של הבעלים ולכן לא נספרה"
+WHY_MOVED = "הגרסה השתנתה אחרי הכרטיס; כרטיס חדש יישלח אחרי שהגרסה החדשה נבדקת"
+WHY_CLOSED = "ה-PR נסגר"
+
+def card_refusal(via, live, head):
+    """Pure (#2869): why an answer to the merge card of `head` must not count, '' = it counts, None = the PR could not be read (decide nothing, retry).
+    via = how D1 says the answer came; live = (state, head) of the PR now or None. Only the owner's console (CONSOLE_VIA) counts; a relayed answer never does."""
+    if via not in CONSOLE_VIA: return WHY_RELAY
+    if not isinstance(live, (tuple, list)) or len(live) != 2 or not all(isinstance(x, str) for x in live): return None
+    state, now = live
+    if state.upper() == "MERGED": return ""             # already merged: nothing to refuse, the receipt says merged
+    if state.upper() != "OPEN": return WHY_CLOSED
+    return "" if now == head else WHY_MOVED
+
+def forget(pr, head):
+    """#2869: drop the local record that this head was asked, so the next sweep may ask it again (used only when the answer was refused as relayed)."""
+    import owner_q as OQ
+    s = OQ._state(); m = s.get("merge_ok") or {}
+    if m.pop(f"{pr}:{head}", None) is not None: s["merge_ok"] = m; OQ._save(s); return True
+    return False
+
+def receipt_for(answer, live, head):
+    """Pure (#2869): the receipt after an accepted OK tap: ('merged', short head) once the PR is merged, ('refused', why) when it closed or its head moved, None while it waits.
+    A 'not now' tap has no receipt (nothing is merged, nothing is refused)."""
+    if answer != OK or not isinstance(live, (tuple, list)) or len(live) != 2: return None
+    state, now = live
+    if (state or "").upper() == "MERGED": return ("merged", short_head(head))
+    if (state or "").upper() == "CLOSED": return ("refused", WHY_CLOSED)
+    if (state or "").upper() == "OPEN" and now != head: return ("refused", WHY_MOVED)
+    return None

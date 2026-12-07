@@ -917,10 +917,10 @@ class MergeOkUpdated(Exception):
     """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
     def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
 
-def record_review(pr, head, plan, kind, verdict_kind):
+def record_review(pr, head, plan, kind, verdict_kind, n=None):
     """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS)
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")))      # #2880: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -3636,14 +3636,14 @@ def review_colours(round1=""):
                     "(a new RED only if the fix itself broke something):\n---\n" + round1[-3000:] + "\n---")
     return colours
 
-def review_prompt(n, pr, round1=""):
+def review_prompt(n, pr, round1="", plan=None):
     colours = review_colours(round1)
     return (f"You are a fresh, read-only reviewer for PR #{pr} (issue #{n}) in {REPO}. You may not edit files. Read CLAUDE.md, the issue "
             f"(`gh issue view {n} --repo {REPO}`), the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files) and the screenshots in "
             f"C:/work/Oren_study/shots/{n}/ (look at them; none expected when no oren2/ file changed). Check: correctness vs the issue, simplicity (one main action per screen), Hebrew with correct "
             "nikud, facts correct, no unrelated changes. Use the mattpocock-skills:code-review skill (Standards = CLAUDE.md + FLOW.md, Spec = the issue), then post ONE comment with `gh pr comment " + f"{pr} --repo {cur_repo()} --body-file <file>` (write the file under "
             "oren2/tests/.tmp/; this is the only file you may write, via the Bash echo/redirect). Print the same comment as your output. "
-            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours)
+            + SKILL_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + colours + (plan or {}).get("delta", ""))   # #2879
 
 def remote_review_prompt(n, pr, round1="", plan=None):
     """#134: task for a cloud reviewer session. No terminal: the verdict is read from its PR comment. plan = review_plan (#1478)."""
@@ -3655,7 +3655,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else ""))
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
 
 def owner_push(text):
     """#1460: ONE owner push, e.g. 'the API key needs renewing'; a failed send never stops a review."""
@@ -3675,7 +3675,7 @@ def api_review_prompt(n, pr, round1="", plan=None):
             "write `no` or `unknown` for any of them you could not read (a command was denied or failed). Never guess a verdict without reading them. "
             "#1744: run the helpers exactly as written (`" + py + " tools/runner/view.py ...`, `" + py + " tools/runner/owner_q.py gate ...`): no cd, no loop, no `&&` chain, one command per call. "
             + SKILL_NOTE + owner_gate(n, py) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
-            + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else ""))
+            + (" " + LIGHT_REVIEW if (plan or {}).get("light") else "") + (" " + NO_POLISH if (plan or {}).get("polish") else "") + (plan or {}).get("delta", ""))   # #2879
 
 def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, plan=None):
     """#1460: one review round on the API credit lane -> (comment, VERDICT line), or None = run the normal way on the plan (lane off, credit used up,
@@ -3711,8 +3711,9 @@ def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
     if not old:                                                  # #2142: no recorded sha: one review of the current head, not a diff against nothing
         return remote_review_prompt(n, pr, "", plan) + f"\nThis is a review of the current head {new} (no earlier reviewed head was recorded)."
-    return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
-            f"{old[:7]} (`gh api repos/{cur_repo()}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
+    import rereview                                              # #2879: a delta re-review: a new point blocks only if it is a show stopper
+    return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after {old[:7]}, not the whole PR again."
+            + rereview.compare_text(old, new, cur_repo()))
 
 POLL_S = 60
 
@@ -4439,7 +4440,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         cur = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")   # #911: no -q: the cache can answer
         if re.fullmatch(r"[0-9a-f]{40}", cur) and cur != sha:       # a gh error text is not a moved head
             run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=wt, log=log)
-            if head_moved(git, sha, cur, f"{REMOTE}/{BRANCH}") != "main":
+            if head_moved(git, sha, cur, f"{REMOTE}/{BRANCH}") != "main" and not __import__("rereview").carry_if_same(git, pr, sha, cur, f"{REMOTE}/{BRANCH}", RUNS):   # #2879: the PR's own lines identical (resolve, rebuild, pre-check fix): the review carries, no model run
                 disable_auto(pr, log)
                 return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
             log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
@@ -4809,7 +4810,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; tfail0 = False
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; tfail0 = False
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -4855,6 +4856,14 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
+            rred = __import__("rereview").narrow(model_sha, red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
+            if rred and not (rnd == 1 and step == "fix"):
+                try:
+                    _p, _br, _repo = remote.pr_where(n, run=run)
+                    run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=wt, log=log)
+                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=wt)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}"), rred)}
+                except Exception as e: log_to(log, f"[runner] #2879 #{pr}: delta not read ({e!r}): full review"); plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], None)}
+                ran = plan
             if rnd == 1 and step == "fix" and not has_points(red0):     # #2682: a fix round needs a VERDICT with points for the CURRENT head; none -> the review starts
                 if hp := head_fix_points(pr): red0 = hp
                 else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
@@ -4863,19 +4872,19 @@ def process_locked(issue, where="local"):
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
-            elif (api := api_review(n, pr, red, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
+            elif (api := api_review(n, pr, rred, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
                 rv, verdict = api
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 since = utc()
-                rv, verdict = remote_review(n, pr, red, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
-                                            task=remote_review_prompt(n, pr, red, plan), backoff=time.sleep)
+                rv, verdict = remote_review(n, pr, rred, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
+                                            task=remote_review_prompt(n, pr, rred, plan), backoff=time.sleep)
             else:
                 ran = {"model": rm, "effort": reff}
-                rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, red), wt, READ_TOOLS,
+                rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, rred, plan), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): record_review(pr, reviewed["sha"], ran, "review", kind)      # #2644: model + effort of every review run
+            if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -4916,6 +4925,7 @@ def process_locked(issue, where="local"):
                 why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
                 block(n, why, log); return f"BLOCKED: {why}"
             red = text or rv[-1500:]
+            if ran and not (rnd == 1 and step == "fix"): model_sha = reviewed["sha"]     # #2879: a model reviewed this head (a pre-check bounce or a stored fix verdict has ran = {})
             fixed[0] = True                        # #1662: a real fix round: its starts always count
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
@@ -4974,7 +4984,7 @@ def process_locked(issue, where="local"):
                                         ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
-            record_review(pr, new, plan, "rereview", kind_)          # #2644: re-reviews log model + effort too
+            record_review(pr, new, plan, "rereview", kind_, n)          # #2644: re-reviews log model + effort too
             if kind_ == "notes":
                 if not plan["polish"]: post_polish(n, lane, pr, text_)
                 post_decided(n, pr, text_)

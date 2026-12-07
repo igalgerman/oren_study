@@ -98,3 +98,22 @@ for i in range(3): J2.run_job("test_gap", "x", ON2, runs=r, env=ENV, query_fn=bo
 assert "errors" in C.skip_reason(ON2, r, NOON + 60, AHEAD, TODAY), "3 failed jobs pause the lane"
 assert not json.loads((Path(r) / "credit_cap.json").read_text()).get("reserved"), "reservations released"
 print("credit_cap jobs ok")
+
+# #2875: the 7 Dec case. Balance 66 with 22 days left: need 3 -> cap 4.5, and with a 3.0 run budget the lane stops once 1.5 is spent (4 runs of 0.41).
+import credit_pace as P
+D7 = date(2026, 12, 7); N7 = datetime.combine(D7, dtime(12)).timestamp()
+OLD = {"credit_review": {"credit_monthly_usd": 200, "credit_day": 29, "max_budget_usd": 3.0, "console_balance_usd": 66.35 + 4 * 0.41, "console_note_date": "2026-12-07"}}
+LIVE = __import__("tomllib").loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))   # the tracked values only (a test, not a settings read)
+NEW = {"credit_review": {**OLD["credit_review"], "credit_lanes_max": 3, "credit_lanes_min": LIVE["credit_review"]["credit_lanes_min"]}, "credit_cap": LIVE["credit_cap"]}
+def day_runs(cfg, pace_state):
+    r = runs(); n = 0
+    while n < 200:
+        why, tok = C.reserve(cfg, r, N7 + n, pace_state, D7)
+        if why: return n, why
+        open(Path(r) / "credit_review_ledger.jsonl", "a").write(json.dumps({"ts": N7 + n, "status": "ok", "cost_usd": 0.41}) + chr(10)); C.release(r, tok); n += 1
+    return n, ""
+n, why = day_runs(OLD, {}); assert n == 4 and "cap" in why, (n, why)                                # the old rules reproduce the bug
+n, why = day_runs(NEW, {"level": "behind", "at": N7}); assert n >= 55 and "cap" in why, (n, why)   # the shipped config: bigger pace, still capped, no plan-first block
+assert C.daily_cap(NEW, D7, runs(), N7) <= 4.0 * 200 / 30 + 1e-6
+assert P.tick(NEW, runs([(N7 - 60, 50.0, "ok")]), N7, today=D7)["lanes"] == 3                      # ahead of the need: the 3 lanes stay open
+print("credit_cap bigger pace ok")

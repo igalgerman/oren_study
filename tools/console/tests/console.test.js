@@ -121,7 +121,7 @@ function fakeD1() {
     ok('#1084 weekly tab: system word + count + red with its state; game word; fixed count', /יש בעיות/.test(wt) && /8 מתוך 12 תקינים/.test(wt) && /Q3.*מתקן/.test(wt) && /הכל תקין/.test(wt) && /2 לתשומת לב/.test(wt) && /3\s+Q3/.test(wt), wt);
     ok('#1084 weekly tab: the play report is a link (https, new tab, noopener), no numbers of play on the page', (await p.locator('.wk a[href="https://example.test/api/log/health"][target=_blank][rel=noopener]').count()) === 1);
     ok('#1084 weekly tab: read-only (no input, textarea, form or button inside the page) and RTL, no sideways scroll', (await p.locator('.wk input, .wk textarea, .wk form, .wk button').count()) === 0 && (await p.evaluate(() => document.documentElement.dir)) === 'rtl' && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-    ok('#1084 weekly tab: the tabs are still there (the page does not wipe the navigation)', (await p.locator('nav button').count()) === 7);
+    ok('#1084 weekly tab: the tabs are still there (the page does not wipe the navigation)', (await p.locator('nav button').count()) === 8);
     ok('#1084 weekly tab: a page pushed 2 min ago has no stale line', !/ישן/.test(await p.locator('#app').innerText()));
     await snap('weekly');
     // older than 30 min: the stale line; same data
@@ -132,6 +132,68 @@ function fakeD1() {
     await put({ ...WK, system: { word: 'הכל תקין', overall: 'g', counts: '12 מתוך 12 תקינים', reds: [], more: 0 }, fixed: { days: 7, count: 0, items: [] } });
     await p.reload(); await p.waitForSelector('nav button[data-t=week]'); await p.click('nav button[data-t=week]'); await p.waitForSelector('.wk');
     ok('#1084 weekly tab: all green and nothing fixed = no red list, "לא היה צורך"', (await p.locator('.wk li').count()) === 0 && /לא היה צורך/.test(await p.locator('#app').innerText()));
+    await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q'); }
+  // #2760 the Factory journal view (tab 'יומן'): ONE real stall from the real code (journal_fixture.py drives sos.tick), pushed through the real API, filtered on the page
+  { const { execFileSync } = require('child_process');
+    const nowS = Math.floor((Date.now() - skew) / 1000);
+    const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS)], { encoding: 'utf8' }));
+    const put = (o, k = 'push-k') => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: o }) });
+    const open = async () => { await p.reload(); await p.waitForSelector('nav button[data-t=journal]'); await p.click('nav button[data-t=journal]'); await p.waitForSelector('#jstore, #jnone, #jerr'); await p.waitForTimeout(150); };
+    const evN = async () => (await p.locator('.ev').count());
+    await open();
+    ok('#2760 journal tab: nothing pushed yet says "לא ידוע", no events invented', /לא ידוע/.test(await p.locator('#app').innerText()) && await evN() === 0);
+    ok('#2760 journal tab: the push key writes it (the real payload of the real code)', (await put(FX)).status === 200);
+    ok('#2760 journal tab: the read key cannot push', (await put(FX, 'read-k')).status === 403);
+    D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 2 * 6e4);
+    await open();
+    const txt = async () => await p.locator('#app').innerText();
+    ok('#2760 journal tab: the seven real events show, newest first', await evN() === 7 && /7 מתוך 7 אירועים/.test(await txt()));
+    const names = await p.locator('.ev .hd b').allInnerTexts();
+    ok('#2760 journal tab: the stall is visible end to end: open, owner, action, resolved (one id), then the task events', names.join() === 'work_held,worker_up,work_started,incident_resolved,incident_action,incident_owner,incident_open', names.join());
+    const ids = await p.locator('.ev', { hasText: 'incident_' }).evaluateAll(l => [...new Set(l.map(x => /מזהה\s+(\S+)/.exec(x.innerText)[1]))]);
+    ok('#2760 journal tab: the whole stall carries ONE correlation id', ids.length === 1 && /^inc-sos-/.test(ids[0]), ids.join());
+    ok('#2760 journal tab: severity is a word, not only a colour; the error shows "שגיאה"', /שגיאה/.test(await p.locator('.ev.error').innerText()));
+    ok('#2760 journal tab: requested / cap / actual of an unknown source say "לא ידוע", never 0', /מבוקש\s+לא ידוע\s+·\s+מותר\s+לא ידוע\s+·\s+בפועל\s+לא ידוע/.test(await p.locator('#jlanes').innerText()) && /עובדים: לא ידוע/.test(await p.locator('#jlanes').innerText()));
+    // the filters: time, source, severity, worker, task, event
+    const sel = async (f, v) => { await p.selectOption('.jf select[data-f=' + f + ']', v); await p.waitForTimeout(80); };
+    await sel('source', 'sos'); ok('#2760 filter by source', await evN() === 4 && /4 מתוך 7/.test(await txt()));
+    await sel('severity', 'error'); ok('#2760 filter by severity (with the source)', await evN() === 1 && /incident_open/.test(await txt()));
+    await sel('severity', ''); await sel('source', '');
+    await sel('task', '77'); ok('#2760 filter by task', await evN() === 3);
+    await sel('event', 'work_held'); ok('#2760 filter by event (with the task)', await evN() === 1 && /waits for 76/.test(await txt()));
+    await sel('event', ''); await sel('task', '');
+    await sel('time', '3600'); ok('#2760 filter by time: nothing in the last hour says so (not "all quiet")', await evN() === 0 && /אין אירועים שמתאימים למסננים/.test(await txt()) && /0 מתוך 7/.test(await txt()));
+    await sel('time', '21600'); ok('#2760 filter by time: 6 hours show all seven', await evN() === 7);
+    await sel('time', '86400');
+    const wk = await p.locator('.jf select[data-f=worker] option').allInnerTexts();
+    ok('#2760 worker filter: the options come from the data (the one worker that was recorded)', wk.length === 2 && /כל העובדים/.test(wk[0]) && wk[1] === 'cloud-77', wk.join('|'));
+    await sel('worker', 'cloud-77'); ok('#2760 filter by worker: only that worker\'s event shows', await evN() === 1 && /worker_up/.test(await txt()) && /1 מתוך 7/.test(await txt()));
+    await sel('worker', ''); ok('#2760 filter by worker: cleared shows all again', await evN() === 7);
+    // the forecast: its own dashed section, apart from the events
+    const fc = p.locator('#jfc');
+    ok('#2760 forecast: its own section, labelled a forecast that is not an event and not kept in the journal', await fc.count() === 1 && /תחזית ל-24 השעות הבאות/.test(await fc.innerText()) && /לא אירועים: היא לא נשמרת ביומן/.test(await fc.innerText()) && await p.locator('.ev #jfc, #jfc .ev').count() === 0);
+    const ft = await fc.innerText();
+    ok('#2760 forecast: priority order, a blocker, the ETA, its source and last-updated time', ft.indexOf('#10') < ft.indexOf('#11') && ft.indexOf('#11') < ft.indexOf('#12') && /חסום על ידי\s+#11/.test(ft) && /מקור:\s+dashboard eta_plan/.test(ft) && /עודכן לפני 2 דק׳/.test(ft) && /צפי:\s+\d\d:\d\d/.test(ft), ft);
+    ok('#2760 forecast: an ETA the scheduler does not have is shown as unknown with its reason', /צפי:\s+לא ידוע\s+\(no speed measured yet\)/.test(ft), ft);
+    ok('#2760 forecast: the next nightly retro is a scheduled window', /סיכום לילי:\s+\d\d:\d\d/.test(ft));
+    ok('#2760 journal tab: read-only (no input, textarea, form or button in the page), RTL, no sideways scroll', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
+    ok('#2760 journal tab: a filter survives the auto-refresh redraw', await (async () => { await sel('source', 'runner'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('.jf select[data-f=source]').inputValue()) === 'runner' && await evN() === 2; })());
+    await snap('journal');
+    // stale and unknown are shown as such
+    D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 45 * 6e4); await open();
+    ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
+    const U = { ...FX, events: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };
+    await put(U); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+    ok('#2760 journal tab: an empty store is "לא ידוע", not "all quiet"; the forecast is unknown too', /לא ידוע: עוד לא נרשם אף אירוע/.test(await txt()) && /לא ידוע: אין נתוני תזמון/.test(await p.locator('#jfc').innerText()) && await evN() === 0);
+    const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, events: [], forecast: { ...FX.forecast, state: 'stale' } };
+    await put(S); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+    ok('#2760 journal tab: a stale store says how old the newest event is; a stale forecast says "(ישן)"', /ישן: האירוע האחרון לפני/.test(await txt()) && /\(ישן\)/.test(await p.locator('#jfc').innerText()));
+    // a failed read: NO reload (the page still holds the last data), leave the tab, fail the read, come back and wait for the error line itself
+    await p.click('nav button[data-t=open]'); await p.route('**/api/console/state?project=journal', r => r.fulfill({ status: 500, body: '{}' }));
+    await p.click('nav button[data-t=journal]'); await p.waitForSelector('#jerr');
+    ok('#2760 journal tab: a failed read says so (not "no journal yet") and keeps showing the last data', /לא הצלחתי לקרוא את היומן \(מוצגים הנתונים האחרונים\)/.test(await p.locator('#jerr').innerText()) && await p.locator('#jstore').count() === 1 && /ישן: האירוע האחרון/.test(await p.locator('#jstore').innerText()) && !/עוד אין יומן/.test(await txt()));
+    await p.unroute('**/api/console/state?project=journal');
+    ok('#2760 journal tab: the other cards never list the journal row (the status card shape is different)', !(await (await fetch(BASE + '/api/console/state', { headers: { 'x-console-key': 'read-k' } })).json()).states.some(x => x.project === 'journal'));
     await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q'); }
   // more than 5 open questions: 5 first, the rest behind "עוד N"
   for (let i = 0; i < 6; i++) await push('x' + i, {});
