@@ -9,9 +9,10 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   // 1+2: raw mission / arcade ids never reach the row
   const r = await p.evaluate(() => { const D = window.DAYLOG, T = window.TAL, g = T.arcGames[0];
     const row = id => D.rowHTML([600, id, 0, 0, 0, 0, 'c', null]).replace(/<small[^>]*>.*?<\/small>/g, '');
-    return { arc: row('arc-' + g.id), arcN: g.n, sent: row('rb2-sent-1'), mix: row('rb2-mix-2') }; });
+    return { arc: row('arc-' + g.id), arcN: g.n, sent: row('rb2-sent-1'), mix: row('rb2-mix-2'), pp: row('rb2-pp-3'), wm: window.TAL.ACT['write-mix'].name.replace(/[\u0591-\u05C7]/g, ''), wp: window.TAL.ACT['write-paper'].name.replace(/[\u0591-\u05C7]/g, '') }; });
   ok('arcade row shows the cabinet title, not arc-id', !/arc-/.test(r.arc) && r.arc.includes(r.arcN.replace(/[֑-ׇ]/g, '')) , r.arc);
   ok('reading-bank row shows a name, not rb2-id', !/rb2-/.test(r.sent) && !/rb2-/.test(r.mix), r.sent + r.mix);
+  ok('rb2-mix row shows the write-mix mission name, rb2-pp the write-paper name', r.mix.includes(r.wm) && r.pp.includes(r.wp), r.mix + r.pp);
   // 3+4: problem log
   const iss = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, d = O.today(); O.realSave.iss = [{ d, k: 'store', n: 2, m: 'QuotaExceededError' }, { d, k: 'damaged', n: 1, m: 'oren4-damaged-123' }, { d, k: 'damaged', n: 1, m: 'nokeep' }];
     T.parentPanel('more'); await new Promise(r => setTimeout(r, 400)); const sum = [...document.querySelectorAll('#sPar summary')].find(s => /תקלות|בעיות|מה לא עבד/.test(s.textContent)); if (sum) sum.click(); await new Promise(r => setTimeout(r, 300));

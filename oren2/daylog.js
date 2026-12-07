@@ -81,7 +81,7 @@ const GN=()=>Object.fromEntries((T.GROUPS||[]).map(g=>[g.id,plain(g.n)]));
 DL.nameOf=id=>{if(id==='math')return 'מסע החשבון';
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));return lv?`${plain(lv.u.name)} (${plain(lv.w.name)})`:'חשבון';}
   if(/^arc-/.test(id)){const g=(T.arcGames||[]).find(x=>x.id===id.slice(4));if(g)return plain(g.n);}   /* #2706 an arcade game shows its cabinet title */
-  const rb=/^rb2-([a-z]+)-/.exec(id);if(rb){const a2=T.ACT['read-'+rb[1]];return a2?plain(a2.name):'קריאה';}   /* #2706 a reading-bank level shows its mission name */
+  const rb=/^rb2-([a-z]+)-/.exec(id);if(rb){const a2=T.ACT[{mix:'write-mix',pp:'write-paper'}[rb[1]]||'read-'+rb[1]];return a2?plain(a2.name):'קריאה';}   /* #2706 a reading-bank level shows its mission name */
   const a=T.ACT[id];return a?plain(a.name):id;};
 DL.domOf=id=>{if(id==='math'||/^lv:/.test(id))return 'חשבון';const a=T.ACT[id];if(!a||!a.b)return '';const g=(T.GROUPS||[]).find(x=>x.ids.includes(a.b.id));return g?GN()[g.id]:plain(a.b.name);};
 const ICO={c:'✓',q:'✗',s:'⏭',b:'⏸',p:'⏭',k:'⏭',f:'💬',h:'🦸',l:'📈'},WHY={c:'',q:'יצא באמצע',s:'לא הגיע',b:'הפסקה',p:'דילג (הורה)',k:'',f:'',h:'',l:''};
