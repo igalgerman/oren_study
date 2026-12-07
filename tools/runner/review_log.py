@@ -24,6 +24,8 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         row = {"ts": int(now or time.time()), "pr": int(pr), "head": head, "kind": kind, "model": model, "effort": effort, "verdict": verdict}
         if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
+        try: import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"])      # #2895: every review in the factory journal; never raises
+        except Exception: pass
         return True
     except (OSError, ValueError, TypeError): return False
 

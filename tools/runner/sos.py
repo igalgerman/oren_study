@@ -92,12 +92,12 @@ def tick(now, io, state_file):
         if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
             if st.get("restart_pid") != pid:
                 st["restart_pid"] = pid
-                acts.append("poller_restart_requested")
+                acts.append("poller_restart_requested"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "asked to exit when its lanes finish")      # #2895
                 io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
                 try: io.restart(pid)
                 except Exception as e: io.log(f"sos: restart request for the poller failed: {e!r}")
         elif st.get("killed_pid") != pid or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
-            st["killed_pid"], st["killed_at"] = pid, now; acts.append("poller_killed")
+            st["killed_pid"], st["killed_at"] = pid, now; acts.append("poller_killed"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "killed, idle and older than the code")      # #2895
             io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk and idle; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
             try: io.kill(pid)
             except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")

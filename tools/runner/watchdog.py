@@ -483,6 +483,8 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
         rc = recover.start_control(R, name)
         word = "had finished" if why == "finished" else "was closed (no tab)"
         log(f"{name} {word}: restarted (rc {rc})")
+        try: import journal_events; journal_events.on_restart(R.RUNS, "control", name, rc, "finished" if why == "finished" else "closed")      # #2895: a control session restart in the factory journal
+        except Exception: pass
         if rc != 0:                                   # #1206: a failed start reaches the owner channel, not only the log
             alarm("CONTROL-START-FAILED", name, f"WATCHDOG: could not start {name} (rc {rc}): {getattr(recover.start_control, 'last_out', '') or 'no output'}"
                   + (f"; old tab {', '.join(stuck)} could not be removed" if stuck else ""))
@@ -650,6 +652,11 @@ def journal_view_tick():
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
+def journal_merges_tick():
+    """#2895: every merge GitHub made becomes an event of the factory journal (one cached read of the merged PRs every 10 min, local write only); the first run also backfills."""
+    import journal_merges; importlib.reload(journal_merges)
+    journal_merges.tick()
+
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
@@ -780,6 +787,8 @@ def restart_self():
         except OSError: pass
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
         subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window())
+        try: import journal_events; journal_events.on_restart(R.RUNS, "watchdog", "watchdog", 0, "new code on main")      # #2895
+        except Exception: pass
         return True
     except Exception as e:
         log(f"restart (#1877) failed: {e!r}")
@@ -1260,6 +1269,7 @@ def tick():
         step("console_state_tick", console_state_tick)  # #888
         step("console_now_tick", console_now_tick)  # #880
         step("journal_view_tick", journal_view_tick)  # #2760 (after console_now: it reads that tick's saved model)
+        step("journal_merges_tick", journal_merges_tick)  # #2895
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
