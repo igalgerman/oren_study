@@ -179,6 +179,7 @@ def spawn_env():
 
 def spawn(job, target):
     """Start the job as its own detached process (the runner pass does not wait for it). -> True when started."""
+    __import__("testguard").popen("credit_jobs.spawn")   # #2802
     try:
         log = open(Path(A.RUNS) / "credit_jobs.log", "a", encoding="utf-8")
         subprocess.Popen(spawn_cmd(job, target), stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=str(ROOT), env=spawn_env(),

@@ -152,7 +152,7 @@ def collect():
     if os.name != "nt": return None
     try:
         p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", PS], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=60, creationflags=0x08000000)   # no window
+                           encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=15, creationflags=0x08000000)   # no window
         d = json.loads(p.stdout)
         procs = [{"pid": x.get("ProcessId"), "ppid": x.get("ParentProcessId"), "name": x.get("Name") or "",
                   "rss": x.get("WorkingSetSize") or 0, "cmd": _cut(x.get("CommandLine") or "")} for x in d.get("procs") or []]
