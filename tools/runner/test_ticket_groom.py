@@ -1,0 +1,139 @@
+"""#2783 daily ticket cleanup: synthetic tickets -> the findings, the reversible fixes (label + one short comment), the report line, the missed-run alarm.
+Run: python3 tools/runner/test_ticket_groom.py"""
+import os, tempfile; os.environ["OREN_TEST"] = "1"
+import time, json
+from pathlib import Path
+import ticket_groom as G
+
+NOW = time.mktime(time.strptime("2026-12-08 06:30", "%Y-%m-%d %H:%M"))
+DAY = 86400
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+GOOD = "## Problem\nx\n\n## Acceptance\n- one thing\n"
+def issue(n, title="Thing %d", labels=("ready-for-agent", "pack", "model:sonnet", "effort:medium", "P2"), body=GOOD, state="OPEN", age=1):
+    return {"number": n, "title": title % n if "%d" in title else title, "state": state, "labels": list(labels), "body": body,
+            "createdAt": iso(NOW - age * DAY), "updatedAt": iso(NOW - age * DAY)}
+def kinds(res, n=None): return sorted(f["kind"] for f in res["fixes"] if n is None or f["number"] == n)
+
+# --- a clean backlog: nothing to do
+res = G.analyze([issue(1), issue(2, "Another one")], [], NOW)
+assert res["fixes"] == [] and res["left"] == [] and res["file"] == [], res
+
+# --- missing Acceptance / lane / model / effort -> needs-triage + ONE comment naming what is missing; no Acceptance also drops ready-for-agent
+res = G.analyze([issue(3, body="## Problem\nno list"), issue(4, labels=("ready-for-agent", "P2")), issue(5, "Five", labels=("needs-triage", "P2"), body="x")], [], NOW)
+f3 = [f for f in res["fixes"] if f["number"] == 3]
+assert len(f3) == 1 and f3[0]["kind"] == "incomplete" and "needs-triage" in f3[0]["add"] and "ready-for-agent" in f3[0]["remove"] and "Acceptance" in f3[0]["comment"], f3
+f4 = [f for f in res["fixes"] if f["number"] == 4]
+assert len(f4) == 1 and "ready-for-agent" not in f4[0]["remove"] and all(w in f4[0]["comment"] for w in ("lane", "model", "effort")) and "Acceptance" not in f4[0]["comment"], f4
+assert not [f for f in res["fixes"] if f["number"] == 5], "already needs-triage: no second comment"
+assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as left"
+
+# --- exempt issues are never touched (owner waits, parked on purpose, running, retro/alarm bookkeeping)
+ex = [issue(10 + i, labels=(l,), body="") for i, l in enumerate(("ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order"))]
+assert G.analyze(ex, [], NOW)["fixes"] == [], "exempt"
+
+# --- blocked label with no Blocked-by line -> blocked removed (reversible) + comment; with a Blocked-by line nothing
+res = G.analyze([issue(20, labels=("blocked", "pack", "model:sonnet", "effort:medium")), issue(21, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #20\n")], [], NOW)
+assert kinds(res, 20) == ["blocked-no-line"] and "blocked" in res["fixes"][0]["remove"], res
+assert kinds(res, 21) == []
+
+# --- a closed blocker: blocked label + every blocker closed -> unblocked, ready-for-agent; a Blocked-by line naming a closed issue on an unlabelled issue -> a comment only
+b = [issue(30, state="CLOSED"), issue(31, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #30\n"),
+     issue(32, body=GOOD + "\nBlocked by: #30\n")]
+res = G.analyze(b, [], NOW)
+f31 = [f for f in res["fixes"] if f["number"] == 31]; f32 = [f for f in res["fixes"] if f["number"] == 32]
+assert len(f31) == 1 and f31[0]["kind"] == "blocker-closed" and "blocked" in f31[0]["remove"] and "ready-for-agent" in f31[0]["add"], f31
+assert len(f32) == 1 and f32[0]["kind"] == "outdated-line" and not f32[0]["add"] and not f32[0]["remove"] and "#30" in f32[0]["comment"], f32
+res = G.analyze([issue(33, state="CLOSED"), issue(34, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #33, #35\n")], [], NOW)
+assert kinds(res, 34) == [], "one blocker is unknown/open: stays blocked"
+
+# --- duplicates: same title after normalising -> the NEWER one gets a comment naming the older; nothing is closed
+d = [issue(40, "Fix the back button on the map", age=5), issue(41, "Fix the Back button on the map!", age=1), issue(42, "Totally different")]
+res = G.analyze(d, [], NOW)
+f = [x for x in res["fixes"] if x["kind"] == "duplicate"]
+assert len(f) == 1 and f[0]["number"] == 41 and "#40" in f[0]["comment"] and not f[0]["add"] and not f[0]["remove"], f
+assert any(n == 41 for n, _ in res["left"]), "a duplicate waits for the orchestrator to close it"
+assert G.analyze([issue(43, "Daily retro 2026-12-01", labels=("retro",)), issue(44, "Daily retro 2026-12-02", labels=("retro",))], [], NOW)["fixes"] == []
+assert not [x for x in G.analyze([issue(45, "Batch: map (3)"), issue(46, "Batch: map (4)")], [], NOW)["fixes"] if x["kind"] == "duplicate"], "numbers in a title do not make two batches duplicates"
+
+# --- outdated: open and untouched 30+ days -> listed only, never changed
+res = G.analyze([issue(50, age=45)], [], NOW)
+assert res["fixes"] == [] and [n for n, t in res["left"] if n == 50 and "45" in t], res
+
+# --- overdue live proof: a Due line 1+ day past on an issue that names a live proof -> one comment, listed
+lp = issue(60, "Live proof of #7", body=GOOD + "\nDue: 2026-12-05 10:00\n"); fut = issue(61, "Live proof of #8", body=GOOD + "\nDue: 2026-12-20 10:00\n")
+res = G.analyze([lp, fut, issue(62, body=GOOD + "\nDue: 2026-12-05 10:00\n")], [], NOW)
+assert kinds(res, 60) == ["live-proof-overdue"] and kinds(res, 61) == [] and kinds(res, 62) == [], res
+assert any(n == 60 for n, _ in res["left"])
+
+# --- failure with no open ticket: the last run event of an issue is `blocked` and no open issue names it -> ONE new ticket (filed, not decided)
+ev = [{"ts": NOW - 3600, "issue": 70, "event": "blocked"}, {"ts": NOW - 7200, "issue": 71, "event": "blocked"}, {"ts": NOW - 3600, "issue": 71, "event": "merged"},
+      {"ts": NOW - 3 * DAY, "issue": 72, "event": "blocked"}, {"ts": NOW - 3600, "issue": 73, "event": "blocked"}]
+res = G.analyze([issue(70, state="CLOSED"), issue(73)], ev, NOW)
+assert len(res["file"]) == 1 and "#70" in res["file"][0][0] and "#71" not in res["file"][0][0] and "#72" not in res["file"][0][0], res["file"]
+res = G.analyze([issue(70, state="CLOSED"), issue(73), issue(80, title="Why #70 failed")], ev, NOW)
+assert res["file"] == [], "an open issue names it: has a ticket"
+
+# --- the report line: plain words, what was fixed and what is left
+line = G.report_line({"fixed": {"incomplete": 2, "duplicate": 1}, "filed": 1, "left": [(5, "x"), (6, "y")], "ok": True})
+assert line.startswith("TICKET CLEANUP (#2783):") and "fixed 3" in line and "filed 1" in line and "left 2" in line and "#5" in line, line
+assert "fixed 0" in G.report_line({"fixed": {}, "filed": 0, "left": [], "ok": True}) and "left 0" in G.report_line({"fixed": {}, "filed": 0, "left": [], "ok": True})
+assert "no GitHub" in G.report_line({"ok": False}) or "could not" in G.report_line({"ok": False})
+
+# --- the tick: once a day at/after the hour, applies fixes through gh, comments carry the (#2783) marker, state remembers, no owner push
+class FakeGH:
+    def __init__(self, issues): self.issues, self.calls = issues, []
+    def __call__(self, *a):
+        self.calls.append(a)
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in self.issues])
+        return 0, ""
+def run(now, issues, runs, **kw):
+    gh = FakeGH(issues); filed = []; told = []
+    out = G.tick(now, runs, gh, lambda t, b: (filed.append((t, b)), (0, "https://x/issues/1"))[1], told.append, hour=5, events=[], **kw)
+    return out, gh, filed, told
+runs = tempfile.mkdtemp(prefix="tg-")
+sick = [issue(90, body="no list", labels=("ready-for-agent", "pack", "model:sonnet", "effort:medium"))]
+early = time.mktime(time.strptime("2026-12-08 04:00", "%Y-%m-%d %H:%M"))
+assert run(early, sick, runs)[0] is None, "before the hour: nothing"
+out, gh, filed, told = run(NOW, sick, runs)
+assert out and out["ok"] and out["fixed"] == {"incomplete": 1}, out
+edits = [c for c in gh.calls if c[:2] == ("issue", "edit")]; cm = [c for c in gh.calls if c[:2] == ("issue", "comment")]
+assert len(edits) == 1 and "--add-label" in edits[0] and "needs-triage" in edits[0] and "--remove-label" in edits[0] and len(cm) == 1 and "(#2783)" in cm[0][-1], gh.calls
+assert not [c for c in gh.calls if c[0] in ("pr", "api") or (c[0] == "issue" and c[1] in ("close", "delete", "transfer"))], "nothing merged, deleted or closed"
+assert len(told) == 1 and told[0].startswith("TICKET CLEANUP (#2783)"), told
+assert run(NOW + 3600, sick, runs)[0] is None, "once a day"
+assert G.last_day(runs) == "2026-12-08" and "TICKET CLEANUP" in G.last_report(runs)
+# GitHub unreadable: nothing recorded as done, tried again after the retry time, never raises
+runs2 = tempfile.mkdtemp(prefix="tg-")
+bad = lambda *a: (1, "boom")
+assert G.tick(NOW, runs2, bad, lambda t, b: (0, ""), lambda t: None, hour=5, events=[]) is None and G.last_day(runs2) is None
+assert G.tick(NOW + 60, runs2, bad, lambda t, b: (0, ""), lambda t: None, hour=5, events=[]) is None
+r3 = run(NOW + 2 * 3600, [], runs2)[0]; assert r3 and r3["ok"], "retried and done"
+# a failure with no ticket is filed through the injected filer
+runs4 = tempfile.mkdtemp(prefix="tg-")
+gh4 = FakeGH([issue(70, state="CLOSED")]); filed4 = []
+o4 = G.tick(NOW, runs4, gh4, lambda t, b: (filed4.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=[{"ts": NOW - 60, "issue": 70, "event": "blocked"}])
+assert o4["filed"] == 1 and len(filed4) == 1 and "#70" in filed4[0][0]
+# a comment is not repeated the next day (state remembers key per issue+kind for 7 days)
+runs5 = tempfile.mkdtemp(prefix="tg-")
+dup = [issue(40, "Fix the back button", age=5), issue(41, "Fix the back button", age=1)]
+o5, g5, *_ = run(NOW, dup, runs5); assert o5["fixed"] == {"duplicate": 1}
+o6, g6, *_ = run(NOW + DAY, dup, runs5); assert o6["fixed"] == {} and not [c for c in g6.calls if c[:2] == ("issue", "comment")], o6
+
+# --- the alarm: the daily check did not run (deterministic, from the state file only)
+runs7 = tempfile.mkdtemp(prefix="tg-")
+t = lambda s: time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
+assert G.missed(t("2026-12-08 05:30"), runs7, hour=5) is None, "inside the grace window after the hour"
+assert G.missed(t("2026-12-08 04:00"), runs7, hour=5) is None, "before the hour"
+m = G.missed(t("2026-12-08 09:00"), runs7, hour=5); assert m and "did not run" in m and "2026-12-08" in m, m
+run(NOW, [], runs7)
+assert G.missed(t("2026-12-08 09:00"), runs7, hour=5) is None, "ran today: no alarm"
+m2 = G.missed(t("2026-12-09 09:00"), runs7, hour=5); assert m2 and "2026-12-08" in m2, "a day later with no run: alarm names the last good day"
+assert G.missed(t("2026-12-09 09:00"), tempfile.mkdtemp(prefix="tg-"), hour=0) is None, "hour 0 = off"
+
+print("test_ticket_groom: ok")
+
+# --- wiring: the watchdog runs it every pass (a daily check with no manual start) and the hour is a config key
+W = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
+assert '("ticket_groom_tick", ticket_groom_tick)' in W and "TICKET-GROOM-MISSED" in W and "TG.tick(" in W and "TG.missed(" in W
+assert "ticket_groom_hour" in (Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8")
+print("ok wiring")
