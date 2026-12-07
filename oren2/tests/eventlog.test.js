@@ -206,7 +206,7 @@ function fakeD1() {
   const BASE = 'http://localhost:' + srv.address().port;
   const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
-  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+  const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */ await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE + '/'); await p.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(p);
   await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.playLevel(O.ALLLV[0]); }); await sleep(400);

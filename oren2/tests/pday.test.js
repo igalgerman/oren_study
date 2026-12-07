@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #359: the parent panel's day view — one day with ‹ ›, what he did (live), the plan ahead (changes reach the kid's device by sync),
 // skips from the parent's phone (now · a mission · a topic · a level he knows), undo, an offline queue, no level drop, no settings on the main view.
 // Two devices through a fake /api/save: A = the kid's device (desktop), B = the parent's phone (390x844).

@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #389 Listen first: the answer buttons rest until the spoken question has ended (4 s at most; no voice: open at once).
 // A fast tap after a wrong tap is not judged: the options rest 2 s, the friend says 'let's listen again', the question is read again.
 // No penalty, no timer on screen.
