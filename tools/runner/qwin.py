@@ -399,6 +399,8 @@ def tick(ts, now=None):
         if e.get("answered"): continue                  # #696: a notice: no page, no push, nothing to answer
         if not e.get("page") and page_url(key): e["page"] = page_url(key); log(f"{e['name']}: page at {e['page']}")
         a = page_answer(key)
+        if a is not None and (load().get(key) or {}).get("answered"):     # #2679: a CLI answer was saved after this tick loaded its state: already relayed, no second note
+            e["answered"] = True; e["answered_at"] = now; continue
         if a is not None:                                 # #368: the page answered: relay it ourselves
             if answer(key, a, from_page=True).get("question_back"):
                 e["restarts"] = -1                          # a question back: the page (it exited) comes back at once, backoff over

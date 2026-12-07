@@ -200,6 +200,7 @@ def a_start_pass(env):
     return True, "started one runner pass: " + str((env.get("start_pass") or _start_pass)())
 
 def _start_pass():
+    __import__("testguard").popen("health_act._start_pass")   # #2802
     subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=_runner().no_window())
     return "started"
 

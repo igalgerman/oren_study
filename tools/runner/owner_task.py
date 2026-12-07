@@ -20,8 +20,8 @@ HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging
 def term_name(issue): return f"owner-task-{issue}"
 
 def first_line(task):
-    """The tab's first line: the task in plain words (one line)."""
-    return "Owner task: " + " ".join(str(task or "").split())[:160]
+    """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
+    return "Owner task: " + " ".join(str(task or "").split())
 
 def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
     """'' when a worker may start, else why not. A request without the owner's own quote is refused (#608); the Dot relay rules are fast_path.owner_order_ok."""
@@ -270,9 +270,9 @@ def governor_tick(now, usage_json, hist, runs=None, alarm=None, today=None, work
     _save(runs, d)
     return d
 
-def close_cmd(hc, issue):
-    """The herdr command that closes the worker's tab (the name is owner-task-<issue>)."""
-    return [hc, "close", term_name(issue)]
+def close_cmds(hc, issue):
+    """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
+    return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
@@ -297,12 +297,13 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     now = now or time.strftime("%Y-%m-%d %H:%M")
     if where == "local":
         import runner as R
-        (close or (lambda c: R.run(c, timeout=30)[0]))(close_cmd(hc or os.environ.get("HC", "hc"), issue))
+        for c in close_cmds(hc or os.environ.get("HC", "hc"), issue): (close or (lambda c: R.run(c, timeout=30)[0]))(c)
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
     return out
 
-def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True):
+def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True, label=None):
     """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc or (rc, output); show(issue)->'' or why no Herdr tab (show_tab).
+    label(issue, [names]) adds labels once the terminal runs (#2796: `manual`, so no normal lane takes the same issue; a failed start keeps it startable).
     tab=False (--no-tab): no Herdr tab, the worker runs only as the hc terminal. Returns (ok, one-line answer). The one line names the terminal or the link."""
     if not tab: space, show = "", None
     why = refuse(task, quote, src, owner_id, where)
@@ -325,6 +326,7 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
+    if label: label(n, ["manual"])
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
@@ -364,7 +366,8 @@ def main(argv=None):
         run = lambda c: R.run(c, timeout=30)
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run,
-                      ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab)
+                      ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
+                      label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2
 

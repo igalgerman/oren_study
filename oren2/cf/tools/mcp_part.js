@@ -107,3 +107,15 @@ async function mcp(req,env){const tokH=await mcpAuth(req,env);
   if(!test&&MCP_TEST_ONLY.includes(name))return mcpR(id,mcpT('this tool exists only on the test profile',1));
   try{const r=(await mcpRead(name,a,env,fid))||(await mcpWrite(name,a,env,tokH,fid));if(test)await dotAudit(env,'MCP',tn,!r.isError&&!/"state":"needs_yes"/.test(r.content[0].text));return mcpR(id,r);}catch(e){return mcpR(id,mcpT('failed: '+String(e&&e.message||e).slice(0,100),1));}}
  return mcpE(id,-32601,'method not found');}
+/* #2807 the Dot's production entry: POST /api/dot/act {"action":"pause_today"|"resume_today"} with the Dot's own key (DOT_READ_KEY, accepted by dotGate), on the FAMILY save, NO one-time code
+   (owner decision 7 Dec). The route exists only while the plain Pages variable DOT_ACT_ON is set (owner script tools/owner_scripts/2807_dot_act_route.py; unset = 403 at the gate);
+   deleting DOT_READ_KEY revokes it too. Same code as the MCP write (resume puts back the exact previous value, receipt id + state sent). Every other action = 400.
+   One dot_audit row per call (route dot:pause_today | dot:resume_today | dot:other, ok 0/1, never the body). The answer is {ok,id,state} only: no save field. */
+const dotActOn=env=>/^(1|true|on|yes)$/i.test(String(env.DOT_ACT_ON||''));
+async function dotAct(req,env){if(!DOTREQ.has(req)||req.method!=='POST'||!dotActOn(env))return J({error:'unauthorized'},401);
+ const t=await req.text();let a=null;if(t.length<=2000)try{const o=JSON.parse(t);if(o&&typeof o==='object'&&!Array.isArray(o)&&typeof o.action==='string')a=o.action;}catch(e){}
+ if(a!=='pause_today'&&a!=='resume_today'){await dotAudit(env,'POST','dot:other',false);return J({error:'only pause_today and resume_today'},400);}
+ let r;try{r=await mcpWrite(a,{},env,'dot',MCP_FAM);}catch(e){r=mcpT('failed',1);}
+ let o={};try{o=JSON.parse(r.content[0].text);}catch(e){}
+ if(r.isError||!o.ok){await dotAudit(env,'POST','dot:'+a,false);return J({error:String(r.content[0].text).slice(0,100)},409);}
+ await dotAudit(env,'POST','dot:'+a,true);return J({ok:true,id:o.id,state:o.state});}

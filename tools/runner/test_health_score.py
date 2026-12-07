@@ -227,7 +227,7 @@ assert S.details({}, [], T0 + 1, S.load_extra(rt))["watchdog"]["loop"]["v"] == 3
 assert S.details({}, [], T0 + 8 * DAY, S.load_extra(rt))["watchdog"]["loop"]["v"] is None, "a stale file (watchdog stopped) = grey"
 assert S.write_tick("x", now=T0, runs=rt) is False and S.write_tick(1, runs=bad) is False, "never raises"
 tsrc = src.split("def tick():", 1)[1].split("\ndef ", 1)[0]
-assert re.search(r"t0 = time\.time\(\)", tsrc) and re.search(r"try: import health_score; health_score\.write_tick\(time\.time\(\) - t0\)[^\n]*\n\s+except Exception: pass", tsrc), "tick() writes its duration"
+assert re.search(r"t0 = time\.time\(\)", tsrc) and re.search(r"try: import health_score; health_score\.write_tick\(time\.time\(\) - t0[^\n]*\)[^\n]*\n\s+except Exception: pass", tsrc), "tick() writes its duration"
 W.R.RUNS = Path(rd2)
 _steps = W.step
 try:
