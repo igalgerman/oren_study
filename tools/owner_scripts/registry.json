@@ -282,6 +282,14 @@
    "kind": "owner-only",
    "reason": "secret",
    "added": "2026-12-07T17:00:00Z"
+  },
+  {
+   "id": "2807",
+   "file": "2807_dot_act_route.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "privacy",
+   "added": "2026-12-07T17:23:00Z"
   }
  ]
 }
