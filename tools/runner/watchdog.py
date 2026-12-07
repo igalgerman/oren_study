@@ -2059,6 +2059,7 @@ def sos_tick(rts, now=None):
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     c = R.stall_counts(issues, refuse_unreadable(R.stall_refuse()))     # #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
+    c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
     sf = R.RUNS / "sos.json"
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
     try: st = json.loads(sf.read_text(encoding="utf-8"))

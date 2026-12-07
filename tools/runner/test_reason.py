@@ -61,3 +61,23 @@ try:
 finally:
     R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
 print("ok #2747 stall alarm reads the saved code")
+
+# the SOS stall alarm (sos_tick): a live refusal of 'other' becomes the saved pass reason
+assert X.refine(Path("/nonexistent"), "other") == "other" and X.refine(Path("/nonexistent"), "disk-stop") == "disk-stop"
+runs = Path(tempfile.mkdtemp()); S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
+assert X.refine(runs, "other").startswith("PR-WAIT") and X.refine(runs, "cloud-pause") == "cloud-pause" and X.refine(runs, "") == ""
+import sos
+import types
+sv_imp = W.importlib; W.importlib = types.SimpleNamespace(reload=lambda m: m)      # sos_tick reloads sos: keep the patched tick
+sv = (R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.log_tick, sos.tick)
+seen = {}
+try:
+    R.RUNS = runs; W._sos["last"] = 0
+    W._gh_read = lambda *a: (0, "[]"); R.stall_refuse = lambda: None
+    R.stall_counts = lambda issues, refuse=None: {"raw": 3, "ready": 0, "refusal": "other"}
+    sos.log_tick = lambda *a: None; sos.tick = lambda now, world, sf: seen.update(world=world) or None
+    W.sos_tick([], now=1000.0)
+    w = seen["world"]; assert "PR-WAIT" in repr(vars(w)) or "PR-WAIT" in repr(w), vars(w)
+finally:
+    R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.log_tick, sos.tick = sv; W.importlib = sv_imp
+print("ok #2747 sos_tick reads the saved code")

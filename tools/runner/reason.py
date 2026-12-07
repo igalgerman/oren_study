@@ -36,3 +36,7 @@ def alarm_why(runs, fallback=""):
     code, iss = saved(runs)
     if not code: return fallback
     return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "")
+
+def refine(runs, refusal):
+    """#2747: the SOS stall alarm's refusal: the runner's live code, or, when it only knows 'other', the saved pass reason (PR-WAIT, STALE-SESSION, ...)."""
+    return alarm_why(runs, refusal) if refusal == "other" else refusal
