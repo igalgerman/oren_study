@@ -96,9 +96,10 @@ def analyze(issues, events, now):
     # failed runs with no open ticket
     last = {}
     for e in sorted(events or [], key=lambda e: e.get("ts", 0)): last[e.get("issue")] = e
+    closed_at = {i["number"]: _epoch(i.get("closedAt")) for i in issues if i["state"] != "OPEN"}
     texts = "\n".join((i.get("title") or "") + "\n" + (i.get("body") or "") for i in opened)
     for n, e in sorted(last.items(), key=lambda kv: str(kv[0])):
-        if e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S and isinstance(n, int) and state.get(n) != "OPEN" and not re.search(rf"#{n}\b", texts):
+        if e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S and isinstance(n, int) and state.get(n) != "OPEN" and not ((closed_at.get(n) or 0) >= e.get("ts", 0)) and not re.search(rf"#{n}\b", texts):
             file_.append((f"Failure with no ticket: the run of #{n} ended {e['event']}",
                           f"Filed by the daily ticket cleanup {MARK}: the last run of #{n} ended `{e['event']}` and no open ticket names it.\n\n"
                           f"Do: find why (runner log, the issue comments), fix it or file the right ticket, and say so here.\n\n## Acceptance\n- The cause of the failed run of #{n} is named in a comment.\n"
@@ -134,7 +135,7 @@ def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
     if st.get("day") == _day(now) or now - float(st.get("tried_at", 0)) < RETRY_S: return None
     st["tried_at"] = now; _save(runs, st)
     try:
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt,closedAt")
         if rc: log(f"ticket_groom: GitHub unreadable (rc {rc})"); return None
         issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
         if events is None:
