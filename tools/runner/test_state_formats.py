@@ -46,6 +46,7 @@ def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
 def _journal_state():
     E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
+    assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
     E.record_workers(RUNS, NOW, [7001], {7001}); E.record_lanes(RUNS, NOW, [7001]); E.on_stat(RUNS, 7001, "pack", "start", {})                      # and the writers keep it
 def _read_json(name): return lambda: m("runner")._read_json(name)
 
