@@ -170,13 +170,13 @@ function fakeD1() {
     await sel('writer', ''); ok('#2888 filter by writer: cleared shows all again', await evN() === 7);
     // #2888 the clean row: time, icon + type, severity (word + glyph), one short line, writer; the rest opens on demand
     { const r = p.locator('.ev', { hasText: 'incident_open' }).first();
-      const cells = await r.evaluate(x => ({ tm: x.querySelector('.tm').innerText, ty: x.querySelector('.ty').innerText, sv: x.querySelector('.sv').innerText, wr: x.querySelector('.wr').innerText, tx: x.querySelector('.tx').innerText, open: x.open, moreShown: x.querySelector('.more').checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }), lines: x.querySelector('summary').getBoundingClientRect().height }));
+      const cells = await r.evaluate(x => ({ tm: x.querySelector('.tm').innerText, ty: x.querySelector('.ty').innerText, sv: x.querySelector('.sv').innerText, wr: x.querySelector('.wr').innerText, tx: x.querySelector('.tx').innerText, open: x.open, moreShown: x.querySelector('.more').checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }), txH: x.querySelector('.tx').getBoundingClientRect().height, txLH: parseFloat(getComputedStyle(x.querySelector('.tx')).lineHeight) || 20 }));
       ok('#2888 row: time (Israel hh:mm), icon + type, severity word + glyph, writer, one short line', /^\d\d:\d\d$/.test(cells.tm) && /🚨\s*incident_open/.test(cells.ty) && /✖\s*שגיאה/.test(cells.sv) && cells.wr === 'sos' && cells.tx.length > 0, JSON.stringify(cells));
-      ok('#2888 row: task, PR, blockers and full text are hidden until opened', !cells.open && !cells.moreShown && cells.lines < 110, JSON.stringify(cells));
+      ok('#2888 row: task, PR, blockers and full text are hidden until opened', !cells.open && !cells.moreShown && cells.txH < 1.6 * cells.txLH, JSON.stringify(cells));
       await r.locator('summary').click(); await p.waitForTimeout(60);
       ok('#2888 row: opening shows the date, source, task, worker and id; a missing value says "לא ידוע"', await r.evaluate(x => x.open && /מקור\s+sos/.test(x.querySelector('.more').innerText) && /משימה: לא ידוע/.test(x.querySelector('.more').innerText) && /עובד לא ידוע/.test(x.querySelector('.more').innerText)));
       await r.locator('summary').click(); }
-    ok('#2888 row: a missing short line shows "אין תיאור", never 0 or a guess', /אין תיאור/.test(await txt()) && !/\b0\b שגיאה/.test(await txt()));
+    ok('#2888 row: a missing short line shows "אין תיאור", never 0 or a guess', /אין תיאור/.test(await txt()) && !/(^|\s)0(\s|$)/m.test(await p.locator('.ev .tm, .ev .sv, .ev .wr, .ev .tx').allInnerTexts().then(a => a.join('\n'))));
     // the forecast: its own dashed section, apart from the events
     const fc = p.locator('#jfc');
     ok('#2760 forecast: its own section, labelled a forecast that is not an event and not kept in the journal', await fc.count() === 1 && /תחזית ל-24 השעות הבאות/.test(await fc.innerText()) && /לא אירועים: היא לא נשמרת ביומן/.test(await fc.innerText()) && await p.locator('.ev #jfc, #jfc .ev').count() === 0);

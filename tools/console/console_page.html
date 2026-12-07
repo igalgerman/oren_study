@@ -211,10 +211,10 @@ async function loadJournal(rk){
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const TYI=[['incident','🚨'],['work','🛠'],['worker','👷'],['lane','🛤'],['task','📌'],['deploy','🚀']];
 const tyIcon=e=>(TYI.find(([k])=>e.indexOf(k)===0)||['','•'])[1];
-const hmS=t=>hm(t*1000),dtS=t=>dt(t*1000);        /* the journal's times are epoch SECONDS */
+const IL='Asia/Jerusalem',hmS=t=>new Date(t*1000).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit',timeZone:IL}),dtS=t=>new Date(t*1000).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit',timeZone:IL});        /* the journal's times are epoch SECONDS */
 const agoS=s=>s==null?'':ago(s*1000);
 const wrOf=e=>e.w||e.s||null;                      /* who wrote it: the worker if named, else the writing part (source) */
-function jOpts(list,key,sel,all){const v=[...new Set(list.map(e=>key==='wr'?wrOf(e):e[key]).filter(x=>x!=null).map(String))].sort();if(sel&&!v.includes(sel))v.push(sel);return '<option value="">'+all+'</option>'+v.map(x=>'<option value="'+esc(x)+'"'+(x===sel?' selected':'')+'>'+esc(x)+'</option>').join('');}
+function jOpts(list,get,sel,all){const v=[...new Set(list.map(get).filter(x=>x!=null).map(String))].sort();if(sel&&!v.includes(sel))v.push(sel);return '<option value="">'+all+'</option>'+v.map(x=>'<option value="'+esc(x)+'"'+(x===sel?' selected':'')+'>'+esc(x)+'</option>').join('');}
 /* pure: the pushed events + the filter + now (ms) -> the rows to draw, newest first */
 function journalRows(evs,f,now){
  const since=now/1000-Number(f.time||86400);
@@ -240,9 +240,9 @@ function drawJournal(app){
  const evs=d.events;
  h+='<div class="jf">'
   +'<select data-f="time" aria-label="זמן"><option value="3600"'+(jf.time==='3600'?' selected':'')+'>שעה אחרונה</option><option value="21600"'+(jf.time==='21600'?' selected':'')+'>6 שעות</option><option value="86400"'+(jf.time==='86400'?' selected':'')+'>24 שעות</option></select>'
-  +'<select data-f="event" aria-label="סוג">'+jOpts(evs,'e',jf.event,'כל הסוגים')+'</select>'
-  +'<select data-f="severity" aria-label="חומרה">'+jOpts(evs,'v',jf.severity,'כל החומרות')+'</select>'
-  +'<select data-f="writer" aria-label="כותב">'+jOpts(evs,'wr',jf.writer,'כל הכותבים')+'</select></div>';
+  +'<select data-f="event" aria-label="סוג">'+jOpts(evs,e=>e.e,jf.event,'כל הסוגים')+'</select>'
+  +'<select data-f="severity" aria-label="חומרה">'+jOpts(evs,e=>e.v,jf.severity,'כל החומרות')+'</select>'
+  +'<select data-f="writer" aria-label="כותב">'+jOpts(evs,wrOf,jf.writer,'כל הכותבים')+'</select></div>';
  const rows=journalRows(evs,jf,now);
  h+='<p class="sm" id="jcount">'+rows.length+' מתוך '+evs.length+' אירועים</p>';
  h+=rows.length?rows.map(jRow).join(''):'<p class="sm" id="jempty">'+(evs.length?'אין אירועים שמתאימים למסננים':'אין אירועים ב-24 השעות האחרונות')+'</p>';
