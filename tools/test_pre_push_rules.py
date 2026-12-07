@@ -1,0 +1,45 @@
+"""#2027: the repo-rule tests that fail most often in a PR's own CI (state-file fixture, no_window lint, infra/game split, utf8, projects, watchdog guard) run BEFORE
+every worker push (GIT_PUSH), when the diff touches tools/. Run: python3 tools/test_pre_push_rules.py"""
+import os, subprocess, sys, tempfile
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" / "runner"))
+import pre_push_rules as P
+
+# the files a diff touches decide: nothing under tools/ = nothing to run (a game-only PR stays as fast as before)
+assert P.touches_tools(["oren2/talents.js", "README.md"]) is False
+assert P.touches_tools(["oren2/talents.js", "tools/runner/pool_wait.py"]) is True
+assert P.touches_tools([]) is False
+
+# the rules are real files, and the top cause of the last 24 h (a new state file with no fixture) is among them
+assert "tools/runner/test_state_formats.py" in P.RULE_TESTS
+for t in P.RULE_TESTS: assert (ROOT / t).is_file(), f"{t}: listed in RULE_TESTS but missing"
+
+# a failing rule test stops the push (exit 1) and the failure names the file and shows its message; a passing one does not
+tmp = Path(tempfile.mkdtemp())
+bad, good = tmp / "test_bad.py", tmp / "test_good.py"
+bad.write_text('assert False, "state files without an old-format fixture: x.json"\n'); good.write_text('print("ok")\n')
+fails = P.run_rules([str(good), str(bad)], cwd=str(tmp))
+assert len(fails) == 1 and fails[0][0] == str(bad) and "old-format fixture" in fails[0][1], fails
+assert P.run_rules([str(good)], cwd=str(tmp)) == []
+
+# changed_files reads the diff of the branch against its base
+repo = Path(tempfile.mkdtemp())
+def git(*a): subprocess.run(["git", "-C", str(repo), *a], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=P.no_window())
+git("init", "-q", "-b", "main"); git("config", "user.email", "t@t"); git("config", "user.name", "t")
+(repo / "tools" / "runner").mkdir(parents=True)
+(repo / "tools" / "runner" / "a.py").write_text("x = 1\n"); git("add", "-A"); git("commit", "-qm", "base"); git("branch", "base")
+(repo / "tools" / "runner" / "a.py").write_text('x = "brand_new_state.json"\n'); git("add", "-A"); git("commit", "-qm", "new state file")
+assert P.changed_files("base..HEAD", cwd=str(repo)) == ["tools/runner/a.py"]
+# (test_state_formats.py itself proves a made-up new state file is named in its failure)
+
+# main(): unknown flag exit 2; --check lists what it would run and changes nothing
+assert P.main(["--bogus"]) == 2
+assert P.main(["--check", "--files", "tools/x.py"]) == 0
+assert P.main(["--check", "--files", "oren2/x.js"]) == 0
+
+# the push guard of every worker prompt runs it (runner.GIT_PUSH), after the name guard
+import runner as R
+assert "tools/pre_push_rules.py" in R.GIT_PUSH and R.GIT_PUSH.endswith("&& git push"), R.GIT_PUSH
+assert R.GIT_PUSH.index("name_guard") < R.GIT_PUSH.index("pre_push_rules")
+print("test_pre_push_rules OK")

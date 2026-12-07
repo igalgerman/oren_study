@@ -1026,7 +1026,7 @@ def deploy_needed(deployed_sha, main_sha):
 
 # #1824: every push a worker prompt asks for runs the name guard first (a commit range that holds the kid's real name never reaches GitHub);
 # a game-only checkout has no tools/ and skips it. The guard exits 1 on a name, so the `&&` stops the push.
-GIT_PUSH = f"(test ! -f tools/name_guard.py || python3 tools/name_guard.py {REMOTE}/{BRANCH}..HEAD) && git push"
+GIT_PUSH = f"(test ! -f tools/name_guard.py || python3 tools/name_guard.py {REMOTE}/{BRANCH}..HEAD) && (test ! -f tools/pre_push_rules.py || python3 tools/pre_push_rules.py {REMOTE}/{BRANCH}..HEAD) && git push"      # #2027: then the repo-rule tests a PR's own CI fails most
 
 def push_ref(n, br):
     """#246: what a worker in the local worktree (branch lane/<n>) pushes: lane/<n>, or HEAD:<the PR's claude/* head>."""
