@@ -68,7 +68,14 @@ def question_payload(q, project, repo=None):
     p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
+    mk = merge_ref(q.get("text") or "")
+    if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
     return {k: v for k, v in p.items() if v is not None}
+
+def merge_ref(text):
+    """#2869: (pr, head) of a merge-OK card text, else None (the machine marker, never the wording)."""
+    import merge_ok as MOK
+    return MOK.mark_of(text) if MOK.is_merge_ok(text) else None
 
 def notice_payload(q, project, repo=None):
     n = QW.issue_no(q)
@@ -104,19 +111,66 @@ def push(qs, c, st, project, now, repo=None):
     st["notices"] = sorted(sent)[-500:]
     return failed
 
+def post_receipt(c, repo, key, state, detail):
+    """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
+    code, _ = http("POST", c["url"].rstrip("/") + "/api/console/merge-receipt", c["push_key"], {"repo": repo, "key": key, "state": state, "detail": SC.scrub(detail)[:200]})
+    return code == 200
+
+def merge_card_answer(c, st, r, mk, opens):
+    """#2869: an answered D1 row of a merge card (mk = {repo, pr, head, prrepo}). Only the owner's console login counts (merge_ok.CONSOLE_VIA: the page or the
+    card in the chat; any other `via` is a relayed answer), and only while the PR is open at exactly the head of the card: otherwise the answer is REFUSED
+    with a receipt, no owner-answer record is written, the card leaves the list and the next sweep asks the new head once it is reviewed (merge_ok.ensure_item).
+    An accepted answer is relayed once (qwin.answer) and its receipt (merged / refused) follows from receipts(). -> True when settled, False = retry next tick."""
+    import merge_ok as MOK
+    repo, k, ans = r["repo"], r["key"], r["answer"]
+    live = pr_now(mk["prrepo"], mk["pr"])
+    why = MOK.card_refusal(r.get("via"), live, mk["head"])
+    if why is None: return False                        # the PR could not be read: decide nothing now
+    if why:
+        if not post_receipt(c, repo, k, "refused", why): return False
+        with OQ.in_repo(repo):
+            if k in opens.get(repo, ()): OQ.mark_answered(k, MOK.CLOSED_BY_RUNNER)      # never an owner answer: the card goes, the gate stays shut
+            if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
+        opens.get(repo, set()).discard(k)
+        log(f"merge card {repo}|{k}: answer refused ({why})"); return True
+    if k not in opens.get(repo, ()): return True        # answered another way already: no second record
+    res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
+    if res.get("question_back"): return False
+    if ans == MOK.OK: st.setdefault("receipts", {})[f"{repo}|{k}"] = {"repo": repo, "key": k, "pr": mk["pr"], "head": mk["head"], "prrepo": mk["prrepo"], "at": time.time()}
+    log(f"merge card {repo}|{k}: answer from the console accepted ({ans})"); return True
+
+def receipts(c, st):
+    """#2869: each accepted OK tap whose PR is now merged, closed or moved on gets its receipt on the console once ('merged' / 'refused'); still open at the
+    same head = still waiting. A receipt the console did not take is retried next tick; one older than a day is dropped. -> failed?"""
+    import merge_ok as MOK
+    rec, failed = st.setdefault("receipts", {}), False
+    for dk, e in list(rec.items()):
+        if time.time() - e.get("at", 0) > 86400: rec.pop(dk); continue
+        out = MOK.receipt_for(MOK.OK, pr_now(e["prrepo"], e["pr"]), e["head"])
+        if not out: continue
+        if post_receipt(c, e["repo"], e["key"], *out): rec.pop(dk); log(f"merge card {dk}: receipt {out[0]}")
+        else: failed = True
+    return failed
+
 def pull(opens, c, st):
     """console_answers = true: each answered D1 row of a configured repo whose question is still open there -> qwin.answer once
     (on the question's own repo). `opens` = {repo: {open question keys}}. A question already answered another way is no longer open
-    (its record exists): no second record. -> failed?"""
+    (its record exists): no second record. #2869: a merge card goes through merge_card_answer first. -> failed?"""
     rk = c.get("read_key")
     if not rk: log("no read_key in console.json: nothing pulled"); return True
     code, d = http("GET", c["url"].rstrip("/") + "/api/console/questions?state=answered", rk)
     if code != 200: log(f"answers not read (HTTP {code}); retried next tick"); return True
-    done = set(st.get("pulled", []))
+    done, failed = set(st.get("pulled", [])), False
     for r in d.get("questions", []):
         k, repo = r.get("key"), r.get("repo")
         dk = k if repo == R.REPO else f"{repo}|{k}"       # the main repo keeps its old bare keys in `pulled`
-        if repo not in opens or dk in done or k not in opens[repo] or not r.get("answer"): continue
+        if repo not in opens or dk in done or not r.get("answer"): continue
+        mk = (st.get("mok") or {}).get(f"{repo}|{k}")
+        if mk:                                            # #2869: a merge card: the owner's console only, the exact head only, and a receipt
+            if merge_card_answer(c, st, r, mk, opens): done.add(dk)
+            else: failed = True
+            continue
+        if k not in opens[repo]: continue
         via = r.get("via") if r.get("via") in ("console", "chat-card") else "console"
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
         if not res.get("question_back"):                   # a question back is no answer: it stays open
@@ -124,7 +178,7 @@ def pull(opens, c, st):
             import owner_round as ORD; ORD.answered(k, time.time())      # #1079: a judgment answer uses up its minutes of the weekly cap
         log(f"answer for {k} pulled from the console (via {via})")
     st["pulled"] = sorted(done)[-500:]
-    return False
+    return failed
 
 def pr_now(repo, n):
     """-> (state, headRefOid) of PR n now, None when gh failed (then nothing is closed). Replaced by a fake in tests."""
@@ -132,6 +186,17 @@ def pr_now(repo, n):
     try: d = json.loads(out) if rc == 0 else None
     except ValueError: d = None
     return (d.get("state") or "", d.get("headRefOid") or "") if isinstance(d, dict) else None
+
+def remember_cards(st, qs, repo):
+    """#2869: st["mok"]["repo|key"] = {pr, head, prrepo} of every open merge card (last 300), so an answer that arrives after the card was closed locally is still refused by head."""
+    import merge_ok as MOK
+    m = st.setdefault("mok", {})
+    for q in qs:
+        mk = merge_ref(q.get("text") or "")
+        if not mk: continue
+        u = MOK.PR_URL_RE.search(q.get("text") or "")
+        m[f"{repo}|{q['key']}"] = {"pr": mk[0], "head": mk[1], "prrepo": u[1] if u else repo}
+    for dk in list(m)[:-300]: m.pop(dk)
 
 def close_stale_merge_ok(qs, repo):
     """#1619: a merge-OK question whose PR is merged or closed, or whose head moved on (ensure_item asks a NEW question per head and nothing
@@ -190,6 +255,7 @@ def tick(now=None, answers=None):
         for project, repo in OQ.console_projects(c).items():      # #977: every console project, each with its own repo's questions
             with OQ.in_repo(repo): qs = OQ.open_list()
             if qs is None: failed = True; continue
+            remember_cards(st, qs, repo)                    # #2869: the head of each merge card, kept after the card closes (a late stale tap is then refused with a receipt)
             try: close_stale_merge_ok(qs, repo)             # #1619: before the push, so a moot merge-OK card is never sent again
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
@@ -198,6 +264,7 @@ def tick(now=None, answers=None):
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
             failed = pull(opens, c, st)
+        if not failed and (R.CFG.get("console_answers", False) if answers is None else answers): failed = receipts(c, st)    # #2869
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); failed = True
     try: alarm_if_stuck(st, failed, now)

@@ -143,7 +143,7 @@ function drawDone(app){
  const list=done.filter(q=>!issueFilter||String(q.issue)===issueFilter);
  if(!list.length){const p=document.createElement('p');p.className='sm';p.textContent='עוד לא נענו שאלות';app.appendChild(p);return;}
  list.forEach(q=>{const d=document.createElement('section');d.className='row';
-  d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div><div class="sm">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(q.via)+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';app.appendChild(d);});
+  d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p>'+(q.merge?'<div><span class="ans">'+esc(sorted([q],Date.now(),1e15).answered[0].line)+'</span></div>':'<div>תשובה: <span class="ans">'+esc(q.answer)+'</span></div>')+'<div class="sm">נשאלה '+dt(q.asked_at)+' · נענתה '+dt(q.answered_at)+' · דרך '+esc(q.via)+' · חיכתה '+ago(q.answered_at-q.asked_at)+(q.issue?' · <bdi>#'+q.issue+'</bdi>':'')+'</div>';app.appendChild(d);});
 }
 function drawNotices(app){
  if(!notices.length){app.innerHTML='<p class="sm">אין עדכונים</p>';return;}

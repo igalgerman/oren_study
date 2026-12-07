@@ -1201,13 +1201,13 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
   /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
   if(save.set){const was=setJ()===lastSetJ,j=rcptJoin(mineRc,(o.set||{}).rcpt),before=JSON.stringify(save.set.rcpt||{});if(Object.keys(j).length&&JSON.stringify(j)!==before)save.set.rcpt=j;
-    const st=kidHere()&&paRcpt(save.set,today(),Date.now()),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
+    const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU,save.pcE,save.pcN),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
   const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
   for(const x of (o.iss||[])){if(!x||!x.d||!x.k)continue;save.iss=save.iss||[];const e=save.iss.find(y=>y.d===x.d&&y.k===x.k);if(e)e.n=Math.max(e.n|0,x.n|0);else save.iss.push(x);}if(save.iss)save.iss=save.iss.sort((a,b)=>a.d<b.d?-1:1).slice(-30);
   for(const k of ['prof','last'])if(o[k]&&!save[k])save[k]=o[k];
-  for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
+  for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pcE','pcN','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
   if(o.lrn&&window.LEARN&&window.LEARN.core)save.lrn=window.LEARN.core.merge(save.lrn,o.lrn);
   if(o.kn&&window.KNOW)save.kn=window.KNOW.core.merge(save.kn,o.kn);
   if(o.help&&typeof o.help==='object'){const hp=save.help=save.help||{items:{},tb:[],t:0};hp.items=hp.items||{};for(const [k,v] of Object.entries(o.help.items||{})){const c=hp.items[k];if(!c||(v.n|0)>(c.n|0)||((v.n|0)===(c.n|0)&&String(v.last||'')>String(c.last||'')))hp.items[k]=v;}
@@ -1237,7 +1237,7 @@ function mergeLoose(o){
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
-  en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
+  en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
@@ -1263,15 +1263,21 @@ function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
-function paRcpt(set,day,now){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
+function paRcpt(set,day,now,pcA,pcU,pcE,pcN){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
   for(const id of ids){const r=rc[id];if(!r||(r.s!=='sent'&&r.s!=='seen'))continue;
     if(r.s==='sent'){r.s='seen';r.seen=now;ch=true;}
     const later=ids.some(k=>rc[k].t>r.t&&rc[k].a==='resume_today'),lt=(set.lim||{}).today,
-      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev:false;
-    if(vis){r.s='applied';r.ap=now;ch=true;}}
+      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev
+        /* #2806 the general Dot route: a plan / skip / topic command is visible once this device ran it (pcA); a grant when today's limit is that grant; a message or reminder once the device showed it (set.rem.ok); an undo when its own effect is visible */
+        :(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now')?!!(r.c&&pcE&&pcE[r.c])   /* pcE = the device saw the effect (pcA only says it took the command; a no-op drop or a waiting skip is not an effect) */
+        :r.a==='grant_time'?!!(lt&&lt.at===r.g&&lt.d===day)
+        :(r.a==='send_message'||r.a==='send_reminder')?!!(set.rem&&set.rem.t===r.r&&set.rem.ok)
+        :r.a==='undo_action'?(r.k==='pc'?!!(r.c&&pcU&&pcU[r.c]):r.k==='pause'?!set.mcpPrev:r.k==='lim'?!(lt&&lt.at===r.g):false):false;
+    if(vis){r.s='applied';r.ap=now;ch=true;}
+    else if(pcN&&((r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now')&&r.c&&pcN[r.c]||r.a==='undo_action'&&r.k==='pc'&&r.cu&&pcN[r.cu])){r.s='failed';r.f=now;ch=true;}}   /* the device ran it and nothing happened: failed, like the model */
   return ch;}
 /* the receipt list is joined by id (like pcJoin/showJoin): the furthest state wins (sent < seen < applied) with its times, so a copy that has not seen the device's stamp never rolls it back */
-const PA_ORD={sent:0,seen:1,applied:2};
+const PA_ORD={sent:0,seen:1,applied:2,failed:2};
 function rcptJoin(a,b){const m={};for(const src of [a,b])if(src&&typeof src==='object')for(const id of Object.keys(src)){const r=src[id];if(!r||typeof r!=='object')continue;const e=m[id];
     if(!e||(PA_ORD[r.s]|0)>(PA_ORD[e.s]|0))m[id]=Object.assign({},e||{},r);else if(e&&r.s===e.s)m[id]=Object.assign({},r,e);}
   const ids=Object.keys(m).sort((x,y)=>(+m[x].t||0)-(+m[y].t||0)).slice(-20),o={};ids.forEach(i=>{o[i]=m[i];});return o;}
@@ -2043,7 +2049,7 @@ let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): n
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
 function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
-  if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
+  if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);cv.style.visibility=id==='sPar'?'hidden':'';/* #2845 no effects over the parent panel text */emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}

@@ -106,11 +106,11 @@ handoff_alarm_min = 30             # #1213: over the limit or unreadable this lo
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
-handoff_context_tokens_role = { orchestrator = 100000, inspector = 100000, executor = 100000 }   # #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_context_tokens_role = { orchestrator = 70000, inspector = 70000, executor = 70000, inbox = 90000 }   # #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
-handoff_hard_tokens = 200000    # #1262, #2098 (was 250000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
+handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
 handoff_hard_alarm_min = 45     # #1383: over the hard size and still not refreshed after this long = ONE alarm naming the role and the reason (a busy role got one HANDOFF NOW first)
@@ -217,15 +217,19 @@ credit_monthly_usd = 200           # the full monthly credit (the owner, 3 Dec)
 credit_grant_usd = 129.22          # FIRST cycle only (owner's console, 3 Dec): the real grant, counted from credit_grant_date; ignored once that cycle is over
 credit_grant_date = "2026-12-03"
 credit_lanes_max = 3               # cap of parallel credit reviews
+credit_lanes_min = 3               # #2875: all of them stay open (owner 7 Dec: bigger pace)
 console_balance_usd = 201.18       # #2005 owner console note (4 Dec): credits left. With the date below (inside the cycle) the balance is min(this, credit_monthly_usd - console_month_spend_usd) minus the ledger spend after the date; an older cycle's note is ignored
 console_month_spend_usd = 28.03    # #2005 owner console note: spend this month of the credit_monthly_usd limit (resets with the cycle)
 console_note_date = "2026-12-04"   # #2005 the day the owner read the two numbers; update all three together (owner script 1951 sets the balance)
 
 # #2478 credit cap (credit_cap.py): daily cap, plan first, pause after errors, 80 percent alarm. Rollback: enabled = false
+# #2875 owner 7 Dec: 'we can use cradits it bigger pace we can finsih them early'. Only the existing credit: no top-up, no raised paid limit; reviewer model and
+# effort unchanged; used up -> reviews go back to the plan by themselves. Old values: daily_mult 1.5, pace_to_expiry true, plan_first true (and credit_lanes_min 1).
 [credit_cap]
 enabled = true
-daily_mult = 1.5          # daily cap = this x the linear pace (credit_monthly_usd / days of the cycle), and never above this x the pace still needed (balance / days left)
-plan_first = true         # no credit run while the plan is under its pace (.runs/pace.json level behind)
+daily_mult = 4.0          # daily cap = this x the linear pace (credit_monthly_usd / days of the cycle); still a guard against a runaway loop
+pace_to_expiry = false    # true = also never above daily_mult x the pace still needed (balance / days left), so the credit lasts to the credit day
+plan_first = false        # true = no credit run while the plan is under its pace (.runs/pace.json level behind)
 alarm_pct = 80            # ONE alarm a day at this share of the cap
 max_fail_streak = 3       # failed runs in a row (error / unread / incomplete) that pause the lane
 pause_minutes = 120

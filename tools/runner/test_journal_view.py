@@ -121,6 +121,11 @@ kept = p["state"]["events"]
 assert kept and kept[-1]["k"] == 399, "the newest events are kept when it is cut"
 assert len(p["state"]["forecast"]["items"]) <= JV.MAX_FORECAST
 
+old_max = JV.MAX_BYTES; JV.MAX_BYTES = 900
+tiny = JV.payload("o/x", JV.build(TMP, NOW, big, NOW, {"retro_hour": 23, "override": {"mode": "fast", "until": NOW + 60}}))
+JV.MAX_BYTES = old_max
+assert len(json.dumps(tiny["state"], ensure_ascii=False).encode("utf-8")) <= 900, "even when nothing fits, the payload ends under the limit (last resort: the forecast goes too)"
+
 # ---- 5. no private data: scrubbed titles, no detail value that the journal would refuse
 reset()
 m = model(); m["rows"][0]["title"] = "Fix for Zzkidname the kid"

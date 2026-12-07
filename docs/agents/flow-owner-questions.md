@@ -18,3 +18,10 @@ Every owner question also lands in ONE place: the pinned issue 'Questions for th
 - Still a card: Tier R / approval-rule / security / owner-script / spend / privacy / delete / `keep-owner` changes, a review with real findings (not PASS), and any PR after `STANDING_UNTIL`.
 - A head that only resolved a conflict (same diff) needs no new approval: the gate is per head on the review and CI of that head, and an already-asked card carries forward (`merge_ok.carry`, #1784; a stale-closed card is re-asked once, #1989).
 - What merged under it goes to the owner in the daily merged list (#1910), as a notice, never a question.
+
+## Owner console merge card (#2869, owner 7 Dec 2026, option A of #2798)
+- The merge-OK card says the PR in plain words, the independent review result, that the automatic tests passed, and the short head id (7 characters); its one action `מאשר מיזוג` counts for exactly the head in the machine marker. The Dot only shows the PR and links to the console; nothing is relayed through it.
+- Receipt: the tap shows `התקבל` on the console at once (the D1 row is answered); the watchdog then posts `merged` or `refused: <why>` once (`console_mirror.receipts`, `/api/console/merge-receipt`, push key, table `merge_cards`).
+- Only the owner's console login answers: the page (answer key, via `console`) or the chat card (OAuth + one-time code, via `chat-card`). Any other `via` is refused by the server (403) and, if it still reaches the pull, by `merge_ok.card_refusal`; the card is closed as `closed by the runner` (never an owner answer) and the gate stays shut.
+- A head that moved (or a closed PR) after the card: the tap is refused with a receipt, no answer record is written, and the new head gets its own new card once it has its review PASS and green tests (`merge_ok.ensure_item`, per head). Test: `tools/runner/test_merge_card.py`, `tools/console/tests/api.test.js`.
+

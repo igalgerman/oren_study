@@ -122,12 +122,13 @@ def build(runs, now, model, model_at, windows):
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
 def payload(repo, state):
-    """-> {"project", "repo", "state"}, cut to MAX_BYTES: the OLDEST events go first (down to 10), then the last forecast rows (down to 3), then the rest of the events."""
+    """-> {"project", "repo", "state"}, cut to MAX_BYTES: the OLDEST events go first (down to 10), then the last forecast rows (down to 3), then the rest of the events, then the rest of the forecast."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     while _size(s) > MAX_BYTES and (len(s["events"]) > 10 or len(fc["items"]) > 3 or s["events"]):
         if len(s["events"]) > 10: s["events"].pop(0)
         elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
         else: s["events"].pop(0)
+    while _size(s) > MAX_BYTES and (fc["items"] or fc["windows"]): (fc["items"] or fc["windows"]).pop()      # last resort: the push must never be refused for size (HTTP 413 every tick)
     return {"project": PROJECT, "repo": repo, "state": s}
 
 def _digest(s):
