@@ -684,7 +684,7 @@ def tier_r_files(files, patches=None):
     return False
 
 def effective_labels(d, issue_labels, log=None):
-    """Pure (#1390): the labels the merge guard judges = the PR's own + the Tier R labels of its issues + `owner-merge` for a Tier R path.
+    """Pure (#1390): the labels the merge guard judges = the PR's own + the Tier R labels (and keep-owner, #2837) of its issues + `owner-merge` for a Tier R path.
     `issue_labels(n)` -> list of names, or None when unreadable. -> (labels as {name:} dicts, '' | why it cannot be judged)."""
     labels = list(d.get("labels") or [])
     have = {l.get("name") for l in labels}
@@ -694,7 +694,8 @@ def effective_labels(d, issue_labels, log=None):
         names = issue_labels(n)
         if names is None: return labels, f"cannot read the PR issue labels of #{n}"
         for nm in names:
-            if nm in ("no-automerge", "owner-merge"): add(nm)
+            if nm in ("no-automerge", "owner-merge", "keep-owner"): add(nm)     # #2837: keep-owner = the issue needs the owner's merge-OK in its own words
+    if "keep-owner" in have: add("owner-merge")      # #2837: keep-owner (the PR's or its issue's) needs the owner's merge-OK card for the head, never the no-card route
     if tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
     return labels, ""
 
@@ -772,6 +773,11 @@ def unreadable_cause(out, rc):
     if "budget guard" in (out or ""): return "budget wait: " + out.strip()[:160]
     return "gh exit %s" % rc
 
+def owner_question_open_or_answered(issues):
+    """#2837: True when any issue of the PR has an owner question that gates it (owner_q.merge_state: open, closed or unreadable). The no-card rule
+    then does not apply: such an answer may belong to another question (a reviewer's, a design choice), so only the merge-OK card of this head merges the PR."""
+    return any(GATE(n) != "none" for n in issues)
+
 def merge_block(pr, log=None, repo=None, sha=""):
     with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
 
@@ -802,7 +808,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         st = MERGE_OK(pr, head, pr_issues(body))
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
-        if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card
+        if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = True
     elif merge_rules_where_pc() and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
@@ -844,7 +850,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
-        checks = [{"bucket": "pass" if (c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") else "fail"} for c in p.get("statusCheckRollup") or []]
+        checks = [{"bucket": "pass" if merge_rules.check_ok(c) else "fail"} for c in p.get("statusCheckRollup") or []]
         if not checks_green(checks): continue
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
@@ -2747,7 +2753,7 @@ def pr_waits(n, lookup=None, gate=None):
 
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
-    or a live cloud session (a lock held by a runner process, or a current run with no RESULT line and a comment in the last 2 h).
+    or a live cloud session (a lock held by a runner process, or a current run with no RESULT line, no refused start and a comment in the last 20 min, #2751).
     Issues that resume (stored step, pending owner answer, an open non-draft PR) are the #295 path: never held here. gh unreadable -> '' (no news)."""
     if _resume_file(n, "resume").exists() or pending_answer(n): return ""
     try:

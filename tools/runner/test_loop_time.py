@@ -1,0 +1,44 @@
+"""#2803: a normal watchdog loop is under 2 minutes: slow steps run off the main loop, step times are recorded, a slow loop alarms.
+Run: python3 tools/runner/test_loop_time.py"""
+import os, tempfile, threading, time, json; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import sys
+sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import watchdog as W, runner as R
+
+logs = []; W.log = logs.append
+
+# 1. a background step returns at once and never runs twice at once
+gate, calls = threading.Event(), []
+def slow(): calls.append(1); gate.wait(5)
+t0 = time.time(); W.bg_step("slow_x", slow); W.bg_step("slow_x", slow)
+assert time.time() - t0 < 1, "bg_step must not wait for the step"
+time.sleep(0.2); assert calls == [1], calls
+gate.set()
+for _ in range(50):
+    if not W._bg_alive("slow_x"): break
+    time.sleep(0.1)
+W.bg_step("slow_x", lambda: calls.append(2)); time.sleep(0.3)
+assert calls == [1, 2], calls
+
+# 2. the known slow steps are the background ones
+assert {"todo_tick", "sos_tick", "check_lanes"} <= set(W.BG_STEPS), W.BG_STEPS
+
+# 3. step times are recorded; the slowest come back in order
+W._times.clear(); W._times.update({"a": 5.0, "b": 90.0, "c": 30.0, "d": 1.0})
+assert [n for n, _ in W.slowest(2)] == ["b", "c"]
+
+# 4. a loop over the limit alarms with the slowest steps; a normal loop is quiet
+got = []
+W.alarm = lambda rule, subject, text, **k: got.append((rule, text))
+assert W.loop_alarm(30) is None and not got
+W.loop_alarm(130)
+assert got and got[0][0] == "loop-slow" and "b" in got[0][1] and "130" in got[0][1], got
+assert W.LOOP_LIMIT_S == 120
+
+# 5. tick.json carries the step times
+import health_score as S
+rt = R.RUNS
+S.write_tick(7.5, now=1000, runs=rt, steps=[("b", 90.0)])
+d = json.loads((S.H.hdir(rt) / "tick.json").read_text())
+assert d["s"] == 7.5 and d["steps"] == {"b": 90.0}, d
+print("OK")

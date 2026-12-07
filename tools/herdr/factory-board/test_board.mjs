@@ -196,12 +196,22 @@ t('needs tile: question + alarm count, red only above 0, link only for https; n/
 t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, credit left + today, CI pass plain / fail red / n/a', () => {
   const l = L({ ...gameFull, history: [{ week: 10 }, { week: 20 }, { week: 34 }] }), c = { lane: 'on', why: '', spent: 1, balance: 28.7, today_usd: 2.25, grants: [] }
   assert.deepEqual([tile(l, 'week').value, tile(l, 'week').pct, tile(l, 'week').sub, tile(l, 'week').spark], ['34%', 34, '→ 66%', [10, 20, 34]])
-  assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['9/9', 'merged/open', '↑2'])
+  assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['9/9', 'today', '↑2'])
   assert.equal(tile(L({ ...full, today: { merged: [3, 5] } }), 'prs').trend, '↓2'); assert.equal(tile(L({ ...full, today: { merged: [5, 5] } }), 'prs').trend, '=')
   assert.deepEqual([tile(L({ ...full, credit: c }), 'credit').value, tile(L({ ...full, credit: c }), 'credit').sub], ['$29', '$2.25 today'])
   assert.deepEqual([tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').value, tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').tone], ['n/a', 'unknown'])
   assert.deepEqual([tile(L(), 'ci').value, tile(L(), 'ci').tone, tile(L({ ...full, main_ci: 'fail' }), 'ci').tone, tile(L({ ...full, main_ci: null }), 'ci').value], ['pass', 'plain', 'stuck', 'n/a'])
   assert.equal(tile(L({ ...gameFull, frozen: true }), 'lanes').sub, 'frozen')
+})
+t('2827 Week tile: trend line keeps the newest 6 points, row fits the tile, <2 points = no line', () => {
+  const hist = Array.from({ length: 14 }, (_, i) => ({ week: i * 7 }))
+  const wk = (h, proj = 100) => tile(L({ ...gameFull, plan: { ...gameFull.plan, projected: proj }, history: h }), 'week')
+  assert.deepEqual(wk(hist).spark, [56, 63, 70, 77, 84, 91], 'newest 6, in order')
+  const x = wk(hist), n = x.spark.length
+  assert.equal(x.sub, '→ 100%')
+  const width = x.sub.length * 6.5 + 4 + n * 4 + (n - 1) // text at size 11.5 ~6.5 per char, gap 4, bars 4 wide + gap 1
+  assert.ok(width <= 92 - 2 * 8, `row ${width} must fit 76`)
+  assert.equal(wk([{ week: 5 }]).spark, null); assert.equal(wk([]).spark, null)
 })
 t('1802: tiles hold no sentences: label <= 12 chars, value <= 8, sub <= 14, no spaces in values', () => {
   for (const b of [full, gameFull, { ...gameFull, frozen: true, credit: { lane: 'on', balance: 12, today_usd: 1, grants: [] } }]) for (const x of L(b).tiles) {
@@ -447,7 +457,7 @@ await (async () => {
   await run('main.js draws the layout: header, headline, Answer link, health, project rows, folds, footer', async () => {
     const { v, timers } = await mount()
     const s = shown(v)
-    for (const w of ['Factory', '⋯', 'Needs you', '2', 'Week', '34%', 'Lanes', 'PRs today', 'Credit', 'CI main', 'pass', 'proj-a', 'proj-b', 'needs you', 'Needs you', 'Agents', 'Work', 'Usage', 'Today', 'Data from 14:05, 0 min ago, local files', 'worker #101', 'Calm the board', 'desk-1']) assert.ok(s.includes(w), w)
+    for (const w of ['Factory', '⋯', 'Needs you', '2', 'Week', '34%', 'Lanes', 'Merged/open', 'Credit', 'CI main', 'pass', 'proj-a', 'proj-b', 'needs you', 'Needs you', 'Agents', 'Work', 'Usage', 'Today', 'Data from 14:05, 0 min ago, local files', 'worker #101', 'Calm the board', 'desk-1']) assert.ok(s.includes(w), w)
     assert.ok(!s.includes('Pull requests'), 'Work is folded by default'); assert.ok(s.includes('tab-x'), 'Agents is open by default')
     assert.equal(anyLink(v.render()).calls.find(c => c[0] === 'href')[1], 'https://github.com/x/y/issues/1#c1'); assert.equal(anyLink(v.render()).linkId, 'factory-answer'); assert.ok(!s.includes('1 question waits'), 'no sentence on top')
     assert.deepEqual(timers.map(x => x[0]), [60000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
@@ -694,9 +704,9 @@ t('2786: a task with a window and a cloud worker counts once', () => {
 t('2786: PR counts use GitHub total, show the age of the data, and say the refresh time', () => {
   const b = { ...full, open_prs: 12, gh_age_min: 4, gh_at: now - 240, gh_at_local: '14:01', leave_min: 6 }
   const l = L(b)
-  assert.equal(tile(l, 'prs').value, '9/12'); assert.ok(tile(l, 'prs').sub.includes('4m old'))
+  assert.equal(tile(l, 'prs').value, '9/12'); assert.deepEqual([tile(l, 'prs').label, tile(l, 'prs').sub], ['Merged/open', '4m old'])
   assert.ok(sum(fold(l, 'work')).startsWith('12 PRs'))
-  assert.ok(l.footer.text.includes('GitHub read 14:01, 4 min ago') && l.footer.text.includes('leaves within 6 min'), l.footer.text)
+  assert.ok(l.footer.text.includes('GitHub read 14:01, 4 min ago') && l.footer.text.includes('leaves within 6 min of the GitHub read'), l.footer.text)
   const old = tile(L({ ...b, prs: null, gh_age_min: 25 }), 'prs'); assert.deepEqual([old.value, old.sub], ['n/a', '25m old'])
 })
 t('2786: the 5h bar has a value, or the reason and since when', () => {
@@ -745,6 +755,14 @@ t('2786: owner workers are said apart from the lanes; PRs not listed are named',
     owner_workers: { rows: [{ name: 'owner-task-701', issue: 701, state: 'running' }], warn: '', usage_line: '' } }, [])
   assert.equal(l.lines[0].text, 'Workers: 1 running now. 1 of 8 lanes in use. Plus 1 owner worker.')
   assert.ok(flat(fold(l, 'work').body).includes('1 more open, not listed here'))
+})
+t('2817: over the cap the line says how many are in use and how many are allowed', () => {
+  const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: true } }, [])
+  assert.equal(l.lines[0].text, 'Workers: 1 running now. 5 lanes in use, only 2 allowed.')
+})
+t('2817: tiles grow with their text instead of spilling out', () => {
+  const src = readFileSync(new URL('./main.js', import.meta.url), 'utf8')
+  assert.ok(src.includes('["min_h", 76]') && !src.includes('["h", 76]'))
 })
 console.log(`${n} board tests passed`)
 

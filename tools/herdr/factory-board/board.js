@@ -112,7 +112,7 @@ function summaryLines(b, lanes, owners) {
   const out = [], p = b.plan
   const busyNow = rows => rows.filter(r => r.pill.tone === 'run').length
   const now = busyNow(lanes), own = busyNow(owners)   // owner workers hold no lane: said apart
-  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${p.busy} of ${p.allowed} lanes in use${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
+  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${p.busy > p.allowed ? `${p.busy} lanes in use, only ${p.allowed} allowed` : `${p.busy} of ${p.allowed} lanes in use`}${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
   else out.push({ text: Array.isArray(b.running) ? `Workers: ${now} running now. No fresh lane number.` : 'Workers: no data.', tone: 'unknown' })
   const c = b.credit && b.credit.pace
   if (c) out.push(...paceLines(c).slice(0, 2).map(x => ({ text: x.text, tone: x.tone })))
@@ -127,7 +127,7 @@ function tilesOf(b) {
   const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
   const need = isN(q) ? q : null   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
   const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
-  const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-12)
+  const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-6)
   const na = { value: 'n/a', tone: 'unknown' }
   const tile = (key, label, o) => ({ key, label, sub: '', subTone: 'mute', trend: '', pct: null, spark: null, opens: null, url: null, ...o })
   const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
@@ -137,7 +137,7 @@ function tilesOf(b) {
   const m = T && Array.isArray(T.merged) && isN(T.merged[0]) && isN(T.merged[1]) ? T.merged : null
   const dif = m ? m[0] - m[1] : 0
   const age = isN(b.gh_age_min) ? `${b.gh_age_min}m old` : ''   // #2786: the counts say how old their GitHub read is
-  const prsT = tile('prs', 'PRs today', m && Array.isArray(b.prs) ? { value: `${m[0]}/${openCount(b)}`, tone: 'plain', sub: age ? `m/open, ${age}` : 'merged/open', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : { ...na, sub: age })
+  const prsT = tile('prs', 'Merged/open', m && Array.isArray(b.prs) ? { value: `${m[0]}/${openCount(b)}`, tone: 'plain', sub: age || 'today', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : { ...na, sub: age })
   const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
   const P = C && C.pace
   const creditT = tile('credit', 'Credit', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `$${Math.round(P.per_day)}/d of ${Math.round(P.need_per_day)}`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
@@ -362,7 +362,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const bodies = foldBodies(b, rows, now, ui && ui.hist)
   const folds = FOLDS.filter(([id]) => !hidden[id] && !(id === 'needs' && !bodies.needs[1].length)).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   const gh = isN(b.gh_at) ? `. GitHub read ${b.gh_at_local}, ${Math.max(0, ageMin(now, b.gh_at))} min ago` : ''
-  const leave = isN(b.leave_min) ? `. Merged work leaves within ${b.leave_min} min` : ''
+  const leave = isN(b.leave_min) ? `. Merged work leaves within ${b.leave_min} min of the GitHub read that shows it` : ''
   const { all = [], owners = [], ...running } = runningOf(b, states)   // `all` = every lane row, the folded 'N more' too
   return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b, all, owners), running, projects: projectsOf(b, rows), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files${gh}${leave}`, tone: 'mute', icon: 'clock' } }
