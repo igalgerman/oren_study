@@ -28,9 +28,9 @@ def counted(out): return [s for s in out.sent if "DOT APPROVAL COUNTS" in s[1]]
 
 # ---- #2865 class A: ROY APPROVE from the verified dot counts at once, no FACTORY CONFIRM step; audited with quote and sender=dot-relay ----
 br, out, H = mk(); assert br.approvals.expect("q-merge1", "A")
-br.handle(msg('ROY APPROVE q-merge1 "yes merge it"'))
+br.handle(msg('ROY APPROVE q-merge1 "yes go ahead"'))
 assert not any(p[1].startswith("FACTORY CONFIRM") for p in out.posted), "no second step is asked"
-c = counted(out); assert len(c) == 1 and "q-merge1" in c[0][1] and "yes merge it" in c[0][1], "counts once, with the quote"
+c = counted(out); assert len(c) == 1 and "q-merge1" in c[0][1] and "yes go ahead" in c[0][1], "counts once, with the quote"
 assert any(e["action"] == "dot_approval" for e in audit(H)), "audited"
 br.handle(msg('ROY APPROVE q-merge1 "yes again"', ts="9.3")); assert len(counted(out)) == 1, "counts once"
 
@@ -44,9 +44,15 @@ br.handle(msg('ROY APPROVE q-aaa "not sure, maybe later"', ts="9.4")); assert no
 br.handle(msg('ROY APPROVE q-aaa "yes, token xoxb-123456789012-abcdefghijkl"', ts="9.5")); assert not counted(out), "secret in the words refused"
 for i, w in enumerate(("ok but not yet", "merge later", "ok do not merge", "yes, if the tests pass", "ok don't merge", "yes wait until Monday")):
     br.handle(msg(f'ROY APPROVE q-aaa "{w}"', ts=f"8.{i}")); assert not counted(out), f"a condition or negation after the yes does not count: {w}"
+for i, w in enumerate(("yes when the tests pass", "yes once CI is green", "yes, as soon as Dan checks", "ok, tonight", "ok cancel it", "approve... actually reject", "merge #2891 instead", "ok?", "ok I'll think", "ok אבל לא עכשיו", "yes please but wait", "כן אבל לא עכשיו", "ok please do it later")):
+    br.handle(msg(f'ROY APPROVE q-aaa "{w}"', ts=f"7.{i}")); assert not counted(out), f"allow list: not a plain yes: {w}"
+assert any("DOT APPROVAL DOES NOT COUNT" in x[1] for x in out.sent), "a refused conditional answer tells the inspector"
 br.approvals.close("q-aaa"); br.handle(msg('ROY APPROVE q-aaa "yes go"', ts="9.6")); assert not counted(out), "closed question refused"
 br, out, H = mk(); assert not br.approvals.expect("q-hk1", "A", kind="money", action="pay 5") and not br.approvals.s, "hard kind: no record"
 br.handle(msg('ROY APPROVE q-hk1 "yes pay"')); assert not counted(out), "a hard-stop kind never counts from the dot"
+
+for i, w in enumerate(("ok", "yes", "Yes, please!", "ok go ahead", "approve it", "merge it now", "yes approved", "כן", "מאשר מיזוג")):
+    br, out, H = mk(); br.approvals.expect("q-yes1", "A"); br.handle(msg(f'ROY APPROVE q-yes1 "{w}"', ts=f"6.{i}")); assert len(counted(out)) == 1, f"allow list: a plain yes counts: {w}"
 
 # ---- class B: dot yes alone refused; dot yes + owner 👍 on the card passes, either order ----
 br, out, H = mk(); br.approvals.expect("q-hard", "B")
@@ -187,7 +193,7 @@ for kind, (kw2, act) in KINDS.items():
     br.handle(line(code, act, ts="9.5")); assert not counted(out) and refused(H, "confirmation"), f"{kind}: no explicit yes"
     now[0] += 31 * 60; br.handle(line(code, Y, ts="9.6")); assert not counted(out) and refused(H, "expired"), f"{kind}: expired"
     br, out, H, code = fresh(); br.approvals.close(key); br.handle(line(code, Y)); assert not counted(out) and refused(H, "closed"), f"{kind}: closed question"
-    br, out, H, code = fresh(); br.handle(msg(Y, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", ts="9.9"))
+    br, out, H, code = fresh(); br.handle(msg(Y, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"yes\"", ts="9.9"))
     assert len(counted(out)) == 1 and not any(p[1].startswith("FACTORY CONFIRM") for p in out.posted), f"{kind}: #2865 one verified relay yes counts, no second step"
     br, out, H, code = fresh(); br.handle(msg(Y, user=OTHER, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", user=OTHER, ts="9.9"))
     assert not counted(out), f"{kind}: a relay from any other sender never counts"
