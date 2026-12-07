@@ -1,5 +1,5 @@
 {
- "note": "#2658 (#2760: journal_view_tick reads no D1 rows; it WRITES one small row: a change at most every 5 min, no change every 10 min = at most 12 an hour; the page reads that one row every 30 s, only while its tab is open): rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. A new step must add its entry; test_d1_budget.py fails without it.",
+ "note": "#2658 (#2761 the shared journal API: journal_api_add 40 = at most 20 added rows an hour (CON_JOURNAL_ADDS_PER_HOUR) x 2 rows read (the count of the hour + the id a correction names) and 20 writes; journal_api_read 3120 = one reader once a minute x (1 journal row + at most 50 added rows + a margin), the answer says nothing newer is needed within 30 s; (#2760: journal_view_tick reads no D1 rows; it WRITES one small row: a change at most every 5 min, no change every 10 min = at most 12 an hour; the page reads that one row every 30 s, only while its tab is open): rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. A new step must add its entry; test_d1_budget.py fails without it.",
  "steps": {
   "ai_governor_refresh_tick": 0,
   "ai_observer_tick": 0,
@@ -49,6 +49,8 @@
   "inspector_mod_tick": 0,
   "interaction_limit_tick": 0,
   "issues_stuck_tick": 0,
+  "journal_api_add": 40,
+  "journal_api_read": 3120,
   "journal_view_tick": 0,
   "lane_count_tick": 0,
   "live_check_tick": 0,

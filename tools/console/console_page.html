@@ -204,9 +204,12 @@ async function ctlSend(body){
 /* #2760 the Factory journal view: ONE row (project journal) read only while this tab is open. Filters (time, source, severity, worker, task, event) work on the pushed events in the page;
    unknown and stale data is said so (never a blank that looks like 'all quiet'); the 24 h forecast is its own dashed section, apart from the events. Read-only: no write, no command. */
 async function loadJournal(rk){
- const r=await api('state?project=journal',rk).catch(()=>null);
+ const r=await api('journal',rk).catch(()=>null);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
  jErr=!r||r.s!==200;      /* a failed read says so, it is not 'no journal yet' */
- if(r&&r.s===200){const x=(r.j.states||[])[0];journal=x?{at:x.at,s:x.state}:null;}
+ if(r&&r.s===200){const j=r.j;
+  /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
+  const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
+  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'};
 const hmS=t=>hm(t*1000),dtS=t=>dt(t*1000);        /* the journal's times are epoch SECONDS */

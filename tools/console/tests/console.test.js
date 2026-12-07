@@ -17,7 +17,7 @@ function fakeD1() {
 }
 (async () => {
   const m = await L.worker();
-  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), VAPID_PRIVATE_KEY: 'x' };
+  const D1 = fakeD1(); const env = { DB: D1, CONSOLE_PUSH_KEY: 'push-k', CONSOLE_READ_KEY: 'read-k', CONSOLE_ANSWER_KEY: 'ans-k', JOURNAL_ADD_KEY: 'jadd-k', VAPID_PUBLIC_KEY: Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString('base64url'), VAPID_PRIVATE_KEY: 'x' };
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const x = await m.default.fetch(new Request('http://localhost' + q.url, { method: q.method, headers: q.headers, body: q.method === 'GET' || q.method === 'HEAD' ? undefined : Buffer.concat(b) }), env);
     const hd = {}; x.headers.forEach((v, k) => { hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer())); }); }).listen(0);
@@ -179,18 +179,25 @@ function fakeD1() {
     ok('#2760 journal tab: read-only (no input, textarea, form or button in the page), RTL, no sideways scroll', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     ok('#2760 journal tab: a filter survives the auto-refresh redraw', await (async () => { await sel('source', 'runner'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('.jf select[data-f=source]').inputValue()) === 'runner' && await evN() === 2; })());
     await snap('journal');
+    // #2761 an entry added through the shared API shows in the same list, marked with its source (set by the server) and time; the page itself has no way to add
+    { const r = await fetch(BASE + '/api/console/journal', { method: 'POST', headers: { 'x-console-key': 'jadd-k' }, body: JSON.stringify({ text: 'the stall was the cloud queue', kind: 'note', task: 77 }) });
+      ok('#2761 journal tab: the add key adds an entry through the API', r.status === 200);
+      await open(); await sel('source', 'dot-api');
+      ok('#2761 journal tab: the added entry shows in the list with its source "dot-api", its text and the task, and the source filter finds it (1 of 8)', await evN() === 1 && /dot-api/.test(await txt()) && /the stall was the cloud queue/.test(await txt()) && /#77/.test(await txt()) && /1 מתוך 8 אירועים/.test(await txt()), await txt());
+      await sel('source', ''); await p.evaluate(() => { jf.source = ''; draw(); });
+      ok('#2761 journal tab: still read only after an add (no input or button for adding)', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0); }
     // stale and unknown are shown as such
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 45 * 6e4); await open();
     ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
     const U = { ...FX, events: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };
     await put(U); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
-    ok('#2760 journal tab: an empty store is "לא ידוע", not "all quiet"; the forecast is unknown too', /לא ידוע: עוד לא נרשם אף אירוע/.test(await txt()) && /לא ידוע: אין נתוני תזמון/.test(await p.locator('#jfc').innerText()) && await evN() === 0);
+    ok('#2760 journal tab: an empty store is "לא ידוע", not "all quiet"; the forecast is unknown too', /לא ידוע: עוד לא נרשם אף אירוע/.test(await txt()) && /לא ידוע: אין נתוני תזמון/.test(await p.locator('#jfc').innerText()) && await evN() === 1 && /dot-api/.test(await p.locator('.ev').innerText()));   // only the one entry added through the API (#2761), no event invented
     const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, events: [], forecast: { ...FX.forecast, state: 'stale' } };
     await put(S); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#2760 journal tab: a stale store says how old the newest event is; a stale forecast says "(ישן)"', /ישן: האירוע האחרון לפני/.test(await txt()) && /\(ישן\)/.test(await p.locator('#jfc').innerText()));
-    await p.route('**/api/console/state?project=journal', r => r.fulfill({ status: 500, body: '{}' })); await open();
+    await p.route('**/api/console/journal', r => r.fulfill({ status: 500, body: '{}' })); await open();
     ok('#2760 journal tab: a failed read says so (not "no journal yet"), and keeps the last data', await p.locator('#jerr').count() === 1 && /לא הצלחתי לקרוא את היומן/.test(await txt()) && !/עוד אין יומן/.test(await txt()));
-    await p.unroute('**/api/console/state?project=journal');
+    await p.unroute('**/api/console/journal');
     ok('#2760 journal tab: the other cards never list the journal row (the status card shape is different)', !(await (await fetch(BASE + '/api/console/state', { headers: { 'x-console-key': 'read-k' } })).json()).states.some(x => x.project === 'journal'));
     await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q'); }
   // more than 5 open questions: 5 first, the rest behind "עוד N"
