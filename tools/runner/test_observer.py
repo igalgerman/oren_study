@@ -128,6 +128,28 @@ def test_single_start_refuses_open_blocker():   # #2225
         R.run_issue(2156); assert len(ran) == 1                                 # blocker closed: starts
     finally: R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels = o
 
+def test_every_start_path_refuses_open_blocker():   # #2839
+    """The poller, the watchdog orphan pickup and red_stale hand issues to process() without select(): process() itself must not start a fresh issue whose blocker is open."""
+    labels, ran, logs = [], [], []
+    o = (R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok)
+    try:
+        R.process_one = lambda *a: ran.append(a) or "DONE"
+        R.find_pr = lambda n: None; R.fast_ok = lambda l: False
+        R.set_labels = lambda *a, **k: labels.append((a, k)); R.log_line = logs.append
+        iss = {"number": 2782, "labels": ["ready-for-agent", "in-progress"], "title": "t", "body": "Blocked by: #2758\nBlocked by: #2761"}
+        R.blocker_open = lambda m: m == 2761                       # blocker open (also past review, PR waiting for the merge-OK)
+        res = R.process(iss, "remote")
+        assert ran == [] and res.startswith("WAITING") and "#2761" in res
+        assert labels == [((2782,), {"remove": ["in-progress"]})]  # back to plain ready: no blocked label, so it restarts by itself
+        ready = {**iss, "labels": ["ready-for-agent"]}
+        assert R.ready_issues([ready], {2761}) == []               # still held while the blocker is open
+        assert [i["number"] for i in R.ready_issues([ready], set())] == [2782]   # blocker closed: the pass picks it again
+        R.blocker_open = lambda m: False
+        assert R.process(iss, "remote") == "DONE" and len(ran) == 1
+        R.blocker_open = lambda m: True; R.find_pr = lambda n: {"number": 9}   # an issue that already has its PR resumes
+        assert R.process(iss, "remote") == "DONE" and len(ran) == 2
+    finally: R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok = o
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)
