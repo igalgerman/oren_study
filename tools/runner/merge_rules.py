@@ -16,10 +16,20 @@ def where(cfg):
     """'pc' | 'actions'; anything else (or unset) = 'pc'."""
     return "actions" if (cfg or {}).get("merge_where") == "actions" else "pc"
 
+OK_STATES = ("SUCCESS", "SKIPPED", "NEUTRAL")
+
+def check_ok(c):
+    """#2805: ONE rule for a `statusCheckRollup` entry. A check run has `conclusion` / `status`, a commit status (`tests-tree`) only `state`."""
+    return (c.get("conclusion") or c.get("status") or c.get("state") or "").upper() in OK_STATES
+
+def rollup_green(checks):
+    """#2805: a non-empty rollup whose every entry passed or was skipped."""
+    return bool(checks) and all(check_ok(c) for c in checks)
+
 def green(p, ignore=OWN_WORKFLOW):
     """Every check of the PR (`statusCheckRollup`) passed or was skipped, and there is at least one besides `ignore`'s own run."""
     c = [x for x in p.get("statusCheckRollup") or [] if x.get("workflowName") != ignore]
-    return bool(c) and all((x.get("conclusion") or x.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for x in c)
+    return rollup_green(c)
 
 def level_of(p, review, diff=None):
     """The tester level of the head's review. With the PR diff: the runner's own rule (tester.effective_level, #746 raise to T3 + #1478 lower to T0).

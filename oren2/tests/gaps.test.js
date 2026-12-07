@@ -30,6 +30,8 @@ const SHOTS=process.env.GAPS_SHOTS;                 /* folder for screenshots */
    const perRung=[0,1,2,3,4,5].map(r=>G.WD.filter(w=>w.r===r).length);
    const want={'חַלּוֹן':'חלון','דּוּבִּי':'דובי','סוּכָּה':'סוכה','שׁוּלְחָן':'שולחן','מִטָּה':'מיטה','קוּפָּה':'קופה','תַּנִּין':'תנין','שׁוֹקוֹלָד':'שוקולד','דְּבוֹרָה':'דבורה','גִּיטָרָה':'גיטרה','בּוּבָּה':'בובה','סְבִיבוֹן':'סביבון'};
    for(const [w,f] of Object.entries(want))if(window.__fullSpell(w)!==f)bad.push('fullSpell '+w+' → '+window.__fullSpell(w)+' (want '+f+')');
+   /* #2774 a word with a final yod next to U+2063 (the clip separator) is spelled the same as next to a space (45d79bd6) */
+   {const w='אוֹפַנַּיִם',a=window.__fullSpell(w+'\u2063'+w),b=window.__fullSpell(w+' '+w);if(a.replace(/\u2063/g,' ')!==b||a.indexOf('\u2063')<0||a.split('\u2063')[0]!==window.__fullSpell(w))bad.push('fullSpell next to U+2063 → '+a+' vs '+b);}
    /* every Hebrew word a child sees has nikud */
    const kid=[];G.RUNG.forEach(r=>kid.push(r.n,r.say));G.FINALS.forEach(f=>kid.push(f[1],f[3]));Object.values(G.ACTS).flat().forEach(a=>kid.push(a.name));
    G.STORIES.forEach(s=>{kid.push(s.t,...s.s);s.q.forEach(q=>kid.push(q[0],q[1],...q[2]));});Object.values(G.STORY_Q).flat().forEach(q=>kid.push(q[0],q[1],...q[2]));

@@ -1,6 +1,6 @@
 """#2649 Owner worker: the owner tells the inspector ANY task; a worker (not the inspector) does it, in addition to the lanes.
 One code path for the inspector command, the /task skill and the Dot relay: `owner_task.py start --where local|cloud --quote '<owner words>' '<task>'`.
-Local (default) = a herdr terminal `owner-task-<issue>` in the workspace, an interactive Claude session the owner can chat in; cloud = a link.
+Local (default) = a Herdr tab `owner-task-<issue>` in the main space (control_space), an interactive Claude session the owner can chat in; cloud = a link.
 No fixed cap on the count; the governor only WARNS (once per crossing) when the week projection goes over the line; hard stops stay (paid API, week 99 %).
 Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runner.md 'Owner worker'): game files only through the normal PR.
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
@@ -20,8 +20,8 @@ HARD_STOPS = "never settings/permissions, paid API, secrets, force push, merging
 def term_name(issue): return f"owner-task-{issue}"
 
 def first_line(task):
-    """The tab's first line: the task in plain words (one line)."""
-    return "Owner task: " + " ".join(str(task or "").split())[:160]
+    """The tab's first line: the whole task in plain words (one line, #2796: never cut)."""
+    return "Owner task: " + " ".join(str(task or "").split())
 
 def refuse(task, quote, src, owner_id, where=DEFAULT_WHERE):
     """'' when a worker may start, else why not. A request without the owner's own quote is refused (#608); the Dot relay rules are fast_path.owner_order_ok."""
@@ -35,12 +35,43 @@ def issue_body(task, quote, where):
     return (f"{task.strip()}\n\nOwner order (quote): \"{' '.join(quote.split())}\"\nWhere: {where}. Owner worker (#2649): extra to the lanes, tab {{term}}. {HARD_STOPS}.\n\n"
             "## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n")
 
-def spawn_cmd(hc, issue, task, where, cwd):
-    """The herdr command: a named visible terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead)."""
+def spawn_cmd(hc, issue, task, where, cwd, space=""):
+    """The herdr command: a named terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead).
+    space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
+    Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge)"
-    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker", "--focus",
-            "claude", first]
+    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
+            *(["--label", f"herdr.space={space}"] if space else []), "claude", first]
+
+def find_tab(ls_json, issue):
+    """The tab ({id, name, ...}) of `herdr-app ls` that holds the worker's terminal, or None. ValueError when the text is not that list."""
+    for s in json.loads(ls_json)["spaces"]:
+        for t in s.get("tabs") or []:
+            if any(x.get("name") == term_name(issue) for x in t.get("terminals") or []): return t
+    return None
+
+def show_tab(issue, app, run, clock=time.time, sleep=time.sleep):
+    """#2791: name the worker's Herdr tab owner-task-<issue> (a new tab is only called by its number). app = herdr-app; run(cmd)->(rc, out).
+    -> '' once Herdr itself lists the named tab within TAB_SECONDS, else why not. The shown tab is not switched."""
+    t0, why = clock(), ""
+    while clock() - t0 <= TAB_SECONDS:
+        rc, out = run([app, "ls"])
+        try:
+            if rc != 0: raise ValueError(out)
+            tab = find_tab(out, issue)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            why = f"cannot read the Herdr window: {_one(out)}"
+        else:
+            if tab is None: why = f"no tab holds the terminal {term_name(issue)}"
+            elif tab.get("name") == term_name(issue): return ""
+            else:
+                rc, out = run([app, "do", "tab.rename", "--id", tab.get("id"), "--name", term_name(issue)])
+                why = "the tab was not renamed" + (f": {_one(out)}" if rc != 0 else "")
+        sleep(1)
+    return why or "Herdr did not answer in time"
+
+def _one(text): return " ".join(str(text or "").split())[-200:]
 
 def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None):
     """ONE line per worker run. Unknown usage says 'unknown', never zero."""
@@ -239,9 +270,9 @@ def governor_tick(now, usage_json, hist, runs=None, alarm=None, today=None, work
     _save(runs, d)
     return d
 
-def close_cmd(hc, issue):
-    """The herdr command that closes the worker's tab (the name is owner-task-<issue>)."""
-    return [hc, "close", term_name(issue)]
+def close_cmds(hc, issue):
+    """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
+    return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
@@ -266,12 +297,15 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     now = now or time.strftime("%Y-%m-%d %H:%M")
     if where == "local":
         import runner as R
-        (close or (lambda c: R.run(c, timeout=30)[0]))(close_cmd(hc or os.environ.get("HC", "hc"), issue))
+        for c in close_cmds(hc or os.environ.get("HC", "hc"), issue): (close or (lambda c: R.run(c, timeout=30)[0]))(c)
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
     return out
 
-def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep):
-    """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc. Returns (ok, one-line answer). The one line names the terminal or the link."""
+def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True, label=None):
+    """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc or (rc, output); show(issue)->'' or why no Herdr tab (show_tab).
+    label(issue, [names]) adds labels once the terminal runs (#2796: `manual`, so no normal lane takes the same issue; a failed start keeps it startable).
+    tab=False (--no-tab): no Herdr tab, the worker runs only as the hc terminal. Returns (ok, one-line answer). The one line names the terminal or the link."""
+    if not tab: space, show = "", None
     why = refuse(task, quote, src, owner_id, where)
     if why: return False, f"refused: {why}"
     now = now or time.strftime("%Y-%m-%d %H:%M")
@@ -281,18 +315,26 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
         link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
-    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent)
-    rc = spawn(cmd) if spawn else 1
-    out = "started" if rc == 0 else f"spawn-failed rc={rc}"
-    write_log(log_line(now, None if rc == 0 else now, task, where, n, None, out), logpath)
-    if rc == 0 and ls and not wait_visible(n, ls, clock, sleep):      # #2655: the tab must show in `hc ls` within TAB_SECONDS
+    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent, space)
+    res = spawn(cmd) if spawn else 1
+    rc, said = res if isinstance(res, tuple) else (res, "")
+    if rc != 0:
+        out = f"spawn-failed rc={rc}"
+        write_log(log_line(now, now, task, where, n, None, out), logpath)
+        return False, f"issue #{n} made but the herdr tab did not open ({out}{': ' + _one(said) if _one(said) else ''}); the runner picks it up as a normal fast task"
+    if ls and not wait_visible(n, ls, clock, sleep):      # #2655: the terminal must show in `hc ls` within TAB_SECONDS
+        write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
-    if rc != 0: return False, f"issue #{n} made but the herdr tab did not open ({out}); the runner picks it up as a normal fast task"
-    return True, f"owner worker #{n} started: herdr tab {term_name(n)} (the tab is already open and focused)"
+    if label: label(n, ["manual"])
+    why = show(n) if show else ""
+    write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
+    if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
+    if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)}"
+    return True, f"owner worker #{n} started: herdr tab {term_name(n)}"
 
 def main(argv=None):
-    """owner_task.py start [--where local|cloud] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
+    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
     owner_task.py follow-up <issue> <text>   (sends a message to the running worker's tab)
     owner_task.py usage [--day|--week]   (no flag = today)"""
     import argparse
@@ -308,7 +350,7 @@ def main(argv=None):
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
-        for k in ("from-owner", "unsure", "confirmed"): ap.add_argument("--" + k, action="store_true")
+        for k in ("from-owner", "unsure", "confirmed", "no-tab"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
         import runner as R, fast_path as F
@@ -320,8 +362,12 @@ def main(argv=None):
             return int(m.group(1))
         src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
                "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
-        ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, lambda c: R.run(c, timeout=30)[0],
-                      ls=lambda: R.run([os.environ.get("HC", "hc"), "ls"], timeout=30)[1])
+        import recover
+        run = lambda c: R.run(c, timeout=30)
+        space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
+        ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run,
+                      ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
+                      label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2
 

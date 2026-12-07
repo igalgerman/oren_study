@@ -183,7 +183,10 @@ assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.
 _until = MR.STANDING_UNTIL; MR.STANDING_UNTIL = "9999-12-31"   # #2018 review: these runs use the real date; the expiry itself is tested below with an explicit `today`
 R.AUTO_OK = R._auto_ok; R._approver_files = lambda pr, log=None: (F(*FILES[0]), {})
 FILES = [("tools/x.py",)]
+R.GATE = lambda n: "none"                                       # no owner question gates the issue (#2837: with one, only the head's merge-OK card merges a Tier R PR; test_owner_gap.py)
 assert go(pj(labels=("owner-merge",))) == 0 and len(merges()) == 1, "owner-merge PR with PASS + green merges, no card"
+R.GATE = lambda n: "open"; assert go(pj(labels=("owner-merge",))) == 1 and not merges(), "#2837: an owner question of the issue was answered: no card = no merge"
+R.GATE = lambda n: "none"
 assert go(pj(labels=("no-automerge",), checks=red)) == 1 and not merges(), "red CI"
 FILES[0] = ("CLAUDE.md",); assert go(pj(labels=("owner-merge",))) == 1 and not merges(), "CLAUDE.md change needs the owner"
 FILES[0] = ("tools/x.py",); assert go(pj(labels=("owner-merge",), verdict=None)) == 1 and not merges()

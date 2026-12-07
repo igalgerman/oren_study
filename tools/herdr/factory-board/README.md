@@ -27,3 +27,12 @@ Files: `board.py` (writer -> `board.json`), `board.js` (pure `layout(board, now,
 - Tests (CI `tools` job): `node tools/herdr/factory-board/test_board.mjs` and `python3 tools/herdr/factory-board/test_board.py`.
 
 #2416: a project row shows `N running` (rows of Running now for that project) and `M open` (open issues by the same label split). `board.json` carries `split_check` {mismatch (open issues with no game label whose title/body names `oren2/`), game_labelled, alarm}; the alarm (game row below the open game-labelled count) also shows as the `SPLIT` alarm row. Slack/Dot sending of that alarm is not wired here.
+
+#2786 (panel correctness):
+- **First screen**, under the tiles, in words: workers running now vs lanes in use (owner workers apart), the API credit pace and where it ends.
+- **Finished work leaves** Running now and Agents within `LEAVE_S` (6 min) when the runner merged or ended it (local `stats.jsonl`), and at the next GitHub read when it was closed another way. The watchdog writes the board between its steps, not only once per loop.
+- **Freshness:** files written once per watchdog loop are trusted for 20 min (`LOOP_STALE_S`), others 10 min; the footer and the PR tile say how old the GitHub read is.
+- **One state word** per item in every section. **Days** are Israel days. **Credit** is the runner's own figure (`credit_pace.compute`); the hand-kept grant files show only when it is not configured.
+- **No 5-hour figure:** the Usage fold says why and since when.
+- **The installed panel is a copy.** When it differs from the repo the watchdog raises `PANEL-VIEW-OLD`; reinstall with `install.sh` (an executor step). Do this after merging any change to `board.js` / `main.js`.
+

@@ -151,6 +151,7 @@ STATE_FILES = {
     "credit_review.json": call("credit_review", "load_state", RUNS),
     "credit_jobs.json": call("credit_jobs", "_state", RUNS),
     "findwork.json": call("findwork", "_state", RUNS),
+    "ticket_groom.json": call("ticket_groom", "_load", RUNS),      # #2783
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "core_limit.json": _core_limit,
     "core_wait.json": _read_json("core_wait.json"),
@@ -239,6 +240,7 @@ STATE_FILES = {
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
     "d1_meter_tick.json": _d1_tick,
+    "sos_held.json": lambda: m("sos").held_tick(NOW, {7: "x"}, 0, 0, 0, RUNS / "sos_held.json", lambda t: 0),
     "sos_starts.json": lambda: m("sos").starts(RUNS),
     "review_log.jsonl": _review_log,
     "sos_ticks.jsonl": _sos_ticks,

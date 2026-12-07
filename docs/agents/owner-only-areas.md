@@ -23,8 +23,9 @@ verdict and CI ok. It merges only if the approver approves; otherwise it goes ba
 7. hardware (`owner_areas.HARDWARE`)
 8. outward sends: Slack, owner push, Dot delivery (`owner_areas.SENDS`)
 9. the three-repos cutover (`owner_areas.CUTOVER`)
+10. owner scripts: a script the owner runs himself, its registry and its runner (`owner_areas.OWNER_SCRIPTS`, #2837)
 
-Code: areas 1-5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-9 `tools/runner/owner_areas.py` (path lists, conservative: a false hit means one card).
+Code: areas 1-5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 `tools/runner/owner_areas.py` (path lists, conservative: a false hit means one card).
 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
@@ -48,3 +49,9 @@ The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-r
 - Dry run on any PR: `python3 tools/runner/automerge_dry.py <pr> ...` (changes nothing).
 
 Limit: the review log lives on the runner's machine; with `merge_where = "actions"` the merge workflow cannot read it, so the runner's own gate applies.
+
+## An issue that needs the owner's merge-OK (#2837)
+An issue that requires the owner's merge-OK in its own words carries the label `keep-owner`. The merge guard carries that label from the issue to
+its PR (`runner.effective_labels`), so `merge_rules.owner_reason` returns "labelled keep-owner" and the no-card rule (#1910/#2018) does not merge it:
+only the merge-OK card of the exact head opens it. A Tier R PR whose issue also has an owner question (any state of its gate) is not merged by the
+no-card rule either: an answer to a different question is never the merge approval, only the merge-OK card of this head is.
