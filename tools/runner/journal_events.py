@@ -25,9 +25,14 @@ LANES (record_lanes): THREE separate values, never one derived from another:
 each {value, state ok|stale|unknown, age_s}. A missing or unreadable governor.json = requested and cap UNKNOWN (value None, never 0); a governor decision older than 15 min =
 STALE (last value kept, flagged); poller down = actual unknown. A `lanes_changed` event is written only when a value or a state changes.
 
+INCIDENTS (#2759, part 3/5): incident_open(key, ...) / incident_action / incident_resolve write `incident_open`, `incident_owner`, `incident_action`, `incident_repeated`,
+`incident_resolved` events under ONE correlation id `inc-<key>-<n>`; the same key while open is a repeat (no second incident); state in journal_state.json "incidents".
+Hooks: sos.tick (source "sos", owner orchestrator; actions task_sent / poller_killed / poller_restart_requested; resolved when SOS clears) and alerts.raise_alarm (source "alerts",
+one action per REAL send; closed only as "quiet_24h" after a day without a repeat, since alarms carry no clear signal; an open one shows no resolution, never an invented one).
+
 Nothing is ever filled in backwards: an unknown stays unknown until a real reading replaces it. Privacy (#786): ids, counts and a short reason only; the journal writer refuses
 anything that looks like a prompt, credential or personal data, and a refused reason is stored as `withheld`.
-  python3 tools/runner/journal_events.py workers|lanes   (prints the view as JSON, read only)"""
+  python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)"""
 import json, os, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -239,10 +244,94 @@ def lanes_view(runs, now=None):
         return out
     except Exception: return {"at": None, "requested": dict(unk), "cap": dict(unk), "actual": dict(unk)}
 
+# ---------------------------------------------------------------- incidents and SOS (#2759)
+QUIET_S = 86400                  # an alarm incident with no repeat for this long is closed as "quiet_24h" by the next alarm of its key
+
+def _key(k):
+    import re
+    return re.sub(r"[^A-Za-z0-9_.:#-]+", "-", str(k or "")).strip("-")[:40] or "x"
+
+def incident_open(runs, key, kind, source, owner, now, severity="warn", reason=None, rule=None, event_on_repeat=True):
+    """An alarm or SOS fired. The SAME key while its incident is open is a repeat of it (one `incident_repeated`, never a second open). A new incident writes
+    `incident_open` + `incident_owner`; every event of it carries the correlation id `inc-<key>-<n>`. A key silent for QUIET_S is closed first (`quiet_24h`, stamped at its
+    last alarm: nothing was heard since, no other cause is claimed) and a fresh incident opens. -> (correlation id, is_new) or None (never raises)."""
+    try:
+        k = _key(key); todo = []
+        def step(st):
+            inc = st.setdefault("incidents", {}); cnt = st.setdefault("incident_n", {}); cur = inc.get(k)
+            if cur and now - (_num(cur.get("last")) or 0) > QUIET_S:
+                todo.append(("resolved", cur, {"resolution": "quiet_24h", "open_min": int(((_num(cur.get("last")) or now) - cur["opened"]) / 60)}, _num(cur.get("last")) or now))
+                inc.pop(k); cur = None
+            if cur:
+                cur["last"] = now; cur["repeats"] = int(cur.get("repeats") or 0) + 1
+                if event_on_repeat: todo.append(("repeated", cur, {"repeats": cur["repeats"]}, now))
+                return cur["cid"], False
+            cnt[k] = int(cnt.get(k) or 0) + 1; cid = f"inc-{k}-{cnt[k]}"[:64]
+            inc[k] = {"cid": cid, "kind": _short(kind, 20), "source": _short(source, 30), "owner": _short(owner, 30), "opened": now, "last": now, "repeats": 0}
+            todo.append(("open", inc[k], {}, now)); return cid, True
+        res = _update(runs, step)
+        for what, it, more, ts in todo:
+            d = {"kind": it["kind"], **more}
+            if what == "open":
+                if reason: d["reason"] = _short(reason, 100)
+                if rule: d["rule"] = _short(rule, 40)
+                _emit_inc(runs, it["source"], "incident_open", severity, it["cid"], ts, d)
+                _emit_inc(runs, it["source"], "incident_owner", "info", it["cid"], ts, {"kind": it["kind"], "owner": it["owner"]})
+            elif what == "repeated": _emit_inc(runs, it["source"], "incident_repeated", "info", it["cid"], ts, d)
+            else: _emit_inc(runs, it["source"], "incident_resolved", "info", it["cid"], ts, d)
+        return res
+    except Exception: return None
+
+def _emit_inc(runs, source, event, severity, cid, ts, detail):
+    """One incident event through the one writer; a refused reason is withheld, never raised."""
+    for step in range(2):
+        try: return J.append(source=source, event=event, severity=severity, correlation_id=cid, detail=detail, ts=ts, runs=runs)
+        except J.Refused:
+            if step == 0 and "reason" in detail: detail = {**detail, "reason": "withheld"}
+            else: detail = {k: v for k, v in detail.items() if k in ("kind", "owner")}
+        except Exception: return None
+    return None
+
+def incident_action(runs, key, action, now, detail=None):
+    """An action taken for an OPEN incident (restart, task sent, alarm routed). Nothing is written for an incident that is not open. -> correlation id or None."""
+    try:
+        cur = (_load(runs).get("incidents") or {}).get(_key(key))
+        if not isinstance(cur, dict): return None
+        d = {"action": _short(action, 40), **{k: _short(v) for k, v in (detail or {}).items()}}
+        _emit_inc(runs, cur["source"], "incident_action", "info", cur["cid"], now, d)
+        return cur["cid"]
+    except Exception: return None
+
+def incident_resolve(runs, key, resolution, now):
+    """The incident is over (how: `resolution`). Writes `incident_resolved` with how long it was open and closes it. Nothing for an incident that is not open. -> correlation id or None."""
+    try:
+        k = _key(key); got = []
+        def step(st):
+            cur = (st.get("incidents") or {}).pop(k, None)
+            if isinstance(cur, dict): got.append(cur)
+        _update(runs, step)
+        if not got: return None
+        cur = got[0]
+        _emit_inc(runs, cur["source"], "incident_resolved", "info", cur["cid"], now, {"kind": cur["kind"], "resolution": _short(resolution, 60), "open_min": int(max(0, now - cur["opened"]) / 60), "repeats": cur.get("repeats", 0)})
+        return cur["cid"]
+    except Exception: return None
+
+def incidents_view(runs, now=None):
+    """-> {open: [{key, correlation_id, kind, owner, source, opened, last_age_s, repeats}]}; only what was recorded (no resolution is guessed for an open one)."""
+    now = time.time() if now is None else now
+    try:
+        out = []
+        for k, it in sorted((_load(runs).get("incidents") or {}).items()):
+            if isinstance(it, dict): out.append({"key": k, "correlation_id": it.get("cid"), "kind": it.get("kind"), "owner": it.get("owner"), "source": it.get("source"),
+                                                 "opened": it.get("opened"), "last_age_s": max(0, int(now - (_num(it.get("last")) or now))), "repeats": it.get("repeats", 0)})
+        return {"open": out}
+    except Exception: return {"open": []}
+
 def main(argv=None):
     a = (argv if argv is not None else sys.argv[1:])
     if a[:1] == ["workers"]: print(json.dumps(workers_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["lanes"]: print(json.dumps(lanes_view(None), ensure_ascii=False)); return 0
-    print("usage: journal_events.py workers|lanes", file=sys.stderr); return 2
+    if a[:1] == ["incidents"]: print(json.dumps(incidents_view(None), ensure_ascii=False)); return 0
+    print("usage: journal_events.py workers|lanes|incidents", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

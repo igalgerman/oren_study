@@ -71,6 +71,13 @@ def message(n, b, since, now):
             f"FIRST BLOCKER: {b}. You own it now: find the cause, fix it (a restart, a stuck lock, a bad config, a fix PR), and in your reply every cycle say the blocker and what you tried. "
             f"Ask the owner only for a hard-stop action (money, a secret or login, an irreversible delete, a click only his account can make).")
 
+def _journal(io, fn, *a, **kw):
+    """#2759: the SOS as incident events of the factory journal (one correlation id: open, owner, actions, resolution). Never raises."""
+    try:
+        import journal_events
+        return getattr(journal_events, fn)(getattr(io, "runs", None), *a, **kw)
+    except Exception: return None
+
 def tick(now, io, state_file):
     """One check. io has: lanes (running lane count), ready (ready issue count), starts (rows), poller ((pid, started, running) or None), code (code mtime),
     kill(pid), restart(pid) (ask a busy poller to exit when its lanes finish), send(text) -> rc, log(text).
@@ -79,16 +86,18 @@ def tick(now, io, state_file):
     except (OSError, ValueError): st = {}
     raw, refusal = getattr(io, "raw", None), getattr(io, "refusal", "")
     b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code, raw, refusal)
+    acts = []                                          # #2759: what the watchdog did itself, recorded once the incident (if any) is known
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
         if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
             if st.get("restart_pid") != pid:
                 st["restart_pid"] = pid
+                acts.append("poller_restart_requested")
                 io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
                 try: io.restart(pid)
                 except Exception as e: io.log(f"sos: restart request for the poller failed: {e!r}")
         elif st.get("killed_pid") != pid or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
-            st["killed_pid"], st["killed_at"] = pid, now
+            st["killed_pid"], st["killed_at"] = pid, now; acts.append("poller_killed")
             io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk and idle; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
             try: io.kill(pid)
             except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")
@@ -103,16 +112,19 @@ def tick(now, io, state_file):
         st["blocker"] = b
         if st.get("sent_at") is None or now - st["sent_at"] >= REPEAT_MIN * 60:
             out = "repeated" if st.get("sent_once") else "raised"
-            if io.send(message(st["n"], b, st["since"], now)) == 0: st["sent_at"], st["sent_once"] = now, True    # a failed send is tried again next tick
+            if io.send(message(st["n"], b, st["since"], now)) == 0: st["sent_at"], st["sent_once"] = now, True; acts.append("task_sent")    # a failed send is tried again next tick
+            _journal(io, "incident_open", "sos", "sos", "sos", "orchestrator", now, severity="error", reason=b, event_on_repeat=out == "repeated")
         else: out = "held"
     elif clear:
         why = "no ready work waits" if max(io.ready, raw or 0) <= 0 else "a lane runs and an issue started"
         io.send(f"SOS #{st['n']} cleared: no blocker holds and {why} (open {int((now - st['since']) / 60)} min). The standing task ends.")
+        _journal(io, "incident_resolve", "sos", why, now)
         io.log(f"sos: #{st['n']} cleared after {int((now - st['since']) / 60)} min")
         for k in ("since", "n", "sent_at", "sent_once", "blocker"): st.pop(k, None)
         out = "cleared"
     try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
+    for a in acts: _journal(io, "incident_action", "sos", a, now)
     return out
 
 # ---------- #2740 the tick log: one capped row per watchdog call ----------
@@ -184,3 +196,4 @@ class World:
         self.lanes, self.ready, self.starts, self.poller, self.code = lanes, ready, starts(runs), poller_info(runs, alive), code_mtime()
         self.send, self.log, self.kill = send, log, kill
         self.restart = lambda pid: __import__("lanes").request_restart(runs, pid)
+        self.runs = runs
