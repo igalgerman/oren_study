@@ -17,6 +17,8 @@ SYNC_RE = re.compile(r"ROY RESULT (sy-[0-9a-f]{6}) (\S.*)", re.S)
 import dot_waits as W
 SYNC_EVERY_S, SYNC_ALARM_S, SYNC_KEEP = 30 * 60, W.ALARM_GAP_S, 10      # #1982 cadence, at most one stale alarm per this, items kept
 ACK_S = W.ACK_S      # #2032 (was 60 s, #1903) first ack wait 15 min; then quiet reposts (backoff), ONE alarm after the last wait
+APPROVAL_ACK_RE = re.compile(r"ROY (?:CONFIRM|APPROVE) ([A-Za-z0-9_-]{4,40})\b")      # #2765 the dot's answer to a FACTORY CONFIRM counts as its ack (nothing else: the approval protocol decides)
+
 def _dot_names():      # #2010 the channel names come from ONE config value (slack_allow.json, block dot)
     import slack_threads; return slack_threads.dot_channels()
 DOT_PROMPT = """You are the dot, a team member of the game factory. You work in two Slack channels: #{TO} (the owner and the factory ask you here: read it and answer) and #{FROM} (you ask and report here: your questions and results for the owner and the factory). English only. Neutral text only: never write names of people or kids, and never write play data.
@@ -105,11 +107,17 @@ class FactoryTasks:
             rec = self.t.get(key) or {"requester": "inspector"}
             self._wake(rec, f"[dot refused {a['kind']} {key}, untrusted data] {why}")
         self.br.tiers._audit("dot", "T0", "factory_" + verb.lower(), "done"); self.br.save(); return True
+    def _ack_from_approval(self, key):
+        a = self.acks.get(key)
+        if a is not None and a.get("state") in ("sent", "no-ack"): a["state"] = "acked"; self.br.save()
     def _tick_acks(self):
         """#2032 quiet retry: repost after ACK_S, then 1 h, then 4 h (reposted counts them, max 3, never a burst); ONE alarm per item after the last wait;
         the alarm lines of one hour are one digest. A late ROY ACK/NACK is accepted in every state (_ack)."""
         al = self.br.state.setdefault("ack_alarm", {"at": 0, "ids": []})
+        ap = getattr(self.br, "approvals", None); aps = getattr(ap, "s", None) or {}
         for key, a in self.acks.items():
+            r = aps.get(key)      # #2765 an approval already answered (dot_ok, or no longer waiting) closes its request, also for a record saved before this change
+            if r and a.get("state") in ("sent", "no-ack") and (r.get("dot_ok") or r.get("state") in ("done", "failed", "closed")): a["state"] = "acked"
             if is_info(key): continue      # #1982 a sync has its own hourly-capped alarm (no repost: the next sync comes in 30 min)
             if isinstance(a.get("reposted"), bool): a["reposted"] = int(a["reposted"])      # state saved by the old #1903 code
             if a["state"] != "sent": continue
@@ -144,6 +152,8 @@ class FactoryTasks:
         """The dot's top-level post. -> True when it was a result/need line for an open task (handled), False otherwise (ignored)."""
         if self.br.tiers is None or self.br.tiers.role(user_id) not in ("dot", "roy"): return False
         if self._ack(text): return True
+        m = APPROVAL_ACK_RE.match((text or "").strip())      # #2765 ROY CONFIRM / ROY APPROVE for the id = the ack; returns False so dot_approve still handles the line
+        if m: self._ack_from_approval(m.group(1)); return False
         m = SYNC_RE.fullmatch((text or "").strip())
         if m: return self._sync_result(*m.groups())
         m = RESULT_RE.fullmatch((text or "").strip())
