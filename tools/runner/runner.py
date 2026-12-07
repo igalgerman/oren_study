@@ -292,7 +292,7 @@ def gate(issues):
 def pending_nums(issues):
     """#465: numbers of the given (open) issues that still block their dependents. An open issue labelled 'later'
     (code merged, only a live/owner check left, #453) counts as done. Shared by select() and the dashboard."""
-    return {i["number"] for i in issues if "later" not in i.get("labels", [])}
+    return {i["number"] for i in issues if "later" not in i["labels"]}   # #2633: ["labels"] like select()
 
 def ready_issues(issues, open_nums=None):
     """The issues select() may start (ready, not running, not blocked)."""

@@ -60,6 +60,10 @@ assert rs[95] == "batch #216" and rs[60] == "manual, waiting for owner question"
 assert rs[65] == "PR #400" and rs[66] == "running" and rs[73] == "waits for #71" and rs[72] == "blocked (needs-orchestrator)"
 assert rs[193] == "owner questions list" and rs[247].startswith("polish list")
 assert rs[50] is None and rs[61] is None and rs[70] is None and rs[74] is None, rs  # closed batch / no question / untriaged / date passed
+# #2633: an open 'later' blocker is done (R.pending_nums): the dependent is not "waits for #n"
+_l = [I(80, ["later"]), I(81, ["P2"], body="Blocked by: #80"), I(82, ["P2"], body="Blocked by: #83"), I(83, ["P2"])]
+_r = dict(P.reasons(_l, [], set(), now))
+assert _r[81] is None and _r[82] == "waits for #83", _r
 t = P.night_report(issues, prs, qs, now)
 assert t.startswith("NIGHT REPORT (#282): ") and "#95 batch #216" in t and "ALARM no reason: #50 #61 #62 #70 #74" in t, t
 

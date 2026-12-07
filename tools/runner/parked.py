@@ -160,7 +160,7 @@ def list_comments(n, api=None):
 def reason(i, issues, prs, qs, bm, now):
     """Why an open issue without ready-for-agent is not forgotten, or None (= alarm)."""
     L, n = set(i["labels"]), i["number"]
-    open_nums = {x["number"] for x in _open(issues)}
+    open_nums = R.pending_nums(_open(issues))          # #2633: same rule as select(): an open 'later' blocker is done, not "waits for"
     if "in-progress" in L: return "running"
     if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)

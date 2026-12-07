@@ -832,14 +832,23 @@ assert W.run_owned(_own, _ts) == {464, 465}, W.run_owned(_own, _ts)
 assert W.run_owned(_own, _ts, parked={463}) == {465}                                              # parked/blocked run: back to the orchestrator
 assert W.run_owned(_own, []) == set()
 _calls = []
-_saved = W.R.hc_json, W.R.gh, W.alarm, W.windows
+_saved = W.R.hc_json, W.R.gh, W.alarm, dict(W._orch)       # #2633: windows() is never called here (ts is passed); _orch is restored below
+_gh_calls = []
 W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
-W.R.gh = lambda *a, **k: (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _own])) if a[:2] == ("pr", "list") else (0, "[]")
+W.R.gh = lambda *a, **k: (_gh_calls.append(a), (0, _json.dumps([dict(p, statusCheckRollup=_g, updatedAt="2026-11-26T09:00:00Z") for p in _own])) if a[:2] == ("pr", "list") else (0, "[]"))[1]
 W.alarm = lambda rule, subj, text, info=False: _calls.append(text)     # #844: the nudge goes through the alarm router
 W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
 try: W.orch_idle_tick(now=_n, ts=_ts)
-finally: W.R.hc_json, W.R.gh, W.alarm, W.windows = _saved
+finally: W.R.hc_json, W.R.gh, W.alarm = _saved[:3]; W._orch.clear(); W._orch.update(_saved[3])
 assert len(_calls) == 1 and "#466" in _calls[0] and "#213" in _calls[0] and "#464" not in _calls[0] and "#465" not in _calls[0], _calls
+assert any(c[:2] == ("issue", "list") for c in _gh_calls), "a live run-<n> exists: the blocked-issue list is read"
+# #2633: no live run (and no lock) -> the blocked-issue gh call is skipped
+_gh_calls.clear(); _lk0 = W.locked_issues; W.locked_issues = lambda: set()
+W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
+W.R.gh = lambda *a, **k: (_gh_calls.append(a), (0, "[]"))[1]
+try: W.orch_idle_tick(now=_n, ts=[{"name": "run-500", "state": "finished"}])
+finally: W.R.hc_json, W.R.gh, W.locked_issues = _saved[0], _saved[1], _lk0
+assert not any(c[:2] == ("issue", "list") for c in _gh_calls), _gh_calls
 # #765: cloud run = no run-<n> window, but issue-<n>.lock held by a live pid -> PR not listed
 assert W.run_owned(_own, _ts, locked={213}) == {464, 465, 213}, W.run_owned(_own, _ts, locked={213})
 assert W.run_owned(_own, [], locked={500}) == {466} and W.run_owned(_own, [], locked={500}, parked={500}) == set()

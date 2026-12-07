@@ -565,6 +565,19 @@ OQ.flush_pending(St({}))
 assert _left() == ["#745", "orchestrator"], "issue not found: nothing dropped"
 OQ.flush_pending(St({745: "CLOSED"}))
 assert _left() == ["orchestrator"], _left()
+# #2633: flush_pending shares ONE quick(QUICK_S) budget across all queued questions (not 10 s each)
+import ghcache as _GC2
+_clk = [1000.0]; _c0, _post0 = _GC2._clock, OQ.post; _lefts = []
+_GC2._clock = lambda: _clk[0]
+def _fake_post(w, q, tail="", gh=None, gates=()):
+    _lefts.append(round(_GC2.quick_left(), 1)); _clk[0] += 3; return None
+OQ.post = _fake_post
+try:
+    _pend("issue-901", "issue-902", "issue-903", "issue-904", "issue-905"); OQ.flush_pending(St({}))
+finally: _GC2._clock, OQ.post = _c0, _post0
+assert _lefts and _lefts[0] <= OQ.QUICK_S and all(b <= a for a, b in zip(_lefts, _lefts[1:])) and _lefts[:4] == [10.0, 7.0, 4.0, 1.0], _lefts
+_pend("orchestrator")
+print("ok owner_q #2633 flush_pending shares one budget")
 # drop KEY reason
 s = OQ._state(); s["pending_answers"] = [{"n": 5, "text": "x <!-- owner-answer:abcdef012345 -->", "at": 1}]; s["posted"] = ["abcdef012345"]; OQ._save(s)
 before = {k: v for k, v in OQ._state().items() if k != "pending"}
@@ -1012,3 +1025,10 @@ assert OQ.replace(_gk, "QUESTION: Allow 5 USD more API credit for the gated PR, 
 assert [q["gates"] for q in OQ.open_list(gs) if q["window"] == "#2591"] == [[77]], "replacement keeps the gates"
 OQ.GH = R.gh; OQ.STATE = _st0
 print("ok owner_q #2589 replace + empty text refused")
+
+# #2633: "GitHub is busy" names the real cause (auth / 404), not a rate limit by default
+_why = OQ._busy_text("HTTP 404: Not Found\nmore")
+assert "404" in _why and "queued" in _why and "busy" not in _why and "refused" in _why, _why
+assert "busy" in OQ._busy_text("API rate limit exceeded for installation") and "rate limit" in OQ._busy_text("API rate limit exceeded for installation")
+assert "queued" in OQ._busy_text("")
+print("ok owner_q #2633 busy message names the cause")
