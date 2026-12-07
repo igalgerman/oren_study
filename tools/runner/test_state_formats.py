@@ -79,6 +79,11 @@ def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
+def _pc_mem():
+    """#2762: the old row file is appended to (record_mem), never rewritten from scratch: an old row must survive and the new one must be added."""
+    _sub("pc_mem.jsonl", "health"); P = m("pcload")
+    P.record_mem({"ram_total": 16 * 1024 ** 3, "ram_avail": 6 * 1024 ** 3, "procs": []}, NOW, RUNS)
+    assert len((RUNS / "health" / "pc_mem.jsonl").read_text(encoding="utf-8").splitlines()) == 2
 def _sos_ticks():
     """#2740: the tick log reads old rows (missing fields, a broken line) and appends a new one."""
     S = m("sos"); assert len(S.tick_rows(RUNS)) == 2; S.log_tick(RUNS, S.tick_row(NOW, [], 0, 0, 0, None, {}, "")); assert len(S.tick_rows(RUNS)) == 3
@@ -238,6 +243,7 @@ STATE_FILES = {
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
     "journal_state.json": _journal_state,
+    "pc_mem.jsonl": _pc_mem,
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
