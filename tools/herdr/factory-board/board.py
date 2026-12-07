@@ -3,16 +3,23 @@ No network, no gh, no writes anywhere but board.json. A missing or stale source 
 never a green or red guess. The watchdog calls write() every minute (board_tick); the CLI is only for a one-off run.
 Usage: python3 board.py [RUNS_DIR] [OUT_FILE]   (default RUNS = ../../runner/.runs, OUT = RUNS/board.json)"""
 import calendar, json, os, re, sys, time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 STALE_S = 600            # a source older than 10 min is unknown
+LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
 HIST_EVERY_S = 600       # #1413: one history point at most every 10 min, the last HIST_MAX are kept (8 h)
 HIST_MAX = 48
 MOVING_RED_S = 1200      # last merge older than 20 min while PRs are ready -> red
 RUNNER_CAN_MERGE = ("review", "ci", "merging")   # a PR in any other state (draft, blocked, ci-red, conflict, owner) is not ready for the runner
+# #2786: work the runner merged or ended leaves Running now and Agents within LEAVE_S: one board write between watchdog steps (60 s + the longest step) + one panel read (60 s).
+LEAVE_S = 360
+FINISH_EVENTS = ("merged", "ended")
+RESTART_EVENTS = ("start", "resolve", "retry")
+FINISH_KEEP_S = 86400    # a finish record older than this no longer hides anything
+CLOSED_TRUST_S = 3600    # the cached closed list may hide work while the cache is this young (it is only read, never fetched here)
 
-def _src(runs, name, now, key="ts"):
+def _src(runs, name, now, key="ts", max_age=STALE_S):
     """-> data when fresh, else None. Freshness = the file's own timestamp field `key` (epoch s); most usage.json / governor.json
     files carry no epoch field, so then the file's modified time is used (that is intended)."""
     p = Path(runs) / name
@@ -21,7 +28,7 @@ def _src(runs, name, now, key="ts"):
         if not isinstance(d, dict): return None
         at = d.get(key)
         if not isinstance(at, (int, float)): at = p.stat().st_mtime
-        return d if now - at <= STALE_S else None
+        return d if now - at <= max_age else None
     except Exception: return None
 
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")   # fixed English words: strftime("%a") follows the PC's locale
@@ -107,7 +114,10 @@ def _queue(runs, gh, now, base=""):
     order = [n for n in q["order"] if isinstance(n, int)]
     by = {i.get("number"): i for i in (gh or {}).get("open") or []}
     nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
-    return {"ready": len(order), "next": nxt, "open": len(gh["open"]) if gh and gh.get("open_complete") else None}
+    held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
+    if gh and gh.get("open_complete"):
+        held = sum(1 for i in gh["open"] if "ready-for-agent" in _names(i) and not _names(i) & {"in-progress", "blocked", "manual"} and i.get("number") not in order)
+    return {"ready": len(order), "held": held, "next": nxt, "open": len(gh["open"]) if gh and gh.get("open_complete") else None}
 
 MERGE_OK = "אישור מיזוג"   # the first words of every merge-ok question = merge_ok.PREFIX (test_board.py checks they stay equal; no runner import here); Hebrew by design, no English original
 
@@ -130,7 +140,7 @@ def _questions(insp, by=None):
 
 def _alarms(runs, now):
     """#1413: active usage alarms {name, since (time last sent), age_min}."""
-    a = _src(runs, "usage_alarms.json", now, "at")
+    a = _src(runs, "usage_alarms.json", now, "at", LOOP_STALE_S)
     if a is None or not isinstance(a.get("active"), list): return None
     sent = a.get("sent") if isinstance(a.get("sent"), dict) else {}
     ok = lambda n: isinstance(sent.get(n), (int, float))
@@ -161,7 +171,7 @@ def _plan(runs, now, lanes, gh=None):
     """#1413: lanes allowed (the governor's last decision, governor.json < STALE_S old) vs working now, with the governor's own reason line and
     its week projection; None = no fresh governor file (unknown). #2645: busy is the length of `lanes` (the one list Running now, Agents and the header
     all show); express = break-glass lanes above the governor number (config express_lanes, #1261): 3 working vs allowed 2 + express 1 is no warning."""
-    g = _src(runs, "governor.json", now, "at")
+    g = _src(runs, "governor.json", now, "at", LOOP_STALE_S)
     if g is None or not isinstance(g.get("lanes"), (int, float)): return None
     wp = g.get("week_projected")
     nums = None if lanes is None else list(lanes.get("issues") or [])
@@ -184,12 +194,85 @@ def _pass(runs):
     except Exception: return None
 
 def _midnight(now, back=0):
-    t = time.localtime(now)
-    return time.mktime((t.tm_year, t.tm_mon, t.tm_mday - back, 0, 0, 0, 0, 0, -1))
+    """Start of the ISRAEL calendar day of `now` (`back` days earlier), whatever the PC's time zone (#2786)."""
+    d = _il().now_il(now).date() - timedelta(days=back)
+    return _day_epoch(d.isoformat())
 
-def _today(runs, gh_times, now):
-    """#1233: {merged, started, blocked, tests_failed}, each [today, yesterday] by LOCAL calendar day. merged comes from the gh cache (None when it is
-    stale), the rest from stats.jsonl events (None when the file is missing)."""
+def _raw(runs, name):
+    """A local JSON object however old it is (for ages and finish records), else None."""
+    try:
+        d = json.loads((Path(runs) / name).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except Exception: return None
+
+def _lock_since(runs, n):
+    try: return float((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[2])
+    except (OSError, ValueError, IndexError): return None
+
+def _finished(runs, now):
+    """#2786: issue numbers whose work is over, from local files only. (a) closed in the cached GitHub list (cache younger than CLOSED_TRUST_S);
+    (b) the runner's own `merged` / `ended` record in stats.jsonl with no later restart: not when a lock was taken after it, and not when a
+    GitHub read made AFTER it still shows an open PR for the issue."""
+    raw = _raw(runs, "gh_cache.json") or {}
+    ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
+    by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
+    out = by_num("closed") - by_num("open") if now - ts <= CLOSED_TRUST_S else set()
+    events = [e for e in _jsonl(Path(runs) / "stats.jsonl") if isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int)
+              and e.get("event") in FINISH_EVENTS + RESTART_EVENTS and now - e["ts"] <= FINISH_KEEP_S]
+    done = {}
+    for e in sorted(events, key=lambda e: e["ts"]):
+        if e["event"] in FINISH_EVENTS: done[e["issue"]] = e["ts"]
+        else: done.pop(e["issue"], None)
+    open_pr = {_issue_of(p) for p in raw.get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"}
+    for n, at in done.items():
+        since = _lock_since(runs, n)
+        if since is not None and since > at: continue
+        if n in open_pr and ts > at + 60: continue
+        out.add(n)
+    return {n for n in out if isinstance(n, int) and n > 0}
+
+def _five_h_note(runs, u, now):
+    """#2786: why there is no 5-hour figure and since when, in words; None when there is one."""
+    if u is not None and isinstance(u.get("five_h"), (int, float)): return None
+    when = lambda t: _il().fmt(t)
+    if u is None:
+        try: return f"The usage file was last written {when((Path(runs) / 'usage.json').stat().st_mtime)}: check that the usage panel is open."
+        except OSError: return "There is no usage file yet: the usage panel has not written one."
+    since = None
+    for s in reversed(_jsonl(Path(runs) / "usage_hist.jsonl")):
+        if s.get("pct") is not None or any(isinstance(b, dict) and b.get("kind") == "five_hour" for b in s.get("buckets") or []): break
+        if isinstance(s.get("at"), (int, float)): since = s["at"]
+    return "Claude's usage reading carries no 5-hour figure" + (f", since {when(since)} or earlier." if since is not None else "; since when is not known.")
+
+def view_stale(runs, app_home=None):
+    """#2786: the panel herdr shows is a COPY made by install.sh. -> alarm text when the copy that reads this runs folder differs from the repo, else ''."""
+    home = Path(app_home or os.environ.get("HERDR_APP_HOME") or Path(os.environ.get("USERPROFILE") or Path.home()) / ".config" / "herdr-app")
+    dest, here = home / "mods" / "factory-board", Path(__file__).resolve().parent
+    text = lambda p: p.read_text(encoding="utf-8").replace("\r\n", "\n")
+    norm = lambda s: os.path.normcase(os.path.normpath(s))
+    try:
+        main = text(dest / "main.js")
+        m = re.search(r'^const BOARD = "(.*)";$', main, re.M)
+        if not m or norm(m[1]) != norm(str(Path(runs) / "board.json")): return ""   # no copy, or one that reads another folder
+        old = [n for n in ("board.js", "mod.json") if text(dest / n) != text(here / n)]
+        if main.replace(m[0], 'const BOARD = "__BOARD_JSON__";') != text(here / "main.js"): old.append("main.js")
+    except OSError: return ""
+    return f"VIEW OLD (board): the installed Factory panel differs from the repo ({', '.join(old)}); run: sh tools/herdr/factory-board/install.sh" if old else ""
+
+def _runner_only(ev, gh_issues):
+    """#2786: times of the runner's `merged` events (no PR number) whose PR is not in the cache list nor in a numbered event: stats.merge_events never writes
+    a second, numbered event for those, so without this they vanish once the PR leaves the cache's last-100."""
+    known = list(gh_issues) + [(e.get("issue"), _epoch(e.get("merged_at"))) for e in ev if e.get("event") == "merged" and "pr" in e]
+    out = []
+    for e in sorted((e for e in ev if e.get("event") == "merged" and "pr" not in e and isinstance(e.get("issue"), int) and e["issue"] > 0), key=lambda e: e["ts"]):
+        if not any(n == e["issue"] and t and abs(t - e["ts"]) <= 600 for n, t in known):
+            out.append(e["ts"]); known.append((e["issue"], e["ts"]))
+    return out
+
+def _today(runs, gh_merged, now, gh_issues=()):
+    """#1233: {merged, started, blocked, tests_failed}, each [today, yesterday] by ISRAEL calendar day. gh_merged = {PR key: merge time} of the gh cache
+    (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl (None
+    when the file is missing)."""
     t0, y0 = _midnight(now), _midnight(now, 1)
     pair = lambda ts: [sum(1 for t in ts if t0 <= t <= now), sum(1 for t in ts if y0 <= t < t0)]
     ev = None
@@ -202,7 +285,14 @@ def _today(runs, gh_times, now):
             except ValueError: pass
     except Exception: ev = None
     of = lambda name: None if ev is None else pair([e["ts"] for e in ev if e.get("event") == name])
-    out = {"merged": None if gh_times is None else pair(gh_times), "started": of("start"), "blocked": of("blocked"), "tests_failed": of("test_fail")}
+    merged = None
+    if gh_merged is not None:
+        every = dict(gh_merged)
+        for e in ev or []:
+            at = _epoch(e.get("merged_at")) if e.get("event") == "merged" and isinstance(e.get("pr"), int) else None
+            if at: every.setdefault(e["pr"], at)
+        merged = pair(list(every.values()) + _runner_only(ev or [], gh_issues))
+    out = {"merged": merged, "started": of("start"), "blocked": of("blocked"), "tests_failed": of("test_fail")}
     return out if any(v is not None for v in out.values()) else None
 
 def _registry():
@@ -507,7 +597,23 @@ def _credit(runs, now, cfg=None):
     out["spent_24h"] = round(sum(u for t, u in pts if now - 86400 <= t <= now), 2)   # #2226: days until empty at the last 24 h pace; None = no estimate (no balance or no burn)
     out["days_left_at_pace"] = round(out["balance"] / out["spent_24h"], 1) if isinstance(out["balance"], (int, float)) and out["spent_24h"] > 0 else None
     out["lane"], out["why"] = _lane_state(runs, cfg, out["grants"], now)
+    out["pace"] = _pace(runs, cfg, now)
     return out
+
+def _pace(runs, cfg, now):
+    """#2786: the ONE credit figure of the panel = the runner's own (credit_pace.compute, #1868: the governor and the night report use it), with the pace
+    and where it ends. None = not configured / unknown / expired (the hand-kept files below are then shown, as before)."""
+    try:
+        _il()   # puts tools/runner on the path
+        import credit_pace
+        i = credit_pace.compute(cfg, runs, now, _il().now_il(now).date())
+        if i["status"] not in ("behind", "on pace", "ahead"): return None
+        bal, rate, days = i["balance"], i["spent_24h"], i["days_left"]
+        out = rate > 0 and rate * days > bal
+        note = str(credit_pace.settings(cfg)["console_note_date"]) if i["from_console"] else None
+        return {"status": i["status"], "left": round(bal, 2), "per_day": round(rate, 2), "need_per_day": round(i["need_per_day"], 2), "days": days, "ends": str(i["expires"]),
+                "unused": None if out else round(bal - rate * days, 2), "runs_out_days": round(bal / rate, 1) if out else None, "console_note": note}
+    except Exception: return None
 
 def credit_set(usd, now=None):
     """The one-line correction: `python3 board.py credit-set <usd>` stores what the Console shows now on the current grant of the local file.
@@ -534,19 +640,27 @@ def _topics(runs, now, projects, moving, base):
 
 def build(runs, now=None, alive=None, windows=None):
     now = time.time() if now is None else now
-    gh = _src(runs, "gh_cache.json", now)
+    gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
-    prs = merged = merged_ts = None
+    prs = merged = gh_merged = open_prs = None
     if gh is not None:
         allp = gh.get("prs") or []
         prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or ""), "url": _url(p, base, "pull", p.get("number"))} for p in allp if str(p.get("state", "")).upper() == "OPEN"]
         ts = sorted(t for t in (_epoch(p.get("mergedAt")) for p in allp) if t)
-        merged_ts = ts
-        merged = {"last_age_s": int(now - ts[-1]) if ts else None,
+        game = gh.get("game") if isinstance(gh.get("game"), dict) else {}
+        # #2786: PR numbers of the game repo restart at 1, so its keys are its own
+        gh_merged = {k: t for k, t in [(p.get("number"), _epoch(p.get("mergedAt"))) for p in allp] + [(("game", p.get("number")), _epoch(p.get("mergedAt"))) for p in game.get("prs") or []] if t}
+        total = lambda sec, listed: max(sec["open_prs"] if isinstance(sec.get("open_prs"), int) else 0, listed)
+        open_prs = total(gh, len(prs)) + total(game, sum(1 for p in game.get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"))
+        # #2786: "no merge for N min" is judged only on time we have data for: up to the GitHub read, or since a newer merge the runner recorded
+        read = gh["ts"] if isinstance(gh.get("ts"), (int, float)) else now
+        local = max((e["ts"] for e in _jsonl(Path(runs) / "stats.jsonl") if e.get("event") == "merged" and isinstance(e.get("ts"), (int, float)) and e["ts"] <= now), default=None)
+        ages = [a for a in (read - ts[-1] if ts else None, None if local is None else now - local) if a is not None]
+        merged = {"last_age_s": max(0, int(min(ages))) if ages else None,
                   "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": sum(1 for t in ts if now - 172800 <= t < now - 86400)}
     usage = _src(runs, "usage.json", now, "at")
-    insp = _src(runs, "inspector_mod.json", now, "at")
-    ci = _src(runs, "main_ci.json", now, "at")
+    insp = _src(runs, "inspector_mod.json", now, "at", LOOP_STALE_S)
+    ci = _src(runs, "main_ci.json", now, "at", LOOP_STALE_S)
     rate = (gh or {}).get("rate") or {}
     g = rate.get("graphql")
     gh_pct = round(100 * g[0] / g[1]) if isinstance(g, list) and len(g) == 2 and g[1] else None
@@ -567,6 +681,10 @@ def build(runs, now=None, alive=None, windows=None):
     lanes = _lanes(runs, now, alive, windows)
     work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
+    done = _finished(runs, now)    # #2786: a held lock or an old label never keeps finished work on the board
+    if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
+    gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
+    gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
@@ -576,12 +694,14 @@ def build(runs, now=None, alive=None, windows=None):
         alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
                                     "why": f"working {plan['busy']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
     if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
-    ow = _src(runs, "owner_task.json", now, "at")    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
+    ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     owner_workers = None if ow is None else {"rows": [r for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
     if owner_workers and owner_workers["warn"]: alarms = (alarms or []) + [{"name": "OWNER WORKERS", "since": None, "age_min": None, "why": owner_workers["warn"][:200]}]
     return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
-            "lanes": lanes, "running": running, "plan": plan,
+            "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
+            "open_prs": open_prs, "gh_at": gh_at, "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
+            "five_h_note": _five_h_note(runs, u, now),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
@@ -592,7 +712,7 @@ def build(runs, now=None, alive=None, windows=None):
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
             "projects": proj_rows,
-            "today": _today(runs, merged_ts, now),
+            "today": _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")]),
             "credit": _credit(runs, now),
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
@@ -605,7 +725,7 @@ def _history(out, b):
     if not h or b["at"] - h[-1]["at"] >= HIST_EVERY_S:
         pl = b.get("plan") or {}
         h.append({"at": b["at"], "at_local": b["at_local"], "running": None if b["running"] is None else len(b["running"]), "allowed": pl.get("allowed"),
-                  "prs": None if b["prs"] is None else len(b["prs"]), "week": (b["usage"] or {}).get("week"), "alarms": None if b["alarms"] is None else len(b["alarms"]),
+                  "prs": b.get("open_prs"), "week": (b["usage"] or {}).get("week"), "alarms": None if b["alarms"] is None else len(b["alarms"]),
                   "merged_today": ((b["today"] or {}).get("merged") or [None])[0]})
     b["history"] = h[-HIST_MAX:]
     return b
@@ -649,7 +769,7 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     b = build(runs, now, alive, windows)
     tmp.write_text(json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
     try:
-        for a in (names_alarm(b), split_alarm(b)):
+        for a in (names_alarm(b), split_alarm(b), view_stale(out.parent)):
             if a and alarm is not None: alarm(a)
     except Exception: pass
     if notify is not None and b.get("topics"):

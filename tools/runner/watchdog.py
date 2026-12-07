@@ -1124,11 +1124,15 @@ def _beat_write(text=None):
         try: (R.RUNS / "watchdog.step").write_text(text, encoding="utf-8")
         except OSError: pass
 
+_in_tick = {"on": False}
+
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
+    # #2786: one full loop takes minutes, so inside a tick the board (local files only; it throttles itself to 60 s) is also written between steps
+    if _in_tick["on"] and name != "board_tick" and time.time() - _bd["last"] >= 60: step("board_tick", board_tick)
     now = now or time.time()
     old, started = _abandoned.get(name) or (None, None)
     if old is not None:
@@ -1193,6 +1197,7 @@ def tick():
     #445: every step runs through step(), so one failing step never skips the later ones.
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
+    _in_tick["on"] = True
     with R.tick_mode():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
@@ -1238,6 +1243,7 @@ def tick():
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)):    # #1827
             step(name, fn)
+    _in_tick["on"] = False
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
     except Exception: pass
 
@@ -2229,6 +2235,8 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
+    if text.startswith("VIEW OLD"):          # #2786: an agent job (reinstall the panel copy): the alarm only, no Slack
+        alarm("PANEL-VIEW-OLD", "board", text); return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:
@@ -2236,7 +2244,7 @@ def names_alarm_send(text):
             dot_digest.slack_post(R.run, text)
         except Exception as e: log(f"names alarm to Slack/Dot failed: {e!r}")
 def board_tick():
-    """#1119: every minute write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
+    """#1119: every minute (also between the other steps, #2786) write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
     if time.time() - _bd["last"] < 60: return
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))

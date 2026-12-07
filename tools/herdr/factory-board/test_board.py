@@ -45,7 +45,7 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("True", r.stdout)
 
     def test_stale_source_is_unknown(self):
-        b = B.build(mk({"gh_cache.json": {"ts": NOW - 601, "prs": [], "rate": {"graphql": [1, 2]}}}), NOW)
+        b = B.build(mk({"gh_cache.json": {"ts": NOW - 1201, "prs": [], "rate": {"graphql": [1, 2]}}}), NOW)
         self.assertIsNone(b["prs"]); self.assertIsNone(b["gh_pct"]); self.assertIsNone(b["moving"])
     def test_moving_red_over_20_min_with_prs_waiting(self):
         gh = lambda age, st="OPEN": {"ts": NOW, "prs": [{"number": 1, "state": st, "labels": []}, {"number": 2, "state": "MERGED", "mergedAt": iso(age), "labels": []}]}
@@ -83,7 +83,7 @@ class T(unittest.TestCase):
         self.assertEqual(ci("SUCCESS"), "pass"); self.assertEqual(ci("FAILURE"), "fail"); self.assertEqual(ci("ERROR"), "fail")
         for st in ("PENDING", "EXPECTED", None, "weird"): self.assertIsNone(ci(st), st)
         self.assertEqual(main_ci_of({"main": {"target": {"oid": "a"}}}, NOW)["state"], "")   # no checks yet = empty state = unknown
-        self.assertIsNone(ci("SUCCESS", at=NOW - 601)); self.assertIsNone(ci("SUCCESS", drop=True))
+        self.assertIsNone(ci("SUCCESS", at=NOW - 1201)); self.assertIsNone(ci("SUCCESS", drop=True))
     def test_lanes_file_rules(self):
         """#1233: missing = 0 running (the poller deletes its file on exit); fresh = its issues; stale or bad JSON = unknown."""
         lanes = lambda files: B.build(mk(files), NOW)["lanes"]
@@ -109,11 +109,11 @@ class T(unittest.TestCase):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
         b = B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 30, "order": [2, 1, 3, 4, 5]}, "governor.json": {"at": NOW, "ready": 99}}), NOW)
-        self.assertEqual(b["queue"], {"ready": 5, "next": [{"n": 2, "title": "Two", "p": "P1", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "url": U + "/issues/4"}], "open": 6})
+        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "url": U + "/issues/4"}], "open": 6})
         gh["open_complete"] = False
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"]["open"])
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
-        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
+        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],
@@ -131,7 +131,7 @@ class T(unittest.TestCase):
         self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": "", "title": "", "merge": False}])   # an old file without en: '' (the board then uses text)
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
         self.assertEqual(old["owner_q"], 1); self.assertIsNone(old["owner_qs"])
-        self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 601, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
+        self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 1201, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
         junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
         self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": "", "title": "", "merge": False}])   # only well-formed entries, url always a string
     def test_alarms_from_usage_alarms_json(self):
@@ -139,7 +139,7 @@ class T(unittest.TestCase):
         b = B.build(mk({"usage_alarms.json": {"at": NOW - 20, "active": ["UNDERUSE", "IDLE"], "sent": {"UNDERUSE": sent, "IDLE": NOW - 60, "OLD": 1}}}), NOW)
         self.assertEqual(b["alarms"], [{"name": "UNDERUSE", "since": time.strftime("%H:%M", time.localtime(sent)), "age_min": 60}, {"name": "IDLE", "since": time.strftime("%H:%M", time.localtime(NOW - 60)), "age_min": 1}])
         self.assertEqual(B.build(mk({"usage_alarms.json": {"at": NOW, "active": [], "sent": {}}}), NOW)["alarms"], [])
-        self.assertIsNone(B.build(mk({"usage_alarms.json": {"at": NOW - 601, "active": ["IDLE"], "sent": {}}}), NOW)["alarms"])
+        self.assertIsNone(B.build(mk({"usage_alarms.json": {"at": NOW - 1201, "active": ["IDLE"], "sent": {}}}), NOW)["alarms"])
         self.assertEqual(B.build(mk({"usage_alarms.json": {"at": NOW, "active": ["IDLE"], "sent": {}}}), NOW)["alarms"], [{"name": "IDLE", "since": None, "age_min": None}])   # no send time: no guess
     def test_usage_resets_in_local_time(self):
         os.environ["TZ"] = "Asia/Jerusalem"; time.tzset()
@@ -268,13 +268,13 @@ class T(unittest.TestCase):
         self.assertEqual(B.MERGE_OK, merge_ok.PREFIX)
     def test_running_tasks_have_number_title_state_and_link(self):
         """#1233 owner round: the cloud lanes as rows: issue number, title, a state word, a link (the issue, or its PR once there is one)."""
-        gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 6, "title": "Closed one", "labels": []}],
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 8, "title": "Closed one", "labels": []}],
               "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
-        b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7]}}), NOW)
+        b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7, 8]}}), NOW)
         b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]   # the project field has its own test
         self.assertEqual(b["running"], [
             {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None},
-            {"n": 6, "title": "Closed one", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}},
+            {"n": 6, "title": "", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}},
             {"n": 7, "title": "", "url": U + "/issues/7", "state": "running", "pr": None}])
         self.assertEqual(B.build(mk({}), NOW)["running"], [])                                                   # no lane process: a real nothing
         d = mk({}); (d / "lanes.json").write_text("{bad", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["running"])   # unreadable: unknown
@@ -800,5 +800,137 @@ class TopicsT(unittest.TestCase):
         out.write_text(json.dumps(old), encoding="utf-8")
         B.write(runs, out, NOW, None, None, None, got.append)
         self.assertEqual(len(got), 1); self.assertIn("NAMES MISSING", got[0])
+
+class Panel2786(unittest.TestCase):
+    """#2786: synthetic numbers only."""
+    ev = staticmethod(lambda e, n, ago, **k: json.dumps({"ts": NOW - ago, "issue": n, "event": e, **k}))
+
+    def runs(self, gh_age=300, closed=(), events=(), locks=(), prs=None):
+        pr = lambda n: {"number": 900 + n, "state": "OPEN", "headRefName": f"lane/{n}", "labels": []}
+        gh = {"ts": NOW - gh_age, "open": [{"number": n, "title": f"t{n}", "labels": [{"name": "in-progress"}]} for n in (11, 12) if n not in closed],
+              "closed": [{"number": n} for n in closed], "prs": [pr(11)] if prs is None else prs}
+        d = mk({"gh_cache.json": gh})
+        (d / "stats.jsonl").write_text("\n".join(events), encoding="utf-8")
+        for n, since in locks: (d / f"issue-{n}.lock").write_text(f"4242\n\n{since}", encoding="utf-8")
+        return d
+
+    def listed(self, d):
+        b = B.build(d, NOW, alive=lambda pid: True)
+        self.assertEqual([r["n"] for r in b["running"]], b["lanes"]["issues"])
+        return b["lanes"]["issues"]
+
+    def test_merged_by_the_runner_leaves_even_with_a_lock_and_an_old_github_read(self):
+        old_lock = [(11, NOW - 2000)]
+        self.assertEqual(self.listed(self.runs(locks=old_lock)), [11, 12])
+        for name in ("merged", "ended"):
+            d = self.runs(locks=old_lock, events=[self.ev("start", 11, 1900), self.ev(name, 11, 60)])
+            self.assertEqual(self.listed(d), [12], name)
+            self.assertEqual(B.build(d, NOW)["done"], [11])
+        self.assertEqual(B.LEAVE_S, 360); self.assertEqual(B.build(self.runs(), NOW)["leave_min"], 6)
+
+    def test_closed_on_github_leaves(self):
+        self.assertEqual(self.listed(self.runs(closed=(11,), prs=[], locks=[(11, NOW - 2000)])), [12])
+
+    def test_new_work_after_a_merge_stays(self):
+        merged = self.ev("merged", 11, 600)
+        self.assertEqual(self.listed(self.runs(events=[merged, self.ev("start", 11, 300)])), [11, 12])
+        self.assertEqual(self.listed(self.runs(events=[merged], locks=[(11, NOW - 100)])), [11, 12])
+        self.assertEqual(self.listed(self.runs(events=[merged], gh_age=10)), [11, 12])   # a later GitHub read still shows an open PR
+
+    def test_counts_follow_github_for_the_israel_day_and_carry_their_age(self):
+        day = B._midnight(NOW)
+        self.assertEqual(B._il().fmt(day)[11:], "00:00")
+        utc = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        m = lambda n, t: {"number": n, "state": "MERGED", "mergedAt": utc(t), "labels": []}
+        d = mk({"gh_cache.json": {"ts": NOW - 240, "open_prs": 2, "prs": [m(1, day + 1), m(2, day - 1)], "game": {"open_prs": 1, "prs": [m(1, day + 5)]}}})
+        (d / "stats.jsonl").write_text("\n".join([self.ev("merged", 5, 0, pr=1, merged_at=utc(day + 1)),       # already in the cache: once
+                                                   self.ev("merged", 6, 0, pr=3, merged_at=utc(day + 2)),       # fell out of the cache list
+                                                   self.ev("merged", 7, 0, pr=4, merged_at=utc(day - 90))]), encoding="utf-8")
+        b = B.build(d, NOW)
+        self.assertEqual(b["today"]["merged"], [3, 2]); self.assertEqual(b["open_prs"], 3)
+        self.assertEqual((b["gh_age_min"], b["gh_at"]), (4, NOW - 240))
+        old = B.build(mk({"gh_cache.json": {"ts": NOW - 1500, "prs": []}}), NOW)
+        self.assertIsNone(old["open_prs"]); self.assertEqual(old["gh_age_min"], 25)   # too old for numbers: the age is still said
+
+    def test_no_5h_figure_says_why_and_since_when(self):
+        week = [{"kind": "seven_day", "pct": 3}]
+        s = lambda ago, bk, pct=None: json.dumps({"at": NOW - ago, "pct": pct, "buckets": bk})
+        d = mk({"usage.json": {"at": NOW, "week_pct": 3, "buckets": week}})
+        (d / "usage_hist.jsonl").write_text("\n".join([s(9000, [{"kind": "five_hour", "pct": 1}], 1), s(7200, week), s(60, week)]), encoding="utf-8")
+        note = B.build(d, NOW)["five_h_note"]
+        self.assertIn("no 5-hour figure", note); self.assertIn(B._il().fmt(NOW - 7200), note)
+        self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "five_h_pct": 7}}), NOW)["five_h_note"])
+        self.assertIn("no usage file", B.build(mk({}), NOW)["five_h_note"])
+        stale = mk({"usage.json": {"at": NOW - 5000, "five_h_pct": 7}})
+        self.assertIn("last written", B.build(stale, NOW)["five_h_note"])
+
+    def test_old_installed_panel_raises_an_alarm(self):
+        here, home, runs = Path(B.__file__).resolve().parent, Path(tempfile.mkdtemp()), mk({})
+        self.assertEqual(B.view_stale(runs, home), "")   # not installed
+        dest = home / "mods" / "factory-board"; dest.mkdir(parents=True)
+        for n in ("board.js", "mod.json"): shutil.copy(here / n, dest / n)
+        main = (here / "main.js").read_text(encoding="utf-8").replace("__BOARD_JSON__", (runs / "board.json").as_posix())
+        (dest / "main.js").write_text(main, encoding="utf-8")
+        self.assertEqual(B.view_stale(runs, home), "")
+        (dest / "board.js").write_text("// old", encoding="utf-8")
+        self.assertIn("board.js", B.view_stale(runs, home))
+        self.assertEqual(B.view_stale(mk({}), home), "")   # a copy that reads another folder is not ours
+        told = []; os.environ["HERDR_APP_HOME"] = str(home)
+        try: B.write(runs, runs / "board.json", NOW, alarm=told.append)
+        finally: os.environ.pop("HERDR_APP_HOME")
+        self.assertTrue(told and told[-1].startswith("VIEW OLD"))
+
+    def test_watchdog_writes_the_board_between_the_other_steps(self):
+        runs = tempfile.mkdtemp(prefix="runs-test-")
+        code = ("import os, sys\n"
+                f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
+                f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'runner')!r})\n"
+                "import watchdog as W\n"
+                "seen = []\n"
+                "W.board_tick = lambda: (seen.append('board'), W._bd.__setitem__('last', __import__('time').time()))\n"
+                "W.step('x_tick', lambda: seen.append('x'))\n"
+                "W._in_tick['on'] = True; W._bd['last'] = 0.0\n"
+                "W.step('a_tick', lambda: seen.append('a')); W.step('b_tick', lambda: seen.append('b'))\n"
+                "print(','.join(seen))\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("x,board,a,b", r.stdout)
+
+class Pace2786(unittest.TestCase):
+    def test_pace_is_the_runners_own_and_says_where_it_ends(self):
+        import credit_pace
+        cfg = {"credit_review": {"credit_day": 29, "credit_monthly_usd": 200}}
+        d = mk({})
+        (d / "credit_review_ledger.jsonl").write_text(json.dumps({"ts": NOW - 100, "cost_usd": 2.0, "status": "ok"}), encoding="utf-8")
+        p = B._credit(d, NOW, cfg)["pace"]
+        i = credit_pace.compute(cfg, d, NOW, B._il().now_il(NOW).date())
+        self.assertEqual((p["left"], p["status"], p["days"]), (round(i["balance"], 2), i["status"], i["days_left"]))
+        self.assertEqual(p["unused"], round(i["balance"] - 2.0 * i["days_left"], 2))
+        self.assertIsNone(B._credit(d, NOW, {"credit_review": {"credit_day": 0}})["pace"])
+
+    def test_runner_merges_without_a_pr_number_are_counted_once(self):
+        day = B._midnight(NOW)
+        utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(day + 100))
+        d = mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 1, "state": "MERGED", "mergedAt": utc, "headRefName": "lane/5", "labels": []}]}})
+        ev = lambda n, t: json.dumps({"ts": t, "issue": n, "event": "merged"})
+        (d / "stats.jsonl").write_text("\n".join([ev(5, day + 130), ev(6, day + 200), ev(6, day + 210), ev(7, day - 50)]), encoding="utf-8")
+        self.assertEqual(B.build(d, NOW)["today"]["merged"], [2, 1])
+
+    def test_ready_and_held_and_a_slow_loop_keeps_its_numbers(self):
+        issue = lambda n: {"number": n, "title": "t", "labels": [{"name": "ready-for-agent"}]}
+        d = mk({"queue.json": {"at": NOW, "order": [1]}, "gh_cache.json": {"ts": NOW - 900, "open_complete": True, "open": [issue(1), issue(2)], "prs": []},
+                "inspector_mod.json": {"at": NOW - 900, "owner_q": 2, "qs": []}, "usage_alarms.json": {"at": NOW - 900, "active": [], "sent": {}}})
+        b = B.build(d, NOW)
+        self.assertEqual((b["queue"]["ready"], b["queue"]["held"]), (1, 1))
+        self.assertEqual((b["owner_q"], b["alarms"], b["gh_age_min"]), (2, [], 15))
+
+class Stuck2786(unittest.TestCase):
+    def test_an_old_github_read_never_says_stuck_by_itself(self):
+        utc = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        pr = [{"number": 1, "state": "OPEN", "labels": []}, {"number": 2, "state": "MERGED", "mergedAt": utc(NOW - 1400), "labels": []}]
+        gh = lambda read: {"gh_cache.json": {"ts": read, "prs": pr}}
+        self.assertEqual(B.build(mk(gh(NOW - 900)), NOW)["moving"], "ok")      # 500 s without a merge as far as the read knows
+        self.assertEqual(B.build(mk(gh(NOW)), NOW)["moving"], "red")           # a fresh read: really 1400 s
+        d = mk(gh(NOW)); (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 60, "issue": 3, "event": "merged"}), encoding="utf-8")
+        self.assertEqual(B.build(d, NOW)["moving"], "ok")                     # the runner merged a minute ago
 
 if __name__ == "__main__": unittest.main()

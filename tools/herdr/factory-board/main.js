@@ -113,6 +113,9 @@ export default class FactoryBoard extends View {
     };
     const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
+    // #2786: workers vs lanes and the credit pace, in words, under the tiles
+    const lines = (L.lines || []).length ? S(vflex(), ["w_full"], ["gap", 3], ["children", L.lines.map((x) => text(x.text, x.tone, { size: 13 }))]) : null;
+
     // running tasks (first screen): '#n title', state pill, link
     const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
     const running = L.running ? S(vflex(), ["w_full"], ["gap", 2],
@@ -185,7 +188,7 @@ export default class FactoryBoard extends View {
     const footer = S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", icon("clock", "◷", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]);
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
-      ...(headline ? [["child", headline]] : []), ...(tiles ? [["child", tiles]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
+      ...(headline ? [["child", headline]] : []), ...(tiles ? [["child", tiles]] : []), ...(lines ? [["child", lines]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
