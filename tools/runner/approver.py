@@ -32,7 +32,7 @@ def _p(path): return (path or "").replace("\\", "/")
 def approval_path(path):
     p = _p(path); return p.startswith(APPROVAL_PATHS)
 
-KEEP_WORD_SAFE = ("oren2/tests/budget.",)       # #2781: the game tests' time budget (seconds per suite), not money: the word 'budget' in the name is a false hit
+KEEP_WORD_SAFE = ("oren2/tests/budget.",)       # #2781: the game tests' time budget (seconds per suite), not money: the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
 
 def keep_word_path(path, narrow=True):
     p = _p(path).lower(); return not (narrow and p.startswith(KEEP_WORD_SAFE)) and any(w in p for w in KEEP_WORDS)
