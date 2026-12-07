@@ -574,7 +574,11 @@ def build(runs, now=None, alive=None, windows=None):
         alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
                                     "why": f"working {plan['busy']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
     if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
-    return {"at": int(now), "at_local": _hhmm(now), "repo_url": base,
+    ow = _src(runs, "owner_task.json", now, "at")    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
+    owner_workers = None if ow is None else {"rows": [r for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
+                                             "usage_line": str(ow.get("usage_line") or "")}
+    if owner_workers and owner_workers["warn"]: alarms = (alarms or []) + [{"name": "OWNER WORKERS", "since": None, "age_min": None, "why": owner_workers["warn"][:200]}]
+    return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan,
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),

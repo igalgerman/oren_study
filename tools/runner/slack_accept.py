@@ -174,6 +174,7 @@ def slack_history(conf=None):
     def history(oldest):
         out = []
         for m in IO.api("conversations.history", conf.bot, channel=conf.dot_channel, oldest=f"{oldest:.6f}", limit=200).get("messages", []):
+            if m.get("subtype"): continue      # #2640 Slack system events (channel_join, channel_purpose, channel_visibility...) are no posts, even under the owner id
             reps = IO.api("conversations.replies", conf.bot, channel=conf.dot_channel, ts=m["ts"], limit=50).get("messages", [])[1:] if m.get("reply_count") else []
             out.append((m.get("user", ""), m["ts"], [(r.get("user", ""), r.get("text", "")) for r in reps]))
         return out

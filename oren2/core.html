@@ -1194,10 +1194,13 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineShow=(save.set||{}).show;
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show;
   if(o.set&&(+o.setT||0)>(+save.setT||0)){save.set=o.set;save.setT=o.setT;lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
+  /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
+  if(save.set){const was=setJ()===lastSetJ,j=rcptJoin(mineRc,(o.set||{}).rcpt),before=JSON.stringify(save.set.rcpt||{});if(Object.keys(j).length&&JSON.stringify(j)!==before)save.set.rcpt=j;
+    const st=kidHere()&&paRcpt(save.set,today(),Date.now()),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
   const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
@@ -1252,6 +1255,22 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/*PA_RCPT*/
+/* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
+   then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
+function paRcpt(set,day,now){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
+  for(const id of ids){const r=rc[id];if(!r||(r.s!=='sent'&&r.s!=='seen'))continue;
+    if(r.s==='sent'){r.s='seen';r.seen=now;ch=true;}
+    const later=ids.some(k=>rc[k].t>r.t&&rc[k].a==='resume_today'),lt=(set.lim||{}).today,
+      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev:false;
+    if(vis){r.s='applied';r.ap=now;ch=true;}}
+  return ch;}
+/* the receipt list is joined by id (like pcJoin/showJoin): the furthest state wins (sent < seen < applied) with its times, so a copy that has not seen the device's stamp never rolls it back */
+const PA_ORD={sent:0,seen:1,applied:2};
+function rcptJoin(a,b){const m={};for(const src of [a,b])if(src&&typeof src==='object')for(const id of Object.keys(src)){const r=src[id];if(!r||typeof r!=='object')continue;const e=m[id];
+    if(!e||(PA_ORD[r.s]|0)>(PA_ORD[e.s]|0))m[id]=Object.assign({},e||{},r);else if(e&&r.s===e.s)m[id]=Object.assign({},r,e);}
+  const ids=Object.keys(m).sort((x,y)=>(+m[x].t||0)-(+m[y].t||0)).slice(-20),o={};ids.forEach(i=>{o[i]=m[i];});return o;}
+/*/PA_RCPT*/
 function pcJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i&&!m.has(c.i))m.set(c.i,c);return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-40);}
 /* problem log for the parent panel: one entry per kind per day with a count (synced with the family) */
 function logIssue(k,m){try{if(kidSave||window.__fast)return;const d=today();save.iss=save.iss||[];let e=save.iss.find(x=>x.d===d&&x.k===k);if(!e){e={d,k,n:0};save.iss.push(e);save.iss=save.iss.slice(-30);}e.n++;if(m)e.m=String(m).slice(0,200);try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}catch(e){}}/* local only: goes to the family save with the next normal save (no retry loops) */

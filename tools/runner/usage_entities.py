@@ -58,10 +58,14 @@ def known_prompts():
 
 HANDOFF_RE = re.compile(r"(?:^|\n)\s*Read your handoff \(python .*? show (\w+)\), say in one line that you restarted from it, and continue as the \1\.\s*")
 
+OWNER_TASK_RE = re.compile(r"Owner task: .*?\(issue #(\d+); branch lane/\1;", re.S)
+
 def classify(first_prompt, known):
     """Pure: the first user prompt -> a control session name or 'other' (equality or prefix only). #955: a restart prompt starts with
     the handoff line (recover.HANDOFF_LINE), which names the role itself; without it the rest is compared as before."""
     p = (first_prompt or "").strip()
+    ot = OWNER_TASK_RE.match(p[:400])       # #2654: an owner worker's first message (owner_task.spawn_cmd) names its issue: its own entity
+    if ot: return f"owner-task-{ot.group(1)}"
     m = HANDOFF_RE.search(p[:2000])      # #955: a reminder/wrapper block may stand before the handoff line
     if m:
         if m.group(1) in CONTROL: return m.group(1)

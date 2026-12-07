@@ -27,6 +27,12 @@ const topics = [
   { id: 'factory', title: 'Factory', status: 'stuck: pull requests wait', tone: 'stuck', url: 'https://github.com/o/r', stale: false, age_min: null, needs_owner: true }]
 const agentsLive = [{ pane_name: 'desk-1', status: 'idle' }, { tab_name: 'tab-x', status: 'working' }, { title: 'review-9', status: 'blocked' }, { pane_name: 'old', status: 'done' }, { pane_name: 'odd', status: 'weird' }]
 const L = (b = full, ag = agentsLive, ui) => layout(b, now, ag, ui)
+{ // #2654: owner workers are their own rows next to the lanes, and the usage sums are a line in the Usage fold
+  const ob = { ...full, owner_workers: { rows: [{ name: 'owner-task-9001', issue: 9001, state: 'running', pr: null }, { name: 'owner-task-9002', issue: 9002, state: 'merged' }], warn: '', usage_line: 'owner workers: 1 started, 0.5 h, 0.8 % of the week (today)' } }
+  const v = L(ob), txt = JSON.stringify(v)
+  assert.ok(txt.includes('owner-task-9001 #9001') && !txt.includes('owner-task-9002') && txt.includes('Calm the board'), 'lane rows and the owner worker row are both there')
+  assert.ok(txt.includes('0.8 % of the week (today)'), 'usage sums are shown')
+}
 const fold = (l, id) => l.folds.find(f => f.id === id)
 const sum = f => f.summary.map(x => x.text).join('')
 const flat = x => JSON.stringify(x)
