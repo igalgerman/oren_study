@@ -138,7 +138,7 @@ function fakeD1() {
     const nowS = Math.floor((Date.now() - skew) / 1000);
     const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS)], { encoding: 'utf8' }));
     const put = (o, k = 'push-k') => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: o }) });
-    const open = async () => { await p.reload(); await p.waitForSelector('nav button[data-t=journal]'); await p.click('nav button[data-t=journal]'); await p.waitForSelector('#app .sm'); await p.waitForTimeout(150); };
+    const open = async () => { await p.reload(); await p.waitForSelector('nav button[data-t=journal]'); await p.click('nav button[data-t=journal]'); await p.waitForSelector('#jstore, #jnone, #jerr'); await p.waitForTimeout(150); };
     const evN = async () => (await p.locator('.ev').count());
     await open();
     ok('#2760 journal tab: nothing pushed yet says "לא ידוע", no events invented', /לא ידוע/.test(await p.locator('#app').innerText()) && await evN() === 0);
@@ -188,8 +188,10 @@ function fakeD1() {
     const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, events: [], forecast: { ...FX.forecast, state: 'stale' } };
     await put(S); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#2760 journal tab: a stale store says how old the newest event is; a stale forecast says "(ישן)"', /ישן: האירוע האחרון לפני/.test(await txt()) && /\(ישן\)/.test(await p.locator('#jfc').innerText()));
-    await p.route('**/api/console/state?project=journal', r => r.fulfill({ status: 500, body: '{}' })); await open();
-    ok('#2760 journal tab: a failed read says so (not "no journal yet"), and keeps the last data', await p.locator('#jerr').count() === 1 && /לא הצלחתי לקרוא את היומן/.test(await txt()) && !/עוד אין יומן/.test(await txt()));
+    // a failed read: NO reload (the page still holds the last data), leave the tab, fail the read, come back and wait for the error line itself
+    await p.click('nav button[data-t=open]'); await p.route('**/api/console/state?project=journal', r => r.fulfill({ status: 500, body: '{}' }));
+    await p.click('nav button[data-t=journal]'); await p.waitForSelector('#jerr');
+    ok('#2760 journal tab: a failed read says so (not "no journal yet") and keeps showing the last data', /לא הצלחתי לקרוא את היומן \(מוצגים הנתונים האחרונים\)/.test(await p.locator('#jerr').innerText()) && await p.locator('#jstore').count() === 1 && /ישן: האירוע האחרון/.test(await p.locator('#jstore').innerText()) && !/עוד אין יומן/.test(await txt()));
     await p.unroute('**/api/console/state?project=journal');
     ok('#2760 journal tab: the other cards never list the journal row (the status card shape is different)', !(await (await fetch(BASE + '/api/console/state', { headers: { 'x-console-key': 'read-k' } })).json()).states.some(x => x.project === 'journal'));
     await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q'); }
