@@ -91,7 +91,9 @@ def express_extra(issues, nums, express_limit):
     lab = {i["number"]: i["labels"] for i in issues or []}
     return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
 
-def ready(issues):
+def ready(issues, sp=None):
+    """#2752: with a ready_hold split `sp` only the startable issues count (held ones are not ready work)."""
+    if sp is not None: return len(sp.get("startable", []))
     return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]) for i in issues or [])
 
 def allowed_of(gv):
@@ -145,8 +147,8 @@ def _journal(runs, now, nums, cloud):
         journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None); journal_events.record_lanes(runs, now, nums)
     except Exception: pass
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None):
-    """The minute step. issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None):
+    """The minute step. ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
     except (OSError, ValueError): S = {}
@@ -160,12 +162,15 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         _journal(runs, now, None, ())
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
     else:
-        nums, rd = working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n)), ready(issues)
+        nums, rd = working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n)), None
+        try: rsp = ready_split(issues) if ready_split else None
+        except Exception: rsp = None
+        rd = ready(issues, rsp)
         ex = express_extra(issues, nums, express_limit)
         why = factor(gv, rd, True)
         loc, cl = split(issues, nums); write_working(runs, now, nums, loc, cl)
         _journal(runs, now, nums, [i["number"] for i in issues if "cloud" in i["labels"]])
-        log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd}")
+        log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:
             log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])
