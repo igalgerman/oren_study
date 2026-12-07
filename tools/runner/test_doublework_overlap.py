@@ -1,5 +1,6 @@
 """#2881: overlap of an issue with in-progress items; owner_task follow-up needs --same-task."""
 import sys, os
+os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, os.path.dirname(__file__))
 import doublework as D, owner_task as O
 a = "Change tools/runner/rereview.py and docs/agents/flow-runner.md"
