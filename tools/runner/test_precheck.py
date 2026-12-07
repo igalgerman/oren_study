@@ -39,7 +39,7 @@ try:
 finally: R.gh = orig
 # the review branch order in the run loop: the pre-check sits before the API lane and the cloud review
 src = open(R.__file__, encoding="utf-8").read()
-assert src.index("precheck_text(n, pr, log))[1] is not None") < src.index("(api := api_review(n, pr, red") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
+assert src.index("precheck_text(n, pr, log))[1] is not None") < src.index("(api := api_review(n, pr, rred") < src.index("elif where == \"remote\":                  # #134"), "pre-check before every review start"
 
 # ---- #2061: the review waits for the tools check; the worker prompt names the static CI rules; the FIX share line ----
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}

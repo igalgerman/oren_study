@@ -8,13 +8,35 @@ import re, review_log
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a diff, nothing is read
 SHOW_STOPPERS = "wrong behaviour, data loss, secrets, privacy, money, a weakened gate, a broken test or a broken build"
 
-def delta_text(old, new, repo, points=""):
-    """Prompt addition for a re-review of `new` after the reviewed head `old` ('' = no delta: the full review stays)."""
+RULES = ("A NEW point blocks (RED) only if it is a show stopper: " + SHOW_STOPPERS + ". Anything else is a BLUE note.")
+
+def compare_text(old, new, repo, points=""):
+    """Prompt addition for a route that may call `gh api` (the cloud reviewer): re-review of `new` after the reviewed head `old` ('' = full review)."""
     if not old or not new or old == new: return ""
     return (f"\nThis is a DELTA re-review: the last review was at {old[:7]}, the head is now {new[:7]}. Read only what changed since "
-            f"(`gh api repos/{repo}/compare/{old}...{new}`) and whether the earlier points are fixed:\n---\n{(points or '')[-3000:]}\n---\n"
-            f"A NEW point blocks (RED) only if it is a show stopper: {SHOW_STOPPERS}. Anything else is a BLUE note. "
+            f"(`gh api repos/{repo}/compare/{old}...{new}`) and whether the earlier points are fixed:\n---\n{(points or '')[-3000:]}\n---\n{RULES} "
             "If the delta cannot be read safely (compare fails, history rewritten, too big to read), do the full review instead.")
+
+def narrow(model_sha, red):
+    """The round-1 points that narrow a re-review: only when a REAL model review of a recorded head exists. After a pre-check bounce (no model ran) -> '' = the first real review is full."""
+    return red if model_sha else ""
+
+def git_delta(git, old, new, main_ref, cap=60000):
+    """The runner reads the delta for EVERY route (the credit lane may not run gh or git): the branch's own commits since `old`, a merge of main only by its
+    hand edits (`git log -p --remerge-diff old..new --not main`), without the built files. -> text, or None = not safely readable (history rewritten, error, empty, over cap)."""
+    try:
+        if not old or not new or old == new or git(["merge-base", "--is-ancestor", old, new])[0]: return None
+        rc, out = git(["log", "-p", "--remerge-diff", "--no-color", f"{old}..{new}", "--not", main_ref, "--", ".", *[":(exclude)" + b for b in BUILT]])
+        return out if not rc and "diff --git" in out and len(out) <= cap else None
+    except Exception: return None
+
+def delta_text(old, new, patch, points=""):
+    """Prompt addition (every route) for a re-review after a REAL model review of head `old` ('' = none: the full review, no addition). `patch` = git_delta():
+    None = say in the comment that this is a full review."""
+    if not old or not new or old == new: return ""
+    if patch is None: return "\nFULL REVIEW: the change since the last review could not be read safely by the runner (history rewritten, too big or empty); review the whole PR and say so in your comment."
+    return (f"\nThis is a DELTA re-review: the last review was at {old[:7]}, the head is now {new[:7]}. Read only this delta (the branch's own commits since, "
+            f"the runner read it for you) and whether the earlier points are fixed:\n---\n{(points or '')[-3000:]}\n---\n{RULES}\n=== DELTA ===\n{patch}\n=== END DELTA ===")
 
 def _own_patch(git, base, head):
     """The PR's own changed lines between base and head, without the built files, without line numbers and index hashes."""

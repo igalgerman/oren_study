@@ -6,12 +6,19 @@ from pathlib import Path
 sys.argv.append("--dry-run")
 import rereview as RR, review_log as RL, causes, precheck as P, runner as R
 
-# 1. delta re-review: reads only the commits since the last reviewed head; only show stoppers block; unreadable delta = full review
-t = RR.delta_text("a" * 40, "b" * 40, "o/r", "VERDICT: FIX x")
-assert "a" * 7 in t and "compare/" + "a" * 40 + "..." + "b" * 40 in t and "VERDICT: FIX x" in t
-for w in ("wrong behaviour", "data loss", "secrets", "privacy", "money", "weakened gate", "broken test", "broken build", "full review"): assert w in t, w
-assert RR.delta_text("", "b" * 40, "o/r", "x") == "", "no earlier reviewed head: the full review stays"
-assert RR.delta_text("a" * 40, "a" * 40, "o/r", "x") == ""
+# 1. delta re-review: every route gets the runner-read delta; only show stoppers block; unreadable delta = a stated full review
+t = RR.delta_text("a" * 40, "b" * 40, "PATCH-LINE", "VERDICT: FIX x")
+assert "a" * 7 in t and "PATCH-LINE" in t and "VERDICT: FIX x" in t and "DELTA" in t
+for w in ("wrong behaviour", "data loss", "secrets", "privacy", "money", "weakened gate", "broken test", "broken build"): assert w in t, w
+assert RR.delta_text("", "b" * 40, "p", "x") == "", "no earlier model review: no delta text, the full review stays"
+assert RR.delta_text("a" * 40, "a" * 40, "p", "x") == ""
+assert "FULL REVIEW" in RR.delta_text("a" * 40, "b" * 40, None, "x"), "unreadable delta: full review, said in the comment"
+assert RR.narrow("", "VERDICT: FIX pre-check") == "" and RR.narrow("a" * 40, "pts") == "pts", "a pre-check bounce never narrows the first model review"
+plan = {"model": "opus", "effort": "high", "delta": t}
+assert "PATCH-LINE" in R.remote_review_prompt(7, 3, "pts", plan) and "PATCH-LINE" in R.review_prompt(7, 3, "pts", plan), "remote + local agent"
+import credit_review; R.credit_review.helper_py = lambda: "python3"
+assert "PATCH-LINE" in R.api_review_prompt(7, 3, "pts", plan), "API credit lane"
+assert "DELTA" not in R.remote_review_prompt(7, 3, "", {"model": "opus", "effort": "high"}), "no delta key: full review"
 assert "show stopper" in R.rereview_prompt(7, 3, "a" * 40, "b" * 40) and "full review" in R.rereview_prompt(7, 3, "a" * 40, "b" * 40)
 
 # 2. carry: PR's own changed lines identical (main merge, rebuild, precheck fix) -> carried; any difference -> not
@@ -34,6 +41,12 @@ assert not RR.own_lines_same(git, old, edited, "main"), "one changed line = revi
 w("lane2.py", "y\n"); extra = c("extra file")
 assert not RR.own_lines_same(git, old, extra, "main")
 assert not RR.own_lines_same(lambda a: (1, ""), old, merged, "main"), "unreadable = review"
+# git_delta: only the lane's own commits since the reviewed head (a merge of main by its hand edits only); not an ancestor / empty = None
+d0 = RR.git_delta(git, old, edited, "main")
+assert d0 and "x = 2" in d0 and "main" not in d0.replace("main\n", "") .replace("Merge branch 'main'", ""), d0
+assert RR.git_delta(git, edited, old, "main") is None, "history went backwards = full review"
+assert RR.git_delta(git, old, merged, "main") is None, "a clean merge of main has no hand edits = nothing to read (full review, never a guess)"
+assert RR.git_delta(git, old, edited, "main", cap=5) is None, "too big = full review"
 # the carry itself writes the row (owner merge OK is never carried here)
 runs = tempfile.mkdtemp(); RL.record(5, old, "claude-opus-4", "high", "review", "pass", runs=runs)
 assert RR.carry_if_same(git, 5, old, merged, "main", runs=runs) and RL.opus_pass(5, merged, runs)
