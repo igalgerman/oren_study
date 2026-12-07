@@ -384,6 +384,7 @@ def _split_check(gh, rows):
     op = [i for i in gh["open"] if isinstance(i, dict)]
     lab = [i for i in op if _names(i) & GAME_LABELS]
     mis = sorted(i["number"] for i in op if isinstance(i.get("number"), int) and not _names(i) & GAME_LABELS
+                 and not str(i.get("title") or "").startswith("Polish backlog (")   # #2857: a rolling mixed list has no right side
                  and "oren2/" in f"{i.get('title') or ''} {i.get('body') or ''}")   # game-tree-ok: only text matching, reads no file
     g = next((x for x in rows or [] if x.get("kind") == "game"), None)
     shown = g.get("issues") if g else None
