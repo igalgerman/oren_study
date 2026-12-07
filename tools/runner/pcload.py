@@ -146,7 +146,7 @@ def collect():
             i = p.info
             procs.append({"pid": i["pid"], "ppid": i.get("ppid"), "name": i.get("name") or "",
                           "rss": getattr(i.get("memory_info"), "rss", 0) or 0, "cmd": _cut(i.get("cmdline"))})
-        return {"cpu": psutil.cpu_percent(interval=1), "ram_free": 100 * vm.available / vm.total, "procs": procs}
+        return {"cpu": psutil.cpu_percent(interval=1), "ram_free": 100 * vm.available / vm.total, "ram_total": vm.total, "ram_avail": vm.available, "procs": procs}
     except ImportError: pass
     except Exception: return None
     if os.name != "nt": return None
@@ -156,8 +156,36 @@ def collect():
         d = json.loads(p.stdout)
         procs = [{"pid": x.get("ProcessId"), "ppid": x.get("ParentProcessId"), "name": x.get("Name") or "",
                   "rss": x.get("WorkingSetSize") or 0, "cmd": _cut(x.get("CommandLine") or "")} for x in d.get("procs") or []]
-        return {"cpu": float(d.get("cpu") or 0), "ram_free": 100 * float(d["free"]) / float(d["total"]), "procs": procs}
+        return {"cpu": float(d.get("cpu") or 0), "ram_free": 100 * float(d["free"]) / float(d["total"]),
+                "ram_total": float(d["total"]) * 1024, "ram_avail": float(d["free"]) * 1024, "procs": procs}   # Win32_OperatingSystem is in KB
     except Exception: return None
+
+MEM_KEEP, MEM_NAMES, MEM_MAX_BYTES = 720, 40, 400_000   # #2762: rows kept (~1 day at 2 min), names per row, file size cap
+
+def mem_row(s, now):
+    """#2762: total/free RAM + MB per process NAME (names and MB only: never command lines, titles or paths). factory_mb = the names we watch."""
+    mb, fac = {}, 0
+    for p in s.get("procs") or []:
+        n = re.sub(r"\.exe$", "", str(p.get("name") or "?").lower())[:40]
+        m = (p.get("rss") or 0) / 1024 ** 2
+        mb[n] = mb.get(n, 0) + m
+        if kind(p.get("name")): fac += m
+    top = sorted(mb.items(), key=lambda kv: -kv[1])
+    by = {k: round(v) for k, v in top[:MEM_NAMES]}
+    if len(top) > MEM_NAMES: by["(other)"] = round(sum(v for _, v in top[MEM_NAMES:]))
+    return {"ts": now, "total_mb": round((s.get("ram_total") or 0) / 1024 ** 2), "free_mb": round((s.get("ram_avail") or 0) / 1024 ** 2),
+            "factory_mb": round(fac), "by_name": by}
+
+def record_mem(s, now, runs):
+    """#2762: append one row to the LOCAL health store .runs/health/pc_mem.jsonl (never GitHub or Slack); capped by rows and bytes."""
+    if not s.get("ram_total"): return
+    f = Path(runs) / "health" / "pc_mem.jsonl"
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        rows = (f.read_text(encoding="utf-8").splitlines() if f.exists() else [])[-(MEM_KEEP - 1):] + [json.dumps(mem_row(s, now))]
+        while len(rows) > 1 and sum(len(r) + 1 for r in rows) > MEM_MAX_BYTES: rows.pop(0)
+        f.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    except OSError: pass
 
 _st = {"at": None}
 
@@ -170,6 +198,7 @@ def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=
     s = sample if sample is not None else collect()
     if not s: return False
     found = causes(s, st, now, control_count(ts))
+    record_mem(s, now, runs)      # #2762: same tick, no extra read
     keys = [k for k, _ in found]
     old, since = load(runs), None
     if "ram" in keys:          # on disk, so a module reload keeps it; a gap in the samples starts the 30 min again
