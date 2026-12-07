@@ -3,7 +3,7 @@
   python3 tools/runner/owner_cards.py audit [days]    every PR updated in the last `days` (default 7): the rule that sent it to the owner (old rule),
                                                       and whether the narrower rule (approver.comment_only) still needs him
 Read-only: GitHub REST reads only. No play data: PR numbers, titles, file paths and rule names only."""
-import json, sys, time
+import calendar, json, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -38,18 +38,22 @@ def audit_table(rows):
     lines = ["| PR | title | old trigger rule | owner needed now? |", "|---|---|---|---|"]
     for d in classify(rows):
         if not (d["owner"] or d["owner_before"]): continue
-        now = ("yes: " + d["why"]) if d["owner"] else "no (narrower rule: comment-only, or runner code outside the gate)"
+        now = ("yes: " + d["why"]) if d["owner"] else "no (narrower rule: comment-only edit or test time-budget file)"
         lines.append(f"| #{d['number']} | {d['title'][:60].replace('|', '/')} | {d['why_before'] or '-'} | {now} |")
     return "\n".join(lines)
 
 def _rows(days=None, state="open"):
     import runner as R
-    rc, out = R.run(["gh", "api", f"repos/{R.REPO}/pulls?state={state}&sort=updated&direction=desc&per_page=100"])
-    prs = json.loads(out or "[]") if rc == 0 else []
     cut = time.time() - days * 86400 if days else 0
+    prs = []
+    for page in range(1, 6):                                  # up to 500 PRs, newest update first
+        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/pulls?state={state}&sort=updated&direction=desc&per_page=100&page={page}"])
+        batch = json.loads(out or "[]") if rc == 0 else []
+        prs += batch
+        if len(batch) < 100 or (cut and calendar.timegm(time.strptime(batch[-1]["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut): break
     rows = []
     for p in prs:
-        if cut and time.mktime(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) - time.timezone < cut: continue
+        if cut and calendar.timegm(time.strptime(p["updated_at"], "%Y-%m-%dT%H:%M:%SZ")) < cut: continue
         files, pt = R._approver_files(p["number"])
         if files is None: files = []                         # unreadable -> 'no readable file list' -> the owner (the safe answer)
         rows.append({"number": p["number"], "title": p["title"], "files": files, "patches": pt, "labels": p.get("labels") or []})

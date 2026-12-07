@@ -13,7 +13,7 @@ def F(*p): return [{"path": x, "status": "modified"} for x in p]
 c = A.comment_only
 assert c("tools/playlog.py", patch(" x = 1", "-# old note", "+# new note", " y = 2"))                 # one comment line changed
 assert c("tools/playlog.py", patch("-x = 1  # old note", "+x = 1  # old notes"))                       # one char in a trailing comment
-assert c("oren2/tests/budget.txt", patch("-voice-stats 120           # a +1", "+voice-stats 120           # a + 1"))   # the PR 2716 shape
+assert c("tools/x.py", patch("-voice_stats = 120           # a +1", "+voice_stats = 120           # a + 1"))   # the PR 2716 shape (a trailing comment)
 assert c("tools/scrub.py", patch("+", "-"))                                                              # blank lines only
 assert c("tools/a.js", patch("-// old", "+// new", "-/* a */", "+/* b */"))
 # NOT comment-only: any code change, a changed code part behind a comment, quotes before the '#', no patch, unknown file kind
@@ -73,35 +73,33 @@ assert A.needs_owner(F(wf), (), {wf: None})
 # the secrets-named WORKFLOW file with a comment-only patch: the patch is the same rule as before (workflow_sensitive decides, not the name)
 assert A.needs_owner(F(".github/workflows/secret-scan.yml"), (), {".github/workflows/secret-scan.yml": cmt}) == ""
 
-# ---- runner.py: a change inside a non-gate function passes; gate code, top-level code and anything unclear stays the owner's ----
+# ---- #2781 review bypasses: every one is a real code change and must reach the owner ----
+# (a) moved / reordered code (the same lines removed and added, not in one block)
+assert not c("tools/playlog.py", patch("-    scrub(d)", "     send(d)", "+    scrub(d)"))                      # moved below a context line
+assert not c("tools/playlog.py", patch("-    scrub(d)", "-    send(d)", "+    send(d)", "+    scrub(d)"))         # reordered in one block
+assert not c("tools/playlog.py", "@@ -1,2 +1,2 @@\n-    scrub(d)\n x\n@@ -9,2 +9,2 @@\n+    scrub(d)\n")           # moved across hunks
+assert c("tools/playlog.py", patch("-    a(d)  # one", "-# note", "+# note2", "+    a(d)  # two"))                  # same block, same order: fine
+assert A.needs_owner(F("tools/playlog.py"), (), {"tools/playlog.py": patch("-    scrub(d)", "     send(d)", "+    scrub(d)")})
+# (b) a '/* */' line with code around the comment
+assert not c("tools/a.js", patch("-x = 1", "+/* a */ sendToServer(x); // */"))
+assert not c("tools/a.js", patch("-// a", "+/* a */ f(); /* b */"))
+assert c("tools/a.js", patch("-/* a */", "+/* b */"))
+# (c) an inline '#' in .ini / .cfg / .txt is part of the value
+for f in ("tools/a.ini", "tools/a.cfg", "tools/a.txt"):
+    assert not c(f, patch("-password = abc  #x", "+password = abc  #yz")), f
+    assert c(f, patch("-# a", "+# b")), f                                    # a full-line comment is still fine
+assert c("tools/a.py", patch("-x = 1  # a", "+x = 1  # b")) and c("tools/a.yml", patch("-a: 1  # a", "+a: 1  # b"))
+# (d) runner.py is an approval-rule file again: no function-scope narrowing; edits of effective_labels / tier_of / process_locked reach the owner
 RUN = "tools/runner/runner.py"
-def rp(head, *lines): return "@@ -10,6 +10,6 @@ " + head + "\n" + "\n".join(lines) + "\n"
-safe = rp("def sos_text(x):", " def a():", "-    return 1", "+    return 2", "     pass")
-assert A.runner_scope_ok(safe)
-assert A.needs_owner(F(RUN), (), {RUN: safe}) == "" and M.owner_reason(F(RUN), (), {RUN: safe}) == ""
-assert "approval rules" in A.needs_owner(F(RUN)) and "approval rules" in A.needs_owner(F(RUN), (), {})   # no patch: the old answer
-assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: safe}, narrow=False)                        # the old rule, for the audit
-for bad, why in ((rp("def merge_block(pr):", "-    return 1", "+    return 2"), "gate function name"),
-                 (rp("def lane_count(x):", "-    a = 1", "+    ok = approver.allowed(x)"), "gate word in the line"),
-                 (rp("def lane_count(x):", "+    gh('pr', 'merge', str(x))"), "merge call"),
-                 (rp("TIER_R_PATHS = (", "-    'a',", "+    'b',"), "constant, not a def"),
-                 (rp("def lane_count(x):", "-TOP = 1", "+TOP = 2"), "top-level line changed"),
-                 (rp("", "-    a = 1", "+    a = 2"), "no enclosing def"),
-                 (rp("def lane_count(x):", "     return x", " def trust_ok(y):", "-    return 1", "+    return 2"), "a second, gated def inside the hunk"),
-                 (rp("def lane_count(x):", "-    # note", "+    # token = ghp_abcdefghijklmnopqrstuvwxyz0123"), "secret in a comment"),
-                 (rp("def lane_count(x):", "+    os.unlink(p)"), "delete word"),
-                 (rp("def lane_count(x):", "+    run(['git', 'push', '--force', 'origin', 'main'])"), "force push"),
-                 (rp("def gh(*a):", "-    x = 1", "+    x = 2"), "the gh wrapper"),
-                 (rp("def parse_verdict(t):", "-    x = 1", "+    x = 2"), "verdict parsing"),
-                 ("@@ -1,2 +1,2 @@\n-x = 1\n+x = 2\n", "no header")):
-    assert not A.runner_scope_ok(bad), why
-    assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: bad}), why
-assert A.runner_scope_ok(rp("def lane_count(x):", "-    # old", "+    # new"))
-assert A.runner_scope_ok(rp("def start_review(x):", "-    a = 1", "+    a = 2"))        # starting a review window is no gate (parse_verdict / review_refusal are)
-assert A.needs_owner(F(RUN), (), {RUN: cmt}) == ""          # a plain comment change in runner.py is harmless too
-# one other approval path in the same PR keeps the owner in, whatever runner.py says
-assert "approval rules" in A.needs_owner(F(RUN, "tools/runner/config.toml"), (), {RUN: safe, "tools/runner/config.toml": safe})
-assert "approval rules" in A.needs_owner([{"path": RUN, "status": "removed"}], (), {RUN: safe}) or A.needs_owner([{"path": RUN, "status": "removed"}], (), {RUN: safe})
+for head, ch in (("def effective_labels(d, issue_labels, log=None):", ("-    labels = list(d.get(\"labels\") or [])", "+    labels = []")),
+                 ("def tier_of(x):", ("-    return 2", "+    return 1")), ("def process_locked(x):", ("-    if kind in ('pass', 'notes'):", "+    if kind in ('pass', 'notes', 'purple'):")),
+                 ("def sos_text(x):", ("-    return 1", "+    return 2"))):
+    pt = "@@ -10,6 +10,6 @@ " + head + "\n" + "\n".join(ch) + "\n"
+    assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: pt}), head
+    assert "approval rules" in M.owner_reason(F(RUN), (), {RUN: pt}), head
+assert not hasattr(A, "runner_scope_ok")
+assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: cmt})            # even a comment: the file stays owner-only
+assert "approval rules" in A.needs_owner(F("tools/runner/merge_ok.py", "tools/runner/config.toml"), (), {})
 
 # ---- owner_cards: one short list, one plain sentence each ----
 rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/playlog.py"), "patches": {"tools/playlog.py": cmt}, "labels": []},
@@ -120,4 +118,13 @@ assert "חוקי האישור" in lines[0] and "סודות" in lines[1] and "ת�
 assert OC.short_list([]) == "אין כרגע שינויים שמחכים לאישורך."
 rep = OC.audit_table(rows)
 assert "| #11 |" in rep and "| #12 |" in rep and "no (narrower rule" in rep.splitlines()[2], rep
+# the list is where the owner looks: the owner-round skill calls it, and `list` prints exactly short_list of the open PRs
+import io, contextlib
+skill = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude", "skills", "owner-round", "SKILL.md"), encoding="utf-8").read()
+assert "tools/runner/owner_cards.py list" in skill
+OC._rows = lambda days=None, state="open": rows
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert OC.main(["list"]) == 0
+assert buf.getvalue().strip() == text.strip(), buf.getvalue()
+with contextlib.redirect_stdout(buf): assert OC.main(["audit", "7"]) == 0
 print("ok #2781 comment-only owner rule")

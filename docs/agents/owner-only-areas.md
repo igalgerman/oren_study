@@ -28,16 +28,17 @@ Code: areas 1-5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-9 `tools/
 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
-Two cases no longer reach the owner (`approver.comment_only`, `approver.runner_scope_ok`; a PR that is not the owner's still gets the Opus approver, #1607):
+Two cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
 - A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money, privacy) or an area 6-9 file whose patch changes ONLY comments or
-  blank lines (a trailing comment may change when the code part stays the same; `.py .sh .toml .yml .yaml .txt .cfg .ini` with `#`, `.js .mjs .cjs .ts` with `//`).
-  Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
-- A change to `tools/runner/runner.py` only inside functions that are not gate code (no merge / approver / owner / Tier R / trust / verdict / secret / token /
-  permission / delete word in the function name or the changed line; no top-level code line changed; `gh()` and `run()` stay gate code).
-Never narrowed: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, config.toml,
+  blank lines: full-line comments (`#` in `.py .sh .toml .yml .yaml .txt .cfg .ini`, `//` or one single `/* */` in `.js .mjs .cjs .ts`), and a trailing comment
+  (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
+  passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
+- `oren2/tests/budget.*` is the game tests' time budget, not money.
+`tools/runner/runner.py` is NOT narrowed: it holds the merge gate, so every change to it stays an approval-rule change (the review showed gate logic in neutral-named functions).
+Never narrowed: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
 CLAUDE.md, `.claude/hooks/`), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
 `keep-owner`, an unreadable file list or patch. Any doubt keeps the old answer: the owner.
-The owner's cards as ONE short list, one plain Hebrew sentence each: `python3 tools/runner/owner_cards.py list`. The 7-day audit (old trigger rule vs. now):
+The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-round skill calls it): `python3 tools/runner/owner_cards.py list`. The 7-day audit (old trigger rule vs. now):
 `python3 tools/runner/owner_cards.py audit [days]`. Tests: `tools/runner/test_comment_only.py`.
 
 ## What the owner sees
