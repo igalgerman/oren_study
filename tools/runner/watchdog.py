@@ -45,7 +45,7 @@ Every minute it checks, deterministically:
 It never answers questions or presses keys in other windows; it only tells the orchestrator and starts the runner.
 Usage: python watchdog.py [--once | --lock | --alarms-once]
 """
-import argparse, calendar, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
+import argparse, calendar, contextlib, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -1132,6 +1132,12 @@ def _beat_write(text=None):
         except OSError: pass
 
 _in_tick = {"on": False}
+@contextlib.contextmanager
+def _between_steps():
+    """#2817: the between-steps board write is on only inside a tick, also when the tick is interrupted."""
+    _in_tick["on"] = True
+    try: yield
+    finally: _in_tick["on"] = False
 
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
@@ -1204,8 +1210,7 @@ def tick():
     #445: every step runs through step(), so one failing step never skips the later ones.
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
-    _in_tick["on"] = True
-    with R.tick_mode():
+    with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
@@ -1251,7 +1256,6 @@ def tick():
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)):    # #1827
             step(name, fn)
-    _in_tick["on"] = False
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
     except Exception: pass
 
