@@ -463,8 +463,10 @@ def saved_count(screen):
     n = 0
     for m in re.finditer(r"(?m)^\W*HANDOFF SAVED\b(.*)$", screen or ""):
         rest = m.group(1)
-        if re.search(r"\b(not|no|never|fail\w*|error|cannot|can't|couldn't|unable)\b|n't", rest, re.I): continue   # negated reply
-        if "Finish the owner's current request" in rest: continue   # our own instruction line, wrapped so that it starts with these words
+        head = re.sub(r"^\W+", "", rest)
+        if re.match(r"(not|fail\w*|error|cannot|can't|couldn't|unable)\b|\w*n't\b", head, re.I): continue   # negated reply: the words right after HANDOFF SAVED
+        if re.search(r"\bnot saved\b", rest, re.I): continue   # whole-line check
+        if head.startswith("Finish"): continue   # our own instruction line, wrapped so that it starts with these words
         n += 1
     return n
 

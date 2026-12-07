@@ -670,6 +670,9 @@ assert rc.saved_count("HANDOFF SAVED. Finish the owner's current request first, 
 assert rc.saved_count("HANDOFF SAVED failed") == 0
 assert rc.saved_count("HANDOFF SAVED: not saved, error") == 0
 assert rc.saved_count("not saved") == 0
+assert rc.saved_count("HANDOFF SAVED. No changes since the last save.") == 1
+assert rc.saved_count("HANDOFF SAVED. Nothing changed, so the file was not rewritten.") == 1
+assert rc.saved_count("HANDOFF SAVED. Finish the") == 0
 assert rc.saved_reply("x\nHANDOFF SAVED. one more sentence\n")
 
 print("recover #2429 ok")
