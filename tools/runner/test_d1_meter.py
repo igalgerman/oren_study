@@ -38,6 +38,16 @@ with tempfile.TemporaryDirectory() as d:
     out = alerts.raise_alarm("D1-ROWS-READ", "d1-90", "D1 rows_read is 92 percent of the daily limit", path=Path(d) / "a.json", orch_state="live", health={}, tell=lambda t: told.append(t) or 0,
                              console=lambda t: notes.append(t) or True, phone=lambda t: pushes.append(t), digest_h=3, inspector=lambda t: 0, push=lambda *a, **k: pushes.append(a))
     ok("#2623 D1-ROWS-READ is instant (not held for the digest), told to the orchestrator and sent as a console/Dot notice", out == "notice" and len(told) == 1 and len(notes) == 1, (out, told, notes))
+# #2684: the whole chain tick -> alerts.raise_alarm with FAKE senders: an over-limit reading reaches the console notice (Slack and Dot) and the orchestrator, not only the log line
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
+    notes2, told2 = [], []
+    def al2(rule, subject, text, info=False, every=None):
+        return alerts.raise_alarm(rule, subject, text, info, path=Path(d) / "a2.json", orch_state="live", health={}, tell=lambda t: told2.append(t) or 0,
+                                  console=lambda t: notes2.append(t) or True, phone=lambda t: None, digest_h=3, inspector=lambda t: 0, push=lambda *a, **k: None)
+    r = T.tick(now=1_796_000_000, state_file=Path(d) / "t2.json", alarm=al2, read=lambda: (4_700_000, 0), token_home=d)
+    ok("#2684 over-limit reading: console notice (Slack and Dot) AND orchestrator message are sent, with the percent and the reset time",
+       r["alarmed"] == 90 and len(notes2) == 1 and len(told2) == 1 and "94 percent" in notes2[0] and "02:00" in notes2[0] and notes2 == told2, (r, notes2, told2))
 import console_mirror as CM
 lines = []; CM.log = lines.append
 class E503(urllib.error.HTTPError):
