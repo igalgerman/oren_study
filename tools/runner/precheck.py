@@ -36,12 +36,14 @@ def fix_share_line(events):
 
 HINTS = {"tools": "python3 tools/run_tool_tests.py", "tests": "bash oren2/tests/run.sh", "check": "python3 oren2/ci/buildcheck.py after python3 build_talents.py"}   # #2455: the local command that reproduces a red CI job   # game-tree-ok: message text only
 
+GENERIC_HINT = "run the check's own step from .github/workflows locally, or read its log: gh run view <run> --log-failed"   # #2771
+
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
     out = []
     bad = sorted({c.get("name") or c.get("context") or "check" for c in pr.get("statusCheckRollup") or []
                   if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}})
-    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS[b]})" for b in bad[:5] if b in HINTS))
+    if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
     if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
@@ -57,7 +59,8 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
 
 def verdict_text(fails):
     """The text that goes back to the worker in place of a review (same shape as a RED review, so the normal FIX loop runs)."""
-    pts = "; ".join(fails)
+    pts = "; ".join(f.strip() for f in fails if f and f.strip())
+    if not pts: raise ValueError("#2771: a pre-check FIX text never carries an empty point list")
     return (f"VERDICT: FIX pre-check (no review was started): {pts}\n"
             "Fix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.")
 

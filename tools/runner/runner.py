@@ -3154,7 +3154,10 @@ def precheck_text(n, pr, log=None):
         d = json.loads(out)
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
         text = precheck.run(d, n, CFG)
-        if text: log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
+        if text:
+            log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
+            try: gh("pr", "comment", str(pr), "--body", redact(scrub.scrub(text)), log=log)      # #2771: the points are also on the PR (the worker and a resume read them there)
+            except Exception as e: log_to(log, f"[runner] #2771 #{pr}: pre-check comment not posted: {e!r}")
         return text
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
@@ -3834,6 +3837,8 @@ def has_points(text):
     """#2618: does `text` hold at least one real fix point? A bare `VERDICT: FIX` / `FIX` and the runner's own placeholder line do not."""
     t = (text or "").strip()
     if not t: return False
+    m = re.match(r"(?:VERDICT:\s*)?FIX pre-check \(no review was started\):[ \t]*(.*)", t)      # #2771: the pre-check shape holds its points on the first line
+    if m: return bool(m.group(1).strip())
     if len(t.splitlines()) == 1:
         body = re.sub(r"^(VERDICT:\s*)?FIX\b[:\s-]*", "", t).strip()
         return bool(body) and not body.startswith(FIX_PLACEHOLDER)
@@ -3887,11 +3892,12 @@ def missing_list_question(line):
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
-    return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
-            f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
-            f"`{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
-            "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE + "A reviewer point about a missed Acceptance point is fixed only when its proof is named:\n---\n"
-            + review_text[-6000:] + "\n---" + TOKEN_NOTE)
+    return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
+            + review_text[-6000:] + "\n---\n"
+            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
+            + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
+            "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
+            + "A reviewer point about a missed Acceptance point is fixed only when its proof is named." + TOKEN_NOTE)
 
 @staged("fix")
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None):
