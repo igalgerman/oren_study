@@ -101,8 +101,8 @@ function fakeD1() {
       const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args || {} } }) }), env);
       const j = await r.json(); const t = j.result.content[0].text; return { err: !!j.result.isError, text: t, j: (() => { try { return JSON.parse(t); } catch (e) { return {}; } })() }; };
     const audit = () => { try { return D.prepare('SELECT route, ok FROM dot_audit ORDER BY id').all().filter(x => /^test:/.test(x.route)); } catch (e) { return []; } };
-    // the device pass: stamp receipts the way the kid's device does (core.html paRcpt), with the commands it has run (pcA) or undone (pcU)
-    const dev = (t, pcA, pcU) => { const S = save(); paRcpt(S.set, day, t, pcA || {}, pcU || {}); putAll(S); };
+    // the device pass: stamp receipts the way the kid's device does (core.html paRcpt), with the commands it took (pcA), whose effect it saw (pcE), that did nothing (pcN) or that it undid (pcU)
+    const dev = (t, pcA, pcU, pcE, pcN) => { const S = save(); paRcpt(S.set, day, t, pcA || {}, pcU || {}, pcE || {}, pcN || {}); putAll(S); };
     const rc = id => save().set.rcpt[id];
     // the device's upload: the worker reads the `saves` copy until the family has ever synced, so every store gets the stamped save
     const putAll = S => { const j = JSON.stringify(S); put(TEST, j); kv.set(TEST, j); D.prepare('INSERT INTO saves(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(TEST, j, Date.now()); };
@@ -133,17 +133,31 @@ function fakeD1() {
     const cmd = save().set.pc.find(x => x.k === 'now');
     ok('skip_now writes one pc command (same format as the panel) and a receipt', !sk.err && !!cmd && cmd.to === 'kid' && rc(sk.j.id).c === cmd.i && rc(sk.j.id).s === 'sent');
     dev(now + 1, {}); ok('the device has not run it yet: seen, never applied on a guess', rc(sk.j.id).s === 'seen');
-    dev(now + 2, { [cmd.i]: now }); ok('the device ran it: applied', rc(sk.j.id).s === 'applied');
+    dev(now + 1.5, { [cmd.i]: now }); ok('#2806 the device TOOK it (pcA) but no effect is visible yet (a skip still waiting): still seen, not applied', rc(sk.j.id).s === 'seen');
+    dev(now + 2, { [cmd.i]: now }, {}, { [cmd.i]: now }); ok('the device ran it and saw the effect (pcE): applied', rc(sk.j.id).s === 'applied');
     const us = await callA('undo_action', { id: sk.j.id }); const ucmd = save().set.pc.find(x => x.k === 'undo');
     ok('undo of a skip = a pc undo command naming the skip (the device already has this)', !us.err && !!ucmd && ucmd.a === cmd.i && rc(us.j.id).c === cmd.i);
-    dev(now + 3, { [cmd.i]: now }, {}); ok('undo not applied until the device marks it (pcU)', rc(us.j.id).s === 'seen');
-    dev(now + 4, { [cmd.i]: now }, { [cmd.i]: now }); ok('undo applied once the device undid it', rc(us.j.id).s === 'applied');
+    dev(now + 3, { [cmd.i]: now }, {}, { [cmd.i]: now }); ok('undo not applied until the device marks it (pcU)', rc(us.j.id).s === 'seen');
+    dev(now + 4, { [cmd.i]: now }, { [cmd.i]: now }, { [cmd.i]: now }); ok('undo applied once the device undid it', rc(us.j.id).s === 'applied');
     const bt = await callA('next_by_topic', { topic: 'music' }); ok('next_by_topic: an unknown topic is refused, nothing written', bt.err && !save().set.pc.some(x => x.k === 'topic'));
     const nt = await callA('next_by_topic', { topic: 'math' }); const tc = save().set.pc.find(x => x.k === 'topic');
     ok('next_by_topic writes a topic command (the device picks the mission) and a receipt', !nt.err && tc && tc.a === 'math' && rc(nt.j.id).c === tc.i);
     const cp = await callA('change_plan', { op: 'drop', mission: 'm1' }); ok('change_plan drop: pc command + receipt', !cp.err && save().set.pc.some(x => x.k === 'drop' && x.a === 'm1') && !!rc(cp.j.id));
     for (const op of ['up', 'down', 'add', 'reset', 'new']) { const x = await callA('change_plan', { op, mission: 'm1' }); ok('on the test profile change_plan ' + op + ' is refused (no exact undo)', x.err && /exact undo/.test(x.text)); }
     ok('on the family route those ops still work (unchanged)', !(await callA('change_plan', { op: 'up', mission: 'm1' }, null)).err); put(FAM, REAL);
+
+    // #2806 a command that ran and changed nothing is 'failed' (like the model), never applied; its undo is then refused
+    { const sk2 = await callA('skip_now'), c2 = save().set.pc.filter(x => x.k === 'now').pop();
+      dev(now + 5, { [c2.i]: now }, {}, {}, { [c2.i]: now }); ok('#2806 a skip that did not happen (pcN) is failed, not applied', rc(sk2.j.id).s === 'failed', JSON.stringify(rc(sk2.j.id)));
+      ok('#2806 a failed action cannot be undone (nothing to put back)', /did not happen/.test((await callA('undo_action', { id: sk2.j.id })).text));
+      const dp = await callA('change_plan', { op: 'drop', mission: 'zz9' }), c3 = save().set.pc.filter(x => x.k === 'drop').pop();
+      dev(now + 6, { [c3.i]: now }, {}, {}, { [c3.i]: now }); ok('#2806 a drop of a mission that is not in the plan is failed', rc(dp.j.id).s === 'failed');
+      const tp = await callA('next_by_topic', { topic: 'calm' }), c4 = save().set.pc.filter(x => x.k === 'topic').pop();
+      dev(now + 7, { [c4.i]: now }, {}, {}, { [c4.i]: now }); ok('#2806 a topic with no mission left is failed', rc(tp.j.id).s === 'failed');
+      const ok4 = await callA('change_plan', { op: 'drop', mission: 'm4' }), c5 = save().set.pc.filter(x => x.k === 'drop').pop(); dev(now + 8, { [c5.i]: now }, {}, { [c5.i]: now });
+      const u5 = await callA('undo_action', { id: ok4.j.id }), cu = save().set.pc.find(x => x.k === 'undo' && x.a === c5.i);
+      ok('#2806 the undo receipt names its own command (cu)', rc(u5.j.id).cu === cu.i);
+      dev(now + 9, { [c5.i]: now, [cu.i]: now }, {}, { [c5.i]: now }, { [cu.i]: now }); ok('#2806 an undo that put nothing back (pcN) is failed, never applied', rc(u5.j.id).s === 'failed'); }
 
     // messages and reminders: show the exact text first; nothing written, nothing queued, no receipt until the owner's yes; no code at any step
     reset(); const b4 = get(TEST), n4 = audit().length;

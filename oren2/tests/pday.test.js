@@ -296,6 +296,44 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
       return Object.assign(after, { back: T.S().daily.t.slice(), undone: !!O.realSave.pcU.tp1 }); });
     ok('#2806 next by topic: the device ran it, a mission of that topic is the first open one, the rest keeps its order', r.ran && r.top === 'create' && r.len === 4 && r.t[0] === 'math' && r.t[2] === r.r && r.t[3] === r.e, JSON.stringify(r));
     ok('#2806 the undo takes exactly that mission out again and the device marks it undone', r.undone && JSON.stringify(r.back) === JSON.stringify(['math', r.r, r.e]), JSON.stringify(r.back)); }
+  // #2806 receipts on the real device: pcE (effect seen) / pcN (ran, nothing happened) / pcU (undone) tell paRcpt the truth; no 'applied' for a no-op, a waiting skip or an undo that put nothing back
+  { const csrc = fs.readFileSync(path.join(L.ROOT, 'core.html'), 'utf8'), rsrc = csrc.slice(csrc.indexOf('/*PA_RCPT*/'), csrc.indexOf('/*/PA_RCPT*/'));   // the device's own paRcpt, as rcpt.test.js runs it
+    const r = await A.evaluate(async rsrc => { const { paRcpt } = new Function(rsrc + '; return {paRcpt};')(); const O = window.OREN, T = window.TAL, P = window.PDAY, DL = window.DAYLOG, d0 = O.today(), pool = T.dailyPool(), sl = ms => new Promise(f => setTimeout(f, ms));
+      const logged = new Set((((O.save.alog || {})[d0] || {}).e || []).map(x => x[1])), free = pool.filter(id => !/^ln-/.test(id) && id !== 'math' && !logged.has(id)), rm = free[0], em = free[1], out = {}, step0 = window.TAL_step;   // missions with no line in today's log (a logged one counts as done again)
+      const reset = () => { T.S().daily = { d: d0, t: ['math', rm, em], done: [1, 0, 0], ch: 'math', cr: [] }; O.realSave.set = O.realSave.set || {}; O.realSave.set.pc = []; O.realSave.pcA = {}; O.realSave.pcE = {}; O.realSave.pcN = {}; O.realSave.pcU = {};
+        localStorage.setItem('oren4-played', d0); document.getElementById('sPar').hidden = true; const c = DL.cur(); if (c && !c.end) DL.end('q'); };
+      const cmd = (i, k, a) => { O.realSave.set.pc.push({ i, k, a, d: d0, t: Date.now(), to: 'kid', by: 'ai' }); P.apply(); };
+      const rc = (a, c, extra) => { const set = { rcpt: { x: Object.assign({ id: 'x', a, s: 'sent', t: 1, c }, extra || {}) } }; paRcpt(set, d0, 5, O.realSave.pcA, O.realSave.pcU, O.realSave.pcE, O.realSave.pcN); paRcpt(set, d0, 6, O.realSave.pcA, O.realSave.pcU, O.realSave.pcE, O.realSave.pcN); return set.rcpt.x.s; };
+      const sv = O.realSave; window.TAL_step = () => {};
+      // 1 a drop of a mission that is not in the plan: the device took it, nothing happened -> failed
+      reset(); cmd('d1', 'drop', 'no-such-mission'); out.dropNoop = { pcA: !!sv.pcA.d1, pcE: !!sv.pcE.d1, pcN: !!sv.pcN.d1, s: rc('change_plan', 'd1') };
+      // 2 a drop that works -> applied
+      reset(); cmd('d2', 'drop', rm); out.dropOk = { pcE: !!sv.pcE.d2, pcN: !!sv.pcN.d2, plan: T.S().daily.t.slice(), s: rc('change_plan', 'd2') };
+      // 3 a skip with no mission playing -> failed
+      reset(); cmd('s0', 'now'); out.skipNone = { pcA: !!sv.pcA.s0, pcE: !!sv.pcE.s0, s: rc('skip_now', 's0') };
+      // 4 a skip that still waits (12 s): taken (pcA) but not applied; then the parent undoes it: the skip never happens, the undo applies, the skip receipt fails
+      reset(); DL.begin(rm); await sl(50); cmd('s1', 'now'); out.wait = { pend: !!P.pending(), pcA: !!sv.pcA.s1, pcE: !!sv.pcE.s1, pcN: !!sv.pcN.s1, s: rc('skip_now', 's1') };
+      cmd('u1', 'undo', 's1'); out.cancel = { pend: !!P.pending(), pcU: !!sv.pcU.s1, pcN: !!sv.pcN.s1, skip: rc('skip_now', 's1'), undo: rc('undo_action', 's1', { k: 'pc', cu: 'u1' }), doneRm: T.S().daily.done[1] };
+      // 5 a fired skip, undone before the next mission began: his mission is open again and the undo applies
+      reset(); DL.begin(rm); await sl(50); cmd('s2', 'now'); O.emit('tq', rm, true); for (let k = 0; k < 40 && !sv.pcE.s2; k++) await sl(100);
+      out.fired = { pcE: !!sv.pcE.s2, done: T.S().daily.done[1], s: rc('skip_now', 's2') }; cmd('u2', 'undo', 's2');
+      out.fired.back = T.S().daily.done[1]; out.fired.pcU = !!sv.pcU.s2; out.fired.undo = rc('undo_action', 's2', { k: 'pc', cu: 'u2' });
+      // 6 a fired skip undone too late (the next mission began): nothing restored, so the undo is failed, never applied
+      reset(); DL.begin(rm); await sl(50); cmd('s3', 'now'); O.emit('tq', rm, true); for (let k = 0; k < 40 && !sv.pcE.s3; k++) await sl(100); await sl(30); DL.begin(em); await sl(50); cmd('u3', 'undo', 's3');
+      out.late = { pcU: !!sv.pcU.s3, pcN: !!sv.pcN.u3, done: T.S().daily.done[1], undo: rc('undo_action', 's3', { k: 'pc', cu: 'u3' }) };
+      // 7 an undo of a command the device never ran (called off first): no effect to undo, the command is failed and the undo applies
+      reset(); O.realSave.set.pc.push({ i: 'd9', k: 'drop', a: rm, d: d0, t: Date.now(), to: 'kid', by: 'ai' }, { i: 'u9', k: 'undo', a: 'd9', d: d0, t: Date.now() + 1, to: 'kid', by: 'ai' }); P.apply();
+      out.called = { plan: T.S().daily.t.slice(), pcN: !!sv.pcN.d9, drop: rc('change_plan', 'd9'), undo: rc('undo_action', 'd9', { k: 'pc', cu: 'u9' }) };
+      window.TAL_step = step0; out.rm = rm; return out; }, rsrc);
+    const J = JSON.stringify(r);
+    ok('#2806 a drop of a mission that is not in the plan: the device took it but nothing happened -> pcN, receipt failed (not applied)', r.dropNoop.pcA && !r.dropNoop.pcE && r.dropNoop.pcN && r.dropNoop.s === 'failed', J);
+    ok('#2806 a drop that changes the plan: pcE and applied', r.dropOk.pcE && !r.dropOk.pcN && !r.dropOk.plan.includes(r.rm) && r.dropOk.s === 'applied', J);
+    ok('#2806 a skip with no mission playing: nothing happened -> failed', r.skipNone.pcA && !r.skipNone.pcE && r.skipNone.s === 'failed', J);
+    ok('#2806 a skip still waiting for its safe moment is taken but NOT applied (stays seen)', r.wait.pend && r.wait.pcA && !r.wait.pcE && !r.wait.pcN && r.wait.s === 'seen', J);
+    ok('#2806 undo of a waiting skip: the skip is cancelled (never happens), the undo applies, the skip receipt fails', !r.cancel.pend && r.cancel.pcU && r.cancel.pcN && r.cancel.skip === 'failed' && r.cancel.undo === 'applied' && r.cancel.doneRm === 0, J);
+    ok('#2806 a fired skip: effect seen (pcE), applied; undo before the next mission puts his mission back (done 2 -> 0) and applies', r.fired.pcE && r.fired.done === 2 && r.fired.s === 'applied' && r.fired.back === 0 && r.fired.pcU && r.fired.undo === 'applied', J);
+    ok('#2806 an undo of a fired skip that is too late restores nothing: no pcU, undo failed (never applied with nothing restored)', !r.late.pcU && r.late.pcN && r.late.done !== 0 && r.late.undo === 'failed', J);
+    ok('#2806 a command called off before the device ran it: the plan is unchanged, the command fails, its undo applies', r.called.plan.includes(r.rm) && r.called.pcN && r.called.drop === 'failed' && r.called.undo === 'applied', J); }
   await playingNoRows(b, errs);
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('pday', res);

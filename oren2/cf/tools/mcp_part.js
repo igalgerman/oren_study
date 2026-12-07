@@ -70,11 +70,11 @@ async function mcpWrite(name,a,env,tokH,fid=MCP_FAM){if(!mcpHit('w'+tokH,+env.MC
   l.today={d:day,min:base+m,add:m,u:base,at:now};note='+'+m;rcptId=mcpRcpt(set,name,now,{g:now},prior);}
  else if(name==='undo_action'){/* #2806 exact undo of ONE earlier reversible action by its receipt id: puts back what was there; messages / reminders / reads cannot be undone */
   const id=typeof a.id==='string'?a.id:'',rc=set.rcpt&&typeof set.rcpt==='object'?set.rcpt:{},r=rc[id];if(!r||!/^[\w.:-]{1,40}$/.test(id))return mcpT('no such receipt',1);
-  if(r.un)return mcpT('already undone',1);if(r.s==='sent')return mcpT('not applied yet: the device has not taken it',1);
+  if(r.un)return mcpT('already undone',1);if(r.s==='sent')return mcpT('not applied yet: the device has not taken it',1);if(r.s==='failed')return mcpT('nothing to undo: it did not happen on the device',1);
   const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};let ex={u:id};
   if(r.a==='pause_today'){const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;if(!pv)return mcpT('nothing to undo: the pause is no longer open',1);l.today=pv.v;delete set.mcpPrev;ex.k='pause';}
   else if(r.a==='grant_time'){const u=set.mcpUndo&&set.mcpUndo[id];if(!u)return mcpT('nothing to put back',1);l.today=u.v;delete set.mcpUndo[id];ex.k='lim';ex.g=r.g;}
-  else if(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now'){const c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:'undo',a:r.c,d:day,t:now,to:'kid',by:'ai'};mcpPc(set,c);ex.k='pc';ex.c=r.c;}
+  else if(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now'){const c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:'undo',a:r.c,d:day,t:now,to:'kid',by:'ai'};mcpPc(set,c);ex.k='pc';ex.c=r.c;ex.cu=c.i;}
   else return mcpT('this action cannot be undone',1);
   r.un=now;note='undo '+r.a;rcptId=mcpRcpt(set,name,now,ex);}
  else if(name==='pause_today'||name==='resume_today'){const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
