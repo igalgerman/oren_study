@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // Missions control (today + template) and screen-time limits / lock screen.
 const L = require('./lib');
 const {chromium}=require('playwright');const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));

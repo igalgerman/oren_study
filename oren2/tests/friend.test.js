@@ -7,7 +7,7 @@ const { chromium } = require('playwright'); const sleep = L.sleep;
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
 (async () => {
-  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
+  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true;
     const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
     Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); });
@@ -196,7 +196,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await sleep(1500); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
   // closing and reopening, and skipping a day: a new page from that save (yesterday's path, two days ago) goes on at 1.2
   const json = await p.evaluate(() => { const sv = JSON.parse(localStorage.getItem('oren4-v1')); sv.daily.d = '2000-01-01'; return JSON.stringify(sv); });
-  const reopen = async (j, f) => { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(j => { try { localStorage.clear(); localStorage.setItem('oren4-v1', j); } catch (e) {} window.__fast = true; window.__noFamily = true;
+  const reopen = async (j, f) => { const c2 = await b.newContext(L.VIEWPORT); await L.fixedClock(c2); await c2.addInitScript(j => { try { localStorage.clear(); localStorage.setItem('oren4-v1', j); } catch (e) {} window.__fast = true; window.__noFamily = true;
       const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
       Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); }, j);
     const p2 = await c2.newPage(); const e2 = []; p2.on('pageerror', e => e2.push(e.message)); await p2.goto(L.URL); await L.noCoach(p2); const r = await p2.evaluate(f); await sleep(300); await c2.close(); return { r, e2 }; };

@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #617: parent -> kid commands (message, reminder, skip) are shown and taken ONLY on the kid's play device, never on the device where
 // the parent panel sent them; with two play devices, the one with the latest play heartbeat; the parent sees "נשלח…" -> "נועם שמע ✓".
 // Two devices through a fake /api/save: A = the kid's laptop (playing), B = the parent's phone (panel open; the kid also played on it today).

@@ -117,7 +117,7 @@ function fakeD1() {
     D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('mid', 'mid00000', t0 - 20 * 864e5, 0, 1, JSON.stringify([{ k: 'tap', t: t0 - 20 * 864e5 }]));
     D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('yr', 'yr000000', t0 - 366 * 864e5, 0, 1, JSON.stringify([{ k: 'tap', t: t0 - 366 * 864e5 }]));
     D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('half', 'half0000', t0 - 200 * 864e5, 0, 1, JSON.stringify([{ k: 'tap', t: t0 - 200 * 864e5 }]));
-    const s30 = await (await f('/api/log/summary?days=30', H)).json();
+    const s30 = await (async () => { const real = Date.now; Date.now = () => real() + 2 * 36e5; try { return await (await f('/api/log/summary?days=30', H)).json(); } finally { Date.now = real; } })();   // #2623 the prune is hourly now: the clock is 2 h on
     ok('#641 prune: raw events older than 365 days are deleted, newer ones (20, 31, 200 days) kept', !rows().some(x => x.fam === 'yr') && ['old', 'mid', 'half'].every(k => rows().some(x => x.fam === k)) && s30.days.length === 2, JSON.stringify(rows().map(x => x.fam)));
     D1.db.exec('DELETE FROM evlog'); }
   // #641 raw read with paging and filters: /api/log/raw?from&to&sid&k&n&after|before (admin key only)
@@ -137,6 +137,17 @@ function fakeD1() {
     ok('#641 raw filters: sid and kind', (await raw(Q + '&sid=sessb000')).ev.map(e => e.i).join() === '4,5,6' && (await raw(Q + '&k=ss')).ev.map(e => e.i).join() === '1,4', '');
     const n1 = await raw('n=2'), n2 = await raw('n=2&before=' + encodeURIComponent(n1.next || ''));
     ok('#641 raw without from: newest first, before= gives the older page', n1.ev.map(e => e.i).join() === '90000,6' && n2.ev.map(e => e.i).join() === '5,4', JSON.stringify({ n1, n2 }));
+    // #2623 rows_read: the window query must not scan the table from id 1 (13-15 rows read per row returned in production)
+    { const L0 = D1.log.length; await raw(Q + '&n=3');
+      const sel = D1.log.slice(L0).filter(x => /FROM evlog/.test(x) && /at>=\?/.test(x));
+      const plan = q => D1.db.prepare('EXPLAIN QUERY PLAN ' + q).all(...(q.match(/\?/g) || []).map(() => 1)).map(r => r.detail).join(' | ');
+      const first = sel.find(x => /LIMIT 1/.test(x)), page = sel.find(x => /LIMIT 100/.test(x));
+      ok('#2623 raw window: first id comes from the at index (1 row), the page starts at that id, no full scan', !!first && !!page && /evlog_at/.test(plan(first)) && /id>=\?/.test(page) && /PRIMARY KEY/.test(plan(page)) && !/TEMP B-TREE/.test(plan(page)) && !/SCAN evlog(?! USING)/.test(plan(page)) && !/SCAN evlog(?! USING)/.test(plan(first)), JSON.stringify({ first: first && plan(first), page: page && plan(page) }));
+      const L1 = D1.log.length; await f('/api/log/summary?days=7', H);
+      const sm = D1.log.slice(L1).filter(x => /FROM evlog/.test(x) && /at>=\?/.test(x));
+      ok('#2623 summary uses the at index', sm.length > 0 && sm.every(x => /evlog_at/.test(plan(x))), JSON.stringify(sm.map(plan)));
+      const L2 = D1.log.length; await f('/api/log/summary?days=7', H); await f('/api/log/summary?days=7', H);
+      ok('#2623 GET routes do not run the prune delete every call (throttled to hourly)', D1.log.slice(L2).filter(x => /^DELETE FROM evlog/.test(x)).length === 0); }
     D1.db.exec('DELETE FROM evlog'); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
   { const E = (i, k, x) => ({ i, t: t0 + i * 1000, k, ...(x || {}) }), cnt = async sid => ((await (await f('/api/log/raw?sid=' + sid, H)).json()).ev || []);
@@ -206,7 +217,7 @@ function fakeD1() {
   const BASE = 'http://localhost:' + srv.address().port;
   const summary = async (raw) => (await fetch(BASE + '/api/log/summary?days=1&all=1' + (raw ? '&raw=' + raw : ''), H)).json();
   const b = await chromium.launch();
-  const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
+  const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */ await ctx.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.TAL_noHome = true; });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(BASE + '/'); await p.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(p);
   await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.playLevel(O.ALLLV[0]); }); await sleep(400);

@@ -6,7 +6,7 @@ const L = require('./lib');
 const { chromium } = require('playwright');
 (async () => {
   const out = []; const ok = (c, m, info) => out.push((c ? 'PASS ' : 'FAIL ') + m + (c || info == null ? '' : ' — ' + info));
-  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
+  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
   const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.goto(L.URL); await L.noCoach(page);

@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #352: parent panel "playing now · N min (from HH:MM)" with one stop button; the "today" card never says "hasn't played" after play.
 // Two devices through a fake /api/save: A = the kid's device (desktop), B = the parent's phone (390x844).
 const L = require('./lib');

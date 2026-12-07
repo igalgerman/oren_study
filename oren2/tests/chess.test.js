@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // Chess club pack (chess.js): legal moves (perft), puzzles verified, every activity played through, a game vs the gentle bot.
 // Usage: node tests/chess.test.js [desktop|phone]     SHOTS=<dir> saves screenshots there.
 // Before integration the pack files are injected into the built page; after integration they are already in it.

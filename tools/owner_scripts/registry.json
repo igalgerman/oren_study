@@ -265,6 +265,15 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-07T05:50:00Z"
+  },
+  {
+   "id": "2634",
+   "file": "2634_app_token.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-06T22:10:00Z"
   }
  ]
 }
