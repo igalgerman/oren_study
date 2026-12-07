@@ -47,6 +47,15 @@ def is_groom_title(title):
     """#2734: True for the grooming task this module files (labels and comments only, no code, so DONE without a PR is a normal end)."""
     return str(title or "").startswith(GROOM_PREFIX)
 
+HEALTH_PREFIX = "Health regression:"
+
+def is_health_regression_with_finding(title, res):
+    """#2738: True for a health-regression issue whose worker ended `RESULT: DONE <finding>` (a written reason) with no PR: the finding says the metric
+    is as expected, so the orchestrator checks and closes it. The runner never closes it itself; a bare DONE has no finding and still blocks."""
+    t = str(res or "").strip()
+    if not str(title or "").startswith(HEALTH_PREFIX) or not t.startswith("RESULT: DONE"): return False
+    return bool(t[len("RESULT: DONE"):].strip(" :-\t"))
+
 BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget is going unused while fewer issues are ready than lanes are free.\n\n"
         "Do: groom the backlog so more issues are ready-for-agent. Read the open issues that are not ready (needs-triage, needs-info, no Acceptance, no lane) and for each "
         "give a P-level, an Acceptance list and a lane yourself, and write each Acceptance list in the issue BODY under '## Acceptance' (a comment is not read: the runner refuses the issue); batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane "

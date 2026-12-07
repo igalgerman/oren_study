@@ -64,8 +64,19 @@ print("test_findwork: ok")
 assert F.is_groom_title("Find work: groom the backlog (2026-12-07 12:00)") and not F.is_groom_title("Fix the map") and not F.is_groom_title(None)
 assert F.GROOM_PREFIX == "Find work: groom"
 _rs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py"), encoding="utf-8").read(); _k = _rs.index("worker said DONE but no open PR")
-assert "is_groom_title" in _rs[_k - 700:_k], "runner: the grooming task is closed before the Blocked line"
+assert "is_groom_title" in _rs[_k - 1300:_k], "runner: the grooming task is closed before the Blocked line"
 assert "worker said DONE but no open PR" in _rs[_k:_k + 100], "other issues still block"
 # the task text: the Acceptance list goes into the issue body (a comment is not read)
 assert "under '## Acceptance'" in F.BODY and "comment is not read" in F.BODY
 print("ok #2734 grooming task without a PR")
+
+# --- #2738: a health-regression DONE with a finding and no PR goes to the orchestrator (not STUCK); other DONE-without-PR still blocks
+H = "Health regression: F4 issue to merge, median 24 h (min) (drift)"
+assert F.is_health_regression_with_finding(H, "RESULT: DONE no PR needed: shown as expected, drift is one slow day")
+assert not F.is_health_regression_with_finding(H, "RESULT: DONE"), "no finding"
+assert not F.is_health_regression_with_finding(H, "RESULT: STUCK x")
+assert not F.is_health_regression_with_finding("Fix the map", "RESULT: DONE no PR needed")
+assert not F.is_health_regression_with_finding(None, None)
+_h = _rs.index("is_health_regression_with_finding"); _blk = _rs[_h:_rs.index("worker said DONE but no open PR")]
+assert "tell_orchestrator" in _blk and "needs-orchestrator" in _blk and '"issue", "close"' not in _blk, "runner: tells the orchestrator, never closes"
+print("ok #2738 health regression without a PR")
