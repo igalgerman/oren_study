@@ -919,7 +919,7 @@ def starve_tick(now=None):
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now), blocking=rs.get("issue") if R.remote_paused(rs, now) else None)
+        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None)
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"starve tick failed: {e!r}")
@@ -2066,6 +2066,7 @@ def sos_tick(rts, now=None):
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     c = R.stall_counts(issues, refuse_unreadable(R.stall_refuse()))     # #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
+    c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
     sf = R.RUNS / "sos.json"
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
     try: st = json.loads(sf.read_text(encoding="utf-8"))
