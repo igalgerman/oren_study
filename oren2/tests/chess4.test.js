@@ -21,7 +21,7 @@ ok('6 bot levels', E.BOT_MAX === 6);
   ok('level up after 2 wins (1 win is not enough), the counts start again', one === 1 && z.gl === 2 && z.gw === 0 && z.gls === 0, JSON.stringify(z)); }
 { let z = { gl: 3 }; z = LA(z, 'lose'); const two = z.gl; z = LA(z, 'lose');
   ok('level down after 2 losses (1 is not enough, #2686)', two === 3 && z.gl === 2 && z.gls === 0, JSON.stringify(z)); }
-ok('a draw changes nothing', JSON.stringify(LA({ gl: 4, gw: 1, gls: 2 }, 'draw')) === JSON.stringify({ gl: 4, gw: 1, gls: 2 }));
+ok('a draw changes nothing', JSON.stringify(LA({ gl: 4, gw: 1, gls: 1 }, 'draw')) === JSON.stringify({ gl: 4, gw: 1, gls: 1 }));
 { let z = { gl: 6 }; for (let k = 0; k < 6; k++) z = LA(z, 'win'); let y = { gl: 1 }; for (let k = 0; k < 9; k++) y = LA(y, 'lose');
   ok('the level stays between 1 and 6', z.gl === 6 && y.gl === 1, JSON.stringify([z, y])); }
 ok('an old save (level 0 or missing) starts at level 1', LA({}, 'draw').gl === 1 && LA(undefined, 'win').gl === 1);
@@ -177,6 +177,15 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('two players: the kid\'s mate ends the game with "you won", recorded', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('נִצַּחְתָּ') && (window.TAL.S().tl['chess-duo'] || {}).n >= 1));
 
+  // #2686 K1: a game against the friend also ends by itself as a draw after 30 moves each (a saved game at move 58, one more move each)
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; const z = window.CHESS.ST(); z.rs = { fen: 'k7/8/8/8/8/8/P7/K7 w - -', n: 58 }; window.TAL.ACT['chess-play'].run(() => {}); }); await L.sleep(150);
+  await p.evaluate(() => { const b = document.querySelector('#sTal .czresume button'); if (b) b.click(); }); await L.sleep(150);
+  ok('the friend game: the limit is 60 plies', await p.evaluate(() => window.CHESS.GAME_MAX_PLY === 60));
+  await p.evaluate(() => { const C = window.CHESS, E = C.ENG, c = C.cur; c.play(E.legal(c.pos).find(m => E.sqName(m.f) === 'a1' && E.sqName(m.t) === 'b1')); });
+  for (let k = 0; k < 60 && !(await ovOpen()); k++) { if (await p.evaluate(() => !!(window.CHESS.cur && window.CHESS.cur.best))) await p.evaluate(() => window.CHESS.solve()); await L.sleep(80); }
+  ok('the friend game: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
+
   // two players: a game cannot drag on, after 30 moves each it ends as a draw (K1 #2585)
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-duo'].run(() => {}); }); await L.sleep(150);
   await p.evaluate(() => { const C = window.CHESS, c = C.cur, sq = C.ENG.sqOf; for (let k = 0; k < 15; k++) for (const [a, z] of [['g1', 'f3'], ['g8', 'f6'], ['f3', 'g1'], ['f6', 'g8']]) { c.tap(sq(a)); c.tap(sq(z)); } });
@@ -199,7 +208,6 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   await shot('level-up');
   const l1 = await game('lose'); const l2 = await game('lose');
   ok('level: 1 loss keeps it, the 2nd goes down (positive words on the card, #2686)', l1.gl === 2 && l2.gl === 1 && l2.sub.includes('בְּנַחַת') && l2.sub.includes('הֶחָבֵר נִצֵּחַ'), JSON.stringify([l1.gl, l2.gl]));
-  await p.evaluate(() => { const z = window.CHESS.ST(); z.gls = 0; });
   ok('the friend plays at the saved level (level 6 = the strongest)', await p.evaluate(async () => { window.CHESS.ST().gl = 6; window.TAL.ACT['chess-play'].run(() => {}); document.querySelector('#sTal .czstart button').click(); const l = window.CHESS.cur.lvl; window.CHESS.ST().gl = 1; return l === 6; }));
   await p.evaluate(() => { window.CHESS.ST().gl = 2; });
 
