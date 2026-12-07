@@ -174,6 +174,8 @@ control_error_patterns = ["limit reached", "usage limit", "rate.?limit", "overlo
 # #872 owner console mirror (console_mirror.py): open questions + notices go to the console API (D1, #869) on watchdog ticks (changed, and at least every 10 min).
 # keys + url: ~/.oren/console.json {"url", "push_key", "read_key"} (outside the repo). console_answers = false: mirror only (shadow, the way back); true (#971): new D1 answers are pulled into qwin.answer and a chat answer needs the card's 10 min undo.
 console_answers = true
+# #2562 (prerequisite of #875): the owner question page on the PC. false = no local page, no question-* window, no PC phone push (qwin.answer and owner_q.py still work). The daily usage line prints "question page answers N (last 24 h)".
+ask_page = true
 console_project = "oren"
 # #887 console messages (console.py): the owner's confirmed new tasks / notes to the inspector from the chat. false = shadow (queued rows wait,
 # nothing is sent to any session); true = delivered with hc send (a project without `inbox` below gets its issue created, label needs-triage).

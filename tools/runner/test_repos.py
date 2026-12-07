@@ -158,6 +158,7 @@ print("ok #792 ghcache: one query, keys per repo, calls per repo")
 
 # ---- runner: full Closes ref in the worker prompts, merge in the PR's repo gated by GAME `tests`
 import runner as RU
+RU.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 assert RU.fixes_ref(7) == f"{I}#7" and f"Fixes {I}#7" in RU.remote_worker_prompt(7, "pack") and f"Fixes {I}#m" in RU.remote_worker_prompt(7, "pack")
 assert f"Closes {I}#7" in RU.worker_prompt(7, "pack") and "Closes #7" not in RU.worker_prompt(7, "pack")
 g0 = repos.GAME; repos.GAME = ""

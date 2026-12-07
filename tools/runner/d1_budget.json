@@ -29,6 +29,7 @@
   "control_tick": 0,
   "credit_watch_tick": 0,
   "cutover_watch_tick": 0,
+  "d1_meter_tick": 0,
   "deploy_watch_tick": 0,
   "desks_tick": 0,
   "digest_tick": 0,

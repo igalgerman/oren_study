@@ -654,7 +654,8 @@ TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/mer
 def tier_r_path(path):
     """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
     p = (path or "").replace("\\", "/")
-    return p.startswith(TIER_R_PATHS) or "secret" in p.lower()
+    import owner_areas      # #2644: stable release, hardware, outward sends, the three-repos cutover are owner-only too
+    return p.startswith(TIER_R_PATHS) or "secret" in p.lower() or owner_areas.path_area(p) is not None
 
 # #1945: the ONE exception to the workflow Tier R path: a patch whose every changed line is a timeout-minutes / retry cap with a number
 RE_CAP_LINE = re.compile(r"^\s*(timeout-minutes|max[-_]attempts|retries|retry[-_]count|attempts)\s*:\s*\d+\s*(#.*)?$", re.I)
@@ -801,9 +802,11 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         st = MERGE_OK(pr, head, pr_issues(body))
         if st == "error": return "cannot read the owner gate of PR #%s (merge-OK)" % pr
         allow = st == "open"
-        if not allow and AUTO_OK(pr, head, d): allow = True  # #1910: PASS + green CI + no owner reason: no owner card
+        if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = True
+    elif merge_rules_where_pc() and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
+        return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
@@ -814,7 +817,7 @@ def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
     return bool(checks) and all((c.get("bucket") or "") in ("pass", "skipping") for c in checks)
 
-def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
+def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
     """#1349: with green checks post the merge-OK question for this head (owner_q.post de-dups: once per head). Called when the wait starts
     AND on every pass while the head is held, so checks that turn green later still get their question. Never raises (a failed read = no post now)."""
     import merge_ok
@@ -826,7 +829,7 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None):
         cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
     except (ValueError, AttributeError, TypeError): return False
     verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
-    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr))   # #1389: open PR at this head, read now; #1252: one per head
+    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why)   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
     return True
 def merge_ok_sweep(prs, post=None, issue_labels=None):
     """#1769: post the merge-OK card for the CURRENT head of every open Tier R PR (label no-automerge / owner-merge, own, issue or path) that is
@@ -872,6 +875,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         mark.write_text(code, encoding="utf-8")
         res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE), str(MAIN_CHECKOUT),
                            name=f"approver-{pr}", model="opus", effort="medium")
+        import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if res.get("ok") else None      # #2644: the approver run logs model + effort
         if not res.get("ok"): log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
         return bool(res.get("ok"))
     except Exception as e:
@@ -907,6 +911,84 @@ class MergeOkUpdated(Exception):
     """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
     def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
 
+def record_review(pr, head, plan, kind, verdict_kind):
+    """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
+    try:
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS)
+    except Exception: pass
+
+def _review_ok(pr, sha):
+    import review_log; return review_log.opus_pass(pr, sha, RUNS)
+REVIEW_OK = _review_ok          # tests swap in a fake (#2644)
+
+def _approved_for(pr, sha, issues):
+    """#2644: True when this runner's own approver run approved exactly this head (the one-time code in its marker; one PR read, only when a marker exists)."""
+    import approver
+    try:
+        code = _approver_code(pr, sha, issues)
+        if not code: return False
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        return approver.approval_state(pr, sha, cs, code, _trusted) == "approved"
+    except (ValueError, AttributeError, TypeError, KeyError): return False
+
+def model_gate_cleared(pr, sha, issues):
+    """#2644: the head may merge without the owner on the review side: an Opus medium+ review PASS on exactly this head (read from the review log) OR the Opus approver approved it."""
+    return bool(REVIEW_OK(pr, sha)) or _approved_for(pr, sha, issues)
+
+def merged_head(pr, fallback):
+    """#2644: the head that really merged (a main-sync moves it past the reviewed sha): the PR's head now, else the reviewed one. Never raises."""
+    try:
+        h = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid")[1], "headRefOid")
+        return h if re.fullmatch(r"[0-9a-f]{40}", h or "") else fallback
+    except Exception: return fallback
+
+def merged_by_kind(pr, sha, issues):
+    """#2644 daily count: 'owner' (an owner card was answered), 'approver' (the Opus approver cleared a non-Opus review) or 'auto'. Never raises."""
+    try:
+        if not pr or not sha: return "auto"
+        if MERGE_OK(pr, sha, issues) == "open": return "owner"
+        return "auto" if REVIEW_OK(pr, sha) else "approver" if _approved_for(pr, sha, issues) else "auto"
+    except Exception: return "auto"
+
+APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
+APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
+APPROVER_WHY_HE = {"rejected": "הבודק העצמאי (Opus) דחה את השינוי", "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
+                   "no answer": "הבודק העצמאי (Opus) לא ענה"}
+
+def _approver_stuck(pr, sha, issues, now=None):
+    """#2644 (review fix): why the Opus approver will NOT clear this head by itself: 'rejected' (it posted REJECT for exactly this head), 'not started'
+    (a marker with its code but no approver row in the review log after APPROVER_START_MIN: remote.start failed, never retried) or 'no answer'
+    (started, silent after APPROVER_ANSWER_MIN). '' = still waiting (or no approver run of ours). Never raises."""
+    import approver, review_log
+    try:
+        code = _approver_code(pr, sha, issues)
+        if not code: return ""
+        age = (now or time.time()) - _approver_mark(pr, sha, issues).stat().st_mtime
+        if not any(r.get("pr") == int(pr) and r.get("head") == sha and r.get("kind") == "approver" for r in review_log.rows(RUNS)):
+            return "not started" if age >= APPROVER_START_MIN * 60 else ""
+        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments")[1] or "{}").get("comments", [])
+        st = approver.approval_state(pr, sha, cs, code, _trusted)
+        if st == "rejected": return "rejected"
+        return "no answer" if st == "none" and age >= APPROVER_ANSWER_MIN * 60 else ""
+    except Exception: return ""
+APPROVER_STUCK = _approver_stuck          # tests swap in a fake (#2644)
+
+def model_gate_wait(pr, sha, d, issues, log=None):
+    """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
+    approver (#1607, logs model + effort) looks at it first. Cleared -> returns. Else start the approver (once per head); an owner-only reason makes it the owner's card
+    (with the area named). Raises MergeOkWaiting(model=True): held for this head, released by the review log or the approval, no card posted for the approver wait."""
+    if model_gate_cleared(pr, sha, issues) or MERGE_OK(pr, sha, issues) == "open": return     # the owner's OK on the card below also clears it (as in merge_block)
+    APPROVER_ASK(pr, sha, issues, d, log)
+    stuck = APPROVER_STUCK(pr, sha, issues)
+    if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
+        log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
+    if not _approver_code(pr, sha, issues):                              # the approver may not decide this one: the owner does, with the reason on the card
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
+        raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
+    raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
+
 def merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
@@ -919,15 +1001,17 @@ def merge_ok_wait(pr, sha, log=None, update=None):
         raise GateUnreadable("cannot read PR labels for the merge-OK (%s)" % unreadable_cause(out, rc))
     d["labels"], bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390
     if bad: raise GateUnreadable(bad)
-    if not merge_ok.owner_labels(d.get("labels")): return
     issues = pr_issues(d.get("body"))
+    if not merge_ok.owner_labels(d.get("labels")):
+        if merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log)     # #2644: Opus medium+ review on this head, or the Opus approver first
+        return
     st = MERGE_OK(pr, sha, issues)
     if st == "open": return
     if st == "error": raise MergeOkWaiting("cannot read the owner gate of PR #%s (merge-OK)" % pr, pr=pr, sha=sha, issues=issues, unreadable=True)
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
-    if AUTO_OK(pr, sha, d): return                               # #1910: PASS + green CI + no owner reason: no card, no approver
+    if AUTO_OK(pr, sha, d) and model_gate_cleared(pr, sha, issues): return   # #2644: and an Opus medium+ review on this head; #1910: PASS + green CI + no owner reason: no card, no approver
     if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
     APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
@@ -2579,7 +2663,7 @@ def merge_ok_hold(n, e):
     the head moves or the gate changes. An unreadable gate is not held (it stays the #908 retry). -> held?"""
     if e.unreadable or not e.sha or not CFG.get("merge_ok_hold", True): return False
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
-    _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n]}), encoding="utf-8")
+    _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n], "model": bool(getattr(e, "model", False))}), encoding="utf-8")
     return True
 
 def settle_waiting(n, base, resumed, fixed, why="waiting"):
@@ -2619,6 +2703,11 @@ def held_merge_ok(n, info, gate=None):
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    if h.get("model"):                                       # #2644: waits for the Opus approver, no owner card; released by an Opus review on the head or the approval
+        if model_gate_cleared(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False
+        if APPROVER_STUCK(h.get("pr"), h.get("sha"), h.get("issues") or [n]):   # rejected / start failed / no answer: drop the hold; the merge step posts the owner card (model_gate_wait)
+            f.unlink(missing_ok=True); return False
+        return True
     st = (gate or MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
     if st == "closed":
         MERGE_OK_POST(h.get("pr"), h.get("sha"), h.get("issues") or [n])     # #1349: checks that turned green after the hold started
@@ -2841,11 +2930,15 @@ def pythonw(exe=None, exists=None):
 class GateUnreadable(Exception):
     """#908: the owner gate could not be read (GitHub slow under load): not the issue's fault, the merge step retries next pass."""
 
+def merge_rules_where_pc():
+    """#2644: the review log lives on the runner's machine; with merge_where = actions the merge workflow cannot read it, so the gate is the runner's alone."""
+    import merge_rules; return merge_rules.where(CFG) == "pc"
+
 class MergeOkWaiting(GateUnreadable):
     """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, never BLOCKED.
     #1259: a readable wait is held for that head (merge_ok_hold); only an unreadable gate is retried next pass."""
-    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False):
-        super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable = pr, sha, list(issues), unreadable
+    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False, model=False):
+        super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable, self.model = pr, sha, list(issues), unreadable, model   # #2644 model: waits for the Opus approver, not the owner
 
 def is_transient(e):
     """#284: a gh/git call that timed out under load is not the issue's fault: retry next pass, never BLOCK. #908: so is an unreadable owner gate."""
@@ -4181,6 +4274,9 @@ def mech_update(pr, br, log=None):
                     import merge_ok
                     if merge_ok.carry(pr, old_head, new): log_to(log, f"[runner] #1784 #{pr}: main merged forward, PR files unchanged: merge-OK of {old_head[:7]} carries to {new[:7]}")
             except Exception as e: log_to(log, f"[runner] #1784 #{pr}: carry skipped ({e!r})")
+        if new and not rc and old_head:
+            try: import review_log; review_log.carry(pr, old_head, new, RUNS)      # #2644: a main-only merge keeps the Opus review of the old head
+            except Exception: pass
         line = f"#{pr}: " + ("merged main + rebuilt, pushed " + new[:7] if new else "conflict in another file, to the resolver" if rc == 2 else "up to date" if not rc else f"failed ({rc}): {out.splitlines()[0][:120] if out else ''}")
         log_to(log, "[runner] #840 " + line)
         if new: gh("pr", "comment", str(pr), "--body", "Runner: merged main + rebuilt (no model, #840).", log=log)
@@ -4260,6 +4356,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
                 disable_auto(pr, log)
                 return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
             log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
+            try: import review_log; review_log.carry(pr, sha, cur, RUNS)      # #2644
+            except Exception: pass
             sha = cur
         timeout_s = int(CFG.get("ci_timeout_minutes", 60)) * 60
         res = ci_merge(get_checks, rerun, merge, time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
@@ -4657,10 +4755,11 @@ def process_locked(issue, where="local"):
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
+            ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0 if has_points(red0) else latest_fix_verdict(pr) or f"VERDICT: FIX {FIX_PLACEHOLDER} #{pr}"    # #2618: the placeholder holds no point: remote_fix reads the failing checks, or no round
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
-                rv = verdict = pc
+                rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
             elif (api := api_review(n, pr, red, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
                 rv, verdict = api
@@ -4669,10 +4768,12 @@ def process_locked(issue, where="local"):
                 rv, verdict = remote_review(n, pr, red, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
                                             task=remote_review_prompt(n, pr, red, plan), backoff=time.sleep)
             else:
+                ran = {"model": rm, "effort": reff}
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, red), wt, READ_TOOLS,
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
+            if not (rnd == 1 and step == "fix"): record_review(pr, reviewed["sha"], ran, "review", kind)      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -4771,6 +4872,7 @@ def process_locked(issue, where="local"):
                                         ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
+            record_review(pr, new, plan, "rereview", kind_)          # #2644: re-reviews log model + effort too
             if kind_ == "notes":
                 if not plan["polish"]: post_polish(n, lane, pr, text_)
                 post_decided(n, pr, text_)
@@ -4793,7 +4895,7 @@ def process_locked(issue, where="local"):
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
         with FileLock("integrate", wait=True, note=f"#{n} deploy"):
-            stat(n, lane, "merged", **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
+            stat(n, lane, "merged", by=merged_by_kind(pr, merged_head(pr, reviewed.get("sha")), [n]), **pr_size(json.dumps(remote.find_pr(n, run=run, state="all", fields="number,files") or {})))   # #717: PR size for the models audit
             dep = deploy_main(log) if CFG.get("ci_merge", True) and find_pr_merged(n, started) else deploy_text(log)
         log_runner_fix(n, lane, issue["labels"], started)                # #1137
         pre = start_pregen(log) if dep.startswith("deployed") else ""    # #175: after the lock, in the background; #301: never blocks

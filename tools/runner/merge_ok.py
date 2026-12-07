@@ -44,11 +44,20 @@ def refusal_hint(why):
 def is_merge_ok(text):
     return (text or "").lstrip().startswith(PREFIX)
 
-def question(pr, head, title, verdict, repo):
+def card_reason(pr):
+    """#2644: the plain Hebrew area (owner_areas) why this PR is the owner's, read from its files and labels now; never raises ('' = unknown)."""
+    try:
+        import json, runner as R, owner_areas, merge_rules
+        files, pt = R._approver_files(pr)
+        labels = (json.loads(R.gh("pr", "view", str(pr), "--json", "labels")[1] or "{}").get("labels")) or []
+        return owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
+    except Exception: return ""
+
+def question(pr, head, title, verdict, repo, why=""):
     """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the options), then the link and the machine marker of the head."""
     v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()[:120]
     t = re.sub(r"\s+", " ", title or "").strip()[:100]
-    return (f"{PREFIX}: PR #{pr} - {t}. בדיקה עצמאית: {v}. 1) {OK} 2) {LATER}\n"
+    return (f"{PREFIX}: PR #{pr} - {t}. בדיקה עצמאית: {v}.{(' אצלך כי: ' + re.sub(r'\s+', ' ', why).strip()[:120] + '.') if why else ''} 1) {OK} 2) {LATER}\n"
             f"https://github.com/{repo}/pull/{pr}\nmerge-ok PR #{pr} head {head}")
 
 CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer back with this suffix (#803); qwin.chat_answer allows only the two options here
@@ -208,20 +217,20 @@ def old_head_cards(pr, head, cs, carried):
         if mk and mk[0] == pr and mk[1] not in keep: out.append((q["key"], mk[1]))
     return out
 
-def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None):
+def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, existing=None, retire=None, why=None):
     """Post the merge-ok question once per (PR, head). The caller calls this ONLY with a review PASS on `head` and green tests.
     #1252: nothing is posted when a question with the same PR and head marker already exists (open or answered, posted or queued), whatever its wording.
     #1389: nothing is posted unless the PR is open and its head is `head`, read now (`live`: () -> (state, head)|None; default reads GitHub).
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
-    why = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)
-    if why is None: return None
-    if why: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why}"); return ""
+    stale = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)     # #2644: its own name, so the card's `why` reaches the card
+    if stale is None: return None
+    if stale: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {stale}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
-        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire)
+        return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why)
 
-def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire):
+def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why=None):
     import owner_q as OQ
     cs = existing() if callable(existing) else (OQ.question_comments() if existing is None else existing)
     if cs is None: return None
@@ -235,7 +244,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
     for key, oh in old_head_cards(pr, head, cs, carry_map()):       # #1957: the head moved: the card of the old head leaves the list now (an answer to it never counts), ONE card stays: this head's
         try: (retire or (lambda k, t: OQ.mark_answered(k, t)))(key, f"retired: PR #{pr} has a new head")
         except Exception: pass
-    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo), gates=tuple(issues))
+    r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, card_reason(pr) if why is None and post is None else (why or "")), gates=tuple(issues))   # #2644: the card names the area
     if r is not None:                                               # posted or queued: remember it so no other wording or caller asks again
         s = OQ._state(); s.setdefault("merge_ok", {})[rec] = r or "posted"; s["merge_ok"] = dict(list(s["merge_ok"].items())[-200:]); OQ._save(s)
     return r

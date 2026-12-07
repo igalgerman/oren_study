@@ -66,8 +66,16 @@ def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""
 
 def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
 
+def _d1_tick():
+    """#2623: the hourly D1 rows_read gate reads its old state (last tick, levels sent today) and still alarms a new level."""
+    M = m("d1_meter"); (RUNS / M.TOKEN_FILE).write_text("t", encoding="utf-8"); sent = []
+    r = m("d1_meter_tick").tick(now=NOW, state_file=RUNS / "d1_meter_tick.json", alarm=lambda *a, **k: sent.append(a[1]), read=lambda: (4_000_000, 0), token_home=RUNS)
+    assert r["ok"] and sent == ["d1-75"], (r, sent)
+
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _review_log():
+    R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
 def _owner_task():
     O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
@@ -191,6 +199,7 @@ STATE_FILES = {
     "qwin_flags.json": lambda: m("qwin").st_flag("x"),
     "qwin_nopush.json": lambda: m("qwin").nopush(),
     "qwin_paged.json": lambda: m("qwin").paged(),
+    "qwin_page_answers.json": lambda: m("qwin").page_answers(NOW, runs=RUNS),
     "remote.json": _remote,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
@@ -217,7 +226,9 @@ STATE_FILES = {
     "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
+    "d1_meter_tick.json": _d1_tick,
     "sos_starts.json": lambda: m("sos").starts(RUNS),
+    "review_log.jsonl": _review_log,
     "owner_task.json": _owner_task,
 }
 

@@ -75,6 +75,7 @@ R.ISSUE_LABELS = lambda n, log=None: ISSUE_L.get(n, [])
 R.GATE = lambda n: "none"
 R.MERGE_OK = lambda pr, head, issues: "closed"
 R.APPROVER_OK = lambda *a, **k: False
+R.REVIEW_OK = lambda *a, **k: True          # #2644: the Opus-review log is tested in test_automerge_gate.py
 R.AUTO_OK = lambda *a, **k: False          # #1910: the old Tier R tests below run with the no-card rule off; the new rule is tested at the end
 MG.merge_where = lambda: "actions"
 merges = lambda: [a for a in calls if a[:2] == ("pr", "merge")]

@@ -979,6 +979,7 @@ def _slow_ci(labels, exempt=True):
         return 0, ""
     saved = (RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0])
     RN.gh, RN.run, RN.time.sleep = g, (lambda *a, **k: (0, "")), (lambda s: None)
+    RN.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
     RN.remote.pr_where = lambda n, run=None, state="open", repo=None: (251, "lane/5", RN.REPO)
     RN.MERGE_OK = lambda pr, head, issues: "none"
     RN.MERGE_OK_POST = lambda pr, sha, issues, title, log: posted.append(pr)

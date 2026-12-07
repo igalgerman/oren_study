@@ -44,9 +44,12 @@ def http(method, url, key, body=None):
         with urllib.request.urlopen(req, timeout=HTTP_S) as r: return r.status, json.loads(r.read().decode("utf-8") or "{}")
     except urllib.error.HTTPError as e:
         raw = ""
-        try: raw = e.read().decode("utf-8", "replace"); return e.code, json.loads(raw or "{}")
+        try:
+            raw = e.read().decode("utf-8", "replace")
+            if e.code >= 500: log(f"HTTP {e.code} {method} {url.split('?')[0].rsplit('/', 1)[-1]} at {time.strftime('%Y-%m-%d %H:%M:%S')}: {' '.join(raw.replace(key, '***').split())[:200]}")   # #2623: the body (200 chars, a status text, no data) tells D1 over the limit from a redeploy
+            return e.code, json.loads(raw or "{}")
         except Exception:                       # #1323: a non-JSON error body (e.g. Cloudflare text) is logged short, never with the key
-            log(f"HTTP {e.code} {method} {url.split('?')[0].rsplit('/', 1)[-1]}: {' '.join(raw.replace(key, '***').split())[:80]}")
+            if e.code < 500: log(f"HTTP {e.code} {method} {url.split('?')[0].rsplit('/', 1)[-1]}: {' '.join(raw.replace(key, '***').split())[:200]}")
             return e.code, {}
     except Exception: return 0, {}
 

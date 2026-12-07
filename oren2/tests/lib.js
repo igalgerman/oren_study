@@ -56,6 +56,11 @@ const variant = process.argv[2] || 'desktop';
 const VIEWPORT = variant === 'phone' ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: { width: 1366, height: 768 } };
 module.exports = { prodLogHits: () => PROD_LOG_HITS.slice(), prodLogClear: () => { PROD_LOG_HITS.length = 0; }, ROOT, TMP, PAGE, URL: 'file://' + PAGE, SHOTDIR, wrap, sleep, shot, finish, variant, VIEWPORT };
 // the pointing guide (coach marks), the first-time home tour and the place intros can cover dialogs mid-test; switch them off once the page is up
+/* #2661 fixed clock: pins the page's calendar day (default 2031-01-03, not a #685 ask-break day: dayNum % 3 != 0) at TEST_HOUR:00; it still ticks.
+   A test that reads the date or walks the day's path uses this on its context/page (oren2/ci/check_bare_date.py fails on a bare Date() without it). */
+module.exports.fixedClock = async (x, day = '2031-01-03') => { const [y, m, d] = day.split('-').map(Number);
+  await x.addInitScript(([y, m, d, h]) => { const D = Date, off = new D(y, m - 1, d, h, 0, 0).getTime() - D.now();
+    const F = function (...a) { return a.length ? new D(...a) : new D(D.now() + off); }; F.prototype = D.prototype; F.UTC = D.UTC; F.parse = D.parse; F.now = () => D.now() + off; window.Date = F; }, [y, m, d, +(process.env.TEST_HOUR || 10)]); };
 module.exports.noCoach = async page => { await page.waitForFunction(() => window.TAL && window.TAL.S, null, { timeout: 15000 }); await page.evaluate(() => { window.TAL.S().set.noTrio = 1; /* #1558 the block trio's first meeting would cover every other suite's home; trio.test.js turns it on */ window.TAL.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 }; }); };
 // a lesson: answer the example (any answer; after two wrong ones the right one lights up), then "now it's your turn"
 // (#267: a hands-on board is tapped first, one marked step at a time)
