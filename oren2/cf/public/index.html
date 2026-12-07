@@ -12907,7 +12907,7 @@ function countQ(L){const rr=L===1?[1,2]:L===2?[2,3]:[3,5],cc=L===1?[2,3]:L===2?[
   return Q(L,rows>1?`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר? (${rows} שׁוּרוֹת, ${cols} קֻבִּיּוֹת בְּכָל שׁוּרָה)`:`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר?`,String(n),ds.map(String),{art:wall(rows,cols,pick(['K','R','B','Y'])),cls:'num',ex:rows>1?`${rows} שׁוּרוֹת שֶׁל ${cols}: ${plusEq(rows,cols)}`:`${n} קֻבִּיּוֹת`,key:rows+'x'+cols});}
 const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back,lv:L,again:()=>BLK_CNT.run(back)};
   const seen=new Set(),list=[];for(let t=0;list.length<6&&t<200;t++){const q=countQ(t<2&&L>1?L-1:L);if(seen.has(q.key))continue;seen.add(q.key);list.push(q);}
-  lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)))});}};
+  lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)),()=>BLK_CNT.run(back))});}};
 /* views: from above / from the front. hm[z][x] = height (z=0 front) */
 const hmCols=hm=>hm.map(r=>r.map(v=>'B'.repeat(v)));
 const topView=hm=>{const D=hm.length;return Array.from({length:D},(_,i)=>hm[D-1-i].map(v=>v?'B':'.').join(''));};
@@ -12924,7 +12924,7 @@ const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִי�
   const seen=new Set(),list=[];kinds.forEach(k=>{let q;for(let t=0;t<50;t++){q=viewQ(L,k);if(q.ds.length===2&&!seen.has(q.key))break;}seen.add(q.key);list.push(q);});
   const ex=[[1,1,0],[1,0,0]];
   lesson({...o,cards:L===1?[{art:`<div class="e2row">${cab(hmCols(ex),{s:30})}<span class="e2arr">⬅</span>${gridSVG(topView(ex),26)}</div>`,t:'כְּשֶׁמִּסְתַּכְּלִים מִלְמַעְלָה, כְּמוֹ צִפּוֹר, רוֹאִים אֵיפֹה עוֹמְדוֹת הַקֻּבִּיּוֹת.'}]
-   :L===2?[{art:`<div class="e2row">${cab(hmCols([[2,1,0],[1,1,1]]),{s:30})}<span class="e2arr">⬅</span>${gridSVG(frontView([[2,1,0],[1,1,1]]),26)}</div>`,t:'כְּשֶׁמִּסְתַּכְּלִים מִקָּדִימָה, רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'}]:[],then:()=>runQuiz(o,list)});}};
+   :L===2?[{art:`<div class="e2row">${cab(hmCols([[2,1,0],[1,1,1]]),{s:30})}<span class="e2arr">⬅</span>${gridSVG(frontView([[2,1,0],[1,1,1]]),26)}</div>`,t:'כְּשֶׁמִּסְתַּכְּלִים מִקָּדִימָה, רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'}]:[],then:()=>runQuiz(o,list,()=>BLK_VIEW.run(back))});}};
 /* free building: tap a tower to make it taller (or the floor to start one) */
 const FW=6,FD=5,FH=5;
 function freeBuild(back){const E=T.S();E.e2=E.e2||{};let cells=(E.e2.fb||'').split(',');if(cells.length!==FW*FD)cells=Array(FW*FD).fill('');let sel='R',erase=false,placed=0;

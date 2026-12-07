@@ -57,14 +57,26 @@ const { chromium } = require('playwright');
     return { newer: run(true), older: run(false) }; });
   for (const k of ['newer', 'older']) { const r = qs[k]; ok(r.q.includes(r.p1) && !r.t.includes(r.p1) && r.done.every(x => !x), '#2708 quit-fast mission of the other device (' + k + ' copy wins): swapped for another mission, no star for it', JSON.stringify(r)); }
 
+  /* #2708 missions that draw their whole question list once before the quiz (blk-count, blk-view) offer "again" as a fresh run and are not a fixed set */
+  const pl = {}; for (const id of ['blk-count', 'blk-view']) {
+    await page.evaluate(id => { const T = window.TAL; window.__q = null; if (!window.__q0) window.__q0 = T.quiz; T.quiz = o => { window.__q = { redo: typeof o.redo }; }; T.ACT[id].run(() => { }); }, id);
+    for (let k = 0; k < 8 && !(await page.evaluate(() => window.__q)); k++) { await page.evaluate(() => { const b = document.querySelector('#sTal .bigbtn:not([data-act=again])'); if (b) b.click(); }); await L.sleep(250); }
+    pl[id] = await page.evaluate(() => window.__q); }
+  await page.evaluate(() => { window.TAL.quiz = window.__q0; });
+  for (const id of ['blk-count', 'blk-view']) ok(pl[id] && pl[id].redo === 'function', '#2708 ' + id + ': the quiz offers "again" as a fresh run (redo), so it is not marked fixed', JSON.stringify(pl[id]));
+
   /* #1594: every activity reachable from home (the day pool): once played today, the planner and the 'fit' picker never offer it again while unplayed ones remain */
   const sw = await page.evaluate(() => { const T = window.TAL, LN = window.LEARN, pool = T.dailyPool().filter(x => T.ACT[x]), keep = pool.slice(-4), bad = [];
     pool.filter(x => !keep.includes(x)).forEach(x => T.record(x, 1)); const d = T.dailyEnsure(), used = new Set([...d.t, ...(d.q || [])]);
-    const played = new Set(d.q || []); const offer = []; [undefined, ...new Set(pool.map(x => (LN.groupOf ? LN.groupOf(x) : null)).filter(Boolean))].forEach(dm => { try { (LN.plan(dm, 6, used) || []).forEach(x => offer.push(x)); } catch (e) {} });
+    const played = new Set(d.q || []); const offer = [], missing = [];
+    /* #2708 no silent skips: the planner and the step builder must exist and the domains come from T.GROUPS (LN.groupOf never existed, so only the default domain was planned) */
+    if (typeof LN.plan !== 'function') missing.push('LN.plan'); if (typeof T.stepsOf !== 'function') missing.push('T.stepsOf'); if (!(T.GROUPS || []).length) missing.push('T.GROUPS');
+    const doms = [undefined, ...(T.GROUPS || []).map(g => g.id)];
+    if (!missing.length) doms.forEach(dm => { (LN.plan(dm, 6, used) || []).forEach(x => offer.push(x)); (T.stepsOf(dm, 6, used) || []).forEach(x => offer.push(x)); });
     offer.forEach(x => { if (x !== 'math' && played.has(x) && !bad.includes(x)) bad.push(x); });
     const alt = pool.filter(x => !d.t.includes(x) && !played.has(x)); const fp = alt.length ? T.fitPick(d.t.slice(0, 1), alt) : null; if (fp && played.has(fp)) bad.push(fp);
-    return { n: pool.length, bad }; });
-  ok(sw.n > 10 && !sw.bad.length, 'every home activity (' + sw.n + '): a played one is not offered again today; broken: ' + (sw.bad.join(',') || 'none'), sw.bad.join(','));
+    return { n: pool.length, bad, missing, offered: offer.length }; });
+  ok(sw.n > 10 && !sw.missing.length && sw.offered > 0 && !sw.bad.length, 'every home activity (' + sw.n + '): a played one is not offered again today; broken: ' + (sw.bad.join(',') || 'none'), sw.bad.join(','));
 
   /* #1601 the random fill alone (stepsOfRnd, no engine): in every group a played mission never goes before an unplayed one */
   const rf = await page.evaluate(() => { const T = window.TAL, S = T.S(), pool = T.dailyPool().filter(x => T.ACT[x]), bad = [];
