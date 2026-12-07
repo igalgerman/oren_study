@@ -1,0 +1,9 @@
+# Recorded copy of the flags `hc run` accepts (the ones the runner uses; #2791). Update when `hc run --help` changes.
+--bg
+--outlive-parent
+--no-parent
+--parent
+--notify
+--name
+--cwd
+--label

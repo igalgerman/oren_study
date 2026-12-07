@@ -10,7 +10,7 @@ OWN = "UOWNER"
 # dummy task: spawns a named terminal at once, issue labelled owner-now, first line says the task, quote kept
 ok, line = O.start("dummy: add a hello file", "do the dummy", "local", {"via": "chat"}, OWN, mk, sp, now="2026-12-06 22:50", logpath=lg)
 assert ok and "owner-task-9001" in line and cmds[0][cmds[0].index("--name") + 1] == "owner-task-9001", line
-assert "owner-now" in made[0][2] and "do the dummy" in made[0][1] and "--focus" in cmds[0] and cmds[0][-1].startswith("Owner task: dummy")
+assert "owner-now" in made[0][2] and "do the dummy" in made[0][1] and "--focus" not in cmds[0] and cmds[0][-1].startswith("Owner task: dummy")
 # cloud: a link, no terminal
 n = len(cmds); ok, line = O.start("x", "q", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg); assert ok and "cloud" in line and len(cmds) == n
 # no quote refused; Dot: verified relay starts, unsure waits, ACK without quote refused
@@ -132,3 +132,22 @@ RR.RUNS = W.R.RUNS = Path_ = __import__("pathlib").Path(tempfile.mkdtemp(prefix=
 W.owner_task_tick()
 st = json.load(open(Path_ / "owner_task.json")); assert st["workers"][0]["issue"] == 9001 and "owner-task-9001 (local" in st["state_line"] and st["alarms"] == [], st
 print("ok tick")
+
+# #2791: the spawn command uses only flags `hc run` accepts (recorded list; the real `hc run --help` too when hc is installed)
+import shutil, subprocess
+ok_flags = {l.strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "hc_run_flags.txt")) if l.startswith("--")}
+if shutil.which("hc"):
+    h = subprocess.run(["hc", "run", "--help"], capture_output=True, text=True).stdout
+    ok_flags |= {f for f in __import__("re").findall(r"--[a-z][a-z-]*", h)}
+c = O.spawn_cmd("hc", 5, "t", "local", "/x", ["--label", "herdr.space=sp1"])
+head = c[:c.index("claude")]
+bad = [a for a in head if a.startswith("--") and a not in ok_flags]
+assert not bad, f"unknown hc run flag(s): {bad}"
+assert "herdr.space=sp1" in head and "--focus" not in c
+assert [a for a in ["--focus"] if a not in ok_flags]            # the checker really rejects the old flag
+# a failed spawn says why (rc and the command); never claims 'open and focused' without a visible check
+ok, line = O.start("x", "q", "local", {"via": "chat"}, OWN, mk, lambda c: 1, logpath=lg); assert not ok and "rc=1" in line and "hc" in line, line
+ok, line = O.start("x", "q", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg); assert ok and "NOT checked" in line and "focused" not in line, line
+ok, line = O.start("x", "q", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, ls=lambda: "owner-task-9001 x", sleep=lambda s: None); assert ok and "visible" in line and "focused" not in line, line
+ok, line = O.start("x", "q", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, ls=lambda: "", clock=iter(range(0, 99, 6)).__next__, sleep=lambda s: None); assert not ok and "not visible" in line, line
+print("#2791 ok")

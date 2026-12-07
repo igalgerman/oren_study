@@ -35,12 +35,12 @@ def issue_body(task, quote, where):
     return (f"{task.strip()}\n\nOwner order (quote): \"{' '.join(quote.split())}\"\nWhere: {where}. Owner worker (#2649): extra to the lanes, tab {{term}}. {HARD_STOPS}.\n\n"
             "## Acceptance\n1. The task above is done and the owner can see the result.\n2. Tests for what changed pass; the PR gets the normal review and CI.\n\nOut of scope: anything outside the task.\n")
 
-def spawn_cmd(hc, issue, task, where, cwd):
+def spawn_cmd(hc, issue, task, where, cwd, space=()):
     """The herdr command: a named visible terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge)"
-    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker", "--focus",
-            "claude", first]
+    return [hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker", *space,
+            "claude", first]      # #2791: no --focus (hc run rejects it); `space` = runner.space_args(): the label that puts the terminal in the owner's Herdr view
 
 def log_line(start, end, task, where, issue, pr, outcome, tok_in=None, tok_out=None, week_pct=None):
     """ONE line per worker run. Unknown usage says 'unknown', never zero."""
@@ -270,7 +270,7 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
     return out
 
-def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep):
+def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space=()):
     """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc. Returns (ok, one-line answer). The one line names the terminal or the link."""
     why = refuse(task, quote, src, owner_id, where)
     if why: return False, f"refused: {why}"
@@ -281,15 +281,17 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
         link = (cloud_link or (lambda i: f"cloud run of #{i} (runner picks it in the fast slot)"))(n)
         write_log(log_line(now, None, task, where, n, None, "started"), logpath)
         return True, f"owner worker #{n} started in the cloud: {link}"
-    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent)
+    cmd = spawn_cmd(os.environ.get("HC", "hc"), n, task, where, HERE.parent.parent, space)
     rc = spawn(cmd) if spawn else 1
     out = "started" if rc == 0 else f"spawn-failed rc={rc}"
     write_log(log_line(now, None if rc == 0 else now, task, where, n, None, out), logpath)
+    if rc == 0 and not ls:      # #2791: nothing checked that the tab is visible: never claim it
+        return True, f"owner worker #{n} spawn command accepted (terminal {term_name(n)}); NOT checked that the tab is visible in herdr"
     if rc == 0 and ls and not wait_visible(n, ls, clock, sleep):      # #2655: the tab must show in `hc ls` within TAB_SECONDS
         write_log(log_line(now, now, task, where, n, None, "tab not visible"), logpath)
         return False, f"issue #{n} made but the herdr tab {term_name(n)} is not visible after {TAB_SECONDS} s (tab not visible)"
-    if rc != 0: return False, f"issue #{n} made but the herdr tab did not open ({out}); the runner picks it up as a normal fast task"
-    return True, f"owner worker #{n} started: herdr tab {term_name(n)} (the tab is already open and focused)"
+    if rc != 0: return False, f"issue #{n} made but the herdr tab did not open ({out}; command: {' '.join(map(str, cmd))[:200]}); the runner picks it up as a normal fast task"
+    return True, f"owner worker #{n} started: herdr tab {term_name(n)} (visible in `hc ls`)"
 
 def main(argv=None):
     """owner_task.py start [--where local|cloud] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
@@ -321,7 +323,7 @@ def main(argv=None):
         src = {"via": o.via or "chat", "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread,
                "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, lambda c: R.run(c, timeout=30)[0],
-                      ls=lambda: R.run([os.environ.get("HC", "hc"), "ls"], timeout=30)[1])
+                      ls=lambda: R.run([os.environ.get("HC", "hc"), "ls"], timeout=30)[1], space=R.space_args())
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2
 
