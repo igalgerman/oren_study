@@ -647,6 +647,8 @@ def todo_tick():
     if not BO.due("todo"): return
     import owner_todo; importlib.reload(owner_todo)
     (BO.failed if owner_todo.tick() else BO.ok)("todo", alert=tell)
+    try: import script_gate; script_gate.retry_pending()   # #2674: owner cards that failed (console 503) are retried until they exist
+    except Exception as e: log(f"script_gate retry_pending: {e}")
     import owner_action; importlib.reload(owner_action)   # #1667: a merged PR that leaves an owner step -> a card + one notice
     (BO.failed if owner_action.tick() else BO.ok)("owner_action", alert=tell)
     import owner_apply; importlib.reload(owner_apply)   # #2025: allow-listed owner scripts run by themselves once the owner approved the list

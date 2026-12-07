@@ -83,6 +83,7 @@ def _owner_task():
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
+    "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
     "gh_limited.json": _limited,
     "governor.json": _gov_hold,
     "override.json": _override,
