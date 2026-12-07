@@ -145,6 +145,13 @@ const PHONE = L.variant === 'phone';
   ok('#836 happy, all calm missions played today: no "let\'s try" button, only "not now"', !fr.go && fr.no && !fr.line, JSON.stringify(fr));
   await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.t = []; d.done = []; d.q = []; window.OREN.showMap(); });
 
+  // ================= #2728 calm sounds played again today (not the first time ever) still count as played today: the feel offer does not repeat them =================
+  {const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); d.t = []; d.done = []; d.q = []; T.S().tl['mind-sounds'] = { s: 3, n: 4, b: 0 }; O.persist();
+      T.ACT['mind-sounds'].run(O.showMap); await new Promise(r => setTimeout(r, 100)); document.querySelector('#sTal .ambb').click();
+      const real = Date.now; Date.now = () => real() + 61000; await new Promise(r => setTimeout(r, 1300)); Date.now = real;
+      return { q: (T.dailyEnsure().q || []).slice(), n: T.S().tl['mind-sounds'].n, fin: !!document.querySelector('#sTal .faces.sm') }; });
+    ok('#2728 sounds played a later time today is in today\'s played list (no repeat offer); the first-time gems stay first-time only', r.fin && r.q.includes('mind-sounds') && r.n === 5, JSON.stringify(r));
+    await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.t = []; d.done = []; d.q = []; window.OREN.showMap(); });}
   // ================= #1007 a right answer pops: confetti, light vibration, a note that rises with the streak =================
   await p.evaluate(() => { const O = window.OREN; window.__vib = 0; navigator.vibrate = () => { window.__vib++; return true; }; window.__notes = [];
     for (const k of ['ok', 'no']) { const f = O.RAW[k]; O.RAW[k] = (...a) => { window.__notes.push(k === 'ok' ? 'ok' + a[0] : 'no'); return f(...a); }; }
