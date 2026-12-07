@@ -274,6 +274,14 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-06T22:10:00Z"
+  },
+  {
+   "id": "2799",
+   "file": "2799_mcp_test_access.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "secret",
+   "added": "2026-12-07T17:00:00Z"
   }
  ]
 }
