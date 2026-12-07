@@ -568,7 +568,7 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
         import causes, stats; text += "\n" + causes.line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400)      # #2472
     except Exception as e: text += f"\nCAUSES: unavailable ({e!r})"
     try:
-        import review_log, stats; text += "\n" + review_log.daily_line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400)      # #2644
+        import review_log, stats; text += "\n" + review_log.daily_line(stats.read_events(R.RUNS / "stats.jsonl"), now - 86400) + "\n" + review_log.cost_line(R.RUNS, now - 86400)      # #2644
     except Exception as e: text += f"\nAUTO-MERGE: unavailable ({e!r})"
     text += "\n" + adoption_now(now)[1]      # #2483
     try:
