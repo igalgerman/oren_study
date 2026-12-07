@@ -126,7 +126,9 @@ async function evAuth(req,u,env,po){if(!po&&DOTREQ.has(req))return true;/* #2091
    or x-dot-key (never ?key=, never the cookie). Read routes only: GET summary, raw, review, digest, health. A request that carries the dot key on anything else
    (any write, /api/mcp, /api/diag, the admin routes, the audit list) is refused 403 at the door, before any route runs. No expiry (owner, 4 Dec). Revoke = delete the
    secret (tools/owner_scripts/2091_dot_read_key.py --revoke): the key stops working at once. Every use (also a refusal) is one audit row: time, method, route (no
-   query, no content) in table dot_audit, read with the parent key only at GET /api/log/dot-audit. */
+   query, no content) in table dot_audit, read with the parent key only at GET /api/log/dot-audit.
+   #2807 the ONE exception: POST /api/dot/act (pause_today / resume_today on the family save, no one-time code), only while the plain Pages variable DOT_ACT_ON is set
+   by the owner script tools/owner_scripts/2807_dot_act_route.py (unset = the route is gone: 403 at the gate). Code: dotAct in mcp_part.js. */
 const DOT_ROUTES=new Set(['/api/log/summary','/api/log/raw','/api/log/review','/api/log/digest','/api/log/health']),DOT_MIN=32,DOTREQ=new WeakSet();let dotReady=false,dotPruneAt=0;
 const dotKeyOf=req=>{const a=/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization')||'');return (a&&a[1])||req.headers.get('x-dot-key')||'';};
 async function dotAudit(env,method,path,ok){console.log('dot-audit',method,path,ok?'ok':'refused');
@@ -135,7 +137,9 @@ async function dotAudit(env,method,path,ok){console.log('dot-audit',method,path,
   if(now-dotPruneAt>36e5){dotPruneAt=now;await env.DB.prepare('DELETE FROM dot_audit WHERE at<?').bind(now-365*864e5).run();}}catch(e){}}
 async function dotGate(req,u,env){const s=env.DOT_READ_KEY;if(typeof s!=='string'||s.length<DOT_MIN)return null;
  const k=dotKeyOf(req);if(!k||(await sha(k))!==(await sha(s)))return null;
- const path=u.pathname,ok=req.method==='GET'&&(DOT_ROUTES.has(path)||DROP_RE.test(path));await dotAudit(env,req.method,path,ok);
+ const path=u.pathname;
+ if(req.method==='POST'&&path==='/api/dot/act'&&dotActOn(env)){DOTREQ.add(req);return null;}/* #2807 the one write route: dotAct audits its own row (dot:<action>), so the gate adds none */
+ const ok=req.method==='GET'&&(DOT_ROUTES.has(path)||DROP_RE.test(path));await dotAudit(env,req.method,path,ok);
  if(!ok)return J({error:'forbidden',why:'the dot key is read-only'},403);DOTREQ.add(req);return null;}
 /* #2240 private file drop: the Factory writes a text document (PUT /api/drop/<name>, header x-drop-key = DROP_WRITE_KEY, a Pages secret of at least 32 characters), the Dot reads it
    (GET /api/drop/<name> with the DOT_READ_KEY; the gate above lets that one read route through). Owner-only: no key = 401, the Dot key can never write or delete (403 at the gate),
@@ -674,6 +678,7 @@ async function list(req,env){
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
  {const dg=await dotGate(req,u,env);if(dg)return dg;}/* #2091 the dot's read-only key: refused on everything but the read routes */
  if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
+ if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */
  if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
