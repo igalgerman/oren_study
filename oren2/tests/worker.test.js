@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // The Cloudflare worker bundle (cf/dist/_worker.js): page, icons, manifest and the family save API, with a fake KV.
 const L = require('./lib');
 const path = require('path');

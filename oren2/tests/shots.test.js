@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #462 session screenshots + session review page + weekly 'where the kid got stuck' digest (on the #348 event log).
 // Part 1: the worker with an in-memory SQLite as D1: shots ride in the batch row (one write), caps (30/session, 100/day, oldest
 //         dropped, 14 days), key protection (401), the digest with fixture events.

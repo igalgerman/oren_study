@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #434 bad network: the real website (cf/dist/_worker.js + /sw.js) on a slow network and with no network.
 // Slow (throttled browser context): the game opens, the Google voice plays, the save reaches the server.
 // Offline (context.setOffline): the page opens from the service worker's copy, recorded voice plays from the device for lines heard before,

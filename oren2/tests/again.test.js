@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // "Again" (#39): one big button on home opens one list of big tiles — what the kid did and what he closed by mistake —
 // newest first, grouped by day (a picture per day), scroll down to go back in time. Tap a tile: it opens again. No voice, no typing.
 const L = require('./lib');

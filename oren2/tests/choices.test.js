@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #1077 (batch #1229): why are side activities picked over the main ones? The log says which choices are on screen ('ch') and which was tapped (a distinct
 // label in the tap event, not one class), a mission end says why (mleft / mdone / mskip carry why), after leaving an activity one tiny optional
 // 👍 / 👎 question, and the first start of home shows ONE clear button with a spoken hint. No play data here: all values are made up by the test.
