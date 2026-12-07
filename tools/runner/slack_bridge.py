@@ -473,6 +473,7 @@ class Bridge:
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
         if r.get("answer") == line: return "dropped"                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
+        if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
         if self.proto is not None: self.proto.answered(rid, verdict, det if verdict == "ok" else why or det)      # #2076 only a text closes the request
         self._post_answer(rid); return "answered"      # #2044 a later answer for the same id replaces the earlier one (a correction): it is posted in the same thread, Roy reads the last FACTORY line
 

@@ -18,10 +18,10 @@ def stamp(rec, stage, t):
     if stage in st: return False
     st[stage] = float(t); return True
 
-def is_answered(rec): return "answered" in (rec.get("stages") or {})
+def is_answered(rec): return "answered" in stages_of(rec)
 
 def holder(rec):
-    st = rec.get("stages") or {}
+    st = stages_of(rec)
     return "the executor" if "assigned" in st else "the inspector" if "queued" in st else "the bridge"
 
 def late(roy, now, limit=None):
@@ -30,16 +30,26 @@ def late(roy, now, limit=None):
             and not r.get("slow_alarmed") and now - r["stages"]["received"] > limit]
 
 def tick(br):
-    """One alarm per request that waits past the limit. -> the ids alarmed."""
+    """ONE digest line per tick for all requests past the limit (alarm_gap_min spirit: a burst is one line). -> the ids alarmed."""
     now = br.clock(); ids = late(br.roy, now)
-    for rid in ids:
-        r = br.roy[rid]
-        if br.send("inspector", f"DOT SLOW ANSWER (#2739): request {rid} has no substantive answer after {int((now - r['stages']['received']) // 60)} min "
-                                f"(a receipt or ETA does not count); it waits with {holder(r)}.") == 0: r["slow_alarmed"] = True
-    return [i for i in ids if br.roy[i].get("slow_alarmed")]
+    if not ids: return []
+    parts = "; ".join(f"{rid} ({int((now - br.roy[rid]['stages']['received']) // 60)} min, with {holder(br.roy[rid])})" for rid in ids[:8])
+    if br.send("inspector", f"DOT SLOW ANSWER (#2739): {len(ids)} request{'s' if len(ids) != 1 else ''} with no substantive answer (a receipt or ETA does not count): {parts}.") != 0: return []
+    for rid in ids: br.roy[rid]["slow_alarmed"] = True
+    return ids
+
+def stages_of(rec):
+    """The stage dict; a record from before #2739 has none: fall back to what it already holds (ts = sent, at = received, state_at = answered when state == answered)."""
+    st = dict(rec.get("stages") or {})
+    if not st:
+        try: st["sent"] = float(rec["ts"])
+        except (KeyError, TypeError, ValueError): pass
+        if isinstance(rec.get("at"), (int, float)): st["received"] = float(rec["at"])
+        if rec.get("state") == "answered" and isinstance(rec.get("state_at"), (int, float)): st["answered"] = float(rec["state_at"])
+    return st
 
 def _stages(rec):
-    st = rec.get("stages") or {}
+    st = stages_of(rec)
     return [(k, st[k]) for k in ORDER if k in st]
 
 def report(roy, now):

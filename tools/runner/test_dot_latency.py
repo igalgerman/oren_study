@@ -67,4 +67,20 @@ check("report names the open stage of a waiting request", "r-b" in rep and "wait
 check("report has no text", "board" not in rep)
 check("a record without stages is skipped, not a crash", isinstance(L.report({"r-x": {}}, now=1), str))
 
+# 6 a record from before #2739 (no stages): ts = sent, at = received, state_at = answered
+old = {"r-old1": {"ts": "1000.0", "at": 1010.0, "state": "answered", "state_at": 1900.0, "answered": True}, "r-old2": {"ts": "1000.0", "at": 1010.0, "state": "received", "state_at": 1010.0}}
+rep = L.report(old, now=5000)
+check("old answered record is reported", "r-old1: answered in 15 min" in rep)
+check("old open record is reported as waiting", "r-old2: waiting" in rep and "after received" in rep)
+
+# 7 one digest line for a burst; no proto cannot cause a false alarm
+br, sent, flags, clk = bridge(); sent.clear()
+for i in range(3): req(br, clk, f"r-b{i}")
+clk[0] += L.LIMIT_S + 1; got = L.tick(br)
+check("a burst of slow requests is one line", len(got) == 3 and len(sent) == 1 and all(f"r-b{i}" in sent[0][1] for i in range(3)))
+br, sent, flags, clk = bridge(); br.proto = None; sent.clear()
+r = req(br, clk, "r-np"); r["sent"] = True; br.answer("r-np", "ok", detail="the answer")
+clk[0] += L.LIMIT_S * 2
+check("answered without proto never alarms", L.tick(br) == [] and L.is_answered(r))
+
 print("FAILED: " + ", ".join(fails) if fails else "all ok"); sys.exit(1 if fails else 0)
