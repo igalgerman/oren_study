@@ -831,7 +831,7 @@ def _age_min(iso, now):
     try: return (now - calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))) / 60   # GitHub times are UTC
     except (TypeError, ValueError): return 0
 
-def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=()):
+def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(), owner_wait=()):
     """Pure (#117): -> list of (key, text). issues: open, labels as names; prs: open (number, title, updatedAt);
     free_since = epoch when 'free lane + startable work' was first seen (None = not now);
     finish = (finished, started) by the runner in 24 h (stats.finish_rate, #148)."""
@@ -844,6 +844,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
         out.append(("free", f"{max_parallel - running} lane(s) free for {int((now - free_since) / 60)} min while work is ready"))
     for p in prs:
         m = _age_min(p.get("updatedAt"), now)
+        if p["number"] in owner_wait: continue       # #2855: only the owner's merge-OK is missing (card made, mergegap's 2 h line covers it): nothing for an agent
         if m >= PR_QUIET_MIN: out.append((f"pr{p['number']}", f"PR #{p['number']} has not moved for {int(m)} min ({p.get('title', '')[:50]})"))
     for i in issues:
         h = _age_min(i.get("updatedAt"), now) / 60
@@ -869,10 +870,15 @@ def record_idle(now, running, allowed, ready, path=None):
             f.write(json.dumps({"ts": now, "idle": max(0, min(allowed - running, ready))}) + "\n")
     except OSError as e: log(f"idle sample not saved: {e!r}")
 
+def owner_wait_prs(prs, state=None):
+    """#2855: numbers of open PRs that mergegap marked as waiting only for the owner's merge-OK on their CURRENT head (state .runs/mergegap.json)."""
+    st = state if state is not None else read_state(R.RUNS / "mergegap.json", {})
+    return {p["number"] for p in prs if (st.get(str(p["number"])) or {}).get("owner") and st[str(p["number"])]["owner"] == p.get("headRefOid")}
+
 def alarms_once(now=None):
     now = now or time.time()
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
-    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt")
+    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
@@ -889,7 +895,8 @@ def alarms_once(now=None):
     import stats
     finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now)    # #148
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
-    return idle_alarms(issues, json.loads(out2), now, _alarm["free_since"], R.total_lanes(), finish, off) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    prs = json.loads(out2)
+    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, owner_wait_prs(prs)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):
@@ -1867,7 +1874,7 @@ def lane_count_tick():
     except Exception: issues = None
     heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else {}      # #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
-                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads)      # the runner's own lane rule (#910, #1219, #2461)
+                    off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R))      # the runner's own lane rule (#910, #1219, #2461)
 
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
