@@ -361,7 +361,9 @@ function fakeD1() {
       ok('#1736 the drop / send-state markers of an automated page carry bot:1', m.length >= 1 && B.every(e => e.bot === 1), JSON.stringify({ n: B.length, m: m.length, nobot: B.filter(e => e.bot !== 1).map(e => e.k) })); }
     // a failed send puts the batch back: when the buffer is full again the cut events are counted too
     const d0 = st.drop; await p.evaluate(() => { for (let k = 0; k < 50; k++) window.OREN.track('tap', { s: 'x', tg: '#e' + k }); }); const d1 = (await p.evaluate(() => window.OREN.evlog())).drop;
-    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 >= d0 + 50, d0 + ' -> ' + d1);
+    ok('#1072 failed-send re-queue: events cut when the batch goes back are counted', d1 === d0 + 50, d0 + ' -> ' + d1);   // #2774 exact: the buffer is full, so each of the 50 new events cuts exactly one old one
+    { await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('hide'); }); await sleep(300); const kept = await p.evaluate(() => JSON.parse(localStorage.getItem('oren4-ev') || 'null')); const lg = await p.evaluate(() => window.OREN.evlog());
+      ok('#2774 the drop count is kept with the buffer on the device (survives a reload)', kept && kept.drop > 0 && kept.drop <= lg.drop && typeof kept.dm === 'number', JSON.stringify({ kd: kept && kept.drop, kdm: kept && kept.dm, d: lg.drop })); }
     FAIL = false; await p.evaluate(() => { window.__logGap = 0; window.OREN.evFlush('tick'); }); await sleep(600);
     ok('back online: the next send carries the kept events', (await p.evaluate(() => window.OREN.evlog().buf)) <= 400, JSON.stringify(await p.evaluate(() => window.OREN.evlog())));
     { const tot = (await p.evaluate(() => window.OREN.evlog())).drop; const mk = ((await (await fetch(BASE + '/api/log/raw?k=drp&sid=' + (await p.evaluate(() => window.OREN.evlog().sid)) + '&n=5000', H)).json()).ev || []).sort((a, b) => a.i - b.i);   // #1728 asked by kind: the backlog now lands in one go, so the marker is no longer among the newest 500
