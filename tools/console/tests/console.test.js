@@ -138,8 +138,13 @@ function fakeD1() {
     const nowS = Math.floor((Date.now() - skew) / 1000);
     const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS)], { encoding: 'utf8' }));
     const put = (o, k = 'push-k') => fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: o }) });
-    const open = async () => { await p.reload(); await p.waitForSelector('nav button[data-t=journal]'); await p.click('nav button[data-t=journal]'); await p.waitForSelector('#app .sm'); await p.waitForTimeout(150); };
+    const open = async () => { await p.reload(); await p.waitForSelector('nav button[data-t=journal]'); await p.click('nav button[data-t=journal]'); await p.waitForSelector('#jstore, #jnone, #jerr'); await p.waitForTimeout(150); };   // a FINAL state (the read is done), never the 'loading' line: waiting on any '.sm' hung when the read finished first (#2761)
     const evN = async () => (await p.locator('.ev').count());
+    // while the read is still running the tab says 'loading', never 'no journal yet' (the read is held back here, so the check is not timing-bound)
+    { let go; const held = new Promise(x => { go = x; }); await p.route('**/api/console/journal', async r => { await held; await r.continue(); });
+      await p.reload(); await p.waitForSelector('nav button[data-t=journal]'); await p.click('nav button[data-t=journal]');
+      ok('#2761 journal tab: while the read runs it says "טוען", not "עוד אין יומן"', await p.locator('#jload').count() === 1 && await p.locator('#jnone').count() === 0);
+      go(); await p.waitForSelector('#jnone'); await p.unroute('**/api/console/journal'); }
     await open();
     ok('#2760 journal tab: nothing pushed yet says "לא ידוע", no events invented', /לא ידוע/.test(await p.locator('#app').innerText()) && await evN() === 0);
     ok('#2760 journal tab: the push key writes it (the real payload of the real code)', (await put(FX)).status === 200);
