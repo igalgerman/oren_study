@@ -36,3 +36,10 @@ Rollback at any point: ask `resume_today` (or clear the test profile). Reversibl
 ## Part 2
 
 Running this on a real device is an **owner decision** (needs the owner OK, a test profile and a device) and is not part of #2619. Recommended: do it only after the receipt path (#2424) has a production route and device code; ask for the OK then.
+
+## Part 2 build (owner YES, 6 Dec): device receipts and the TEST profile
+
+- Receipts on the production path: the worker's `pause_today` / `resume_today` now return `{id, state:'sent'}` and store `set.rcpt[id]`. The kid's device (`paRcpt` in `oren2/core.html`) marks `seen` when it takes the setting and `applied` only when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left). Times only, no params, no kid data.
+- TEST profile: send the header `x-test-profile: test` to `/api/mcp`. Every call then uses ONE separate save (`7e57...`, a smoke save) and never the family save; with no test save it answers "no save yet" (no fallback); `get_day_summary` and `get_play_log` are refused there (they read the shared play log).
+- Proof: `oren2/tests/rcpt.test.js` (pause -> resume -> three receipts each, prior value restored exactly, the family save byte-identical).
+- Still an owner decision: the run on a real device (needs the owner OK and a spare device that loads the test save id).
