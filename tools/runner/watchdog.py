@@ -1784,8 +1784,8 @@ def live_idle_data():
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
         busy = sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
-        sp = ready_hold.split(issues, c.get("prs"), R.MAX_CORE, R.core_held(), runner=R)
-        return len(sp["startable"]), busy, R.total_lanes()
+        sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
+        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"])}
     except Exception as e:
         log(f"live idle data unreadable: {e!r}"); return None
 

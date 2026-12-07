@@ -72,6 +72,14 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
             out.append(("IDLE", f"{live[1]} of {live[2]} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {live[0]} issue(s) are ready. "
                                 "Fix: check the pass (pass.lock), add ready issues, or raise max_core if core issues are waiting", False))
     else: st.pop("idle_since", None)
+    held = live[3] if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
+    if live and live[0] == 0 and sum(held.values()) > 0 and live[1] < live[2]:
+        st.setdefault("held_since", now)
+        if now - st["held_since"] > cfg["idle_min"] * 60:
+            import ready_hold
+            out.append(("IDLE-HELD", f"{live[1]} of {live[2]} lanes busy for {(now - st['held_since']) / 60:.0f} min: {sum(held.values())} ready issue(s) cannot start, "
+                                     f"main holder: {ready_hold.main_cause(held)} (not the governor). Fix: none by the governor; answer the owner card / wait for the core limit", True))
+    else: st.pop("held_since", None)
     if gv.get("stale_since") is not None:
         out.append(("STALE", f"The usage reading is stale since {time.strftime('%H:%M', time.localtime(gv['stale_since']))}; lanes hold, then drop to the floor. "
                              "Fix: check that the panel is open and writing .runs/usage.json", False))
@@ -143,7 +151,7 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     except Exception: split = ""
     state, last = dict(d.get("state") or {}), d.get("at")
     gap = frozen_s(last, now) if last and now > last else 0
-    for k in ("stopped_since", "idle_since"):
+    for k in ("stopped_since", "idle_since", "held_since"):
         if gap and state.get(k): state[k] += gap
     if frozen:                                     # #1288: no alarm while frozen: only the clocks are kept
         try: (RUNS / STATE).write_text(json.dumps({**d, "state": state, "at": now}), encoding="utf-8")

@@ -435,7 +435,7 @@ def ready_split(cache, R=None):
         R = R or __import__("runner")
         open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in (cache or {}).get("open") or []]
         issues, _ = R.gate(open_)
-        return ready_hold.split(issues, (cache or {}).get("prs"), R.MAX_CORE, R.core_held(), runner=R)
+        return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R)
     except Exception: return None
 
 def idle_split(c):
@@ -840,6 +840,7 @@ def tick(now=None, runs=None, snap=None, **kw):
         ctx = (snap or snapshot)(now, runs, trk, **kw)
         if prev_beat is not None: ctx.setdefault("beat_age", {})["health"] = now - prev_beat
         rows, errs = collect(ctx)
+        if ctx.get("idle_ticks") is not None: st["idle_split"] = idle_split(ctx)      # #2724: C2 minutes by cause + the main cause, in state.json
         if "sust" in ctx and snap is None: trk["sust"] = ctx["sust"]
         first = not (d / "rollup.jsonl").exists() and not st.get("backfilled")
         if first:

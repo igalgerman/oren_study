@@ -32,6 +32,8 @@ class FakeR:
     @staticmethod
     def core_held(): return 0
     @staticmethod
+    def core_limit_now(): return 1
+    @staticmethod
     def gate(i): return i, []
     import runner as _r
     ready_issues = staticmethod(_r.ready_issues); lane_of = staticmethod(_r.lane_of)
@@ -43,3 +45,23 @@ now = 1_800_000_000.0
 c = {"now": now, "idle_ticks": [now - 300 * i for i in range(2)], "idle_held": [[now - 300 * i, "owner"] for i in range(5)] + [[now - 3000, "core"]]}
 assert H.idle_split(c) == {"startable": 10.0, "owner": 25.0, "core": 5.0, "main": "owner merge-OK on an open PR"}, H.idle_split(c)
 print("ok2")
+
+# review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
+import runner as RN
+assert "core_limit_now()" in open("health.py").read() and "core_limit_now()" in open("watchdog.py").read() and "R.MAX_CORE" not in open("watchdog.py").read()
+r = RH.split([iss(4, "core")], [], max_core=3, core_held=3, runner=RN)       # slot ceiling 8, live limit 3 and full -> held, not startable
+assert r["core"] == [4] and r["startable"] == []
+import tempfile, json
+from pathlib import Path
+d = Path(tempfile.mkdtemp()); (d / "health").mkdir()
+rows = H.tick(now=now, runs=d, snap=lambda n, r, t, **k: {"now": n, "idle_ticks": [n - 300], "idle_held": [[n - 600, "owner"], [n - 900, "owner"]]})
+st = json.loads((d / "health" / "state.json").read_text())
+assert st["idle_split"]["main"] == "owner merge-OK on an open PR" and st["idle_split"]["owner"] == 10.0 and st["idle_split"]["startable"] == 5.0, st.get("idle_split")
+import usage_alarms as U
+s = {}
+_, s = U.evaluate({}, 0, [], now, s, live=(0, 1, 4, {"owner": 3, "core": 1}))
+out, s = U.evaluate({}, 0, [], now + 3600, s, live=(0, 1, 4, {"owner": 3, "core": 1}))
+t = [x for x in out if x[0] == "IDLE-HELD"]
+assert t and "owner merge-OK on an open PR" in t[0][1] and "not the governor" in t[0][1], out
+assert not [x for x in U.evaluate({}, 0, [], now + 3600, {}, live=(0, 1, 4, {}))[0] if x[0] == "IDLE-HELD"]
+print("ok3")
