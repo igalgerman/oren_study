@@ -286,6 +286,16 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     if (process.env.SHOTS) { await B.evaluate(d => { window.PDAY.vd = d; window.TAL.parentPanel('day'); }, fx.d); await sleep(300); await B.screenshot({ path: path.join(L.SHOTDIR, 'pday-sum-phone.png'), fullPage: true }); await A.evaluate(d => { window.PDAY.vd = d; window.TAL.parentPanel('day'); }, fx.d); await sleep(300); await A.screenshot({ path: path.join(L.SHOTDIR, 'pday-sum-desktop.png'), fullPage: true }); }
     await B.evaluate(() => { window.PDAY.vd = null; window.TAL.parentPanel('day'); }); await sleep(300); }
 
+  // #2806 the Dot's "next by topic" command (pc k:'topic'): the device picks the topic's next mission and makes it the first open one; an undo takes it out again, exactly
+  { const r = await A.evaluate(async () => { const O = window.OREN, T = window.TAL, P = window.PDAY, d0 = O.today(), pool = T.dailyPool();
+      const by = t => pool.find(id => P.topOf(id) === t && !/^ln-/.test(id)), r = by('readg'), e = by('explore');
+      T.S().daily = { d: d0, t: ['math', r, e], done: [1, 0, 0], ch: 'math', cr: [] }; O.realSave.set = O.realSave.set || {}; O.realSave.set.pc = [{ i: 'tp1', k: 'topic', a: 'create', d: d0, t: Date.now(), to: 'kid', by: 'ai' }];
+      O.realSave.pcA = {}; O.realSave.pcU = {}; localStorage.setItem('oren4-played', d0); if (O.save.now) delete O.save.now.dv; document.getElementById('sPar').hidden = true; P.apply(); const dl = T.S().daily, j = dl.done.findIndex(x => !x), first = dl.t[j];
+      const after = { t: dl.t.slice(), top: P.topOf(first), len: dl.t.length, ran: !!O.realSave.pcA.tp1, r, e };
+      O.realSave.set.pc.push({ i: 'tp2', k: 'undo', a: 'tp1', d: d0, t: Date.now(), to: 'kid', by: 'ai' }); P.apply();
+      return Object.assign(after, { back: T.S().daily.t.slice(), undone: !!O.realSave.pcU.tp1 }); });
+    ok('#2806 next by topic: the device ran it, a mission of that topic is the first open one, the rest keeps its order', r.ran && r.top === 'create' && r.len === 4 && r.t[0] === 'math' && r.t[2] === r.r && r.t[3] === r.e, JSON.stringify(r));
+    ok('#2806 the undo takes exactly that mission out again and the device marks it undone', r.undone && JSON.stringify(r.back) === JSON.stringify(['math', r.r, r.e]), JSON.stringify(r.back)); }
   await playingNoRows(b, errs);
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('pday', res);

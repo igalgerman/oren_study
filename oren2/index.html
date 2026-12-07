@@ -1308,7 +1308,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
   /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
   if(save.set){const was=setJ()===lastSetJ,j=rcptJoin(mineRc,(o.set||{}).rcpt),before=JSON.stringify(save.set.rcpt||{});if(Object.keys(j).length&&JSON.stringify(j)!==before)save.set.rcpt=j;
-    const st=kidHere()&&paRcpt(save.set,today(),Date.now()),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
+    const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
   const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
@@ -1370,11 +1370,16 @@ function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
-function paRcpt(set,day,now){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
+function paRcpt(set,day,now,pcA,pcU){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
   for(const id of ids){const r=rc[id];if(!r||(r.s!=='sent'&&r.s!=='seen'))continue;
     if(r.s==='sent'){r.s='seen';r.seen=now;ch=true;}
     const later=ids.some(k=>rc[k].t>r.t&&rc[k].a==='resume_today'),lt=(set.lim||{}).today,
-      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev:false;
+      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev
+        /* #2806 the general Dot route: a plan / skip / topic command is visible once this device ran it (pcA); a grant when today's limit is that grant; a message or reminder once the device showed it (set.rem.ok); an undo when its own effect is visible */
+        :(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now')?!!(r.c&&pcA&&pcA[r.c])
+        :r.a==='grant_time'?!!(lt&&lt.at===r.g&&lt.d===day)
+        :(r.a==='send_message'||r.a==='send_reminder')?!!(set.rem&&set.rem.t===r.r&&set.rem.ok)
+        :r.a==='undo_action'?(r.k==='pc'?!!(r.c&&pcU&&pcU[r.c]):r.k==='pause'?!set.mcpPrev:r.k==='lim'?!(lt&&lt.at===r.g):false):false;
     if(vis){r.s='applied';r.ap=now;ch=true;}}
   return ch;}
 /* the receipt list is joined by id (like pcJoin/showJoin): the furthest state wins (sent < seen < applied) with its times, so a copy that has not seen the device's stamp never rolls it back */
@@ -7981,7 +7986,7 @@ function remPanel(box,sec,re){const m=(T.S().set||{}).rem;
   sb.onclick=()=>{const x=i.value.trim().slice(0,MSG_MAX);if(x)send(x);};
   const g2=h('div','hmsgtype');g2.append(i,sb);f.appendChild(g2);s.appendChild(f);
   /* #674: what an AI helper (MCP, docs/mcp-guide.md) sent or changed, newest first; shown only when there is something */
-  const ml=(T.S().set.mcpLog||[]).slice(-8).reverse();if(ml.length){const ai=h('div','pnote pmcplog','🤖 מה נשלח או שונה על ידי עוזר AI:');ml.forEach(x=>{const r=h('div','pstat');r.textContent=hm(x.t)+' · '+({"pause_today":"עצירה להיום","resume_today":"חזרה לרגיל","send_message":"הודעה","send_reminder":"תזכורת","change_plan":"שינוי תוכנית"}[x.tool]||x.tool)+(x.x?' · '+x.x:'');ai.appendChild(r);});s.appendChild(ai);}}
+  const ml=(T.S().set.mcpLog||[]).slice(-8).reverse();if(ml.length){const ai=h('div','pnote pmcplog','🤖 מה נשלח או שונה על ידי עוזר AI:');ml.forEach(x=>{const r=h('div','pstat');r.textContent=hm(x.t)+' · '+({"pause_today":"עצירה להיום","next_by_topic":"הבא לפי נושא","resume_today":"חזרה לרגיל","send_message":"הודעה","send_reminder":"תזכורת","change_plan":"שינוי תוכנית","skip_now":"דילוג עכשיו","grant_time":"תוספת זמן","undo_action":"ביטול פעולה"}[x.tool]||x.tool)+(x.x?' · '+x.x:'');ai.appendChild(r);});s.appendChild(ai);}}
 
 /* two big cards of other domains the kid did least today */
 const fresh=dm=>{if(dm==='math'||dm==='arcade')return true;const dd=T.S().daily||{},dt=(dd.t||[]).concat(dd.q||[]);return T.dailyPool().some(id=>H.domOf(id)===dm&&!dt.includes(id));};   /* #634 a domain with a mission he has not played today */
@@ -16269,6 +16274,9 @@ function planOp(d,c,log){const keep=()=>{if(!d.po)d.po={t:d.t.slice()};};
   else if(c.k==='up'||c.k==='down'){const j=firstOpen(d,c.a);if(j<0)return;let n=j;do{n+=c.k==='up'?-1:1;}while(n>=0&&n<d.t.length&&d.done[n]);
     if(!open(d,n))return;keep();[d.t[j],d.t[n]]=[d.t[n],d.t[j]];}
   else if(c.k==='add'){if(!c.a)return;keep();d.t.push(c.a);d.done.push(0);d.claimed=0;}
+  /* #2806 "next by topic" (the Dot): the topic's next mission becomes the first open one; the device picks it (pickOf), a mission already open in the plan is moved up, never doubled */
+  else if(c.k==='topic'){const id=pickOf(c.a,d);if(!id)return;const f=d.t.findIndex((x,n)=>x===id&&!d.done[n]),o=d.done.findIndex(x=>!x);if(f>=0&&f===o)return;keep();
+    if(f>=0){d.t.splice(f,1);d.done.splice(f,1);}const at=o<0?d.t.length:o;d.t.splice(at,0,id);d.done.splice(at,0,0);d.claimed=0;log&&log(id,{k:'topic',at,from:f});}
   else if(c.k==='reset'){if(!d.po)return;const t=[],dn=[];d.t.forEach((x,n)=>{if(d.done[n]){t.push(x);dn.push(d.done[n]);}});
     const left=d.po.t.slice();t.forEach(x=>{const k=left.indexOf(x);if(k>=0)left.splice(k,1);});left.forEach(x=>{t.push(x);dn.push(0);});d.t=t;d.done=dn;delete d.po;
     if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));}}
@@ -16299,6 +16307,7 @@ function run(c){const s=O.save;
     if(rows.some(e=>(+e[7].ts||0)<lastBegin))return;   /* too late: the next mission already started */
     const d=T.dailyEnsure();rows.slice().sort((a,b)=>a[7].at-b[7].at).forEach(e=>{const x=e[7];
       if(x.k==='drop'||x.k==='off'){const j=Math.min(Math.max(0,x.at|0),d.t.length);d.t.splice(j,0,e[1]);d.done.splice(j,0,0);}
+      else if(x.k==='topic'){const j=d.t.indexOf(e[1],Math.max(0,x.at|0));if(j>=0&&!d.done[j]){d.t.splice(j,1);d.done.splice(j,1);}if(x.from>=0){const b=Math.min(x.from,d.t.length);d.t.splice(b,0,e[1]);d.done.splice(b,0,0);}}
       else if(x.k==='know'){if(x.lid){s.pkx=s.pkx||{};s.pkx[x.lid]=Date.now();}else if(x.sk&&window.LEARN)window.LEARN.setLevel(x.sk,x.l0);}});
     if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));s.pcU=s.pcU||{};s.pcU[c.a]=Date.now();return;}
   const d=T.dailyEnsure();

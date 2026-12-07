@@ -4,10 +4,13 @@
    Read tools: get_day_summary, get_play_log, get_progress (only whitelisted fields of the save: never the parent password, the family id or any key).
    Write tools = only what the parent panel can already do: send_message, send_reminder (set.rem), change_plan (set.pc command, same format as the panel),
    pause_today / resume_today (set.lim.today; resume restores the previous value, #2330). No delete tool. Each write is appended to set.mcpLog (newest 30; shown in the parent panel under the reminder tab).
-   #2799 TEST profile (header x-test-profile: test): ONLY pause_today / resume_today, on the TEST save, no one-time code; every other tool (reads too) and any other header value is refused;
+   #2799 TEST profile (header x-test-profile: test): on the TEST save only, no one-time code; first only pause_today / resume_today, widened by #2806 (below); every other tool (reads too) and any other header value is refused;
    revoke = set the Pages variable MCP_TEST_OFF=1 and redeploy (owner script tools/owner_scripts/2799_mcp_test_access.py): both are then refused. Every TEST call, refused ones too, is one dot_audit row (route test:<tool>|test:other|test:profile, never params).
+   #2806 the general route: on the TEST profile the Dot may also run every reversible catalog action with NO code: change_plan (drop/off/know only: the ops with an exact device undo), next_by_topic, skip_now, grant_time,
+   and undo_action (exact undo by receipt id). send_message / send_reminder there only SHOW the exact text ({state:'needs_yes',shown}) until the call carries confirm:'yes' (the owner's yes to the shown text; still no code).
+   next_by_topic / skip_now / grant_time / undo_action exist ONLY on the TEST profile (refused on the family route and not in its tools/list). Same switch MCP_TEST_OFF, same audit rows.
    Limits per token: MCP_RATE calls/minute (60), MCP_WRITES writes/hour (60); counters live in the worker instance. */
-const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_TEST_FAM='7e577e577e577e577e577e577e577e57',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'],MCP_TEST_TOOLS=['pause_today','resume_today'];
+const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_TEST_FAM='7e577e577e577e577e577e577e577e57',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'],MCP_TOPICS=['math','readg','explore','create','calm'],MCP_TEST_PLAN=['drop','off','know'],MCP_TEST_ONLY=['next_by_topic','skip_now','grant_time','undo_action'],MCP_TEST_TOOLS=['pause_today','resume_today','change_plan','send_message','send_reminder',...MCP_TEST_ONLY];
 const mcpCnt=new Map();
 function mcpHit(k,lim){const now=Date.now();for(const [a,v] of mcpCnt)if(v.e<now)mcpCnt.delete(a);const v=mcpCnt.get(k)||{n:0,e:0};if(!v.e)v.e=now+(k.startsWith('w')?36e5:6e4);v.n++;mcpCnt.set(k,v);return v.n<=lim;}
 const mcpR=(id,result)=>J({jsonrpc:'2.0',id:id==null?null:id,result});
@@ -40,14 +43,40 @@ async function mcpRead(name,a,env,fid=MCP_FAM){const now=Date.now();
   return mcpT({gems:+s.gems||0,stars:st,minutes:min,levels:lv});}
  return null;}
 /* writes: read the family save, change ONE field of set, bump setT (the devices take newer settings), log it, write it back */
+/* #2619/#2806 receipt 'sent' (the device later adds seen, applied; core.html paRcpt) + the exact prior value an undo puts back (set.mcpUndo, never in the receipt) */
+function mcpRcpt(set,name,now,extra,prior){const rid=now.toString(36)+Math.random().toString(36).slice(2,6),rc=set.rcpt=(set.rcpt&&typeof set.rcpt==='object')?set.rcpt:{};
+ rc[rid]=Object.assign({id:rid,a:name,s:'sent',t:now},extra||{});Object.keys(rc).sort((x,y)=>rc[x].t-rc[y].t).slice(0,-20).forEach(k=>delete rc[k]);
+ if(prior!==undefined){const u=set.mcpUndo=(set.mcpUndo&&typeof set.mcpUndo==='object')?set.mcpUndo:{};u[rid]={v:prior};Object.keys(u).sort((x,y)=>(rc[x]?rc[x].t:0)-(rc[y]?rc[y].t:0)).slice(0,-20).forEach(k=>delete u[k]);}return rid;}
+const mcpPc=(set,c)=>{const day=c.d;set.pc=[...(Array.isArray(set.pc)?set.pc:[]).filter(x=>x&&x.d===day),c].slice(-40);};
 async function mcpWrite(name,a,env,tokH,fid=MCP_FAM){if(!mcpHit('w'+tokH,+env.MCP_WRITES||60))return mcpT('write limit reached (per hour); try later',1);
  const s=await mcpSave(env,fid);if(!s)return mcpT('no save yet',1);const now=Date.now(),set=s.set=(s.set&&typeof s.set==='object')?s.set:{};let note='',rcptId=null;
- if(name==='send_message'){const x=typeof a.text==='string'?a.text.trim():'';if(!x||x.length>MCP_MAXMSG)return mcpT('text must be 1-'+MCP_MAXMSG+' characters',1);set.rem={k:'msg',x,at:now,t:now,to:'kid',by:'ai'};note=x;}
- else if(name==='send_reminder'){const m=a.in_minutes==null?0:+a.in_minutes;if(!MCP_REM.includes(a.kind)||!(m>=0&&m<=60)||m!==Math.floor(m))return mcpT('kind water|toilet|eat, in_minutes 0-60',1);set.rem={k:a.kind,at:now+m*6e4,t:now,to:'kid',by:'ai'};note=a.kind+' +'+m;}
+ if(name==='send_message'){const x=typeof a.text==='string'?a.text.trim():'';if(!x||x.length>MCP_MAXMSG)return mcpT('text must be 1-'+MCP_MAXMSG+' characters',1);
+  if(fid===MCP_TEST_FAM&&a.confirm!=='yes')return mcpT({state:'needs_yes',shown:x});/* #2806 nothing is written until the owner said yes to this exact text */
+  set.rem={k:'msg',x,at:now,t:now,to:'kid',by:'ai'};note=x;if(fid===MCP_TEST_FAM)rcptId=mcpRcpt(set,name,now,{r:now});}
+ else if(name==='send_reminder'){const m=a.in_minutes==null?0:+a.in_minutes;if(!MCP_REM.includes(a.kind)||!(m>=0&&m<=60)||m!==Math.floor(m))return mcpT('kind water|toilet|eat, in_minutes 0-60',1);
+  if(fid===MCP_TEST_FAM&&a.confirm!=='yes')return mcpT({state:'needs_yes',shown:a.kind+' +'+m});
+  set.rem={k:a.kind,at:now+m*6e4,t:now,to:'kid',by:'ai'};note=a.kind+' +'+m;if(fid===MCP_TEST_FAM)rcptId=mcpRcpt(set,name,now,{r:now});}
  else if(name==='change_plan'){const op=a.op,need=op!=='reset'&&op!=='new';if(!MCP_PLAN.includes(op))return mcpT('op must be one of '+MCP_PLAN.join(),1);
   if(need&&!(typeof a.mission==='string'&&/^[\w:.-]{1,40}$/.test(a.mission)))return mcpT('mission id needed for '+op,1);
+  if(fid===MCP_TEST_FAM&&!MCP_TEST_PLAN.includes(op))return mcpT('on the test profile op must be one of '+MCP_TEST_PLAN.join()+' (the ops with an exact undo)',1);
   const day=evDay(now,await mcpTz(env)),c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:op,d:day,t:now,to:'kid',by:'ai'};if(need)c.a=a.mission;
-  set.pc=[...(Array.isArray(set.pc)?set.pc:[]).filter(x=>x&&x.d===day),c].slice(-40);note=op+(need?' '+a.mission:'');}
+  mcpPc(set,c);note=op+(need?' '+a.mission:'');if(fid===MCP_TEST_FAM)rcptId=mcpRcpt(set,name,now,{c:c.i});}
+ else if(name==='next_by_topic'||name==='skip_now'){const day=evDay(now,await mcpTz(env)),c={i:now.toString(36)+Math.random().toString(36).slice(2,6),d:day,t:now,to:'kid',by:'ai'};
+  if(name==='next_by_topic'){if(!MCP_TOPICS.includes(a.topic))return mcpT('topic must be one of '+MCP_TOPICS.join(),1);c.k='topic';c.a=a.topic;}else c.k='now';
+  mcpPc(set,c);note=name+(c.a?' '+c.a:'');rcptId=mcpRcpt(set,name,now,{c:c.i});}
+ else if(name==='grant_time'){const m=a.minutes,day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
+  if(!Number.isInteger(m)||m<1||m>60)return mcpT('minutes must be a whole number 1-60',1);
+  const t=l.today,played=Math.floor((+((s.time||{})[day])||0)/60),base=Math.max(played,t&&t.d===day&&+t.min||0),prior=t===undefined?null:t;
+  l.today={d:day,min:base+m,add:m,u:base,at:now};note='+'+m;rcptId=mcpRcpt(set,name,now,{g:now},prior);}
+ else if(name==='undo_action'){/* #2806 exact undo of ONE earlier reversible action by its receipt id: puts back what was there; messages / reminders / reads cannot be undone */
+  const id=typeof a.id==='string'?a.id:'',rc=set.rcpt&&typeof set.rcpt==='object'?set.rcpt:{},r=rc[id];if(!r||!/^[\w.:-]{1,40}$/.test(id))return mcpT('no such receipt',1);
+  if(r.un)return mcpT('already undone',1);if(r.s==='sent')return mcpT('not applied yet: the device has not taken it',1);
+  const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};let ex={u:id};
+  if(r.a==='pause_today'){const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;if(!pv)return mcpT('nothing to undo: the pause is no longer open',1);l.today=pv.v;delete set.mcpPrev;ex.k='pause';}
+  else if(r.a==='grant_time'){const u=set.mcpUndo&&set.mcpUndo[id];if(!u)return mcpT('nothing to put back',1);l.today=u.v;delete set.mcpUndo[id];ex.k='lim';ex.g=r.g;}
+  else if(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now'){const c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:'undo',a:r.c,d:day,t:now,to:'kid',by:'ai'};mcpPc(set,c);ex.k='pc';ex.c=r.c;}
+  else return mcpT('this action cannot be undone',1);
+  r.un=now;note='undo '+r.a;rcptId=mcpRcpt(set,name,now,ex);}
  else if(name==='pause_today'||name==='resume_today'){const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
   /* #2330 resume puts back the EXACT value that was there before the first pause of today (kept in set.mcpPrev), once; no pause of today to undo = an error, nothing changes */
   const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;
@@ -70,10 +99,11 @@ async function mcp(req,env){const tokH=await mcpAuth(req,env);
  const id=o.id,p=o.params&&typeof o.params==='object'?o.params:{};
  if(o.method==='initialize')return mcpR(id,{protocolVersion:typeof p.protocolVersion==='string'?p.protocolVersion:'2025-03-26',capabilities:{tools:{}},serverInfo:{name:'oren-day',version:'1'}});
  if(o.method==='ping')return mcpR(id,{});
- if(o.method==='tools/list')return mcpR(id,{tools:test?MCP_TOOLS.filter(x=>MCP_TEST_TOOLS.includes(x.name)):MCP_TOOLS});
+ if(o.method==='tools/list')return mcpR(id,{tools:test?MCP_TOOLS.filter(x=>MCP_TEST_TOOLS.includes(x.name)):MCP_TOOLS.filter(x=>!MCP_TEST_ONLY.includes(x.name))});
  if(o.method==='tools/call'){const name=String(p.name||''),a=p.arguments&&typeof p.arguments==='object'?p.arguments:{};
   const tn='test:'+(MCP_TEST_TOOLS.includes(name)?name:'other');
   if(test&&(!MCP_TEST_TOOLS.includes(name)||/^(1|true|on|yes)$/i.test(String(env.MCP_TEST_OFF||'')))){await dotAudit(env,'MCP',tn,false);return mcpR(id,mcpT(MCP_TEST_TOOLS.includes(name)?'the test profile access is revoked':'not available on the test profile',1));}
   if(!MCP_TOOLS.some(x=>x.name===name))return mcpE(id,-32602,'unknown tool');
-  try{const r=(await mcpRead(name,a,env,fid))||(await mcpWrite(name,a,env,tokH,fid));if(test)await dotAudit(env,'MCP',tn,!r.isError);return mcpR(id,r);}catch(e){return mcpR(id,mcpT('failed: '+String(e&&e.message||e).slice(0,100),1));}}
+  if(!test&&MCP_TEST_ONLY.includes(name))return mcpR(id,mcpT('this tool exists only on the test profile',1));
+  try{const r=(await mcpRead(name,a,env,fid))||(await mcpWrite(name,a,env,tokH,fid));if(test)await dotAudit(env,'MCP',tn,!r.isError&&!/"state":"needs_yes"/.test(r.content[0].text));return mcpR(id,r);}catch(e){return mcpR(id,mcpT('failed: '+String(e&&e.message||e).slice(0,100),1));}}
  return mcpE(id,-32601,'method not found');}

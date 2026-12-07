@@ -1200,7 +1200,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
   /* #2619 receipts: join both copies by id (furthest state wins), then the kid's device stamps what it took and uploads at once (a paused device may never save again) */
   if(save.set){const was=setJ()===lastSetJ,j=rcptJoin(mineRc,(o.set||{}).rcpt),before=JSON.stringify(save.set.rcpt||{});if(Object.keys(j).length&&JSON.stringify(j)!==before)save.set.rcpt=j;
-    const st=kidHere()&&paRcpt(save.set,today(),Date.now()),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
+    const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
   const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
@@ -1262,11 +1262,16 @@ function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
-function paRcpt(set,day,now){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
+function paRcpt(set,day,now,pcA,pcU){const rc=set&&set.rcpt;if(!rc||typeof rc!=='object')return false;let ch=false;const ids=Object.keys(rc).sort((a,b)=>rc[a].t-rc[b].t);
   for(const id of ids){const r=rc[id];if(!r||(r.s!=='sent'&&r.s!=='seen'))continue;
     if(r.s==='sent'){r.s='seen';r.seen=now;ch=true;}
     const later=ids.some(k=>rc[k].t>r.t&&rc[k].a==='resume_today'),lt=(set.lim||{}).today,
-      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev:false;
+      vis=r.a==='pause_today'?!!(lt&&lt.d===day&&(set.mcpPrev||later)):r.a==='resume_today'?!set.mcpPrev
+        /* #2806 the general Dot route: a plan / skip / topic command is visible once this device ran it (pcA); a grant when today's limit is that grant; a message or reminder once the device showed it (set.rem.ok); an undo when its own effect is visible */
+        :(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now')?!!(r.c&&pcA&&pcA[r.c])
+        :r.a==='grant_time'?!!(lt&&lt.at===r.g&&lt.d===day)
+        :(r.a==='send_message'||r.a==='send_reminder')?!!(set.rem&&set.rem.t===r.r&&set.rem.ok)
+        :r.a==='undo_action'?(r.k==='pc'?!!(r.c&&pcU&&pcU[r.c]):r.k==='pause'?!set.mcpPrev:r.k==='lim'?!(lt&&lt.at===r.g):false):false;
     if(vis){r.s='applied';r.ap=now;ch=true;}}
   return ch;}
 /* the receipt list is joined by id (like pcJoin/showJoin): the furthest state wins (sent < seen < applied) with its times, so a copy that has not seen the device's stamp never rolls it back */

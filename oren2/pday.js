@@ -48,6 +48,9 @@ function planOp(d,c,log){const keep=()=>{if(!d.po)d.po={t:d.t.slice()};};
   else if(c.k==='up'||c.k==='down'){const j=firstOpen(d,c.a);if(j<0)return;let n=j;do{n+=c.k==='up'?-1:1;}while(n>=0&&n<d.t.length&&d.done[n]);
     if(!open(d,n))return;keep();[d.t[j],d.t[n]]=[d.t[n],d.t[j]];}
   else if(c.k==='add'){if(!c.a)return;keep();d.t.push(c.a);d.done.push(0);d.claimed=0;}
+  /* #2806 "next by topic" (the Dot): the topic's next mission becomes the first open one; the device picks it (pickOf), a mission already open in the plan is moved up, never doubled */
+  else if(c.k==='topic'){const id=pickOf(c.a,d);if(!id)return;const f=d.t.findIndex((x,n)=>x===id&&!d.done[n]),o=d.done.findIndex(x=>!x);if(f>=0&&f===o)return;keep();
+    if(f>=0){d.t.splice(f,1);d.done.splice(f,1);}const at=o<0?d.t.length:o;d.t.splice(at,0,id);d.done.splice(at,0,0);d.claimed=0;log&&log(id,{k:'topic',at,from:f});}
   else if(c.k==='reset'){if(!d.po)return;const t=[],dn=[];d.t.forEach((x,n)=>{if(d.done[n]){t.push(x);dn.push(d.done[n]);}});
     const left=d.po.t.slice();t.forEach(x=>{const k=left.indexOf(x);if(k>=0)left.splice(k,1);});left.forEach(x=>{t.push(x);dn.push(0);});d.t=t;d.done=dn;delete d.po;
     if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));}}
@@ -78,6 +81,7 @@ function run(c){const s=O.save;
     if(rows.some(e=>(+e[7].ts||0)<lastBegin))return;   /* too late: the next mission already started */
     const d=T.dailyEnsure();rows.slice().sort((a,b)=>a[7].at-b[7].at).forEach(e=>{const x=e[7];
       if(x.k==='drop'||x.k==='off'){const j=Math.min(Math.max(0,x.at|0),d.t.length);d.t.splice(j,0,e[1]);d.done.splice(j,0,0);}
+      else if(x.k==='topic'){const j=d.t.indexOf(e[1],Math.max(0,x.at|0));if(j>=0&&!d.done[j]){d.t.splice(j,1);d.done.splice(j,1);}if(x.from>=0){const b=Math.min(x.from,d.t.length);d.t.splice(b,0,e[1]);d.done.splice(b,0,0);}}
       else if(x.k==='know'){if(x.lid){s.pkx=s.pkx||{};s.pkx[x.lid]=Date.now();}else if(x.sk&&window.LEARN)window.LEARN.setLevel(x.sk,x.l0);}});
     if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));s.pcU=s.pcU||{};s.pcU[c.a]=Date.now();return;}
   const d=T.dailyEnsure();
