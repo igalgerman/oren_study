@@ -6,7 +6,7 @@ WHERE IT LIVES: `<RUNNER_RUNS>/journal/events.jsonl` (default tools/runner/.runs
 next to board.json, usage.json, main_ci.json). One JSON object per line, oldest first. Lock file `events.lock` next to it.
 
 HOW LATER PARTS GET IT TO THE CONSOLE (parts 2-5 of #2756): a reader job calls `read(since=..., min_severity=...)` and pushes ONLY the newest events
-(a small page, not the file) through the existing console push (console_state.tick / console_mirror, POST /api/console/state -> D1) at its existing
+(a small page, not the file) through the existing console push (console_state.tick / console_mirror, the console state push -> D1) at its existing
 cadence, never per event and never polling the file from the cloud. Any new D1 read or write there passes the D1 budget check (tools/runner/d1_budget.json).
 
 WRITERS (every Factory component uses the same call):
