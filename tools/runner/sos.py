@@ -130,6 +130,28 @@ def tick(now, io, state_file):
     for a in acts: _journal(io, "incident_action", "sos", a, now)
     return out
 
+# ---------- #2746 held-only backlog: one notice that lists the holders (not an SOS, the runner is not broken) ----------
+def held_message(held, mins):
+    rows = "; ".join(f"#{n}: {why}" for n, why in sorted(held.items()))
+    return (f"HELD (a wait on others, the runner is not broken): no lane has run for {mins} min and every ready issue is held by someone else. Holders: {rows}. "
+            f"Nothing to restart; unblock the holder (merge/review the PR, answer the owner, wait for the cloud session or a free core slot).")
+
+def held_tick(now, held, lanes, raw, ready, state_file, send):
+    """-> 'ok' | 'raised' | 'held'. held = {issue: holder text} of ready issues someone else holds. Raises ONE notice when lanes == 0, raw == ready == 0
+    (no startable work: that case is the SOS) and held is not empty for STALL_MIN minutes; re-armed when a lane runs or the holds are gone."""
+    try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    out = "ok"
+    if lanes > 0 or raw or ready or not held: st = {}
+    else:
+        st.setdefault("idle_since", now)
+        if now - st["idle_since"] >= STALL_MIN * 60:
+            if st.get("sent"): out = "held"
+            elif send(held_message(held, int((now - st["idle_since"]) / 60))) == 0: st["sent"], out = now, "raised"
+    try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+    return out
+
 # ---------- #2740 the tick log: one capped row per watchdog call ----------
 TICK_CAP = 1500     # ~50 h at one row per 2 min
 
