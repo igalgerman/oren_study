@@ -22,6 +22,13 @@ VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 
 def _labels(p): return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
 
+def _path_owner(p):
+    """#2855: the merge guard holds a PR by its PATHS too (runner.tier_r_files: merge gate, owner questions, workflows, secrets, owner areas).
+    A workflow-only PR is left to the guard (a caps-only patch is not Tier R and needs the patch to tell)."""
+    paths = [(f.get("path") or "") for f in p.get("files") or []]
+    if paths and all(x.startswith(".github/workflows/") for x in paths): return False
+    return bool(R.tier_r_files(p.get("files")))
+
 def _ts(iso):
     from datetime import datetime
     try: return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
@@ -46,6 +53,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         if R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
         L = _labels(p) | set((issue_labels or {}).get(n, ()))
+        if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
         cs, head_t = _head_comments(p)
         verdict_t = max([t for t, b in cs if VERDICT.search(b)] or [head_t])
         passed = tester.parse_result(info["test"])[0] == "pass"
@@ -88,6 +96,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
     for r in rows:
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
         k = str(r["pr"])
+        state[k] = {**state.get(k, {}), "owner": r["sha"]}          # #2855: the idle alarm skips a PR that only waits for the owner (its head)
         try:
             if gate(r) == "open":
                 code, line = merge(k)
@@ -96,10 +105,19 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): PR #{r['pr']} has the owner's merge-OK but the merge was refused: {line.strip()[:300]}")
                 continue
             card(r)
-        except Exception: pass
+        except Exception as e:
+            if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
+                state[k] = {**state.get(k, {}), "chead": r["sha"]}
+                alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2855): PR #{r['pr']} waits for the owner's merge-OK and its card could not be made: {str(e)[:200]}")
         if now - r["since"] >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
             state[k] = {**state.get(k, {}), "rhead": r["sha"]}
             alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and still has no owner merge-OK (the card is on the owner's list).")
+
+def owner_refusal(line):
+    """Pure (#2855): True when the merge guard's refusal only means the owner's merge-OK is missing (a Tier R label from the PR, its issue or
+    its paths, or the CLOSED owner gate of its issue). Anything else (draft, blocked, gate path, unreadable, race) alarms as before."""
+    t = line or ""
+    return bool(re.search(r"PR has label (no-automerge|owner-merge)\b|the owner gate of #\d+ is CLOSED", t))
 
 def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
@@ -129,7 +147,9 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
         if r["auto"]: name("GitHub auto-merge is armed but the PR is still open (look at its merge state, e.g. a required review or a stale branch)."); continue
         code, line = merge(str(r["pr"]))
-        if code: name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
+        if code and owner_refusal(line):                                          # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
+            tier_r_step([{**r, "held": "tier-r"}], state, merge, alarm, now, card, gate)
+        elif code: name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
     try:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         Path(path).write_text(json.dumps(state), encoding="utf-8")
