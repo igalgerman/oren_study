@@ -95,6 +95,12 @@ def default_card(title, reason, script, alarm=None):
     """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
     -> True when the card was added, False when it failed (the caller records that in the audit line). Never raises."""
     try:
+        sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR      # #2648: the registry says owner-only + the reason; ONE card per script
+        e = OR.gate_entry(script)
+        if e and e.get("kind") == "owner-only" and e.get("reason") == OR.GATE: return True       # already has its card
+        if e: OR.mark_gate_refused(script, reason)
+    except Exception: pass
+    try:
         steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
                             "--steps", steps, "--check", "script:" + Path(script).name],   # a check the console does not know = the owner confirms done
