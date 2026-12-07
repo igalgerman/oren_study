@@ -28,7 +28,7 @@ E = [{"ts": 5, "issue": 1, "event": "start", "cause": "first"}, {"ts": 5, "issue
      {"ts": 5, "issue": 1, "event": "review_fix", "cause": "review"}, {"ts": 5, "issue": 1, "event": "resolve", "cause": "conflict"},
      {"ts": 5, "issue": 2, "event": "fix_done"}, {"ts": 0, "issue": 9, "event": "start", "cause": "first"}]
 got = C.line(E, since=1)
-assert got == "CAUSES: starts 4 (first 2, none 1, retry 1); fix events 3 (conflict 1, none 1, review 1), recorded 67%", got
+assert got.startswith("CAUSES: starts 4 (first 2, none 1, retry 1); fix events 3 (conflict 1, none 1, review 1), recorded 67%"), got
 assert C.line([], 0).startswith("CAUSES: none"), C.line([], 0)
 
 # the park after the start limit checks 'already merged' first: no label, no alarm, an 'ended' event
@@ -69,7 +69,16 @@ assert C.point_tags("CI check failed: tools") == []
 T = [{"ts": 5, "issue": 1, "event": "review_fix", "tags": ["spec_miss", "test_missing"]}, {"ts": 5, "issue": 2, "event": "review_fix", "tags": ["spec_miss"]},
      {"ts": 5, "issue": 3, "event": "review_fix", "tags": ["loose_regex", "style_rule", "spec_miss"]}, {"ts": 5, "issue": 4, "event": "review_fix", "tags": ["test_missing"]}, {"ts": 5, "issue": 5, "event": "review_fix"}]
 assert C.top_tags(T, 1) == "spec_miss 3, test_missing 2, loose_regex 1", C.top_tags(T, 1)
-assert C.line(T, 1).endswith("; top send-back reasons: spec_miss 3, test_missing 2, loose_regex 1"), C.line(T, 1)
+assert "; top send-back reasons: spec_miss 3, test_missing 2, loose_regex 1" in C.line(T, 1), C.line(T, 1)
+# #2671: spec_miss share before/after the cut
+K = 1000000
+SE = [{"ts": K - 100, "event": "review_fix", "tags": ["spec_miss"]}, {"ts": K - 200, "event": "review_fix", "tags": ["other"]}, {"ts": K - 300, "event": "review_fix", "tags": ["spec_miss", "test_missing"]},
+      {"ts": K - 400, "event": "review_fix", "tags": ["style_rule"]}, {"ts": K - 9 * 86400, "event": "review_fix", "tags": ["other"]},   # too old: outside the 7 d window
+      {"ts": K + 10, "event": "review_fix", "tags": ["other"]}, {"ts": K + 20, "event": "review_fix", "tags": ["other"]}, {"ts": K + 30, "event": "review_fix", "tags": ["spec_miss"]},
+      {"ts": K + 40, "event": "review_fix", "tags": ["other"]}, {"ts": K + 50, "event": "review_pass"}]
+assert C.spec_miss_share(SE, K, now=K + 100) == "spec_miss share 50% (7 d before #2671) -> 25% (since)", C.spec_miss_share(SE, K, now=K + 100)
+assert C.spec_miss_share([], K, now=K + 1) == "spec_miss share n/a (7 d before #2671) -> n/a (since)"
+assert "spec_miss share" in C.line(T, 1)
 # review fix: only the VERDICT FIX line is tagged, never the boilerplate of a full comment; "rule" alone is not a style tag
 BOIL = "Standards = CLAUDE.md + FLOW.md, Spec = the Acceptance list. a rule check.\n- the button is off-screen at 360px\nVERDICT: FIX the button is off-screen at 360px"
 assert C.point_tags(BOIL) == ["other"], C.point_tags(BOIL)

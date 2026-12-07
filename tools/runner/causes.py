@@ -58,6 +58,18 @@ def _top(names, n=None):
     for x in names: c[x] = c.get(x, 0) + 1
     return ", ".join(f"{k} {v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))[:n])
 
+PROOF_CUT_TS = 1796621000    # #2671: 2026-12-07, the worker prompt got the "list each Acceptance point with its proof" line; the share is compared before/after this
+
+def spec_miss_share(events, cut_ts=PROOF_CUT_TS, days=7, now=None):
+    """Pure (#2671): share of reviewer FIX events tagged spec_miss (of those with tags), the `days` before cut_ts vs since cut_ts
+    -> 'spec_miss share 48% (7 d before #2671) -> 30% (since)'; a side with no tagged events shows 'n/a'."""
+    import time; now = time.time() if now is None else now
+    tagged = [e for e in events if isinstance(e, dict) and e.get("event") == "review_fix" and e.get("tags")]
+    def share(lo, hi):
+        w = [e for e in tagged if lo <= e.get("ts", 0) < hi]
+        return f"{round(100 * sum('spec_miss' in e['tags'] for e in w) / len(w))}%" if w else "n/a"
+    return f"spec_miss share {share(cut_ts - days * 86400, cut_ts)} ({days} d before #2671) -> {share(cut_ts, now + 1)} (since)"
+
 def line(events, since=0):
     """Pure: stats events -> the one CAUSES line for events with ts >= since (starts and fix events, top causes, % of fix events with a cause)."""
     ev = [e for e in events if isinstance(e, dict) and e.get("ts", 0) >= since and "issue" in e]
@@ -66,4 +78,4 @@ def line(events, since=0):
     if not st and not fx: return "CAUSES: none: no starts or fix events in 24 h"
     pct = f", recorded {round(100 * sum(1 for c in fx if c != 'none') / len(fx))}%" if fx else ""
     tt = top_tags(ev, since)
-    return f"CAUSES: starts {len(st)} ({_top(st) or 'none'}); fix events {len(fx)} ({_top(fx) or 'none'}){pct}" + (f"; top send-back reasons: {tt}" if tt else "")
+    return f"CAUSES: starts {len(st)} ({_top(st) or 'none'}); fix events {len(fx)} ({_top(fx) or 'none'}){pct}" + (f"; top send-back reasons: {tt}" if tt else "") + "; " + spec_miss_share(events)
