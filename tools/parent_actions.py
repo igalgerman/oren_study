@@ -98,8 +98,8 @@ def _param_ok(spec, v):
     return False
 
 
-def validate(req):
-    """Pure check. ok=True only for a known, well-formed, verified, enabled request."""
+def validate(req, route=None):
+    """Pure check. ok=True only for a known, well-formed, verified, enabled request. route="dot" (#2806): the catalog's `dot` field (free / yes) says what the Dot may run, not `enabled`."""
     def no(reason, **kw):
         return {"ok": False, "reason": reason, "tier": kw.get("tier"), "reversible": kw.get("reversible")}
     if not isinstance(req, dict) or set(req) - REQ_KEYS or not REQ_KEYS - {"params"} <= set(req):
@@ -114,7 +114,7 @@ def validate(req):
         return no("owner_not_verified")
     if req["target"] != SYNTH_TARGET:
         return no("target_not_verified")
-    if not e["enabled"]:
+    if not (e.get("dot") if route == "dot" else e["enabled"]):
         return no("not_enabled", tier=e["tier"], reversible=e["reversible"])
     p = req.get("params", {})
     if not isinstance(p, dict) or set(p) - set(e["params"]):
@@ -152,11 +152,11 @@ def tick(state, day, now):
         del lim["resume_at"]
 
 
-def execute(req, state, day, now, confirmed=False):
+def execute(req, state, day, now, confirmed=False, route=None):
     """confirmed=True stands for the owner's one-time-code confirm (#2087); a confirm-tier action never runs without it."""
     rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
     act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
-    v = validate(req)
+    v = validate(req, route)
     if v["ok"] and any(x.get("id") == rid and x.get("kind") == "run" and x.get("ok") for x in state["set"].get("audit", [])):
         v = {"ok": False, "reason": "replay"}
     if not v["ok"]:
@@ -169,6 +169,8 @@ def execute(req, state, day, now, confirmed=False):
         return _resume(rid, state, now)
     lim = state["set"].setdefault("lim", {"daily": 0, "bed": 0, "today": None})
     prev = {}
+    played = int(state.get("time", {}).get(day, 0)) // 60
+    p = req.get("params", {})
     if act == "next_by_topic":
         topic = req["params"]["topic"]
         ids = state.get("topics", {}).get(topic)
@@ -183,15 +185,72 @@ def execute(req, state, day, now, confirmed=False):
         plan = state["set"].setdefault("plan", [])
         prev = {"plan": list(plan)}
         state["set"]["plan"] = [pick] + [m for m in plan if m != pick]
-    else:
+    elif act in ("skip_now", "change_plan"):
+        plan = state["set"].setdefault("plan", [])
+        new, why = _plan_after(act, p, plan, state)
+        if new is None:
+            _audit(state, "run", rid, act, False, why, now)
+            return _receipt(rid, act, False, why)
+        prev = {"plan": list(plan)}
+        state["set"]["plan"] = new
+    elif act == "grant_time":
+        t = lim.get("today")
+        base = max(played, t["min"] if isinstance(t, dict) and t.get("d") == day and isinstance(t.get("min"), int) else 0)
+        prev = {"lim": t}
+        lim["today"] = {"d": day, "min": base + p["minutes"], "add": p["minutes"]}
+    elif act == "send_message":
+        prev = {}
+        state["set"].setdefault("rem", []).append({"k": "msg", "x": p["text"].strip(), "at": now, "t": now, "to": "kid", "by": "ai"})
+    elif act == "send_reminder":
+        prev = {}
+        state["set"].setdefault("rem", []).append({"k": p["kind"], "at": now + p.get("in_minutes", 0) * 60, "t": now, "to": "kid", "by": "ai"})
+    elif act in ("pause_today", "pause_timed"):
         prev = {"lim": lim.get("today")}
-        lim["today"] = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}   # today's limit = what he already played
+        lim["today"] = {"d": day, "min": played}   # today's limit = what he already played
         if act == "pause_timed":
             lim["resume_to"] = prev["lim"]
             lim["resume_at"] = now + req["params"]["minutes"] * 60
+    else:
+        _audit(state, "run", rid, act, False, "not_enabled", now)
+        return _receipt(rid, act, False, "not_enabled")
     state["set"].setdefault("pa_prev", {})[rid] = prev                                  # what undo puts back: exact value, kept OUT of the audit line
     _audit(state, "run", rid, act, True, "ok", now)
     return _receipt(rid, act, True, "ok", undo=_CATALOG[act]["undo"])
+
+
+PLAN_NEEDS_MISSION = ("drop", "add", "up", "down", "off", "know")
+
+
+def _plan_after(act, p, plan, state):
+    """Pure model of the plan commands (the device's planOp): -> (new plan, "ok") or (None, reason)."""
+    if act == "skip_now":
+        return (list(plan[1:]), "ok") if plan else (None, "nothing_to_skip")
+    op, m = p["op"], p.get("mission")
+    if op in PLAN_NEEDS_MISSION and not m:
+        return None, "bad_params"
+    if op == "drop":
+        return (list(plan[:plan.index(m)] + plan[plan.index(m) + 1:]), "ok") if m in plan else (None, "not_in_plan")
+    if op in ("up", "down"):
+        if m not in plan:
+            return None, "not_in_plan"
+        i, j = plan.index(m), plan.index(m) + (-1 if op == "up" else 1)
+        if not 0 <= j < len(plan):
+            return None, "cannot_move"
+        out = list(plan); out[i], out[j] = out[j], out[i]
+        return out, "ok"
+    if op == "add":
+        return (list(plan) + [m], "ok") if m not in plan else (None, "already_in_plan")
+    if op == "off":                       # a topic is not played today: its open missions leave the plan
+        ids = set(state.get("topics", {}).get(m, []))
+        if not ids & set(plan):
+            return None, "not_in_plan"
+        return [x for x in plan if x not in ids], "ok"
+    if op == "reset":
+        p0 = state["set"].get("plan0")
+        return (list(p0), "ok") if p0 is not None and list(p0) != list(plan) else (None, "nothing_to_reset")
+    if op == "new":
+        return ([], "ok") if plan else (None, "nothing_to_reset")
+    return (list(plan), "ok")             # know: "he knows this level" changes no plan list on this model; the receipt still says applied
 
 
 def _undone(aud, rid):
@@ -237,11 +296,11 @@ def _rc(state):
     return state["set"].setdefault("rcpt", {})
 
 
-def send(req, state, now, confirmed=False, ttl=CMD_TTL):
+def send(req, state, now, confirmed=False, ttl=CMD_TTL, route=None):
     """The parent side: validate, then queue the command for the kid's play device. Nothing changes yet: receipt state 'sent'."""
     rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
     act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
-    v = validate(req)
+    v = validate(req, route)
     if v["ok"] and rid in _rc(state):
         v = {"ok": False, "reason": "replay"}
     if v["ok"] and v["tier"] != "safe" and not (v["tier"] == "confirm" and confirmed):
@@ -249,7 +308,7 @@ def send(req, state, now, confirmed=False, ttl=CMD_TTL):
     if not v["ok"]:
         _audit(state, "send", rid, act, False, v["reason"], now)
         return {"id": rid, "action": act, "state": "refused", "reason": v["reason"]}
-    state["set"].setdefault("cmd", []).append({"id": rid, "req": copy.deepcopy(req), "exp": now + ttl, "confirmed": bool(confirmed)})
+    state["set"].setdefault("cmd", []).append({"id": rid, "req": copy.deepcopy(req), "exp": now + ttl, "confirmed": bool(confirmed), "route": route})
     _rc(state)[rid] = {"id": rid, "action": act, "state": "sent", "exp": now + ttl}
     _audit(state, "send", rid, act, True, "sent", now)
     return {"id": rid, "action": act, "state": "sent", "reason": "ok"}
@@ -265,6 +324,17 @@ def _effect_visible(act, state, req, day, now):
         if lim.get("today") != want:
             return False
         return act == "pause_today" or lim.get("resume_at") == now + req["params"]["minutes"] * 60
+    if act in ("skip_now", "change_plan"):
+        pv = state["set"].get("pa_prev", {}).get(req["id"], {}).get("plan")
+        new = _plan_after(act, req.get("params", {}), pv, state)[0] if pv is not None else None
+        return new is not None and plan == new
+    if act == "grant_time":
+        t = lim.get("today")
+        return isinstance(t, dict) and t.get("d") == day and t.get("add") == req["params"]["minutes"]
+    if act == "send_message":
+        return any(r.get("k") == "msg" and r.get("x") == req["params"]["text"].strip() and r.get("t") == now for r in state["set"].get("rem", []))
+    if act == "send_reminder":
+        return any(r.get("k") == req["params"]["kind"] and r.get("t") == now for r in state["set"].get("rem", []))
     if act == "next_by_topic":
         done = set(state["set"].get("done", []))
         pick = next((m for m in state.get("topics", {}).get(req["params"]["topic"], []) if m not in done), None)
@@ -292,7 +362,7 @@ def kid_pull(state, day, now):
         if r["state"] != "sent":
             continue
         r["state"] = "seen"
-        out = execute(c["req"], state, day, now, confirmed=c["confirmed"])
+        out = execute(c["req"], state, day, now, confirmed=c["confirmed"], route=c.get("route"))
         state["set"]["cmd"].remove(c)
         if out["ok"] and _effect_visible(r["action"], state, c["req"], day, now):
             r["state"] = "applied"
@@ -326,7 +396,7 @@ def _undo(receipt_id, state, day, now):
     prev = state["set"].get("pa_prev", {}).pop(receipt_id, None) or {}
     if "plan" in prev:
         state["set"]["plan"] = prev["plan"]
-    else:
+    elif "lim" in prev:
         lim = state["set"].setdefault("lim", {"daily": 0, "bed": 0, "today": None})
         lim["today"] = prev.get("lim")
         lim.pop("resume_at", None)
@@ -408,3 +478,81 @@ def dot_test_call(req, profile, state, day, now):
     out = send(req, state, now)                 # same replay check and queue as every route; the safe tier needs no confirm
     _audit(state, "dot_test", rid, act, out["state"] != "refused", out["reason"] if out["state"] == "refused" else "sent", now)
     return out
+
+
+# ---- #2806 the general Dot route: ONE catalog route (not the parent panel only) for the TEST profile, proven here on a synthetic TEST save ----
+# The catalog's `dot` field says what the Dot may run: "free" = a reversible action (exact undo): runs with NO one-time code (owner, 7 Dec: "yes no need code");
+# "yes" = words to the child (message, reminder): the Dot shows the exact text and nothing is sent until the owner says yes (still no code).
+# Anything else is refused. money / secrets / settings / irreversible deletes / merges are named hard stops: never reachable, with or without a yes.
+HARD_STOP = re.compile(r"money|pay|buy|purchase|secret|key|login|password|token|setting|delete|erase|wipe|remove_all|merge|force|deploy", re.I)
+
+
+DOT_PLAN_OPS = ("drop", "off", "know")        # the plan ops the device can undo exactly (pday.js undo restores drop / off / know); up, down, add, reset, new stay panel-only
+
+
+def _dot_gate(profile, state, rid, act, now, kind):
+    """The checks every call of the route shares. -> a refusal dict, or None. Only a call that reached the TEST save is audited."""
+    def no(reason, audited=True):
+        if audited:
+            _audit(state, kind, rid, act, False, reason, now)
+        return {"id": rid, "action": act, "state": "refused", "ok": False, "reason": reason}
+    if not isinstance(profile, str) or profile != TEST_PROFILE:
+        return no("profile_not_test", False)
+    if state.get("profile") != TEST_PROFILE:
+        return no("not_test_save", False)
+    if not state["set"].get("dot_test_on"):
+        return no("access_revoked")
+    return None
+
+
+def dot_call(req, profile, state, day, now, yes=False):
+    """The Dot's call. free actions are queued for the kid's device (receipt sent -> seen -> applied | failed | expired); a `yes` action first only SHOWS what it would
+    send ({state: needs_yes, shown}), nothing is queued; the same call with yes=True (the owner said yes to the shown text) queues it. One `dot_call` audit line per call
+    that reaches the TEST save (never params), and the queue's own `send` line."""
+    rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
+    act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
+    g = _dot_gate(profile, state, rid, act, now, "dot_call")
+    if g:
+        return g
+    def no(reason):
+        _audit(state, "dot_call", rid, act, False, reason, now)
+        return {"id": rid, "action": act, "state": "refused", "ok": False, "reason": reason}
+    if act not in _CATALOG and HARD_STOP.search(act):
+        return no("hard_stop")
+    v = validate(req, "dot")
+    if v["ok"] and act == "undo_action":
+        v = {"ok": False, "reason": "not_enabled"}          # the undo has its own entry (dot_undo)
+    if v["ok"] and act == "change_plan" and req.get("params", {}).get("op") not in DOT_PLAN_OPS:
+        v = {"ok": False, "reason": "bad_params"}
+    if not v["ok"]:
+        return no(v["reason"])
+    kind = _CATALOG[act]["dot"]
+    p = req.get("params", {})
+    if kind == "yes" and not yes:
+        shown = p["text"].strip() if act == "send_message" else "%s +%d" % (p["kind"], p.get("in_minutes", 0))
+        _audit(state, "dot_call", rid, act, False, "yes_required", now)
+        return {"id": rid, "action": act, "state": "needs_yes", "ok": False, "reason": "yes_required", "shown": shown}
+    out = send(req, state, now, confirmed=True, route="dot")   # same replay check and queue as every route; the owner's yes was given above
+    _audit(state, "dot_call", rid, act, out["state"] != "refused", out["reason"] if out["state"] == "refused" else "sent", now)
+    out["ok"] = out["state"] == "sent"
+    return out
+
+
+def dot_undo(receipt_id, profile, state, day, now):
+    """Exact undo of one earlier reversible action by its receipt id: TEST profile + TEST save only, revocable, audited. Messages and reminders cannot be undone."""
+    rid = receipt_id if isinstance(receipt_id, str) else "?"
+    r = _rc(state).get(rid)
+    act = r["action"] if r else "?"
+    g = _dot_gate(profile, state, rid, act, now, "dot_undo")
+    if g:
+        return g
+    def no(reason):
+        _audit(state, "dot_undo", rid, act, False, reason, now)
+        return {"id": rid, "action": act, "state": "refused", "ok": False, "reason": reason}
+    if r is None:
+        return no("no_such_receipt")
+    if not _CATALOG.get(act, {}).get("reversible"):
+        return no("not_reversible")
+    out = undo(rid, state, day, now)
+    _audit(state, "dot_undo", rid, act, out["ok"], out["reason"], now)
+    return {"id": rid, "action": act, "state": "undone" if out["ok"] else "refused", "ok": out["ok"], "reason": out["reason"]}
