@@ -4787,6 +4787,10 @@ def process_locked(issue, where="local"):
             if not pr and __import__("findwork").is_groom_title(issue.get("title")):    # #2734: a grooming task changes labels and comments only: DONE with no PR and no pushed lane branch is its normal end (ensure_pr_ready found no branch)
                 gh("issue", "close", str(n), "--comment", "Grooming done, no code and no PR (runner).")
                 set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE grooming, no PR"
+            if not pr and __import__("findwork").is_health_regression_with_finding(issue.get("title"), res):   # #2738: a health regression shown as expected needs no PR: the orchestrator checks and closes it (never the runner), no STUCK
+                set_labels(n, add=["needs-orchestrator"], remove=["in-progress", "ready-for-agent"]); close_windows(n)
+                tell_orchestrator(f"check and close #{n}: health-regression worker ended DONE with a finding and no PR (see its RESULT comment)")
+                return "DONE health regression, no PR: orchestrator checks"
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             mark_pass(n)                         # #2329: the PR is open: the lane is free at once (review, CI, tester and merge wait hold none); a FIX takes it back (clear_pass below)
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
