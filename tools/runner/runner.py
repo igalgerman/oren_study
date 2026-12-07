@@ -3933,11 +3933,17 @@ def missing_list_question(line):
     """#1997: a worker QUESTION that is about a missing fix point list: a runner defect for the orchestrator, never an owner card."""
     return bool(MISSING_LIST_RE.search(line or ""))
 
+def fix_text_first(text):
+    """#2832: the points of a fix round, the `VERDICT: FIX ...` line FIRST (a reviewer comment has it last; cap_prompt keeps the head and the tail, so a long
+    comment lost its points in the middle), then the rest of the comment, newest part, to 3000 chars."""
+    v = remote.verdict_from([text])[0]
+    return (v + "\n" + text[-3000:]) if v and len(text) > len(v) + 1 else text[-6000:]
+
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
-            + review_text[-6000:] + "\n---\n"
+            + fix_text_first(review_text) + "\n---\n"
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
