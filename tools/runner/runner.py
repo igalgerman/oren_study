@@ -2747,7 +2747,7 @@ def pr_waits(n, lookup=None, gate=None):
 
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
-    or a live cloud session (a lock held by a runner process, or a current run with no RESULT line and a comment in the last 2 h).
+    or a live cloud session (a lock held by a runner process, or a current run with no RESULT line, no refused start and a comment in the last 20 min, #2751).
     Issues that resume (stored step, pending owner answer, an open non-draft PR) are the #295 path: never held here. gh unreadable -> '' (no news)."""
     if _resume_file(n, "resume").exists() or pending_answer(n): return ""
     try:
