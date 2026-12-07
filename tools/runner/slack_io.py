@@ -395,8 +395,7 @@ def main(argv):
     if a.cmd == "task":
         ok, v = valid_task_number(a.number)
         if not ok: print("refused: " + v); return 2
-        a.number = v
-    if a.cmd == "task": queue_as({"op": "dot_task", "number": a.number, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
+        queue_as({"op": "dot_task", "number": v, "title": a.title, "labels": [x for x in a.labels.split(",") if x]}, a.role); print("queued"); return 0
     if a.cmd == "factory": queue_as({"op": "factory_task", "kind": a.kind, "text": a.text, "requester": a.requester}, a.role); print("queued (posted top-level in the dot channel; see: slack_io.py dot-tasks)"); return 0
     if a.cmd == "approval": queue_as({"op": "approval_expect", "key": a.key, "cls": a.cls}, a.role); print("queued"); return 0
     if a.cmd == "t2": queue_as({"op": "t2", "action": a.action}, a.role); print("queued"); return 0

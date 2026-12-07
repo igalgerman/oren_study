@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""#2758 (epic 2756, part 2/5) Factory journal: the work lifecycle and the running workers, written to the ONE journal of factory_journal.py (#2757).
+Pure code, no AI, no network, no gh, no D1: it reads files the runner already keeps (governor.json) and the counts the runner already computed, and writes the local
+journal (so no D1 budget check applies here, #2623). Reuses the existing telemetry: it adds NO new poll, no new timer; it hangs on two calls that already run.
+
+WHERE IT HANGS (both calls never raise into their caller):
+  runner.stat(n, lane, event, ...)  -> on_stat(): the lifecycle of a task as journal events (source "runner")
+        start -> work_started      (opens the next ATTEMPT of that task)
+        waiting / parked / blocked / wait_save -> work_held (detail.reason = why, or "unknown" when the runner gave none)
+        wait_resume -> work_resumed, worker_done -> work_finished, merged -> work_merged, ended -> work_ended
+        every one has task=<issue> and detail.attempt (the n-th start of that task; 0 = intake, nothing started yet; "unknown" = the start was never seen: never guessed)
+        and one correlation id per task (`task-<n>`), so the chain of one task is one filter.
+  intake_trace.record(...)          -> intake(): work_intake (source "intake"), a request that became an issue (request id + label).
+  lane_count.tick() (watchdog, every minute, ALREADY computes the working issues) -> record_workers() + record_lanes() (source "watchdog").
+
+RUNNING WORKERS (record_workers): worker id `<local|cloud>-<task>[-a<attempt>]`, task id, attempt id, where (local or cloud), since / seen times. A worker appearing is a
+`worker_up` event, one leaving a `worker_gone` event; a quiet minute writes NO event, it only refreshes `seen` in the state file `.runs/journal_state.json`.
+workers_view(runs, now) is what the next parts read: state ok | stale (the list is older than 5 min: workers are NOT claimed as running) | unknown (poller down or no data:
+an empty list then means unknown, not "nobody works"). One `workers_unknown` event when the list turns unknown, none while it stays so.
+
+LANES (record_lanes): THREE separate values, never one derived from another:
+  requested = what was asked: the owner's override (lanes N / fast = n_hi / save = 0.6 x n_week) else the governor's own formula figure (n_week, rounded); else unknown
+  cap       = what is allowed: the governor's decision lanes (stop = 0), the same figure lane_count.allowed_of and the lane count line use
+  actual    = how many workers really work now (the one count of lane_count.working)
+each {value, state ok|stale|unknown, age_s}. A missing or unreadable governor.json = requested and cap UNKNOWN (value None, never 0); a governor decision older than 15 min =
+STALE (last value kept, flagged); poller down = actual unknown. A `lanes_changed` event is written only when a value or a state changes.
+
+Nothing is ever filled in backwards: an unknown stays unknown until a real reading replaces it. Privacy (#786): ids, counts and a short reason only; the journal writer refuses
+anything that looks like a prompt, credential or personal data, and a refused reason is stored as `withheld`.
+  python3 tools/runner/journal_events.py workers|lanes   (prints the view as JSON, read only)"""
+import json, os, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import factory_journal as J
+try: import fcntl
+except ImportError: fcntl = None
+
+WORKERS_STALE_S = 300            # a worker list older than this is stale (lane_count.WORKING_MAX_AGE_S)
+LANES_STALE_S = 300              # the actual count
+GOV_STALE_S = 900                # a governor decision older than this is stale (runner.py: governor.json < 15 min old)
+STATE = "journal_state.json"
+HOLDS = {"waiting": ("info", "why"), "parked": ("warn", "why"), "blocked": ("warn", "why"), "wait_save": ("info", "wait")}
+LIFE = {"start": "work_started", "worker_done": "work_finished", "merged": "work_merged", "ended": "work_ended", "wait_resume": "work_resumed"}
+
+def _runs(runs): return Path(runs) if runs else J.runs_dir()
+def _task(n): return f"task-{n}"
+
+# ---------------------------------------------------------------- the small state file (attempts, workers, lanes)
+def _load(runs):
+    try: d = json.loads((_runs(runs) / STATE).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
+
+def _update(runs, fn):
+    """Read-modify-write the state under an exclusive lock; fn(state) -> result. The journal append happens AFTER (never inside the lock)."""
+    d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
+    fh = open(d / "journal_state.lock", "a+b")
+    try:
+        if fcntl: fcntl.flock(fh, fcntl.LOCK_EX)
+        else:
+            import msvcrt
+            while True:
+                try: fh.seek(0); msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1); break
+                except OSError: time.sleep(0.05)
+        st = _load(runs); out = fn(st)
+        tmp = d / f"{STATE}.{os.getpid()}.tmp"; tmp.write_text(json.dumps(st, separators=(",", ":")), encoding="utf-8"); os.replace(tmp, d / STATE)
+        return out
+    finally: fh.close()
+
+def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+# ---------------------------------------------------------------- writing one event (a refused detail never breaks the caller)
+def _emit(runs, source, event, severity="info", worker=None, task=None, detail=None, ts=None):
+    """Append through the one writer. A Refused (looks private / too long) retries with the reason withheld, then with ids only; never raises."""
+    detail = {k: v for k, v in (detail or {}).items()}
+    for step in range(3):
+        try:
+            return J.append(source=source, event=event, severity=severity, worker=worker, task=task, correlation_id=_task(task) if task is not None else None,
+                            detail=detail, ts=ts, runs=runs)
+        except J.Refused:
+            if step == 0 and "reason" in detail: detail["reason"] = "withheld"
+            else: detail = {k: v for k, v in detail.items() if k in ("attempt", "reason")}
+        except Exception: return None
+    return None
+
+def _short(v, n=60):
+    if isinstance(v, bool) or v is None: return v
+    if isinstance(v, (int, float)): return v
+    return " ".join(str(v).split())[:n]
+
+# ---------------------------------------------------------------- the lifecycle of a task
+def on_stat(runs, n, lane, event, extra=None, now=None):
+    """runner.stat() calls this for every stat event; only the lifecycle ones are journalled. Never raises."""
+    try:
+        if not isinstance(n, int) or isinstance(n, bool) or n <= 0: return None
+        extra = extra or {}
+        ts = time.time() if now is None else now
+        if event in HOLDS:
+            sev, key = HOLDS[event]
+            why = _short(extra.get(key)) if extra.get(key) else ""
+            reason = why if why else ("unknown" if event != "wait_save" else "unknown")
+            if event == "wait_save" and why: reason = f"waits for {why}"[:60]
+            att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
+            return _emit(runs, "runner", "work_held", sev, task=n, ts=ts, detail={"attempt": att, "reason": reason, "step": event, "lane": _short(lane or "")})
+        if event not in LIFE: return None
+        if event == "start":
+            def bump(st):
+                a = st.setdefault("attempts", {}); a[str(n)] = int(a.get(str(n), 0)) + 1; return a[str(n)]
+            att = _update(runs, bump)
+        else: att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
+        d = {"attempt": att}
+        if lane: d["lane"] = _short(lane, 20)
+        keys = {"start": ("where", "model", "effort", "cause"), "worker_done": ("where",), "merged": ("by", "lines", "files"), "ended": ("cause",),
+                "wait_resume": ("wait", "step")}[event]
+        for k in keys:
+            if extra.get(k) is not None: d[k] = _short(extra[k])
+        return _emit(runs, "runner", LIFE[event], "info", task=n, ts=ts, detail=d)
+    except Exception: return None
+
+def intake(runs, issue, request_id=None, label=None, now=None):
+    """A request became an issue (intake_trace.record). Attempt 0 = nothing started yet. Never raises."""
+    try:
+        d = {"attempt": 0}
+        if request_id: d["request"] = _short(request_id)
+        if label: d["label"] = _short(label, 40)
+        return _emit(runs, "intake", "work_intake", "info", task=int(issue), ts=time.time() if now is None else now, detail=d)
+    except Exception: return None
+
+# ---------------------------------------------------------------- running workers
+def _worker_id(where, n, attempt): return f"{where}-{n}" + (f"-a{attempt}" if isinstance(attempt, int) else "")
+
+def record_workers(runs, now, nums, cloud=(), now_known=True):
+    """The minute step (lane_count.tick): `nums` = the issue numbers of the working lanes, `cloud` = which of them are cloud workers; nums None / now_known False = the
+    poller is down (unknown). Events only on a change; a quiet minute refreshes `seen`. Never raises."""
+    try:
+        todo = []
+        def step(st):
+            w = st.get("workers") if isinstance(st.get("workers"), dict) else {}
+            items = w.get("items") if isinstance(w.get("items"), dict) else {}
+            att = st.get("attempts") or {}
+            if nums is None or not now_known:
+                if w.get("known", False): todo.append(("workers_unknown", "warn", None, None, {}))
+                st["workers"] = {"at": now, "known": False, "items": items}; return
+            new = {}
+            for n in nums:
+                where = "cloud" if n in set(cloud or ()) else "local"; a = att.get(str(n), "unknown"); old = items.get(str(n))
+                if old and old.get("where") == where and old.get("attempt") == a: new[str(n)] = {**old, "seen": now}; continue
+                if old: todo.append(("worker_gone", "info", n, old, {}))
+                new[str(n)] = {"where": where, "attempt": a, "since": now, "seen": now}; todo.append(("worker_up", "info", n, new[str(n)], {}))
+            was_known = w.get("known", True)
+            for k, old in items.items():          # a worker that left while the poller was down still ends: marked, no time guessed (#2758 review)
+                if k not in new: todo.append(("worker_gone", "info", int(k), old, {} if was_known else {"reason": "gone while unknown"}))
+            st["workers"] = {"at": now, "known": True, "items": new}
+        _update(runs, step)
+        for ev, sev, n, it, more in todo:
+            if n is None: _emit(runs, "watchdog", ev, sev, ts=now, detail={"reason": "poller down"}); continue
+            _emit(runs, "watchdog", ev, sev, worker=_worker_id(it["where"], n, it["attempt"]), task=n, ts=now, detail={"where": it["where"], "attempt": it["attempt"], **more})
+    except Exception: return None
+
+def workers_view(runs, now=None):
+    """-> {state ok|stale|unknown, age_s, workers:[{worker, task, attempt, where, since, seen_age_s, stale?}]}. Unknown = no data, damaged file or poller down."""
+    now = time.time() if now is None else now
+    try:
+        w = _load(runs).get("workers")
+        at = _num((w or {}).get("at"))
+        if not isinstance(w, dict) or at is None: return {"state": "unknown", "age_s": None, "workers": []}
+        age = max(0, int(now - at))
+        if not w.get("known", False): return {"state": "unknown", "age_s": age, "workers": []}
+        stale = age > WORKERS_STALE_S; out = []
+        for k, it in sorted((w.get("items") or {}).items(), key=lambda kv: int(kv[0])):
+            r = {"worker": _worker_id(it.get("where"), int(k), it.get("attempt")), "task": int(k), "attempt": it.get("attempt"), "where": it.get("where"),
+                 "since": it.get("since"), "seen_age_s": max(0, int(now - (_num(it.get("seen")) or at)))}
+            if stale: r["stale"] = True
+            out.append(r)
+        return {"state": "stale" if stale else "ok", "age_s": age, "workers": out}
+    except Exception: return {"state": "unknown", "age_s": None, "workers": []}
+
+# ---------------------------------------------------------------- requested / cap / actual
+def _gov(runs, now):
+    """-> (governor dict or None, its time or None). None = missing or unreadable: unknown, never {} (that would read as cap 0)."""
+    p = _runs(runs) / "governor.json"
+    try:
+        g = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(g, dict): return None, None
+        at = _num(g.get("now"))
+        return g, (at if at is not None else p.stat().st_mtime)
+    except (OSError, ValueError): return None, None
+
+def requested_of(g):
+    """What was asked (None = unknown): the owner's override, else the governor's formula figure. Pure."""
+    o = g.get("override") if isinstance(g.get("override"), dict) else {}
+    mode, nw, hi = o.get("mode"), _num(g.get("n_week")), _num(g.get("n_hi"))
+    if mode == "lanes" and _num(o.get("n")) is not None: return int(o["n"])
+    if mode == "fast" and hi is not None: return int(hi)
+    if mode == "save" and nw is not None: return int(round(0.6 * nw))
+    return int(round(nw)) if nw is not None else None
+
+def _item(value, src_at, now, limit):
+    if value is None or src_at is None: return {"value": None, "state": "unknown", "age_s": None, "src_at": None}
+    age = max(0, int(now - src_at))
+    return {"value": value, "state": "stale" if age > limit else "ok", "age_s": age, "src_at": src_at}
+
+def record_lanes(runs, now, nums):
+    """The minute step: requested, cap and actual as three separate values; `nums` None = actual unknown. One `lanes_changed` event when a value or state changes. Never raises."""
+    try:
+        g, gat = _gov(runs, now)
+        req = _item(requested_of(g) if g else None, gat, now, GOV_STALE_S)
+        if g is None or (not g.get("stop") and _num(g.get("lanes")) is None): capv = None
+        else: capv = 0 if g.get("stop") else int(g["lanes"])
+        cap = _item(capv, gat, now, GOV_STALE_S)
+        act = _item(None if nums is None else len(nums), None if nums is None else now, now, LANES_STALE_S)
+        rec = {"at": now, "requested": req, "cap": cap, "actual": act}
+        changed = []
+        def step(st):
+            old = st.get("lanes") if isinstance(st.get("lanes"), dict) else {}
+            sig = lambda r: [(r.get(k) or {}).get("value") for k in ("requested", "cap", "actual")] + [(r.get(k) or {}).get("state") for k in ("requested", "cap", "actual")]
+            if sig(old) != sig(rec): changed.append(True)
+            st["lanes"] = rec
+        _update(runs, step)
+        if changed:
+            ok = all(rec[k]["state"] == "ok" for k in ("requested", "cap", "actual"))
+            d = {}
+            for k in ("requested", "cap", "actual"): d[k] = rec[k]["value"]; d[k + "_state"] = rec[k]["state"]
+            _emit(runs, "watchdog", "lanes_changed", "info" if ok else "warn", ts=now, detail=d)
+    except Exception: return None
+
+def lanes_view(runs, now=None):
+    """-> {at, requested, cap, actual}, each {value, state ok|stale|unknown, age_s}; a writer that stopped makes every known value stale."""
+    now = time.time() if now is None else now
+    unk = {"value": None, "state": "unknown", "age_s": None}
+    try:
+        l = _load(runs).get("lanes")
+        if not isinstance(l, dict): return {"at": None, "requested": dict(unk), "cap": dict(unk), "actual": dict(unk)}
+        out = {"at": l.get("at")}
+        for k, lim in (("requested", GOV_STALE_S), ("cap", GOV_STALE_S), ("actual", LANES_STALE_S)):
+            it = l.get(k) if isinstance(l.get(k), dict) else {}
+            r = _item(it.get("value") if it.get("state") != "unknown" else None, _num(it.get("src_at")), now, lim); r.pop("src_at"); out[k] = r
+        return out
+    except Exception: return {"at": None, "requested": dict(unk), "cap": dict(unk), "actual": dict(unk)}
+
+def main(argv=None):
+    a = (argv if argv is not None else sys.argv[1:])
+    if a[:1] == ["workers"]: print(json.dumps(workers_view(None), ensure_ascii=False)); return 0
+    if a[:1] == ["lanes"]: print(json.dumps(lanes_view(None), ensure_ascii=False)); return 0
+    print("usage: journal_events.py workers|lanes", file=sys.stderr); return 2
+
+if __name__ == "__main__": sys.exit(main())

@@ -138,6 +138,13 @@ def check(st, n, m, n_ready, why, now, extra=0):
           "Owner: orchestrator, until working equals allowed or the blocker is named."
     return {"kind": want, "text": txt}, st
 
+def _journal(runs, now, nums, cloud):
+    """#2758: the same count goes to the factory journal (running workers; requested / cap / actual). Never raises."""
+    try:
+        import journal_events
+        journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None); journal_events.record_lanes(runs, now, nums)
+    except Exception: pass
+
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None):
     """The minute step. issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
@@ -150,12 +157,14 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
     m = allowed_of(gv)
     if issues is None:
         write_working(runs, now)
+        _journal(runs, now, None, ())
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
     else:
         nums, rd = working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n)), ready(issues)
         ex = express_extra(issues, nums, express_limit)
         why = factor(gv, rd, True)
         loc, cl = split(issues, nums); write_working(runs, now, nums, loc, cl)
+        _journal(runs, now, nums, [i["number"] for i in issues if "cloud" in i["labels"]])
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:

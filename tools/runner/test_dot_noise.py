@@ -122,4 +122,32 @@ br.view = type("V", (), {"update": lambda s, ch, l: lines.extend(l)})(); br.api_
 br.state["rt"] = {"queue": [["news", "x", "h", "", clk[0] - 25]]}; br.update_view([])
 check("the queue is shown in the panel", any(l.startswith("Send queue") and "oldest 20 s" in l for l in lines))
 
+# #2743 repeated idle alarms merge inside a window; a changed one goes out; a dropped post names the rule; a failed result write is logged and shown
+br, sent, flags, log, clk = bridge()
+idle = "DOT TASK IDLE (#1887): task dt-aaa111 (research) has had no activity for over 30 min"
+for _ in range(5): br.send("inspector", idle)
+check("#2743 five identical idle alarms in the window = one message", len(sent) == 1)
+check("#2743 the repeat count is kept", br.noise.st["idle_repeats"][N.idle_key(idle)] == 4 and any("idle repeat" in l and "n=4" in l for l in log))
+br.send("inspector", idle.replace("30 min", "60 min")); check("#2743 a changed idle alarm is sent", len(sent) == 2)
+clk[0] += N.IDLE_MERGE_S + 1; br.send("inspector", idle); check("#2743 after the window the same alarm is sent again", len(sent) == 3 and "(+4 repeats merged)" in sent[2][1])
+br.send("inspector", "SOS the factory is down"); br.send("inspector", "SOS the factory is down"); check("#2743 SOS is never merged", len(sent) == 5)
+
+class R:
+    def __init__(s): s.posted, s.res, s.fail = [], {}, False
+    def post(s, ch, t): s.posted.append(t); return "1.1"
+    def result(s, rid, d):
+        if s.fail: raise OSError("disk")
+        s.res[rid] = d
+br, sent, flags, log, clk = bridge(); r = R(); br.post = r.post; br.result = r.result
+br.api_topics = type("T", (), {"allowed": ("news",), "_check": lambda s, t: None, "ensure": lambda s, t: "C1"})()
+secret_text = "my xoxb-123456789 token"
+out = br.outbox({"op": "post", "topic": "news", "text": secret_text, "by": "inspector", "rid": "rq-1"}) if hasattr(br, "outbox") else br._outbox({"op": "post", "topic": "news", "text": secret_text, "by": "inspector", "rid": "rq-1"})
+check("#2743 a dropped post is still dropped (filter not weakened, nothing posted)", out == "dropped" and r.posted == [])
+check("#2743 the sender result names the rule", r.res.get("rq-1", {}).get("status") == "DROPPED" and r.res["rq-1"].get("rule") == "secret")
+check("#2743 the log names the rule, never the text", any("rule=secret" in l for l in log) and not any("xoxb" in l for l in log) and not any("xoxb" in str(v) for v in r.res.values()))
+r.fail = True; br.send("inspector", "x") ; sent.clear()
+br._result_safe("rq-2", {"status": "FOUND"})
+check("#2743 a failed result write is logged with the request id", any("result-write-failed" in l and "rq-2" in l for l in log))
+check("#2743 and shown to the sender", any("rq-2" in t and "RESULT WRITE FAILED" in t for _, t in sent))
+
 print("FAILED: " + ", ".join(fails) if fails else "ALL OK"); sys.exit(1 if fails else 0)

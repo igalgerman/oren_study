@@ -368,11 +368,13 @@ def _balance(pts, now):
             try: v = float(v)
             except ValueError: return None
         return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
-    monthly, snap, st, nx = num("monthly_credit_usd"), num("balance_snapshot_usd"), _day_epoch((f or {}).get("snapshot_time")) if isinstance(f, dict) else None, _day_epoch((f or {}).get("next_refill")) if isinstance(f, dict) else None
+    d = f if isinstance(f, dict) else {}
+    monthly, snap = num("monthly_credit_usd"), num("balance_snapshot_usd")
+    st, nx = _day_epoch(d.get("snapshot_time")), _day_epoch(d.get("next_refill"))
     start, base, n = st, snap, 0
     if nx is not None and monthly is not None:
         while nx <= now and n < 24:
-            if st is None or nx > st: start, base = nx, float(monthly)   # #1801: a snapshot taken after the refill already holds it: no reset
+            if st is None or st < nx: start, base = nx, float(monthly)   # #1801: reset only when the snapshot is BEFORE the refill; one taken after it already holds it
             nx = _add_month(nx); n += 1
     if start is None or base is None: return None, nx
     return round(max(0.0, base - sum(u for t, u in pts if t >= start)), 2), nx

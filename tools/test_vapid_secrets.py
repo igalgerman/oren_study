@@ -8,7 +8,7 @@ def proj(names): return {"result": {"deployment_configs": {"production": {"env_v
 def run(args, names, patch_ok=True):
     log = []
     def call(m, b):
-        log.append((m, b)); return (proj(names) if m == "GET" else ({} if patch_ok else None)) if names is not None else None
+        log.append((m, b)); return (proj(names) if m == "GET" else ({"success": True} if patch_ok is True else {"success": False} if patch_ok == "refused" else {} if patch_ok == "bare" else None)) if names is not None else None
     bk = Path(tempfile.mkdtemp()) / "b.json"; out = io.StringIO()
     with contextlib.redirect_stdout(out): rc = V.main(args, call=call, gen=lambda: {"VAPID_PUBLIC_KEY": "PUBSECRET", "VAPID_PRIVATE_KEY": "PRIVSECRET"}, backup=bk)
     return rc, out.getvalue(), log, bk
@@ -24,6 +24,8 @@ assert rc == 1 and not bk.exists() and all(m == "GET" for m, _ in log)
 rc, o, log, bk = run(["--set"], None)                            # unreadable: nothing changes
 assert rc == 1 and not bk.exists() and "nothing changed" in o
 rc, o, log, bk = run(["--set"], [], patch_ok=False); assert rc == 1 and "set failed" in o
+rc, o, log, bk = run(["--set"], [], patch_ok="refused"); assert rc == 1 and "set failed" in o   # #2710: success:false
+rc, o, log, bk = run(["--set"], [], patch_ok="bare"); assert rc == 1 and "set failed" in o   # #2710: answer without success:true is a failure
 def no_pkg(): raise ImportError("cryptography")
 bk = Path(tempfile.mkdtemp()) / "b.json"; out = io.StringIO(); log = []
 with contextlib.redirect_stdout(out): rc = V.main(["--set"], call=lambda m, b: (log.append(m), proj([]) if m == "GET" else {})[1], gen=no_pkg, backup=bk)

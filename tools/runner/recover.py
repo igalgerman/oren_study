@@ -456,7 +456,7 @@ SAVED_RECENT_S = 600   # #1311: a handoff file written in the last 10 min plus a
 
 def saved_reply(screen):
     """#1311: True when the screen shows a line that is only "HANDOFF SAVED" (the reply; the instruction line says 'reply HANDOFF SAVED' and does not count)."""
-    return bool(re.search(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
+    return saved_count(screen) > 0
 
 def saved_count(screen):
     """#1787: how many standalone "HANDOFF SAVED" lines the screen shows."""
@@ -504,8 +504,10 @@ def refresh(role, d):
         cur = live.stat().st_mtime if live.exists() else None
         if sent_at is not None and cur is not None and cur > sent_at: break      # #1654: kill only once the handoff file is newer than the HANDOFF NOW
         if sent_at is None and cur != before: break
-        if sent_at is None and cur is not None and cur >= d["now"]() - SAVED_RECENT_S and saved_reply(d["hc"]("read", addr)[1] if addr else ""): break   # #1311: saved just before, file not rewritten
-        if sent_at is None and saved_count(d["hc"]("read", addr)[1] if addr else "") > saved_before: break      # #1787: idle role, nothing new to write
+        if sent_at is None:
+            now_screen = d["hc"]("read", addr)[1] if addr else ""      # read once per pass
+            if cur is not None and cur >= d["now"]() - SAVED_RECENT_S and saved_reply(now_screen): break   # #1311: saved just before, file not rewritten
+            if saved_count(now_screen) > saved_before: break      # #1787: idle role, nothing new to write
         if d["now"]() >= deadline:
             line = f"refresh {role}: no handoff written in {d['wait_min']} min, nothing killed"
             d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
