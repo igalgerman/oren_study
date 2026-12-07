@@ -849,6 +849,27 @@ W.R.gh = lambda *a, **k: (_gh_calls.append(a), (0, "[]"))[1]
 try: W.orch_idle_tick(now=_n, ts=[{"name": "run-500", "state": "finished"}])
 finally: W.R.hc_json, W.R.gh, W.locked_issues = _saved[0], _saved[1], _lk0
 assert not any(c[:2] == ("issue", "list") for c in _gh_calls), _gh_calls
+# #2633 review fix: no live run, but a PR whose issue has a review PASS and is labelled blocked (owner-gated) stays held: the blocked list IS read, no nudge (#1165)
+_rp0 = W.review_passed
+def _tick700(blocked):
+    _calls.clear(); _gh_calls.clear(); W._orch.update(nudged=0.0, first=0.0, escalated=0.0)
+    W.R.hc_json = lambda *a, **k: {"state": "live", "status": "done"}
+    _pr700 = [{"number": 700, "headRefName": "lane/700", "body": "", "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z"}]
+    def _gh(*a, **k):
+        _gh_calls.append(a)
+        if a[:2] == ("pr", "list"): return 0, _json.dumps(_pr700)
+        return 0, _json.dumps([{"number": 700}] if (a[:2] == ("issue", "list") and blocked) else [])
+    W.R.gh = _gh; W.review_passed = lambda nums, events=None, ever=False: {700} & set(nums)
+    W.alarm = lambda rule, subj, text, info=False: _calls.append(text)
+    try: W.orch_idle_tick(now=_n, ts=[])
+    finally: W.R.hc_json, W.R.gh, W.review_passed, W.alarm = _saved[0], _saved[1], _rp0, _saved[2]
+try:
+    W.locked_issues = lambda: set()
+    _tick700(True)
+    assert any(c[:2] == ("issue", "list") for c in _gh_calls) and not _calls, (_gh_calls, _calls)
+    _tick700(False)                                   # control: not blocked -> it is waiting for a review -> nudge (the test can tell the two apart)
+    assert len(_calls) == 1 and "#700" in _calls[0], _calls
+finally: W.locked_issues = _lk0; W._orch.clear(); W._orch.update(_saved[3])
 # #765: cloud run = no run-<n> window, but issue-<n>.lock held by a live pid -> PR not listed
 assert W.run_owned(_own, _ts, locked={213}) == {464, 465, 213}, W.run_owned(_own, _ts, locked={213})
 assert W.run_owned(_own, [], locked={500}) == {466} and W.run_owned(_own, [], locked={500}, parked={500}) == set()
