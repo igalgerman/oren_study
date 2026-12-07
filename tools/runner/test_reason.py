@@ -1,5 +1,6 @@
 """#2747: a pass that starts nothing saves the REAL reason as a code (reason.py); the stall alarm reads the saved code."""
-import json, sys, tempfile
+import os, json, sys, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import reason as X
