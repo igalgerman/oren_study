@@ -1734,13 +1734,14 @@ def owner_task_tick():
         else: idle.pop(n, None)
     for n in [k for k in idle if k not in live]: idle.pop(n)
     terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
-    gh = _cache()
+    import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
     ws = OT.workers_of(gh) if gh else (OT._load(R.RUNS).get("workers") or [])
     try: OT.fill_usage(usage_entities.load())
     except Exception as e: log(f"owner_task usage: {e!r}")
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): usage = None
     al = OT.reconcile(ws, terms, now) if gh else []
+    # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
     OT.governor_tick(now, usage, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.RUNS, alarm, workers=ws, alarms=al)
     for a in al: alarm("OWNER-WORKER-" + a["kind"].upper(), f"#{a['issue']}", a["text"])
 

@@ -77,8 +77,17 @@ rows5 = [O.log_line("2026-12-07 09:00", "2026-12-07 10:00", "w", "local", 9000 +
 open(os.path.join(runs, "owner_task.log"), "w").write("\n".join(rows5) + "\n")
 r = O.governor_tick(NOW, usage, hist, runs, alarm, today="2026-12-07")
 assert len(sent) == 1 and sent[0][0] == "OWNER-WORKER-BURN" and "WARNING owner workers" in sent[0][2], sent
-r = O.governor_tick(NOW + 60, usage, hist, runs, alarm, today="2026-12-07"); assert len(sent) == 1       # no repeat while it stays over
-saved = json.load(open(os.path.join(runs, "owner_task.json"))); assert saved["warn"] and saved["basis"] and saved["panel_rows"] == [] or "panel_rows" in saved
+r = O.governor_tick(NOW, usage, hist, runs, alarm, today="2026-12-07"); assert len(sent) == 1       # no repeat while it stays over
+saved = json.load(open(os.path.join(runs, "owner_task.json"))); assert saved["warn"].startswith("WARNING owner workers") and saved["basis"] and saved["panel_rows"] == [] and "5 started" in saved["usage_line"], saved
 # no workers in the log: no warning at all
 runs3 = tempfile.mkdtemp(); sent.clear(); O.governor_tick(NOW, usage, hist, runs3, alarm); assert sent == []
 print("ok")
+# the watchdog step itself runs (the reviewer's NameError): stubbed herdr and alarm, temporary RUNS, owner_task.json is written
+import watchdog as W, startup, runner as RR
+W.windows = lambda: [{"name": "owner-task-9001", "state": "live", "status": "working"}]
+startup._cache = lambda: gh_run
+RR.RUNS = W.R.RUNS = Path_ = __import__("pathlib").Path(tempfile.mkdtemp(prefix="wd2654-")); O.RUNS = Path_
+(Path_ / "usage.json").write_text(json.dumps(usage)); W._otask["last"] = 0
+W.owner_task_tick()
+st = json.load(open(Path_ / "owner_task.json")); assert st["workers"][0]["issue"] == 9001 and "owner-task-9001 (local" in st["state_line"] and st["alarms"] == [], st
+print("ok tick")

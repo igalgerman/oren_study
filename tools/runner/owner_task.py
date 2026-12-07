@@ -215,6 +215,7 @@ def governor_tick(now, usage_json, hist, runs=None, alarm=None, today=None, work
     d["usage_day"] = usage(rows, time.strftime("%Y-%m-%d 00:00", time.localtime(now)) if today is None else day0)
     d["usage_week"] = usage(rows, time.strftime("%Y-%m-%d 00:00", time.localtime(now - 6 * 86400)) if today is None else "0000")
     ws = list(workers or [])
+    d["usage_line"] = usage_text(d["usage_day"]) + " (today); " + usage_text(d["usage_week"]) + " (7 days)"
     d["workers"], d["state_line"], d["panel_rows"] = ws, state_line(ws), panel_rows(ws)
     d["alarms"] = list(alarms)
     pts = sorted((h["at"], h["week"]) for h in hist or [] if isinstance(h.get("week"), (int, float)) and h.get("at") is not None)
