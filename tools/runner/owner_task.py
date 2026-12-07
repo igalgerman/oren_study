@@ -121,6 +121,35 @@ def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
     return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running")} for w in workers]
 
+def close_cmd(hc, issue):
+    """The herdr command that closes the worker's tab (the name is owner-task-<issue>)."""
+    return [hc, "close", term_name(issue)]
+
+def follow_up_cmd(hc, issue, text):
+    """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
+    return [hc, "send", term_name(issue), text]
+
+def wait_visible(issue, ls, clock=time.time, sleep=time.sleep):
+    """True when `ls()` (the text of `hc ls`) lists the worker's tab within TAB_SECONDS."""
+    t0 = clock()
+    while clock() - t0 <= TAB_SECONDS:
+        if term_name(issue) in (ls() or ""): return True
+        sleep(1)
+    return False
+
+def end(issue, result, pr, where, task, start_time, labels, checkout, close=None, finish=None, now=None, logpath=None, hc=None):
+    """#2655 The end of an owner worker run; `result` is the string the runner got (DONE ... / BLOCKED ... / STUCK ... / PARKED ...).
+    DONE (the PR merged) -> outcome 'merged'; BLOCKED/STUCK (review or CI failed) -> fast_path.finish reverts the live local commits -> 'reverted'
+    (or 'revert-failed', said loudly). Either way the tab is closed (cloud has none) and ONE end log line (outcome, PR) is written.
+    Anything else (PARKED, ...) is still waiting: nothing closed, nothing logged. close(cmd)->rc and finish(n, result, labels, checkout) are injected."""
+    import fast_path as F
+    out = (finish or F.finish)(issue, result, labels, checkout)
+    if out in (None, "waiting"): return "waiting"
+    now = now or time.strftime("%Y-%m-%d %H:%M")
+    if where == "local" and close: close(close_cmd(hc or os.environ.get("HC", "hc"), issue))
+    write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
+    return out
+
 def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None):
     """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc. Returns (ok, one-line answer). The one line names the terminal or the link."""
     why = refuse(task, quote, src, owner_id, where)

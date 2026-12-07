@@ -37,4 +37,27 @@ assert warns == 1 and O.warn(120, base, st)[0] == "" and O.warn(50, 80, st)[1]["
 # orchestrator line and panel row
 w = [{"issue": 9001, "where": "local", "pr": "#7", "state": "running"}]
 assert "owner-task-9001 (local, #9001, PR #7" in O.state_line(w) and O.panel_rows(w)[0]["kind"] == "owner-worker" and O.state_line([]) == "owner workers: none"
+# #2655 lifecycle: merge -> end log line (outcome, PR) + tab closed; red -> fast_path.finish reverts the live commits
+import fast_path as F
+closed, reverted = [], []
+lg2 = os.path.join(tempfile.mkdtemp(), "e.log")
+out = O.end(9001, "DONE https://x/pull/7", "#7", "local", "dummy", "2026-12-06 22:50", ["owner-now"], ".", close=lambda c: closed.append(c) or 0, now="2026-12-06 23:00", logpath=lg2)
+assert out == "merged" and closed and closed[0][-1] == "owner-task-9001", (out, closed)
+row = O.parse_log(open(lg2).read())[0]
+assert row["outcome"] == "merged" and row["pr"] == "#7" and row["end"] == "2026-12-06 23:00", row
+closed.clear()
+out = O.end(9002, "BLOCKED review failed", "#8", "local", "dummy", "2026-12-06 22:50", ["owner-now"], ".", close=lambda c: closed.append(c) or 0, now="2026-12-06 23:00", logpath=lg2,
+            finish=lambda n, r, l, co: reverted.append((n, r)) or "reverted")
+assert out == "reverted" and reverted == [(9002, "BLOCKED review failed")] and closed, (out, reverted)
+closed.clear()  # still running (PARKED): nothing closed, nothing logged
+n0 = len(open(lg2).read().splitlines())
+assert O.end(9003, "PARKED", None, "local", "d", "t", ["owner-now"], ".", close=lambda c: closed.append(c), now="2026-12-06 23:00", logpath=lg2) == "waiting" and not closed
+assert len(open(lg2).read().splitlines()) == n0
+# follow-up: the dummy worker gets a message by hc send and the tab is in `hc ls` within TAB_SECONDS
+sent = []
+assert O.follow_up_cmd("hc", 9001, "and add a bye file") == ["hc", "send", "owner-task-9001", "and add a bye file"]
+ticks = iter([0, 3, 7])
+seen = O.wait_visible(9001, lambda: "owner-task-9001 running" if next(ticks) >= 3 else "", clock=lambda: 0 if not sent else 0, sleep=lambda s: sent.append(s))
+assert seen is True and O.TAB_SECONDS == 10
+assert O.wait_visible(9001, lambda: "", clock=iter([0, 4, 11]).__next__, sleep=lambda s: None) is False
 print("ok")
