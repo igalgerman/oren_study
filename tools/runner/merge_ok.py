@@ -64,7 +64,9 @@ CHAT_SUFFIX = " (inspector chat)"           # owner_q.gate reads a chat answer b
 
 def plain_answer(a):
     """Pure (#1299): an answer without the read-back suffix of the inspector chat, so a chat OK equals OK."""
-    return a[:-len(CHAT_SUFFIX)] if a.endswith(CHAT_SUFFIX) else a
+    for suf in (CHAT_SUFFIX, " (inspector chat, local)"):     # #2780: owner_q.gate marks a local chat record ", local"
+        if a.endswith(suf): return a[:-len(suf)]
+    return a
 
 def chain(pr, head, carried):
     """Pure (#1784): the heads whose owner question counts for `head`: itself and, one by one, the head it was carried forward from
@@ -104,7 +106,8 @@ def gate_state(pr, head, issues, read=None):
         i, q = read(n)
         if i is None or q is None: return "error"
         ics[n], qcs = i, q
-    return "open" if gate_open(pr, head, issues, ics, qcs, OQ.gate, carry_map()) else "closed"
+    local = OQ.local_chat()      # #2780: the same local chat record as owner_q.merge_state (#2634): the GitHub record may still be queued
+    return "open" if gate_open(pr, head, issues, ics, qcs, lambda n, i, q: OQ.gate(n, i, q, local), carry_map()) else "closed"
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer

@@ -674,6 +674,7 @@ assert marked == [(key, MOK.LATER)] and mo_gate(HEAD1) == "closed"
 # 3) a record not written by the App bot never opens it (the same comments, authored by the owner login)
 key, t0 = mo_scenario(); QW.chat_answer(key, MOK.OK, "כן")
 forged = {n: [{**c, "author": {"login": "igalgerman"}} for c in g3.c[n]] for n in (61, 62)}
+OQ.CHAT_STATE.write_text("{}", encoding="utf-8")   # #2780: the local chat record is the real answer (#2634), not a forgery: leave it out here
 assert mo_gate(HEAD1, comments=forged) == "closed", "records not written by the App bot"
 # a plain comment (any author) that says OK, or an agent's own text, is never an answer
 plain = {n: [{"body": MOK.OK, "author": {"login": a}, "reactionGroups": []} for a in ("igalgerman", "oren-study-bot")] for n in (61, 62)}
