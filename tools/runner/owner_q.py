@@ -238,7 +238,14 @@ def record_answer(body):
     if not (m and a and a[1] == m[1]): return None
     return m[1], ANSWER_RE.sub("", a[2]).strip()
 
-def gate(n, issue_comments, question_comments):
+def local_chat():
+    """#2634: the inspector's local chat-answer record ({key: {answer, final, undo, ...}}), the owner's answer as the watchdog holds it
+    even while its GitHub record is still queued (no App token). {} when unreadable."""
+    try: d = json.loads(CHAT_STATE.read_text(encoding="utf-8"))
+    except Exception: return {}
+    return d if isinstance(d, dict) else {}
+
+def gate(n, issue_comments, question_comments, local=None):
     """Pure (#608): the owner's answers to the owner questions about issue n, oldest first; [] = the owner gate is closed.
     A #n question = asked from #n's window, or one that gates #n (#630, any window).
     Counts only an answer record on issue n with the key of a #n question in the questions issue, or a reaction on that question."""
@@ -252,6 +259,9 @@ def gate(n, issue_comments, question_comments):
         if r and r[0] in keys: out.append(r[1])
     for k, v in chat_states(issue_comments).items():   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
         if k in keys and v["final"]: out.append(f"{v['answer']} (inspector chat)")
+    for k, v in (local or {}).items():                  # #2634: the local chat record opens the gate at once; the GitHub post may wait for the App token
+        if k in keys and isinstance(v, dict) and v.get("final") and not v.get("undo") and v.get("answer") and not any(a.startswith(v["answer"]) for a in out):
+            out.append(f"{v['answer']} (inspector chat, local)")
     for c in keys.values():
         if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): out.append(f"reaction {m[1]}")   # #912: the owner's reaction, copied when the question moved to an archive issue
         out += [f"reaction {g.get('content', '')}" for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
@@ -284,7 +294,7 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments):
+def merge_state(n, issue_comments, question_comments, local=None):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
@@ -294,7 +304,7 @@ def merge_state(n, issue_comments, question_comments):
     if not qs: return "none"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
-    return "open" if gate(n, issue_comments, question_comments) else "closed"
+    return "open" if gate(n, issue_comments, question_comments, local) else "closed"
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
@@ -325,7 +335,7 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
 def merge_gate(n, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs)
+    return merge_state(n, ics, qcs, local_chat())
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""
@@ -702,6 +712,15 @@ def post_app(n, text, gh=None):
     if ok: touch(n)                                   # #912: the next read of n is fresh
     return ok
 
+def app_why():
+    """#2634: why the App post cannot be written, for the alarm and the owner card: the missing token says what the owner must add."""
+    try: last = [l for l in LOG.read_text(encoding="utf-8").splitlines() if "post_app" in l][-1]
+    except Exception: last = ""
+    if not last or "failed" not in last: return "the last App post did not fail: the record waits for the next flush"
+    if "no App token" in last: return "no App token on this PC: owner card 'put the App key on the PC': run tools/owner_run.py (the script asks for the path of the .pem file, never the key in chat)"
+    return "token present, the post failed: " + last[-120:]
+
+# #2634: a queued record leaves pending_answers after flush_pending posts it; the PC chat record then drops out and the GitHub record keeps the gate open.
 def queue_answer(n, text, now=None):
     s = _state(); p = s.setdefault("pending_answers", [])
     if not any(x.get("n") == n and x.get("text") == text for x in p): p.append({"n": n, "text": text, "at": time.time() if now is None else now})
@@ -847,7 +866,7 @@ def answers_tick(tell, gh=None):
     now = time.time(); s = _state(); late = [p for p in s.get("pending_answers", []) if now - p.get("at", now) >= ALARM_S and not p.get("alarmed")]
     for p in s.get("pending_answers", []): p.setdefault("at", now)          # records queued by an older runner get their clock now
     if late:                                         # #897: ONE alarm per record, to the orchestrator and the inspector
-        msg = f"ALARM: an owner answer record has waited {ALARM_S // 60}+ min in the queue ({len(late)}): the GitHub App cannot write (token missing or rate limited). Nothing is posted under the owner login (#800, #897); the question is not asked again."
+        msg = f"ALARM: an owner answer record has waited {ALARM_S // 60}+ min in the queue ({len(late)}): the GitHub App cannot write ({app_why()}). The answer already counts (the gate reads the local chat record, #2634). Nothing is posted under the owner login (#800, #897); the question is not asked again."
         tell(msg)
         try: R.hc("send", "inspector", msg, timeout=30)
         except Exception: pass
@@ -923,7 +942,7 @@ def main(argv):
         n = int(argv[1].lstrip("#"))
         ics, qcs = gate_read(n)                              # #908: retried with a longer timeout
         if qcs is None or ics is None: print("unreadable, retry: could not read GitHub (gh), this is NOT an answer" + (": " + LAST_WHY if LAST_WHY else "")); return 2
-        got = gate(n, ics, qcs)
+        got = gate(n, ics, qcs, local_chat())
         print(("OPEN: " + " | ".join(got)) if got else f"CLOSED: no owner_q answer for #{n} (free comments never count, #608)")
         return 0 if got else 1
     print(__doc__); return 2
