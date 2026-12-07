@@ -885,7 +885,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
   s.appendChild(h('div','lsent','בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב 🎧'));const g=h('div','ambg');
   Object.entries(AMB).forEach(([k,[n,e]])=>{const b=h('button','ambb',`<span class="ae">${e}</span><span>${n}</span>`);b.onclick=()=>{if(fin)return;stopAmb();g.querySelectorAll('.ambb').forEach(x=>x.classList.remove('on'));if(cur===k){cur=null;return;}cur=k;b.classList.add('on');amb=makeAmb(k);if(!t0)t0=Date.now();};g.appendChild(b);});
   O.sayNow='בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַקְשֵׁב.'+T.choiceSay(g,'.ambb span:last-child');const tm=h('div','lcap');tm.textContent='🕰️ 1:00';s.append(g,tm);
-  const done=()=>{if(fin)return;fin=true;stopAmb();clearInterval(iv);tm.textContent='🕰️ 0:00';sfx.star(0);if(!(T.S().tl['mind-sounds']||{}).n){T.record('mind-sounds',3);O.addGems(3);}
+  const done=()=>{if(fin)return;fin=true;stopAmb();clearInterval(iv);tm.textContent='🕰️ 0:00';sfx.star(0);{const first=!(T.S().tl['mind-sounds']||{}).n;T.record('mind-sounds',3);if(first)O.addGems(3);}/* #2728 every play is recorded (so today's list d.q has it and the feel offer does not repeat it); gems only the first time */
     s.querySelector('.lsent').innerHTML='יָפֶה מְאוֹד! אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?';g.remove();
     const row=h('div','faces sm');['calm','happy','tired','sad'].forEach(k=>{const b=h('button','face',`${FACES[k].s}<span>${FACES[k].n}</span>`);b.onclick=()=>{logMood(k);sfx.pop(3);bk();};row.appendChild(b);});s.appendChild(row);};
   const left=()=>t0?Math.max(0,SOUND_SEC-(((Date.now()-t0)/1000)|0)):SOUND_SEC;
