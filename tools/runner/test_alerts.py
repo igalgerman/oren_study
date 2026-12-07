@@ -171,7 +171,12 @@ assert gd(f, "USAGE-ENTITY", "inbox", T0 + 960 * M, "ALARM (usage): inbox 12% of
 f = Fake(); assert gd(f, "USAGE-OVERUSE", "", T0 + 970 * M, "ALARM (usage): OVERUSE: week projected 150%") == "inspector"
 assert f.told == [] and f.tg == [] and len(f.ins) == 1 and "OVERUSE" in f.ins[0], (f.told, f.tg, f.ins)
 assert gd(f, "USAGE-OVERUSE", "", T0 + 975 * M, "ALARM (usage): OVERUSE again") == "suppressed" and len(f.ins) == 1
-assert A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3) == 0 or "OVERUSE" not in f.told[-1]
+A.flush_digest(f.tell, now=T0 + 2000 * M, path=P2, digest_h=3); assert f.told and not any("OVERUSE" in t for t in f.told), f.told   # the OVERUSE text never reaches the orchestrator digest
+# #2709: a failing inspector send is logged, not swallowed
+import io, contextlib
+f = Fake(); err = io.StringIO(); f.ins_rc = 1
+with contextlib.redirect_stderr(err): r_ = A.raise_alarm("USAGE-OVERUSE", "", "ALARM (usage): OVERUSE: x", now=T0 + 3000 * M, path=P2, inspector=lambda t: 1, tell=f.tell, push=f.push if hasattr(f, "push") else None)
+assert r_ == "inspector" and "inspector send of USAGE-OVERUSE failed" in err.getvalue(), err.getvalue()
 print("test_alerts: ok (#1334 alarm digest)")
 # the watchdog wiring of the digest: W.alarm holds a non-urgent alarm, the tick step flush_digest sends them as one
 W.R.CFG["alarm_digest_h"] = 3; A.state_of = lambda n: "live"; W._send_orch = lambda t: (told.append(t), 0)[1]; told.clear(); A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-d-"))
