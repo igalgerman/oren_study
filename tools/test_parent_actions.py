@@ -273,7 +273,8 @@ with tempfile.TemporaryDirectory() as td:       # the check really fails (with t
 sys.path.insert(0, str(GAME))
 import pa_catalog
 names = [t["name"] for t in pa_catalog.mcp_tools()]
-assert sorted(names) == sorted(["get_day_summary", "get_play_log", "get_progress", "send_message", "send_reminder", "change_plan", "pause_today", "resume_today"]), names
+assert sorted(names) == sorted(["get_day_summary", "get_play_log", "get_progress", "send_message", "send_reminder", "change_plan", "pause_today", "resume_today",
+                          "next_by_topic", "skip_now", "grant_time", "undo_action"]), names     # #2806: the last four exist on the TEST profile only (mcp_part.js MCP_TEST_ONLY)
 assert pa_catalog.panel_labels()["pause_today"] == "עצירה להיום"
 print("ok one catalog (MCP tools, panel labels, maps_to)")
 
@@ -410,5 +411,133 @@ dot_call("pause_today", "o1", s, 0)
 PA.kid_pull(s, DAY, now=PA.CMD_TTL + 5)
 assert PA.receipt(s, "o1")["state"] == "expired" and s["set"]["lim"] == before
 print("ok #2799 TEST-only Dot entry")
+
+# ================= #2806 the general Dot route: every reversible catalog action, no code; messages/reminders need the shown text + a yes ==========
+def gsave():
+    s = fresh_test_save()
+    s["topics"] = {"add": ["a1", "a2"], "shapes": ["s1"]}
+    s["set"]["plan"] = ["x1", "a1", "x2"]
+    s["set"]["done"] = ["a1"]
+    return s
+
+
+def gcall(action, rid, s, now, params=None, profile=PA.TEST_PROFILE, yes=False, **kw):
+    return PA.dot_call(req(action, params, id=rid, **kw), profile, s, DAY, now, yes=yes)
+
+
+def run_dev(s, now):
+    PA.kid_pull(s, DAY, now)
+
+
+# the catalog says which actions the route may run: free (reversible, no code) / yes (shown text, then a yes) / nothing else
+FREE = ["pause_today", "resume_today", "next_by_topic", "skip_now", "grant_time", "change_plan", "undo_action"]
+YES = ["send_message", "send_reminder"]
+dots = {k: e.get("dot") for k, e in PA.catalog().items() if e.get("dot")}
+assert sorted(k for k, v in dots.items() if v == "free") == sorted(FREE) and sorted(k for k, v in dots.items() if v == "yes") == sorted(YES), dots
+assert all(PA.catalog()[k]["reversible"] for k in FREE if k != "undo_action") and not any(PA.catalog()[k]["reversible"] for k in YES)
+assert not any(PA.catalog()[k].get("dot") for k in PA.catalog() if k.startswith("get_")), "reads are not part of this route"
+
+# the panel's actions + choosing what is next + the further actions: each runs with NO code, gets a device receipt and an exact undo
+CASES = [
+    ("next_by_topic", {"topic": "add"}, lambda s: s["set"]["plan"][0] == "a2", lambda s: list(s["set"]["plan"])),
+    ("skip_now", {}, lambda s: s["set"]["plan"][0] == "a1", lambda s: list(s["set"]["plan"])),
+    ("grant_time", {"minutes": 15}, lambda s: s["set"]["lim"]["today"] == {"d": DAY, "min": 22, "add": 15}, lambda s: s["set"]["lim"]["today"]),
+    ("change_plan", {"op": "drop", "mission": "x2"}, lambda s: s["set"]["plan"] == ["x1", "a1"], lambda s: list(s["set"]["plan"])),
+]
+for act, prm, effect, mark in CASES:
+    s = gsave(); before = snap(s)
+    pre = mark(s)
+    rc = gcall(act, "g-" + act, s, 10, prm)
+    assert rc["state"] == "sent" and rc["reason"] == "ok", (act, rc)
+    assert s["set"]["plan"] == before["set"]["plan"] and s["set"]["lim"] == before["set"]["lim"], act + ": nothing changes until the device takes it"
+    run_dev(s, 11)
+    assert PA.receipt(s, "g-" + act) == {"id": "g-" + act, "action": act, "state": "applied"}, (act, s["set"].get("rcpt"))
+    assert effect(s), (act, s["set"])
+    assert not any("code" in str(x).lower() for x in s["set"]["audit"]), "no one-time code anywhere"
+    u = PA.dot_undo("g-" + act, PA.TEST_PROFILE, s, DAY, 20)
+    assert u["ok"] is True and u["state"] == "undone", (act, u)
+    assert mark(s) == pre, (act, "exact undo restores the value that was there before", mark(s), pre)
+    assert s["set"]["plan"] == before["set"]["plan"] and s["set"]["lim"] == before["set"]["lim"], act
+    assert PA.dot_undo("g-" + act, PA.TEST_PROFILE, s, DAY, 21)["reason"] in ("already_undone", "not_applied"), act
+    for line in s["set"]["audit"]:
+        assert set(line) <= {"kind", "id", "action", "ok", "reason", "t"}, line
+# change_plan on the Dot route: only the ops with an exact device undo (drop / off / know); the others stay panel-only
+for op, prm, want in [("off", {"op": "off", "mission": "add"}, ["x1", "x2"]), ("know", {"op": "know", "mission": "x1"}, ["x1", "a1", "x2"])]:
+    s = gsave(); before = list(s["set"]["plan"])
+    assert gcall("change_plan", "cp-" + op, s, 1, prm)["state"] == "sent"; run_dev(s, 2)
+    assert s["set"]["plan"] == want and PA.receipt(s, "cp-" + op)["state"] == "applied", (op, s["set"]["plan"])
+    assert PA.dot_undo("cp-" + op, PA.TEST_PROFILE, s, DAY, 3)["ok"] and s["set"]["plan"] == before, op
+for op in ["up", "down", "add", "reset", "new"]:
+    s = gsave(); rc = gcall("change_plan", "cq-" + op, s, 1, {"op": op, "mission": "x1"})
+    assert rc["state"] == "refused" and rc["reason"] == "bad_params" and not s["set"].get("cmd"), (op, rc)
+# the receipt of a failed run is never "applied": an unknown topic stays failed, nothing changed
+s = gsave(); before = snap(s)["set"]["plan"]
+gcall("next_by_topic", "nt1", s, 1, {"topic": "music"}); run_dev(s, 2)
+assert PA.receipt(s, "nt1")["state"] == "failed" and s["set"]["plan"] == before
+print("ok #2806 reversible actions without a code, with receipts and exact undo")
+
+# messages and reminders: the Dot shows the exact text; nothing is sent without the owner's yes; still no code
+s = gsave()
+rc = gcall("send_message", "m1", s, 1, {"text": "Dinner is ready"})
+assert rc["state"] == "needs_yes" and rc["shown"] == "Dinner is ready" and rc["reason"] == "yes_required", rc
+run_dev(s, 2)
+assert not s["set"].get("cmd") and not s["set"].get("rem") and PA.receipt(s, "m1") is None, "nothing queued, nothing sent without the yes"
+rc = gcall("send_reminder", "m2", s, 1, {"kind": "water", "in_minutes": 5})
+assert rc["state"] == "needs_yes" and rc["shown"] == "water +5", rc      # the exact action in plain words
+run_dev(s, 2); assert not s["set"].get("rem")
+rc = gcall("send_message", "m1", s, 3, {"text": "Dinner is ready"}, yes=True)
+assert rc["state"] == "sent", rc
+run_dev(s, 4)
+assert PA.receipt(s, "m1")["state"] == "applied" and [r["x"] for r in s["set"]["rem"]] == ["Dinner is ready"]
+assert gcall("send_reminder", "m2", s, 5, {"kind": "water", "in_minutes": 5}, yes=True)["state"] == "sent"; run_dev(s, 6)
+assert len(s["set"]["rem"]) == 2 and PA.receipt(s, "m2")["state"] == "applied"
+# a message is not reversible: no undo; a bad text is refused even with a yes
+u = PA.dot_undo("m1", PA.TEST_PROFILE, s, DAY, 9)
+assert u["ok"] is False and u["reason"] == "not_reversible", u
+assert gcall("send_message", "m3", s, 7, {"text": "x" * 121}, yes=True)["reason"] == "bad_params"
+assert gcall("send_message", "m4", s, 7, {"text": "   "}, yes=True)["reason"] == "bad_params"
+print("ok #2806 messages and reminders only after a yes")
+
+# hard stops: money, secrets, settings, irreversible deletes, merges are never reachable, with or without a yes
+for act in ["pay_money", "buy_gems", "show_secret", "read_api_key", "change_settings", "set_password", "delete_save", "erase_all", "merge_pr", "force_push", "get_login"]:
+    s = gsave(); before = snap(s)
+    for yes in (False, True):
+        rc = gcall(act, "h-" + act + str(yes), s, 1, yes=yes)
+        assert rc["state"] == "refused" and rc["reason"] == "hard_stop", (act, rc)
+    assert s["set"]["plan"] == before["set"]["plan"] and not s["set"].get("cmd") and not s["set"].get("rem"), act
+    assert s["set"]["audit"][-1]["ok"] is False and s["set"]["audit"][-1]["reason"] == "hard_stop"
+for act in ["grant_minutes", "rm", None, 5, "PAUSE_TODAY"]:       # unknown but not a hard stop
+    rc = gcall(act, "u-" + str(act), gsave(), 1)
+    assert rc["state"] == "refused" and rc["reason"] in ("unknown_action", "bad_request"), (act, rc)
+# the read tools are not part of this route; a param that names a secret is not a catalog param
+for act, prm in [("get_progress", {}), ("get_play_log", {}), ("pause_timed", {"minutes": 5}), ("pause_today", {"password": "x"}), ("grant_time", {"minutes": 61}), ("grant_time", {"minutes": 0}), ("grant_time", {"minutes": "5"}), ("next_by_topic", {"topic": "a b"}), ("change_plan", {"op": "format_disk"})]:
+    rc = gcall(act, "p-" + act, gsave(), 1, prm)
+    assert rc["state"] == "refused" and rc["reason"] in ("not_enabled", "bad_params"), (act, rc)
+print("ok #2806 hard stops and unknown actions refused")
+
+# verified owner + target, TEST profile/save only, replay, revocable access; every call has an audit line
+s = gsave()
+assert gcall("skip_now", "v1", s, 1, owner="someone-else")["reason"] == "owner_not_verified"
+assert gcall("skip_now", "v2", s, 1, target="other-kid")["reason"] == "target_not_verified"
+for prof in ["family", "prod", "", None, "TEST"]:
+    s2 = gsave(); b2 = snap(s2)
+    assert gcall("skip_now", "v3", s2, 1, profile=prof)["reason"] == "profile_not_test" and s2 == b2
+fam = fresh(); b = snap(fam); assert gcall("skip_now", "v4", fam, 1)["reason"] == "not_test_save" and fam == b
+s = gsave(); assert gcall("skip_now", "v5", s, 1)["state"] == "sent" and gcall("skip_now", "v5", s, 2)["reason"] == "replay"
+s = gsave(); PA.dot_test_revoke(s); b = snap(s)
+for act, prm in [("skip_now", {}), ("grant_time", {"minutes": 5}), ("send_message", {"text": "hi"})]:
+    rc = gcall(act, "r-" + act, s, 1, prm, yes=True); assert rc["reason"] == "access_revoked", rc
+assert PA.dot_undo("r-skip_now", PA.TEST_PROFILE, s, DAY, 1)["reason"] == "access_revoked"
+assert not s["set"].get("cmd") and s["set"]["plan"] == b["set"]["plan"]
+PA.dot_test_grant(s); assert gcall("skip_now", "r9", s, 2)["state"] == "sent"
+s = gsave(); gcall("skip_now", "a1", s, 1); gcall("pay_money", "a2", s, 2); gcall("send_message", "a3", s, 3, {"text": "hi"})
+assert [(x["kind"], x["id"], x["ok"]) for x in s["set"]["audit"] if x["kind"] == "dot_call"] == [("dot_call", "a1", True), ("dot_call", "a2", False), ("dot_call", "a3", False)]
+# an offline device: expired, never run late
+s = gsave(); b = snap(s)["set"]["plan"]; gcall("next_by_topic", "e1", s, 0, {"topic": "add"}); PA.kid_pull(s, DAY, PA.CMD_TTL + 5)
+assert PA.receipt(s, "e1")["state"] == "expired" and s["set"]["plan"] == b
+# the narrow route and the code route keep their rules
+assert PA.dot_test_call(req("grant_time", {"minutes": 5}, id="n1"), PA.TEST_PROFILE, gsave(), DAY, 1)["reason"] in ("not_enabled",)
+assert PA.dot_run(req("pause_today"), fresh(), DAY, 1, {})["reason"] == "code_required"
+print("ok #2806 verified owner/target, revocable, audited")
 
 print("ALL OK")

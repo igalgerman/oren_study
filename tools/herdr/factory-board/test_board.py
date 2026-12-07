@@ -8,6 +8,7 @@ import board as B
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 NOW = 1_800_000_000
+REAL_THRESHOLD, B.CREDIT_UNUSED_USD = B.CREDIT_UNUSED_USD, 10 ** 9   # #2866: the fixtures read the repo's own credit config (200 unused): only the CREDIT UNUSED tests set the real threshold
 os.environ["OREN_API_CREDIT_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-api-credit.json")   # #1464: tests never read the real ~/.oren
 os.environ["OREN_API_KEY_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-key")
 os.environ["OREN_BOARD_TOPICS_LOCAL"] = os.path.join(tempfile.gettempdir(), "no-such-board-topics.json")   # #1362: tests never read the real ~/.oren
@@ -75,6 +76,11 @@ class T(unittest.TestCase):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [
             {"number": i, "state": "MERGED", "mergedAt": iso(s), "labels": []} for i, s in enumerate((100, 3600, 90000, 100000, 200000))]}}), NOW)
         self.assertEqual((b["merged"]["last24"], b["merged"]["prev24"]), (2, 2)); self.assertEqual(b["gh_pct"], 25)
+    def test_issues_closed_counts_24h_and_the_day_before(self):
+        """#2862: the Issues tile: closed in 24 h and in the 24 h before, from the cache's closed list; no cache = None."""
+        b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [], "closed": [{"number": i, "closedAt": iso(s)} for i, s in enumerate((100, 3600, 90000, 200000))]}}), NOW)
+        self.assertEqual(b["issues_closed"], {"last24": 2, "prev24": 1})
+        self.assertIsNone(B.build(mk({}), NOW)["issues_closed"])
     def test_main_ci_maps_the_writers_states(self):
         """#1327: .runs/main_ci.json is written by ghcache.main_ci_of: SUCCESS -> pass, FAILURE / ERROR -> fail, everything else unknown."""
         def ci(state, at=NOW, drop=False):
@@ -412,6 +418,53 @@ class Install(unittest.TestCase):
         self.assertTrue(b["plan"]["warn"])
         over = [a for a in b["alarms"] if a["name"] == "LANES OVER"]
         self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"]); self.assertIn("allowed 2", over[0]["why"])
+    # ---- #2866: the cap covers only new work; waiting (PR waits), testing (review stage), other (fix stage) are counted apart
+    def test_2866_lane_kinds_new_waiting_testing_other(self):
+        d = mk({"gh_cache.json": {"ts": NOW, "open": [{"number": n, "title": f"t{n}", "labels": [{"name": "in-progress"}]} for n in (1, 2, 3, 4, 5)],
+                                  "prs": [{"number": 90, "state": "OPEN", "body": "Fixes #2", "labels": [{"name": "owner-merge"}]}]},
+                "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
+        (d / "stage-3").write_text("review"); (d / "stage-4").write_text("fix")
+        b = B.build(d, NOW); p = b["plan"]
+        self.assertEqual(p["kinds"], {"new": 2, "waiting": 1, "testing": 1, "other": 1})   # 1,5 new; 2 PR waits; 3 review; 4 fix
+        self.assertEqual(p["busy"], 5)
+        self.assertFalse([a for a in b["alarms"] or [] if a["name"] == "LANES OVER"], "waiting / testing / other lanes are no 'over the cap'")
+    def test_2866_over_the_cap_counts_only_new_work(self):
+        d = mk({"gh_cache.json": {"ts": NOW, "open": [{"number": n, "title": "t", "labels": [{"name": "in-progress"}]} for n in (1, 2, 3)], "prs": []},
+                "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
+        over = [a for a in B.build(d, NOW)["alarms"] if a["name"] == "LANES OVER"]
+        self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"])
+    def test_2866_express_label_on_a_waiting_lane_does_not_hide_over_the_cap(self):
+        op = [{"number": n, "title": "t", "labels": [{"name": "in-progress"}] + ([{"name": "express"}] if n == 4 else [])} for n in (1, 2, 3, 4)]
+        d = mk({"gh_cache.json": {"ts": NOW, "open": op, "prs": [{"number": 90, "state": "OPEN", "body": "Fixes #4", "labels": [{"name": "owner-merge"}]}]},
+                "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
+        orig = B._config_table; B._config_table = lambda: {"express_lanes": 4}
+        try: b = B.build(d, NOW)
+        finally: B._config_table = orig
+        self.assertEqual((b["plan"]["kinds"]["new"], b["plan"]["kinds"]["waiting"], b["plan"]["express"]), (3, 1, 0))   # 4 waits: its express label counts for nothing
+        self.assertEqual(len([a for a in b["alarms"] if a["name"] == "LANES OVER"]), 1)
+    def test_2866_plan_carries_the_real_governor_floor(self):
+        d = mk({"governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}, "lanes.json": {"at": NOW, "issues": []}})
+        orig = B._config_table; B._config_table = lambda: {"governor_floor": 1}
+        try: self.assertEqual(B.build(d, NOW)["plan"]["floor"], 1)
+        finally: B._config_table = orig
+    def test_2867_owner_worker_rows_get_their_issues_project(self):
+        gh = {"ts": NOW, "open": [{"number": 9001, "title": "g", "labels": [{"name": "core"}]}, {"number": 9002, "title": "i", "labels": [{"name": "infra"}]}], "prs": []}
+        row = lambda n: {"kind": "owner-worker", "name": f"owner-task-{n}", "issue": n, "where": "local", "pr": None, "state": "running"}
+        b = B.build(mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row(9001), row(9002)]}}), NOW)
+        by = {r["issue"]: r["project"] for r in b["owner_workers"]["rows"]}
+        by_run = {r["n"]: r["project"] for r in B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [9001, 9002]}}), NOW)["running"]}
+        self.assertEqual(by, by_run)   # the same rule as the running rows
+        self.assertNotEqual(by[9001], by[9002])
+    def test_2866_unused_credit_over_the_threshold_raises_an_alarm(self):
+        orig = B._credit; B.CREDIT_UNUSED_USD = REAL_THRESHOLD
+        try:
+            for unused, want in ((REAL_THRESHOLD + 9, 1), (REAL_THRESHOLD, 1), (REAL_THRESHOLD - 0.01, 0), (None, 0)):
+                B._credit = lambda runs, now, u=unused: {"pace": {"unused": u, "status": "behind"}}
+                al = [a for a in B.build(mk({}), NOW)["alarms"] or [] if a["name"] == "CREDIT UNUSED"]
+                self.assertEqual(len(al), want, unused)
+            B._credit = lambda runs, now: None
+            self.assertFalse([a for a in B.build(mk({}), NOW)["alarms"] or [] if a["name"] == "CREDIT UNUSED"], "no credit data: no alarm, no guess")
+        finally: B._credit = orig; B.CREDIT_UNUSED_USD = 10 ** 9
     def test_2645_a_pr_waiting_on_ci_row_is_marked_ci(self):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)

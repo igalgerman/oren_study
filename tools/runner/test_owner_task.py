@@ -205,3 +205,10 @@ RR.RUNS = W.R.RUNS = Path_ = __import__("pathlib").Path(tempfile.mkdtemp(prefix=
 W.owner_task_tick()
 st = json.load(open(Path_ / "owner_task.json")); assert st["workers"][0]["issue"] == 9001 and "owner-task-9001 (local" in st["state_line"] and st["alarms"] == [], st
 print("ok tick")
+
+# #2849: the usage line says `owner workers` once and never shows 0.0 h without data
+_l = O.usage_text(O.usage([]), True); assert "no hours data" in _l and "0.0 h" not in _l and "0 h" not in _l, _l
+_two = O.usage_text(O.usage([]), True) + " (today); " + O.usage_text(O.usage([]), False) + " (7 days)"
+assert _two.count("owner workers") == 1, _two
+_run = O.usage([{"start": "2026-12-07 10:00", "end": "2026-12-07 11:30", "task": "1"}]); assert "1.5 h" in O.usage_text(_run), O.usage_text(_run)
+_open = O.usage([{"start": "2026-12-07 10:00", "end": "-", "task": "1"}]); assert "no hours data" in O.usage_text(_open), "a run still going has no hours yet"

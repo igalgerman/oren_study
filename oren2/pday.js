@@ -41,16 +41,22 @@ P.undo=i=>P.send('undo',i);
 /* the plan part of a command, on any copy of today's path (the kid's real one, or the parent's preview) */
 const open=(d,j)=>j>=0&&j<d.t.length&&!d.done[j];
 const firstOpen=(d,id)=>d.t.findIndex((x,n)=>x===id&&!d.done[n]);
+/* #2806 it returns true only when the plan really changed (a drop of a mission that is not in the plan, a topic with nothing left: false), so the receipt never says applied for nothing */
 function planOp(d,c,log){const keep=()=>{if(!d.po)d.po={t:d.t.slice()};};
-  if(c.k==='drop'){const j=firstOpen(d,c.a);if(j<0)return;keep();d.t.splice(j,1);d.done.splice(j,1);log&&log(c.a,{k:'drop',at:j});}
-  else if(c.k==='off'){const js=d.t.map((x,n)=>!d.done[n]&&topOf(x)===c.a?n:-1).filter(n=>n>=0);if(!js.length)return;keep();
+  if(c.k==='drop'){const j=firstOpen(d,c.a);if(j<0)return false;keep();d.t.splice(j,1);d.done.splice(j,1);log&&log(c.a,{k:'drop',at:j});}
+  else if(c.k==='off'){const js=d.t.map((x,n)=>!d.done[n]&&topOf(x)===c.a?n:-1).filter(n=>n>=0);if(!js.length)return false;keep();
     d.tm=d.tm||[];js.reverse().forEach(j=>{const id=d.t[j];d.t.splice(j,1);d.done.splice(j,1);d.tm.unshift(id);log&&log(id,{k:'off',at:j});});}   /* tm: they come back tomorrow (dailyEnsure) */
-  else if(c.k==='up'||c.k==='down'){const j=firstOpen(d,c.a);if(j<0)return;let n=j;do{n+=c.k==='up'?-1:1;}while(n>=0&&n<d.t.length&&d.done[n]);
-    if(!open(d,n))return;keep();[d.t[j],d.t[n]]=[d.t[n],d.t[j]];}
-  else if(c.k==='add'){if(!c.a)return;keep();d.t.push(c.a);d.done.push(0);d.claimed=0;}
-  else if(c.k==='reset'){if(!d.po)return;const t=[],dn=[];d.t.forEach((x,n)=>{if(d.done[n]){t.push(x);dn.push(d.done[n]);}});
+  else if(c.k==='up'||c.k==='down'){const j=firstOpen(d,c.a);if(j<0)return false;let n=j;do{n+=c.k==='up'?-1:1;}while(n>=0&&n<d.t.length&&d.done[n]);
+    if(!open(d,n))return false;keep();[d.t[j],d.t[n]]=[d.t[n],d.t[j]];}
+  else if(c.k==='add'){if(!c.a)return false;keep();d.t.push(c.a);d.done.push(0);d.claimed=0;}
+  /* #2806 "next by topic" (the Dot): the topic's next mission becomes the first open one; the device picks it (pickOf), a mission already open in the plan is moved up, never doubled */
+  else if(c.k==='topic'){const id=pickOf(c.a,d);if(!id)return false;const f=d.t.findIndex((x,n)=>x===id&&!d.done[n]),o=d.done.findIndex(x=>!x);if(f>=0&&f===o)return false;keep();
+    if(f>=0){d.t.splice(f,1);d.done.splice(f,1);}const at=o<0?d.t.length:o;d.t.splice(at,0,id);d.done.splice(at,0,0);d.claimed=0;log&&log(id,{k:'topic',at,from:f});}
+  else if(c.k==='reset'){if(!d.po)return false;const t=[],dn=[];d.t.forEach((x,n)=>{if(d.done[n]){t.push(x);dn.push(d.done[n]);}});
     const left=d.po.t.slice();t.forEach(x=>{const k=left.indexOf(x);if(k>=0)left.splice(k,1);});left.forEach(x=>{t.push(x);dn.push(0);});d.t=t;d.done=dn;delete d.po;
-    if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));}}
+    if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));}
+  else return false;
+  return true;}
 P.planOp=planOp;
 
 /* ---------- the kid's device ---------- */
@@ -66,26 +72,35 @@ const minNow=()=>{const x=new Date();return x.getHours()*60+x.getMinutes();};
 const famNow=()=>{O.persist();if(O.famNow)O.famNow();};   /* #614: the parent sees at once that his device took it */
 const logP=(c,id,x)=>DL.add(today(),[minNow(),id,0,0,0,0,'p',Object.assign({pc:c.i,ts:Date.now()},x)]);
 const todayLog=()=>(((O.save.alog||{})[today()]||{}).e)||[];
+/* #2806 run() says what the receipt may tell: true = the effect is visible now · false = nothing happened · 'wait' = a skip waiting for its safe moment (fire() says the rest) */
 function run(c){const s=O.save;
-  if(c.k==='now'){skipNow(c);return;}
-  if(c.k==='new'){newDay(c);return;}
-  if(c.k==='askok'){askPaid();return;}
+  if(c.k==='now')return skipNow(c);
+  if(c.k==='new'){newDay(c);return true;}
+  if(c.k==='askok'){askPaid();return true;}
   if(c.k==='know'){const x={k:'know'};
-    if(c.a==='math'){const lv=T.nextLevel&&T.nextLevel();if(!lv)return;s.pk=s.pk||{};s.pk[lv.id]=Date.now();x.lid=lv.id;}
-    else{const L=window.LEARN;if(!L||!L.setLevel||!T.ACT[c.a])return;const sk='a:'+c.a;const l0=lvOf(c.a)||1;x.sk=sk;x.l0=l0;L.setLevel(sk,l0+1);}
-    logP(c,c.a,x);return;}
-  if(c.k==='undo'){if(pend&&pend.i===c.a)pend=null;const rows=todayLog().filter(e=>e[6]==='p'&&e[7]&&e[7].pc===c.a);if(!rows.length||isUndone(c.a))return;
-    if(rows.some(e=>(+e[7].ts||0)<lastBegin))return;   /* too late: the next mission already started */
-    const d=T.dailyEnsure();rows.slice().sort((a,b)=>a[7].at-b[7].at).forEach(e=>{const x=e[7];
-      if(x.k==='drop'||x.k==='off'){const j=Math.min(Math.max(0,x.at|0),d.t.length);d.t.splice(j,0,e[1]);d.done.splice(j,0,0);}
-      else if(x.k==='know'){if(x.lid){s.pkx=s.pkx||{};s.pkx[x.lid]=Date.now();}else if(x.sk&&window.LEARN)window.LEARN.setLevel(x.sk,x.l0);}});
-    if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));s.pcU=s.pcU||{};s.pcU[c.a]=Date.now();return;}
+    if(c.a==='math'){const lv=T.nextLevel&&T.nextLevel();if(!lv)return false;s.pk=s.pk||{};s.pk[lv.id]=Date.now();x.lid=lv.id;}
+    else{const L=window.LEARN;if(!L||!L.setLevel||!T.ACT[c.a])return false;const sk='a:'+c.a;const l0=lvOf(c.a)||1;x.sk=sk;x.l0=l0;L.setLevel(sk,l0+1);}
+    logP(c,c.a,x);return true;}
+  if(c.k==='undo'){const pw=pend&&pend.i===c.a;if(pw){endPend(pend);s.pcU=s.pcU||{};s.pcU[c.a]=Date.now();return true;}   /* the skip still waits: cancelling it IS the undo (it never happens) */
+    const rows=todayLog().filter(e=>e[6]==='p'&&e[7]&&e[7].pc===c.a);if(!rows.length||isUndone(c.a))return false;
+    if(rows.some(e=>(+e[7].ts||0)<lastBegin))return false;   /* too late: the next mission already started */
+    let back=false;const d=T.dailyEnsure();rows.slice().sort((a,b)=>a[7].at-b[7].at).forEach(e=>{const x=e[7];
+      if(x.k==='now'){const j=x.at|0;if(x.at>=0&&d.done[j]===2){d.done[j]=0;back=true;}}   /* a skip that already fired: the mission he was in is open again (only while the next one has not begun) */
+      else if(x.k==='drop'||x.k==='off'){back=true;const j=Math.min(Math.max(0,x.at|0),d.t.length);d.t.splice(j,0,e[1]);d.done.splice(j,0,0);}
+      else if(x.k==='topic'){back=true;const j=d.t.indexOf(e[1],Math.max(0,x.at|0));if(j>=0&&!d.done[j]){d.t.splice(j,1);d.done.splice(j,1);}if(x.from>=0){const b=Math.min(x.from,d.t.length);d.t.splice(b,0,e[1]);d.done.splice(b,0,0);}}
+      else if(x.k==='know'){back=true;if(x.lid){s.pkx=s.pkx||{};s.pkx[x.lid]=Date.now();}else if(x.sk&&window.LEARN)window.LEARN.setLevel(x.sk,x.l0);}});
+    if(!back)return false;   /* nothing was put back: no pcU, so the undo receipt never says applied */
+    if(d.tm)d.tm=d.tm.filter(x=>!d.t.includes(x));s.pcU=s.pcU||{};s.pcU[c.a]=Date.now();return true;}
   const d=T.dailyEnsure();
   if(c.k==='reset'){/* the skipped missions come back, so their skip lines go */s.pcU=s.pcU||{};cmds().forEach(x=>{if((x.k==='drop'||x.k==='off')&&isDone(x))s.pcU[x.i]=Date.now();});}
-  planOp(d,c,(id,x)=>logP(c,id,x));}
+  return planOp(d,c,(id,x)=>logP(c,id,x));}
+/* #2806 pcA = "this device took the command" (it never runs twice). What the Dot's receipt says comes from two more maps: pcE = its effect is visible, pcN = it ran and nothing happened
+   (both max-merged like pcA). A command called off before it ran: pcN for it and pcU for it (the undo's effect is that it never happens). */
+const mark=(m,i)=>{const s=O.save;s[m]=s[m]||{};s[m][i]=Date.now();};
 function apply(){if(!here())return;const s=O.save;s.pcA=s.pcA||{};const L=cmds().filter(c=>!s.pcA[c.i]&&here(c));if(!L.length)return;
-  L.forEach(c=>{s.pcA[c.i]=Date.now();if(c.k!=='undo'&&called(c.i))return;try{run(c);}catch(e){}});
-  const ks=Object.keys(s.pcA);if(ks.length>80)ks.sort((a,b)=>s.pcA[a]-s.pcA[b]).slice(0,ks.length-80).forEach(k=>delete s.pcA[k]);
+  L.forEach(c=>{s.pcA[c.i]=Date.now();if(c.k!=='undo'&&called(c.i)){mark('pcN',c.i);mark('pcU',c.i);return;}let r=false;try{r=run(c);}catch(e){}
+    if(r==='wait')return;mark(r?'pcE':'pcN',c.i);});
+  for(const m of ['pcA','pcE','pcN']){const o=s[m]||{},ks=Object.keys(o);if(ks.length>80)ks.sort((a,b)=>o[a]-o[b]).slice(0,ks.length-80).forEach(k=>delete o[k]);}
   famNow();const hm=document.querySelector('#sHome');if(hm&&!hm.hidden&&!pend)O.showMap();}
 P.apply=apply;
 O.on('synced',apply);O.on('screen',()=>setTimeout(apply,0));
@@ -99,13 +114,14 @@ let pend=null,pendT=0,lastDown=0;
 document.addEventListener('pointerdown',()=>{lastDown=Date.now();},true);
 const SAYNEXT='בּוֹא נַעֲבֹר לְמַשֶּׁהוּ אַחֵר!';
 /* c.a = what the parent saw him play: when that already ended, the skip is not moved to the next activity (#614) */
-function skipNow(c){const cu=DL.cur();if(!cu||cu.end||(c.a&&cu.id!==c.a))return;pend=c;pendT=Date.now();}
+function skipNow(c){const cu=DL.cur();if(!cu||cu.end||(c.a&&cu.id!==c.a))return false;if(pend)mark('pcN',pend.i);pend=c;pendT=Date.now();return 'wait';}
+const endPend=c=>{if(pend&&pend===c)mark('pcN',c.i);if(pend===c)pend=null;};   /* a waiting skip that never happens: nothing happened, so its receipt fails */
 const safe=()=>{if(pend)setTimeout(fire,D(900));};
 O.on('ans',safe);O.on('tq',safe);
 setInterval(()=>{if(pend&&Date.now()-pendT>(window.__skipWait!=null?window.__skipWait:12000)&&Date.now()-lastDown>800)fire();},500);
-function fire(){const c=pend;if(!c)return;pend=null;const cu=DL.cur();if(!cu||cu.end)return;const id=cu.id;
+function fire(){const c=pend;if(!c)return;pend=null;const cu=DL.cur();if(!cu||cu.end){mark('pcN',c.i);famNow();return;}const id=cu.id;
   const d=T.dailyEnsure();const j=d.t.findIndex((x,n)=>!d.done[n]&&(x===id||(x==='math'&&/^lv:/.test(id))));if(j>=0)d.done[j]=2;
-  cu.x=Object.assign(cu.x||{},{pc:c.i,k:'now',ts:Date.now()});DL.end('p');famNow();
+  cu.x=Object.assign(cu.x||{},{pc:c.i,k:'now',ts:Date.now(),at:j});DL.end('p');mark('pcE',c.i);famNow();
   if(O.hush)O.hush();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SAYNEXT}</h2></div>`);document.body.appendChild(el);O.say(T.spk(SAYNEXT));
   setTimeout(()=>{el.remove();const nx=d.done.findIndex(x=>!x);if(nx>=0&&window.TAL_step)window.TAL_step(nx);else O.showMap();},D(1800));}
 P.pending=()=>pend;
@@ -117,7 +133,7 @@ function askPaid(){const say=T.askConfirm&&T.askConfirm();if(!say)return;if(O.tr
 const SAYNEW='יוֹם חָדָשׁ, מַסָּע חָדָשׁ!';
 P.speakList=()=>[SAYNEXT,SAYNEW];
 function newDay(c){const cu=DL.cur();if(cu&&!cu.end){cu.x=Object.assign(cu.x||{},{pc:c.i,k:'new',ts:Date.now()});DL.end('p');}
-  pend=null;T.newDay();logP(c,'newday',{k:'new'});if(O.track)O.track('newday',{pc:c.i});
+  if(pend)mark('pcN',pend.i);pend=null;T.newDay();logP(c,'newday',{k:'new'});if(O.track)O.track('newday',{pc:c.i});
   if(O.hush)O.hush();O.showMap();const el=h('div','pdskip',`<div class="card"><div class="callp bob">${T.friend?T.friend():''}</div><h2>${SAYNEW}</h2></div>`);document.body.appendChild(el);O.say(T.spk(SAYNEW));
   setTimeout(()=>el.remove(),D(2200));}
 
