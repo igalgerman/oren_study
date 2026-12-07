@@ -306,13 +306,13 @@ def event(kind, role, now=None, runs=None):
         return False
 
 # ---------- the watchdog loop time ----------
-def write_tick(seconds, now=None, runs=None):
+def write_tick(seconds, now=None, runs=None, steps=()):
     """ONE number: .runs/health/tick.json {ts, s} = how long the last watchdog.tick() took (overwritten each pass). Never raises."""
     try:
         now = int(time.time() if now is None else now)
         p = H.hdir(runs or RUNS) / "tick.json"
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"ts": now, "s": round(float(seconds), 2)}), encoding="utf-8"); os.replace(tmp, p)
+        tmp.write_text(json.dumps({"ts": now, "s": round(float(seconds), 2), **({"steps": {str(n): float(v) for n, v in steps}} if steps else {})}), encoding="utf-8"); os.replace(tmp, p)
         return True
     except Exception:
         return False
