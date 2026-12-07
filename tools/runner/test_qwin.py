@@ -877,3 +877,23 @@ for t in (100, 400, 1000, 90000): T(t)
 assert len(sp.cmds) == 1 and QW.load()["p0"]["closed"] and len([l for l in logs if "owner closed" in l]) == 1, (len(sp.cmds), logs)
 assert QW.page_cmd("p0", now=91000)[0] == 0 and len(sp.cmds) == 2 and not (QW.DIR / "p0.closed").exists(), "by hand: the page again"
 print("ok qwin #2096 pages once per key")
+
+# ---------- #2562: ask_page switch + daily count of page answers ----------
+QW.save_chat({}); QW._PAGE_ANS.unlink(missing_ok=True)
+# (1) ask_page = false: no page, no window, no phone push; the answer path still works
+R.CFG["ask_page"] = False
+fresh(1); T(0)
+assert asked() == [] and not [s for s in h.sent if "owner-q:p0" in s[1]], (asked(), h.sent)
+assert QW.answer("p0", "כן").get("answered"), "qwin.answer still works with ask_page=false"
+# (2) ask_page = true (and unset = default true): the page starts as before
+R.CFG["ask_page"] = True
+fresh(1); T(0); assert asked() == ["p0"], asked()
+del R.CFG["ask_page"]; assert QW.ask_page() is True, "default is true"
+fresh(1); T(0); assert asked() == ["p0"], asked()
+# (3) a page answer is counted (last 24 h only) and the daily report prints it
+QW._PAGE_ANS.unlink(missing_ok=True)
+(QW.DIR / "p0.answers.json").write_text(json.dumps({"answers": {"a": "כן"}}), encoding="utf-8")
+T(100); assert QW.page_answers(now=200) == 1 and QW.page_answers(now=200 + 90000) == 0, QW.page_answers(now=200)
+import usage_report as _U
+assert "question page answers 3 (last 24 h)" in _U.line({"page_answers": 3}, 0) and "question page answers" not in _U.line({}, 0)
+print("ok qwin #2562 ask_page switch and page-answer count")

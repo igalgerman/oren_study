@@ -157,6 +157,25 @@ def mark_paged(k, on=True):
     cur = paged(); cur.add(k) if on else cur.discard(k)
     R.RUNS.mkdir(parents=True, exist_ok=True); _PAGED.write_text(json.dumps(sorted(cur)), encoding="utf-8")
 
+def ask_page():
+    """#2562: config ask_page (default true). false = no local page, no question-* window, no PC phone push; answers (qwin.answer, owner_q.py) still work."""
+    return bool(R.CFG.get("ask_page", True))
+
+_PAGE_ANS = R.RUNS / "qwin_page_answers.json"
+def count_page_answer(now=None):
+    """#2562: remember when an answer arrived through the page (timestamps only, no text)."""
+    now = time.time() if now is None else now
+    try: ts = json.loads(_PAGE_ANS.read_text(encoding="utf-8"))
+    except Exception: ts = []
+    ts = [t for t in ts if now - t < 7 * 86400] + [now]
+    R.RUNS.mkdir(parents=True, exist_ok=True); _PAGE_ANS.write_text(json.dumps(ts), encoding="utf-8")
+def page_answers(now=None, hours=24, runs=None):
+    """#2562: number of answers that came through the page in the last `hours` h."""
+    now = time.time() if now is None else now
+    try: ts = json.loads(((runs / "qwin_page_answers.json") if runs else _PAGE_ANS).read_text(encoding="utf-8"))
+    except Exception: return 0
+    return sum(1 for t in ts if now - t < hours * 3600)
+
 def plan(open_qs, ts, st, now, down=(), paged=()):
     """Pure: -> (start, close, remind). open_qs: open questions oldest first; ts: herdr terminals; st: {key: {name, since, reminded}}.
     start = questions that get their page + push now; close = keys answered elsewhere; remind = keys pushed, unanswered 2 h (once).
@@ -346,6 +365,7 @@ def tick(ts, now=None):
     for k in paged() - {q["key"] for q in qs}: mark_paged(k, False)      # #2096: a question that is gone is forgotten
     down = {q["key"] for q in qs if is_merge_ok(q) and merge_ok_console_down(q, now)}      # #1301
     start, close, remind = plan(qs, ts, st, now, down, paged())
+    if not ask_page(): start = [q for q in start if is_note(q)]     # #2562: no page, no window, no phone push; notices have none anyway
     for k, e in list(st.items()):                                           # #1363: console back: the PC page goes, unless the owner already tapped it
         if k in {q["key"] for q in qs} and is_merge_ok(e) and k not in down and not e.get("answered") and page_answer(k) is None and k not in close:
             close.append(k); mark_paged(k, False)           # #1363: closed for the console, not by an answer: the PC page may come back
@@ -385,7 +405,7 @@ def tick(ts, now=None):
                 if not _alive(e.get("pid")): restart_page(key, e, now, "question back, not an answer")
                 else: (DIR / f"{key}.answers.json").unlink(missing_ok=True)
             else:
-                e["answered"] = True; e["answered_at"] = now; log(f"{e['name']}: answered on the page")
+                e["answered"] = True; e["answered_at"] = now; count_page_answer(now); log(f"{e['name']}: answered on the page")
                 continue
         keep_page_alive(key, e, now)
         if e.get("via") or is_merge_ok(e): continue       # #1301: a merge-ok page has no phone push, no reminder (the daily to-do list counts it)
