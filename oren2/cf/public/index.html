@@ -3929,15 +3929,18 @@ button.shake{animation:holdshake .5s}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
+.trio .tsnd{position:absolute;top:max(10px,env(safe-area-inset-top));inset-inline-start:12px;width:52px;height:52px;border-radius:50%;border:3px solid #2b2b3a;background:#fffdf5;color:#2b2b3a;z-index:3;display:flex;align-items:center;justify-content:center;padding:6px}.trio .tsnd svg{width:100%;height:100%}
 .trio .tskip{position:absolute;top:max(10px,env(safe-area-inset-top));inset-inline-end:12px;width:52px;height:52px;border-radius:50%;border:3px solid #2b2b3a;background:#fffdf5;font-size:22px;font-weight:900;color:#2b2b3a;z-index:3}
 .trio .tsky{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .trio .tbc{position:absolute;top:-20px;width:14px;height:14px;border:2px solid rgba(0,0,0,.25);animation:tbcfall 1.8s ease-in forwards}
 @keyframes tbcfall{to{transform:translateY(110vh) rotate(300deg)}}
-.trio .tbub{position:absolute;top:16%;left:50%;transform:translateX(-50%);max-width:min(560px,88vw);background:#fffdf5;color:#2b2b3a;border:4px solid #2b2b3a;border-radius:16px;padding:8px 16px;font-size:24px;font-weight:800;line-height:1.35;direction:rtl;text-align:center;box-shadow:0 4px 0 rgba(0,0,0,.2);z-index:2}
+.trio .tbub{position:relative;z-index:2;margin-bottom:10px;max-width:min(560px,92vw);background:#fffdf5;color:#2b2b3a;border:4px solid #2b2b3a;border-radius:16px;padding:8px 16px;font-size:24px;font-weight:800;line-height:1.35;direction:rtl;text-align:center;box-shadow:0 4px 0 rgba(0,0,0,.2);z-index:2}
 .trio .tbub[hidden]{display:none}
 .trio .tbub.pop{animation:tbpop .25s ease-out}
 .trio .tbub.g{border-color:#e0402a}.trio .tbub.b{border-color:#f0902a}.trio .tbub.r{border-color:#3a8fc4}
-@keyframes tbpop{from{transform:translateX(-50%) scale(.6);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
+@keyframes tbpop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
+.trio .tbub::after{content:'';position:absolute;top:100%;left:var(--tx,50%);margin-left:-10px;border:10px solid transparent;border-top-color:#2b2b3a}
+.trio .tbub .trep{margin-inline-start:10px;min-width:44px;min-height:44px;border-radius:50%;border:3px solid #2b2b3a;background:#ffd23f;font-size:20px;vertical-align:middle;cursor:pointer}
 .trio .tprop{position:relative;z-index:1;min-height:90px;display:flex;align-items:flex-end;justify-content:center;margin-bottom:6px}
 .trio .tem{font-size:80px;line-height:1;display:block}
 .trio .tsticker{animation:tbpop .5s ease-out;font-size:96px}
@@ -3949,8 +3952,8 @@ button.shake{animation:holdshake .5s}
 .trio.fx-bridge .tbr i.gap{background:#3fae5a;border-style:solid;animation:tbpop .4s ease-out}
 .trio.fx-chest .tchest{animation:tbpop .5s ease-out}
 .trio .trow{position:relative;z-index:1;display:flex;gap:clamp(6px,3vw,26px);align-items:flex-end;justify-content:center}
-.trio .tch{position:relative;width:clamp(56px,16vw,110px)}
-.trio .tch.f{width:clamp(44px,12vw,80px)}
+.trio .tch{position:relative;width:clamp(64px,min(22vw,30vh),190px)}
+.trio .tch.f{width:clamp(50px,min(16vw,22vh),140px)}
 .trio .tch svg{width:100%;height:auto;display:block;filter:drop-shadow(0 4px 0 rgba(0,0,0,.2))}
 .trio .tch .tbk{opacity:0}
 .trio.in .tch .tbk{animation:tbkfall .7s cubic-bezier(.3,1.4,.5,1) both;animation-delay:var(--d)}
@@ -3959,7 +3962,7 @@ button.shake{animation:holdshake .5s}
 .trio .tch.has::after{content:'🧱';position:absolute;font-size:26px;margin:-10px 0 0 -6px}
 @keyframes tbhop{40%{transform:translateY(-22px) scale(1.08)}}
 .trio .ttaps{position:relative;z-index:2;display:flex;gap:18px;justify-content:center;min-height:84px;margin-top:10px}
-.trio .ttap{width:78px;height:78px;border-radius:18px;border:4px solid #2b2b3a;background:#ffd23f;font-size:40px;box-shadow:0 5px 0 rgba(0,0,0,.25);animation:tbpulse 1s ease-in-out infinite}
+.trio .ttap{width:78px;height:78px;border-radius:18px;border:4px solid #2b2b3a;background:#ffd23f;font-size:40px;box-shadow:0 5px 0 rgba(0,0,0,.25);animation:tbpulse 1s ease-in-out 4}
 .trio .ttap.g{background:#e0402a}.trio .ttap.b{background:#f0902a}.trio .ttap.r{background:#3a8fc4}
 @keyframes tbpulse{50%{transform:scale(1.1)}}
 @media (prefers-reduced-motion:reduce){.trio *{animation-duration:.01s!important;animation-delay:0s!important}}
@@ -8778,6 +8781,8 @@ TR.active=()=>!!(ov&&ov.isConnected);
 const blocked=()=>!!document.querySelector('.tlock,.hlock,.tour')||document.body.classList.contains('tlocked')||!!($('#dlg')&&!$('#dlg').hidden);
 TR.blocked=blocked;
 const after=(ms,fn,raw)=>{const r=run;timers.push(setTimeout(()=>{if(r!==run)return;if(blocked())return close();fn();},raw?ms:D(ms)));};
+/* #2707 pace on the end of the speech: wait at least ms (the text is read), then until the voice queue is empty (at most 10 s more) */
+const afterSay=(ms,fn)=>{let waited=0;const go=()=>{if(busy()&&waited<1e4){waited+=150;return after(150,go,1);}fn();};after(ms,go);};
 const AUTO=()=>window.__trioAuto||8000;   /* ~8 s without a tap: it goes on by itself (not sped up by the test clock; a test sets __trioAuto) */
 /* the sound follows the sound setting */
 const snd=f=>{try{if((O.save.snd|0)<1||!O.audio||!O.audio())return;f(O.A.ctx.currentTime);}catch(e){}};
@@ -8788,11 +8793,15 @@ const sfxBoom=()=>snd(t=>[84,88,91,96].forEach((n,k)=>O.tone(O.NT(n),t+k*.06,.12
 const busy=()=>{const q=window.__sq;return !!(q&&(q.cur||q.list.length));};
 const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
-  if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML=t;b.className='tbub pop '+c;b.hidden=false;}}}
+  if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep','🔊');rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
+    rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
+    const e=ov.querySelector('.tch.'+c);if(e){const br=b.getBoundingClientRect(),er=e.getBoundingClientRect();b.style.setProperty('--tx',Math.max(18,Math.min(br.width-18,er.left+er.width/2-br.left))+'px');}}}}   /* the tail points at who speaks */
 /* ---------- the overlay ---------- */
 function build(cast){close(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
-  ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><div class="tsky"></div><div class="tbub" hidden></div><div class="tprop"></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
-  document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();return ov;}
+  ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
+  document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();
+  const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(mb)sb.innerHTML=mb.innerHTML;};sync();   /* #2707 the top bar is under the overlay: its sound button again here */
+  sb.onclick=()=>{if(mb)mb.click();sync();};return ov;}
 function close(quiet){run++;timers.forEach(clearTimeout);timers=[];if(ov){ov.remove();ov=null;}if(!quiet&&TR._done){const f=TR._done;TR._done=null;f();}}
 const rain=()=>{if(!ov||O.RM())return;const cols=['#ffd23f','#3fae5a','#3a8fc4','#e0402a','#f0902a','#fff'];const s=ov.querySelector('.tsky');
   for(let i=0;i<26;i++){const d=document.createElement('i');d.className='tbc';d.style.cssText=`left:${(i*37)%100}%;background:${cols[i%6]};animation-delay:${(i%9)*.08}s`;s.appendChild(d);}};
@@ -8803,14 +8812,15 @@ function tapPhase(taps,onPick,defI){const box=ov.querySelector('.ttaps');box.inn
   taps.forEach((t,i)=>{const b=h('button','ttap',`<span>${t.e}</span>`);b.setAttribute('aria-label','גַּע');b.onclick=()=>pick(i,0);box.appendChild(b);});
   TR.pick=i=>pick(i==null?defI|0:i,0);after(AUTO(),()=>pick(defI|0,1),1);}   /* ~8 s of nothing: it goes on by itself */
 function play(sc,next){TR._done=next;ov=build(['g','b','r']);ov.dataset.scene=sc.id;ov.querySelector('.tprop').innerHTML=PROP[sc.prop]||'';
-  enter(['g','b','r'],()=>{say(sc.open[0],sc.open[1]);after(2600,()=>{say(sc.ask[0],sc.ask[1]);ov.classList.add('ask');
+  enter(['g','b','r'],()=>{say(sc.open[0],sc.open[1]);afterSay(2600,()=>{say(sc.ask[0],sc.ask[1]);ov.classList.add('ask');
     tapPhase(sc.taps,(i,auto)=>{ov.classList.remove('ask');ov.classList.add('fx-'+sc.fx);ov.dataset.pick=i;if(sc.go&&!auto)TR.went=true;sfxBoom();if(sc.fx==='fire')rain();
       if(sc.fx==='chest'){const s=STICKERS[(st().n|0)%STICKERS.length];st().st=(st().st||[]).concat(s).slice(-24);ov.querySelector('.tprop').innerHTML=`<span class="tem tsticker">${s}</span>`;}
       const w=sc.taps[i].w;if(w){const e=ov.querySelector('.tch.'+w);if(e)e.classList.add('hop');}
-      say(sc.res[0],sc.res[1]);after(2400,()=>{say('f',sc.fr);ov.querySelector('.tch.f').classList.add('hop');after(2400,()=>close());});},sc.def|0);});});}
+      say(sc.res[0],sc.res[1]);afterSay(2400,()=>{say('f',sc.fr);ov.querySelector('.tch.f').classList.add('hop');afterSay(2400,()=>close());});},sc.def|0);});});}
 /* ---------- when ---------- */
-const sceneNow=()=>{const t=st(),dn=Math.floor(NOW()/864e5),n=SCENES.length;for(let k=0;k<n;k++){const s=SCENES[(dn+k)%n];if(!(t.used||[]).includes(s.id))return s;}return null;};
-TR.pick=null;TR.sceneNow=sceneNow;
+const dayNum=()=>Date.parse(st().day+'T00:00:00Z')/864e5;   /* #2707 the same local day as the used-today list */
+const sceneNow=()=>{const t=st(),dn=dayNum(),n=SCENES.length;for(let k=0;k<n;k++){const s=SCENES[(dn+k)%n];if(!(t.used||[]).includes(s.id))return s;}return null;};
+TR.pick=null;TR.sceneNow=sceneNow;TR.dayNum=dayNum;
 TR.due=()=>{const t=st();return on()&&!TR.active()&&!!t.met&&NOW()>=(t.due||0)&&!!sceneNow();};
 TR.visit=next=>{next=typeof next==='function'?next:()=>{};
   if(!TR.due()||busy()||blocked()){return next();}
@@ -8821,10 +8831,10 @@ TR.visit=next=>{next=typeof next==='function'?next:()=>{};
 TR.first=()=>{const t=st();if(t.met||!on()||TR.active()||!T.S().prof||blocked())return false;
   t.met=1;   /* only now that it shows: behind a lock it waits for the next home */t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
   const cast=['g','b','r'];ov=build(cast);ov.dataset.scene='first';TR._done=null;
-  enter(cast,()=>{let k=0;const hello=()=>{if(k>=3){return after(500,fin);}const c=cast[k];say(c,HELLO[c]);after(2800,()=>{k++;hello();});};
-    const fin=()=>{say('f',FIRST.open);after(2200,()=>{say('g',FIRST.ask);ov.classList.add('ask');gave();});};
+  enter(cast,()=>{let k=0;const hello=()=>{if(k>=3){return after(500,fin);}const c=cast[k];say(c,HELLO[c]);afterSay(2800,()=>{k++;hello();});};
+    const fin=()=>{say('f',FIRST.open);afterSay(2200,()=>{say('g',FIRST.ask);ov.classList.add('ask');gave();});};
     const gave=()=>{const box=ov.querySelector('.ttaps');box.innerHTML='';let n=0;const got={};
-      const one=c=>{if(got[c]||!ov)return;got[c]=1;n++;sfxPop();const e=ov.querySelector('.tch.'+c);e.classList.add('hop','has');say(c,FIRST.thx[c]);if(n>=3){box.innerHTML='';after(2200,()=>{say('f',FIRST.fr);after(2400,()=>{say('r',FIRST.bye);sfxBoom();rain();after(2000,()=>close());});});}};
+      const one=c=>{if(got[c]||!ov)return;got[c]=1;n++;sfxPop();const e=ov.querySelector('.tch.'+c);e.classList.add('hop','has');say(c,FIRST.thx[c]);if(n>=3){box.innerHTML='';afterSay(2200,()=>{say('f',FIRST.fr);afterSay(2400,()=>{say('r',FIRST.bye);sfxBoom();rain();afterSay(2000,()=>close());});});}};
       cast.forEach(c=>{const b=h('button','ttap '+c,'<span>🧱</span>');b.dataset.c=c;b.setAttribute('aria-label','גַּע');b.onclick=()=>one(c);box.appendChild(b);});
       TR.give=one;after(AUTO(),()=>{cast.forEach(c=>one(c));},1);};   /* ~8 s of nothing: each gets his block by itself */
     hello();});
