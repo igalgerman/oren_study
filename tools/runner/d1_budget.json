@@ -57,6 +57,7 @@
   "mergegap_tick": 0,
   "merges_tick": 0,
   "mirror_tick": 0,
+  "name_redo_tick": 0,
   "mission_tick": 0,
   "net_due_tick": 0,
   "nightly_tick": 0,
