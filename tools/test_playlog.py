@@ -189,6 +189,8 @@ ct = "\n".join(P.clip_report(CE))
 ok("#1187 clip report: one line per browser with clips, late, short and voice failures",
    "Edge: 3 clips, 1 late, 1 short, 1 voice fail" in ct and "Chrome: 3 clips, 0 late, 0 short, 0 voice fail" in ct, ct)
 ok("#1187 clip report: an unknown expected length (-1) is never 'short'", "Chrome: 3 clips, 0 late, 0 short" in ct, ct)
+ct2 = "\n".join(P.clip_report([ssr("e", "Edge 130"), {**clip("e", 2, 100, 3000, 900), "cut": 1}, clip("e", 3, 100, 3000, 900)]))
+ok("#2710 clip report: a cut clip is not also counted short", "2 clips, 0 late, 1 short, 0 voice fail, 1 cut" in ct2, ct2)
 ok("#1187 clip report: counts only, no sentence ids or session ids", "s2" not in ct and "sid" not in ct and " e " not in ct, ct)
 CC = CE + [dict(clip("e", 5, 100, 3000, 400), cut=1), dict(clip("c", 6, 100, 3000, 3000), cut=1), dict(clip("c", 7, 100, 3000, 100), cut=1)]
 ctc = "\n".join(P.clip_report(CC))

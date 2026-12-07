@@ -51,7 +51,8 @@ def keypair():
     return {"VAPID_PUBLIC_KEY": pub, "VAPID_PRIVATE_KEY": b(k.private_numbers().private_value, 32)}
 
 def patch(env):
-    return cf("PATCH", {"deployment_configs": {"production": {"env_vars": env}}}) is not None
+    r = cf("PATCH", {"deployment_configs": {"production": {"env_vars": env}}})
+    return isinstance(r, dict) and r.get("success") is True
 
 def main(argv=None, call=None, gen=None, backup=None):
     global cf
