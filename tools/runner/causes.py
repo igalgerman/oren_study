@@ -53,6 +53,15 @@ def top_tags(events, since=0, n=3):
     """Pure (#2582): top n reason tags over review_fix events with ts >= since -> 'spec_miss 3, test_missing 2'."""
     return _top([t for e in events if isinstance(e, dict) and e.get("event") == "review_fix" and e.get("ts", 0) >= since for t in e.get("tags") or ()], n)
 
+def first_fix_reasons(events, n=5):
+    """Pure (#2879): the most common reasons of the FIRST review FIX of each issue, with counts -> 'spec_miss 12, precheck 4' ('none' = no FIX).
+    A reason is a point tag; a FIX with no tag counts as its `sent` cause (precheck, ci ...) or 'other'."""
+    first = {}
+    for e in events:
+        if isinstance(e, dict) and e.get("event") == "review_fix" and e.get("issue") not in first: first[e.get("issue")] = e
+    names = [t for e in first.values() for t in (e.get("tags") or [e.get("sent") or "other"])]
+    return _top(names, n) or "none"
+
 def _top(names, n=None):
     c = {}
     for x in names: c[x] = c.get(x, 0) + 1

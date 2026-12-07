@@ -54,6 +54,9 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
     if issue is not None and not re.search(r"\b(?:fix(?:es)?|close[sd]?|resolve[sd]?)\b[^\n]{0,40}#%d\b" % int(issue), pr.get("body") or "", re.I):
         out.append(f"the PR body has no `Fixes #{issue}` line")
+    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p)]
+    if code and not any(re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p) for p in paths):
+        out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
     return out
 

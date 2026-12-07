@@ -3711,8 +3711,9 @@ def rereview_prompt(n, pr, old, new, plan=None):
     """#344: one quick cloud re-review after the head moved past the PASS with more than merges of main."""
     if not old:                                                  # #2142: no recorded sha: one review of the current head, not a diff against nothing
         return remote_review_prompt(n, pr, "", plan) + f"\nThis is a review of the current head {new} (no earlier reviewed head was recorded)."
-    return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after "
-            f"{old[:7]} (`gh api repos/{cur_repo()}/compare/{old}...{new}`), not the whole PR again: a RED only if those commits broke something or miss the issue.")
+    import rereview                                              # #2879: a delta re-review: a new point blocks only if it is a show stopper
+    return (remote_review_prompt(n, pr, "", plan) + f"\nThis is a quick re-review: the PR passed review at {old}; its head is now {new}. Check only the commits after {old[:7]}, not the whole PR again."
+            + rereview.delta_text(old, new, cur_repo()))
 
 POLL_S = 60
 
@@ -4439,7 +4440,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         cur = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")   # #911: no -q: the cache can answer
         if re.fullmatch(r"[0-9a-f]{40}", cur) and cur != sha:       # a gh error text is not a moved head
             run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=wt, log=log)
-            if head_moved(git, sha, cur, f"{REMOTE}/{BRANCH}") != "main":
+            if head_moved(git, sha, cur, f"{REMOTE}/{BRANCH}") != "main" and not __import__("rereview").carry_if_same(git, pr, sha, cur, f"{REMOTE}/{BRANCH}", RUNS):   # #2879: the PR's own lines identical (resolve, rebuild, pre-check fix): the review carries, no model run
                 disable_auto(pr, log)
                 return 8, f"HEAD MOVED after the review: {cur[:7]} has new commits since the reviewed {sha[:7]} that are not only merges of main; re-review"
             log_to(log, f"[runner] #344: head {sha[:7]} -> {cur[:7]} is only a merge of main: counts as reviewed, waiting for CI on it")
@@ -4852,6 +4853,7 @@ def process_locked(issue, where="local"):
                     _p, _br, _repo = remote.pr_where(n, run=run)
                     with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
+            prev_sha = reviewed.get("sha") if rnd > 1 else ""      # #2879: the head of the last review: a re-review after a fix round reads only the delta
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
@@ -4868,7 +4870,7 @@ def process_locked(issue, where="local"):
             elif where == "remote":                  # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 since = utc()
                 rv, verdict = remote_review(n, pr, red, with_effort(remote.start, plan["effort"], plan["model"]), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60, ended=over,
-                                            task=remote_review_prompt(n, pr, red, plan), backoff=time.sleep)
+                                            task=remote_review_prompt(n, pr, red, plan) + (__import__("rereview").delta_text(prev_sha, reviewed["sha"], cur_repo(), red) if red else ""), backoff=time.sleep)
             else:
                 ran = {"model": rm, "effort": reff}
                 rv, verdict = agent(f"review-{n}" + ("" if rnd == 1 else f"-{rnd}"), review_prompt(n, pr, red), wt, READ_TOOLS,
