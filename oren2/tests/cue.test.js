@@ -24,8 +24,8 @@ const NIK = /[ְ-ׇּׁׂ]/;
   const over = await p.evaluate(async () => { const O = window.OREN, F = window.FRIEND; O.save.frt = Date.now() - 31 * 60000; F.log.length = 0; window.__sq = window.__sq || { cur: null, list: [] }; const q = window.__sq, keep = q.cur; q.cur = { text: 'x' };
     O.evMission('story-0'); await new Promise(r => setTimeout(r, 1000)); q.cur = keep; return F.log.filter(x => x === F.react.lines.back).length; });
   res.push((over === 0 ? 'PASS ' : 'FAIL ') + 'no cue while the narrator speaks (' + over + ')');
-  const quizN = await p.evaluate(async () => { const O = window.OREN, F = window.FRIEND; O.save.frt = Date.now() - 31 * 60000; F.log.length = 0; O.evMission('think-maze'); await new Promise(r => setTimeout(r, 1000)); return F.log.length; });
+  const quizN = await p.evaluate(async () => { const O = window.OREN, F = window.FRIEND; O.save.frt = Date.now() - 31 * 60000; F.log.length = 0; O.evMission('think-maze'); await new Promise(r => setTimeout(r, 1000)); return F.log.filter(x => x === F.react.lines.back).length; });   // only the cue line: a stray line from the walk is not a cue
   res.push((quizN === 0 ? 'PASS ' : 'FAIL ') + 'question activities are not cued here (they have their own, #408)');
   res.push((errs.length ? 'FAIL ' : 'PASS ') + 'no page errors' + (errs.length ? ' — ' + errs[0] : ''));
-  console.log(res.join('\n')); await b.close(); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
-})();
+  await b.close(); L.finish('cue', res);   // run.sh needs the RESULT line (#2384 CI)
+})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT cue 0 1'); process.exitCode = 1; });
