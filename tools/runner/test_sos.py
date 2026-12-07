@@ -157,7 +157,23 @@ assert [i["number"] for i in lanes.queued(r3)] == [13]                      # th
 assert not (r3 / "lanes_restart").exists() and not (r3 / "lanes.json").exists()
 lanes.request_restart(r3, 1); assert lanes.restart_asked(r3, 2) is False and not (r3 / "lanes_restart").exists()   # a request for another poller is dropped
 
+
+# --- #2729: the ready count applies the same start filters as run_pass (read-only)
+import runner as R
+held = R.stall_refuse(waits=lambda n: n == 1, probe=lambda n: "a cloud session works on it" if n == 2 else "")
+assert held(1) and held(2) and not held(3)                   # PR waits / fresh work: no ready work for the alarm
+assert R.stall_refuse(waits=lambda n: False, probe=lambda n: "")(5) is False
+
 # the watchdog wires it in
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "sos_tick" in src and "import sos" in src
+assert "R.stall_refuse(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]   # #2729
+# pre-filters (#800 untrusted, #186 no Acceptance): a ready issue run_pass would drop is no ready work
+_seen = []
+R.pass_now = lambda issues, gv=None, refuse=None: (_seen.append(issues), [(i, "remote") for i in issues if "ready-for-agent" in i["labels"]])[1]
+_mk = lambda n, body: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": body, "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}
+assert R.stall_ready([_mk(1, "do x\n\n## Acceptance\n- done\n"), _mk(2, "no acceptance here")]) == 1      # #2: demoted by gate()
+assert R.stall_ready([_mk(2, "no acceptance here")]) == 0
+assert "author" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0] and "R.stall_ready(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
+
 print("test_sos: ok")

@@ -2759,6 +2759,19 @@ def fresh_probe(n, now=None):
     except (OSError, ValueError): return ""
     return ""
 
+def stall_refuse(waits=None, probe=None):
+    """#2729: the refusal the stall alarm (watchdog sos_tick) counts ready work with: the same start filters run_pass applies after pass_now
+    (open PR with no step / merge-OK hold = open_pr_resumes; fresh branch or live cloud session = hold_fresh), read-only (no log, no marker, no note).
+    True = run_pass would not start n, so it is no ready work."""
+    waits, probe = waits or pr_waits, probe or fresh_probe
+    return lambda n: bool(waits(n) or probe(n))
+
+def stall_ready(issues, refuse=None):
+    """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
+    (untrusted author #800, no Acceptance section #186) and then pass_now with the post-filters in `refuse` (see stall_refuse)."""
+    issues, _ = gate(untrusted_not_ready(issues))
+    return len(pass_now(issues, refuse=refuse))
+
 def stale_session_note(n, why, tell=None):
     """#1167: a cloud session held but silent is told to the orchestrator ONCE per issue (marker file), not held silently."""
     if "cloud session" not in why: return False

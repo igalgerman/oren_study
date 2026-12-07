@@ -97,7 +97,7 @@ def parked_alarms(issues, prs, qs, now, hours=PARK_H):
 
 def polish_notes(i, comments):
     """Epoch of every note ('- ' line) of a rolling polish list: body lines at the issue's creation, comment lines at the comment's."""
-    lines = lambda t: sum(1 for l in (t or "").splitlines() if l.startswith("- "))
+    lines = lambda t: sum(1 for l in (t or "").splitlines() if l.startswith("- ") and l[2:].strip())   # #2729: an empty "- " is no note a worker can read
     out = [epoch(i.get("createdAt"))] * lines(i.get("body"))
     for c in comments: out += [epoch(c.get("created_at") or c.get("createdAt"))] * lines(c.get("body"))
     return [t for t in out if t]
