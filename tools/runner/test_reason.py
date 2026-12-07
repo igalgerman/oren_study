@@ -1,0 +1,84 @@
+"""#2747: a pass that starts nothing saves the REAL reason as a code (reason.py); the stall alarm reads the saved code."""
+import os, json, sys, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent))
+import reason as X
+
+base = dict(gv={"why": "governor text", "stop": False, "lanes": 3}, ready=4, refused={}, skipped=[], disk="", dead="", pause="", pc_busy=False, core_full=False)
+def code(**kw): return X.classify(**{**base, **kw})["code"]
+
+# each refusal branch gives its own code
+assert code(disk="disk free 2 GB") == "DISK"
+assert code(skipped=["start-checks"]) == "GH-REFUSED"
+assert code(pause="cloud starts paused until 14:00") == "CLOUD-PAUSE"
+assert code(dead="dead lanes: 2") == "DEAD-SESSIONS"
+assert code(gv={"why": "week 99%", "stop": True, "lanes": 0}) == "GOV-STOP"
+assert code(pc_busy=True) == "PC-LOAD"
+assert code(refused={5: "pr-wait", 6: "pr-wait"}) == "PR-WAIT", "held-only case"
+assert code(refused={5: "pr-wait", 6: "stale-session"}) == "STALE-SESSION"
+assert code(core_full=True) == "CORE-FULL"
+assert code(ready=0) == "NO-READY"
+assert code() == "GOV-LANES"
+assert code(gv={"why": "", "stop": False, "lanes": 3}, ready=2) == "GOV-LANES"
+r = X.classify(**{**base, "refused": {5: "pr-wait", 9: "pr-wait"}})
+assert r["issues"] == [5, 9] and "#5" in r["text"], r
+# a cloud pause beats the generic governor text
+assert code(pause="x", refused={5: "pr-wait"}) == "CLOUD-PAUSE"
+assert len({code(disk="x"), code(skipped=["a"]), code(pause="x"), code(dead="x"), code(pc_busy=True), code(core_full=True), code(ready=0)}) == 7
+
+# saved with the pass; board.json / the file carries code + issues
+import dot_snapshot as S
+runs = Path(tempfile.mkdtemp())
+S.write_pass(runs, 4, 0, "why", code="PR-WAIT", issues=[5, 9])
+d = json.loads((runs / "pass.json").read_text(encoding="utf-8"))
+assert d["code"] == "PR-WAIT" and d["issues"] == [5, 9], d
+S.write_pass(runs, 4, 1, "why", code="PR-WAIT", issues=[5])
+d = json.loads((runs / "pass.json").read_text(encoding="utf-8"))
+assert d["code"] == "" and d["issues"] == [], "a pass that started work has no reason"
+
+# the stall alarm uses the saved code
+import starve
+assert X.saved(runs, now=d["at"]) == ("", [])
+S.write_pass(runs, 4, 0, "why", code="CLOUD-PAUSE", issues=[7])
+c, iss = X.saved(runs)
+assert c == "CLOUD-PAUSE" and iss == [7]
+assert X.saved(runs, now=10**12) == ("", []), "an old pass file is not a reason"
+m = X.alarm_why(runs, fallback="GitHub reads limited")
+assert "CLOUD-PAUSE" in m and "#7" in m, m
+assert X.alarm_why(Path(tempfile.mkdtemp()), fallback="fb") == "fb"
+S.write_pass(runs, 4, 0, "why", code="PR-WAIT", issues=[7])
+assert X.alarm_why(runs, fallback="fb").startswith("PR-WAIT")
+print("ok #2747 reason codes")
+
+# the watchdog's starve_tick passes the saved code into the alarm text
+import watchdog as W, starve as ST, runner as R
+runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now)
+try:
+    R.RUNS = runs; S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
+    W.live_idle_data = lambda: (4, 0, 3); W.alarm = lambda *a: sent.append(a); W.push_idle_slack = lambda m: None; R.governor_now = lambda now=None: {"lanes": 3}
+    sent = []; W._starve.clear(); W.starve_tick(now=0); W.starve_tick(now=16 * 60)
+    assert sent and "PR-WAIT" in sent[0][2] and "#11" in sent[0][2], sent
+finally:
+    R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
+print("ok #2747 stall alarm reads the saved code")
+
+# the SOS stall alarm (sos_tick): a live refusal of 'other' becomes the saved pass reason
+assert X.refine(Path("/nonexistent"), "other") == "other" and X.refine(Path("/nonexistent"), "disk-stop") == "disk-stop"
+runs = Path(tempfile.mkdtemp()); S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
+assert X.refine(runs, "other").startswith("PR-WAIT") and X.refine(runs, "cloud-pause") == "cloud-pause" and X.refine(runs, "") == ""
+import sos
+import types
+sv_imp = W.importlib; W.importlib = types.SimpleNamespace(reload=lambda m: m)      # sos_tick reloads sos: keep the patched tick
+sv = (R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.log_tick, sos.tick)
+seen = {}
+try:
+    R.RUNS = runs; W._sos["last"] = 0
+    W._gh_read = lambda *a: (0, "[]"); R.stall_refuse = lambda: None
+    R.stall_counts = lambda issues, refuse=None: {"raw": 3, "ready": 0, "refusal": "other"}
+    sos.log_tick = lambda *a: None; sos.tick = lambda now, world, sf: seen.update(world=world) or None
+    W.sos_tick([], now=1000.0)
+    w = seen["world"]; assert "PR-WAIT" in repr(vars(w)) or "PR-WAIT" in repr(w), vars(w)
+finally:
+    R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.log_tick, sos.tick = sv; W.importlib = sv_imp
+print("ok #2747 sos_tick reads the saved code")
