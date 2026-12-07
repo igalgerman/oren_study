@@ -3113,7 +3113,7 @@ try:
         assert f"pass step {step} skipped: GitHub read refused, retry in 9 s" in txt, (step, txt[-400:])
         assert txt.count(f"pass step {step} skipped") == 1, "one line per skipped step"
     # a pass that starts nothing says why, in its one pass line
-    assert "starts nothing: step start-checks skipped (GitHub read refused)" in _logf.read_text(encoding="utf-8")
+    assert "starts nothing: GH-REFUSED: step start-checks skipped (GitHub read refused)" in _logf.read_text(encoding="utf-8")
 finally:
     for k, v in {**_sv, **_save2185}.items(): setattr(r, k, v)
 print("ok #2185 refused read skips the step, the pass returns 0")

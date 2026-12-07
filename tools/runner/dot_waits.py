@@ -19,7 +19,8 @@ def load(conf=None):
     try: back = tuple(int(float(x) * 60) for x in back) if back and all(float(x) > 0 for x in back) else (900, 3600, 14400)
     except (TypeError, ValueError): back = (900, 3600, 14400)
     return {"ack_s": int(num("ack_wait_min", 15) * 60), "backoff_s": back, "max_reposts": len(back),
-            "sync_stale_s": int(num("sync_stale_min", 120) * 60), "no_answer_s": int(num("no_answer_min", 240) * 60), "alarm_gap_s": int(num("alarm_gap_min", 60) * 60)}
+            "sync_stale_s": int(num("sync_stale_min", 120) * 60), "no_answer_s": int(num("no_answer_min", 240) * 60), "alarm_gap_s": int(num("alarm_gap_min", 60) * 60), "substantive_s": int(num("substantive_min", 30) * 60)}
 _C = load()
 ACK_S, BACKOFF_S, MAX_REPOSTS = _C["ack_s"], _C["backoff_s"], _C["max_reposts"]
 SYNC_STALE_S, NO_ANSWER_S, ALARM_GAP_S = _C["sync_stale_s"], _C["no_answer_s"], _C["alarm_gap_s"]
+SUBSTANTIVE_S = _C["substantive_s"]      # #2739 a request with no substantive answer (not a receipt/ETA) by this: one alarm naming the holder
