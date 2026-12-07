@@ -11,15 +11,21 @@ RAISE_EVERY_S = 1800              # a standing warning is re-raised this often u
 
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
-def fix_rounds(runs, now, limit_s=FIX_LOCK_S):
-    """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label)."""
+def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None, waiting=None):
+    """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
+    #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
+    or when `waiting(n)` is true (the run waits for the owner)."""
     out = set()
     try:
         for f in (Path(runs) / "fixlock").glob("*.json"):
             try:
                 at = float(json.loads(f.read_text(encoding="utf-8")).get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
             except (OSError, ValueError): continue
-            if now - at <= limit_s: out.add(n)
+            if now - at > limit_s: continue
+            h = (heads or {}).get(n)
+            if h and not h.startswith(f.stem.split("-", 1)[1]): continue          # head moved on: the round is over
+            if waiting and waiting(n): continue
+            out.add(n)
     except OSError: pass
     return out
 
@@ -123,7 +129,7 @@ def check(st, n, m, n_ready, why, now, extra=0):
           "Owner: orchestrator, until working equals allowed or the blocker is named."
     return {"kind": want, "text": txt}, st
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0):
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, waiting=None):
     """The minute step. issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))

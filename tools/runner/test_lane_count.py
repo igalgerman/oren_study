@@ -113,4 +113,11 @@ assert L.fix_room(rd, 51, T + 70, ["in-progress"], {"lanes": 2})[0]          # i
 assert L.fix_room(rd, 99, T + 70, [], {"lanes": 5})[0]                       # room left
 assert L.fix_room(rd, 99, T + 70, [], {"lanes": 2, "stop": True})[0] is False
 assert L.fix_room(rd, 99, T + 9999, [], {"lanes": 2})[0]                     # count unknown (stale): never blocks a fix
+# 7) #2711: a fix lock for an older head is a finished round; a live one without label still counts
+rd2 = Path(tempfile.mkdtemp()); (rd2 / "fixlock").mkdir()
+for n_, h_ in ((80, "a"), (81, "b"), (82, "c"), (83, "d")): (rd2 / "fixlock" / f"{n_}-{h_ * 12}.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
+hd = {80: "f" * 40, 81: "b" * 12 + "1234567890", 82: "c" * 40}          # 80: head moved on; 81: still the locked head; 83: no PR known
+got = L.fix_rounds(rd2, T + 60, heads=hd, waiting=lambda n: n == 82)       # 82: waits for the owner
+assert got == {81, 83}, got
+assert L.fix_rounds(rd2, T + 60) == {80, 81, 82, 83}      # no head info: old behaviour
 print("OK")
