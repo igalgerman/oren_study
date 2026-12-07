@@ -568,7 +568,8 @@ def flush_pending(gh=None):
         with in_repo(repo): _flush_one(gh)
 
 def _flush_one(gh=None):
-    for p in list(_state().get("pending", [])):
+    with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
+      for p in list(_state().get("pending", [])):
         ref = issue_ref(p["window"])
         if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
         import merge_ok as MO                                 # #1389: a queued merge-OK question is checked again now: PR open and head unchanged, else dropped (unreadable: stays queued)
@@ -661,10 +662,20 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
         return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
-    if rc: return None
+    if rc:
+        global LAST_WHY; LAST_WHY = (out or "").strip()[:200]       # #2633: the real cause for the 'queued' message
+        return None
     touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
     s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
+
+def _busy_text(why=None):
+    """#2633: the line printed when a question was queued: names the real cause (rate limit, auth, 404 ...) instead of always 'busy'."""
+    why = (LAST_WHY if why is None else why or "").strip().splitlines()
+    why = why[0][:120] if why else ""
+    if not why: return "GitHub did not take it now: queued, the watchdog posts it within a minute or two"
+    kind = "GitHub is busy (rate limit)" if re.search(r"rate limit|secondary|abuse", why, re.I) else "GitHub refused it"
+    return f"{kind} ({why}): queued, the watchdog posts it within a minute or two"
 
 def _bare(q): return re.sub(r"^\s*QUESTION:\s*", "", q or "").strip()
 
@@ -911,7 +922,7 @@ def main(argv):
     if len(argv) == 3 and argv[0] == "ask":
         url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates)
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
-        print(url or ("already posted" if url == "" else "GitHub is busy: queued, the watchdog posts it within a minute or two")); return 0
+        print(url or ("already posted" if url == "" else _busy_text())); return 0
     if argv == ["open"]:
         qs = open_list()
         if qs is None: print("unreadable, retry: could not read GitHub (gh), this is NOT 'no open questions'" + (": " + LAST_WHY if LAST_WHY else "")); return 1
@@ -927,7 +938,7 @@ def main(argv):
         if len(argv) != 3 or not argv[2].strip(): print('usage: owner_q.py replace <KEY> "<question>"'); return 2
         url, err = replace(argv[1], argv[2])
         if err: print(err); return 1
-        print(url or "GitHub is busy: queued, the watchdog posts it"); return 0
+        print(url or _busy_text()); return 0
     if argv[:1] == ["drop"]:                                 # #1117: python3 tools/runner/owner_q.py drop KEY "reason"
         if len(argv) != 3 or not argv[2].strip(): print('usage: owner_q.py drop <KEY> "<reason>"'); return 2
         if drop_pending(argv[1], argv[2]): print(f"dropped pending question {argv[1]}"); return 0

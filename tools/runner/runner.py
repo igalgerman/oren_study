@@ -292,7 +292,7 @@ def gate(issues):
 def pending_nums(issues):
     """#465: numbers of the given (open) issues that still block their dependents. An open issue labelled 'later'
     (code merged, only a live/owner check left, #453) counts as done. Shared by select() and the dashboard."""
-    return {i["number"] for i in issues if "later" not in i.get("labels", [])}
+    return {i["number"] for i in issues if "later" not in i["labels"]}   # #2633: ["labels"] like select()
 
 def ready_issues(issues, open_nums=None):
     """The issues select() may start (ready, not running, not blocked)."""
@@ -1026,7 +1026,7 @@ def deploy_needed(deployed_sha, main_sha):
 
 # #1824: every push a worker prompt asks for runs the name guard first (a commit range that holds the kid's real name never reaches GitHub);
 # a game-only checkout has no tools/ and skips it. The guard exits 1 on a name, so the `&&` stops the push.
-GIT_PUSH = f"(test ! -f tools/name_guard.py || python3 tools/name_guard.py {REMOTE}/{BRANCH}..HEAD) && git push"
+GIT_PUSH = f"(test ! -f tools/name_guard.py || python3 tools/name_guard.py {REMOTE}/{BRANCH}..HEAD) && (test ! -f tools/pre_push_rules.py || python3 tools/pre_push_rules.py {REMOTE}/{BRANCH}..HEAD) && git push"      # #2027: then the repo-rule tests a PR's own CI fails most
 
 def push_ref(n, br):
     """#246: what a worker in the local worktree (branch lane/<n>) pushes: lane/<n>, or HEAD:<the PR's claude/* head>."""
@@ -3257,6 +3257,9 @@ def stat(n, lane, event, **extra):
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": int(time.time()), "issue": n, "lane": lane, "event": event, **extra}) + chr(10))
     except Exception: pass
+    try:
+        import journal_events; journal_events.on_stat(RUNS, n, lane, event, extra)      # #2758: the task lifecycle in the factory journal; never raises
+    except Exception: pass
 
 def log_runner_fix(n, lane, labels, since):
     """#1137: a P0/P1 issue whose merged PR touches tools/runner/ -> one 'start->merge N min' log line + stats event. Start = the issue's
@@ -4128,6 +4131,7 @@ def block(n, why, log):
     gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: {why}\n\nLast log lines:\n```\n{tail[-2500:]}\n```"))
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
 
+REFUSED = {}     # #2747: issue -> 'pr-wait' | 'stale-session' (refused by the start checks in this pass)
 SKIPPED = []     # #2185: the pass steps skipped by a refused GitHub read in this pass (one line each, and the 'starts nothing' reason)
 
 def skip_step(step, e):
@@ -4884,7 +4888,7 @@ def process_locked(issue, where="local"):
                 gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(fm, fe)} ({'TEST: FAIL' if tfail else 'review FIX'}, fix round {rnd}).")
             reviews.append(rv or verdict)
             if rnd == FIX_ROUNDS + 1:               # #303: still RED after the Opus round -> the orchestrator, with every review
-                stat(n, lane, "blocked"); stat(n, lane, "red_escalated")
+                stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
                 gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
                 why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
                 block(n, why, log); return f"BLOCKED: {why}"
@@ -4961,7 +4965,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = new
             outcome = integrate_with_resolve(integrate, resolve, 2)
         if outcome[0] == "giveup":
-            stat(n, lane, "blocked")
+            stat(n, lane, "blocked", why="resolve gave up")
             files = outcome[1]
             set_labels(n, add=stuck_labels(), remove=["in-progress"])     # #262: the orchestrator resolves, never the owner
             kind_g, text_g = giveup_text(outcome[3], files)
@@ -4997,7 +5001,7 @@ def process_locked(issue, where="local"):
         return f"DONE closed or merged elsewhere (seen in {e})"
     except Parked as e:                         # waiting for the owner: windows stay open, locks are released by the caller's `with`
         settle_waiting(n, base0, resumed[0], fixed[0], "parked")   # #1662
-        stat(n, lane, "parked")
+        stat(n, lane, "parked", why=str(e)[:200])
         return f"PARKED: waiting for the owner in {e}"
     except starts.LimitHit as e:                # #1259: model start limit: already parked (blocked + manual) with its one alarm
         stat(n, lane, "parked", why="model start limit")
@@ -5012,7 +5016,7 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
             return f"WAITING: {e}"
-        stat(n, lane, "blocked")
+        stat(n, lane, "blocked", why=str(e)[:200])
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress
         pcload.local_failure(repr(e), RUNS)     # #1144
@@ -5038,7 +5042,7 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] {e!r}: modules out of step; full reload, retry next pass (#2591)")
             return f"RETRY next pass: {e!r}"
-        stat(n, lane, "blocked")
+        stat(n, lane, "blocked", why=f"runner error {type(e).__name__}")
         try:                                    # full traceback in run.log: a bare FileNotFoundError(2, ...) names no file (#158)
             import traceback
             with open(log, "a", encoding="utf-8") as f:
@@ -5312,7 +5316,12 @@ def run_pass():
     if pw: gv["why"] = pw; log_line(f"{now()} {pw}")
     if diskwatch.stop_lanes_now(RUNS): log_line(f"{now()} " + diskwatch.stop_text(diskwatch.free_gb_now(), CFG))   # #1863
     held = held_refuse()
-    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', lambda n: held(n) or refuse_logged(n) or pr_waits(n))))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
+    REFUSED.clear()
+    def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
+        if held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
+        elif refuse_logged(n): REFUSED[n] = "stale-session"
+        return n in REFUSED
+    pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
     if not DRY:
@@ -5349,10 +5358,17 @@ def run_pass():
             results = list(ex.map(lambda c: (c["number"], process(c, wmap[c["number"]])), chosen))
     started = sum(r == 'started' for _, r in results) if results else len(chosen)
     line = f"pass: started={started} stuck={len(stuck)} " + " ".join(f"#{n}:{r}" for n, r in results)
-    if not started: line += " | starts nothing: " + ("; ".join(f"step {s} skipped (GitHub read refused)" for s in SKIPPED) or gv.get("why") or "no ready issue could start")   # #2185
+    rs = {}
+    if not started:                                          # #2747: the real reason as a code (reason.py), saved with the pass; the stall alarms read it
+        import reason
+        rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
+        cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
+        rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
+                             dw, pw, bool(pcload.busy(RUNS)), cf)
+        line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:
-        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, gv.get("why") or "no ready issue could start")      # #2276: ready count + idle cause for board.json
+        import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []))      # #2276: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None, batch=tell_orchestrator)   # #279, #1513
     for n, r in results: print(f"ISSUE {n}: {r}")
     return 0

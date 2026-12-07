@@ -110,7 +110,7 @@ def apply(game=GAME, ask=input, out=print):
     return 1 if fails else 0
 
 # ---- #1633: INFRA target (the fresh public `sw-factory`, plan section 4b) and the old-repo archive check. Read-only: GET calls only.
-REQUIRED_LABELS = ["core", "pack", "review", "game", "spec", "manual", "canary", "express", "blocked", "needs-orchestrator", "needs-triage", "needs-info",
+REQUIRED_LABELS = ["core", "pack", "review", "game", "infra", "manual", "canary", "express", "blocked", "needs-orchestrator", "needs-triage", "needs-info",
                    "ready-for-agent", "ready-for-human", "wontfix", "P0", "P1", "P2", "P3", "tier-2", "tier-3", "no-automerge", "owner-merge",
                    "model:sonnet", "model:opus"]       # `in-progress` is not listed: the runner sets it itself
 INFRA_ITEMS = [(("issues on" if n == "issues off" else n), p, (lambda d: d.get("has_issues") is True) if n == "issues off" else f, w) for n, p, f, w in ITEMS]

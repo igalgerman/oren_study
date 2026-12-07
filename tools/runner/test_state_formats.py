@@ -44,6 +44,10 @@ def _self_restart(): m("watchdog")._self_restart_at()
 def _last_pass(): m("watchdog").last_pass_start()
 def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
+def _journal_state():
+    E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
+    assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
+    E.record_workers(RUNS, NOW, [7001], {7001}); E.record_lanes(RUNS, NOW, [7001]); E.on_stat(RUNS, 7001, "pack", "start", {})                      # and the writers keep it
 def _read_json(name): return lambda: m("runner")._read_json(name)
 
 def _sub(name, sub):
@@ -76,6 +80,11 @@ def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
+def _pc_mem():
+    """#2762: the old row file is appended to (record_mem), never rewritten from scratch: an old row must survive and the new one must be added."""
+    _sub("pc_mem.jsonl", "health"); P = m("pcload")
+    P.record_mem({"ram_total": 16 * 1024 ** 3, "ram_avail": 6 * 1024 ** 3, "procs": []}, NOW, RUNS)
+    assert len((RUNS / "health" / "pc_mem.jsonl").read_text(encoding="utf-8").splitlines()) == 2
 def _sos_ticks():
     """#2740: the tick log reads old rows (missing fields, a broken line) and appends a new one."""
     S = m("sos"); assert len(S.tick_rows(RUNS)) == 2; S.log_tick(RUNS, S.tick_row(NOW, [], 0, 0, 0, None, {}, "")); assert len(S.tick_rows(RUNS)) == 3
@@ -234,6 +243,8 @@ STATE_FILES = {
     "review_log.jsonl": _review_log,
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
+    "journal_state.json": _journal_state,
+    "pc_mem.jsonl": _pc_mem,
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -244,7 +255,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl")
 _other("lock or heartbeat file: its content is not read",
-       "credit_cap.lock events.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
+       "credit_cap.lock events.lock journal_state.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
 _other("static config or data shipped in the repo, not runner state",
        "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",

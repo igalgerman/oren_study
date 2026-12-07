@@ -28,6 +28,7 @@ import dot_waits as _W
 import dot_protocol as _P      # #2076
 import dot_inbox as _inbox      # #2588
 import dot_noise as _noise      # #2641
+import dot_latency as _L      # #2739
 ROY_ANSWER_S, ROY_KEEP = _W.NO_ANSWER_S, 500        # #2032 no answer after 4 h (config [dot_waits]) = one alarm; the newest 500 requests stay known (a redelivered event is never run twice)
 OUTBOX_POLL_S = 2      # #1884 the loop reads the outbox after every recv: a queued post waits at most ~2 s (was 15)
 DM_PER_HOUR = 10      # #1905 direct messages to the owner: at most this many per hour, extra ones dropped with ONE flag per hour
@@ -253,7 +254,7 @@ class Bridge:
         self._raw_send = send; self.send = self._filtered_send      # #2641 Dot ACK/NACK/duplicate lines never reach the inspector chat (they go to the log)
         self.api_topics, self.seen, self.save = api_topics, [], save
         self.outlog = lambda line: None   # #1950 outlog(line): the glue writes it to slack_bridge.log; never the text of a message
-        self._ts, self._post = "", post
+        self._ts, self._post, self._rule = "", post, ""
         self.post = self._tracked_post if post else None
         self.reply, self.bot_id = reply, bot_id or ""      # #1873 reply(channel, thread_ts, text): an instant threaded post; bot_id = the bridge's own bot (its echoes are not flagged)
         self.state = {} if state is None else state
@@ -289,8 +290,9 @@ class Bridge:
         self.roy = self.state.setdefault("roy_req", {})      # request id -> {channel, ts, at, sent, msg, answer, answered, alarmed}
 
     def _filtered_send(self, role, text):
+        self.noise.suffix = ""
         if role == "inspector" and not self.noise.admit(text): return 0
-        return self._raw_send(role, text)
+        return self._raw_send(role, text + (self.noise.suffix if role == "inspector" else ""))
 
     def queue_status(self):
         return _noise.queue_status(self.state.get("rt"), self.clock())      # #2641 the status panel and the health report
@@ -305,7 +307,7 @@ class Bridge:
             if self._own(ev): return ack                           # #1883: an echo of our own app (its bot_id or user): no tier check, no audit, no flag
             if self.proto is not None and self.proto.nudge(ev): self.save(); return ack      # #2076 Roy's nudge in a request thread reopens it (the next tick answers)
             if (self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
-                    and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
+                    and (not ev.get("thread_ts") or self.factory.is_thread_ack(ev.get("text"))) and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 a result/need for a factory task from the verified dot id (data only)
             if (self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.approvals.message(ev.get("user"), ev.get("text") or "")):
@@ -421,8 +423,11 @@ class Bridge:
         rec = self.roy[rid] = {"channel": ch, "ts": ts, "at": self.clock(), "sent": False, "answered": False, "alarmed": False,
                                "msg": ROY_HEADER + f"> (from roy, channel {chs}, ts {tss}, id {rid})\n" + note + quote(body)}
         for k in [k for k, v in self.roy.items() if v["answered"]][:-ROY_KEEP]: del self.roy[k]
+        try: _L.stamp(rec, "sent", float(ts))
+        except (TypeError, ValueError): pass
+        _L.stamp(rec, "received", rec["at"])      # #2739 stage times; a receipt/ETA is not the answer
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
-        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; self._post_answer(rid)
+        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
             try: res = self.dot_run(body, rid=rid)
             except Exception: res = None; self.flag("out:dot-exec-failed")
@@ -444,7 +449,7 @@ class Bridge:
 
     def _send_roy(self, rid):
         r = self.roy[rid]
-        if self.send("inspector", r["msg"]) == 0: r["sent"] = True
+        if self.send("inspector", r["msg"]) == 0: r["sent"] = True; _L.stamp(r, "queued", self.clock())
         else: self.flag("in:send-failed")
 
     def _post_answer(self, rid):
@@ -469,6 +474,7 @@ class Bridge:
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
         if r.get("answer") == line: return "dropped"                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
+        if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
         if self.proto is not None: self.proto.answered(rid, verdict, det if verdict == "ok" else why or det)      # #2076 only a text closes the request
         self._post_answer(rid); return "answered"      # #2044 a later answer for the same id replaces the earlier one (a correction): it is posted in the same thread, Roy reads the last FACTORY line
 
@@ -508,14 +514,16 @@ class Bridge:
             def note(ch, th, text, ts): rec.append((ch, ts, text, th)); return ts      # (channel, ts, text, thread ts or None)
             if o_post: self.post = lambda ch, text: note(ch, None, text, o_post(ch, text))
             if o_reply: self.reply = lambda ch, th, text: note(ch, th, text, o_reply(ch, th, text))
-        self._dot_rid = ""; self._rid = rid
+        self._dot_rid = ""; self._rid = rid; self._rule = ""
         try: r = self._outbox(item)
         except Exception as e:
             self.outlog(f"out {op} {topic} failed {type(e).__name__}")
             if rid: self.post, self.reply = o_post, o_reply; self._prove(rid, rec, f"post failed ({type(e).__name__})")
             raise
         finally: self.post, self.reply = o_post, o_reply
-        self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else ""))
+        self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else "") + (f" rule={self._rule}" if r == "dropped" and self._rule else ""))      # #2743 the rule word, never the text
+        if rid and r == "dropped" and self._rule:      # #2743 the sender is told which rule dropped it; nothing is resent past the filter
+            self._result_safe(rid, {"status": "DROPPED", "rule": self._rule, "why": f"dropped by the outgoing filter rule '{self._rule}'; the text was NOT posted and is not retried"}); return r
         if rid and op == "dot": self._prove_dot(rid, self._dot_rid); return r      # #2626 proof = the read-back of every part
         if rid: self._prove(rid, [] if r == "queued" else rec, f"not posted ({r}: waiting for a rate-limit token, nothing sent yet)" if r == "queued" else f"not posted ({r})")      # a queued item sent nothing: an older waiting post may have gone out, it is not proof for this one
         return r
@@ -526,8 +534,7 @@ class Bridge:
         if d.get("status") == "FOUND": r = {"status": "FOUND", "channel": self.dot_channel, "ts": d.get("ts"), "link": f"https://slack.com/app_redirect?channel={_id(self.dot_channel)}&message_ts={_ts(d.get('ts'))}"}
         else: r = {"status": "NOT VERIFIED", "why": (d.get("why") or "not posted yet (rate limit or refused)") + f" (id {did or 'none'}; it is retried once and alarmed)"}
         self.outlog(f"proof {rid} {r['status']}")
-        try: self.result(rid, r)
-        except Exception: self.flag("out:result-write-failed")
+        self._result_safe(rid, r)
 
     def _prove(self, rid, rec, why_none):
         """#2074 read every write back from Slack: FOUND (channel, ts, link) or NOT VERIFIED (+ why). Never raises, never logs the text."""
@@ -544,8 +551,19 @@ class Bridge:
                         d = {"status": "FOUND", "channel": ch, "ts": ts, "link": f"https://slack.com/app_redirect?channel={_id(ch)}&message_ts={_ts(ts)}"}
             except Exception as e: d["why"] = str(e)[:120]      # api() errors carry only the method and the Slack error word
         self.outlog(f"proof {rid} {d['status']}" + (f" ts={d.get('ts')}" if d.get("ts") else ""))
+        self._result_safe(rid, d)
+
+    def _drop(self, why):
+        """#2743 a post dropped by the outgoing filter: flag it and remember WHICH rule (a word, never the matched text) for the log line and the sender's result."""
+        self._rule = str(why); self.flag("out:" + str(why))
+
+    def _result_safe(self, rid, d):
+        """#2743 write the proof for the sender; a failed write is logged with the request id and shown to the sender (the inspector), never silent."""
         try: self.result(rid, d)
-        except Exception: self.flag("out:result-write-failed")
+        except Exception as e:
+            self.flag("out:result-write-failed"); self.outlog(f"result-write-failed {rid} {type(e).__name__}")
+            try: self.send("inspector", f"SLACK RESULT WRITE FAILED (#2743): request {rid} was handled but its result file could not be written ({type(e).__name__}); look in slack_bridge.log")
+            except Exception: pass
 
     def _outbox(self, item):
         """One queued item written by the INSPECTOR (marker `by`): {op: post|create|archive, topic, text}. A post goes out at once (#1889), rate limited.
@@ -598,7 +616,7 @@ class Bridge:
                 if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); return "refused"
                 if not REPLY_RE.match(text): self.flag("out:reply-form"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
-                if why: self.flag("out:" + why); return "dropped"
+                if why: self._drop(why); return "dropped"
                 v = _P.post_lines(self, ch, th, _P.split_parts(text, head=_P.head_of(text)))      # #2076 numbered parts, each read back
                 if self.inbox is not None and self.inbox.close(ch, th): self.outlog(f"dot inbox closed {ch}:{th} by a reply (#2588)")
                 return "not-verified" if v.startswith("NOT VERIFIED") else "posted"
@@ -606,7 +624,7 @@ class Bridge:
                 text = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
                 if not self.post or not self.owner_id or not text: self.flag("out:dm-not-configured"); return "refused"
                 why = scan(text, self.names)
-                if why: self.flag("out:" + why); return "dropped"
+                if why: self._drop(why); return "dropped"
                 now, lg = self.clock(), self.state.setdefault("dm", {"log": [], "flagged": 0})
                 lg["log"] = [t for t in lg["log"] if now - t < 3600]
                 if len(lg["log"]) >= DM_PER_HOUR:
@@ -636,7 +654,7 @@ class Bridge:
                 text = clean(item.get("text"))
                 why = scan(text, self.names)
                 if why or not text.strip():
-                    if why: self.flag("out:" + why)
+                    if why: self._drop(why)
                     return "dropped"
                 if topic in DIGEST_TOPICS: self.digest.add(topic, text); return "queued"
                 if not self.post: self.flag("out:post-not-configured"); return "refused"
@@ -681,7 +699,7 @@ class Bridge:
         """-> posted | queued (waits for a token, sent by flush, none lost) | refused (identical text) | dropped (filtered / empty / queue full)."""
         why = scan(text, self.names, private=self.data_ok(self._dest(topic, prefix)))
         if why or not text:
-            if why: self.flag("out:" + why)
+            if why: self._drop(why)
             return "dropped"
         rt = self.state.setdefault("rt", {"tokens": float(RT_BURST), "t": self.clock(), "queue": [], "last": {}})
         now, h = self.clock(), hashlib.sha1(text.encode("utf-8")).hexdigest()
@@ -708,8 +726,7 @@ class Bridge:
                 if topic == "dot" and self.factory is not None: self.factory.watch(text)      # #1903 FACTORY TASK/CONFIRM/ACTION expects ROY ACK|NACK within 60 s
                 self.stats["last_out"] = now
                 if qrid and self.result is not None:      # #2641 the proof said "queued": re-written as FOUND when the item is really sent
-                    try: self.result(qrid, {"status": "FOUND" if (v or "").startswith("FOUND") or not v else "NOT VERIFIED", "channel": chan, "ts": ts, "why": "sent after waiting for a rate-limit token"})
-                    except Exception: self.flag("out:result-write-failed")
+                    self._result_safe(qrid, {"status": "FOUND" if (v or "").startswith("FOUND") or not v else "NOT VERIFIED", "channel": chan, "ts": ts, "why": "sent after waiting for a rate-limit token"})
             except Exception as e: self.flag("out:post-failed"); self.outlog(f"out post {topic} failed {type(e).__name__}"); self._topic_failed(topic, e)
         self.save()
 
@@ -743,6 +760,8 @@ class Bridge:
             if r.get("answer") and not r["answered"]: self._post_answer(rid)
             if not r["answered"] and not r["alarmed"] and self.clock() - r["at"] > ROY_ANSWER_S:
                 r["alarmed"] = True; self.send("inspector", f"ROY NO ANSWER (#1867): request {rid} has no FACTORY OK/NO after {ROY_ANSWER_S // 60} min")
+        try: _L.tick(self)      # #2739 no substantive answer by the limit: one alarm naming the holder
+        except Exception: self.flag("latency:failed")
         self.save()
         if self.dot is not None:
             try: self.dot.flush(); self.dot.check(); self.save()
@@ -757,7 +776,7 @@ class Bridge:
         for topic, text in self.digest.due():
             try:
                 why = scan(text, self.names)
-                if why: self.flag("out:" + why); continue
+                if why: self._drop(why); continue
                 self.post(self.api_topics.ensure(topic), text); self.stats["last_out"] = self.clock()
             except Exception as e: self.flag("out:post-failed"); self._topic_failed(topic, e)
         if self.private_notice is not None:

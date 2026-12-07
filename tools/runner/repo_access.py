@@ -198,5 +198,6 @@ if __name__ == "__main__":
     if "probe" in sys.argv[1:]: print(probe_cloud()); sys.exit(0)
     if "record" in sys.argv[1:]: record(sys.argv[-1]); sys.exit(0)
     if "target" in sys.argv[1:]:       # #1633: python3 repo_access.py target <owner/repo>
+        if sys.argv[-1] == "target": print("usage: repo_access.py target <owner/repo>"); sys.exit(2)
         t = sys.argv[-1]; m, r = check_target(t); print(target_report(t, m, r)); sys.exit(1 if m else 0)
     res = run_check(); print(report(res)); sys.exit(0 if all(not v["missing"] for v in res.values()) else 1)
