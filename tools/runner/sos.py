@@ -46,11 +46,12 @@ def note_start(runs, ok, error="", now=None):
 def stale(poller, code_mtime):
     return bool(poller and code_mtime and poller[1] < code_mtime)
 
-def blocker(now, st, lanes, ready, rows, poller, code_mtime):
+def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal=""):
     """-> the text of the FIRST blocker, or None. st is the state dict (idle_since, killed_pid, killed_at are kept in it).
     poller = (pid, started epoch[, running lanes]) or None. A stale poller is a blocker only when the watchdog's kill did not take
     (the same pid still up KILL_GRACE_MIN after it was killed); before that the watchdog fixes it by itself (tick)."""
-    if lanes > 0 or ready <= 0: st["idle_since"] = None
+    raw = max(ready, raw or 0)     # #2740: ready work the runner itself refuses (cloud pause, PC load, disk stop) is still waiting work; owner merge-OK holds are not in it
+    if lanes > 0 or raw <= 0: st["idle_since"] = None
     elif st.get("idle_since") is None: st["idle_since"] = now
     if stale(poller, code_mtime) and st.get("killed_pid") == poller[0] and now - st.get("killed_at", now) >= KILL_GRACE_MIN * 60:
         return f"the lanes poller (pid {poller[0]}) is older than the code it runs and is still up {int((now - st['killed_at']) / 60)} min after the watchdog killed it"
@@ -58,7 +59,7 @@ def blocker(now, st, lanes, ready, rows, poller, code_mtime):
     if len(last) == SAME_N and all(not r.get("ok") for r in last) and len({norm_err(r.get("err")) for r in last}) == 1:
         return f"the last {SAME_N} starts all failed with the same error: {last[-1].get('err', '?')[:160]}"
     if st.get("idle_since") is not None and now - st["idle_since"] >= STALL_MIN * 60:
-        return f"no lane has run for {int((now - st['idle_since']) / 60)} min (limit {STALL_MIN}) while {ready} ready issue(s) wait"
+        return f"no lane has run for {int((now - st['idle_since']) / 60)} min (limit {STALL_MIN}) while {raw} ready issue(s) wait" + (f" (runner refusal: {refusal})" if refusal and ready <= 0 else "")
     return None
 
 def started_since(rows, since):
@@ -76,7 +77,8 @@ def tick(now, io, state_file):
     -> 'ok' | 'raised' | 'repeated' | 'held' | 'cleared'."""
     try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
-    b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code)
+    raw, refusal = getattr(io, "raw", None), getattr(io, "refusal", "")
+    b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code, raw, refusal)
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
         if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
@@ -92,7 +94,7 @@ def tick(now, io, state_file):
             except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")
     out = "ok"
     is_open = bool(st.get("since"))
-    clear = is_open and not b and (io.ready <= 0 or (io.lanes >= 1 and started_since(io.starts, st["since"])))
+    clear = is_open and not b and (max(io.ready, raw or 0) <= 0 or (io.lanes >= 1 and started_since(io.starts, st["since"])))
     if not b and is_open and not clear: b = st.get("blocker") or "the last blocker is gone but no lane runs a newly started issue yet"   # open SOS: keep re-sending
     if b:
         if not is_open:
@@ -104,7 +106,7 @@ def tick(now, io, state_file):
             if io.send(message(st["n"], b, st["since"], now)) == 0: st["sent_at"], st["sent_once"] = now, True    # a failed send is tried again next tick
         else: out = "held"
     elif clear:
-        why = "no ready work waits" if io.ready <= 0 else "a lane runs and an issue started"
+        why = "no ready work waits" if max(io.ready, raw or 0) <= 0 else "a lane runs and an issue started"
         io.send(f"SOS #{st['n']} cleared: no blocker holds and {why} (open {int((now - st['since']) / 60)} min). The standing task ends.")
         io.log(f"sos: #{st['n']} cleared after {int((now - st['since']) / 60)} min")
         for k in ("since", "n", "sent_at", "sent_once", "blocker"): st.pop(k, None)
@@ -112,6 +114,31 @@ def tick(now, io, state_file):
     try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
     return out
+
+# ---------- #2740 the tick log: one capped row per watchdog call ----------
+TICK_CAP = 1500     # ~50 h at one row per 2 min
+
+def tick_row(now, tabs, lanes, raw, ready, refusal, st, blocker_text):
+    """One row: time, lane tabs, working lanes, raw ready (all work waiting for the runner), startable ready, refusal code, idle since, blocker."""
+    return {"ts": int(now), "tabs": list(tabs), "lanes": lanes, "raw": raw, "ready": ready, "refusal": refusal or "",
+            "idle_since": (st or {}).get("idle_since"), "blocker": (blocker_text or "")[:160]}
+
+def tick_rows(runs=None):
+    try: lines = (Path(runs or RUNS) / "sos_ticks.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError: return []
+    out = []
+    for l in lines:
+        try: out.append(json.loads(l))
+        except ValueError: pass
+    return out
+
+def log_tick(runs, row, cap=TICK_CAP):
+    """Append a row, keep the last `cap`. Never raises."""
+    try:
+        f = Path(runs) / "sos_ticks.jsonl"; f.parent.mkdir(parents=True, exist_ok=True)
+        rows = (tick_rows(runs) + [row])[-cap:]
+        f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    except Exception: pass
 
 # ---------- the real world (watchdog) ----------
 def code_mtime(root=HERE):
@@ -152,7 +179,8 @@ def kill(pid):
 
 class World:
     """What the watchdog hands tick(): lanes = running run-<n> rows, ready = the issues the pass would start now."""
-    def __init__(self, lanes, ready, runs, alive, send, log):
+    def __init__(self, lanes, ready, runs, alive, send, log, raw=None, refusal=""):
+        self.raw, self.refusal = raw, refusal
         self.lanes, self.ready, self.starts, self.poller, self.code = lanes, ready, starts(runs), poller_info(runs, alive), code_mtime()
         self.send, self.log, self.kill = send, log, kill
         self.restart = lambda pid: __import__("lanes").request_restart(runs, pid)

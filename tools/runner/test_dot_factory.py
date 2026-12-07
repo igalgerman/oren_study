@@ -200,6 +200,35 @@ for kw in ("ROY ACK", "ROY NACK", "ROY RESULT", "ROY NEED", "ROY REQUEST", "ROY 
     assert kw in DF.DOT_PROMPT, "the dot prompt covers " + kw
 assert not B.scan(DF.DOT_PROMPT, [KID]) and "xoxb" not in DF.DOT_PROMPT, "no names or secrets in the prompt"
 
+# ---- #2765 ROY CONFIRM / ROY APPROVE for the same id counts as the ack (nothing else changes); an approval already done closes the request ----
+import dot_approve as DA
+br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
+cid = "ap-test01"; br.approvals.expect(cid, "A"); br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
+assert acks_of(br)[cid]["state"] == "sent"
+br.handle(msg(f'ROY CONFIRM {cid} yes "ok"', ts="z.1"))
+assert acks_of(br)[cid]["state"] == "acked", "ROY CONFIRM counts as the ack"
+assert br.approvals.s[cid]["state"] != "done", "the ack alone changes no approval or gate (the approval protocol still decides)"
+now[0] += 20 * 3600; br.factory.idle(); assert not noack(out) and len([p for p in out.posted if cid in p[1] and "repost" in p[1]]) == 0, "no repost, no alarm"
+br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
+cid = "ap-test02"; br.approvals.expect(cid, "A"); br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
+br.handle(msg(f'ROY APPROVE {cid} "ok"', ts="z.2")); assert acks_of(br)[cid]["state"] == "acked", "ROY APPROVE counts as the ack"
+assert br.approvals.s[cid]["state"] == "confirming", "APPROVE alone only starts the confirm step"
+# a record saved before this change: approval already done, ack still 'sent' -> closed on the next tick, no repost, no alarm
+br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
+cid = "ap-test03"; br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
+br.approvals.s[cid] = {"cls": "A", "state": "done", "dot_ok": True, "owner_ok": True, "at": now[0], "quote": "", "ref": "", "kind": ""}
+now[0] += 20 * M; br.factory.idle(); assert acks_of(br)[cid]["state"] == "acked", "approval done: closed on the next tick"
+now[0] += 20 * 3600; br.factory.idle(); br.factory.idle(); assert not noack(out) and len([p for p in out.posted if cid in p[1] and "repost" in p[1]]) == 0, "no repost, no alarm"
+# a no-ack record already alarmed is closed too
+br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
+cid = "ap-test04"; br.factory.watch(f"FACTORY CONFIRM {cid}: x"); acks_of(br)[cid]["state"] = "no-ack"
+br.approvals.s[cid] = {"cls": "A", "state": "done", "dot_ok": True, "owner_ok": True, "at": now[0], "quote": "", "ref": "", "kind": ""}
+br.factory.idle(); assert acks_of(br)[cid]["state"] == "acked", "a no-ack record whose approval is done is closed"
+# a plain task id with no approval record is untouched; NACK unchanged
+br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
+tid = br.factory.create("check", "plain", "inspector"); br.factory.idle(); assert acks_of(br)[tid]["state"] == "sent", "no approval record: unchanged"
+br.handle(msg(f"ROY NACK {tid} nope", ts="z.3")); assert acks_of(br)[tid]["state"] == "nacked", "NACK behaviour unchanged"
+
 # ---- the rule is in the tiers doc ----
 doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="utf-8")
 assert "FACTORY TASK" in doc and "never shell" in doc and "never auto-merged" in doc, "dot executor rule documented"
