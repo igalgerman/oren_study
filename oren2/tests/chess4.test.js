@@ -1,5 +1,5 @@
 // Chess course part 4 (#1750): the chess world map, the friend at 6 levels, the daily puzzle, playing with Dad/Mom, the parent day view.
-// Part A (node): the bot levels (legal at every level, stronger levels play better), the level rule (up after 2 wins, down after 3 losses), the after-game review.
+// Part A (node): the bot levels (legal at every level, stronger levels play better), the level rule (up after 2 wins, down after 2 losses), the after-game review.
 // Part B (browser): the map (one entry in the building, islands, the next step, locks, stickers), the daily puzzle (from finished chapters, a missed one comes back),
 //   two players on one device (turns alternate legally, hints only for the kid on request), the game vs the friend (level up/down, the review), the parent day view.
 // Usage: node tests/chess4.test.js [desktop|phone]     SHOTS=<dir> saves screenshots there.
@@ -19,8 +19,8 @@ const LA = E.levelAfter;
 ok('6 bot levels', E.BOT_MAX === 6);
 { let z = { gl: 1 }; z = LA(z, 'win'); const one = z.gl; z = LA(z, 'win');
   ok('level up after 2 wins (1 win is not enough), the counts start again', one === 1 && z.gl === 2 && z.gw === 0 && z.gls === 0, JSON.stringify(z)); }
-{ let z = { gl: 3 }; z = LA(z, 'lose'); z = LA(z, 'lose'); const two = z.gl; z = LA(z, 'lose');
-  ok('level down after 3 losses (2 are not enough)', two === 3 && z.gl === 2 && z.gls === 0, JSON.stringify(z)); }
+{ let z = { gl: 3 }; z = LA(z, 'lose'); const two = z.gl; z = LA(z, 'lose');
+  ok('level down after 2 losses (1 is not enough, #2686)', two === 3 && z.gl === 2 && z.gls === 0, JSON.stringify(z)); }
 ok('a draw changes nothing', JSON.stringify(LA({ gl: 4, gw: 1, gls: 2 }, 'draw')) === JSON.stringify({ gl: 4, gw: 1, gls: 2 }));
 { let z = { gl: 6 }; for (let k = 0; k < 6; k++) z = LA(z, 'win'); let y = { gl: 1 }; for (let k = 0; k < 9; k++) y = LA(y, 'lose');
   ok('the level stays between 1 and 6', z.gl === 6 && y.gl === 1, JSON.stringify([z, y])); }
@@ -184,7 +184,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('two players: a long game ends by itself as a draw after 30 moves each', (await ovOpen()) && await p.evaluate(() => document.querySelector('#ov').textContent.includes('תֵּיקוּ')));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
 
-  // ---- B4. the game vs the friend: level up after 2 wins, down after 3 losses, the review after the game ----
+  // ---- B4. the game vs the friend: level up after 2 wins, down after 2 losses, the review after the game ----
   const game = async res => { await open('chess-play'); await L.sleep(100);
     await p.evaluate(r => { const C = window.CHESS, E = C.ENG; C.cur.play(E.legal(C.cur.pos).find(m => E.sqName(m.f) === 'e2' && E.sqName(m.t) === 'e4')); }, res); await L.sleep(120);
     for (let k = 0; k < 20 && (await p.evaluate(() => window.CHESS.cur && window.CHESS.cur.pos && window.CHESS.cur.pos.t !== 'w')); k++) await L.sleep(60);
@@ -197,14 +197,15 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   const g2 = await game('win');
   ok('level: 1 win keeps level 1, the 2nd win goes up to 2 and the card says so', g1.gl === 1 && g2.gl === 2 && g2.sub.includes('עָלִיתָ שָׁלָב'), JSON.stringify([g1.gl, g2.gl]));
   await shot('level-up');
-  const l1 = await game('lose'), l2 = await game('lose'), l3 = await game('lose');
-  ok('level: 2 losses keep it, the 3rd goes down (positive words on the card)', l1.gl === 2 && l2.gl === 2 && l3.gl === 1 && l3.sub.includes('בְּנַחַת') && l3.sub.includes('הֶחָבֵר נִצֵּחַ'), JSON.stringify([l1.gl, l2.gl, l3.gl]));
+  const l1 = await game('lose'); const l2 = await game('lose');
+  ok('level: 1 loss keeps it, the 2nd goes down (positive words on the card, #2686)', l1.gl === 2 && l2.gl === 1 && l2.sub.includes('בְּנַחַת') && l2.sub.includes('הֶחָבֵר נִצֵּחַ'), JSON.stringify([l1.gl, l2.gl]));
+  await p.evaluate(() => { const z = window.CHESS.ST(); z.gls = 0; });
   ok('the friend plays at the saved level (level 6 = the strongest)', await p.evaluate(async () => { window.CHESS.ST().gl = 6; window.TAL.ACT['chess-play'].run(() => {}); document.querySelector('#sTal .czstart button').click(); const l = window.CHESS.cur.lvl; window.CHESS.ST().gl = 1; return l === 6; }));
   await p.evaluate(() => { window.CHESS.ST().gl = 2; });
 
   // ---- B5. the parent day view ----
   const pv = await p.evaluate(() => { const box = document.createElement('div'); const secs = []; window.PDAY.view(box, { sec: (b, t, html) => { secs.push(t + '|' + (html || '')); const d = document.createElement('div'); d.innerHTML = html || ''; b.appendChild(d); return d; } }); const s = secs.find(x => x.startsWith('שחמט|')) || ''; const d = document.createElement('div'); d.innerHTML = s; return d.textContent; });
-  ok('parent day view: the chess level, the games vs the friend that day (with wins), the chapters done', pv.includes('רמת המשחק מול החבר: 2 מתוך 6') && pv.includes('משחקים מול החבר ביום הזה: 5 (ניצחונות: 2)') && pv.includes('פרקים שהושלמו: 19 מתוך 19'), pv);
+  ok('parent day view: the chess level, the games vs the friend that day (with wins), the chapters done', pv.includes('רמת המשחק מול החבר: 2 מתוך 6') && pv.includes('משחקים מול החבר ביום הזה: 4 (ניצחונות: 2)') && pv.includes('פרקים שהושלמו: 19 מתוך 19'), pv);
   // ---- C. #2208 Thinking Games World: a new peer of the thinking tower, a hub with Chess first, nothing starts by itself ----
   const tw = await p.evaluate(() => { const T = window.TAL, th = T.BUILD.find(b => b.id === 'think'), g = T.BUILD.find(b => b.id === 'games'), grp = T.GROUPS.find(x => x.ids.includes('think'));
     return { thinkActs: th.acts.map(a => a.id).join(), thinkName: th.name, games: !!g, same: !!grp && grp.ids.includes('games'), order: grp ? grp.ids.indexOf('games') - grp.ids.indexOf('think') : 0 }; });

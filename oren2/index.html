@@ -11376,10 +11376,10 @@ const BOT_MAX=6;
 function searchPick(p,d,rnd){const ms=queenOnly(legal(p));if(!ms.length)return null;const w=p.t==='w';let best=null,bs=-1e9;
   for(const m of ms){const a=make(p,m),st=status(a);const v=st==='mate'?(w?100:-100):st==='stale'?0:tsearch(a,d);const sc=(w?v:-v)*100+moveScore(p,m)+rnd();if(sc>bs){bs=sc;best=m;}}
   return best;}
-/* the level after a game: up after 2 wins at this level, down after 3 losses at this level (a draw changes nothing); the counts start again at every change */
+/* the level after a game: up after 2 wins at this level, down after 2 losses at this level (#2686: the kids gave up, so the friend eases off sooner) (a draw changes nothing); the counts start again at every change */
 function levelAfter(z,res){let gl=Math.max(1,Math.min(BOT_MAX,(z&&z.gl)|0||1)),gw=(z&&z.gw)|0,gls=(z&&z.gls)|0;
   if(res==='win'){gw++;if(gw>=2){if(gl<BOT_MAX)gl++;gw=0;gls=0;}}
-  else if(res==='lose'){gls++;if(gls>=3){if(gl>1)gl--;gw=0;gls=0;}}
+  else if(res==='lose'){gls++;if(gls>=2){if(gl>1)gl--;gw=0;gls=0;}}
   return {gl,gw,gls};}
 /* after a game: the kid's best move (one good moment, always one when he moved) and one "next time try ..." (the move where the friend's hint was much better) */
 function gameReview(rec){let best=null,bs=-1e9,next=null,gap=4;
