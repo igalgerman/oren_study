@@ -48,9 +48,9 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Do first: PRs #2639 and #2646 (D1 quota P0 #2623/#2642), then close #2638 once a deploy is green and confirm LIVE. Then PR #2650 (#2645 board), the fresh-branch redo of PR #2459 (#2456), PR #2410 (#2393 backgammon, red tests), PR #2636 (#2619). Fix the state labels on #2623 and #2642. Open P1s with owner-now: #2644, #2645, #2649. Answer each RETRO line above with ANSWER <n>. Suggested skills: batch, status, three-repos.
+Do first: confirm PR checks run again (#2856); if not, nothing can merge, so tell the owner once with the check step. Then #2837 (P0, merge gate) before merging any owner-merge PR. Then #2839 (blocked-by start) and #2832 (empty fix-round points), then #2750 as the single lane definition. Merge the green reviewed PRs flagged at 18:07 UTC (#2816, #2826, #2835, #2795, #2776, #2811; owner-merge ones go to the owner card). Answer each RETRO line above with ANSWER <n>. Suggested skills: batch, status, three-repos.
 
-PLAYLOG: HTTP 503, 0 sessions
+PLAYLOG: HTTP 200, 0 sessions
 
 
 ---
