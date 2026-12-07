@@ -728,6 +728,8 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
+        sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
+        if sp is not None: rdy = set(sp["startable"])
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -743,7 +745,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         idle = [t for t in st.get("idle_ticks") or [] if now - t <= DAY]
         held = [x for x in st.get("idle_held") or [] if now - x[0] <= DAY]
         if free and ctx.get("ready"):
-            sp = ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
+            sp = sp or ready_split(ctx.get("cache"), R)      # #2724: only work that can really start is an idle minute; the rest is named by its holder
             if sp is None or sp["startable"]: idle.append(now)
             else: held += [[now, "owner" if sp["owner"] else "core"]]
         st["idle_ticks"] = ctx["idle_ticks"] = idle

@@ -110,3 +110,21 @@ finally:
     W.R._resume_file = _rs; starve.check = _starve_check
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok5")
+
+# #2712: F1 (ready wait) also counts only startable work: an owner-held ready issue (open Tier R PR) never starts, so its age is not a wait
+from pathlib import Path
+class FreeR(FakeR):
+    @staticmethod
+    def total_lanes(): return 3
+import tempfile as _t2
+_cache2 = {"open": [{"number": 2, "labels": [{"name": "ready-for-agent"}], "body": ""}, {"number": 3, "labels": [{"name": "ready-for-agent"}], "body": ""}], "prs": [pr(2, "owner-merge")]}
+_st2, _rn2 = {}, Path(_t2.mkdtemp())
+H.snapshot(now - 7200, _rn2, _st2, cache=_cache2, conf={}, R=FreeR)
+_c2 = H.snapshot(now, _rn2, _st2, cache=_cache2, conf={}, R=FreeR)
+assert set(_c2["ready_free"]) == {3}, _c2["ready_free"]          # 2 is held by the owner: no F1 clock
+assert abs(H.SPECS["F1"]["fn"](_c2) - 120) < .01, H.SPECS["F1"]["fn"](_c2)
+_cache2["open"] = _cache2["open"][:1]
+_st3 = {}
+H.snapshot(now - 7200, _rn2, _st3, cache=_cache2, conf={}, R=FreeR); _c3 = H.snapshot(now, _rn2, _st3, cache=_cache2, conf={}, R=FreeR)
+assert H.SPECS["F1"]["fn"](_c3) == 0.0, "only owner-held ready work = no ready wait"
+print("ok3")
