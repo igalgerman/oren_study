@@ -324,6 +324,7 @@ function runningOf(b, states) {
 // #1413: what each usage alarm means in plain words and what to do; the board never invents numbers, it adds the governor's own when it has them
 const ALARMS = {
   OVERUSE: ['the week is on course to run out before it resets', 'lower governor_ceiling or park low-priority issues; nothing is stopped by this alarm itself', true],
+  'CREDIT UNUSED': ['API credit will be left unused at this pace', 'the orchestrator raises the credit reviews or adds credit-eligible work (the credit lane); nothing for you', false],
   UNDERUSE: ['the week budget will be left over unused', 'add ready issues so more lanes can run', true],
   BEHIND: ['work is running slower than the week needs', 'add ready issues or more lanes', true],
   IDLE: ['some lanes are free while ready issues wait', 'check that the pass runs; issues parked on purpose or blocked do not count as ready', true],
@@ -339,10 +340,11 @@ const ALARMS = {
 // #2645: ONE week projection (the governor's lane plan, plan.projected) with its basis; the alarm never shows a second number.
 function alarmRow(a, b) {
   const key = String(a.name).toUpperCase(), known = ALARMS[key]
-  const [what, todo, usage] = known || [`${lowerFirst(a.name)}: no plain text is written for this alarm yet`, 'nothing for you; the orchestrator checks it (see the watchdog log)', false]
+  let [what, todo, usage] = known || [`${lowerFirst(a.name)}: no plain text is written for this alarm yet`, 'nothing for you; the orchestrator checks it (see the watchdog log)', false]
+  if (key === 'OVERUSE' && b.plan && isN(b.plan.allowed) && b.plan.allowed <= 2) todo = `no lane action is possible: lanes are already at the floor (${b.plan.allowed} allowed). The inspector watches the base burn (owner chats, control sessions); the orchestrator parks P2 / P3 issues or lowers effort only if the projection stays over 100%`   // #2866: an alarm says what was done or why nothing can be
   const P = b.plan && isN(b.plan.projected) ? b.plan.projected : null, wk = b.usage && isN(b.usage.week) ? b.usage.week : null
   const proj = key === 'OVERUSE' || key === 'UNDERUSE' || key === 'BEHIND' ? (P != null ? ` The week is at ${wk != null ? wk + '%' : 'an unknown number'} now and projected at ${P}% by its end (the governor's lane plan: the pace so far, the same number it plans lanes with).` : ' No projection is available right now.') : ''
-  const cause = (key === 'LANES OVER' || key === 'OWNER WORKERS') && a.why ? ` (${a.why})` : key === 'SPLIT' && b.split_check && Array.isArray(b.split_check.mismatch) && b.split_check.mismatch.length ? ` (issues ${b.split_check.mismatch.slice(0, 5).map(n => '#' + n).join(', ')})` : ''
+  const cause = (key === 'LANES OVER' || key === 'OWNER WORKERS' || key === 'CREDIT UNUSED') && a.why ? ` (${a.why})` : key === 'SPLIT' && b.split_check && Array.isArray(b.split_check.mismatch) && b.split_check.mismatch.length ? ` (issues ${b.split_check.mismatch.slice(0, 5).map(n => '#' + n).join(', ')})` : ''
   const since = a.since ? `since ${a.since}${isN(a.age_min) ? ` (last sent ${a.age_min} min ago; it repeats every 3 h, so the cause may be older)` : ''}` : ''
   return { kind: 'alarm', mark: MARK.stuck, text: `${usage ? 'Usage alarm' : 'Alarm'} ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '', what: `${what[0].toUpperCase()}${what.slice(1)}${cause}.${proj}`,
     detail: since, todo: `What to do: ${todo}.` }

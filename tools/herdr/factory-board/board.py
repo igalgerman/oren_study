@@ -621,6 +621,8 @@ def _credit(runs, now, cfg=None):
     out["pace"] = _pace(runs, cfg, now)
     return out
 
+CREDIT_UNUSED_USD = 10   # #2866: API credit left unused at the current pace (USD) from which the board raises CREDIT UNUSED (the action is named in the alarm text, board.js ALARMS)
+
 def _pace(runs, cfg, now):
     """#2786: the ONE credit figure of the panel = the runner's own (credit_pace.compute, #1868: the governor and the night report use it), with the pace
     and where it ends. None = not configured / unknown / expired (the hand-kept files below are then shown, as before)."""
@@ -717,6 +719,10 @@ def build(runs, now=None, alive=None, windows=None):
         alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
                                     "why": f"working {plan['kinds']['new']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
     if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
+    credit = _credit(runs, now)
+    unused = ((credit or {}).get("pace") or {}).get("unused")
+    if isinstance(unused, (int, float)) and unused >= CREDIT_UNUSED_USD:   # #2866: unused credit is an alarm with a named action (board.js ALARMS), never only a pace line
+        alarms = (alarms or []) + [{"name": "CREDIT UNUSED", "since": None, "age_min": None, "why": f"about ${round(unused)} unused when the credit ends at this pace"}]
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     owner_workers = None if ow is None else {"rows": [r for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
@@ -736,7 +742,7 @@ def build(runs, now=None, alive=None, windows=None):
             "usage": u,
             "projects": proj_rows,
             "today": _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh)),
-            "credit": _credit(runs, now),
+            "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
 

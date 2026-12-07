@@ -542,7 +542,7 @@ await (async () => {
     find(v.render(), 'hist-back').handlers.click(); assert.ok(shown(v).includes('13:55 (1 back)'))
     find(v.render(), 'hist-back').handlers.click(); assert.ok(shown(v).includes('13:45 (2 back)')); assert.equal(find(v.render(), 'hist-back'), undefined)
     find(v.render(), 'hist-fwd').handlers.click(); assert.ok(shown(v).includes('13:55 (1 back)'))
-    find(v.render(), 'fold-needs').handlers.click(); assert.ok(shown(v).includes('What to do: lower governor_ceiling'))
+    find(v.render(), 'fold-needs').handlers.click(); assert.ok(shown(v).includes('What to do: no lane action is possible'))
   })
   await run('main.js: saved open / hidden sections come back', async () => {
     const { v } = await mount({ shared: { junk: 1 } }); assert.ok(shown(v).includes('Today'), 'an unknown saved shape changes nothing')
@@ -804,6 +804,14 @@ t('2866: Lanes counts only new work against the cap; waiting / testing / other a
   const old = L({ ...full, plan: { allowed: 2, busy: 3, express: 0, warn: false, stop: false } }, [])
   assert.equal(tile(old, 'lanes').value, '3/2', 'an old board file without kinds keeps the old number'); assert.equal(tile(old, 'apart').value, 'no data')
   assert.ok(flat(fold(l, 'usage').body).includes('Lanes: 2 new of 2 allowed + 1 express; apart: 1 waiting, 1 testing, 0 other'), flat(fold(l, 'usage').body))
+})
+t('2866: an alarm for unused credit names its action; the overuse alarm says what to do or why no lane action exists', () => {
+  const al = L({ ...full, alarms: [{ name: 'CREDIT UNUSED', since: null, age_min: null, why: 'about $19 unused when the credit ends at this pace' }, { name: 'OVERUSE', since: '20:09', age_min: 80 }], plan: { allowed: 2, busy: 2, express: 0, warn: false, stop: false, projected: 136, kinds: { new: 2, waiting: 0, testing: 0, other: 0 } } })
+  const rows = fold(al, 'needs').body.filter(x => x.kind === 'alarm'), by = k => rows.find(x => x.text.includes(k))
+  assert.ok(by('credit unused').what.includes('$19 unused') && by('credit unused').todo.includes('credit reviews'))
+  assert.ok(by('overuse').todo.includes('lanes are already at the floor (2 allowed)'), by('overuse').todo)
+  const more = L({ ...full, alarms: [{ name: 'OVERUSE', since: '20:09', age_min: 80 }], plan: { allowed: 6, busy: 6, express: 0, warn: false, stop: false, projected: 136 } })
+  assert.ok(fold(more, 'needs').body.find(x => x.kind === 'alarm').todo.includes('lower governor_ceiling'))
 })
 console.log(`${n} board tests passed`)
 

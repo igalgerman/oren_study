@@ -8,6 +8,7 @@ import board as B
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 NOW = 1_800_000_000
+REAL_THRESHOLD, B.CREDIT_UNUSED_USD = B.CREDIT_UNUSED_USD, 10 ** 9   # #2866: the fixtures read the repo's own credit config (200 unused): only the CREDIT UNUSED tests set the real threshold
 os.environ["OREN_API_CREDIT_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-api-credit.json")   # #1464: tests never read the real ~/.oren
 os.environ["OREN_API_KEY_FILE"] = os.path.join(tempfile.gettempdir(), "no-such-key")
 os.environ["OREN_BOARD_TOPICS_LOCAL"] = os.path.join(tempfile.gettempdir(), "no-such-board-topics.json")   # #1362: tests never read the real ~/.oren
@@ -432,6 +433,16 @@ class Install(unittest.TestCase):
                 "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
         over = [a for a in B.build(d, NOW)["alarms"] if a["name"] == "LANES OVER"]
         self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"])
+    def test_2866_unused_credit_over_the_threshold_raises_an_alarm(self):
+        orig = B._credit; B.CREDIT_UNUSED_USD = REAL_THRESHOLD
+        try:
+            for unused, want in ((REAL_THRESHOLD + 9, 1), (REAL_THRESHOLD, 1), (REAL_THRESHOLD - 0.01, 0), (None, 0)):
+                B._credit = lambda runs, now, u=unused: {"pace": {"unused": u, "status": "behind"}}
+                al = [a for a in B.build(mk({}), NOW)["alarms"] or [] if a["name"] == "CREDIT UNUSED"]
+                self.assertEqual(len(al), want, unused)
+            B._credit = lambda runs, now: None
+            self.assertFalse([a for a in B.build(mk({}), NOW)["alarms"] or [] if a["name"] == "CREDIT UNUSED"], "no credit data: no alarm, no guess")
+        finally: B._credit = orig; B.CREDIT_UNUSED_USD = 10 ** 9
     def test_2645_a_pr_waiting_on_ci_row_is_marked_ci(self):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
