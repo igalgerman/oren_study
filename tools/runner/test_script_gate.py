@@ -76,7 +76,8 @@ assert op.exists() and G.eligible(op).startswith("never:"), G.eligible(op)
 print("ok #2422 script gate")
 
 # #2422 review: the card after a DENY / unsure / crash says "needs you" (never "auto-run if approved"); a failed card is recorded
-import subprocess
+import subprocess, os
+os.environ["OREN_HOME"] = str(T / "ohome0")      # #2648: refusals are recorded in this home, never the real one
 seen = []
 class _P: returncode = 0
 _run = subprocess.run
@@ -85,6 +86,7 @@ try:
     assert G.default_card("T", "why", good) is True
     t = seen[0][seen[0].index("--title") + 1]; assert "[needs you]" in t and "auto-run" not in t and "--script" not in seen[0], t
     assert seen[0][seen[0].index("--check") + 1] == "script:good.py"
+    os.environ["OREN_HOME"] = str(T / "ohome1")       # fresh home: the first card above recorded good.py as refused
     _P.returncode = 1; al = []; assert G.default_card("T", "why", good, alarm=al.append) is False and len(al) == 1 and "NOT added" in al[0]
     # approver DENY on an eligible script, real default_card: the card title says "needs you"
     _P.returncode = 0; seen.clear(); r = G.request(good, [], "w", approver=deny, home=HOME)
@@ -95,6 +97,18 @@ assert r["status"] == "owner_card" and r["card"] is False and "card=FAILED" in j
 # the approver is shown the args and the audit line records them
 calls.clear(); G.request(good, ["--check"], "w", approver=approve, **kw); assert "--check" in calls[0].split("arguments:")[1].splitlines()[0]
 assert "args=['--check']" in json.loads((HOME / "script_gate.jsonl").read_text().splitlines()[-1])["note"]
+# #2648: a refusal is recorded in the private home (never in the tracked registry), only after the card was added, only for a real refusal
+import sys as _s; _s.path.insert(0, str(Path(__file__).resolve().parents[1])); import owner_run as OR
+reg_file = OR.REGISTRY; reg_raw = reg_file.read_bytes(); subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1] if "owner_todo.py" in str(cmd) else _run(cmd, **k)
+os.environ["OREN_HOME"] = str(T / "ohome2")
+try:
+    _P.returncode = 1; G.default_card("T", "approver said no", good, alarm=lambda m: None)
+    assert OR.read_refused(OR.home_dir()) == {}                      # card failed: not recorded, the next refusal tries the card again
+    _P.returncode = 0; G.default_card("T", "--check could not run: x", good); assert OR.read_refused(OR.home_dir()) == {}   # transient
+    seen.clear(); G.default_card("T", "approver said no", good); assert OR.read_refused(OR.home_dir()) == {"good.py": "approver said no"}
+    n = len(seen); assert G.default_card("T", "approver said no", good) is True and len(seen) == n     # ONE card per script
+finally: subprocess.run = _run; os.environ.pop("OREN_HOME")
+assert reg_file.read_bytes() == reg_raw                               # the tracked registry is never written by the gate
 print("ok #2422 review fixes")
 
 # the owner script lands the rule through a branch + PR and leaves the working copy clean (like 1607_owner_load)

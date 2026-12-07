@@ -91,15 +91,26 @@ def _alarm(text):
     try: import alerts; alerts.raise_alarm("SCRIPT-GATE-CARD", "owner-todo-add", text, every=1440)
     except Exception: pass
 
+TRANSIENT = re.compile(r"could not run|file changed during review|approver failed", re.I)   # not reviewable, not refused: no permanent mark
+
 def default_card(title, reason, script, alarm=None):
     """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
     -> True when the card was added, False when it failed (the caller records that in the audit line). Never raises."""
+    OR = None
+    try:
+        sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR      # #2648: refusals are kept in the private home (not the tracked registry); ONE card per script
+        if Path(script).name in OR.read_refused(OR.home_dir()): return True    # refused before: its card was added then
+    except Exception: pass
     try:
         steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
                             "--steps", steps, "--check", "script:" + Path(script).name],   # a check the console does not know = the owner confirms done
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
-        if p.returncode == 0: return True
+        if p.returncode == 0:
+            if OR and not TRANSIENT.search(reason):
+                try: OR.mark_gate_refused(script, reason)       # only after the card exists, and only for a real refusal
+                except Exception: pass
+            return True
         why = f"owner_todo add exited {p.returncode}"
     except Exception as e: why = f"owner_todo add failed ({type(e).__name__})"
     (alarm or _alarm)(f"script gate: the owner card for {Path(script).name} was NOT added: {why}")   # never silent: the owner would not know the script waits
