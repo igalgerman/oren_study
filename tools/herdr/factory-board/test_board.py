@@ -895,6 +895,20 @@ class Panel2786(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("x,board,a,b", r.stdout)
 
+    def test_watchdog_between_steps_flag_is_reset_when_interrupted(self):
+        runs = tempfile.mkdtemp(prefix="runs-test-")
+        code = ("import os, sys\n"
+                f"os.environ['RUNNER_RUNS'] = {runs!r}; os.environ['OREN_TEST'] = '1'; sys.argv.append('--dry-run')\n"
+                f"sys.path.insert(0, {str(Path(__file__).resolve().parents[2] / 'runner')!r})\n"
+                "import watchdog as W\n"
+                "try:\n"
+                "    with W._between_steps():\n"
+                "        seen = W._in_tick['on']; raise KeyboardInterrupt\n"
+                "except KeyboardInterrupt: pass\n"
+                "print(seen, W._in_tick['on'])\n")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:]); self.assertIn("True False", r.stdout)
+
 class Pace2786(unittest.TestCase):
     def test_pace_is_the_runners_own_and_says_where_it_ends(self):
         import credit_pace
