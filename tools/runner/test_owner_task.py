@@ -63,6 +63,27 @@ assert ok and not asked and "without a Herdr tab" in line and "hc attach owner-t
 assert not any(str(a).startswith("herdr.space=") for a in cmds[-1]) and unknown_flags(cmds[-1]) == [], cmds[-1]
 assert O.parse_log(open(lg).read())[-1]["outcome"] == "started"
 import inspect; assert inspect.signature(O.start).parameters["tab"].default is True
+# #2796.1: the worker is ended with commands `hc` really has (kill + rm, as everywhere in the runner), never `hc close`
+cc = O.close_cmds("hc", 9001)
+assert cc == [["hc", "kill", "owner-task-9001"], ["hc", "rm", "owner-task-9001"]], cc
+HC_SUBS = {"run", "kill", "rm", "send", "ls", "get", "read", "keep"}       # subcommands the runner already calls (runner.py, recover.py)
+assert all(c[1] in HC_SUBS for c in cc) and "close" not in HC_SUBS
+bad = [c for c in cc if c[1] not in HC_SUBS]; assert not bad
+# #2796.2: the worker gets the WHOLE task, also over 160 characters
+long_task = "Please change the thing " + "and then another part of the order " * 12 + "THE-END"
+assert len(long_task) > 160
+O.start(long_task, "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg)
+assert long_task in cmds[-1][-1] and "THE-END" in cmds[-1][-1], cmds[-1][-1]
+assert "\n" not in cmds[-1][-1]
+# #2796.3: a started local worker's issue is `manual` (no normal lane takes it); a failed start leaves it startable; cloud stays startable
+lab = []
+lb = lambda n, add: lab.append((n, add))
+O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)
+assert lab == [(9001, ["manual"])], lab
+lab.clear(); O.start("v", "go", "local", {"via": "chat"}, OWN, mk, lambda c: (2, "boom"), logpath=lg, label=lb)
+assert lab == [], lab
+lab.clear(); O.start("v", "go", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg, label=lb)
+assert lab == [], lab
 # cloud: a link, no terminal
 n = len(cmds); ok, line = O.start("x", "q", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg); assert ok and "cloud" in line and len(cmds) == n
 # no quote refused; Dot: verified relay starts, unsure waits, ACK without quote refused

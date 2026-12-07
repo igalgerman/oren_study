@@ -177,6 +177,31 @@ def log_tick(runs, row, cap=TICK_CAP):
         f.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     except Exception: pass
 
+# ---------- #2750 one definition of a working lane ----------
+MISMATCH_S = 600
+
+def lane_view(tabs, working, finished=None):
+    """-> (count or None, set of lane ids). A lane = a live run tab of an unfinished run, or an in-progress issue of lane_count.read_working (`working` = its record,
+    None = the GitHub cache is stale/unreadable) even with no tab (a cloud lane). A leftover tab of a finished run (`finished(n)`) is no lane. No lane seen and the
+    working count unknown -> None (unknown, never 0)."""
+    fin = finished or (lambda n: False)
+    ids = set()
+    for t in tabs or []:
+        m = re.match(r"run-(\d+)", t or "")
+        if not (m and fin(int(m.group(1)))): ids.add(m.group(1) if m else str(t))
+    if working is not None: ids |= {str(n) for n in working.get("labels", [])}
+    return (len(ids) if ids or working is not None else None), ids
+
+def mismatch(st, tabs_n, working_n, now):
+    """-> ONE log text when the tab count and the working count have differed for MISMATCH_S, else None. st is kept; agreement or unknown re-arms it."""
+    if working_n is None or tabs_n == working_n:
+        st.clear(); return None
+    st.setdefault("since", now)
+    if now - st["since"] >= MISMATCH_S and not st.get("logged"):
+        st["logged"] = True
+        return f"sos: lane counts differ for {int((now - st['since']) / 60)} min: tabs {tabs_n}, working {working_n}"
+    return None
+
 # ---------- the real world (watchdog) ----------
 def code_mtime(root=HERE):
     """Newest change of the runner code on disk (test files do not count)."""
