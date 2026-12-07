@@ -203,6 +203,16 @@ t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, cr
   assert.deepEqual([tile(L(), 'ci').value, tile(L(), 'ci').tone, tile(L({ ...full, main_ci: 'fail' }), 'ci').tone, tile(L({ ...full, main_ci: null }), 'ci').value], ['pass', 'plain', 'stuck', 'n/a'])
   assert.equal(tile(L({ ...gameFull, frozen: true }), 'lanes').sub, 'frozen')
 })
+t('2827 Week tile: trend line keeps the newest 6 points, row fits the tile, <2 points = no line', () => {
+  const hist = Array.from({ length: 14 }, (_, i) => ({ week: i * 7 }))
+  const wk = (h, proj = 100) => tile(L({ ...gameFull, plan: { ...gameFull.plan, projected: proj }, history: h }), 'week')
+  assert.deepEqual(wk(hist).spark, [56, 63, 70, 77, 84, 91], 'newest 6, in order')
+  const x = wk(hist), n = x.spark.length
+  assert.equal(x.sub, '→ 100%')
+  const width = x.sub.length * 6.5 + 4 + n * 4 + (n - 1) // text at size 11.5 ~6.5 per char, gap 4, bars 4 wide + gap 1
+  assert.ok(width <= 92 - 2 * 8, `row ${width} must fit 76`)
+  assert.equal(wk([{ week: 5 }]).spark, null); assert.equal(wk([]).spark, null)
+})
 t('1802: tiles hold no sentences: label <= 12 chars, value <= 8, sub <= 14, no spaces in values', () => {
   for (const b of [full, gameFull, { ...gameFull, frozen: true, credit: { lane: 'on', balance: 12, today_usd: 1, grants: [] } }]) for (const x of L(b).tiles) {
     assert.ok(x.label.length <= 12 && x.value.length <= 8 && x.sub.length <= 14 && !/\s/.test(x.value), x.key)

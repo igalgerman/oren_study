@@ -127,7 +127,7 @@ function tilesOf(b) {
   const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
   const need = isN(q) ? q : null   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
   const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
-  const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-12)
+  const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-6)
   const na = { value: 'n/a', tone: 'unknown' }
   const tile = (key, label, o) => ({ key, label, sub: '', subTone: 'mute', trend: '', pct: null, spark: null, opens: null, url: null, ...o })
   const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
