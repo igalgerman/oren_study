@@ -661,4 +661,18 @@ with tempfile.TemporaryDirectory() as tmp:
     rc.refresh_role, rc._R = old_r, old_R
     lines = o.getvalue().splitlines()
     assert rcode == 3 and lines[0].endswith("waiting for handoff") and lines[-1].startswith("REFRESH FAILED") and sum(l.startswith("REFRESH ") for l in lines) == 1, lines
+# #1787: a reply line that starts with HANDOFF SAVED and goes on counts; the instruction line and negated replies do not
+assert rc.saved_count("HANDOFF SAVED") == 1
+assert rc.saved_count("HANDOFF SAVED. Nothing new to write.") == 1
+assert rc.saved_count("HANDOFF SAVED - state file unchanged") == 1
+assert rc.saved_count("HANDOFF NOW: update x, run `save r`, reply HANDOFF SAVED. Finish the owner's current request first") == 0
+assert rc.saved_count("HANDOFF SAVED. Finish the owner's current request first, start no side work") == 0
+assert rc.saved_count("HANDOFF SAVED failed") == 0
+assert rc.saved_count("HANDOFF SAVED: not saved, error") == 0
+assert rc.saved_count("not saved") == 0
+assert rc.saved_count("HANDOFF SAVED. No changes since the last save.") == 1
+assert rc.saved_count("HANDOFF SAVED. Nothing changed, so the file was not rewritten.") == 1
+assert rc.saved_count("HANDOFF SAVED. Finish the") == 0
+assert rc.saved_reply("x\nHANDOFF SAVED. one more sentence\n")
+
 print("recover #2429 ok")
