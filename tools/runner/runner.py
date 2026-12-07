@@ -3727,9 +3727,8 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None):
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        given = has_points(text)
-        text, why = fix_points(text, None if given else failing_check_points(pr), latest="" if given else latest_fix_verdict(pr))
-        if not text: return f"refused: {why}"
+        if not has_points(text): text = head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
+        if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
     if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
         ok, why = fix_cap(n)
@@ -3846,6 +3845,14 @@ def latest_fix_verdict(pr, log=None):
     except (ValueError, TypeError, AttributeError): return ""
     line, body = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])
     return redact(scrub.scrub(body)) if parse_verdict(line)[0] == "fix" else ""
+
+def head_fix_points(pr, log=None):
+    """#2682: the points of the `VERDICT: FIX` that belongs to the CURRENT head of PR `pr` ('' = no review of this head, a PASS, or a bare FIX / read problem)."""
+    try: info = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments", log=log)[1] or "{}"))
+    except (ValueError, TypeError, AttributeError): return ""
+    v = info.get("verdict", "")
+    if parse_verdict(v)[0] != "fix" or not has_points(info.get("review", "") or v): return ""
+    return redact(scrub.scrub(info.get("review") or v))
 
 def failing_check_points(pr, log=None):
     """#1997: [(check name, log tail text)] of the failing checks of PR `pr` (`gh pr checks`, `gh run view --log-failed`); [] on any read problem."""
@@ -4774,8 +4781,11 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
+            if rnd == 1 and step == "fix" and not has_points(red0):     # #2682: a fix round needs a VERDICT with points for the CURRENT head; none -> the review starts
+                if hp := head_fix_points(pr): red0 = hp
+                else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
-                rv = verdict = red0 if has_points(red0) else latest_fix_verdict(pr) or f"VERDICT: FIX {FIX_PLACEHOLDER} #{pr}"    # #2618: the placeholder holds no point: remote_fix reads the failing checks, or no round
+                rv = verdict = red0
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc; ran = {}
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
@@ -4837,7 +4847,7 @@ def process_locked(issue, where="local"):
                 since = utc()
                 res = remote_fix(n, saved_session(), rv, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe) if up else rstart, lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=branch_of(n), model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
-                                 life=lambda: remote.life(n), dead_s=stuck_dead_s(), failing=lambda: failing_check_points(pr))      # #1756: a fix session silent 60 min is stopped; #1997
+                                 life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
                 remote_question(res)
             else:
                 out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
