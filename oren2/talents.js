@@ -1029,7 +1029,8 @@ function maze(back){const n=[5,6,7,8][Math.min(3,plays('think-maze'))];const W=g
     const path=[];let c=goal;while(prev.get(c)){path.unshift(prev.get(c)[1]);c=prev.get(c)[0];}path.forEach(mv);},n};}
 /* --- #2208 Thinking Games World: a new peer of the thinking tower; a hub of game tiles, nothing starts by itself. Chess is the first tile (the existing chess course map). */
 const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.piece?CHESS.piece('N'):'<span style="font-size:34px">♞</span>',run:b=>window.CHESS&&CHESS.runMap?CHESS.runMap(b):null},
-  {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null}];
+  {id:'checkers',name:'דָּמָה',icon:()=>window.CHECKERS?CHECKERS.icon():'<span style="font-size:34px">⚪</span>',run:b=>window.CHECKERS?CHECKERS.run(b):null},
+  {id:'backgammon',name:'שֵׁשׁ-בֵּשׁ',icon:()=>window.BGM&&BGM.piece?BGM.piece():'<span style="font-size:34px">🎲</span>',run:b=>window.BGM&&BGM.runMap?BGM.runMap(b):null}];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
   GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);g.run(()=>gamesHub(back));};grid.appendChild(c);});

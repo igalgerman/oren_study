@@ -1,0 +1,4 @@
+{"ts": 1700000000, "pr": 7, "head": "abc1234", "kind": "review", "model": "claude-opus-5-5", "effort": "medium", "verdict": "pass"}
+{"ts": 1700000010, "pr": 7, "head": "def5678", "kind": "carry", "carried_from": "abc1234"}
+{"ts": 1700000020, "pr": 8, "head": "fed4321", "kind": "approver", "model": "opus", "effort": "high", "verdict": "approve"}
+not json

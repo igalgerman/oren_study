@@ -1229,9 +1229,9 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
-                         ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick)):    # #1827
+                         ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)):    # #1827
             step(name, fn)
     try: import health_score; health_score.write_tick(time.time() - t0)      # #1224 H13: the loop time (steps never raise: step() isolates them)
     except Exception: pass
@@ -1259,6 +1259,14 @@ def conflicts_tick(ts):
         log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: " + (f"cloud resolve round {a['round']} started" if ok else f"could not start the cloud resolve for #{a['n']}"))
         return ok
     conflicts.tick(conflicts.busy(ts), review_passed, R.gh, start, tell, R.RUNS / "conflicts.json", game=R.repos.GAME or None, in_repo=R.in_repo)   # #1376: GAME PRs too
+
+def name_redo_tick():
+    """#2660: a PR with a red name-check gets a comment and a cloud redo on a fresh branch (name_redo.py); one pass per tick, within the hour."""
+    import name_redo, remote
+    def start(p, br, prompt):
+        s = remote.launch(p["number"], prompt, R.CFG.get("main_checkout", str(R.ROOT)), name=f"redo-pr{p['number']}")
+        return bool(s.get("ok"))
+    name_redo.tick(R.gh, start, R.RUNS / "name_redo.json", log=log)
 
 # ---------- #248: backstop: a lane is never held for a closed issue or a silent run ----------
 REAP_GRACE_MIN, STUCK_AGAIN_MIN = 10, 30
@@ -1725,6 +1733,33 @@ def pace_tick():
     pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
+_otask = {"last": 0.0, "idle": {}}
+def owner_task_tick():
+    """#2654 every minute: owner workers (#2649): state line / panel rows / alarms (parked, stale, idle) into .runs/owner_task.json, the tracker's real tokens + week % into
+    .runs/owner_task.log, the governor warning (once per crossing, alarm OWNER-WORKER-BURN). Only warns; no lane is changed."""
+    now = time.time()
+    if now - _otask["last"] < 60: return
+    _otask["last"] = now
+    import owner_task as OT, usage_monitor, usage_entities; importlib.reload(OT)
+    ts = windows()
+    live = {t.get("name"): t for t in ts if t.get("state") == "live"}
+    idle = _otask["idle"]
+    for n, t in live.items():
+        if t.get("status") in ("idle", "done"): idle.setdefault(n, now)
+        else: idle.pop(n, None)
+    for n in [k for k in idle if k not in live]: idle.pop(n)
+    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
+    import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
+    ws = OT.workers_of(gh) if gh else (OT._load(R.RUNS).get("workers") or [])
+    try: OT.fill_usage(usage_entities.load())
+    except Exception as e: log(f"owner_task usage: {e!r}")
+    try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): usage = None
+    al = OT.reconcile(ws, terms, now) if gh else []
+    # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
+    OT.governor_tick(now, usage, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.RUNS, alarm, workers=ws, alarms=al)
+    for a in al: alarm("OWNER-WORKER-" + a["kind"].upper(), f"#{a['issue']}", a["text"])
+
 _aig = {"last": 0.0}
 def ai_governor_refresh_tick():
     """#2228: every 5 min: an AI governor decision older than 60 min while the run-pass did not refresh it -> start a step from here, or log once why the core plan is used."""
@@ -2059,6 +2094,12 @@ def health_tick():
     health.tick()
     import health_act; importlib.reload(health_act)       # #1223 (H5-H8): red alarm, healing ladder, card, daily line; works on the state health.tick just wrote
     health_act.run(alarm=alarm)
+
+def d1_meter_tick():
+    """#2623: D1 rows_read meter (read-only token, hourly gate inside, one alarm per level per day through alarm()); no token = one named `unknown` line a day. ZERO tokens."""
+    import d1_meter_tick as DT; importlib.reload(DT)
+    r = DT.tick(alarm=alarm)
+    if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""

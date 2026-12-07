@@ -63,6 +63,7 @@ def line(m, now):
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
             + ("" if m.get("empty_wakeups") is None else f" | empty orchestrator wake-ups {m['empty_wakeups']} (last 24 h)")      # #1751
+            + ("" if m.get("page_answers") is None else f" | question page answers {m['page_answers']} (last 24 h)")      # #2562
             + ("" if m.get("waiting") is None else " | " + __import__("waitcp").line(m["waiting"]))      # #2471
             + ("" if "wasted" not in m else " | " + __import__("wasted").text(m["wasted"])))      # #1756: dead / stuck / restarted runs
 
@@ -86,6 +87,9 @@ def tick(tell=print, now=None, enabled=True, report=None):
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
         except Exception: pass
         try:
+            import qwin; m["page_answers"] = qwin.page_answers(now, 24, RUNS)      # #2562
+        except Exception: pass
+        try:
             import waitcp, stats; ev = stats.read_events()      # #2471: tokens burned inside a wait window, per kind (last 24 h)
             m["waiting"] = waitcp.tokens_by_kind(waitcp.tag_records(M.records_with_cloud(now - DAY), ev), now - 86400)
         except Exception: pass
@@ -96,6 +100,10 @@ def tick(tell=print, now=None, enabled=True, report=None):
         try:
             import usage_roles; rl = usage_roles.line(usage_roles.load(RUNS))      # #2396: 7-day tokens per role with the cache-hit share, numbers only
             if rl: text += " | " + rl
+        except Exception: pass
+        try:
+            import owner_task as OT; d = OT._load(RUNS)      # #2654: daily and weekly sums of the owner workers (the watchdog keeps them), unknown stays unknown
+            if d.get("usage_day"): text += " | " + OT.usage_text(d["usage_day"]) + " (today); " + OT.usage_text(d["usage_week"]) + " (7 days)"
         except Exception: pass
         RUNS.mkdir(exist_ok=True)
         with open(RUNS / "usage_report.txt", "a", encoding="utf-8") as f: f.write(text + "\n")

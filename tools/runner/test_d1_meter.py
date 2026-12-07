@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""#2623: D1 rows_read alarm tick (fake token, fake meter, no network) and the 503 body log of the console mirror. Run: python3 tools/runner/test_d1_meter.py"""
+import io, json, os, sys, tempfile, urllib.error, urllib.request
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+os.environ["OREN_TEST"] = "1"
+import d1_meter_tick as T
+fails = []
+def ok(name, cond, info=""):
+    print(("PASS " if cond else "FAIL ") + name + ("" if cond else " " + str(info))); cond or fails.append(name)
+ok("levels", [T.level(int(T.LIMIT * p / 100)) for p in (49, 50, 76, 91)] == [0, 50, 75, 90])
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
+    sf = Path(d) / "s.json"; sent = []
+    al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text))
+    t0 = 1_796_000_000
+    def run(dt, n, st=sf): return T.tick(now=t0 + dt, state_file=st, alarm=al, read=lambda: (n, 0), token_home=d)
+    r = run(0, 4_600_000)
+    ok("91 percent: ONE alarm at level 90", r["alarmed"] == 90 and len(sent) == 1 and sent[0][0] == "D1-ROWS-READ" and "92 percent" in sent[0][2], sent)
+    ok("hourly gate", run(600, 4_700_000).get("skipped") == "gate")
+    run(3700, 4_700_000); ok("same level once a day", len(sent) == 1)
+    run(7400, 2_000_000); ok("under 50 percent: no alarm", len(sent) == 1)
+    run(11000, 2_600_000); ok("level 50 has its own alarm", len(sent) == 2 and sent[1][1] == "d1-50", sent)
+    r = T.tick(now=t0 + 20000, state_file=Path(d) / "e.json", alarm=al, read=lambda: None, token_home=d)
+    ok("unreadable meter is a named error", r.get("error") == "meter unreadable")
+    n0 = len(sent); un = Path(d) / "r.json"
+    T.tick(now=t0 + 30000, state_file=un, alarm=al, read=lambda: None, token_home=d); T.tick(now=t0 + 34000, state_file=un, alarm=al, read=lambda: None, token_home=d)
+    ok("unreadable meter: ONE D1-METER-UNKNOWN alarm a day", len(sent) == n0 + 1 and sent[-1][0] == "D1-METER-UNKNOWN" and "unreadable" in sent[-1][2], sent[n0:])
+with tempfile.TemporaryDirectory() as d:
+    sent = []; al = lambda *a, **k: sent.append(a); sf = Path(d) / "u.json"
+    r = T.tick(now=1_796_000_000, state_file=sf, alarm=al, token_home=d)
+    ok("no token: named unknown, once a day", r.get("skipped") == "no token" and len(sent) == 1 and sent[0][0] == "D1-METER-UNKNOWN" and "unknown" in sent[0][2])
+    T.tick(now=1_796_000_000 + 4000, state_file=sf, alarm=al, token_home=d); ok("unknown said once", len(sent) == 1)
+import alerts
+with tempfile.TemporaryDirectory() as d:
+    told, notes, pushes = [], [], []
+    out = alerts.raise_alarm("D1-ROWS-READ", "d1-90", "D1 rows_read is 92 percent of the daily limit", path=Path(d) / "a.json", orch_state="live", health={}, tell=lambda t: told.append(t) or 0,
+                             console=lambda t: notes.append(t) or True, phone=lambda t: pushes.append(t), digest_h=3, inspector=lambda t: 0, push=lambda *a, **k: pushes.append(a))
+    ok("#2623 D1-ROWS-READ is instant (not held for the digest), told to the orchestrator and sent as a console/Dot notice", out == "notice" and len(told) == 1 and len(notes) == 1, (out, told, notes))
+import console_mirror as CM
+lines = []; CM.log = lines.append
+class E503(urllib.error.HTTPError):
+    def __init__(self): super().__init__("https://x/api/console/todos?a=1", 503, "x", {}, io.BytesIO(b'{"error":"D1 over limit KEYX ' + b"y" * 300 + b'"}'))
+real = urllib.request.urlopen
+def boom(req, timeout=None): raise E503()
+urllib.request.urlopen = boom
+try: code, _ = CM.http("GET", "https://x/api/console/todos?a=1", "KEYX")
+finally: urllib.request.urlopen = real
+ok("a 503 logs status, route, time, 200 chars of body, key hidden", code == 503 and len(lines) == 1 and "HTTP 503" in lines[0] and "D1 over limit" in lines[0] and "KEYX" not in lines[0] and " at 20" in lines[0] and len(lines[0]) < 400, lines)
+print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)

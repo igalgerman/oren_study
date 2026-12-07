@@ -66,9 +66,20 @@ def _spp(): m("starts_per_pr").comment_once("2020-01-01", lambda *a, **k: (1, ""
 
 def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *a: None, RUNS / "pool_wait.json")
 
+def _d1_tick():
+    """#2623: the hourly D1 rows_read gate reads its old state (last tick, levels sent today) and still alarms a new level."""
+    M = m("d1_meter"); (RUNS / M.TOKEN_FILE).write_text("t", encoding="utf-8"); sent = []
+    r = m("d1_meter_tick").tick(now=NOW, state_file=RUNS / "d1_meter_tick.json", alarm=lambda *a, **k: sent.append(a[1]), read=lambda: (4_000_000, 0), token_home=RUNS)
+    assert r["ok"] and sent == ["d1-75"], (r, sent)
+
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _review_log():
+    R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
+def _owner_task():
+    O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
+    O.governor_tick(NOW, {}, [], runs=RUNS, alarm=lambda *a, **k: None)          # the watchdog tick reads the old state, then rewrites it
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
@@ -114,6 +125,7 @@ STATE_FILES = {
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
     "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "conflicts.json": lambda: m("conflicts")._load(RUNS / "conflicts.json"),
+    "name_redo.json": lambda: m("name_redo")._load(RUNS / "name_redo.json"),   # #2660
     "deploy_watch.json": lambda: m("deploy_watch")._load(RUNS / "deploy_watch.json"),
     "disk_check.json": lambda: m("diskwatch")._load(RUNS / "disk_check.json"),
     "api_credit.json": call("api_credit", "_load"),
@@ -186,6 +198,7 @@ STATE_FILES = {
     "qwin_flags.json": lambda: m("qwin").st_flag("x"),
     "qwin_nopush.json": lambda: m("qwin").nopush(),
     "qwin_paged.json": lambda: m("qwin").paged(),
+    "qwin_page_answers.json": lambda: m("qwin").page_answers(NOW, runs=RUNS),
     "remote.json": _remote,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
@@ -212,7 +225,10 @@ STATE_FILES = {
     "usage_alarm.json": lambda: m("usage_entities").load_sent(RUNS),
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
+    "d1_meter_tick.json": _d1_tick,
     "sos_starts.json": lambda: m("sos").starts(RUNS),
+    "review_log.jsonl": _review_log,
+    "owner_task.json": _owner_task,
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -238,7 +254,7 @@ GAP = {}         # #2566: every state file has a reader call; a new file with no
 GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
-       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json .meta.json wait.json rename_backup.json")
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 

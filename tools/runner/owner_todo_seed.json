@@ -476,5 +476,18 @@
  ],
  "check": "cf-read-token",
  "kind": "step"
+},
+{
+ "slug": "app-key-present",
+ "project": "infra",
+ "issue": 2634,
+ "title_he": "לשים את מפתח ה-App של GitHub במחשב (כדי שתשובות שלך ייכתבו ל-GitHub)",
+ "steps_he": [
+  "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2634_app_token.py --check",
+  "אם נראה בסדר: להריץ בלי --check ולתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג)",
+  "בדיקה: הפריט נסגר לבד כשהקובץ במקום; ללחוץ עשיתי"
+ ],
+ "check": "app-key-present",
+ "kind": "step"
 }
 ]

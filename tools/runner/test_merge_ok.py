@@ -64,6 +64,7 @@ orig_ensure = M.ensure_item
 M.ensure_item = lambda *a, **k: posted.append(a) or "url"
 state = ["closed"]
 R.MERGE_OK = lambda pr, head, issues: state[0]
+R.REVIEW_OK = lambda *a, **k: True          # #2644: the Opus-review log is tested in test_automerge_gate.py
 R._approver_files = lambda pr, log=None: (None, {})   # #1945: no real gh; an unread patch keeps a workflow Tier R
 try:
     R.merge_ok_wait(7, H1)
@@ -117,6 +118,12 @@ assert block("open") == ""                                   # tap: merge allowe
 PR["labels"] = [{"name": "owner-merge"}]; assert block("open") == "" and "owner-merge" in block("closed"); PR["labels"] = [{"name": "no-automerge"}]
 PR["labels"] = [{"name": "no-automerge"}, {"name": "blocked"}]; assert "blocked" in block("open"); PR["labels"] = [{"name": "no-automerge"}]   # blocked stays a refusal
 assert R.unreadable_gate(block("error"))
+# #2644: a normal PR whose review was not an Opus medium+ run on this head is refused until the Opus approver approves it; with the log entry it goes
+PR["labels"] = []; R.REVIEW_OK = lambda *a, **k: False; msg = block("closed"); assert "Opus medium+" in msg and "approver" in msg, msg
+import review_log as RL
+R.REVIEW_OK = R._review_ok; RL.record(7, H1, "opus", "medium", "review", "pass", R.RUNS)       # real log: Opus PASS on H1; the runner's main sync makes H2
+assert "Opus medium+" in block("closed", head=H2, sha=H2); RL.carry(7, H1, H2, R.RUNS); assert block("closed", head=H2, sha=H2) == "", "main-only sync keeps the review"
+R.REVIEW_OK = lambda *a, **k: True; assert block("closed") == ""; PR["labels"] = [{"name": "no-automerge"}]
 # #1301: the refusal for the Tier R label says where the owner answers (card, or the PC page while the console is unavailable); other refusals stay as they are
 msg = block("closed"); assert "console card" in msg and "PC question page" in msg and msg.startswith("PR has label no-automerge"), msg
 PR["labels"] = [{"name": "blocked"}]; assert "question" not in block("closed"); PR["labels"] = [{"name": "no-automerge"}]

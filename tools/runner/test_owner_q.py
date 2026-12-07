@@ -1032,3 +1032,26 @@ assert "404" in _why and "queued" in _why and "busy" not in _why and "refused" i
 assert "busy" in OQ._busy_text("API rate limit exceeded for installation") and "rate limit" in OQ._busy_text("API rate limit exceeded for installation")
 assert "queued" in OQ._busy_text("")
 print("ok owner_q #2633 busy message names the cause")
+
+# #2634: a chat answer opens the merge gate at once from the LOCAL chat record (no GitHub post, no App token); GitHub-only paths unchanged
+CK = QK; qcs = [{"body": OQ.body(QK, "remote-64", "QUESTION: design ok?"), "reactionGroups": []}, {"body": OQ.body("1" * 12, "remote-65", "QUESTION: other?"), "reactionGroups": []}]
+qcs2 = [{**qcs[0], "body": OQ.body(QK, "remote-64", "QUESTION: design ok?", gates=[64])}]
+rec = {"body": OQ.chat_answer_body(CK, "כן", "הוא אמר כן"), "author": {"login": "oren-study-bot"}}; fin = {"body": f"<!-- owner-answer-final:{CK} -->", "author": {"login": "oren-study-bot"}}
+LOC = {CK: {"answer": "כן", "final": True, "undo": False}}
+assert OQ.gate(64, [], qcs, LOC) == ["כן (inspector chat, local)"], "local final chat record = OPEN without any GitHub record"
+assert OQ.merge_state(64, [], qcs2, LOC) == "open" and OQ.merge_state(64, [], qcs2) == "closed", "no local record = still closed"
+assert OQ.gate(64, [rec, fin], qcs, LOC) == ["כן (inspector chat)"], "GitHub record and local record = one answer, not two"
+assert OQ.gate(65, [], qcs, LOC) == [], "a local record for another issue's question does not count"
+assert OQ.gate(64, [], qcs, {CK: {**LOC[CK], "final": False}}) == [] and OQ.gate(64, [], qcs, {CK: {**LOC[CK], "undo": True}}) == [], "not final / undone = closed"
+assert OQ.gate(64, [], qcs, {CK: "junk"}) == [] and OQ.gate(64, [], qcs, {"2" * 12: LOC[CK]}) == [], "junk or an unknown key = closed"
+_cs, OQ.CHAT_STATE = OQ.CHAT_STATE, Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"
+assert OQ.local_chat() == {}; OQ.CHAT_STATE.write_text(json.dumps(LOC), encoding="utf-8"); assert OQ.local_chat() == LOC
+OQ.CHAT_STATE.write_text("[1]", encoding="utf-8"); assert OQ.local_chat() == {}; OQ.CHAT_STATE = _cs
+# the alarm / card says why and what the owner adds
+_l, OQ.LOG = OQ.LOG, Path(tempfile.mkdtemp(prefix="al-")) / "owner_q.log"
+OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 failed rc=1: 'no App token: not posting under another login (#800)'\n", encoding="utf-8")
+w = OQ.app_why(); assert "no App token" in w and "owner_run.py (" in w and ".pem" in w and "2634_app_token" not in w, w
+OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 failed rc=1: 'HTTP 403 rate limit'\n", encoding="utf-8")
+assert "token present" in OQ.app_why() and "rate limit" in OQ.app_why()
+OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 ok\n", encoding="utf-8"); assert "did not fail" in OQ.app_why(); OQ.LOG = _l
+print("ok owner_q #2634 local chat gate + alarm reason")
