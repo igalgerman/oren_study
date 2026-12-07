@@ -44,6 +44,9 @@ def _self_restart(): m("watchdog")._self_restart_at()
 def _last_pass(): m("watchdog").last_pass_start()
 def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
+def _journal_state():
+    E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
+    E.record_workers(RUNS, NOW, [7001], {7001}); E.record_lanes(RUNS, NOW, [7001]); E.on_stat(RUNS, 7001, "pack", "start", {})                      # and the writers keep it
 def _read_json(name): return lambda: m("runner")._read_json(name)
 
 def _sub(name, sub):
@@ -239,6 +242,7 @@ STATE_FILES = {
     "review_log.jsonl": _review_log,
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
+    "journal_state.json": _journal_state,
     "pc_mem.jsonl": _pc_mem,
 }
 
@@ -250,7 +254,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl")
 _other("lock or heartbeat file: its content is not read",
-       "credit_cap.lock events.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
+       "credit_cap.lock events.lock journal_state.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
 _other("static config or data shipped in the repo, not runner state",
        "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",

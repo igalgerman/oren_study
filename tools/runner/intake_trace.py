@@ -25,7 +25,11 @@ def record(rid, out, label="needs-triage", home=None, now=None):
     """After a successful add_task: request id -> issue number (from its link) -> label state. -> the number or None."""
     m = re.search(r"/issues/(\d+)", out or "") or re.search(r"(?m)^(?:created|issue)\b\D*#(\d+)", out or "", re.I)
     if not rid or not m: return None
-    d = load(home); d[rid] = {"issue": int(m[1]), "label": label, "at": now or time.time()}; save(d, home); return int(m[1])
+    d = load(home); d[rid] = {"issue": int(m[1]), "label": label, "at": now or time.time()}; save(d, home)
+    try:
+        import journal_events; journal_events.intake(None, int(m[1]), rid, label, now)      # #2758: intake in the factory journal; never raises
+    except Exception: pass
+    return int(m[1])
 
 def receipt(rid, number, label): return f"Receipt: request {rid} -> #{number} ({label})"
 
