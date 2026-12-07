@@ -147,12 +147,15 @@ function tilesOf(b) {
 
 // #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
 // a PC agent tied to no issue (or no known project) counts on the first row, the default project. A second project shows as its own row.
-function projectsOf(b, rows) {
+function projectsOf(b, rows, run) {   // #2867: run = runningOf(); each running task sits under the card of its project
+  const tasks = run && run.all ? run.all.concat(run.owners) : null
+  const names = new Set((Array.isArray(b.projects) ? b.projects : []).map(p => p.name))
   return (Array.isArray(b.projects) ? b.projects : []).map((p, i) => {
     const meta = [], first = i === 0
     const mine = rows ? rows.filter(r => r.project === p.name || (first && !r.project)) : null
     const R = mine ? runCount(mine) : null
-    if (R != null) meta.push(seg(`${R} running`, R > 0 ? 'plain' : 'mute'))
+    const own = tasks ? tasks.filter(t => t.project === p.name || (first && !names.has(t.project))) : null
+    if (own) meta.push(seg(`${own.length} running`, own.length > 0 ? 'plain' : 'mute'))
     if (p.issues != null) meta.push(seg(`${p.issues} open`, p.issues > 0 ? 'plain' : 'mute'))
     else if (first) meta.push(unk('no issue data'))
     // #1782: no PR or agent count here: the glance row, Work fold and Running now show them once
@@ -171,7 +174,8 @@ function projectsOf(b, rows) {
       else pillv = pill('waiting', 'quiet')
     } else pillv = p.prs == null ? pill('unknown', 'unknown') : R > 0 ? pill('running', 'run') : pill('waiting', 'quiet')
     if (!tip && pillv.text === 'waiting') tip = 'no agent is working on this project right now'   // #2645: a row says what it means
-    return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta }
+    return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta, rows: own ? own.slice(0, 6) : [],
+      more: own && own.length > 6 ? `${own.length - 6} more running: ${own.slice(6).map(x => x.text).join('; ')}` : '' }
   })
 }
 
@@ -301,14 +305,14 @@ function runningOf(b, states) {
   const done = new Set(Array.isArray(b.done) ? b.done : [])
   const ow = ownerRows(b).filter(x => !done.has(+x.issue))
   const word = (n, fallback) => states.get(n) || fallback
-  if (!Array.isArray(r)) return { title: 'Running now', rows: [], more: '', note: 'No data about running tasks.', tone: 'unknown' }
-  const owRows = ow.map(x => { const m = word(+x.issue, RUN_PILL.running); return { text: `${x.name} #${x.issue}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) } })   // own rows after the lanes
-  if (!r.length && !owRows.length) return { title: 'Running now', rows: [], more: '', note: 'Nothing is running right now.', tone: 'mute' }
+  if (!Array.isArray(r)) return { title: 'Running now', all: null, owners: [], note: 'No data about running tasks.', tone: 'unknown' }
+  const owRows = ow.map(x => { const m = word(+x.issue, RUN_PILL.running); return { text: `${x.name} #${x.issue}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url), project: x.project || '' } })   // own rows after the lanes
+  if (!r.length && !owRows.length) return { title: 'Running now', all: [], owners: [], note: '', tone: 'mute' }
   const rows = r.map(x => {
     const m = word(x.n, RUN_PILL.running)
-    return { text: nameOf(x.n, x.title), pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url) }
+    return { text: nameOf(x.n, x.title), pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url), project: x.project || '' }
   })
-  return { title: 'Running now', all: rows, owners: owRows, rows: rows.slice(0, 6).concat(owRows), more: r.length > 6 ? `${r.length - 6} more running: ${r.slice(6).map(x => nameOf(x.n, x.title, 30)).join('; ')}` : '', note: '', tone: 'plain' }
+  return { title: 'Running now', all: rows, owners: owRows, note: '', tone: 'plain' }
 }
 
 // #1413: what each usage alarm means in plain words and what to do; the board never invents numbers, it adds the governor's own when it has them
@@ -350,7 +354,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, tiles: [], lines: [], running: null, projects: [], folds: [], sections: sections(hidden) }
+  const base = { header, tiles: [], lines: [], runNote: null, projects: [], folds: [], sections: sections(hidden) }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'No board data yet', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -363,7 +367,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const folds = FOLDS.filter(([id]) => !hidden[id] && !(id === 'needs' && !bodies.needs[1].length)).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   const gh = isN(b.gh_at) ? `. GitHub read ${b.gh_at_local}, ${Math.max(0, ageMin(now, b.gh_at))} min ago` : ''
   const leave = isN(b.leave_min) ? `. Merged work leaves within ${b.leave_min} min of the GitHub read that shows it` : ''
-  const { all = [], owners = [], ...running } = runningOf(b, states)   // `all` = every lane row, the folded 'N more' too
-  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b, all, owners), running, projects: projectsOf(b, rows), folds,
+  const run = runningOf(b, states), all = run.all || [], owners = run.owners || []
+  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b, all, owners), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files${gh}${leave}`, tone: 'mute', icon: 'clock' } }
 }

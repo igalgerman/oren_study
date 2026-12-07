@@ -36,6 +36,7 @@ const L = (b = full, ag = agentsLive, ui) => layout(b, now, ag, ui)
 const fold = (l, id) => l.folds.find(f => f.id === id)
 const sum = f => f.summary.map(x => x.text).join('')
 const flat = x => JSON.stringify(x)
+const runs = l => l.projects.flatMap(p => p.rows)   // #2867: running tasks sit under their project card
 const tile = (l, k) => l.tiles.find(x => x.key === k)
 const shipped = () => JSON.stringify({ id: 'root', type: 'column', children: [
   { id: 'work-body', type: 'row', children: [{ id: 'sidebar', type: 'block', size: { px: 268 }, content: { mod: 'agents' } }, { id: 'main', type: 'block', content: { mod: 'terminals' } }] }] }, null, 2)
@@ -48,13 +49,13 @@ const three = { ...full, owner_q: 0, owner_qs: [], alarms: [], lanes: { issues: 
 t('2645: 3 working lanes show 3 in the header, in Running now and in Agents; express is named', () => {
   const l = L(three, [])
   assert.equal(tile(l, 'lanes').value, '3/2'); assert.equal(tile(l, 'lanes').sub, '+1 express')
-  assert.equal(l.running.rows.length, 3)
+  assert.equal(runs(l).length, 3)
   assert.equal(sum(fold(l, 'agents')), '3 running, 3 in all')
   assert.ok(flat(fold(l, 'usage')).includes('3 working of 2 allowed + 1 express'))
 })
 t('2645: a lane parked on CI shows as waiting, not running', () => {
   const l = L({ ...three, running: [{ ...three.running[0], state: 'ci', pr: { n: 9, url: 'https://github.com/o/r/pull/9' } }, ...three.running.slice(1)] }, [])
-  assert.deepEqual([l.running.rows[0].pill.text, l.running.rows[0].pill.tone], ['waiting for CI', 'quiet'])
+  assert.deepEqual([runs(l)[0].pill.text, runs(l)[0].pill.tone], ['waiting for CI', 'quiet'])
   assert.equal(sum(fold(l, 'agents')), '2 running, 3 in all')
 })
 t('2645: red main CI names the check and the action; headline counts only owner questions; alarms are a separate line', () => {
@@ -338,19 +339,31 @@ t('layout never mutates its input and ignores unknown fields', () => {
 })
 
 // ---- #1233 owner review round
-t('running tasks are on the first screen: number, short title, state, link (the PR once there is one)', () => {
-  const r = L().running
-  assert.equal(r.title, 'Running now')
+t('running tasks sit under their project card: number, short title, state, link (the PR once there is one) (#1233, #2867)', () => {
+  const l = L(), r = l.projects[0]
+  assert.ok(!('running' in l), 'no separate Running now list')
   assert.deepEqual(r.rows.map(x => [x.text, x.pill.text, x.pill.tone, x.url]), [
     ['Calm the board (#101)', 'running', 'run', 'https://github.com/o/r/issues/101'],
     ['A very long title for the second running task t… (#102)', 'waiting for CI', 'quiet', 'https://github.com/o/r/pull/55']])
   assert.equal(r.rows[1].text.length <= 58, true, 'a long title is cut')
-  const none = L({ ...full, running: [], lanes: { issues: [] } }).running; assert.deepEqual([none.rows, none.note], [[], 'Nothing is running right now.'])
-  const unk = L({ ...full, running: null }).running; assert.deepEqual([unk.rows, unk.note, unk.tone], [[], 'No data about running tasks.', 'unknown'])
-  const many = L({ ...full, running: Array.from({ length: 9 }, (_, i) => ({ n: 200 + i, title: 'T' + i, url: 'https://github.com/o/r/issues/' + (200 + i), state: 'running', pr: null })) }).running
-  assert.equal(many.rows.length, 6); assert.equal(many.more, '3 more running: T6 (#206); T7 (#207); T8 (#208)')
-  assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].text, 'name not cached (#5)', 'no title: says so'); assert.equal(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }).running.rows[0].url, null)
-  for (const view of [L({ ...full, at: now - 601 }), layout(null, now)]) assert.equal(view.running, null, 'stale / missing board: no running block')
+  assert.equal(l.runNote, null)
+  const none = L({ ...full, running: [], lanes: { issues: [] } }); assert.deepEqual([runs(none), none.projects[0].meta[0].text, none.projects[1].meta[0].text], [[], '0 running', '0 running'])
+  const unk = L({ ...full, running: null }); assert.deepEqual([unk.runNote.text, unk.runNote.tone, unk.projects.length], ['No data about running tasks.', 'unknown', 2], 'no data: says so, cards still show')
+  const many = L({ ...full, running: Array.from({ length: 9 }, (_, i) => ({ n: 200 + i, title: 'T' + i, url: 'https://github.com/o/r/issues/' + (200 + i), state: 'running', pr: null })) }).projects[0]
+  assert.equal(many.rows.length, 6); assert.equal(many.more, '3 more running: T6 (#206); T7 (#207); T8 (#208)'); assert.equal(many.meta[0].text, '9 running', 'N counts the hidden ones too')
+  assert.equal(runs(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }))[0].text, 'name not cached (#5)', 'no title: says so'); assert.equal(runs(L({ ...full, running: [{ n: 5, title: '', url: '', state: 'weird', pr: null }] }))[0].url, null)
+  for (const view of [L({ ...full, at: now - 601 }), layout(null, now)]) assert.deepEqual(view.projects, [], 'stale / missing board: no cards')
+})
+t('2867: each task once under its own project; N running = rows listed, review / CI / draft states and owner workers included; unknown project goes to the first card', () => {
+  const it = (n, state, project, pr) => ({ n, title: 'T' + n, url: 'https://github.com/o/r/issues/' + n, state, pr: pr ? { n: pr, url: 'https://github.com/o/r/pull/' + pr } : null, project })
+  const b = { ...full, owner_q: 0, owner_qs: [], lanes: { issues: [1, 2, 3, 4, 5, 6, 7, 8] },
+    running: [it(1, 'running', 'proj-b'), it(2, 'review', 'proj-b', 50), it(3, 'ci', 'proj-b', 51), it(4, 'draft', 'proj-b', 52), it(5, 'running', 'proj-a'), it(6, 'running', 'nowhere'), it(7, 'running', 'proj-b'), it(8, 'running', 'proj-b')],
+    owner_workers: { rows: [{ name: 'owner-task-9', issue: 9, state: 'running', project: 'proj-b' }, { name: 'owner-task-10', issue: 10, state: 'running' }], warn: '', usage_line: '' } }
+  const l = L(b, []), [a, g] = l.projects
+  assert.deepEqual(a.rows.map(x => x.text), ['T5 (#5)', 'T6 (#6)', 'owner-task-10 #10'])
+  assert.equal(a.meta[0].text, '3 running'); assert.equal(g.meta[0].text, '7 running', 'lanes + owner worker, all states')
+  assert.equal(g.rows.length, 6); assert.ok(g.more.startsWith('1 more running'))
+  assert.equal(runs(l).length + (g.more ? 1 : 0), 10); assert.equal(new Set(runs(l).map(x => x.text)).size, runs(l).length, 'once each')
 })
 t('a PC agent with no issue in its name says why it has no link; every linked row has no such note (#1233 PC check of #1361)', () => {
   const rows = fold(L(full, [{ pane_name: 'issue-12', status: 'idle' }, { pane_name: 'desk-1', status: 'working' }]), 'agents').body.filter(b => b.kind === 'agent' && b.where === 'this PC')
@@ -463,10 +476,10 @@ await (async () => {
     assert.deepEqual(timers.map(x => x[0]), [60000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
     assert.ok(find(v.render(), 'fold-agents') && find(v.render(), 'fold-work') && find(v.render(), 'factory-menu'))
   })
-  await run('main.js: running block drawn on the first screen, and tasks, PRs, issues, questions and agents are links (Link href)', async () => {
+  await run('main.js: running tasks drawn under their project card, no Running now list, and tasks, PRs, issues, questions and agents are links (Link href)', async () => {
     const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } }); const s = shown(v)
-    for (const w of ['Running now', 'Calm the board (#101)', 'running', 'A very long title for the second running task t… (#102)', 'waiting for CI']) assert.ok(s.includes(w), w)
-    assert.ok(s.indexOf('Running now') < s.indexOf('proj-a'), 'running tasks above the project rows')
+    for (const w of ['Calm the board (#101)', 'running', 'A very long title for the second running task t… (#102)', 'waiting for CI']) assert.ok(s.includes(w), w)
+    assert.ok(!s.includes('Running now'), 'no separate Running now list'); assert.ok(s.indexOf('proj-a') < s.indexOf('Calm the board (#101)') && s.indexOf('Calm the board (#101)') < s.indexOf('proj-b'), 'the task is under its project card')
     const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push([e.linkId, e.calls.find(c => c[0] === 'href')[1]]); (e.kids || []).forEach(walk) } }; walk(v.render())
     const urls = hrefs.map(h => h[1])
     for (const u of ['https://github.com/o/r/issues/101', 'https://github.com/o/r/pull/55', 'https://github.com/o/r/pull/7', 'https://github.com/o/r/issues/21', 'https://github.com/x/y/issues/1#c1']) assert.ok(urls.includes(u), u)
@@ -675,13 +688,13 @@ t('1464: missing credit data says so in words; no grant file is unknown, not zer
   assert.ok(flat(fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [], warn: null } }), 'credit').body).includes('No grant is active'))
 })
 // ---- #2786: finished work, one state word, counts with their age, the 5h bar
-const all = l => [...l.running.rows.map(r => [r.text, r.pill.text]), ...fold(l, 'agents').body.filter(r => r.kind === 'agent').map(r => [r.name, r.pill.text]), ...fold(l, 'work').body.filter(r => r.kind === 'pr').map(r => [r.text, r.pill.text])]
+const all = l => [...runs(l).map(r => [r.text, r.pill.text]), ...fold(l, 'agents').body.filter(r => r.kind === 'agent').map(r => [r.name, r.pill.text]), ...fold(l, 'work').body.filter(r => r.kind === 'pr').map(r => [r.text, r.pill.text])]
 const words = (l, n) => [...new Set(all(l).filter(([name]) => new RegExp(`(#|-)${n}\\b`).test(name)).map(x => x[1]))]
 const item = (n, state, pr) => ({ n, title: 't' + n, url: '', state, pr: pr ? { n: pr, url: '' } : null })
 t('2786: merged or closed work is in neither Running now nor Agents (PC window and owner worker too)', () => {
   const b = { ...full, lanes: { issues: [] }, running: [], done: [700, 701], owner_workers: { rows: [{ name: 'owner-task-701', issue: 701, state: 'running' }], warn: '', usage_line: '' } }
   const l = L(b, [{ pane_name: 'issue-700', status: 'idle' }, { pane_name: 'owner-task-701', status: 'working' }, { pane_name: 'desk', status: 'idle' }])
-  assert.deepEqual(l.running.rows, [])
+  assert.deepEqual(runs(l), [])
   assert.deepEqual(fold(l, 'agents').body.map(r => r.name), ['desk'])
   assert.ok(flat(fold(L(b, [{ pane_name: 'issue-700', status: 'blocked' }]), 'agents').body).includes('issue-700'), 'a window that waits for an answer stays')
 })
@@ -718,14 +731,14 @@ t('2786: the 5h bar has a value, or the reason and since when', () => {
 t('2786: walk: no section of a board with no data shows undefined, NaN or null', () => {
   for (const b of [full, { at: now - 5, at_local: '14:05' }]) {
     const l = L(b, null)
-    for (const part of [l.headline, l.tiles.map(x => [x.value, x.sub]), l.running, l.projects, l.footer, ...l.folds.map(f => [f.summary, f.body])])
+    for (const part of [l.headline, l.tiles.map(x => [x.value, x.sub]), l.runNote, l.projects, l.footer, ...l.folds.map(f => [f.summary, f.body])])
       assert.ok(!/undefined|NaN|\bnull\b(?=[^,:\]}]*")/.test(flat(part)), flat(part))
   }
 })
 t('2786: workers running now vs lanes is said in words on the first screen', () => {
   const l = L({ ...full, lanes: { issues: [700, 701] }, running: [item(700, 'running'), item(701, 'ci', 55)], plan: { allowed: 10, busy: 2, express: 0, warn: true, stop: false } }, [])
   assert.equal(l.lines[0].text, 'Workers: 1 running now. 2 of 10 lanes in use.')
-  assert.deepEqual(l.projects[0].meta[0].text, '1 running')
+  assert.deepEqual(l.projects[0].meta[0].text, '2 running')
   assert.equal(L({ ...full, plan: null }).lines[0].tone, 'unknown')
 })
 t('2786: the credit pace and its estimate are on the first screen and are the only figure', () => {
@@ -772,7 +785,7 @@ t('synthetic snapshot: no running / PR / ready / question row renders as a bare 
   const snap = { ...full, running: Array.from({ length: 9 }, (_, i) => ({ n: 300 + i, title: i % 2 ? '' : 'Name ' + i, url: '', state: 'running', pr: null })),
     prs: [{ n: 7, why: 'review', title: '', url: '' }, { n: 8, why: 'ci', title: 'Eight', url: '' }],
     queue: { ready: 3, open: 5, next: [{ n: 9, title: '', p: 'P1', url: '' }, { n: 10, title: 'Ten', p: null, url: '' }] } }
-  const v = L(snap), texts = [...v.running.rows.map(x => x.text), v.running.more]
+  const v = L(snap), texts = [...runs(v).map(x => x.text), v.projects[0].more]
   const work = fold(v, 'work').body.filter(b => b.kind === 'pr' || b.kind === 'issue').map(b => b.text)
   for (const x of [...texts, ...work]) { assert.ok(!bare.test(x) && !/^#\d+ /.test(x), 'name first: ' + x); assert.ok(/\(#\d+\)/.test(x), 'number after: ' + x) }
   assert.ok(texts.includes('name not cached (#301)') && work.includes('name not cached (#7)'))

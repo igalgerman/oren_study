@@ -118,11 +118,7 @@ export default class FactoryBoard extends View {
 
     // running tasks (first screen): '#n title', state pill, link
     const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
-    const running = L.running ? S(vflex(), ["w_full"], ["gap", 2],
-      ["child", text(L.running.title, "mute", { size: 13, bold: true })],
-      ...(L.running.note ? [["child", text(L.running.note, L.running.tone, { size: 13 })]] : []),
-      ["children", L.running.rows.map(runRow)],
-      ...(L.running.more ? [["child", text(L.running.more, "mute", { size: 12.5 })]] : [])) : null;
+    const runNote = L.runNote ? text(L.runNote.text, L.runNote.tone, { size: 13 }) : null;
 
     // project rows
     const project = (p) => {
@@ -131,7 +127,7 @@ export default class FactoryBoard extends View {
         ["child", p.tip ? S(pill(p.pill), ["tooltip", p.tip]) : pill(p.pill)]);
       const line2 = S(hflex(), ["flex_wrap"], ["pl", 23], ["gap_x", 12], ["gap_y", 2],
         ["children", p.meta.map((m) => text(m.text, m.tone === "plain" ? "mute" : m.tone, { size: 13, bold: m.bold }))]);
-      return S(vflex(), ["w_full"], ["py", 8], ["px", 4], ["gap", 4], ["border_b_1"], ["border_color", t.border], ["child", line1], ["child", line2]);
+      return S(vflex(), ["w_full"], ["py", 8], ["px", 4], ["gap", 4], ["border_b_1"], ["border_color", t.border], ["child", line1], ["child", line2], ["children", (p.rows || []).map(runRow)], ...(p.more ? [["child", text(p.more, "mute", { size: 12.5 })]] : []));
     };
 
     // folds
@@ -188,7 +184,7 @@ export default class FactoryBoard extends View {
     const footer = S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", icon("clock", "◷", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]);
     const projects = L.projects.length ? S(vflex(), ["w_full"], ["border_t_1"], ["border_color", t.border], ["children", L.projects.map(project)]) : null;
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 10],
-      ...(headline ? [["child", headline]] : []), ...(tiles ? [["child", tiles]] : []), ...(lines ? [["child", lines]] : []), ...(running ? [["child", running]] : []), ...(projects ? [["child", projects]] : []),
+      ...(headline ? [["child", headline]] : []), ...(tiles ? [["child", tiles]] : []), ...(lines ? [["child", lines]] : []), ...(runNote ? [["child", runNote]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
