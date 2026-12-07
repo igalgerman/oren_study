@@ -5,6 +5,7 @@ import contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, t
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -3019,13 +3020,8 @@ def real_gh_blocked(cmd, env):
     found = shutil.which("gh", path=env.get("PATH", ""))
     return f"BLOCKED (#1161): a test reached the real gh ({found or 'not found'}); put a fake gh in a temp dir on PATH (gh.cmd on Windows)"
 
-def real_channel_blocked(what):
-    """#2802: under OREN_TEST=1 a test never reaches a real channel (hc, Slack, Console, a detached process): raises; a test passes a fake instead."""
-    if os.environ.get("OREN_TEST") == "1":
-        raise RuntimeError(f"BLOCKED (#2802): a test reached a real channel ({what}); pass a fake")
-
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
-    if cmd and HC and str(cmd[0]) == HC and getattr(subprocess.run, "__module__", "") == "subprocess": real_channel_blocked("hc " + " ".join(map(str, cmd[1:3])))   # #2802
+    if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = CFG["extra_path"].replace("/c/", "C:/", 1) + os.pathsep + e["PATH"]
     cap = ghcache.tick_cap(); timeout = tick_timeout(timeout)

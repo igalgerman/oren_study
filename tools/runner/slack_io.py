@@ -100,7 +100,7 @@ def bridge_p0_open():
     except Exception: return False
 
 def api(method, token, **params):
-    if os.environ.get("OREN_TEST") == "1" and urllib.request.urlopen.__module__ == "urllib.request": raise RuntimeError("BLOCKED (#2802): a test reached a real channel (slack api " + method + "); pass a fake")   # #2802: a test that patched urlopen has a fake
+    __import__("testguard").http("slack api " + method)   # #2802
     form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
     req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
     try:
@@ -302,7 +302,7 @@ def detach_flags(os_name=None):
 
 def spawn_detached(cmd, out, cwd=None, os_name=None):
     """#2047: start `cmd` so it is NOT a child of this process's job / session (list args, no shell). -> the Popen."""
-    if os.environ.get("OREN_TEST") == "1" and subprocess.Popen.__module__ == "subprocess": raise RuntimeError("BLOCKED (#2802): a test reached a real channel (detached process); pass a fake")   # #2802: a test that patched Popen has a fake
+    __import__("testguard").popen("detached process")   # #2802
     flags, fallback = detach_flags(os_name)
     kw = {} if (os_name or os.name) == "nt" else {"start_new_session": True}
     try: return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd, creationflags=flags, **kw)
