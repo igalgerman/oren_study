@@ -789,6 +789,12 @@ t('2862: count tiles say what they count: PRs merged 24h / open now, Issues clos
   assert.equal(tile(L({ ...b, merged: null }), 'prs').value, 'no data')
   assert.equal(tile(L(b), 'ci').label, 'CI main'); assert.equal(tile(L(b), 'ci').value, 'pass')
 })
+t('2849: the owner-workers usage line shows once in the whole panel, with real hours or the words no hours data', () => {
+  const line = 'owner workers: 0 started, no hours data, unknown of the week (today); 2 started, 1.5 h, 0.8 % of the week (7 days)'
+  const l = L({ ...full, owner_workers: { rows: [], warn: '', usage_line: line } })
+  assert.equal(flat(l).split('owner workers:').length - 1, 1, 'once'); assert.ok(!flat(l).includes('0.0 h'))
+  assert.ok(flat(fold(l, 'usage').body).includes('1.5 h'))
+})
 console.log(`${n} board tests passed`)
 
 // ---- #2413: no row of any issue list is a bare number
