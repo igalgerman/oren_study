@@ -91,3 +91,22 @@ try:
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
+
+# #2730: an issue whose PR waits for the owner's merge-OK is owner-held with NO label on the PR (the runner's hold file)
+r = RH.split([iss(20), iss(21)], [pr(20)], max_core=1, waits=lambda n: n == 20)
+assert r == {"startable": [21], "owner": [20], "core": []}, r
+import runner as _RN
+(_RN.RUNS / "22").mkdir(parents=True, exist_ok=True); (_RN.RUNS / "22" / "merge_ok_hold").write_text("{}")
+assert RH.split([iss(22)], [pr(22)], max_core=1, runner=_RN)["owner"] == [22]       # the default rule reads the real hold file
+# #2730: LANES STARVED counts only startable work: owner-held and core-held issues are not 'ready'
+fake2 = {"open": [{"number": n, "labels": [{"name": "ready-for-agent"}] + [{"name": "core" if n == 31 else "pack"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"} for n in (30, 31, 32)], "prs": [pr(30)]}
+ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
+_rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
+try:
+    assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
+    seen = []; starve.check = lambda st, busy, allowed, ready, now, why, blocking=None: seen.append(ready) or None
+    W.starve_tick(now); assert seen == [1], seen
+finally:
+    W.R._resume_file = _rs; starve.check = _starve_check
+    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+print("ok5")
