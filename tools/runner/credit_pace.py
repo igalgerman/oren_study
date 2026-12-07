@@ -4,7 +4,7 @@ credit_lanes_max (the plan lane count is untouched, #1465); not behind -> one la
 ONE alarm 3 days before expiry with more than 20 percent unspent. Never touches max_budget_usd (per run) or autoreload_off_confirmed.
 Config [credit_review]: credit_day (29: the credit of a month ends on that day, the next cycle starts the day after with the full credit_monthly_usd (200);
 no date or amount to edit each month), credit_grant_usd + credit_grant_date (optional, FIRST cycle only: the real grant when it is not the full amount; ignored
-once that cycle is over), credit_lanes_max (3), console_balance_usd (optional owner note from the console, compared with our own balance). credit_day = 0 with
+once that cycle is over), credit_lanes_max (3), credit_lanes_min (1; #2875: lanes kept open even when the spend is ahead), console_balance_usd (optional owner note from the console, compared with our own balance). credit_day = 0 with
 credit_expires = a date: one fixed credit that expires on that date (then "expired").
 #2005 console note (the owner's console numbers, three keys): console_balance_usd (credits left), console_month_spend_usd (spend this month of the limit credit_monthly_usd)
 and console_note_date (the day he read them). With the date inside the current cycle the balance is the cap min(credits left, limit - month spend) minus the ledger spend
@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 DAY = 86400
-DEFAULTS = {"credit_grant_usd": 0.0, "credit_grant_date": "", "credit_expires": "", "credit_day": 29, "credit_monthly_usd": 200.0, "credit_lanes_max": 3, "console_balance_usd": 0.0,
+DEFAULTS = {"credit_grant_usd": 0.0, "credit_grant_date": "", "credit_expires": "", "credit_day": 29, "credit_monthly_usd": 200.0, "credit_lanes_max": 3, "credit_lanes_min": 1, "console_balance_usd": 0.0,
             "console_month_spend_usd": 0.0, "console_note_date": "", "max_budget_usd": 3.0}
 
 def settings(cfg):
@@ -131,7 +131,7 @@ def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
     info = compute(cfg, runs, now, today); st = _state(runs)
     cap = max(1, int(s["credit_lanes_max"]))
     if info["start"]: _rollover(s, st, info, _rows(runs), today)
-    floor = max(1, min(cap, int(st.get("floor", 1)))); lanes = max(floor, min(cap, int(st.get("lanes", 1))))
+    floor = max(1, min(cap, max(int(st.get("floor", 1)), int(s["credit_lanes_min"])))); lanes = max(floor, min(cap, int(st.get("lanes", 1))))
     lanes = min(cap, lanes + 1) if info["status"] == "behind" else max(floor, lanes - 1)
     day = str(today); extra = 0
     if info["status"] == "behind":
