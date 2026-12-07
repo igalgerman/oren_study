@@ -68,3 +68,26 @@ alarm = [t for ch, t, _ in slack.posts if ch == "CTODOT01" and "NOT DELIVERED" i
 assert len(alarm) == 1, f"the alarm text is posted into the dot channel by the real wiring, once: {slack.posts}"
 assert [1 for r, t in hc if r == "inspector" and "NOT DELIVERED" in t], "and to the inspector pane"
 print("test_dot_delivery wiring OK")
+
+# 7 #2872 a Dot ACK/NACK on a request whose read-back failed = delivered: no retry post, no NOT DELIVERED alarm, no pending left to raise NO ROY ACK
+def dot_says(text, **kw): return {"type": "message", "user": DOT, "channel": CH, "text": text, "ts": "99.1", **kw}
+for verb, tail in (("ACK", ""), ("NACK", " too long")):
+    sl.msgs.clear(); sl.drop = 1; al.clear(); al2.clear(); d = mk(); rid = d.request("answered but not read back"); d.flush()
+    assert d.deliv[rid]["status"] == "NOT VERIFIED"
+    assert d.feed(dot_says(f"ROY {verb} {rid}{tail}")), "the dot's answer is accepted"
+    n = len(sl.msgs); clk[0] += DD.RETRY_S + 1; d.check()
+    assert len(sl.msgs) == n, f"{verb}: no re-post after the dot answered"
+    clk[0] += 3600; d.check(); assert not al and not al2, f"{verb}: no NOT DELIVERED alarm"
+    assert rid not in d.pending, f"{verb}: nothing left pending (no DOT NO ROY ACK)"
+# 8 no read-back and no dot reply still alarms
+sl.msgs.clear(); al.clear(); al2.clear(); d = mk(); rid = d.request("nobody answers"); d.flush()
+clk[0] += DD.RETRY_S + 1; d.check(); assert len(al) == 1 and rid in al[0], "still alarms without any reply"
+print("test_dot_delivery #2872 OK")
+
+# 9 #2872 the verdict names WHICH part differs (number only, never the text)
+import dot_protocol as P
+class RB:
+    def readback(s, c, t, th=None): return {"1": "REQ x: (1/3) aa", "2": "REQ x: (2/3) CHANGED secret words", "3": "REQ x: (3/3) cc"}[t]
+v = P.verify(RB(), "C", ["1", "2", "3"], ["REQ x: (1/3) aa", "REQ x: (2/3) bb", "REQ x: (3/3) cc"])
+assert v.startswith("NOT VERIFIED") and "part 2" in v and "2 of 3 found" in v and "secret" not in v and "bb" not in v, v
+print("test_dot_delivery #2872 verdict OK")
