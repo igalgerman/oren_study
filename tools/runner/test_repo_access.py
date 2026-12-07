@@ -168,3 +168,9 @@ assert m == [] and rep["claude_app"] == "unverified" and rep["cloud_env"] == "un
 seen = []; g = fake([NEW]); A.check_target(NEW, lambda p: (seen.append(p), g(p))[1], installation="all", probe="all")
 assert seen and not any(x.startswith("-") for x in seen)
 print("repo_access target tests ok")
+
+# #2710: `target` with no repo argument prints usage and exits 2 (it used to take the word "target" as the repo)
+import subprocess as _sp, sys as _sys
+_r = _sp.run([_sys.executable, str(os.path.join(os.path.dirname(os.path.abspath(__file__)), "repo_access.py")), "target"], capture_output=True, text=True, timeout=60)
+assert _r.returncode == 2 and "usage" in _r.stdout, (_r.returncode, _r.stdout, _r.stderr)
+print("repo_access target guard ok")

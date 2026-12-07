@@ -101,4 +101,5 @@ rc, out = run_arch(archive_fake()); assert rc == 0 and "MISSING" not in out and 
 rc, out = run_arch(archive_fake(archived=False, private=False, actions=True)); assert rc == 1 and out.count("MISSING") == 3, out
 rc, out = run_arch(archive_fake(actions=True)); assert rc == 1 and out.count("MISSING") == 1 and "no workflow can run" in out, out
 rc, out = run_arch(archive_fake(readable=False)); assert rc == 1 and out.count("UNREADABLE") == 3, out
+assert "infra" in S.REQUIRED_LABELS and "spec" not in S.REQUIRED_LABELS   # #2710
 print("test_game_settings infra ok")
