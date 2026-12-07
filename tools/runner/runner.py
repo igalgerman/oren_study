@@ -1837,7 +1837,8 @@ def assign_where(chosen, local_busy, remote_busy, local_lanes, remote_lanes, gla
         elif glass_ok(i.get("labels", []), glass): out.append((i, "remote" if remote_lanes > 0 else "local"))   # #72: select() gave it the extra express slot: all lanes busy still starts it
     return out
 
-ACCEPT = ("Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
+PROOF_LINE = ("Before the push (#2671): list every Acceptance point with the test or file that proves it; a point with no proof is not done. ")
+ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every point, with the tests it names) and nothing in its `Out of scope` (#186). "
           "New tests: add the test to an existing suite unless a new one is clearly needed; give it a budget line in oren2/tests/budget.txt (#187). "
           "Before RESULT: DONE (#1591): list every Acceptance point with its proof (the test or file that shows it) in the PR body, and check that each new test is really called by CI "
           "(a python test matches tools/runner/test_*.py or tools/test_*.py; a game suite is in the SUITES list of oren2/tests/run.sh). "
@@ -3759,7 +3760,7 @@ def remote_fix_prompt(n, review_text, br=None):
     return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
             f"`{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
-            "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line:\n---\n"
+            "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE + "A reviewer point about a missed Acceptance point is fixed only when its proof is named:\n---\n"
             + review_text[-6000:] + "\n---" + TOKEN_NOTE)
 
 @staged("fix")
