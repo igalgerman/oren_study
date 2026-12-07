@@ -79,11 +79,11 @@ async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method
  return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
 /* GET /pair: the parent's page (once per device). Parent-facing Hebrew, no kid screen links here. */
 const PAIR=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>חיבור מכשיר</title>
-<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222}main{max-width:420px;margin:auto}h1{font-size:22px}label{display:block;margin:14px 0 4px;font-size:17px}input,select{width:100%;box-sizing:border-box;font-size:20px;padding:10px;border:1px solid #bbb;border-radius:10px;background:#fff}input{letter-spacing:3px;direction:ltr;text-align:center}button{margin-top:18px;width:100%;font-size:20px;border:0;border-radius:12px;background:#3a8fc4;color:#fff;padding:12px;cursor:pointer}#m{min-height:24px;font-size:17px}</style>
+<style>body{font-family:system-ui,Arial;margin:0;padding:16px;background:#f6f2e8;color:#222}main{max-width:420px;margin:auto}h1{font-size:22px}label{display:block;margin:14px 0 4px;font-size:17px}input,select{width:100%;box-sizing:border-box;font-size:20px;padding:10px;border:1px solid #bbb;border-radius:10px;background:#fff}input{letter-spacing:3px;direction:ltr;text-align:center}button{margin-top:18px;width:100%;font-size:20px;border:0;border-radius:12px;background:#3a8fc4;color:#fff;padding:12px;cursor:pointer}#m{min-height:24px;font-size:17px}#bk{font-size:16px;color:#3a8fc4}</style>
 <main><h1>חיבור המכשיר למשחק</h1><p>פעם אחת בכל מכשיר: מקלידים את קוד המשפחה ובוחרים שם למכשיר.</p>
 <form id="f"><label for="c">קוד המשפחה</label><input id="c" inputmode="numeric" autocomplete="off" required>
 <label for="n">שם המכשיר</label><select id="n"><option>טאבלט</option><option>מחשב</option><option>טלפון</option><option>מכשיר אחר</option></select>
-<button>חיבור</button></form><p id="m" role="status"></p></main>
+<button>חיבור</button></form><p id="m" role="status"></p><p><a id="bk" href="/">חזרה למשחק</a></p></main>
 <script>document.getElementById('f').onsubmit=async e=>{e.preventDefault();const m=document.getElementById('m');m.textContent='מתחבר...';let r=null;
 try{r=await fetch('/api/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:document.getElementById('c').value,label:document.getElementById('n').value})});}catch(x){}
 if(r&&r.ok){m.textContent='המכשיר מחובר. המשחק נפתח...';setTimeout(()=>{location.href='/';},1200);}
