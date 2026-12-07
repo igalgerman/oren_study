@@ -251,7 +251,9 @@ const RUN_PILL = { running: ['running', 'run'], review: ['in review', 'run'], ci
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
 function runningOf(b) {
   const r = b.running
+  const ow = b.owner_workers && Array.isArray(b.owner_workers.rows) ? b.owner_workers.rows.filter(x => x.state !== 'merged' && x.state !== 'closed') : []   // #2654: owner workers: own rows, not lanes
   if (!Array.isArray(r)) return { title: 'Running now', rows: [], more: '', note: 'No data about running tasks.', tone: 'unknown' }
+  if (!r.length && ow.length) return { title: 'Running now', rows: ow.map(x => ({ text: `${x.name} #${x.issue}`, pill: pill(x.state === 'parked' ? 'parked' : 'owner task', x.state === 'parked' ? 'quiet' : 'run'), url: link(x.pr && x.pr.url) })), more: '', note: '', tone: 'plain' }
   if (!r.length) return { title: 'Running now', rows: [], more: '', note: 'Nothing is running right now.', tone: 'mute' }
   const rows = r.slice(0, 6).map(x => {
     const m = RUN_PILL[x.state] || ['running', 'run']

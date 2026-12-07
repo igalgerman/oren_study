@@ -83,13 +83,16 @@ def usage(rows, since=None, lane_week_pct=None):
     rs = [r for r in rows if not since or r["start"] >= since]
     known = [_num(r.get("week_pct")) for r in rs]; known = [x for x in known if x is not None]
     hrs = [h for h in (_hours(r["start"], r["end"]) for r in rs if r["end"] != "-") if h is not None]
-    out = {"started": len(rs), "hours": round(sum(hrs), 2), "week_pct": round(sum(known), 2) if known else None, "unknown_runs": len(rs) - len(known)}
+    tk = [_num(r.get("tokens")) for r in rs]; tk = [x for x in tk if x is not None]       # #2654: the tracker's real tokens (filled by fill_usage), never a guess
+    out = {"started": len(rs), "hours": round(sum(hrs), 2), "week_pct": round(sum(known), 2) if known else None, "unknown_runs": len(rs) - len(known),
+           "tokens": round(sum(tk)) if tk else None}
     if known and lane_week_pct is not None: out["lanes_week_pct"] = lane_week_pct
     return out
 
 def usage_text(u):
     wp = "unknown" if u["week_pct"] is None else f"{u['week_pct']} %"
     s = f"owner workers: {u['started']} started, {u['hours']} h, {wp} of the week"
+    if u.get("tokens") is not None: s += f", {u['tokens']} tokens"
     if u["unknown_runs"]: s += f" ({u['unknown_runs']} run(s) without usage numbers)"
     if u.get("lanes_week_pct") is not None: s += f"; normal lanes {u['lanes_week_pct']} %"
     return s
@@ -120,6 +123,120 @@ def state_line(workers):
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
     return [{"kind": "owner-worker", "name": term_name(w["issue"]), "issue": w["issue"], "where": w.get("where", "local"), "pr": w.get("pr"), "state": w.get("state", "running")} for w in workers]
+
+# ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
+def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
+
+def workers_of(gh):
+    """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
+    state: running | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
+    gh = gh or {}; out = []
+    for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
+        ls = _names(i)
+        if "owner-worker" not in ls: continue
+        n = i.get("number")
+        prs = [p for p in gh.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)\bfixes\s+(\S*#)?{n}\b", str(p.get("body") or ""))]
+        pr = next((p for p in prs if str(p.get("state", "")).upper() == "OPEN"), prs[0] if prs else None)
+        done = str(i.get("state", "OPEN")).upper() == "CLOSED"
+        merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
+        st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
+    return sorted(out, key=lambda w: w["issue"] or 0)
+
+IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
+def reconcile(workers, terminals, now, idle_s=IDLE_S):
+    """Alarms for the workers that are not moving: parked (issue waits), stale (local, the herdr tab is gone), idle (tab idle over idle_s).
+    terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed."""
+    out = []
+    for w in workers:
+        if w["state"] in ("merged", "closed"): continue
+        n, name = w["issue"], term_name(w["issue"])
+        if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
+        if w.get("where") != "local" or terminals is None: continue
+        t = (terminals or {}).get(name)
+        if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone (stale: close the issue or restart the worker)"})
+        elif str(t.get("status")) in ("idle", "done") and float(t.get("idle_s") or 0) >= idle_s:
+            out.append({"issue": n, "kind": "idle", "text": f"owner worker #{n} has been idle for {int(float(t.get('idle_s') or 0) // 60)} min with its issue open"})
+    return out
+
+def fill_usage(table, path=None):
+    """Put the usage tracker's real numbers (usage_by_entity rows named owner-task-<issue>, UE.classify) into the log line of that run: tokens and week_pct,
+    only where the table knows them (unknown stays 'unknown'); week_pct keeps the larger value (the table is a rolling 24 h). -> how many lines changed."""
+    p = Path(path or RUNS / LOG)
+    try: lines = p.read_text(encoding="utf-8").splitlines()
+    except OSError: return 0
+    by = {}
+    for r in (table or {}).get("rows") or []:
+        m = re.fullmatch(r"owner-task-(\d+)", str(r.get("entity") or ""))
+        if m:
+            a = by.setdefault(int(m.group(1)), {"tokens": 0.0, "week_pct": None})
+            a["tokens"] += float(r.get("tokens") or 0)
+            if r.get("week_pct") is not None: a["week_pct"] = (a["week_pct"] or 0.0) + float(r["week_pct"])
+    n, out = 0, []
+    for ln in lines:
+        m = re.search(r"\| issue=#(\d+) \|", ln); a = by.get(int(m.group(1))) if m else None
+        if a:
+            new = ln
+            tk = re.search(r" tokens=(\d+)", new)
+            if a["tokens"] > 0 and (not tk or int(tk.group(1)) != round(a["tokens"])):
+                new = re.sub(r" tokens=\d+", "", new) + f" tokens={round(a['tokens'])}"
+            wp = re.search(r"week_pct=(\S+)", new)
+            if a["week_pct"] is not None and (wp is None or _num(wp.group(1)) is None or a["week_pct"] > _num(wp.group(1))):
+                new = re.sub(r"week_pct=\S+", f"week_pct={a['week_pct']:g}", new)
+            if new != ln: ln = new; n += 1
+        out.append(ln)
+    if n:
+        try: p.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+        except OSError: return 0
+    return n
+
+def _save(runs, d):
+    try:
+        Path(runs).mkdir(parents=True, exist_ok=True); (Path(runs) / "owner_task.json").write_text(json.dumps(d), encoding="utf-8")
+    except OSError: pass
+
+def _load(runs):
+    try: d = json.loads((Path(runs) / "owner_task.json").read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def governor_tick(now, usage_json, hist, runs=None, alarm=None, today=None, workers=None, alarms=()):
+    """The governor's view of the owner workers (watchdog, every minute). The week meter already includes what the workers burn; this splits it:
+    workers_burn = their week % since `today` 00:00 (default: 24 h back) / 24 h from the log (known values only, never more than the whole burn),
+    lanes_burn = the rest. projection() puts them together, warn() gives ONE warning per crossing: alarm('OWNER-WORKER-BURN', 'owner_task', text)
+    (alerts.py: panel, inspector, Slack). Only warns, changes no lane. Keeps .runs/owner_task.json for the panel, the orchestrator state and the health report:
+    warn, basis, day/week usage sums, the workers, their panel rows, state line and alarms. -> the saved dict."""
+    runs = Path(runs or RUNS)
+    import pace
+    wk, reset = pace.week_of(usage_json)
+    st = _load(runs); d = {"at": now, "warn": "", "basis": st.get("basis", ""), "state": st.get("state") or {}}
+    try: rows = parse_log((runs / LOG).read_text(encoding="utf-8")) if (runs / LOG).exists() else []
+    except OSError: rows = []
+    day0 = (today or time.strftime("%Y-%m-%d", time.localtime(now - 86400))) + " 00:00"
+    d["usage_day"] = usage(rows, time.strftime("%Y-%m-%d 00:00", time.localtime(now)) if today is None else day0)
+    d["usage_week"] = usage(rows, time.strftime("%Y-%m-%d 00:00", time.localtime(now - 6 * 86400)) if today is None else "0000")
+    ws = list(workers or [])
+    d["workers"], d["state_line"], d["panel_rows"] = ws, state_line(ws), panel_rows(ws)
+    d["alarms"] = list(alarms)
+    pts = sorted((h["at"], h["week"]) for h in hist or [] if isinstance(h.get("week"), (int, float)) and h.get("at") is not None)
+    known = [x for x in (_num(r.get("week_pct")) for r in rows if r["start"] >= day0) if x is not None]
+    if wk is not None and reset and reset > now and len(pts) >= 2 and pts[-1][0] > pts[0][0] and known:
+        hours = (pts[-1][0] - pts[0][0]) / 3600
+        total = max(0.0, (pts[-1][1] - pts[0][1]) / hours)           # the whole week burn per hour (workers included)
+        wb = min(total, sum(known) / 24.0)
+        left = (reset - now) / 3600
+        proj, basis = projection(wk, total - wb, left, wb)
+        base, _ = projection(wk, total - wb, left, 0.0)
+        text, ws_state = warn(proj, base, st.get("warn_state"))
+        d["warn_state"], d["basis"], d["projected"] = ws_state, basis, round(proj, 1)
+        if text:
+            d["warn"] = text
+            if alarm:
+                try: alarm("OWNER-WORKER-BURN", "owner_task", text + " Basis: " + basis)
+                except Exception: pass
+        elif ws_state.get("warned"): d["warn"] = st.get("warn", "")      # still over: the panel keeps showing the one warning
+    else: d["warn_state"] = st.get("warn_state") or {}
+    _save(runs, d)
+    return d
 
 def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None):
     """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc. Returns (ok, one-line answer). The one line names the terminal or the link."""
