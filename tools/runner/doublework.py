@@ -19,12 +19,16 @@ def fresh_branch(branches, n, now, epoch, hours=FRESH_H):
         if is_issue_branch(name, n) and t > 0 and now - t <= hours * 3600: return name
     return ""
 
-def live_session(comments, now, current_run, state_from, epoch, hours=FRESH_H):
-    """Pure: the issue comments (gh JSON) -> True when this run has no RESULT/QUESTION line yet and its newest comment is
-    younger than `hours` h (a session that died long ago is not live)."""
+LIVE_MIN = 20   # #2751: a cloud session with no comment for this long is stale (never hold an issue for hours)
+REFUSED = "Runner: cloud start refused"
+
+def live_session(comments, now, current_run, state_from, epoch, hours=LIVE_MIN / 60):
+    """Pure: the issue comments (gh JSON) -> True when this run has no RESULT/QUESTION line yet, the start was not refused
+    (#2751: the refusal comment ends the run) and its newest comment is younger than `hours` h (default 20 min: older = stale)."""
     cur = current_run(comments)
     if not cur or not (cur[0].get("body") or "").startswith("Runner: started ("): return False
     if state_from([c.get("body", "") for c in cur], None)["state"] != "working": return False
+    if any((c.get("body") or "").startswith(REFUSED) for c in cur): return False
     t = max((epoch(c.get("createdAt", "")) for c in cur), default=0)
     return t > 0 and now - t <= hours * 3600
 
