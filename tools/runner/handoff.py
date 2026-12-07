@@ -258,12 +258,12 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False):
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why=""):
     """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
     #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions).
     #1383 hard (over the hard size): handoff_every_h does not hold it; only the short hard_gap_h (config) does, so it cannot loop."""
     if tokens is None or tokens < threshold: return "context not long"
-    if disabled: return "auto refresh off after 2 failures"
+    if disabled and not hard: return "auto refresh off after 2 failures" + (f" (last: {fail_why})" if fail_why else "")      # #2831: over the hard size the backoff alone holds it (a disabled refresh left a 244k session for hours)
     if retry_in_s > 0: return "backoff after a failed handoff"
     if not never_idle:      # #1654 never_idle: over the limit, still working, the handoff was asked for and saved, the owner quiet: no turn end will come, so the turn-end checks do not apply
         if status not in ("done", "idle"): return f"status {status}"
@@ -463,7 +463,7 @@ def _tick(d):
         if hard and never_on and ep.get("sent_at") and stt.get("state") == "working":      # #2098: over the hard cap and still busy: HANDOFF NOW went out, a short wait later it is restarted mid-turn (owner active or not)
             never_idle = now - ep["sent_at"] >= never_wait; nsent = ep["sent_at"]
         why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle)
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""))
         told_now = False
         if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
             sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
@@ -507,16 +507,17 @@ def _tick(d):
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1
+        a["last_fail"] = str(line or "no output")[:120]      # #2831: why the last failure happened, shown in the log and the alarm
         a["retry_at"] = now + BACKOFF_H[min(a["fails"] - 1, len(BACKOFF_H) - 1)] * 3600
         if a["fails"] >= MAX_FAILS and not a.get("disabled"):
             a["disabled"], a["disabled_at"] = True, now
-            d["tell"]("orchestrator" if role == "inspector" else "inspector", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row; off until `python tools/runner/recover.py refresh {role}` works")
+            d["tell"]("orchestrator" if role == "inspector" else "inspector", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); off until `python tools/runner/recover.py refresh {role}` works")
         msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
         event(sf.parent, now, role, "deferred", why=(line or "busy")[:80])
     else:
-        a.pop("fails", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
+        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
