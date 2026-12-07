@@ -762,6 +762,7 @@ def restart_self():
     """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits).
     The child gets no BOOT_ENV (it would keep the OLD boot head and restart every 5 min); the lock is taken back if the spawn fails."""
     import mainsync
+    __import__("testguard").popen("watchdog.restart_self")   # #2802: before the lock is freed
     lock = R.FileLock("watchdog", note="watchdog loop")
     try:
         lock.__exit__()

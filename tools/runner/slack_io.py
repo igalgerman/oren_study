@@ -100,6 +100,7 @@ def bridge_p0_open():
     except Exception: return False
 
 def api(method, token, **params):
+    __import__("testguard").http("slack api " + method)   # #2802
     form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
     req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
     try:
@@ -301,6 +302,7 @@ def detach_flags(os_name=None):
 
 def spawn_detached(cmd, out, cwd=None, os_name=None):
     """#2047: start `cmd` so it is NOT a child of this process's job / session (list args, no shell). -> the Popen."""
+    __import__("testguard").popen("detached process")   # #2802
     flags, fallback = detach_flags(os_name)
     kw = {} if (os_name or os.name) == "nt" else {"start_new_session": True}
     try: return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd, creationflags=flags, **kw)
