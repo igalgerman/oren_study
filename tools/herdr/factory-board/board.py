@@ -259,17 +259,24 @@ def view_stale(runs, app_home=None):
     except OSError: return ""
     return f"VIEW OLD (board): the installed Factory panel differs from the repo ({', '.join(old)}); run: sh tools/herdr/factory-board/install.sh" if old else ""
 
-def _runner_only(ev, gh_issues):
-    """#2786: times of the runner's `merged` events (no PR number) whose PR is not in the cache list nor in a numbered event: stats.merge_events never writes
-    a second, numbered event for those, so without this they vanish once the PR leaves the cache's last-100."""
+def _list_floor(gh):
+    """The cache holds the 100 most recently UPDATED PRs: every PR merged after the oldest update in it is in it. -> that time, or None (list complete or unknown)."""
+    if not gh or gh.get("prs_complete") is not False: return None
+    ups = [t for t in (_epoch(p.get("updatedAt")) for p in gh.get("prs") or []) if t]
+    return min(ups) if ups else None
+
+def _runner_only(ev, gh_issues, floor):
+    """#2786: times of the runner's `merged` events (no PR number) older than the cache list reaches: stats.merge_events never writes a second, numbered
+    event for those, so without this they vanish once the PR leaves the list. One whose PR is still listed or numbered (same issue, 6 h) is not counted twice."""
+    if floor is None: return []
     known = list(gh_issues) + [(e.get("issue"), _epoch(e.get("merged_at"))) for e in ev if e.get("event") == "merged" and "pr" in e]
     out = []
-    for e in sorted((e for e in ev if e.get("event") == "merged" and "pr" not in e and isinstance(e.get("issue"), int) and e["issue"] > 0), key=lambda e: e["ts"]):
-        if not any(n == e["issue"] and t and abs(t - e["ts"]) <= 600 for n, t in known):
+    for e in sorted((e for e in ev if e.get("event") == "merged" and "pr" not in e and isinstance(e.get("issue"), int) and e["issue"] > 0 and e["ts"] < floor), key=lambda e: e["ts"]):
+        if not any(n == e["issue"] and t and abs(t - e["ts"]) <= 6 * 3600 for n, t in known):
             out.append(e["ts"]); known.append((e["issue"], e["ts"]))
     return out
 
-def _today(runs, gh_merged, now, gh_issues=()):
+def _today(runs, gh_merged, now, gh_issues=(), floor=None):
     """#1233: {merged, started, blocked, tests_failed}, each [today, yesterday] by ISRAEL calendar day. gh_merged = {PR key: merge time} of the gh cache
     (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl (None
     when the file is missing)."""
@@ -291,7 +298,7 @@ def _today(runs, gh_merged, now, gh_issues=()):
         for e in ev or []:
             at = _epoch(e.get("merged_at")) if e.get("event") == "merged" and isinstance(e.get("pr"), int) else None
             if at: every.setdefault(e["pr"], at)
-        merged = pair(list(every.values()) + _runner_only(ev or [], gh_issues))
+        merged = pair(list(every.values()) + _runner_only(ev or [], gh_issues, floor))
     out = {"merged": merged, "started": of("start"), "blocked": of("blocked"), "tests_failed": of("test_fail")}
     return out if any(v is not None for v in out.values()) else None
 
@@ -712,7 +719,7 @@ def build(runs, now=None, alive=None, windows=None):
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
             "projects": proj_rows,
-            "today": _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")]),
+            "today": _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh)),
             "credit": _credit(runs, now),
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}

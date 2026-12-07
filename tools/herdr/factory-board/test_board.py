@@ -910,10 +910,14 @@ class Pace2786(unittest.TestCase):
     def test_runner_merges_without_a_pr_number_are_counted_once(self):
         day = B._midnight(NOW)
         utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(day + 100))
-        d = mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 1, "state": "MERGED", "mergedAt": utc, "headRefName": "lane/5", "labels": []}]}})
+        up = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(day + 1000))
+        gh = {"ts": NOW, "prs_complete": False, "prs": [{"number": 1, "state": "MERGED", "mergedAt": utc, "updatedAt": up, "headRefName": "lane/5", "labels": []}]}
+        d = mk({"gh_cache.json": gh})
         ev = lambda n, t: json.dumps({"ts": t, "issue": n, "event": "merged"})
         (d / "stats.jsonl").write_text("\n".join([ev(5, day + 130), ev(6, day + 200), ev(6, day + 210), ev(7, day - 50)]), encoding="utf-8")
         self.assertEqual(B.build(d, NOW)["today"]["merged"], [2, 1])
+        gh["prs_complete"] = True; (d / "gh_cache.json").write_text(json.dumps(gh), encoding="utf-8")
+        self.assertEqual(B.build(d, NOW)["today"]["merged"], [1, 0])   # the list has every PR: the unnumbered events add nothing
 
     def test_ready_and_held_and_a_slow_loop_keeps_its_numbers(self):
         issue = lambda n: {"number": n, "title": "t", "labels": [{"name": "ready-for-agent"}]}
