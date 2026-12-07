@@ -3,7 +3,7 @@
 not reachable (hc send fails) or state error/approval/frozen in .runs/control_health.json (#890) -> a short Hebrew owner push
 (owner_push.py: console notice, else the phone push; silent for info, #896) + the inspector (hc send, when it is up) and the alarm stays in the NEEDS-ATTENTION list.
 The push text names only the rule and a sanitised subject, never issue titles or screen text. State: .runs/alerts.json."""
-import json, re, time
+import json, re, sys, time
 import runner as R
 
 BAD_STATES = ("error", "approval", "frozen")
@@ -89,7 +89,7 @@ def push_text(rule, subject, count, since):
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
                 tell=None, inspector=None, push=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None):
-    """-> 'told' | 'suppressed' | 'fallback' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, push(text, silent) are injectable (tests)."""
+    """-> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule, #1587) | 'notice' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, push(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now
     key = f"{rule}|{subject}"
     if own_usage(rule, subject): return "dropped"
@@ -102,8 +102,9 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
     if rule in INSPECTOR_ONLY:     # #1587: never wakes the orchestrator
         _save(st, path)
-        try: (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)
-        except Exception: pass
+        try: rc = (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text + suffix)
+        except Exception as e: rc = f"{type(e).__name__}: {e}"
+        if rc not in (0, None): print(f"[alerts] #2709: inspector send of {rule} failed: {str(rc)[:160]}", file=sys.stderr)
         return "inspector"
     tell = tell or (lambda t: R.hc("send", "orchestrator", t, timeout=30)[0])
     inspector = inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0])

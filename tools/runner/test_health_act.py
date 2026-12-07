@@ -214,17 +214,23 @@ assert A.ago_he(0) == "פחות מדקה" and A.ago_he(5 * M) == "5 דקות" an
 # push: only when the card changed (or 10 min), with the push key, never a failing push stops the tick; off unless the config says so
 posts = []
 def fake_http(method, url, key, body=None): posts.append((method, url, key, body)); return 200, {}
+REPO = "o/r"
 cs = {}; conf = {"url": "https://x.example", "push_key": "K"}
 assert A.push_card(c, T0, cs, conf, fake_http, enabled=False) is None and posts == [], "off by default (the Worker side is #888 part A)"
-assert A.push_card(c, T0, cs, conf, fake_http, enabled=True) is True and posts[0][1] == "https://x.example/api/console/state" and posts[0][2] == "K"
+assert A.push_card(c, T0, cs, conf, fake_http, enabled=True, repo=REPO) is True and posts[0][1] == "https://x.example/api/console/state" and posts[0][2] == "K"
 # #1726: the Worker reads the card from `state` (not `json`), checks `repo` as owner/name, and sets the push time itself (no `at`)
 assert posts[0][3]["project"] == "health" and posts[0][3]["state"]["word"] == c["word"] and "json" not in posts[0][3] and "at" not in posts[0][3] and len(json.dumps(posts[0][3], ensure_ascii=False).encode("utf-8")) <= 11 * 1024
 assert re.fullmatch(r"[\w.-]+/[\w.-]+", posts[0][3]["repo"]), "the Worker refuses a push without an owner/name repo: %r" % posts[0][3]["repo"]
-A.push_card({**c, "at": T0 + 60}, T0 + 60, cs, conf, fake_http, enabled=True); assert len(posts) == 1, "unchanged = no push (the time field is not a change)"
-A.push_card({**c, "at": T0 + 601}, T0 + 601, cs, conf, fake_http, enabled=True); assert len(posts) == 2, "at least every 10 min"
-A.push_card({**c, "word": "הכל תקין", "at": T0 + 700}, T0 + 700, cs, conf, lambda *a, **k: (500, {}), enabled=True)
-assert A.push_card({**c, "word": "הכל תקין", "at": T0 + 701}, T0 + 701, cs, conf, fake_http, enabled=True) is True and len(posts) == 3, "a failed push is retried"
-assert A.push_card(c, T0, {}, None, fake_http, enabled=True) is None, "no console config = nothing"
+A.push_card({**c, "at": T0 + 60}, T0 + 60, cs, conf, fake_http, enabled=True, repo=REPO); assert len(posts) == 1, "unchanged = no push (the time field is not a change)"
+A.push_card({**c, "at": T0 + 601}, T0 + 601, cs, conf, fake_http, enabled=True, repo=REPO); assert len(posts) == 2, "at least every 10 min"
+A.push_card({**c, "word": "הכל תקין", "at": T0 + 700}, T0 + 700, cs, conf, lambda *a, **k: (500, {}), enabled=True, repo=REPO)
+assert A.push_card({**c, "word": "הכל תקין", "at": T0 + 701}, T0 + 701, cs, conf, fake_http, enabled=True, repo=REPO) is True and len(posts) == 3, "a failed push is retried"
+assert A.push_card(c, T0, {}, None, fake_http, enabled=True, repo=REPO) is None, "no console config = nothing"
+# #2709: no real repo = no push (no health/health fallback); the push goes through console_state.post
+assert A.push_card(c, T0 + 5000, {}, conf, fake_http, enabled=True) is None and A.push_card(c, T0 + 5000, {}, conf, fake_http, enabled=True, repo="bad repo") is None and len(posts) == 3
+seen = []; _post = A.CS.post; A.CS.post = lambda conf_, body, http_: (seen.append(body), (200, {}))[1]
+try: assert A.push_card(c, T0 + 6000, {}, conf, fake_http, enabled=True, repo=REPO) is True and len(seen) == 1 and seen[0]["repo"] == REPO and len(posts) == 3, seen
+finally: A.CS.post = _post
 # daily line (08:00 Israel), once a day; the text on fixtures
 rd = Path(tempfile.mkdtemp(prefix="hdl-"))
 roll = [{"hour": T0 - 30 * HR - i * HR, "id": "T1", "p50": 2.0, "p95": 2.0, "min": 2, "max": 2, "n": 12} for i in range(5)] + [{"hour": T0 - i * HR, "id": "T1", "p50": 3.0, "p95": 3.0, "min": 3, "max": 3, "n": 12} for i in range(5)]
