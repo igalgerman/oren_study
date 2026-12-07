@@ -117,6 +117,7 @@ STATE_FILES = {
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
     "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "conflicts.json": lambda: m("conflicts")._load(RUNS / "conflicts.json"),
+    "name_redo.json": lambda: m("name_redo")._load(RUNS / "name_redo.json"),   # #2660
     "deploy_watch.json": lambda: m("deploy_watch")._load(RUNS / "deploy_watch.json"),
     "disk_check.json": lambda: m("diskwatch")._load(RUNS / "disk_check.json"),
     "api_credit.json": call("api_credit", "_load"),

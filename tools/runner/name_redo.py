@@ -43,7 +43,7 @@ def redo_prompt(p, branch):
     return (f"Redo of PR #{n} (#2660). Its name-check is red: some commit of its branch holds the kid's real name. Do NOT read, print or quote the name anywhere "
             f"(no comment, commit message, branch name or log). Steps: 1) `git fetch origin main pull/{n}/head`; 2) `git checkout -b {branch} origin/main`; "
             f"3) apply the PR's final diff as ONE commit (`git diff origin/main...FETCH_HEAD | git apply`, then `git add -A`), message 'Redo of #{n}'; if the final diff itself holds the name, remove it; "
-            f"4) run `python3 tools/name_guard.py origin/main..HEAD` until it passes; rebuild with `python3 build_talents.py` in oren2/ when the PR touched the game; "
+            f"4) run `python3 tools/name_guard.py origin/main..HEAD` until it passes; rebuild with `python3 build_talents.py` in oren2/ when the PR touched the game; "   # game-tree-ok (#2660): prompt text for a cloud session, reads nothing
             f"5) push `{branch}`, open a PR to main whose body starts with 'Redo of #{n}' and keeps the old body's `Fixes` lines (never the name); "
             f"6) close PR #{n} with a comment linking the new PR (`gh pr close {n} --comment ...`). Never merge. Post RESULT: DONE <new PR url> on the issue.")
 
