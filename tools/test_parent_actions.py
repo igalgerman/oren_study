@@ -341,4 +341,74 @@ for rid in ("c7", "c8"):
     assert "secret-topic-zz" not in repr(s["set"]["rcpt"][rid]) and "37" not in repr(s["set"]["rcpt"][rid])
 print("ok device receipts")
 
+# ================= #2799 TEST-only Dot entry: pause_today / resume_today, no one-time code, TEST profile only ==========
+def fresh_test_save():
+    s = fresh(); s["profile"] = PA.TEST_PROFILE
+    PA.dot_test_grant(s)
+    return s
+
+
+def dot_call(action, rid, s, now, profile=PA.TEST_PROFILE, **kw):
+    return PA.dot_test_call(req(action, id=rid, **kw), profile, s, DAY, now)
+
+
+# pause -> device pulls -> applied; resume -> applied; the previous TEST state comes back exactly; no code anywhere
+s = fresh_test_save(); s["set"]["lim"]["today"] = {"d": DAY, "min": 99}; before = snap(s)["set"]["lim"]
+rc = dot_call("pause_today", "t1", s, 10)
+assert rc == {"id": "t1", "action": "pause_today", "state": "sent", "reason": "ok"}, rc
+assert s["set"]["lim"] == before                       # nothing changes until the device takes it
+PA.kid_pull(s, DAY, now=11)
+assert PA.receipt(s, "t1") == {"id": "t1", "action": "pause_today", "state": "applied"}
+assert s["set"]["lim"]["today"] == {"d": DAY, "min": 7}
+assert dot_call("resume_today", "t2", s, 20)["state"] == "sent"
+PA.kid_pull(s, DAY, now=21)
+assert PA.receipt(s, "t2") == {"id": "t2", "action": "resume_today", "state": "applied"}
+assert s["set"]["lim"] == before, "previous TEST state restored exactly"
+assert [(x["kind"], x["id"]) for x in s["set"]["audit"] if x["kind"] in ("dot_test", "send")] == [("send", "t1"), ("dot_test", "t1"), ("send", "t2"), ("dot_test", "t2")]   # one dot_test line per call (+ the queue's send line)
+for line in s["set"]["audit"]:
+    assert set(line) <= {"kind", "id", "action", "ok", "reason", "t"}, line
+
+# any other action is refused, with an audit line, nothing queued or changed
+for act in ["send_message", "pause_timed", "next_by_topic", "grant_minutes", "rm_all", "PAUSE_TODAY", None, 5]:
+    s = fresh_test_save(); before = snap(s)["set"]["lim"]
+    rc = dot_call(act, "x1", s, 1)
+    assert rc["state"] == "refused" and rc["reason"] in ("unknown_action", "not_enabled", "bad_request"), (act, rc)
+    assert s["set"]["lim"] == before and not s["set"].get("cmd"), act
+    assert s["set"]["audit"][-1]["ok"] is False and s["set"]["audit"][-1]["kind"] == "dot_test"
+# any other profile, and a save that is not the TEST save (the family save), is refused and left byte-identical
+for prof in ["family", "prod", "", None, "TEST", ["test"]]:
+    s = fresh_test_save(); before = snap(s)
+    rc = dot_call("pause_today", "x2", s, 1, profile=prof)
+    assert rc["state"] == "refused" and rc["reason"] == "profile_not_test", (prof, rc)
+    assert s == before, prof
+fam = fresh(); before = snap(fam)
+rc = dot_call("pause_today", "x3", fam, 1)
+assert rc["state"] == "refused" and rc["reason"] == "not_test_save" and fam == before, rc
+# unverified owner / target and replay stay refused (same validator as every route)
+s = fresh_test_save()
+assert dot_call("pause_today", "x4", s, 1, owner="someone-else")["reason"] == "owner_not_verified"
+assert dot_call("pause_today", "x5", s, 1)["state"] == "sent"
+assert dot_call("pause_today", "x5", s, 2)["reason"] == "replay"
+# access can be revoked: both actions are refused, nothing queued; granting again works
+s = fresh_test_save(); PA.dot_test_revoke(s); before = snap(s)["set"]["lim"]
+for act, rid in (("pause_today", "v1"), ("resume_today", "v2")):
+    rc = dot_call(act, rid, s, 1)
+    assert rc["state"] == "refused" and rc["reason"] == "access_revoked", rc
+assert s["set"]["lim"] == before and not s["set"].get("cmd")
+PA.dot_test_grant(s)
+assert dot_call("pause_today", "v3", s, 2)["state"] == "sent"
+# a fresh TEST save with access never granted is refused too (revoked is the default)
+s = fresh(); s["profile"] = PA.TEST_PROFILE
+assert dot_call("pause_today", "v4", s, 1)["reason"] == "access_revoked"
+# the old one-time-code route and every other action keep their rules: dot_run still needs the code, other actions still need confirm
+s = fresh()
+assert PA.dot_run(req("pause_today"), s, DAY, 1, {})["reason"] == "code_required"
+assert PA.send(req("next_by_topic", {"topic": "add"}, id="k1"), s, now=1)["reason"] == "confirm_required"
+# offline device: expired, never runs late
+s = fresh_test_save(); before = snap(s)["set"]["lim"]
+dot_call("pause_today", "o1", s, 0)
+PA.kid_pull(s, DAY, now=PA.CMD_TTL + 5)
+assert PA.receipt(s, "o1")["state"] == "expired" and s["set"]["lim"] == before
+print("ok #2799 TEST-only Dot entry")
+
 print("ALL OK")

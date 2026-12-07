@@ -113,3 +113,14 @@ for e in R.load_registry():
 tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
 assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
 print("ok #2547 owner_run")
+
+# #2799: a 'standing' script (use-only-when-you-want-to tool) is registered but never pending: not checked, not run, not asked, not alarmed
+t, sd, root, home = setup(); reg = R.load_registry(sd / "registry.json")
+(sd / "7_tool.py").write_text("print(1)\n")
+reg7 = reg + [{"id": "7", "file": "7_tool.py", "status": "standing", "kind": "owner-only", "reason": "settings"}]
+(sd / "registry.json").write_text(json.dumps({"scripts": reg7}))
+assert R.problems(reg7, sd) == []
+assert "7" not in [e["id"] for e in R.effective(reg7, {}) if e["status"] == "pending"]
+assert "7" not in [e["id"] for e in R.stale_pending(reg7, {}, T0 + 10 * 86400)]
+rc, asked, ran = go(t, sd, root, home)
+assert all("7_tool.py" not in str(r) for r in ran) and all("7" not in a.split("apply ")[-1].split(" in this")[0].split(", ") for a in asked if "Step 2" in a), (asked, ran)
