@@ -6213,9 +6213,10 @@ let curTab='day',openSec=null;
 /* on the website there is nothing to approve: no permissions section (G8: hide empty sections) */
 const permNone=()=>!!window.__site&&!(window.claude&&window.claude.use);
 const exitParent=()=>{parentOn=false;O.showMap();};
+let lastTab=null;/* #2706 the same tab drawn again (a toggle tap) keeps the scroll place */
 function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(dl&&!dl.hidden)dl.hidden=true;if(!parentOn)return login(()=>panel(tab));
   tab=ALIAS[tab]||tab;if(tab&&FN[tab]){openSec=tab;curTab='more';}else if(tab){curTab=tab==='more'?'more':'day';if(tab!=='more')openSec=null;}
-  const sy=$('#screens').scrollTop;O.setScreen('sPar','valley',exitParent);O.hud('<div class="chip">לוח הורים</div>');const s=$('#sPar');s.innerHTML='';
+  const sy=$('#screens').scrollTop,redo=tab&&tab===lastTab&&!$('#sPar').hidden;lastTab=tab;O.setScreen('sPar','valley',exitParent);O.hud('<div class="chip">לוח הורים</div>');const s=$('#sPar');s.innerHTML='';
   s.appendChild(h('div','whead',`<h1>${curTab==='more'?'הגדרות ועוד':'לוח הורים'}</h1>`));
   const body=h('div','pbody');s.appendChild(body);
   if(curTab==='day'&&O.famNeed&&O.famNeed()){/* #1614 this device is not connected to the family save */const fr=h('div','btnrow pdfam');fr.appendChild(h('div','dlnow','המכשיר הזה לא מחובר לשמירה המשפחתית'));const fb=h('button','pchip pdfambtn','לחבר את המכשיר');fb.onclick=()=>{location.href='/pair';};fr.appendChild(fb);body.appendChild(fr);}
@@ -6225,7 +6226,7 @@ function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(
     MORE.filter(([id])=>!HAS[id]||HAS[id]()).forEach(([id,n])=>{const d=document.createElement('details');d.className='pdet';const sm=document.createElement('summary');sm.textContent=n;d.appendChild(sm);const inner=h('div','pdin');d.appendChild(inner);let done=false;
     const fill=()=>{if(done)return;done=true;FN[id](inner);};d.addEventListener('toggle',()=>{if(d.open){openSec=id;fill();}});if(openSec===id){d.open=true;fill();}body.appendChild(d);});}
   const out=h('div','btnrow');const bb=h('button','bigbtn plain sm',ICON.home+'<span>יציאה מלוח ההורים</span>');bb.onclick=exitParent;out.appendChild(bb);s.appendChild(out);window.__par=curTab;parLiveOn();
-  if(openSec&&curTab==='more')setTimeout(()=>{const o=s.querySelector('details[open]');if(o&&tab===openSec)o.scrollIntoView({block:'start'});else $('#screens').scrollTop=sy;},0);}
+  if(openSec&&curTab==='more')setTimeout(()=>{const o=s.querySelector('details[open]');if(o&&tab===openSec&&!redo)o.scrollIntoView({block:'start'});else $('#screens').scrollTop=sy;},0);}
 T.parentPanel=t=>{parentOn=true;panel(t);};
 /* #352: the top line of the day: "playing now · N min (from HH:MM)" + stop, and (#359) "skip now", or "last played" */
 let nowPull=0;
@@ -6259,10 +6260,10 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 const sec=(box,t,html)=>{const d=h('section','psec',`<h3>${t}</h3>`);if(html)d.insertAdjacentHTML('beforeend',html);box.appendChild(d);return d;};
 /* --- summary --- */
 /* problems in the last 14 days: one short line, details only on tap */
-const ISS={voice:'🔊 הקול של Google לא ענה בזמן — הושמע קול גיבוי',sync:'☁️ השמירה לענן לא הצליחה',err:'🐞 תקלה במשחק',damaged:'💾 נמצאה שמירה פגומה (עותק שלה נשמר בצד)'};
+const ISS={voice:'🔊 הקול של Google לא ענה בזמן — הושמע קול גיבוי',sync:'☁️ השמירה לענן לא הצליחה',err:'🐞 תקלה במשחק',damaged:'💾 נמצאה שמירה פגומה (עותק שלה נשמר בצד)',store:'💾 השמירה במכשיר לא הצליחה כי הזיכרון מלא — ההתקדמות נשלחה לשמירה המשפחתית'};
 const WHY={off:'(המכשיר לא היה מחובר לאינטרנט)',full:'(השרת לא קיבל שמירות באותו זמן — המשחק ניסה שוב אחר כך)',nokeep:'(לא היה מקום בדפדפן לשמור את העותק)'};/* #129: the real reason, 'no internet' only when offline */
 const issList=()=>{const from=lastDays(14)[0][0];return (O.realSave.iss||[]).filter(x=>x.d>=from).sort((a,b)=>a.d<b.d?1:-1);};
-function issues(box){const L=issList();box.appendChild(h('div','piss',`<div class="pnote">${L.length} תקלות בשבועיים האחרונים</div>`+L.map(x=>`<div class="prow"><span class="pn">${x.d.slice(8)}.${x.d.slice(5,7)} · ${ISS[x.k]||x.k}${WHY[x.m]?' '+WHY[x.m]:x.m?` <small dir="ltr">${String(x.m).replace(/[<>&]/g,'')}</small>`:''}${x.r?' · 📨 נשלח דיווח לבדיקה':''}</span><span class="pc">×${x.n}</span></div>`).join('')));}
+function issues(box){const L=issList();box.appendChild(h('div','piss',`<div class="pnote">${L.length} תקלות בשבועיים האחרונים</div>`+L.map(x=>`<div class="prow"><span class="pn">${x.d.slice(8)}.${x.d.slice(5,7)} · ${ISS[x.k]||x.k}${WHY[x.m]?' '+WHY[x.m]:x.k==='damaged'||x.k==='store'||!x.m?'':` <small dir="ltr">${String(x.m).replace(/[<>&]/g,'')}</small>`}${x.r?' · 📨 נשלח דיווח לבדיקה':''}</span><span class="pc">×${x.n}</span></div>`).join('')));}
 /* the two "not checked yet" notes stay at the top of the settings (#359: no longer on the day view) */
 const VOICEWARN='🔊 עוד לא בדקתם את הקול של המשחק.';
 function warns(box){permStates().then(st=>{if(st&&Object.values(st).some(v=>v==='prompt'||v==='denied')){const w=h('button','pwarn','⚠️ יש הרשאות שעוד לא אושרו (למשל מיקרופון). לחצו כאן כדי לאשר מראש, כדי שנועם לא ייתקע באמצע.');w.onclick=()=>panel('perm');box.querySelector('.pdback').after(w);}});
@@ -16174,6 +16175,8 @@ DL.pathLeft=pathLeft;
 const GN=()=>Object.fromEntries((T.GROUPS||[]).map(g=>[g.id,plain(g.n)]));
 DL.nameOf=id=>{if(id==='math')return 'מסע החשבון';
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));return lv?`${plain(lv.u.name)} (${plain(lv.w.name)})`:'חשבון';}
+  if(/^arc-/.test(id)){const g=(T.arcGames||[]).find(x=>x.id===id.slice(4));if(g)return plain(g.n);}   /* #2706 an arcade game shows its cabinet title */
+  const rb=/^rb2-([a-z]+)-/.exec(id);if(rb){const a2=T.ACT[{mix:'write-mix',pp:'write-paper'}[rb[1]]||'read-'+rb[1]];return a2?plain(a2.name):'קריאה';}   /* #2706 a reading-bank level shows its mission name */
   const a=T.ACT[id];return a?plain(a.name):id;};
 DL.domOf=id=>{if(id==='math'||/^lv:/.test(id))return 'חשבון';const a=T.ACT[id];if(!a||!a.b)return '';const g=(T.GROUPS||[]).find(x=>x.ids.includes(a.b.id));return g?GN()[g.id]:plain(a.b.name);};
 const ICO={c:'✓',q:'✗',s:'⏭',b:'⏸',p:'⏭',k:'⏭',f:'💬',h:'🦸',l:'📈'},WHY={c:'',q:'יצא באמצע',s:'לא הגיע',b:'הפסקה',p:'דילג (הורה)',k:'',f:'',h:'',l:''};
@@ -16389,9 +16392,9 @@ const stepLv=id=>{if(id==='math'){const lv=T.nextLevel&&T.nextLevel();return lv?
 function pendRowHTML(c){if(c.k==='new')return `<span class="pn"><b class="dli">🌅</b> יום חדש</span><span class="pc">נשלח…</span>`;const id=c.k==='off'?null:c.a;const nm=c.k==='now'?'מה שהוא משחק עכשיו':c.k==='off'?TOP[c.a]||c.a:T.stepName(id);
   return `<span class="pn"><b class="dli">⏭</b> ${nm}</span><span class="pc">דילג (הורה)${KIND[c.k]?' · '+KIND[c.k]:''} · נשלח…</span>`;}
 /* what he did on day d: his log lines, a "בטל" on a skip until the next mission starts, and the skips still on their way */
-function didSec(box,d,sec){const rows=DL.rows(d);if(d===today()&&window.STORYMIX&&STORYMIX.parentLine)box.appendChild(h('div','pnote pdstory',STORYMIX.parentLine()));/* #1565 where the story is */const pend=d===today()?cmds().filter(c=>waiting(c)&&['now','drop','off','know','new'].includes(c.k)):[];
-  if(!rows.length&&!pend.length){if(d===today()&&DL.playing())return;/* #621 playing: the "playing now" line says it */box.appendChild(h('div','pnote pdnone',d===today()?'עוד לא שיחק היום':'לא שיחק ביום הזה'));return;}
-  const s=sec(box,'מה הוא עשה','');const L=h('div','dllog');L.dataset.d=d;
+function didSec(box,d,sec){const rows=DL.rows(d);const sty=d===today()&&window.STORYMIX&&STORYMIX.parentLine?h('div','pnote pdstory',STORYMIX.parentLine()):null;/* #1565 where the story is; #2706 first line inside the card */const pend=d===today()?cmds().filter(c=>waiting(c)&&['now','drop','off','know','new'].includes(c.k)):[];
+  if(!rows.length&&!pend.length){if(sty)box.appendChild(sty);if(d===today()&&DL.playing())return;/* #621 playing: the "playing now" line says it */box.appendChild(h('div','pnote pdnone',d===today()?'עוד לא שיחק היום':'לא שיחק ביום הזה'));return;}
+  const s=sec(box,'מה הוא עשה','');if(sty)s.appendChild(sty);const L=h('div','dllog');L.dataset.d=d;
   /* #660 a short summary on top; the lines are one tap away (open today, where the skip buttons are; closed on other days) */
   s.insertAdjacentHTML('beforeend',DL.sumHTML(rows));const dt=h('details','dldet');dt.open=d===today();T.keepOpen(dt,'dldet'+d);dt.appendChild(h('summary','','פירוט לפי שעה'));dt.appendChild(L);s.appendChild(dt);
   const lastReal=Math.max(-1,...rows.filter(e=>e[6]!=='p').map(e=>e[0]));
