@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // #1727 lock request: the game asks the parent (lock / don't lock / nudge), no answer = no lock; two devices (A = kid laptop, B = parent phone).
 // (setup copied from kidcmd) #617: parent -> kid commands (message, reminder, skip) are shown and taken ONLY on the kid's play device, never on the device where
 // the parent panel sent them; with two play devices, the one with the latest play heartbeat; the parent sees "נשלח…" -> "נועם שמע ✓".

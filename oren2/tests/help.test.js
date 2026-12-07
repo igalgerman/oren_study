@@ -1,3 +1,4 @@
+// clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
 // Help ladder (help.js): explainers for every generated question type (math in every worked example, similar questions, nikud),
 // and the ladder itself in the real play screen: tip → picture → worked example → solo try → parent; idle; teach-back; spaced return; reading.
 // Usage: node tests/help.test.js [desktop|phone]     SHOTS=1 saves screenshots (SHOTDIR=... to choose where)
