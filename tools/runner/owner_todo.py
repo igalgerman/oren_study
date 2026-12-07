@@ -12,6 +12,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
+  cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
@@ -128,6 +129,9 @@ def run_check(check, repo, ctx):
             p = subprocess.run(["git", "-C", str(ctx.main), "status", "--porcelain", "--", "tools/runner/config.toml"], capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=CM.R.no_window())   # #1861: no console flash under pythonw
             if p.returncode: return None
             return (ctx.main / "tools" / "runner" / "config.local.toml").is_file() and not p.stdout.strip()
+        if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
+            import login_watch
+            return not login_watch.active()
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 (the owner script ran); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop") == 99
             except (OSError, ValueError): return None

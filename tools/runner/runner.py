@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -2331,6 +2331,7 @@ def pause_why(state, now):
     """#1364: the cloud refusal pause as text (reason + end time) for the pass and --dry-run; '' when no pause is on."""
     if not remote_paused(state, now): return ""
     end = time.strftime("%H:%M", time.localtime(state["at"] + REFUSE_PAUSE_S))
+    if login_watch.active(): return f"cloud starts paused: login revoked, waiting for the owner to log in (probe every 5 min): {str(state.get('error', '?'))[:80]}"
     return f"cloud starts paused until {end}: {str(state.get('error', '?'))[:120]} (#{state.get('issue', '?')})"
 
 def note_due(state, now):
@@ -2420,6 +2421,9 @@ def record_dead(n, now=None):
         tell_orchestrator(msg)
     return count
 
+def owner_push_send(text):
+    import owner_push; return owner_push.send(text)
+
 def record_refusal(n, error, now=None):
     """Remember the refusal (pauses cloud starts for an hour); one orchestrator note + watchdog.log line per hour. -> True when noted."""
     now = time.time() if now is None else now
@@ -2428,6 +2432,8 @@ def record_refusal(n, error, now=None):
     if due: st["noted"] = now
     RUNS.mkdir(parents=True, exist_ok=True)
     (RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
+    try: login_watch.on_refusal(error, now, login_watch.default_card, owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
+    except Exception: pass
     if due:
         msg = f"cloud start refused for #{n}: {error[:200]} - cloud starts paused 1 h; issues run locally if a local lane is free, else wait"
         with open(RUNS / "watchdog.log", "a", encoding="utf-8") as f:
@@ -2778,7 +2784,7 @@ def refusal_code(now=None):
     out = []
     try:
         if diskwatch.stop_lanes_now(RUNS): out.append("disk-stop")
-        if remote_paused(refusal_state(), now): out.append("cloud-pause")
+        if remote_paused(refusal_state(), now): out.append("login-revoked" if login_watch.active() else "cloud-pause")   # #2749: name the cause
         if dead_paused(dead_state(), now): out.append("dead-lanes")
         if pcload.busy(RUNS): out.append("pc-load")
     except Exception: pass
