@@ -32,8 +32,10 @@ def _p(path): return (path or "").replace("\\", "/")
 def approval_path(path):
     p = _p(path); return p.startswith(APPROVAL_PATHS)
 
-def keep_word_path(path):
-    p = _p(path).lower(); return any(w in p for w in KEEP_WORDS)
+KEEP_WORD_SAFE = ("oren2/tests/budget.",)       # #2781: the game tests' time budget (seconds per suite), not money: the word 'budget' in the name is a false hit
+
+def keep_word_path(path, narrow=True):
+    p = _p(path).lower(); return not (narrow and p.startswith(KEEP_WORD_SAFE)) and any(w in p for w in KEEP_WORDS)
 
 # #2781: a change that touches ONLY comments / blank lines of a file whose NAME looks like secrets / money / privacy (or a release, hardware,
 # outward-send, cutover path) is harmless: it no longer reaches the owner. The approval rules, CLAUDE.md, hooks, the merge gate, settings, workflow
@@ -154,7 +156,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
             if approval_path(q) and not (narrow and q == p == RUNNER_FILE and isinstance(f, dict) and f.get("status") in (None, "modified")
                                          and runner_scope_ok((patches or {}).get(p))):
                 return f"changes the approval rules ({q})"
-            if keep_word_path(q) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, money or the kid's privacy ({q})"
+            if keep_word_path(q, narrow) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, money or the kid's privacy ({q})"
         if isinstance(f, dict) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/"):
             return f"deletes a file ({p})"
         if p.startswith(".github/workflows/") and workflow_sensitive(patches.get(p)): return f"changes a workflow's secrets, permissions or merge gate ({p})"

@@ -32,7 +32,7 @@ for s in ("# token = ghp_abcdefghijklmnopqrstuvwxyz0123456789", "# -----BEGIN PR
 
 # ---- needs_owner(): the keyword path rule uses it; every real owner area stays ----
 cm = {"tools/vapid_secrets.py": patch("-# a", "+# b"), "tools/playlog.py": patch("-x = 1  # a", "+x = 1  # ab"),
-      "oren2/tests/budget.txt": patch("-a 1  # x", "+a 1  # y"), "tools/runner/slack_io.py": patch("-# a", "+# b"),
+      "tools/runner/api_credit.py": patch("-a = 1  # x", "+a = 1  # y"), "tools/runner/slack_io.py": patch("-# a", "+# b"),
       "tools/runner/three_repos.py": patch("-# a", "+# b")}
 for p in cm:
     assert A.needs_owner(F(p)), p                              # no patch read: the old, safe answer
@@ -40,8 +40,11 @@ for p in cm:
     assert A.needs_owner(F(p), (), {p: None}), p
     assert A.needs_owner(F(p), (), cm) == "", (p, A.needs_owner(F(p), (), cm))
     assert M.owner_reason(F(p), (), cm) == "", p               # the no-card merge rule agrees
+# the game tests' time budget is no money, whatever the change; other 'budget' files still are
+assert A.needs_owner(F("oren2/tests/budget.txt", "oren2/tests/budget.test.sh")) == "" and A.needs_owner(F("oren2/tests/budget.txt"), (), None, narrow=False)
+assert A.needs_owner(F("tools/runner/d1_budget.json")) and A.needs_owner(F("tools/runner/api_credit.py")) and A.needs_owner(F("oren2/tests/budget_x/api_credit.py"))
 # a real code change in the same files still reaches the owner
-code = {"tools/vapid_secrets.py": patch("-    return a", "+    return b"), "tools/playlog.py": patch("+x = 2"), "oren2/tests/budget.txt": patch("-a 1", "+a 2"),
+code = {"tools/vapid_secrets.py": patch("-    return a", "+    return b"), "tools/playlog.py": patch("+x = 2"), "tools/runner/api_credit.py": patch("-a = 1", "+a = 2"),
         "tools/runner/slack_io.py": patch("+import os"), "tools/runner/three_repos.py": patch("+x = 1")}
 for p in code: assert A.needs_owner(F(p), (), code), p
 assert "privacy" in A.needs_owner(F("tools/playlog.py"), (), code)
