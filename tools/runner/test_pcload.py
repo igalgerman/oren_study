@@ -238,4 +238,26 @@ finally:
 # collect() never opens a console window and never fails the tick
 assert callable(P.collect)
 
+# #2762: memory by process name in the local health store, capped, names + MB only, same cadence as the tick
+with tempfile.TemporaryDirectory() as d:
+    sm = {"cpu": 1, "ram_free": 40, "ram_total": 16 * GB, "ram_avail": 6 * GB,
+          "procs": [proc(1, 0, "node.exe", 1.0, "node C:/secret/path.js"), proc(2, 0, "Node.exe", 1.0, "x"), proc(3, 0, "explorer.exe", 2.0, "C:/Users/me")]}
+    st = {}
+    assert P.tick([], log=lambda m: None, notify=lambda m: None, now=1000, sample=sm, runs=d, st=st) is False
+    assert P.tick([], log=lambda m: None, notify=lambda m: None, now=1010, sample=sm, runs=d, st=st) is False   # inside EVERY_S: no second read
+    f = Path(d) / "health" / "pc_mem.jsonl"
+    rows = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 1, rows
+    r = rows[0]
+    assert r["total_mb"] == 16384 and r["free_mb"] == 6144 and r["by_name"] == {"node": 2048, "explorer": 2048} and r["factory_mb"] == 2048, r
+    txt = f.read_text(encoding="utf-8"); assert "secret" not in txt and "Users" not in txt and "cmd" not in txt    # names and MB only
+    big = dict(sm, procs=[proc(i, 0, f"proc{i}.exe", 0.01) for i in range(500)])
+    for i in range(P.MEM_KEEP + 50): P.record_mem(big, 2000 + i, d)
+    assert len(f.read_text(encoding="utf-8").splitlines()) <= P.MEM_KEEP and f.stat().st_size <= P.MEM_MAX_BYTES
+    assert len(json.loads(f.read_text(encoding="utf-8").splitlines()[-1])["by_name"]) == P.MEM_NAMES + 1
+    P.record_mem({"cpu": 1, "procs": []}, 5, d)     # a sample without total RAM adds nothing
+src = Path(P.__file__).read_text(encoding="utf-8")
+import re as _re
+assert not _re.search(r"import\s+\w*(slack|alerts)|\[\"gh\"|gh (issue|api|pr)", src, _re.I), "pcload must not post anywhere"
+
 print("pcload tests OK")
