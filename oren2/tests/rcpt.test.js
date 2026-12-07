@@ -63,5 +63,35 @@ function fakeD1() {
   for (const t of D.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()) { const c = D.prepare('PRAGMA table_info(' + t.name + ')').all().map(x => x.name); const k = ['id', 'k', 'dev'].find(x => c.includes(x)); if (k && t.name !== 'evlog') try { D.prepare('DELETE FROM ' + t.name + ' WHERE ' + k + '=?').run(TEST); } catch (e) {} } kv.delete(TEST); const none = await call('pause_today');
   ok('test profile with no test save: error, never falls back to the real save', none.err && get(FAM) === REAL, none.text);
   for (const t of ['get_day_summary', 'get_play_log']) { const x = await call(t); ok(t + ' refused on the test profile', x.err && /test profile/.test(x.text)); }
+  // #2799 the TEST profile is the Dot's TEST-only entry: pause_today / resume_today ONLY, no code, revocable, every call audited, family save never touched
+  { kv.set(TEST, JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } })); D.prepare('DELETE FROM famsave WHERE id=?').run(TEST); put(FAM, REAL);
+    const raw = async (body, prof) => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof !== undefined) h['x-test-profile'] = prof;
+      const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify(body) }), env); return { st: r.status, j: await r.json() }; };
+    const audit = () => { try { return D.prepare('SELECT route, ok FROM dot_audit ORDER BY id').all().filter(x => /^test:/.test(x.route)); } catch (e) { return []; } };
+    const t0 = audit().length, before = get(TEST);
+    const list = await raw({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'test');
+    ok('tools/list on the test profile shows only pause_today and resume_today', list.j.result.tools.map(x => x.name).sort().join() === 'pause_today,resume_today', JSON.stringify(list.j.result.tools.map(x => x.name)));
+    for (const t of ['send_message', 'send_reminder', 'change_plan', 'get_progress', 'get_day_summary', 'get_play_log', 'no_such_tool']) {
+      const x = await raw({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: t, arguments: { text: 'hi', kind: 'water', op: 'reset' } } }, 'test');
+      ok('test profile refuses ' + t, x.j.result && x.j.result.isError && /test profile/.test(x.j.result.content[0].text), JSON.stringify(x.j)); }
+    ok('refused tools changed nothing in the test save', get(TEST) === before);
+    ok('every refused call is one audit row (no params)', audit().length - t0 === 7 && audit().slice(t0).every(x => x.route === 'test:other' && x.ok === 0), JSON.stringify(audit().slice(t0)));
+    for (const prof of ['family', 'prod', 'TEST', '']) {
+      const x = await raw({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pause_today', arguments: {} } }, prof);
+      ok('profile "' + prof + '" is refused (400), never the family save', x.st === 400 && get(FAM) === REAL && get(TEST) === before, x.st); }
+    ok('a refused profile is one audit row each', audit().slice(t0 + 7).length === 4 && audit().slice(t0 + 7).every(x => x.route === 'test:profile' && x.ok === 0));
+    const a1 = audit().length;
+    const pa = await call('pause_today'), re = await call('resume_today');
+    ok('pause and resume on the test profile work with no code and give receipts', !pa.err && pa.j.state === 'sent' && !re.err && re.j.state === 'sent');
+    ok('previous TEST value restored exactly', JSON.stringify(save().set.lim.today) === JSON.stringify(PREV) && !save().set.mcpPrev);
+    ok('each allowed call is one audit row', audit().slice(a1).map(x => x.route + ':' + x.ok).join() === 'test:pause_today:1,test:resume_today:1', JSON.stringify(audit().slice(a1)));
+    const nr = await call('resume_today'); ok('a resume with nothing to resume is an error and audited as refused', nr.err && audit().slice(-1)[0].ok === 0);
+    // revoke: MCP_TEST_OFF set -> both actions refused, nothing changes, still audited; unset -> works again
+    env.MCP_TEST_OFF = '1'; const b2 = get(TEST), a2 = audit().length;
+    for (const t of ['pause_today', 'resume_today']) { const x = await call(t); ok('revoked: ' + t + ' is refused', x.err && /revoked/.test(x.text), x.text); }
+    ok('revoked: the test save is untouched, 2 refused audit rows', get(TEST) === b2 && audit().slice(a2).length === 2 && audit().slice(a2).every(x => x.ok === 0));
+    ok('revoked test access does not touch the family route (no header still works)', !(await call('pause_today', null)).err); put(FAM, REAL);
+    delete env.MCP_TEST_OFF; ok('access granted again: pause works', !(await call('pause_today')).err);
+    ok('through all of this the family save was never changed', get(FAM) === REAL); }
   L.finish('rcpt', res);   // prints the RESULT line run.sh needs (without it the suite counts as failed)
 })().catch(e => { console.log(res.join('\n')); console.log('FAIL crashed — ' + e.stack); console.log('RESULT rcpt 0 1'); process.exitCode = 1; });

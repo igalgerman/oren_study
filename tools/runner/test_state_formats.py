@@ -151,6 +151,7 @@ STATE_FILES = {
     "credit_review.json": call("credit_review", "load_state", RUNS),
     "credit_jobs.json": call("credit_jobs", "_state", RUNS),
     "findwork.json": call("findwork", "_state", RUNS),
+    "ticket_groom.json": call("ticket_groom", "_load", RUNS),      # #2783
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "core_limit.json": _core_limit,
     "core_wait.json": _read_json("core_wait.json"),

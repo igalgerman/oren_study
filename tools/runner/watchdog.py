@@ -29,6 +29,8 @@ Every minute it checks, deterministically:
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
+  5e. #2783 ticket_groom.py, once a day at ticket_groom_hour (no model): open tickets checked for duplicates, outdated text, blocked-label gaps, missing Acceptance/lane/model/effort,
+      overdue live proofs and failed runs with no ticket; reversible fixes = label + one comment; ONE report line to the orchestrator; missed run -> alarm TICKET-GROOM-MISSED
   5e. #187 once a week: tools/test_garden.py (test trim proposal: ONE issue 'Test trim proposal (week N)'; it never deletes a test)
   6. #1877 every tick (sync_minutes = 1): git pull --ff-only of the main checkout when clean (logs when it can't), so runner/watchdog/panel never run old code
   6b. #326 mainsync.py: behind 15+ min, fast-forward failed or tree dirty (at once) -> alarm (orchestrator + inspector, names the dirty files);
@@ -43,7 +45,7 @@ Every minute it checks, deterministically:
 It never answers questions or presses keys in other windows; it only tells the orchestrator and starts the runner.
 Usage: python watchdog.py [--once | --lock | --alarms-once]
 """
-import argparse, calendar, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
+import argparse, calendar, contextlib, os, hashlib, importlib, json, re, shutil, subprocess, sys, time, threading
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -1124,11 +1126,21 @@ def _beat_write(text=None):
         try: (R.RUNS / "watchdog.step").write_text(text, encoding="utf-8")
         except OSError: pass
 
+_in_tick = {"on": False}
+@contextlib.contextmanager
+def _between_steps():
+    """#2817: the between-steps board write is on only inside a tick, also when the tick is interrupted."""
+    _in_tick["on"] = True
+    try: yield
+    finally: _in_tick["on"] = False
+
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
     #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
+    # #2786: one full loop takes minutes, so inside a tick the board (local files only; it throttles itself to 60 s) is also written between steps
+    if _in_tick["on"] and name != "board_tick" and time.time() - _bd["last"] >= 60: step("board_tick", board_tick)
     now = now or time.time()
     old, started = _abandoned.get(name) or (None, None)
     if old is not None:
@@ -1193,7 +1205,7 @@ def tick():
     #445: every step runs through step(), so one failing step never skips the later ones.
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
-    with R.tick_mode():
+    with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
@@ -1234,7 +1246,7 @@ def tick():
         for name, fn in (("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)):    # #1827
             step(name, fn)
@@ -1909,6 +1921,21 @@ def use_it_tick():
     _useit["st"] = use_it.retry_tick(now, gv, live, st, retry, R.CFG, new_read=is_new)
     _useit["st"] = use_it.idle_tick(now, gv, live, read_at, _useit["st"], lambda rule, text: alarm(rule, "idle", "ALARM (use it or lose it): " + text))
 
+_tgwatch = {"last": 0.0}
+def ticket_groom_tick():
+    """#2783: once a day at ticket_groom_hour (config, 5; 0 = off) check every open ticket and fix the reversible gaps (ticket_groom.py, no model). The report line goes to the
+    orchestrator; if the day's run did not happen by hour + 2 the deterministic alarm TICKET-GROOM-MISSED fires. Own step (#445)."""
+    if time.time() - _tgwatch["last"] < 120: return
+    _tgwatch["last"] = time.time()
+    import ticket_groom as TGR; importlib.reload(TGR)
+    hour = int(R.CFG.get("ticket_groom_hour", TGR.HOUR))
+    def file_issue(title, body):
+        return R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--project", "infra", "--title", title, "--body", body,
+                      "--label", "P2", "--label", "needs-triage"], timeout=120)
+    TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log)
+    text = TGR.missed(time.time(), R.RUNS, hour=hour)
+    if text: alarm("TICKET-GROOM-MISSED", "daily", text)
+
 _fwatch = {"last": 0.0}
 def findwork_tick():
     """#2005: every 5 min: UNDERUSE / IDLE / BEHIND with fewer ready issues than free lanes, or credit spend under 70% of the needed daily spend -> ONE grooming issue
@@ -2231,6 +2258,8 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
+    if text.startswith("VIEW OLD"):          # #2786: an agent job (reinstall the panel copy): the alarm only, no Slack
+        alarm("PANEL-VIEW-OLD", "board", text); return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:
@@ -2238,7 +2267,7 @@ def names_alarm_send(text):
             dot_digest.slack_post(R.run, text)
         except Exception as e: log(f"names alarm to Slack/Dot failed: {e!r}")
 def board_tick():
-    """#1119: every minute write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
+    """#1119: every minute (also between the other steps, #2786) write .runs/board.json (the factory herdr board reads only this file) from the local .runs files; no network."""
     if time.time() - _bd["last"] < 60: return
     _bd["last"] = time.time()
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))

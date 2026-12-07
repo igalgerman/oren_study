@@ -198,13 +198,17 @@ def _undone(aud, rid):
     return any(x.get("id") == rid and x.get("kind") == "undo" for x in aud)
 
 
+def _open_pauses(aud):
+    """ids of the successful pause runs not undone yet (oldest first)."""
+    return [x["id"] for x in aud if x.get("kind") == "run" and x.get("ok") and x.get("action") in ("pause_today", "pause_timed") and not _undone(aud, x["id"])]
+
+
 def _resume(rid, state, now):
     """resume_today = undo of every pause_today run not undone yet: puts back the value that was there before the first of them; a further resume is already_undone."""
     aud = state["set"].get("audit", [])
-    pauses = [x["id"] for x in aud if x.get("kind") == "run" and x.get("ok") and x.get("action") in ("pause_today", "pause_timed")]
-    open_ = [i for i in pauses if not _undone(aud, i)]
+    open_ = _open_pauses(aud)
     if not open_:
-        why = "already_undone" if pauses else "nothing_to_resume"
+        why = "already_undone" if any(x.get("kind") == "run" and x.get("ok") and x.get("action") in ("pause_today", "pause_timed") for x in aud) else "nothing_to_resume"
         _audit(state, "run", rid, "resume_today", False, why, now)
         return _receipt(rid, "resume_today", False, why)
     for i in reversed(open_):          # newest first, so the oldest open pause is applied last: the limit goes back to the value from before the FIRST pause (as MCP set.mcpPrev)
@@ -254,6 +258,8 @@ def send(req, state, now, confirmed=False, ttl=CMD_TTL):
 def _effect_visible(act, state, req, day, now):
     """Observed effect: read the save back and compare it with the value the command must have written."""
     lim, plan = state["set"].get("lim", {}), state["set"].get("plan", [])
+    if act == "resume_today":               # #2799: effect visible = no pause is left open
+        return not _open_pauses(state["set"].get("audit", []))
     if act in ("pause_today", "pause_timed"):
         want = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}
         if lim.get("today") != want:
@@ -363,3 +369,42 @@ def dot_run(req, state, day, now, approvals):
         _audit(state, "run", rid, act, False, why, now)
         return _receipt(rid, act, False, why, status=status)
     return execute(req, state, day, now)
+
+
+# ---- #2799 TEST-only Dot entry: the factory-side model of the worker's real TEST route (the game's mcp_part.js, header x-test-profile: test) ----
+TEST_PROFILE = "test"      # the isolated TEST profile (the worker's `x-test-profile: test` save); never the family save
+
+
+def dot_test_grant(state):
+    state["set"]["dot_test_on"] = True
+
+
+def dot_test_revoke(state):
+    """Revoke: both actions are refused from now on. Revoked is also the default of a TEST save that was never granted (the worker's switch is MCP_TEST_OFF)."""
+    state["set"]["dot_test_on"] = False
+
+
+def dot_test_call(req, profile, state, day, now):
+    """pause_today / resume_today ONLY, on the TEST profile's save ONLY, with NO one-time code (owner decision 7 Dec). Queues the command (receipt 'sent'; the
+    device's kid_pull makes it seen -> applied | failed, sweep makes it expired; resume puts the exact previous value back). Audit: one `dot_test` line per call that
+    reaches the TEST save (an accepted call also gets the `send` line of the queue); a wrong profile or a non-TEST save is refused and touches nothing.
+    Every other route (dot_run with its code, execute, send with confirm) keeps its rules."""
+    rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
+    act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
+    def no(reason):
+        _audit(state, "dot_test", rid, act, False, reason, now)
+        return {"id": rid, "action": act, "state": "refused", "reason": reason}
+    if not isinstance(profile, str) or profile != TEST_PROFILE:
+        return {"id": rid, "action": act, "state": "refused", "reason": "profile_not_test"}
+    if state.get("profile") != TEST_PROFILE:
+        return {"id": rid, "action": act, "state": "refused", "reason": "not_test_save"}
+    if not state["set"].get("dot_test_on"):
+        return no("access_revoked")
+    if act not in DOT_ACTIONS:
+        return no("not_enabled" if act in _CATALOG else validate(req)["reason"])      # unknown_action / bad_request come from the one validator
+    v = validate(req)
+    if not v["ok"]:
+        return no(v["reason"])
+    out = send(req, state, now)                 # same replay check and queue as every route; the safe tier needs no confirm
+    _audit(state, "dot_test", rid, act, out["state"] != "refused", out["reason"] if out["state"] == "refused" else "sent", now)
+    return out

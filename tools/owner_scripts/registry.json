@@ -283,6 +283,14 @@
    "reason": "gate",
    "gate_reason": "never: a kid-data access switch (privacy); the owner turns it on after a parent device is connected",
    "added": "2026-12-07T15:40:00Z"
+  },
+  {
+   "id": "2799",
+   "file": "2799_mcp_test_access.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "secret",
+   "added": "2026-12-07T17:00:00Z"
   }
  ]
 }
