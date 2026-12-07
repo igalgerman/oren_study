@@ -117,7 +117,17 @@ assert L.fix_room(rd, 99, T + 9999, [], {"lanes": 2})[0]                     # c
 rd2 = Path(tempfile.mkdtemp()); (rd2 / "fixlock").mkdir()
 for n_, h_ in ((80, "a"), (81, "b"), (82, "c"), (83, "d")): (rd2 / "fixlock" / f"{n_}-{h_ * 12}.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 hd = {80: "f" * 40, 81: "b" * 12 + "1234567890", 82: "c" * 40}          # 80: head moved on; 81: still the locked head; 83: no PR known
-got = L.fix_rounds(rd2, T + 60, heads=hd, waiting=lambda n: n == 82)       # 82: waits for the owner
-assert got == {81, 83}, got
+got = L.fix_rounds(rd2, T + 60, heads=hd)
+assert got == {81, 82, 83}, got
 assert L.fix_rounds(rd2, T + 60) == {80, 81, 82, 83}      # no head info: old behaviour
+(rd2 / "fixlock" / "84-nohead.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
+assert 84 in L.fix_rounds(rd2, T + 60, heads={84: "e" * 40})      # a young nohead lock still counts
+assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes igalgerman/oren_study#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
+# the tick path (the real symptom): moved head = no lane, no over-cap alarm
+rd3 = Path(tempfile.mkdtemp()); (rd3 / "fixlock").mkdir(); (rd3 / "fixlock" / "80-aaaaaaaaaaaa.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
+(rd3 / "governor.json").write_text(json.dumps({"lanes": 0}), encoding="utf-8"); logs.clear(); alarms.clear()
+L.tick(T + 60, [iss(80, "ready-for-agent")], rd3, logs.append, lambda r, s, t: alarms.append((r, t)), heads={80: "f" * 40})
+assert "working 0" in logs[0] and "#80" not in logs[0] and not alarms, (logs, alarms)
+logs.clear(); (rd3 / "lane_count.json").unlink(); L.tick(T + 60, [iss(80, "ready-for-agent")], rd3, logs.append, lambda r, s, t: alarms.append((r, t)), heads={80: "a" * 40})
+assert "working 1 (#80)" in logs[0] and alarms, (logs, alarms)      # live round on the locked head still counts
 print("OK")

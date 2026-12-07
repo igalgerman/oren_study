@@ -114,17 +114,6 @@ def _gh(*a):
         import runner as R; return R.gh(*a)
     except Exception: return 1, ""
 
-def _pr_heads(c):
-    """#2711: {issue: head sha} of the open PRs in the cache (a fix lock for an older head is a finished round)."""
-    h = {}
-    try:
-        import runner as R
-        for p in (c or {}).get("prs") or []:
-            if p.get("state") == "OPEN" and p.get("headRefOid"):
-                for n in R.pr_issues(p.get("body")): h[n] = p["headRefOid"]
-    except Exception: pass
-    return h
-
 def _lane_rule():
     """#2597: the runner's own lane rule (off_lane, canary slot) for the state line; plain count when the runner cannot be loaded."""
     try:
@@ -149,7 +138,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         if li is None:
             rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
             if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
-        L.append(lane_count.state_line(lane_count.working(li, *_lane_rule(), lane_count.fix_rounds(runs, time.time(), heads=_pr_heads(c)), lambda n: lane_count.finished(runs, n)), lane_count.plan(g, ())['allowed']) if li is not None and g else "lanes: unknown")
+        L.append(lane_count.state_line(lane_count.working(li, *_lane_rule(), lane_count.fix_rounds(runs, time.time(), heads=lane_count.pr_heads((c or {}).get("prs"))), lambda n: lane_count.finished(runs, n)), lane_count.plan(g, ())['allowed']) if li is not None and g else "lanes: unknown")
     except Exception: L.append("lanes: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))
