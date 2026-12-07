@@ -57,7 +57,25 @@ assert len(open(lg2).read().splitlines()) == n0
 sent = []
 assert O.follow_up_cmd("hc", 9001, "and add a bye file") == ["hc", "send", "owner-task-9001", "and add a bye file"]
 ticks = iter([0, 3, 7])
-seen = O.wait_visible(9001, lambda: "owner-task-9001 running" if next(ticks) >= 3 else "", clock=lambda: 0 if not sent else 0, sleep=lambda s: sent.append(s))
+seen = O.wait_visible(9001, lambda: "owner-task-9001 running" if next(ticks) >= 3 else "", clock=lambda: 0, sleep=lambda s: sent.append(s))
 assert seen is True and O.TAB_SECONDS == 10
 assert O.wait_visible(9001, lambda: "", clock=iter([0, 4, 11]).__next__, sleep=lambda s: None) is False
+# review fix: start() checks the tab in `hc ls`; a tab that never shows is said; close defaults to a real hc call (no None)
+assert O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, ls=lambda: "owner-task-9001", sleep=lambda s: None)[0]
+bad = iter([0, 5, 11]).__next__
+ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, ls=lambda: "", clock=bad, sleep=lambda s: None)
+assert not ok and "not visible" in line, line
+import inspect; assert inspect.signature(O.end).parameters["close"].default is None and "R.run" in inspect.getsource(O.end)
+# runner.process: owner-now DONE -> one end line + one close; BLOCKED -> one revert, outcome reverted (finish not run twice)
+import runner as R, fast_path as FP
+calls = {"finish": 0, "close": [], "end": []}
+R.process_one = lambda i, w="local": RES[0]
+R.fast_files = lambda n: []; R.tell_orchestrator = lambda m: None; R.remote.find_pr = lambda *a, **k: {"number": 7}
+FP.finish = lambda n, res, labels, co, files=(): calls.__setitem__("finish", calls["finish"] + 1) or ("merged" if res.startswith("DONE") else "reverted")
+_end = O.end
+O.end = lambda *a, **k: calls["end"].append(k["finish"]()) or _end(*a, close=lambda c: calls["close"].append(c) or 0, logpath=lg2, **k)
+RES = ["DONE x"]; R.process({"number": 9005, "title": "t", "labels": ["owner-now"]})
+assert calls["finish"] == 1 and calls["end"] == ["merged"] and calls["close"][-1][-1] == "owner-task-9005", calls
+RES = ["BLOCKED red"]; R.process({"number": 9006, "title": "t", "labels": ["owner-now"]})
+assert calls["end"][-1] == "reverted" and calls["finish"] == 2, calls
 print("ok")
