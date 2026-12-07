@@ -217,4 +217,23 @@ finally:
 wsrc = src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
 assert "log_tick" in wsrc and "stall_counts" in wsrc and wsrc.index("if rc:") > wsrc.index("log_tick") or wsrc.count("log_tick") >= 2   # also the failed GitHub read logs a row
 
+# --- #2746 held-only backlog: ONE notice with the holders after 30 min, never an SOS; one startable issue still raises SOS
+hf, sent = sf(), []
+H = {7: "PR waits for the owner merge-OK", 9: "core limit full"}
+send = lambda t: sent.append(t) or 0
+assert S.held_tick(T0, H, 0, 0, 0, hf, send) == "ok" and not sent                     # the clock starts
+assert S.held_tick(T0 + 29 * MIN, H, 0, 0, 0, hf, send) == "ok" and not sent
+assert S.held_tick(T0 + 30 * MIN, H, 0, 0, 0, hf, send) == "raised" and len(sent) == 1
+assert "#7" in sent[0] and "merge-OK" in sent[0] and "#9" in sent[0] and "core limit" in sent[0] and "SOS" not in sent[0] and "broken" not in sent[0].lower().replace("not broken", "")
+assert S.held_tick(T0 + 90 * MIN, H, 0, 0, 0, hf, send) == "held" and len(sent) == 1   # one notice per idle spell
+assert S.held_tick(T0 + 95 * MIN, H, 1, 0, 0, hf, send) == "ok"                        # a lane runs: re-armed
+assert S.held_tick(T0 + 96 * MIN, H, 0, 0, 0, hf, send) == "ok" and len(sent) == 1
+assert S.held_tick(T0 + 200 * MIN, {}, 0, 0, 0, hf, send) == "ok"                       # nothing held: nothing to say
+hf2 = sf(); S.held_tick(T0, H, 0, 1, 1, hf2, send)                                      # one startable issue (raw/ready > 0): not a held-only backlog
+assert S.held_tick(T0 + 40 * MIN, H, 0, 1, 1, hf2, send) == "ok" and len(sent) == 1
+st = {}; S.blocker(T0, st, 0, 1, [], None, 0)
+assert S.blocker(T0 + 30 * MIN, st, 0, 1, [], None, 0)                                  # the startable one idle 30 min: SOS as before
+c = R.stall_counts([_ok(1, labels=("ready-for-agent", "owner-merge")), _ok(2)], refuse=lambda n: n == 2)
+assert c["raw"] == 0 and set(c["held"]) == {1, 2} and c["held"][1] and c["held"][2] and c["held"][1] != c["held"][2], c
+
 print("test_sos: ok")
