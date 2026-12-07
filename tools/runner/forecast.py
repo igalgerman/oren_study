@@ -1,0 +1,117 @@
+"""#2875 ONE week forecast from MEASURED burn by cause. Replaces the unmeasured fit constant (burn_fit's b0) in the governor's daily and weekly view.
+Inputs, both already kept: the week meter samples (.runs/usage_hist.jsonl `week`, `busy`) and the per-entity table (.runs/usage_by_entity.json,
+real tokens of local sessions and of cloud runs that report them). The meter says HOW MUCH was burned in the last 24 h, the table says BY WHOM:
+  causes   : work (workers, fixes, resolves, testers), review, control (orchestrator, inspector, inbox, executor and their sub-agents),
+             owner (owner-task workers), background (headless calls, the governor agent), other (the owner's own sessions, not recorded)
+  lane_h   = week-% per hour of work + review (it follows the number of lanes)
+  base_h   = week-% per hour of everything else (it goes on with 0 lanes)
+  cost     = lane_h / average busy lanes (one busy lane-hour, its reviews and tests included)
+Both views use these two numbers:  week at the reset = week now + (base_h + cost x lanes) x hours left;  today's lanes = (room per hour - base_h) / cost.
+A window too thin to measure (young week, PC off) keeps the last good rates (.runs/gov_rates.json, up to 7 days), so the first day after the
+weekly reset is planned on real numbers. Pure functions; file IO only in rates()."""
+import json, os, re, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+SAVED = "gov_rates.json"
+SPAN_S = 24 * 3600
+MIN_HOURS, MIN_POINTS = 12.0, 3.0      # the meter reads whole points: under this the rate is noise
+MIN_BUSY = 0.25                        # average busy lanes under this: a lane cost cannot be told apart
+COST_MIN, COST_MAX = 0.02, 2.0
+KEEP_S = 7 * 86400
+TABLE_MAX_AGE = 2 * 3600
+CONTROL = ("orchestrator", "inspector", "inbox", "executor")
+WORK = ("worker", "fix", "tester", "resolve", "local", "local-run")
+LANE_CAUSES = ("work", "review")
+
+def cause_of(entity):
+    """'#12 reviewer' -> review, 'orchestrator/sub:x' -> control, 'owner-task-9' -> owner, anything unattributed -> other."""
+    e = re.sub(r"^#\d+\s+", "", str(entity or "")).split("/")[0].strip()
+    if e in ("reviewer", "review", "approver"): return "review"
+    if e in WORK: return "work"
+    if e in CONTROL: return "control"
+    if e.startswith("owner-task"): return "owner"
+    if e in ("", "other", "merged"): return "other"
+    return "background"
+
+def _num(x): return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+def burned(hist, now, span=SPAN_S):
+    """pure: -> (week points burned, hours covered, average busy lanes) of the last `span` s. A pair of samples where the meter dropped (the
+    weekly reset) is left out; a gap (PC off) counts, the meter kept moving."""
+    rows = sorted((h for h in hist or [] if isinstance(h, dict) and _num(h.get("at")) is not None and _num(h.get("week")) is not None
+                   and now - span <= h["at"] <= now), key=lambda h: h["at"])
+    pts = hours = busy_h = 0.0
+    for a, b in zip(rows, rows[1:]):
+        dt = (b["at"] - a["at"]) / 3600; dw = b["week"] - a["week"]
+        if dt <= 0 or dw < 0: continue
+        pts += dw; hours += dt; busy_h += dt * (_num(a.get("busy")) or 0.0)
+    return pts, hours, (busy_h / hours if hours else 0.0)
+
+def measure(rows, hist, now):
+    """pure: usage table rows + samples -> the rates dict, or None when it cannot be measured (never a guess)."""
+    pts, hours, busy = burned(hist, now)
+    shares = {}
+    for r in rows or []:
+        p = _num(r.get("day_pct"))
+        if p: shares[cause_of(r.get("entity"))] = shares.get(cause_of(r.get("entity")), 0.0) + p
+    tot = sum(shares.values())
+    if hours < MIN_HOURS or pts < MIN_POINTS or tot <= 0 or busy < MIN_BUSY: return None
+    total_h = pts / hours
+    by = {c: round(total_h * p / tot, 4) for c, p in sorted(shares.items(), key=lambda kv: -kv[1])}
+    lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES)
+    cost = min(COST_MAX, max(COST_MIN, lane_h / busy))
+    return {"at": now, "total_h": total_h, "base_h": total_h - lane_h, "lane_h": lane_h, "cost": cost, "busy": busy,
+            "by_cause": by, "hours": hours, "points": pts, "source": "measured"}
+
+def _load(path):
+    try: d = json.loads(Path(path).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def rates(hist, now, runs=None, save=True):
+    """The rates the governor uses: measured now (and saved), else the last good ones (source 'carried'), else None. Never raises."""
+    try:
+        runs = Path(runs or RUNS)
+        t = _load(runs / "usage_by_entity.json")
+        m = measure(t.get("rows"), hist, now) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
+        if m:
+            if save:
+                try: runs.mkdir(exist_ok=True); (runs / SAVED).write_text(json.dumps(m), encoding="utf-8")
+                except OSError: pass
+            return m
+        s = _load(runs / SAVED)
+        if _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S:
+            return {**s, "source": "carried"}
+        return None
+    except Exception: return None
+
+def scaled(r, base_scale=1.0, cost_scale=1.0):
+    """pure: the rates with the governor agent's calibration factors applied (both 1.0 = as measured)."""
+    if not r: return r
+    return {**r, "base_h": r["base_h"] * base_scale, "cost": r["cost"] * cost_scale, "base_scale": base_scale, "cost_scale": cost_scale}
+
+def project(week_pct, hours_left, base_h, cost, lanes):
+    """pure: the week % at the reset with `lanes` busy lanes all the way."""
+    return week_pct + (base_h + cost * lanes) * max(0.0, hours_left)
+
+def view(week_pct, week_reset, now, r, target):
+    """pure: the ONE weekly view: {target, hours_left, budget_h, recent (the last 24 h pace goes on), no_lanes, lanes_that_fit}. None without a reading or rates."""
+    if week_pct is None or week_reset is None or week_reset <= now or not r: return None
+    h = (week_reset - now) / 3600
+    budget = max(0.0, target - week_pct) / max(h, 0.5)
+    return {"week_pct": week_pct, "target": target, "hours_left": h, "budget_h": budget, "base_h": r["base_h"], "cost": r["cost"],
+            "recent": project(week_pct, h, r["base_h"], r["cost"], r.get("busy") or 0.0),
+            "no_lanes": project(week_pct, h, r["base_h"], r["cost"], 0),
+            "lanes_that_fit": max(0.0, (budget - r["base_h"]) / r["cost"]), "source": r.get("source", "measured")}
+
+def causes_line(r):
+    """pure: 'control 0.23, review 0.12, work 0.09 %/h'."""
+    return ", ".join(f"{c} {v:.2f}" for c, v in (r.get("by_cause") or {}).items()) + " %/h"
+
+def line(v, r=None):
+    """pure: the plain sentence of the view, the same in status, brief and log."""
+    if not v: return "forecast: no measured burn yet"
+    return (f"week {v['week_pct']:.0f}%, {v['hours_left']:.0f} h left: at the last day's pace it ends at {v['recent']:.0f}% (target {v['target']:.0f}%), with no lanes at "
+            f"{v['no_lanes']:.0f}%; budget {v['budget_h']:.2f}%/h = base {v['base_h']:.2f} + {v['lanes_that_fit']:.1f} lanes x {v['cost']:.2f} ({v['source']})"
+            + (f"; burn by cause: {causes_line(r)}" if r and r.get("by_cause") else ""))

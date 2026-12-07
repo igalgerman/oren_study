@@ -12,7 +12,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 UNKNOWN_MAX = 5.0       # % of tokens that may be 'other' (acceptance: under 5%)
 DAY = 86400
 FIX = {"consumer": "that session loops or carries too much: hand it off and restart it fresh (usage_entities FIX per role)",
-       "pace": "lower governor_ceiling or park low-priority issues (runner.py --lanes-mode save)"}
+       "pace": "slow down for a while (governor.py rule cap <n> --for 6h --reason ..) or let the governor agent decide (gov_agent.py run)"}
 
 def jsonl(name, since=0, runs=None):
     out = []

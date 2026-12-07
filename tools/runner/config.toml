@@ -22,7 +22,7 @@ governor_inputs_fix = true       # #1220: false = the old governor inputs (weigh
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
 governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the floor). N > 0 and no usage.json at all or older than 2 h (runner off the PC, no panel): a fixed N lanes (within the ceiling and the ready work); a fresh reading = normal pacing at the next pass
-auto_lanes = true             # #2412: lanes are automatic and week-only (auto_lanes.py: soft daily limit 16-18% of the week, target auto_week_goal); the lane override is ignored. false = the old measured-cost + override rules
+auto_lanes = true             # #2412/#2875: lanes are automatic and week-only (auto_lanes.py: today = what is left to the target spread over the days left, at most 18%, lower when the week cannot afford it); `--lanes-mode` is refused, use `governor.py rule`. false = the old measured-cost + override rules
 auto_week_goal = 99            # #2412: owner target: the week ends at about this %
 auto_week_reserve = 3          # #2437: end-of-week reserve, points of the week kept free: the lane plan aims at auto_week_goal - this (99 - 3 = 96); the closer the week gets to it the fewer lanes, at it the floor. The hard stops (governor_week_stop) are separate. Your override goes in config.local.toml
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
@@ -270,6 +270,20 @@ repos = ["igalgerman/family-vault"]
 # Owner-private extras (no repo name in git) can also go in ~/.oren/console.json as "projects": {"name": "owner/repo"}.
 [console.projects]
 # learn = "igalgerman/learn-quest"
+
+# #2875 the governor agent (gov_agent.py): a short Opus run with no tools that reads one page and may only set bounded, time-limited rules and
+# parameters (gov_rules.py). Woken by its hooks, from the watchdog. enabled = false turns it off; a weaker model than opus or less than medium is ignored.
+[governor_agent]
+enabled = true
+model = "opus"
+effort = "medium"
+every_h = 6                  # the regular check
+min_gap_min = 60             # never two runs closer than this
+max_per_day = 8
+week_ending_h = 36           # hook week_ending: this long before the weekly reset
+forecast_change_pct = 10     # hook forecast_change: the week forecast moved this many points
+credit_share_min = 0.3       # hook credit_stalled: under this share of reviews on the credit while credit is left
+silent_h = 24                # alarm when no good run for this long
 
 # #1352 monthly API credit for small background model jobs. OFF by default. The key lives in ~/.oren/anthropic_key (outside the repo; owner step) and is
 # used only in the request header of a listed job's direct API call (never `claude -p`). Spend is logged in .runs/api_credit.json; jobs use the key until the API refuses, then the subscription path again.

@@ -1,0 +1,113 @@
+"""#2875 time-limited rules and runtime parameters (gov_rules.py), the governor.py commands, and #2873 (a lane limit that would be ignored is refused).
+python3 tools/runner/test_gov_rules.py"""
+import io, json, os, sys, tempfile, contextlib
+from pathlib import Path
+
+os.environ["OREN_TEST"] = "1"
+RUNS = Path(tempfile.mkdtemp()); os.environ["RUNNER_RUNS"] = str(RUNS)
+import gov_rules as G
+
+H = 3600
+T = 1_800_000_000.0
+fresh = lambda: G.load(RUNS / "none")
+
+# a rule has a start, an end, a reason and an author; bounds are refused
+st, rule, text = G.add_rule(fresh(), "cap", 1, 3, "slow down tonight", G.GOVERNOR, T)
+assert rule and rule["start"] == T and rule["end"] == T + 3 * H and rule["reason"] and rule["by"] == "governor", text
+for args, why in ((("stop", 1, 3, "r"), "kind"), (("cap", 0, 3, "r"), "floor"), (("cap", 99, 3, "r"), "ceiling"), (("cap", 2, 25, "r"), "hours"),
+                  (("cap", 2, 3, " "), "reason"), (("cap", "x", 3, "r"), "numbers")):
+    s2, r2, t2 = G.add_rule(fresh(), *args, G.GOVERNOR, T)
+    assert r2 is None and t2.startswith("refused") and why in t2, (args, t2)
+assert G.add_rule(fresh(), "cap", 2, 3, "r", G.OWNER, T)[1] is None            # an owner rule needs the owner's words
+# a governor rule ends at the weekly reset at the latest; an owner rule is theirs
+assert G.add_rule(fresh(), "boost", 8, 20, "r", G.GOVERNOR, T, week_reset=T + 5 * H)[1]["end"] == T + 5 * H
+assert G.add_rule(fresh(), "boost", 8, 20, "r", G.OWNER, T, week_reset=T + 5 * H, quote="go")[1]["end"] == T + 20 * H
+
+# obeyed: cap lowers, boost raises, both end by themselves
+gv = {"lanes": 6, "n_hi": 10, "why": "w"}
+out = G.apply(gv, st, T + H)
+assert out["lanes"] == 1 and out["rule"] == "governor rule" and "slow down tonight" in out["why"], out
+assert G.apply(gv, st, T + 3 * H) == gv
+boost = G.add_rule(fresh(), "boost", 9, 3, "week ends, much left", G.GOVERNOR, T)[0]
+assert G.apply(gv, boost, T)["lanes"] == 9
+# a boost never lifts a stop, the pace brake, the ready-work limit or the owner's own cap
+assert G.apply({**gv, "stop": True}, boost, T)["lanes"] == 6
+assert G.apply({**gv, "lanes": 0, "pace_brake": True}, boost, T)["lanes"] == 0
+assert G.apply({**gv, "n_hi": 7}, boost, T)["lanes"] == 7
+assert G.apply({**gv, "override": {"mode": "lanes"}}, boost, T)["lanes"] == 6
+# the owner's rule beats the governor's opposite one
+both = G.add_rule(G.add_rule(fresh(), "cap", 2, 3, "r", G.GOVERNOR, T)[0], "boost", 9, 3, "r", G.OWNER, T, quote="faster")[0]
+assert G.apply(gv, both, T)["lanes"] == 9
+
+# removing: the owner removes anything (and the agent cannot set it again until its old end); the agent only its own
+mine = G.add_rule(fresh(), "cap", 2, 3, "r", G.OWNER, T, quote="slow")[0]
+assert G.remove_rule(mine, 1, G.GOVERNOR, T)[1] is False
+st2, ok, _ = G.remove_rule(st, 1, G.OWNER, T, "remove it")
+assert ok and not st2["rules"] and st2["vetoes"] == {"cap": T + 3 * H}
+assert G.add_rule(st2, "cap", 1, 1, "r", G.GOVERNOR, T + H)[1] is None
+assert G.add_rule(st2, "cap", 1, 1, "r", G.GOVERNOR, T + 4 * H)[1] is not None
+
+# parameters: inside their range, time limited, back to the default by themselves; the owner's value is not overwritten
+p, ok, _ = G.set_param(fresh(), "day_max", 22, 10, "catch up", G.GOVERNOR, T)
+assert ok and G.param("day_max", 18.0, T + H, st=p) == 22 and G.param("day_max", 18.0, T + 11 * H, st=p) == 18.0
+for name, value, hours in (("day_max", 99, 5), ("model", 1, 5), ("reserve", 3, 100), ("step", "x", 1)):
+    assert G.set_param(fresh(), name, value, hours, "r", G.GOVERNOR, T)[1] is False, (name, value, hours)
+o = G.set_param(fresh(), "reserve", 5, 10, "r", G.OWNER, T, quote="keep 5")[0]
+assert G.set_param(o, "reserve", 1, 10, "r", G.GOVERNOR, T)[1] is False and G.reset_param(o, "reserve", G.GOVERNOR, T)[1] is False
+assert not any("model" in k or "effort" in k for k in G.PARAMS)              # quality first: no parameter changes a model or an effort
+
+# --- the commands (governor.py) ---
+import governor as GL
+def cmd(*argv, now=T):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): rc = GL.main(list(argv), now)
+    return rc, buf.getvalue()
+(RUNS / "governor.json").write_text(json.dumps({"week_pct": 40, "week_reset": T + 80 * H, "lanes": 6}), encoding="utf-8")
+rc, out = cmd("rule", "cap", "2", "--for", "3", "--reason", "owner away", "--quote", "slow down")
+assert rc == 0 and "rule 1 cap 2" in out, out
+assert G.load(RUNS)["rules"][0]["by"] == "owner"
+rc, out = cmd("rule", "list"); assert rc == 0 and "owner away" in out, out
+rc, out = cmd("status"); assert "rule 1: cap 2" in out and "forecast" in out and "governor agent" in out, out
+assert any(x.get("cmd") == "rule" and "applied" in x["answer"] for x in GL.read(RUNS))               # audited
+assert cmd("rule", "remove", "1")[0] == 1                                    # without the owner's words an owner rule stays
+assert cmd("rule", "remove", "1", "--quote", "remove it")[0] == 0 and not G.load(RUNS)["rules"]
+assert cmd("param", "set", "step", "3", "--for", "2", "--reason", "ramp")[0] == 0 and G.param("step", 2, T + H, RUNS) == 3
+assert cmd("param", "reset", "step")[0] == 0 and G.param("step", 2, T + H, RUNS) == 2
+assert cmd("rule", "cap", "2", "--bogus")[0] == 2 and cmd("rule", "nonsense")[0] == 2
+
+# --- #2873: under automatic lanes a manual mode that would be ignored is refused and nothing is written ---
+import runner as R
+assert R.auto_on()
+old = sys.argv
+try:
+    buf = io.StringIO()
+    sys.argv = ["runner.py", "--lanes-mode", "2"]
+    with contextlib.redirect_stdout(buf): rc = R.do_override()
+    assert rc == 2 and "refused" in buf.getvalue() and "governor.py rule" in buf.getvalue() and not (R.RUNS / "override.json").exists(), buf.getvalue()
+finally: sys.argv = old
+assert GL.obeyed({"mode": "lanes", "n": 8}, {"auto_lanes": True}) is False
+assert GL.obeyed({"mode": "lanes", "n": 8, "by": "governor_ask"}, {"auto_lanes": True}) and GL.obeyed({"mode": "lanes", "n": 8}, {"auto_lanes": False})
+(RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 8, "until": T + 9 * H}), encoding="utf-8")
+GL.write(GL.entry({"week_pct": 40, "week_reset": T + 80 * H, "lanes": 6, "why": "w"}, T), RUNS)
+rc, out = cmd("status"); assert "ignored" in out, out
+(RUNS / "override.json").unlink()
+
+# --- the rules are the last step of the pass and really move the count ---
+G.save(G.add_rule(fresh(), "cap", 1, 3, "test", G.GOVERNOR, T)[0], R.RUNS)
+assert R.rules_step({"lanes": 6, "why": "w"}, T + H)["lanes"] == 1 and R.rules_step({"lanes": 6, "why": "w"}, T + 4 * H)["lanes"] == 6
+
+# --- the phone console's mode tap is an obeyed owner rule ---
+import console_now as CN
+G.save(fresh(), R.RUNS)
+(R.RUNS / "governor.json").write_text(json.dumps({"lanes": 10}), encoding="utf-8")
+CN.console_rule("save", T)
+rs = G.load(R.RUNS)["rules"]; assert [(x["kind"], x["lanes"], x["by"]) for x in rs] == [("cap", 6, "owner")], rs
+CN.console_rule("fast", T + 60)
+rs = G.load(R.RUNS)["rules"]; assert [x["kind"] for x in rs] == ["boost"], rs
+CN.console_rule("normal", T + 120); assert not G.load(R.RUNS)["rules"]
+
+# --- the governor may batch the orchestrator's notes longer ---
+import notes
+G.save(G.set_param(fresh(), "orch_notes_minutes", 60, 2, "long session burns much", G.GOVERNOR, __import__("time").time())[0], R.RUNS)
+assert notes._cfg(None, None)[1] == 60
+print("test_gov_rules: ok")

@@ -64,7 +64,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
         st.setdefault("stopped_since", now)
         if now - st["stopped_since"] >= cfg["stopped_min"] * 60:
             out.append(("STOPPED", f"Nothing is running for {(now - st['stopped_since']) / 60:.0f} min while {live[0]} issue(s) are ready ({live[2]} lanes). "
-                                   "Fix: check the governor line and the pass; force lanes with runner.py --lanes-mode <N>", False))
+                                   "Fix: check the governor line and the pass; speed up with governor.py rule boost <N> --for 3h --reason ..", False))
     elif live is not None: st.pop("stopped_since", None)         # GitHub unreadable (None): the clock stays
     if live and live[0] > 0 and 0 < live[1] < live[2]:
         st.setdefault("idle_since", now)
@@ -93,12 +93,13 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
                                 f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
     sl, sname = __import__("pace").slope_projection(hist, W, reset, now)      # #1654: ONE slope of at least 24 h (or week-to-date), never the 6 h fit
     wp = gv.get("week_projected")                          # the governor's own number: the SAME function over the same samples (#1384: one number in the alarm and the line)
-    if sl is not None: proj, used = sl, f"{sname}, base burn {b0:.2f}%/h"
+    if gv.get("rates") and wp is not None: proj, used = wp, f"measured burn of the last day, base burn {b0:.2f}%/h"      # #2875: the one forecast the lanes use
+    elif sl is not None: proj, used = sl, f"{sname}, base burn {b0:.2f}%/h"
     elif wp is not None and gv.get("week_slope"): proj, used = wp, f"{gv['week_slope']}, base burn {b0:.2f}%/h"
     else: proj = None      # #1384: too few samples for a slope (a young week, a gap, an older file with a 6 h number): the prior burn raises NO alarm (the governor line says 'no slope yet')
     if proj is not None and proj >= cfg["overuse"]:
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
-                               ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (owner chats, control sessions) or the model/effort of the work"
+                               ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (long control sessions, owner chats); never a weaker model or effort"
                                 if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, False))   # #1220
     if proj is not None and (reset - now) <= 2 * 86400 and not (95 <= proj <= 99):      # #2412: the projection should land on 95-99 % in the last two days
         out.append(("PROJECTION", f"The week will reach about {proj:.0f}% at the reset ({'under 95%: budget left over' if proj < 95 else 'over 99%: the week stop may bite'}; now {W:.0f}%, {used}). "

@@ -100,6 +100,11 @@ STATE_FILES = {
     "gh_limited.json": _limited,
     "governor.json": _gov_hold,
     "override.json": _override,
+    "gov_rates.json": lambda: m("forecast").rates([], NOW, RUNS),          # #2875
+    "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
+    "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
+    "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
+    "credit_skips.jsonl": lambda: m("credit_review").note_skip(RUNS, NOW, "plan first"),
     "pace.json": _pace,
     "pc.json": _pc,
     "lanes.json": _lanes,

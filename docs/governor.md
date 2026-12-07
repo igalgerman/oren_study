@@ -17,3 +17,19 @@ The hourly lanes line (Slack + Dot, `governor hourly:`) is built from this log: 
 - **State line** ends with `governor <commit> loaded HH:MM` (which hot-reloaded copy decides).
 - A manual cap with no expiry cannot raise lanes above the formula (the state line says it is ignored).
 - Open: whether reviewers and control sessions also obey the pace (point 4) is a decision, not built here.
+
+## One forecast, rules, and the governor agent (#2875)
+**Forecast** (`forecast.py`): the week meter says how much the last 24 h burned, the usage table says by whom (work, review, control sessions, owner workers, background, other). `base` (burns also with 0 lanes) and `cost` (one busy lane-hour, reviews included) give both the daily lanes and the week end, so the two views agree. A young week keeps the last good numbers up to 7 days.
+
+**Time-limited rules** (`gov_rules.py`, the last step of the pass): `cap` = at most N lanes, `boost` = at least N lanes. Each has a start, an end (at most `governor_cap_max_h`), a reason and an author, and shows in `governor.py status`. A boost never lifts a stop, the pace brake, the ready-work limit or the owner's cap. Only new starts are gated: running work, express slots and the queue order are untouched; no model or effort ever changes.
+```
+python3 tools/runner/governor.py rule cap 1 --for 6 --reason "..." [--quote "<owner words>"]
+python3 tools/runner/governor.py rule remove <id> [--quote "<owner words>"]
+python3 tools/runner/governor.py param set day_max 14 --for 24 --reason "..."      # also: reserve, step, base_scale, cost_scale, orch_notes_minutes
+python3 tools/runner/governor.py param reset day_max
+```
+With `--quote` it is the owner's rule (the agent cannot undo it, and cannot set a rule the owner removed again before its old end). Without it, it is the governor's own; every other role uses these commands only with an owner quote.
+
+**Agent** (`gov_agent.py`, config `[governor_agent]`): a short Opus (medium or higher) run with no tools. A script writes one page (forecast, options, burn by cause, reviews on the credit, alarms, rules, earlier decisions) and the agent may only set rules and parameters or send a note. Every decision records what it expects; the script checks it next time. Applied actions go to the orchestrator.
+**Hooks** that wake it: `schedule`, `week_started`, `week_ending`, `usage_alarm`, `forecast_change`, `credit_stalled`. Add one: a function in `gov_agent.py` and its line in `HOOKS`. At most one run per hour and 8 a day; alarm `GOVERNOR-AGENT-SILENT` after 24 h without a good run.
+**Talk to it:** `python3 tools/runner/gov_agent.py talk --quote "<owner words>"` opens the tab `governor` (the inspector runs it when the owner asks). Also `gov_agent.py brief | run | decisions`. Off: `enabled = false`.

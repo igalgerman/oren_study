@@ -84,7 +84,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     ex = min(types["express"], max(0, nrun - allowed))
     p0 = {"extra": ex, "of": int(express_lanes or 0), "labels": list(running.get("labels") or [])} if ex > 0 and express_lanes else None
     return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need, "target_pct": gv.get("c"), "reserve_pct": gv.get("reserve"),
-            "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else ("fit" if gv.get("fit") else "prior"),
+            "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else (gv.get("rates") or {}).get("source") or ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
             "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
             "running_labels": list(running.get("labels") or []), "types": types, "rule": rule, "why_diff": why_diff, "stop": bool(gv.get("stop"))}}
@@ -134,6 +134,7 @@ def tick(now, runs=None, running=None):
         gv = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
         try: ov = json.loads((runs / "override.json").read_text(encoding="utf-8"))
         except (OSError, ValueError): ov = None
+        if not obeyed(ov): ov = None
         write(entry(gv, now, running, ov), runs); return True
     except Exception: return False
 
@@ -178,19 +179,49 @@ def hourly(now, runs=None):
     except (OSError, ValueError): pass
     return f"lanes {r['running']} running, {r['allowed']} allowed: {r['why_diff']}" + proj
 
+def obeyed(ov, cfg=None):
+    """#2873: does the governor pass act on this override.json? Under automatic lanes only a bounded `governor.py cap` counts."""
+    if not isinstance(ov, dict) or ov.get("mode") in (None, "normal"): return True
+    cfg = _cfg() if cfg is None else cfg
+    return not cfg.get("auto_lanes", True) or ov.get("by") == "governor_ask"
+
+def extras(now, runs=None):
+    """#2875: the one forecast, the rules and changed parameters in force, and the governor agent's last decision."""
+    runs = Path(runs or RUNS); out = []
+    try:
+        import forecast, gov_rules
+        gv = json.loads((runs / "governor.json").read_text(encoding="utf-8")) if (runs / "governor.json").is_file() else {}
+        r, w, reset = gv.get("rates"), gv.get("week_pct"), gv.get("week_reset")
+        cfg = _cfg()
+        target = float(cfg.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(cfg.get("auto_week_reserve", 3)), now, runs)
+        out.append("  forecast: " + forecast.line(forecast.view(w, reset, now, r, target), r).replace("forecast: ", ""))
+        lines = gov_rules.lines(gov_rules.load(runs), now, _il)
+        out += (["  rules and changed parameters (remove: governor.py rule remove <id> | param reset <name>):"] + ["  " + x for x in lines]) if lines else ["  rules: none"]
+        import gov_agent
+        d = gov_agent.load_decisions(runs)
+        if d:
+            x = d[-1]
+            out.append(f"  governor agent, last check {_il(x['at'])} ({x.get('trigger')}): {x.get('assessment')} | {'; '.join(x.get('results') or []) or 'no action'}")
+        else: out.append("  governor agent: no check yet")
+    except Exception as e: out.append(f"  forecast and rules unreadable ({type(e).__name__})")
+    return out
+
 def status(now, runs=None):
     """#2411: the read command: the hourly line first, then the numbers (lanes, cap + expiry, week, hours left, pace for 99 %, reason). No gh, no GraphQL."""
     head = hourly(now, runs)
-    if not head: return "no governor line yet"
+    if not head: return "\n".join(["no governor line yet"] + extras(now, runs))
     r = [x for x in read(runs) if x.get("kind") == "tick"][-1]
     f = lambda v, p: "?" if v is None else p.format(v)
-    try: cap, exp = _cap(json.loads((Path(runs or RUNS) / "override.json").read_text(encoding="utf-8")), now)     # live: a cap set after the last tick shows at once
+    try:
+        ov = json.loads((Path(runs or RUNS) / "override.json").read_text(encoding="utf-8"))
+        cap, exp = _cap(ov, now)     # live: a cap set after the last tick shows at once
+        if not obeyed(ov): cap, exp = f"none (override.json '{cap}' is ignored: lanes are automatic; use governor.py rule)", ""      # #2873
     except (OSError, ValueError): cap, exp = r["cap"], r["cap_expiry"]
     r = {**r, "cap": cap, "cap_expiry": exp}
     return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"
             f"  cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + "\n"
             f"  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left; {need_formula(r)}\n"
-            f"  reason: {r['rule']} ({r['why_diff']})")
+            f"  reason: {r['rule']} ({r['why_diff']})\n" + "\n".join(extras(now, runs)))
 
 def _cfg():
     try:
@@ -226,11 +257,45 @@ def ask(argv, now, runs=None):
     except OSError as e: return done(f"refused: could not write the cap ({e})", 1)
     return done(f"applied: lanes {n} for {hours:g} h (ends {_il(now + hours * 3600)}), inside the core bounds", 0)
 
+USAGE = ("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q\n"
+         "       governor.py rule cap|boost <lanes> --for <h> --reason R [--quote Q] | rule remove <id> [--quote Q] | rule list\n"
+         "       governor.py param set <name> <value> --for <h> --reason R [--quote Q] | param reset <name> [--quote Q]")
+
+def rules_cmd(argv, now, runs=None):
+    """#2875: the time-limited rules and runtime parameters (gov_rules.py). With --quote (the owner's exact words) it is the OWNER's change, which the
+    governor cannot undo; without it, the governor's own (the agent, or a talk session). Other roles use it only with an owner quote. Audited. -> (code, text)"""
+    import gov_rules
+    runs = Path(runs or RUNS); kind, opts, pos, i = argv[0], {}, [], 1
+    while i < len(argv):
+        if argv[i] in ("--quote", "--for", "--reason") and i + 1 < len(argv): opts[argv[i][2:]] = argv[i + 1]; i += 2
+        elif argv[i].startswith("--"): return 2, f"unknown flag {argv[i]}"
+        else: pos.append(argv[i]); i += 1
+    st = gov_rules.load(runs)
+    if kind == "rule" and pos == ["list"]: return 0, "\n".join(gov_rules.lines(st, now, _il) or ["no rules"])
+    quote = (opts.get("quote") or "").strip(); by = gov_rules.OWNER if quote else gov_rules.GOVERNOR
+    try: wr = json.loads((runs / "governor.json").read_text(encoding="utf-8")).get("week_reset")
+    except (OSError, ValueError): wr = None
+    cfg = _cfg(); hours, why = opts.get("for"), opts.get("reason", "")
+    if kind == "rule" and len(pos) == 2 and pos[0] in gov_rules.KINDS:
+        st, ok, text = gov_rules.add_rule(st, pos[0], pos[1], hours, why, by, now, wr, int(cfg.get("governor_floor", 1)), int(cfg.get("governor_ceiling", 24)),
+                                          float(cfg.get("governor_cap_max_h", 24)), quote)
+    elif kind == "rule" and len(pos) == 2 and pos[0] == "remove": st, ok, text = gov_rules.remove_rule(st, pos[1], by, now, quote)
+    elif kind == "param" and len(pos) == 3 and pos[0] == "set": st, ok, text = gov_rules.set_param(st, pos[1], pos[2], hours, why, by, now, wr, quote)
+    elif kind == "param" and len(pos) == 2 and pos[0] == "reset": st, ok, text = gov_rules.reset_param(st, pos[1], by, now, quote)
+    else: return 2, USAGE
+    if ok:
+        try: gov_rules.save(st, runs)
+        except OSError as e: ok, text = None, f"refused: could not save ({e})"
+    write({"at": now, "time": _il(now), "kind": "ask", "cmd": kind, "text": " ".join(pos), "quote": quote, "reason": why, "answer": text}, runs)
+    return (0 if ok else 1), text
+
 def main(argv, now=None):
     now = now or time.time()
     if argv[:1] == ["status"] and len(argv) == 1: print(status(now)); return 0
     if argv[:1] in (["ask"], ["cap"]):
         rc, out = ask(argv, now); print(out); return rc
+    if argv[:1] in (["rule"], ["param"]):
+        rc, out = rules_cmd(argv, now); print(out); return rc
     if len(argv) >= 1 and argv[0] == "log":
         span, i = 7200, 1
         while i < len(argv):
@@ -238,9 +303,9 @@ def main(argv, now=None):
                 try: span = parse_span(argv[i + 1])
                 except ValueError as e: print(e); return 2
                 i += 2
-            else: print("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
+            else: print(USAGE); return 2
         rows = [r for r in read() if r.get("at", 0) >= now - span]
         print("\n".join(plain(r) for r in rows) if rows else "no governor lines in that time"); return 0
-    print("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q"); return 2
+    print(USAGE); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

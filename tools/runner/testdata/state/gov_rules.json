@@ -1,0 +1,1 @@
+{"rules": [{"id": 1, "kind": "cap", "lanes": 1, "start": 1700000000, "end": 1700009000, "reason": "r", "by": "governor", "quote": ""}], "params": {"step": {"value": 3, "start": 1700000000, "end": 1700009000, "reason": "r", "by": "governor"}}, "vetoes": {}, "next": 2}

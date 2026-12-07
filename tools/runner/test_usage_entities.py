@@ -75,6 +75,22 @@ assert r4["#10 reviewer"]["model"] == "sonnet" and r4["#10 tester"]["model"] == 
 import inspect, runner as _R
 _src = inspect.getsource(_R.process_locked); assert "tester_model=tester_model(level)" in _src and '"resolve_done"' in _src
 
+# #2875: measured cloud burn. Real tokens count (not run-minutes); a fix round is a fix, not review time; a credit or script review used no plan;
+# a run without numbers counts the median of its role's measured runs
+T = lambda ts, n, ev, **k: {"ts": ts, "issue": n, "event": ev, **k}
+ev5 = [T(1000, 12, "start"), T(1600, 12, "worker_done", input=1000, output=100, cache_read=10000),
+       T(9000, 12, "review_fix", input=200, output=100, cache_read=0, review_model="opus"),
+       T(9600, 12, "fix_done", input=500, output=0, cache_read=0), T(9900, 12, "review_pass", via="credit"),
+       T(1000, 13, "start"), T(1600, 13, "worker_done"), T(1900, 13, "review_fix", via="script"),
+       T(1000, 14, "start"), T(1600, 14, "worker_done"), T(5000, 14, "review_pass")]
+r5 = [r for r in U.cloud_rows(ev5, 0) if not r.get("merged")]
+by5 = {r["entity"]: r for r in r5}
+assert by5["#12 worker"]["tokens"] == 2100 and by5["#12 worker"]["measured"], by5["#12 worker"]
+assert by5["#12 reviewer"]["tokens"] == 300 * 2 and by5["#12 fix"]["tokens"] == 500 and "#13 reviewer" not in by5, by5
+assert [r["entity"] for r in r5].count("#12 reviewer") == 1                                    # the credit review added nothing
+assert by5["#14 reviewer"]["tokens"] == 600 and not by5["#14 reviewer"]["measured"]            # the role's median, not 57 minutes of waiting
+assert by5["#13 worker"]["tokens"] == 2100
+
 # --- (4) alarms: thresholds, 3 h repeat ---
 rows_a = [{"entity": "orchestrator", "day_pct": 16.0, "week_pct": 1, "issue": None}, {"entity": "inbox", "day_pct": 10.5, "week_pct": 1, "issue": None},
           {"entity": "inspector", "day_pct": 9.0, "week_pct": 1, "issue": None}, {"entity": "governor", "day_pct": 3.5, "week_pct": 0.3, "issue": None},

@@ -113,6 +113,21 @@ class Ctl:
         import freeze; freeze.unfreeze(R.RUNS)
     def hc(self, *a, **k): return R.hc(*a, **k)
 
+def console_rule(mode, now):
+    """#2873/#2875: the automatic lanes ignore override.json, so the owner's tap is also an owner rule (3 h, obeyed): fast = up to the ceiling,
+    save = at most 60% of the lanes now, normal = the console's rules are gone."""
+    import gov_rules
+    st = gov_rules.load(R.RUNS)
+    for r in [r for r in st["rules"] if str(r.get("reason", "")).startswith("console:")]:
+        st = gov_rules.remove_rule(st, r["id"], gov_rules.OWNER, now, "console tap: " + mode)[0]
+    if mode != "normal":
+        try: cur = int(json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))["lanes"])
+        except (OSError, ValueError, KeyError, TypeError): cur = 0
+        floor, ceil = R.GOV["floor"], R.GOV["ceiling"]
+        kind, n = ("boost", ceil) if mode == "fast" else ("cap", max(floor, min(ceil, int(round(0.6 * cur)))))
+        st = gov_rules.add_rule(st, kind, n, 3, "console: " + mode, gov_rules.OWNER, now, None, floor, ceil, 3, "console tap: " + mode)[0]
+    gov_rules.save(st, R.RUNS)
+
 NOT_SENT = None               # run_cmd's result when it must be retried next tick (not run, not acknowledged)
 
 def run_cmd(c, ctl, now):
@@ -127,6 +142,7 @@ def run_cmd(c, ctl, now):
         if not ov: return False, "bad mode, nothing changed"
         R.RUNS.mkdir(parents=True, exist_ok=True)
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
+        if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
     if k == "undo":
         if c.get("confirm") is not True: return False, "undo needs the double confirm, nothing done"
