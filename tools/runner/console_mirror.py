@@ -38,6 +38,7 @@ def _save(s):
 
 def http(method, url, key, body=None):
     """-> (status, parsed json or {}); network errors -> (0, {}). Replaced by a fake in tests."""
+    if urllib.request.urlopen.__module__ == "urllib.request": __import__("runner").real_channel_blocked("console http " + method)   # #2802: a test that patched urlopen has a fake
     req = urllib.request.Request(url, method=method, data=None if body is None else json.dumps(body).encode("utf-8"),
                                  headers={"x-console-key": key, "content-type": "application/json", "user-agent": UA})
     try:
