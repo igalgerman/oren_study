@@ -79,4 +79,38 @@ assert L.running_for_governor(d, T + 100 * M + 30, 7) == {"n": 2, "labels": [1, 
 assert L.running_for_governor(d, T + 999 * M, 7) == {"n": 7, "labels": []}                    # unknown: fallback, never silent zero
 e = G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 2, "review": 3}, "working": 1, "labels": [9]}); assert e["running"] == 1 and e["types"]["review"] == 3, e   # #2614: pipeline runs (5) no longer the running figure
 assert G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 5}})["running"] == 5        # unknown working: old figure
+
+# 7) #2668 review: a stale worker1.out is cleared at run start (runner.process_locked) and a local fix stage keeps the lane
+import inspect, runner as _R
+assert 'glob("worker*.out")' in inspect.getsource(_R.process_locked), "old worker outputs must be removed at run start"
+assert 'staged_call("fix"' in inspect.getsource(_R.process_locked), "the local fix agent must be staged"
+sd = Path(tempfile.mkdtemp()); (sd / "70").mkdir(); (sd / "70" / "worker1.out").write_text("RESULT: STUCK x\n", encoding="utf-8")
+assert L.finished(sd, 70)                       # stale output alone: finished (so the run start must clear it, tested above)
+(sd / "70" / "worker1.out").unlink(); assert L.working([iss(70, "in-progress")], None, False, None, lambda n: L.finished(sd, n)) == [70]   # new live run, output gone: counts
+(sd / "70" / "worker1.out").write_text("RESULT: DONE u\n", encoding="utf-8"); (sd / "stage-70").write_text("fix")
+assert L.working([iss(70, "in-progress")], None, False, None, lambda n: L.finished(sd, n)) == [70]   # local fix round: stage file keeps the lane
+# 6) #2668: cloud fix rounds count, finished lanes leave, the cap holds for --cloud-fix
+rd = Path(tempfile.mkdtemp()); (rd / "fixlock").mkdir()
+(rd / "fixlock" / "40-abc123.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")      # live fix round, issue 40 has no in-progress label
+(rd / "fixlock" / "41-def456.json").write_text(json.dumps({"who": "x", "at": T - 99999}), encoding="utf-8")  # dead round (past the lock limit)
+assert L.fix_rounds(rd, T + 60) == {40}, L.fix_rounds(rd, T + 60)
+(rd / "50").mkdir(); (rd / "50" / "worker1.out").write_text("blah\nRESULT: DONE https://x/pr/1\n", encoding="utf-8")
+(rd / "51").mkdir(); (rd / "51" / "worker1.out").write_text("working on it\n", encoding="utf-8")
+(rd / "52").mkdir(); (rd / "52" / "worker1.out").write_text("RESULT: DONE u\n", encoding="utf-8"); (rd / "stage-52").write_text("fix")
+assert L.finished(rd, 50) and not L.finished(rd, 51) and not L.finished(rd, 52) and not L.finished(rd, 99)   # a lane in a fix/review stage is not finished
+fi = [iss(40, "ready-for-agent"), iss(50, "in-progress"), iss(51, "in-progress"), iss(52, "in-progress"), iss(60, "in-progress", "manual"), iss(61, "in-progress", "post")]
+w = L.working(fi, lambda n: n == 61, False, extra={40, 60, 77}, finished=lambda n: L.finished(rd, n))
+assert w == [40, 51, 52], w      # fix round 40 counted (no label), 50 finished, 60 manual, 77 not open, 61 off lane
+assert L.working([iss(61, "in-progress")], lambda n: True, False, extra={61}) == [61]      # an off-lane run in a fix round holds its lane again
+(rd / "governor.json").write_text(json.dumps({"lanes": 2}), encoding="utf-8"); logs.clear(); alarms.clear()
+L.tick(T + 60, fi + [iss(70, "in-progress")], rd, logs.append, lambda r, s, t: alarms.append((r, t)), off_lane=lambda n: n == 61)
+assert "working 4 (#40, #51, #52, #70), allowed 2" in logs[0], logs      # the log, the alarm and working.json use this one number
+assert alarms and "over the cap" in alarms[-1][1] and "working 4" in alarms[-1][1], alarms
+assert L.read_working(rd, T + 70)["labels"] == [40, 51, 52, 70]
+ok, why = L.fix_room(rd, 99, T + 70, ["ready-for-agent"], {"lanes": 2}); assert not ok and "over the cap" in why and "working 4" in why and "allowed 2" in why, why
+assert L.fix_room(rd, 99, T + 70, ["P0"], {"lanes": 2})[0] and L.fix_room(rd, 99, T + 70, ["express"], {"lanes": 2})[0]
+assert L.fix_room(rd, 51, T + 70, ["in-progress"], {"lanes": 2})[0]          # issue 51 already holds a lane: no extra one
+assert L.fix_room(rd, 99, T + 70, [], {"lanes": 5})[0]                       # room left
+assert L.fix_room(rd, 99, T + 70, [], {"lanes": 2, "stop": True})[0] is False
+assert L.fix_room(rd, 99, T + 9999, [], {"lanes": 2})[0]                     # count unknown (stale): never blocks a fix
 print("OK")
