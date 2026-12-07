@@ -7,6 +7,7 @@ from pathlib import Path
 sys.argv.append("--dry-run")
 import repos; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r
+r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 
 repo = Path(tempfile.mkdtemp(prefix="head-moved-"))
 def g(*a):

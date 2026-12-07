@@ -92,7 +92,9 @@ COMPONENTS = [
         _m("ci_fail", "CI fail rate on PRs", "health", metric="Q2"),
         _m("flaky", "flaky commits, 7 days", "health", metric="Q6"),
         _m("canary", "canary failures among the last 3", "health", metric="Q7"),
-        _m("deploy", "deploy state", "health", metric="Q8")], "gaps": []},
+        _m("deploy", "deploy state", "health", metric="Q8"),
+        _m("owner_cards", "PRs merged after an owner card, 7 days (#2644)", "stats.jsonl", collect="merged_by", dir="low", owner=True),
+        _m("auto_merged", "PRs merged without an owner card, 7 days (#2644)", "stats.jsonl", collect="merged_by", owner=False)], "gaps": []},
     {"id": "github", "name": "GitHub budget", "measures": [
         _m("calls", "GitHub calls per hour", "gh_rate.log", collect="gh_calls_per_hour", dir="low", unit="/h"),
         _m("critical", "minutes in critical, 24 h", "health", metric="C4")],
@@ -121,6 +123,11 @@ def actions_done(lines, lo, hi):
 
 def beatcheck_restarts(lines, lo, hi):
     return None if lines is None else float(len(_lines(lines, lo, hi, lambda l: "restarted it once" in l or "restart FAILED" in l)))
+
+def merged_by(events, lo, hi, owner):
+    """#2644: merged PRs (stats 'merged' events) cleared by an owner card (owner=True) or without one (auto / approver-first)."""
+    if events is None: return None
+    return float(sum(1 for e in events if e.get("event") == "merged" and lo <= e.get("ts", 0) < hi and (e.get("by") == "owner") == bool(owner)))
 
 def events_count(rows, lo, hi, kind, role=None):
     if rows is None: return None
@@ -178,7 +185,7 @@ def tick_seconds(data, lo, hi):
     return round(float(data["s"]), 1)
 
 COLLECT = {f.__name__: f for f in (handoff_saves, actions_done, beatcheck_restarts, events_count, stat_events, alerts_sent, gh_calls_per_hour,
-                                   issues_created, owner_report_issues, closed_dup, needs_info_open, usage_share, tick_seconds)}
+                                   issues_created, owner_report_issues, closed_dup, needs_info_open, usage_share, tick_seconds, merged_by)}
 SOURCE = {"handoff.log": "handoff", "events.jsonl": "events", "alerts.json": "alerts", "actions.log": "actions", "beatcheck.log": "beatcheck",
           "gh_rate.log": "gh_rate", "usage_by_entity.json": "usage", "ghcache": "cache", "stats.jsonl": "stats", "tick.json": "tick"}   # measure source -> key of `extra`
 

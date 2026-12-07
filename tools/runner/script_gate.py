@@ -43,7 +43,9 @@ def eligible(script):
     return ""
 
 def todo_label(script): return "auto-run if approved" if eligible(script) == "" else "needs you"
-def todo_title(script, title): return f"{title} [{todo_label(script)}]"
+def todo_title(script, title):
+    why = eligible(script)      # #2644: a card that needs the owner says why the gate could not run it
+    return f"{title} [{todo_label(script)}]" if not why else f"{title} [needs you: gate cannot run it: {why.replace('never: ', '')}]"
 
 def _home(home=None):
     h = Path(home) if home else Path(os.environ.get("RUNNER_RUNS") or ROOT / ".runs")

@@ -68,6 +68,8 @@ def _pool_wait(): m("pool_wait").tick(NOW, lambda: [], lambda *a: None, lambda *
 
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _review_log():
+    R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
 def _owner_task():
     O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
@@ -217,6 +219,7 @@ STATE_FILES = {
     "gh_gql_alarm.json": lambda: m("ghcache")._gql_last(RUNS / "gh_gql_alarm.json"),
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
     "sos_starts.json": lambda: m("sos").starts(RUNS),
+    "review_log.jsonl": _review_log,
     "owner_task.json": _owner_task,
 }
 
