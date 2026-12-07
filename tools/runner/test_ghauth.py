@@ -143,3 +143,12 @@ _got = []; _rt = A.token; A.token = lambda cfg=None, **k: _got.append(cfg) or "t
 try: A.apply(["gh", "x"], {"PATH": "x"}, cfg=CFG)
 finally: A.token = _rt
 assert _got == [CFG] and not hasattr(A, "active")
+
+# ---------- #2780: a failed refresh never drops a token that is still valid ----------
+def _boom(url, jwt): raise OSError("mint down")
+A._write({"token": "T-OLD", "expires_at": NOW + 300})            # inside REFRESH (600 s) but still valid
+assert A.token(CFG, now=NOW, post=_boom, sign=fake_sign, sleep=lambda s: None) == "T-OLD", "failed refresh must return the still-valid token"
+assert A._read().get("token") == "T-OLD", "the cached token stays in the file"
+assert A.token(CFG, now=NOW + 10, post=_boom, sign=fake_sign, sleep=lambda s: None) == "T-OLD", "during the backoff the valid token is still used"
+assert A.token(CFG, now=NOW + 400, post=_boom, sign=fake_sign, sleep=lambda s: None) == "", "expired + mint failing = no token"
+print("ok #2780 valid token kept on a failed refresh")

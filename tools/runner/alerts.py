@@ -90,7 +90,21 @@ def push_text(rule, subject, count, since):
     return t + (f" ×{count} מאז {hm(since)}" if count > 1 else "")
 
 # ---------- side effects ----------
-def raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
+def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_runs=None, **kw):
+    """#2759: every alarm is also an incident of the factory journal (journal_events.incident_*): the same rule + subject while its incident is open is a repeat of it,
+    never a new incident; each REAL send is one action. Only the real alert state (path None) or an explicit `journal_runs` (tests) is journalled. Never raises. See _raise_alarm."""
+    now = time.time() if now is None else now
+    out = _raise_alarm(rule, subject, text, info, now=now, path=path, **kw)
+    if out == "dropped" or (path is not None and journal_runs is None): return out
+    try:
+        import journal_events as E
+        key = f"{rule}|{subject}"
+        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out not in ("suppressed", "digested"))
+        if r and out not in ("suppressed", "digested"): E.incident_action(journal_runs, key, f"alarm_{out}", now)
+    except Exception: pass
+    return out
+
+def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_state=None, health=None,
                 tell=None, inspector=None, push=None, inspector_state=None, every=None, console=None, phone=None, digest_h=None):
     """-> 'told' | 'suppressed' | 'fallback' | 'inspector' (INSPECTOR_ONLY rule, #1587) | 'notice' | 'digested' (held for the 3 h digest, #1334) | 'dropped'. tell(text)->rc, inspector(text)->rc, push(text, silent) are injectable (tests)."""
     now = time.time() if now is None else now

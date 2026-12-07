@@ -116,7 +116,8 @@ def token(cfg=None, now=None, post=None, sign=None, sleep=None):
     now = time.time() if now is None else now
     d = _read()
     if d.get("token") and d.get("expires_at", 0) - now > REFRESH: return d["token"]
-    if d.get("failed_at") and now - d["failed_at"] < BACKOFF: return ""
+    if d.get("failed_at") and now - d["failed_at"] < BACKOFF:
+        return d["token"] if d.get("token") and d.get("expires_at", 0) - now > 0 else ""   # #2780: a still-valid token is used during the backoff
     app_id, inst, key = app
     import ghcache
     if not _lock(now, sleep, 0 if ghcache.tick_cap() else 10):                          # #912: another process is minting: use its token when it lands
@@ -137,9 +138,9 @@ def token(cfg=None, now=None, post=None, sign=None, sleep=None):
             except Exception as e:
                 err = e
                 if k + 1 < tries: (sleep or time.sleep)(MINT_WAIT[min(k, len(MINT_WAIT) - 1)])
-        _write({"failed_at": now})
+        _write({**({k: d[k] for k in ("token", "expires_at")} if d.get("token") and d.get("expires_at", 0) - now > 0 else {}), "failed_at": now})   # #2780: a failed REFRESH keeps the still-valid token (it used to be dropped: "no App token" for BACKOFF s)
         _log(now, f"app token mint failed ({tries} tries), gh uses the owner login for {BACKOFF} s: {type(err).__name__}: {err}")
-        return ""
+        return d["token"] if d.get("token") and d.get("expires_at", 0) - now > 0 else ""
     finally: _unlock()
 
 def apply(cmd, env, tok=None, cfg=None):
