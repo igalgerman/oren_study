@@ -122,7 +122,7 @@ assert got == {81, 82, 83}, got
 assert L.fix_rounds(rd2, T + 60) == {80, 81, 82, 83}      # no head info: old behaviour
 (rd2 / "fixlock" / "84-nohead.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 assert 84 in L.fix_rounds(rd2, T + 60, heads={84: "e" * 40})      # a young nohead lock still counts
-assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes igalgerman/oren_study#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
+assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes x/y#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
 # the tick path (the real symptom): moved head = no lane, no over-cap alarm
 rd3 = Path(tempfile.mkdtemp()); (rd3 / "fixlock").mkdir(); (rd3 / "fixlock" / "80-aaaaaaaaaaaa.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
 (rd3 / "governor.json").write_text(json.dumps({"lanes": 0}), encoding="utf-8"); logs.clear(); alarms.clear()
