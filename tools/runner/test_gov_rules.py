@@ -92,6 +92,28 @@ GL.write(GL.entry({"week_pct": 40, "week_reset": T + 80 * H, "lanes": 6, "why": 
 rc, out = cmd("status"); assert "ignored" in out, out
 (RUNS / "override.json").unlink()
 
+assert G.add_rule(fresh(), "cap", 2.9, 3, "r", G.GOVERNOR, T)[1] is None            # never silently cut to 2
+# an override the pass did apply (fallback from the automatic count) is never called ignored
+assert GL.obeyed({"mode": "lanes", "n": 8}, {"auto_lanes": True}, {"override": {"mode": "lanes"}})
+
+# --- a whole governor pass: the rule comes after the owner cap and the floor ---
+now = __import__("time").time()
+iso = lambda t: __import__("datetime").datetime.fromtimestamp(t, __import__("datetime").timezone.utc).isoformat()
+R.credit_step = lambda gv, *a, **k: gv                       # no credit lane, no message, in a test
+R.tell_orchestrator = R.log_line = lambda *a, **k: None
+(R.RUNS / "usage.json").write_text(json.dumps({"at": iso(now), "buckets": [{"kind": "seven_day", "pct": 20, "reset": iso(now + 100 * H)}]}), encoding="utf-8")
+(R.RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 5, "until": now + H, "by": "governor_ask"}), encoding="utf-8")
+G.save(G.add_rule(fresh(), "cap", 1, 3, "whole pass", G.GOVERNOR, now)[0], R.RUNS)
+for p in ("governor.json", "usage_hist.jsonl"):
+    if (R.RUNS / p).exists(): (R.RUNS / p).unlink()
+free = R.governor_pass(0, now=now, ready=30)
+assert free["lanes"] == 1, free
+G.save(G.add_rule(fresh(), "boost", 7, 3, "whole pass", G.GOVERNOR, now)[0], R.RUNS)
+(R.RUNS / "override.json").unlink()
+up = R.governor_pass(0, now=now + 60, ready=30)
+assert up["lanes"] == 7 and up["rule"] == "governor rule" and "whole pass" in up["lane_rule"], up
+(R.RUNS / "governor.json").unlink()
+
 # --- the rules are the last step of the pass and really move the count ---
 G.save(G.add_rule(fresh(), "cap", 1, 3, "test", G.GOVERNOR, T)[0], R.RUNS)
 assert R.rules_step({"lanes": 6, "why": "w"}, T + H)["lanes"] == 1 and R.rules_step({"lanes": 6, "why": "w"}, T + 4 * H)["lanes"] == 6

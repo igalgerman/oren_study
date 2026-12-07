@@ -271,11 +271,14 @@ def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
         return {"status": "limit" if is_limit_error(msg) else "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": err_note(e, tail, key)}
 
 def note_skip(runs, now, why):
-    """#2875: why a review did not go on the credit, for the governor's page (.runs/credit_skips.jsonl, last 500). Never raises."""
+    """#2875: why a review did not go on the credit, for the governor's page (.runs/credit_skips.jsonl). One appended line, so two reviews at once
+    lose nothing; cut back to the last 500 when the file grows. Never raises."""
     try:
         p = Path(runs) / "credit_skips.jsonl"
-        old = p.read_text(encoding="utf-8").splitlines()[-499:] if p.is_file() else []
-        p.write_text("\n".join(old + [json.dumps({"ts": int(now), "why": str(why)[:120]})]) + "\n", encoding="utf-8")
+        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(now), "why": str(why)[:120]}) + "\n")
+        if p.stat().st_size > 200_000:
+            tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
+            tmp.write_text("\n".join(p.read_text(encoding="utf-8").splitlines()[-500:]) + "\n", encoding="utf-8"); os.replace(tmp, p)
     except Exception: pass
 
 def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None):

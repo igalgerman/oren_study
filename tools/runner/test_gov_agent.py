@@ -123,6 +123,10 @@ assert A.tick(T, RUNS, {"governor_agent": {"enabled": False}}, alarm, spawn=star
 assert not alarms
 A.tick(T + 25 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 25 * H))
 assert alarms and alarms[0][0] == "GOVERNOR-AGENT-SILENT", alarms
+n = len(alarms)
+assert A.tick(T + 60 * H, RUNS, {}, alarm, spawn=started.append, snap={**snap(), "week": None}) == [] and len(alarms) == n        # no usage reading: no silent alarm
+A.tick(T + 61 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 61 * H))
+assert len(alarms) == n, "the silence clock started again when the reading came back"
 A._spawn("x")                                                     # under a test nothing is started
 
 # the owner wakes it to talk: their words are needed; an Opus session with the page

@@ -1936,7 +1936,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
             import governor as GL
             try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
             except Exception: ov = None
-            if not GL.obeyed(ov, CFG): ov = None      # #2873: never log a cap the pass ignores
+            if not GL.obeyed(ov, CFG, gv): ov = None      # #2873: never log a cap the pass ignores
             try: import usage_entities as UE; burn = GL.burn_by_role((UE.load() or {}).get("rows"))
             except Exception: burn = {}
             GL.log_decision(gv, now, lane_running(running, remote_busy, now), ov, RUNS, burn=burn, express_lanes=int(CFG.get("express_lanes", 0)))

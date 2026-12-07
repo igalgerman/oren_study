@@ -1,5 +1,6 @@
 """#2875 the governor agent: a SHORT-LIVED Opus (medium or higher) step that reads ONE page prepared here, picks from options the script already
-forecast, and answers with a few actions. It has NO tools: this script checks every action against its bounds and applies it (gov_rules.py), so the
+forecast, and answers with a few actions. In `run` it has NO tools (`talk` is a normal interactive session with the owner, bound only by its prompt
+and the permission mode): this script checks every action against its bounds and applies it (gov_rules.py), so the
 agent cannot edit settings or permissions, use a paid API, change a model or an effort, park an issue or stop running work: there is no action for it.
 Woken by HOOKS (a named event each; adding one = one function and one line in HOOKS) from the watchdog's gov_agent_tick, at most once per
 `min_gap_min` and `max_per_day` times a day. Each decision is recorded with the result it expects (.runs/gov_decisions.jsonl) and checked by the
@@ -319,13 +320,15 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     runs = Path(runs or RUNS); c = settings(cfg)
     if not c["enabled"]: return []
     mem = _json(runs / STATE)
+    week = snap["week"] if snap else _num(_json(runs / "governor.json").get("week_pct"))
+    if week is None:                                                # no usage reading: nothing to judge, and the silence clock starts again
+        mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem)); return []
     if not mem.get("first_seen"): mem["first_seen"] = now; _write(runs / STATE, json.dumps(mem))
     if alarm and now - max(mem.get("last_ok") or 0, mem["first_seen"]) > float(c["silent_h"]) * 3600:
         alarm("GOVERNOR-AGENT-SILENT", "gov_agent", f"No good governor-agent run for {float(c['silent_h']):g} h" +
               (f" (last problem: {mem['last_error']})" if mem.get("last_error") else "") + ". Fix: python3 tools/runner/gov_agent.py run, and read watchdog.log")
     if may_run(mem, now, c): return []
     s = snap or snapshot(runs, cfg, now)
-    if s["week"] is None: return []                                  # no usage reading: nothing to judge
     hits = fired(s, mem, c)
     if not hits: return []
     mem["running_since"] = mem["last_start"] = now; _write(runs / STATE, json.dumps(mem))

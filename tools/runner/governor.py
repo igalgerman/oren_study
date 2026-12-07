@@ -134,7 +134,7 @@ def tick(now, runs=None, running=None):
         gv = json.loads((runs / "governor.json").read_text(encoding="utf-8"))
         try: ov = json.loads((runs / "override.json").read_text(encoding="utf-8"))
         except (OSError, ValueError): ov = None
-        if not obeyed(ov): ov = None
+        if not obeyed(ov, gv=gv): ov = None
         write(entry(gv, now, running, ov), runs); return True
     except Exception: return False
 
@@ -179,9 +179,10 @@ def hourly(now, runs=None):
     except (OSError, ValueError): pass
     return f"lanes {r['running']} running, {r['allowed']} allowed: {r['why_diff']}" + proj
 
-def obeyed(ov, cfg=None):
-    """#2873: does the governor pass act on this override.json? Under automatic lanes only a bounded `governor.py cap` counts."""
-    if not isinstance(ov, dict) or ov.get("mode") in (None, "normal"): return True
+def obeyed(ov, cfg=None, gv=None):
+    """#2873: does the governor pass act on this override.json? Under automatic lanes only a bounded `governor.py cap` counts, except when the
+    pass fell back from the automatic count and did apply it (the decision `gv` then carries `override`)."""
+    if not isinstance(ov, dict) or ov.get("mode") in (None, "normal") or (gv or {}).get("override"): return True
     cfg = _cfg() if cfg is None else cfg
     return not cfg.get("auto_lanes", True) or ov.get("by") == "governor_ask"
 
@@ -215,7 +216,9 @@ def status(now, runs=None):
     try:
         ov = json.loads((Path(runs or RUNS) / "override.json").read_text(encoding="utf-8"))
         cap, exp = _cap(ov, now)     # live: a cap set after the last tick shows at once
-        if not obeyed(ov): cap, exp = f"none (override.json '{cap}' is ignored: lanes are automatic; use governor.py rule)", ""      # #2873
+        try: gv = json.loads((Path(runs or RUNS) / "governor.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): gv = None
+        if not obeyed(ov, gv=gv): cap, exp = f"none (override.json '{cap}' is ignored: lanes are automatic; use governor.py rule)", ""      # #2873
     except (OSError, ValueError): cap, exp = r["cap"], r["cap_expiry"]
     r = {**r, "cap": cap, "cap_expiry": exp}
     return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"

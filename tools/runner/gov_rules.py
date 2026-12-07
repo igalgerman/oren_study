@@ -55,8 +55,10 @@ def add_rule(st, kind, lanes, hours, reason, by, now, week_reset=None, floor=1, 
     st = prune(st, now)
     if kind not in KINDS: return st, None, f"refused: kind must be cap or boost, not {kind!r}"
     if by == OWNER and not quote.strip(): return st, None, "refused: an owner rule needs the exact owner words"
-    try: lanes = int(lanes); hours = float(hours)
-    except (TypeError, ValueError): return st, None, "refused: lanes and hours must be numbers"
+    try:
+        if float(lanes) != int(float(lanes)): return st, None, "refused: lanes must be a whole number"
+        lanes = int(float(lanes)); hours = float(hours)
+    except (TypeError, ValueError, OverflowError): return st, None, "refused: lanes and hours must be numbers"
     if not floor <= lanes <= ceiling: return st, None, f"refused: lanes must be between the floor {floor} and the ceiling {ceiling}"
     if not 0 < hours <= max_h: return st, None, f"refused: hours must be above 0 and at most {max_h:g}"
     if not str(reason or "").strip(): return st, None, "refused: a rule needs a reason"

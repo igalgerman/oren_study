@@ -110,4 +110,7 @@ import startup, tempfile, pathlib
 rd = pathlib.Path(tempfile.mkdtemp()); (rd / "governor.json").write_text(json.dumps(g))
 line = [l for l in startup.live_state(cache={}, gh=lambda *a: (1, ""), runs=rd).split("\n") if l.startswith("governor")][0]
 assert "burn" in line and "reserve 3%" in line and "lanes" in line and "\n" not in line and "auto lanes" in line, line
+# #2875: in the last 48 h there is no daily cap (use what is left); before that at most 18
+assert A.soft_limit(40.0, 47 * 3600, 0) > 18 and A.soft_limit(40.0, 24 * 3600, 0) == A.TARGET - 40.0
+assert A.soft_limit(10.0, 73 * 3600, 0) == A.BAND_HI
 print("ok #2412 auto lanes: band, burst day slowed, catch-up, override ignored")
