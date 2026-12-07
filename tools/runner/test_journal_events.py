@@ -92,8 +92,17 @@ check(uv["state"] == "unknown" and uv["workers"] == [], "poller down = unknown, 
 check(len(ev(event="workers_unknown")) == 1, "one event when the list becomes unknown")
 E.record_workers(RUNS, T + 360, None, set(), now_known=False)
 check(len(ev(event="workers_unknown")) == 1, "unknown is written once, not every minute")
+# a worker that leaves while the poller is down still gets its end: up, then unknown, then back with an empty list (#2758 review RED 2)
+gr = Path(tempfile.mkdtemp(prefix="jev-gap-"))
+E.record_workers(gr, T, [7020], set(), now_known=True)
+E.record_workers(gr, T + 60, None, set(), now_known=False)
+E.record_workers(gr, T + 120, [], set(), now_known=True)
+g2 = J.read(event="worker_gone", runs=gr)
+check(len(g2) == 1 and g2[0]["task"] == 7020 and g2[0]["detail"].get("reason") == "gone while unknown" and g2[0]["ts"] == T + 120,
+      "a worker gone during a poller outage ends with reason 'gone while unknown' (no time guessed): %r" % g2)
+check(E.workers_view(gr, T + 120)["workers"] == [], "the gone worker is not shown running")
+check("reason" not in gone[0]["detail"], "a worker seen leaving has no gap reason: %r" % gone[0]["detail"])
 # a missing file: no data at all
-import shutil
 empty = Path(tempfile.mkdtemp(prefix="jev-empty-"))
 check(E.workers_view(empty, T)["state"] == "unknown" and E.lanes_view(empty, T)["actual"]["state"] == "unknown", "no data yet = unknown, not zero")
 # a damaged file reads as unknown, never raises
@@ -152,6 +161,22 @@ R.stat(7100, "pack", "start", where="remote", model="sonnet", effort="high")
 R.stat(7100, "pack", "merged", by="auto")
 got = J.read(task=7100, runs=RUNS)
 check([e["event"] for e in got][n_before:] == ["work_started", "work_merged"], "runner.stat writes the journal: %r" % [e["event"] for e in got])
+# a hold from the runner's Blocked path carries its reason (RED 1): the reason of the exception reaches the journal
+try: raise R.Blocked("CI red on the head")
+except R.Blocked as x: R.stat(7101, "pack", "blocked", why=str(x)[:200])
+h = J.read(task=7101, event="work_held", runs=RUNS)
+check(len(h) == 1 and h[0]["detail"]["reason"] == "CI red on the head" and h[0]["detail"]["step"] == "blocked", "Blocked hold keeps its reason: %r" % h)
+# every hold the runner journals passes its reason: a walk over all stat(n, lane, 'blocked'|'parked'|'waiting'|...) calls in runner.py
+import ast
+src = (HERE / "runner.py").read_text(encoding="utf-8"); bad = []
+for node in ast.walk(ast.parse(src)):
+    if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "stat" and len(node.args) >= 3:
+        a3 = node.args[2]
+        steps = [a3.value] if isinstance(a3, ast.Constant) else [c.value for c in (a3.body, a3.orelse) if isinstance(c, ast.Constant)] if isinstance(a3, ast.IfExp) else []
+        held = [x for x in steps if x in E.HOLDS]
+        keys = {k.arg for k in node.keywords}
+        if held and not ({E.HOLDS[x][1] for x in held} <= keys or None in keys): bad.append(f"line {node.lineno}: {held}")
+check(not bad, "every runner hold passes its reason: %r" % bad)
 import lane_count as L
 issues = [{"number": 7200, "labels": ["in-progress", "cloud"]}, {"number": 7201, "labels": ["in-progress"]}]
 (RUNS / "governor.json").write_text(json.dumps(gov(time.time())), encoding="utf-8")

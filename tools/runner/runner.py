@@ -4887,7 +4887,7 @@ def process_locked(issue, where="local"):
                 gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(fm, fe)} ({'TEST: FAIL' if tfail else 'review FIX'}, fix round {rnd}).")
             reviews.append(rv or verdict)
             if rnd == FIX_ROUNDS + 1:               # #303: still RED after the Opus round -> the orchestrator, with every review
-                stat(n, lane, "blocked"); stat(n, lane, "red_escalated")
+                stat(n, lane, "blocked", why="red after the Opus round"); stat(n, lane, "red_escalated")
                 gh("issue", "comment", str(n), "--body", redact(red_escalation(n, reviews)))
                 why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
                 block(n, why, log); return f"BLOCKED: {why}"
@@ -4964,7 +4964,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = new
             outcome = integrate_with_resolve(integrate, resolve, 2)
         if outcome[0] == "giveup":
-            stat(n, lane, "blocked")
+            stat(n, lane, "blocked", why="resolve gave up")
             files = outcome[1]
             set_labels(n, add=stuck_labels(), remove=["in-progress"])     # #262: the orchestrator resolves, never the owner
             kind_g, text_g = giveup_text(outcome[3], files)
@@ -5000,7 +5000,7 @@ def process_locked(issue, where="local"):
         return f"DONE closed or merged elsewhere (seen in {e})"
     except Parked as e:                         # waiting for the owner: windows stay open, locks are released by the caller's `with`
         settle_waiting(n, base0, resumed[0], fixed[0], "parked")   # #1662
-        stat(n, lane, "parked")
+        stat(n, lane, "parked", why=str(e)[:200])
         return f"PARKED: waiting for the owner in {e}"
     except starts.LimitHit as e:                # #1259: model start limit: already parked (blocked + manual) with its one alarm
         stat(n, lane, "parked", why="model start limit")
@@ -5015,7 +5015,7 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
             return f"WAITING: {e}"
-        stat(n, lane, "blocked")
+        stat(n, lane, "blocked", why=str(e)[:200])
         block(n, str(e), log); return f"BLOCKED: {e}"
     except Exception as e:                      # any crash: never leave the issue in-progress
         pcload.local_failure(repr(e), RUNS)     # #1144
@@ -5041,7 +5041,7 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] {e!r}: modules out of step; full reload, retry next pass (#2591)")
             return f"RETRY next pass: {e!r}"
-        stat(n, lane, "blocked")
+        stat(n, lane, "blocked", why=f"runner error {type(e).__name__}")
         try:                                    # full traceback in run.log: a bare FileNotFoundError(2, ...) names no file (#158)
             import traceback
             with open(log, "a", encoding="utf-8") as f:

@@ -148,13 +148,14 @@ def record_workers(runs, now, nums, cloud=(), now_known=True):
                 if old and old.get("where") == where and old.get("attempt") == a: new[str(n)] = {**old, "seen": now}; continue
                 if old: todo.append(("worker_gone", "info", n, old, {}))
                 new[str(n)] = {"where": where, "attempt": a, "since": now, "seen": now}; todo.append(("worker_up", "info", n, new[str(n)], {}))
-            for k, old in items.items():
-                if k not in new and w.get("known", True): todo.append(("worker_gone", "info", int(k), old, {}))
+            was_known = w.get("known", True)
+            for k, old in items.items():          # a worker that left while the poller was down still ends: marked, no time guessed (#2758 review)
+                if k not in new: todo.append(("worker_gone", "info", int(k), old, {} if was_known else {"reason": "gone while unknown"}))
             st["workers"] = {"at": now, "known": True, "items": new}
         _update(runs, step)
-        for ev, sev, n, it, _ in todo:
+        for ev, sev, n, it, more in todo:
             if n is None: _emit(runs, "watchdog", ev, sev, ts=now, detail={"reason": "poller down"}); continue
-            _emit(runs, "watchdog", ev, sev, worker=_worker_id(it["where"], n, it["attempt"]), task=n, ts=now, detail={"where": it["where"], "attempt": it["attempt"]})
+            _emit(runs, "watchdog", ev, sev, worker=_worker_id(it["where"], n, it["attempt"]), task=n, ts=now, detail={"where": it["where"], "attempt": it["attempt"], **more})
     except Exception: return None
 
 def workers_view(runs, now=None):
