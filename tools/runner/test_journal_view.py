@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""#2760 (epic 2756, part 4/5) the journal VIEW in the owner console: the watchdog pushes ONE small json (project `journal`) built from the journal store
+(#2757-#2759) and the scheduler data already kept (console_now's model, the nightly retro hour, the lanes override). Fake console API, no network.
+Acceptance -> test: filters (the read side, see the JS suite for the page), unknown/stale shown as such, one real stall end to end, next-24-hours forecast
+kept apart from the events and never written to the history, existing scheduler data only.
+Run: python3 tools/runner/test_journal_view.py"""
+import os, tempfile
+TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
+import json, time
+import factory_journal as J, journal_events as JE, journal_view as JV, sos
+
+NOW = 1_800_000_000
+CONF = {"url": "https://x.test", "push_key": "pk", "read_key": "rk"}
+
+def reset():
+    import shutil; shutil.rmtree(os.path.join(TMP, "journal"), ignore_errors=True)
+    for f in ("journal_state.json", "journal_view.json"):
+        try: os.remove(os.path.join(TMP, f))
+        except OSError: pass
+
+def model():
+    rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
+            {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
+            {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},
+            {"n": 13, "title": "Far away", "state": "ready", "prio": "P3", "blockers": []},
+            {"n": 14, "title": "No speed yet", "state": "ready", "prio": "P3", "blockers": []},
+            {"n": 15, "title": "Blocked one", "state": "blocked", "prio": "P2", "blockers": []},
+            {"n": 16, "title": "Needs you", "state": "needs_you", "prio": "P2", "blockers": []}]
+    plan = {"10": [NOW + 1800, NOW + 2700], "11": [NOW + 7200, NOW + 9000], "12": [NOW + 14400, NOW + 18000],
+            "13": [NOW + 40 * 3600, NOW + 50 * 3600], "14": "no speed measured yet", "15": "blocked", "16": "waits for you"}
+    return {"rows": rows, "running": [], "lanes": "", "last_deploy": None, "plan": plan}
+
+def ev(i, **k): return J.append(runs=TMP, **{"source": "runner", "event": "work_started", "ts": NOW - 600 + i, **k})
+
+# ---- 1. build: the events, newest set, and their fields
+reset()
+ev(1, task=10, worker="cloud-10", correlation_id="task-10")
+ev(2, task=11, source="watchdog", event="worker_up", severity="info", worker="cloud-11", correlation_id="task-11")
+ev(3, task=12, event="work_held", severity="warn", correlation_id="task-12", detail={"reason": "waiting for 11"})
+s = JV.build(TMP, NOW, model(), NOW - 120, {"retro_hour": 23, "override": None, "frozen": False})
+assert s["v"] == 1 and s["at"] == NOW
+rows = s["events"]
+assert [e["e"] for e in rows] == ["work_started", "worker_up", "work_held"], "oldest first, as the store gives them"
+e0, e2 = rows[0], rows[2]
+assert e0["t"] == NOW - 599 and e0["s"] == "runner" and e0["v"] == "info" and e0["w"] == "cloud-10" and e0["k"] == 10 and e0["c"] == "task-10", e0
+assert e2["v"] == "warn" and "waiting for 11" in e2["d"], "a short detail line"
+assert s["store"]["state"] == "ok" and s["store"]["n"] == 3 and s["store"]["newest_age_s"] == 597
+
+# ---- 2. unknown / stale are shown as such, nothing invented
+reset()
+s = JV.build(TMP, NOW, None, None, {})
+assert s["events"] == [] and s["store"]["state"] == "unknown" and s["store"]["newest_age_s"] is None, "an empty store is UNKNOWN, not 'all quiet'"
+assert s["workers"]["state"] == "unknown" and s["lanes"]["requested"]["state"] == "unknown" and s["lanes"]["cap"]["v"] is None, "no data = unknown, never 0"
+assert s["forecast"]["state"] == "unknown" and s["forecast"]["items"] == [] and s["forecast"]["updated_at"] is None, "no scheduler data: the forecast says unknown"
+ev(1, task=10)                                              # one event 30 h ago
+s = JV.build(TMP, NOW + 30 * 3600, None, None, {})
+assert s["store"]["state"] == "stale" and s["store"]["newest_age_s"] > 29 * 3600, "a store whose newest event is over 24 h old is STALE"
+assert s["events"] == [], "only the last 24 h are pushed, the old one is not repeated as if it were now"
+
+reset(); ev(1, task=10); J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # written LAST but stamped 30 h ago
+s = JV.build(TMP, NOW, None, None, {})
+assert s["store"]["state"] == "ok" and s["store"]["newest_age_s"] == 599, "newest = the latest event TIME, not the last line written"
+assert [e["e"] for e in s["events"]] == ["work_started"]
+
+# ---- 3. the forecast: apart from the events, priority order, blockers, windows, ETA with source and last-updated time
+reset()
+ev(1, task=10)
+s = JV.build(TMP, NOW, model(), NOW - 120, {"retro_hour": 23, "override": {"mode": "fast", "until": NOW + 3600}, "frozen": False})
+f = s["forecast"]
+assert "forecast" not in json.dumps(s["events"]), "the forecast is never mixed into the events"
+assert f["state"] == "ok" and f["updated_at"] == NOW - 120 and f["source"], "ETA source and last-updated time are there"
+assert [i["n"] for i in f["items"]] == [10, 11, 12, 13, 14, 15, 16], "the scheduler's own priority order"
+by = {i["n"]: i for i in f["items"]}
+assert by[12]["blockers"] == [11] and by[11]["blockers"] == []
+assert by[10]["eta"] == {"lo": NOW + 1800, "hi": NOW + 2700} and by[10]["in24"] is True
+assert by[13]["eta"] == {"lo": NOW + 40 * 3600, "hi": NOW + 50 * 3600} and by[13]["in24"] is False, "later than 24 h is marked, not hidden"
+assert by[14]["eta"] is None and by[14]["why"] == "no speed measured yet", "an unknown ETA stays unknown with its reason"
+assert by[15]["eta"] is None and by[16]["eta"] is None
+assert by[11]["st"] == "ready" and by[10]["st"] == "running" and by[10]["p"] == "P1" and by[10]["t"] == "Running one"
+kinds = {w["what"]: w for w in f["windows"]}
+assert kinds["retro"]["state"] == "ok" and kinds["retro"]["at"] > NOW and kinds["retro"]["at"] - NOW <= 24 * 3600, "the next nightly retro within 24 h"
+assert kinds["mode"]["until"] == NOW + 3600 and kinds["mode"]["name"] == "fast"
+assert JV.build(TMP, NOW, model(), NOW, {"retro_hour": 0})["forecast"]["windows"] == [], "retro off and no override: no window is invented"
+s = JV.build(TMP, NOW, model(), None, {})
+assert s["forecast"]["state"] == "unknown", "a model with no build time is unknown"
+s = JV.build(TMP, NOW, model(), NOW - 7200, {})
+assert s["forecast"]["state"] == "stale", "a model built over 30 min ago is stale (the ETA is shown with its age, flagged)"
+
+# ---- 3a. the console takes whole seconds: runner.override_make stores a FLOAT until (time.time() + 3 h), an empty plan reason is never sent
+w = JV.build(TMP, NOW, model(), NOW, {"override": {"mode": "fast", "set": NOW, "until": NOW + 10800.5}})["forecast"]["windows"]
+mw = [x for x in w if x["what"] == "mode"][0]
+assert mw["until"] == NOW + 10800 and isinstance(mw["until"], int), "a float until is pushed as whole seconds"
+m2 = model(); m2["plan"]["14"] = ""
+assert [i for i in JV.build(TMP, NOW, m2, NOW, {})["forecast"]["items"] if i["n"] == 14][0]["why"] == "no estimate", "an empty reason becomes 'no estimate'"
+import runner as R
+ov = R.override_make("fast", float(NOW) + 0.5)                   # the real record the runner and the console mode command write
+assert isinstance(ov["until"], float), "(the real record holds a float)"
+fw = [x for x in JV.build(TMP, NOW, model(), NOW, {"override": ov})["forecast"]["windows"] if x["what"] == "mode"][0]
+assert isinstance(fw["until"], int) and isinstance(fw["name"], str)
+
+# ---- 3b. the forecast is never written into the event history
+reset()
+ev(1, task=10)
+before = J.store_path(TMP).read_bytes()
+JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23})
+payload = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23}))
+assert J.store_path(TMP).read_bytes() == before, "building (and pushing) a forecast writes nothing to the journal"
+assert not [e for e in J.read(runs=TMP) if "forecast" in json.dumps(e)]
+
+# ---- 4. size: always inside the limit, the oldest events go first, the forecast list is cut last
+reset()
+for i in range(400): ev(i % 500, task=i, source="runner", event="work_held", severity="warn", correlation_id=f"task-{i}", worker=f"cloud-{i}",
+                        detail={"reason": "x" * 100, "attempt": i})
+big = model(); big["rows"] = big["rows"] * 40
+p = JV.payload("o/x", JV.build(TMP, NOW, big, NOW, {"retro_hour": 23}))
+n = len(json.dumps(p["state"], ensure_ascii=False).encode("utf-8"))
+assert n <= JV.MAX_BYTES, n
+assert p["project"] == "journal" and p["repo"] == "o/x"
+kept = p["state"]["events"]
+assert kept and kept[-1]["k"] == 399, "the newest events are kept when it is cut"
+assert len(p["state"]["forecast"]["items"]) <= JV.MAX_FORECAST
+
+old_max = JV.MAX_BYTES; JV.MAX_BYTES = 900
+tiny = JV.payload("o/x", JV.build(TMP, NOW, big, NOW, {"retro_hour": 23, "override": {"mode": "fast", "until": NOW + 60}}))
+JV.MAX_BYTES = old_max
+assert len(json.dumps(tiny["state"], ensure_ascii=False).encode("utf-8")) <= 900, "even when nothing fits, the payload ends under the limit (last resort: the forecast goes too)"
+
+# ---- 5. no private data: scrubbed titles, no detail value that the journal would refuse
+reset()
+m = model(); m["rows"][0]["title"] = "Fix for Zzkidname the kid"
+s = JV.build(TMP, NOW, m, NOW, {})
+assert "Zzkidname" not in json.dumps(s, ensure_ascii=False), "a private name in a task title never leaves"
+
+# ---- 6. the push: when something changed, and at least every 10 min; a failed push is retried; no key = nothing
+class API:
+    def __init__(s): s.calls, s.fail = [], False
+    def http(s, method, url, key, body=None):
+        s.calls.append((method, url.split("/api/console/")[1], key, body)); return (0, {}) if s.fail else (200, {"ok": True})
+reset()
+ev(1, task=10)
+api = API()
+assert JV.tick(now=NOW, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={}) is False
+assert len(api.calls) == 1 and api.calls[0][1] == "state" and api.calls[0][2] == "pk" and api.calls[0][3]["project"] == "journal"
+JV.tick(now=NOW + 60, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+assert len(api.calls) == 1, "unchanged and young: no push"
+ev(50, task=11)
+JV.tick(now=NOW + 120, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+assert len(api.calls) == 1, "a change inside the 5 min gap is NOT pushed yet (at most 12 row writes an hour, not one per minute)"
+JV.tick(now=NOW + JV.MIN_GAP_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+assert len(api.calls) == 2, "after the gap the new event is pushed"
+JV.tick(now=NOW + JV.MIN_GAP_S + 1 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+assert len(api.calls) == 3, "unchanged but 10 min old: pushed again (the page's own 'old' test needs it)"
+T6 = NOW + 2000
+# the write rate: a new event EVERY minute for an hour is at most 12 pushes
+n0 = len(api.calls)
+for m in range(60): ev(100 + m, task=500 + m); JV.tick(now=T6 + 60 * m, c=CONF, http=api.http, runs=TMP, model=model(), model_at=T6, windows={})
+assert len(api.calls) - n0 <= 12, f"{len(api.calls) - n0} writes in an hour"
+api.fail = True; ev(300, task=12)
+assert JV.tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
+api.fail = False
+JV.tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
+assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
+assert JV.tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
+
+# ---- 7. END TO END: one real stall (the REAL sos.tick) is in the pushed view: open, owner, action, resolution under ONE correlation id
+reset()
+from pathlib import Path
+class IO:
+    def __init__(self): self.lanes, self.ready, self.starts, self.poller, self.code, self.sent, self.logs, self.rc, self.runs = 0, 3, [], None, 0, [], [], 0, TMP
+    def send(self, t): self.sent.append(t); return self.rc
+    def kill(self, pid): pass
+    def restart(self, pid): pass
+    def log(self, t): self.logs.append(t)
+sf = Path(tempfile.mkdtemp()) / "sos.json"; io = IO(); T0 = NOW - 3 * 3600; MIN = 60
+sos.tick(T0, io, sf); sos.tick(T0 + 30 * MIN, io, sf)                 # a stall: no lane runs for 30 min while work waits -> raised
+mid = JV.build(TMP, NOW, model(), NOW, {})
+assert mid["incidents_open"] == 1, "the stall is open in the view"
+io.lanes = 1; io.starts = [{"at": T0 + 50 * MIN, "ok": True, "err": ""}]
+sos.tick(T0 + 60 * MIN, io, sf)                                       # a lane runs and an issue started: resolved
+p = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {}))
+s = p["state"]
+assert len({e["c"] for e in s["events"]}) == 1, "one correlation id for the whole stall"
+names = [e["e"] for e in s["events"]]
+assert names[0] == "incident_open" and "incident_owner" in names and "incident_action" in names and names[-1] == "incident_resolved", names
+assert s["events"][0]["v"] == "error" and s["events"][0]["s"] == "sos" and s["incidents_open"] == 0
+assert "no merge" not in json.dumps(s) and "workers_unknown" not in names, "only what was recorded"
+sent = API(); JV.tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
+assert sent.calls[-1][3]["state"]["events"][0]["e"] == "incident_open", "the pushed body carries the stall"
+
+# ---- 8. the forecast uses EXISTING scheduler data only: console_now's saved model (its eta_plan), no gh, no network, no new poll
+import console_now as CN
+class Ctl:
+    frozen = False
+    def hc(self, *a, **k): return 0, ""
+fake = API()
+assert CN.tick(now=NOW, c=CONF, http=fake.http, model_fn=lambda: model(), gov_fn=lambda: "", repo="o/x", ctl=Ctl()) is False
+m, at, w = JV.scheduler_data(TMP, NOW)
+assert at == NOW and m["plan"]["10"] == [NOW + 1800, NOW + 2700] and [r["n"] for r in m["rows"]][:2] == [10, 11], "console_now keeps the plan the forecast reads"
+assert w["frozen"] is False and "retro_hour" in w and w["override"] is None
+open(os.path.join(TMP, "override.json"), "w").write(json.dumps({"mode": "save", "set": NOW, "until": NOW + 7200}))
+assert JV.scheduler_data(TMP, NOW)[2]["override"]["mode"] == "save"
+open(os.path.join(TMP, "frozen"), "w").write("1")
+assert JV.scheduler_data(TMP, NOW)[2]["frozen"] is True and any(x["what"] == "frozen" for x in JV.build(TMP, NOW, m, at, JV.scheduler_data(TMP, NOW)[2])["forecast"]["windows"])
+os.remove(os.path.join(TMP, "frozen")); os.remove(os.path.join(TMP, "override.json"))
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal_view.py"), encoding="utf-8").read()
+assert not [w for w in ("subprocess", "urllib", "requests", "gh ", "claude") if "import " + w in src or '["' + w in src], "no gh call, no network call, no model in the view builder"
+default = API(); os.remove(os.path.join(TMP, "journal_view.json"))
+assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
+wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
+assert wd.index('step("console_now_tick"') < wd.index('step("journal_view_tick"'), "the view tick runs after console_now (it reads that tick's model)"
+
+print("ok test_journal_view")

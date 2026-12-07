@@ -1842,7 +1842,7 @@ T.nextStep=nextStep;
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
 T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד',MIXED_CREATE,'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
-T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER,TWO_SAY]));
+T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם {{KID_NAME_NIKUD}}! בּוֹא נַמְשִׁיךְ!','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER,TWO_SAY]));
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);if(k==='ask')return '🏠 הפסקה מהמסך: '+((ASK.find(x=>x.k===v)||{p:''}).p);
@@ -1894,9 +1894,10 @@ function levelMap(d){const M=window.STORYMIX,m=h('div','lmap');if(!M)return m;co
   const tp=T.tripNow&&T.trip?T.tripNow():null;
   if(tp){const el=h('div','lnode ltrip',`<span aria-hidden="true">${tp.e}</span>`);el.style.left='14%';el.style.setProperty('--r',top);el.setAttribute('aria-label','טיול השבוע: '+T.plainHe(tp.n));tap(el,()=>{sfx.pop(3);T.trip(O.showMap);});m.appendChild(el);}
   if(dk){const g=put(h('span','tgoal sdoor',`<span>🚪</span><small>${dk.n}</small>`),r0++);g.setAttribute('role','button');g.onclick=()=>{sfx.pop(2);window.SHIP.talk(dk.say);};}
-  lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role',cur?'img':'button');el.dataset.ch=ch;
+  lv.slice().reverse().forEach((ch,j)=>{const cur=ch===c,el=h('div','lvl'+(cur?' cur':' done'),cur?ICON.play:SPR.star);el.setAttribute('role','button');el.dataset.ch=ch;
     el.setAttribute('aria-label',T.plainHe(M.SCRIPT[ch-1].n));if(cur)el.setAttribute('aria-current','step');
     else{el.tabIndex=0;el.onclick=()=>{sfx.pop(3);replayLevel(ch);};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};}/* #995 a played level starts again with one tap */
+    if(cur){el.tabIndex=0;el.onclick=()=>{const g=document.querySelector('#sHome [data-act="go"]');if(g)g.click();};el.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();el.click();}};}/* #2845 the glowing node does the same as the big play */
     put(el,j+top);});
   const seg=(a,b)=>`M${a.x} ${a.y}C${a.x} ${(a.y+b.y)/2} ${b.x} ${(a.y+b.y)/2} ${b.x} ${b.y}`,road=[];for(let i=1;i<pts.length;i++)road.push(seg(pts[i-1],pts[i]));
   m.insertAdjacentHTML('afterbegin',`<svg class="lroad" viewBox="0 0 100 ${n*10}" preserveAspectRatio="none" aria-hidden="true">${road.map((p,i)=>`<path d="${p}"${i<top?' class="next"':''} vector-effect="non-scaling-stroke"/>`).join('')}</svg>`);
@@ -1929,7 +1930,7 @@ function home(){const S0=T.S();
   /* The kid, his friend, and one sentence */
   /* #407 the start of the day (no step done yet): the friend remembers yesterday and tells what comes today ('' = no history) */
   const mem=d&&!d.done.some(Boolean)&&window.STORYMIX&&window.STORYMIX.dayStart?window.STORYMIX.dayStart():'';
-  const say=!d?`${T.hello()}, {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?`:mem?mem:pickDay?'שָׁלוֹם {{KID_NAME_NIKUD}}! מָה בָּא לְךָ הַיּוֹם?':nx>=0?`${q.e} ${q.a}`:'סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.';
+  const say=!d?`${T.hello()}, {{KID_NAME_NIKUD}}! בְּמָה נְשַׂחֵק?`:mem?mem:pickDay?'שָׁלוֹם {{KID_NAME_NIKUD}}! בּוֹא נַמְשִׁיךְ!':nx>=0?`${q.e} ${q.a}`:'סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.';
   s.appendChild(h('div','hstage',`${say?`<div class="hbub2" style="--fc:${pr.col||'#4fae4f'}">${say}</div>`:''}<div class="hrow"><div class="hpair" role="button" data-act="friend" aria-label="מָה אֶפְשָׁר לַעֲשׂוֹת כָּאן?"><span class="hav bob">${O.AV()}</span><span class="hpet2 bob" style="animation-delay:-.7s">${T.friend()}</span>${window.SHIP&&window.SHIP.held?window.SHIP.held():''}</div>${window.SHIP?window.SHIP.el():''}</div>`));
   s.querySelector('.hpair').onclick=()=>{sfx.pop(2);if(window.TOPIC)window.TOPIC.open();else tour();};
   if(window.BAG)BAG.mount(s);/* #664 the bag button + today's effect */

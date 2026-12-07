@@ -143,3 +143,17 @@ L.record(31, H1, "opus", "medium", "review", "pass")
 assert not L.opus_pass(31, "c" * 40) and not R.REVIEW_OK(31, "c" * 40) and not R.model_gate_cleared(31, "c" * 40, [9])
 L.record(32, H1, "sonnet", "medium", "review", "pass"); R.mech_update(32, "lane/32"); assert not L.opus_pass(32, H2), "a Sonnet review is never carried into an Opus pass"
 print("ok #2644 auto-merge by review model")
+
+# --- #2880: the cost of each review kind is recorded (tokens when the reviewer comment had them) and shown
+import tempfile as _t
+_r = _t.mkdtemp(prefix="cost-")
+L.record(90, H1, "opus", "medium", "review", "fix", _r, tokens={"input": 30000, "output": 2000, "cache_read": 5})     # first review
+L.record(90, H2, "opus", "medium", "review", "pass", _r)                                                                  # after a fix round: fix delta (no tokens known)
+L.record(90, "c" * 40, "opus", "medium", "rereview", "pass", _r, tokens={"input": 10000, "output": 1000, "cache_read": 0})  # after a main merge: resolve
+L.carry(90, H2, "d" * 40, _r)                                                                                             # carried: no model run
+_c = L.cost_report(_r)
+assert _c["first"] == {"runs": 1, "tokens": 32000, "known": 1} and _c["fix delta"]["runs"] == 1 and _c["fix delta"]["known"] == 0, _c
+assert _c["resolve"]["tokens"] == 11000 and _c["carried"]["runs"] == 1 and _c["carried"]["tokens"] == 0, _c
+assert L.cost_line(_r).startswith("REVIEW COST: first 1 runs (avg 32k tokens") and "carried 1 runs" in L.cost_line(_r)
+assert L.cost_report(_r, since=2**40)["first"]["runs"] == 0                                                             # a period filter
+print("cost report ok")
