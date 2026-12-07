@@ -127,3 +127,25 @@ assert (work / "CLAUDE.md").read_text() == "- x. " + O.OLD + " y\n"             
 assert "script_gate.py" in subprocess.run(["git", "show", "origin/owner/2422-claude-md:CLAUDE.md"], cwd=work, capture_output=True, text=True).stdout
 assert "script_gate.py" in (uh / ".claude" / "CLAUDE.md").read_text() and (uh / ".claude" / "CLAUDE.md.bak-2422").read_text() == "mine\n"
 print("ok #2422 owner script")
+
+# #2674: a card that cannot be added (console 503) is queued and retried; ONE alarm per script; exit 2 'administrator' makes a card
+os.environ["OREN_HOME"] = str(T / "ohome3"); H3 = T / "h3"; H3.mkdir()
+subprocess.run = lambda cmd, **k: (seen.append(cmd), _P())[1] if "owner_todo.py" in str(cmd) else _run(cmd, **k)
+try:
+    _P.returncode = 1; al = []
+    assert G.default_card("T", "approver said no", good, alarm=al.append, home=H3) is False and len(al) == 1
+    assert list(json.loads((H3 / "script_gate_pending.json").read_text())) == ["good.py"]       # queued
+    assert G.default_card("T", "approver said no", good, alarm=al.append, home=H3) is False and len(al) == 1   # a second failure: no second alarm
+    assert G.retry_pending(H3) == 0 and "good.py" in G._pending(H3)       # still 503: stays queued
+    seen.clear(); _P.returncode = 0
+    assert G.retry_pending(H3) == 1 and G._pending(H3) == {} and len(seen) == 1      # console back: added, queue empty
+    assert G.retry_pending(H3) == 0 and len(seen) == 1                                # nothing left to retry
+    # exit 2 'needs administrator' -> a card with that reason
+    adm = T / "adm.py"; adm.write_text(good.read_text().replace('Path(__file__)', 'Path(__file__)'))
+    got = []; rev = {"status": "approved", "head": G.sha(adm), "who": "w"}
+    _x = G._exec; G._exec = lambda s, a, timeout=300: (2, "Run as administrator") if "--check" not in a else (0, "ok")
+    try: r = G.run_reviewed(adm, [], rev, home=H3, card=lambda t, why, sc: got.append(why))
+    finally: G._exec = _x
+    assert r["status"] == "failed" and len(got) == 1 and "administrator" in got[0], got
+finally: subprocess.run = _run; os.environ.pop("OREN_HOME", None)
+print("ok #2674 pending cards")

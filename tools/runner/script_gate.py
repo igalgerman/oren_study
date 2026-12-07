@@ -91,36 +91,66 @@ def _alarm(text):
     try: import alerts; alerts.raise_alarm("SCRIPT-GATE-CARD", "owner-todo-add", text, every=1440)
     except Exception: pass
 
+ADMIN = re.compile(r"administrator|elevat", re.I)
 TRANSIENT = re.compile(r"could not run|file changed during review|approver failed", re.I)   # not reviewable, not refused: no permanent mark
 
-def default_card(title, reason, script, alarm=None):
-    """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
-    -> True when the card was added, False when it failed (the caller records that in the audit line). Never raises."""
-    OR = None
-    try:
-        sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR      # #2648: refusals are kept in the private home (not the tracked registry); ONE card per script
-        if Path(script).name in OR.read_refused(OR.home_dir()): return True    # refused before: its card was added then
-    except Exception: pass
+def _pending_file(home=None): return _home(home) / "script_gate_pending.json"
+def _pending(home=None):
+    try: d = json.loads(_pending_file(home).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except Exception: return {}
+def _save_pending(d, home=None):
+    f = _pending_file(home); tmp = f.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); os.replace(tmp, f)
+
+def _add_card(title, reason, script):
+    """One owner_todo add. -> (ok, why). Never raises."""
     try:
         steps = f"לפתוח PowerShell בתיקיית המאגר|להריץ: python tools/owner_scripts/{Path(script).name} --check ואז בלי --check|לראות Done"
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
                             "--steps", steps, "--check", "script:" + Path(script).name],   # a check the console does not know = the owner confirms done
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
-        if p.returncode == 0:
-            if OR and not TRANSIENT.search(reason):
-                try: OR.mark_gate_refused(script, reason)       # only after the card exists, and only for a real refusal
-                except Exception: pass
-            return True
-        why = f"owner_todo add exited {p.returncode}"
-    except Exception as e: why = f"owner_todo add failed ({type(e).__name__})"
-    (alarm or _alarm)(f"script gate: the owner card for {Path(script).name} was NOT added: {why}")   # never silent: the owner would not know the script waits
+        return (True, "") if p.returncode == 0 else (False, f"owner_todo add exited {p.returncode}")
+    except Exception as e: return False, f"owner_todo add failed ({type(e).__name__})"
+
+def _card_done(script, reason):
+    if not TRANSIENT.search(reason):
+        try:
+            sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR
+            OR.mark_gate_refused(script, reason)       # only after the card exists, and only for a real refusal
+        except Exception: pass
+
+def default_card(title, reason, script, alarm=None, home=None):
+    """One owner to-do card. It was refused or not reviewable, so it always says "needs you" (#2422 review: never "auto-run if approved").
+    -> True when the card was added, False when it failed. #2674: a failed card (console 503) is queued in <home>/script_gate_pending.json
+    and retried by retry_pending() (watchdog todo_tick) until it exists; ONE alarm per script, not per retry. Never raises."""
+    try:
+        sys.path.insert(0, str(ROOT / "tools")); import owner_run as OR      # #2648: refusals are kept in the private home (not the tracked registry); ONE card per script
+        if Path(script).name in OR.read_refused(OR.home_dir()): return True    # refused before: its card was added then
+    except Exception: pass
+    ok, why = _add_card(title, reason, script)
+    if ok: _card_done(script, reason); return True
+    name = Path(script).name
+    try:
+        d = _pending(home); first = name not in d
+        d[name] = {"title": title, "reason": reason, "script": str(script), "why": why}; _save_pending(d, home)
+    except Exception: first = True
+    if first: (alarm or _alarm)(f"script gate: the owner card for {name} was NOT added: {why}; queued, retried every tick")   # once per script
     return False
+
+def retry_pending(home=None, add=None):
+    """#2674: retry every queued card; a card that exists leaves the queue. -> number added. No alarm here (it was raised once when queued)."""
+    d = _pending(home); n = 0
+    for name, e in list(d.items()):
+        ok, _ = (add or _add_card)(e["title"], e["reason"], e["script"])
+        if ok: _card_done(e["script"], e["reason"]); d.pop(name); n += 1
+    if n: _save_pending(d, home)
+    return n
 
 def review(script, who, approver=None, home=None, card=None, args=()):
     """Static rules, the script's --check, a fresh Opus approver. -> {status: 'approved'|'owner_card', head, reason}."""
     script = Path(script); head = sha(script); card = card or default_card
     def no(verdict, why):
-        ok = card(f"סקריפט {script.name} מחכה לך", why, script)
+        ok = card(f"סקריפט {script.name} מחכה לך", why, script) if card is not default_card else default_card(f"סקריפט {script.name} מחכה לך", why, script, home=home)
         audit(home, who, script, head, verdict, f"{why}; args={list(args)}; card={'added' if ok is not False else 'FAILED'}")
         return {"status": "owner_card", "head": head, "reason": why, "card": ok is not False}
     why = eligible(script)
@@ -135,7 +165,7 @@ def review(script, who, approver=None, home=None, card=None, args=()):
     audit(home, who, script, head, "APPROVE", f"{reason}; args={list(args)}")
     return {"status": "approved", "head": head, "reason": reason, "who": who}
 
-def run_reviewed(script, args, rev, home=None):
+def run_reviewed(script, args, rev, home=None, card=None):
     """Runs the script only if its hash is the reviewed one. -> {status: ran|failed|refused, readback}."""
     script = Path(script)
     if rev.get("status") != "approved": return {"status": "refused", "why": "no approval"}
@@ -146,11 +176,13 @@ def run_reviewed(script, args, rev, home=None):
     try: _, back = _exec(script, ["--check"])      # read-back: the script's own dry run says what is now done / still to do
     except (OSError, subprocess.TimeoutExpired) as e: back = f"read-back failed: {e}"
     audit(home, rev.get("who", "?"), script, rev["head"], "RAN" if code == 0 else "FAILED", f"exit {code}; args={list(args)}")
+    if code == 2 and ADMIN.search(out or ""):      # #2674: nothing changed, the owner must run it in an administrator terminal: a card says so
+        (card or default_card)(f"סקריפט {script.name} מחכה לך", "needs an administrator terminal (exit 2); nothing changed", script)
     return {"status": "ran" if code == 0 else "failed", "exit": code, "output": out, "readback": back}
 
 def request(script, args, who, approver=None, home=None, card=None):
     rev = review(script, who, approver=approver, home=home, card=card, args=args)
-    return rev if rev["status"] != "approved" else run_reviewed(script, args, rev, home=home)
+    return rev if rev["status"] != "approved" else run_reviewed(script, args, rev, home=home, card=card)
 
 def main(argv=None):
     a = sys.argv[1:] if argv is None else argv
