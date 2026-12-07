@@ -112,7 +112,8 @@ function summaryLines(b, lanes, owners) {
   const out = [], p = b.plan
   const busyNow = rows => rows.filter(r => r.pill.tone === 'run').length
   const now = busyNow(lanes), own = busyNow(owners)   // owner workers hold no lane: said apart
-  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${p.busy > p.allowed ? `${p.busy} lanes in use, only ${p.allowed} allowed` : `${p.busy} of ${p.allowed} lanes in use`}${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
+  const used = p && p.kinds && isN(p.kinds.new) ? Math.max(0, p.kinds.new - (isN(p.express) ? p.express : 0)) : p && p.busy   // #2866: the cap covers new work only; old board files keep busy
+  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${used > p.allowed ? `${used} lanes in use, only ${p.allowed} allowed` : `${used} of ${p.allowed} lanes in use`}${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
   else out.push({ text: Array.isArray(b.running) ? `Workers: ${now} running now. No fresh lane number.` : 'Workers: no data.', tone: 'unknown' })
   const c = b.credit && b.credit.pace
   if (c) out.push(...paceLines(c).slice(0, 2).map(x => ({ text: x.text, tone: x.tone })))
@@ -133,26 +134,34 @@ function tilesOf(b) {
   const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
   const weekT = tile('week', 'Week', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
   const busy = p && isN(p.busy) ? p.busy : null
-  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : isN(p.express) && p.express > 0 ? `+${p.express} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
-  const m = T && Array.isArray(T.merged) && isN(T.merged[0]) && isN(T.merged[1]) ? T.merged : null
-  const dif = m ? m[0] - m[1] : 0
-  const age = isN(b.gh_age_min) ? `${b.gh_age_min}m old` : ''   // #2786: the counts say how old their GitHub read is
-  const prsT = tile('prs', 'Merged/open', m && Array.isArray(b.prs) ? { value: `${m[0]}/${openCount(b)}`, tone: 'plain', sub: age || 'today', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : { ...na, sub: age })
+  const K = p && p.kinds ? p.kinds : null   // #2866: the cap covers new work only; express lanes are inside `new` and said apart
+  const ex = p && isN(p.express) ? p.express : 0
+  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${K ? Math.max(0, K.new - ex) : busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : ex > 0 ? `+${ex} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
+  const apartT = tile('apart', 'Not new', K ? { value: `${K.waiting} / ${K.testing} / ${K.other}`, tone: 'plain', sub: 'waiting / testing / other' } : { value: 'no data', tone: 'unknown', sub: 'waiting / testing / other' })
+  const m = b.merged && isN(b.merged.last24) && isN(b.merged.prev24) ? [b.merged.last24, b.merged.prev24] : null
+  const vs = (a, p) => `${a > p ? `↑${a - p}` : a < p ? `↓${p - a}` : '='} vs yesterday`   // #2862: the arrow compares with the 24 h before, never the open number
+  const nodata = { value: 'no data', tone: 'unknown' }
+  const prsT = tile('prs', 'PRs', m && Array.isArray(b.prs) ? { value: `${m[0]} / ${openCount(b)}`, tone: 'plain', sub: 'merged 24h / open now', trend: vs(m[0], m[1]) } : { ...nodata, sub: 'merged 24h / open now' })
+  const ic = b.issues_closed, io = b.queue && isN(b.queue.open) ? b.queue.open : null
+  const issuesT = tile('issues', 'Issues', ic && isN(ic.last24) && isN(ic.prev24) && io != null ? { value: `${ic.last24} / ${io}`, tone: 'plain', sub: 'closed 24h / open now', trend: vs(ic.last24, ic.prev24) } : { ...nodata, sub: 'closed 24h / open now' })
   const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
   const P = C && C.pace
   const creditT = tile('credit', 'Credit', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `$${Math.round(P.per_day)}/d of ${Math.round(P.need_per_day)}`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
   const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '', opens: 'needs' } : na)
-  return [needsT, weekT, lanesT, prsT, creditT, ciT]
+  return [needsT, weekT, lanesT, apartT, prsT, issuesT, creditT, ciT]
 }
 
 // #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
 // a PC agent tied to no issue (or no known project) counts on the first row, the default project. A second project shows as its own row.
-function projectsOf(b, rows) {
+function projectsOf(b, rows, run) {   // #2867: run = runningOf(); each running task sits under the card of its project
+  const tasks = run && run.all ? run.all.concat(run.owners) : null
+  const names = new Set((Array.isArray(b.projects) ? b.projects : []).map(p => p.name))
   return (Array.isArray(b.projects) ? b.projects : []).map((p, i) => {
     const meta = [], first = i === 0
     const mine = rows ? rows.filter(r => r.project === p.name || (first && !r.project)) : null
     const R = mine ? runCount(mine) : null
-    if (R != null) meta.push(seg(`${R} running`, R > 0 ? 'plain' : 'mute'))
+    const own = tasks ? tasks.filter(t => t.project === p.name || (first && !names.has(t.project))) : null
+    if (own) meta.push(seg(`${own.length} running`, own.length > 0 ? 'plain' : 'mute'))
     if (p.issues != null) meta.push(seg(`${p.issues} open`, p.issues > 0 ? 'plain' : 'mute'))
     else if (first) meta.push(unk('no issue data'))
     // #1782: no PR or agent count here: the glance row, Work fold and Running now show them once
@@ -171,7 +180,8 @@ function projectsOf(b, rows) {
       else pillv = pill('waiting', 'quiet')
     } else pillv = p.prs == null ? pill('unknown', 'unknown') : R > 0 ? pill('running', 'run') : pill('waiting', 'quiet')
     if (!tip && pillv.text === 'waiting') tip = 'no agent is working on this project right now'   // #2645: a row says what it means
-    return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta }
+    return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta, rows: own ? own.slice(0, 6) : [],
+      more: own && own.length > 6 ? `${own.length - 6} more running: ${own.slice(6).map(x => x.text).join('; ')}` : '' }
   })
 }
 
@@ -229,7 +239,8 @@ function foldBodies(b, rows, now, hist) {
   else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
   if (b.plan && isN(b.plan.allowed)) {
     const rule = (String(b.plan.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
-    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${isN(b.plan.express) && b.plan.express > 0 ? ` + ${b.plan.express} express` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
+    const K = b.plan.kinds, ex = isN(b.plan.express) ? b.plan.express : 0
+    uBody.push({ kind: 'line', text: `Lanes: ${K ? `${Math.max(0, K.new - ex)} new` : `${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working`} of ${b.plan.allowed} allowed${ex > 0 ? ` + ${ex} express` : ''}${K ? `; apart: ${K.waiting} waiting, ${K.testing} testing, ${K.other} other` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
   }
   if (b.owner_workers && b.owner_workers.usage_line) uBody.push({ kind: 'line', text: b.owner_workers.usage_line, tone: 'plain' })   // #2654 owner workers: daily and weekly sums
   const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]
@@ -301,19 +312,20 @@ function runningOf(b, states) {
   const done = new Set(Array.isArray(b.done) ? b.done : [])
   const ow = ownerRows(b).filter(x => !done.has(+x.issue))
   const word = (n, fallback) => states.get(n) || fallback
-  if (!Array.isArray(r)) return { title: 'Running now', rows: [], more: '', note: 'No data about running tasks.', tone: 'unknown' }
-  const owRows = ow.map(x => { const m = word(+x.issue, RUN_PILL.running); return { text: `${x.name} #${x.issue}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) } })   // own rows after the lanes
-  if (!r.length && !owRows.length) return { title: 'Running now', rows: [], more: '', note: 'Nothing is running right now.', tone: 'mute' }
+  if (!Array.isArray(r)) return { title: 'Running now', all: null, owners: [], note: 'No data about running tasks.', tone: 'unknown' }
+  const owRows = ow.map(x => { const m = word(+x.issue, RUN_PILL.running); return { text: `${x.name} #${x.issue}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url), project: x.project || '' } })   // own rows after the lanes
+  if (!r.length && !owRows.length) return { title: 'Running now', all: [], owners: [], note: '', tone: 'mute' }
   const rows = r.map(x => {
     const m = word(x.n, RUN_PILL.running)
-    return { text: nameOf(x.n, x.title), pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url) }
+    return { text: nameOf(x.n, x.title), pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url), project: x.project || '' }
   })
-  return { title: 'Running now', all: rows, owners: owRows, rows: rows.slice(0, 6).concat(owRows), more: r.length > 6 ? `${r.length - 6} more running: ${r.slice(6).map(x => nameOf(x.n, x.title, 30)).join('; ')}` : '', note: '', tone: 'plain' }
+  return { title: 'Running now', all: rows, owners: owRows, note: '', tone: 'plain' }
 }
 
 // #1413: what each usage alarm means in plain words and what to do; the board never invents numbers, it adds the governor's own when it has them
 const ALARMS = {
   OVERUSE: ['the week is on course to run out before it resets', 'lower governor_ceiling or park low-priority issues; nothing is stopped by this alarm itself', true],
+  'CREDIT UNUSED': ['API credit will be left unused at this pace', 'the orchestrator raises the credit reviews or adds credit-eligible work (the credit lane); nothing for you', false],
   UNDERUSE: ['the week budget will be left over unused', 'add ready issues so more lanes can run', true],
   BEHIND: ['work is running slower than the week needs', 'add ready issues or more lanes', true],
   IDLE: ['some lanes are free while ready issues wait', 'check that the pass runs; issues parked on purpose or blocked do not count as ready', true],
@@ -329,10 +341,11 @@ const ALARMS = {
 // #2645: ONE week projection (the governor's lane plan, plan.projected) with its basis; the alarm never shows a second number.
 function alarmRow(a, b) {
   const key = String(a.name).toUpperCase(), known = ALARMS[key]
-  const [what, todo, usage] = known || [`${lowerFirst(a.name)}: no plain text is written for this alarm yet`, 'nothing for you; the orchestrator checks it (see the watchdog log)', false]
+  let [what, todo, usage] = known || [`${lowerFirst(a.name)}: no plain text is written for this alarm yet`, 'nothing for you; the orchestrator checks it (see the watchdog log)', false]
+  if (key === 'OVERUSE' && b.plan && isN(b.plan.allowed) && b.plan.allowed <= (isN(b.plan.floor) ? b.plan.floor : 2)) todo = `no lane action is possible: lanes are already at the floor (${b.plan.allowed} allowed). The inspector watches the base burn (owner chats, control sessions); the orchestrator parks P2 / P3 issues or lowers effort only if the projection stays over 100%`   // #2866: an alarm says what was done or why nothing can be
   const P = b.plan && isN(b.plan.projected) ? b.plan.projected : null, wk = b.usage && isN(b.usage.week) ? b.usage.week : null
   const proj = key === 'OVERUSE' || key === 'UNDERUSE' || key === 'BEHIND' ? (P != null ? ` The week is at ${wk != null ? wk + '%' : 'an unknown number'} now and projected at ${P}% by its end (the governor's lane plan: the pace so far, the same number it plans lanes with).` : ' No projection is available right now.') : ''
-  const cause = (key === 'LANES OVER' || key === 'OWNER WORKERS') && a.why ? ` (${a.why})` : key === 'SPLIT' && b.split_check && Array.isArray(b.split_check.mismatch) && b.split_check.mismatch.length ? ` (issues ${b.split_check.mismatch.slice(0, 5).map(n => '#' + n).join(', ')})` : ''
+  const cause = (key === 'LANES OVER' || key === 'OWNER WORKERS' || key === 'CREDIT UNUSED') && a.why ? ` (${a.why})` : key === 'SPLIT' && b.split_check && Array.isArray(b.split_check.mismatch) && b.split_check.mismatch.length ? ` (issues ${b.split_check.mismatch.slice(0, 5).map(n => '#' + n).join(', ')})` : ''
   const since = a.since ? `since ${a.since}${isN(a.age_min) ? ` (last sent ${a.age_min} min ago; it repeats every 3 h, so the cause may be older)` : ''}` : ''
   return { kind: 'alarm', mark: MARK.stuck, text: `${usage ? 'Usage alarm' : 'Alarm'} ${lowerFirst(a.name)} is on`, since: a.since ? `since ${a.since}` : '', what: `${what[0].toUpperCase()}${what.slice(1)}${cause}.${proj}`,
     detail: since, todo: `What to do: ${todo}.` }
@@ -350,7 +363,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, tiles: [], lines: [], running: null, projects: [], folds: [], sections: sections(hidden) }
+  const base = { header, tiles: [], lines: [], runNote: null, projects: [], folds: [], sections: sections(hidden) }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'No board data yet', tone: 'unknown', answer: null }, footer: { text: 'No data file', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -363,7 +376,7 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const folds = FOLDS.filter(([id]) => !hidden[id] && !(id === 'needs' && !bodies.needs[1].length)).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
   const gh = isN(b.gh_at) ? `. GitHub read ${b.gh_at_local}, ${Math.max(0, ageMin(now, b.gh_at))} min ago` : ''
   const leave = isN(b.leave_min) ? `. Merged work leaves within ${b.leave_min} min of the GitHub read that shows it` : ''
-  const { all = [], owners = [], ...running } = runningOf(b, states)   // `all` = every lane row, the folded 'N more' too
-  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b, all, owners), running, projects: projectsOf(b, rows), folds,
+  const run = runningOf(b, states), all = run.all || [], owners = run.owners || []
+  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b, all, owners), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files${gh}${leave}`, tone: 'mute', icon: 'clock' } }
 }
