@@ -30,7 +30,7 @@ def snap(now=T, week=40.0, reset=T + 80 * H, alarms=(), stalled=False, r=rates):
 
 # hooks: each named event, once per occurrence
 names = lambda s, mem: [n for n, _, _ in A.fired(s, mem, c)]
-assert [n for n, _ in A.HOOKS] == ["schedule", "owner_day", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled"]
+assert [n for n, _ in A.HOOKS] == ["schedule", "behind_goal", "owner_day", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled"]
 mem = {"last_run": T - H, "reset": T + 80 * H, "forecast": 80.0, "alarms": []}
 assert names(snap(), mem) == [], names(snap(), mem)
 assert names(snap(), {**mem, "last_run": T - 7 * H}) == ["schedule"]
@@ -48,6 +48,11 @@ assert names({**snap(), "owner": day}, mem) == ["owner_day"]
 done = {**mem, "seen": {"owner_day": "2026-12-11"}}
 assert names({**snap(), "owner": day}, done) == [] and names({**snap(), "owner": {**day, "more": True}}, done) == ["owner_day"]
 assert "fri 04: 9.0" in A.brief({**snap(), "owner": day}, "t", [])
+
+# behind the goal near the reset wakes it to speed up (once per 6 h); on course does not
+near = snap(reset=T + 20 * H, week=40.0)
+assert "behind_goal" in names(near, {**mem, "reset": near["reset"]}) and "behind_goal" not in names(snap(reset=T + 20 * H, week=90.0), mem)
+assert "behind_goal" not in names(snap(), mem)
 
 # adding a hook is one function and one line
 A.HOOKS += (("mine", lambda s, m, c: ("k", "my event")),)

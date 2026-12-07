@@ -1165,6 +1165,7 @@ def GOV_FIX_FLOOR():
 # #239 usage governor; #705: lanes follow the remaining WEEK budget evenly (re-planned every pass); the 5h window is only a cap
 GOV = {"stop": float(CFG.get("governor_stop", 99)), "week_stop": float(CFG.get("governor_week_stop", 97)),
        "reserve": float(CFG.get("governor_reserve", 5)), "release_h": float(CFG.get("governor_reserve_release_h", 12)),
+       "end_free_h": float(CFG.get("week_end_free_h", 0)),     # #2875
        "cap_5h": float(CFG.get("governor_5h_cap", 97)), "ceiling": int(CFG.get("governor_ceiling", 16)),
        "b": 0.20, "b0": 0.1, "k": 8.0,              # priors (709 fits them): week-% per busy lane-hour, base burn %/h, 5h-% per week-%
        "fix_inputs": bool(CFG.get("governor_inputs_fix", True)),   # #1220: one lane unit, local lanes counted, a stale file -> the floor, ai_ready.json written; false = the old inputs
@@ -1314,6 +1315,11 @@ def stale_reading(usage, hist, now, g):
         since = h["at"]
     return busy and since is not None and now - since >= g["frozen_s"]
 
+def end_free(g, week_reset, now):
+    """#2875 (owner 8 Dec: 100 % is the must goal): in the last `end_free_h` hours before the weekly reset nothing holds the week below 100 %."""
+    h = float(g.get("end_free_h") or 0)
+    return bool(h and week_reset is not None and 0 < week_reset - now <= h * 3600)
+
 def reserve_at(H, g):
     """Pure (#705): R(H), the owner's reserve %: full until `release_h` hours before the week reset, then released linearly to 0 at 1 h."""
     rh = g["release_h"]
@@ -1414,7 +1420,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
     stop = pct is not None and pct >= g["stop"]
     if stop: why = f"5h {pct:.0f}% >= {g['stop']:.0f}%: no new run"
     if mode == "5h+week" and fresh: why += "; new 5h window"
-    if wk >= g["week_stop"]:
+    if wk >= (100 if end_free(g, wreset, now) else g["week_stop"]):
         stop = True; why = f"week {wk:.0f}% >= {g['week_stop']:.0f}%: no new run until the weekly reset"   # #698 week hard stop
     p, shift = budget_shift(parts["need"], g["b"], parts["n_hi"])
     rule = ("stop" if stop else "efficiency hold" if held else "floor 2 (ready work)" if lanes <= parts["n_lo"] and parts["n_lo"] > 0 and parts["n_week"] < parts["n_lo"]
@@ -1522,11 +1528,13 @@ def week_gate(gv, g, stalled=False):
     limit_hit = W >= 99 or a stalled 5h counter; it stops everything and puts died runs back in the queue. `hard` = survives a 5h reset."""
     W, C = gv.get("week_pct"), gv.get("c", 99 - g.get("reserve", 5))
     if gv.get("week_reset") is not None and gv["week_reset"] <= (gv.get("now") or time.time()): W = None     # reading is from before the weekly reset (#698)
-    gv["limit_hit"] = bool((W is not None and W >= 99) or stalled)
+    top = 99
+    if end_free(g, gv.get("week_reset"), gv.get("now") or time.time()): top, C, gv["end_free"] = 100, 100, True      # #2875: the last hours: spend it all
+    gv["limit_hit"] = bool((W is not None and W >= top) or stalled)
     gv["hard"] = gv["limit_hit"] or (W is not None and W >= C)
     if gv["limit_hit"]:
         gv["stop"] = True
-        gv["why"] = f"limit hit: week {W:.0f}% >= 99%, no new run" if W is not None and W >= 99 else "limit hit: 5h 0% and its reset keeps moving forward, nothing is counted"
+        gv["why"] = f"limit hit: week {W:.0f}% >= {top}%, no new run" if W is not None and W >= top else "limit hit: 5h 0% and its reset keeps moving forward, nothing is counted"
     elif W is not None and W >= C:
         gv["stop"] = True; gv["why"] = f"week {W:.0f}% >= {C:.0f}%: only express runs"
     return gv
@@ -1680,7 +1688,7 @@ def stop_filter(chosen, gv, glass=None):
     """Pure (#269): on a governor stop only owner-approved 'express' issues still start, and only below 100%.
     #450: the canary (express too, for its own lane) never starts on a stop."""
     W = gv.get("week_pct")
-    if (W is not None and W >= 99) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
+    if (W is not None and W >= (100 if gv.get("end_free") else 99)) or gv.get("limit_hit"): return []          # #703: a used-up week / hit limit: nothing starts, express too
     if gv.get("pace_far"):                                                       # #1337: far ahead of the daily pace: only P0 / express / main-red start (not a stop)
         import pace
         chosen = [c for c in chosen if pace.urgent(c.get("labels", [])) or fast_ok(c.get("labels", []))]    # #2596: a fast-path task is urgent too
@@ -1746,19 +1754,19 @@ def measured_rates(hist, now):
         return forecast.scaled(r, gov_rules.param("base_scale", 1.0, now, st=st), gov_rules.param("cost_scale", 1.0, now, st=st))
     except Exception: return None
 
-def owner_margin(now):
+def owner_margin(now, hist=None, rates=None, reset=None):
     """#2875: f(a, b) = points of the week kept for the owner between two times (busy Fridays and Saturdays, from history; owner_days.py)."""
     try:
         import gov_rules, owner_days
-        return owner_days.margin_fn(CFG, RUNS, now, gov_rules.param("margin_scale", 1.0, now, runs=RUNS))
+        return owner_days.plan(CFG, RUNS, now, hist, rates, reset, gov_rules.param("margin_scale", 1.0, now, runs=RUNS), GOV["ceiling"])
     except Exception: return lambda a, b: 0.0
 
-def forecast_step(gv, rates, now):
+def forecast_step(gv, rates, now, hist=None):
     """#2875: the weekly projection of the same measured numbers the daily lanes use (one view); the old slope stays as `slope_projected`. Never raises."""
     try:
         if not rates or gv.get("week_pct") is None or gv.get("week_reset") is None or gv["week_reset"] <= now: return gv
         import forecast
-        kept = owner_margin(now)(now, gv["week_reset"])
+        kept = owner_margin(now, hist, rates, gv["week_reset"])(now, gv["week_reset"])
         proj = forecast.project(gv["week_pct"], (gv["week_reset"] - now) / 3600, rates["base_h"], rates["cost"], rates.get("busy") or 0.0) + kept
         return {**gv, "owner_kept": kept, "rates": rates, "slope_projected": gv.get("week_projected"), "week_projected": proj, "week_slope": f"{rates.get('source', 'measured')} 24 h"}
     except Exception: return gv
@@ -1780,7 +1788,7 @@ def cost_step(gv, core_lanes, hist, now, prev):
             st = gov_rules.load(RUNS)
             par = lambda name, default: gov_rules.param(name, default, now, st=st)      # #2875: the governor agent's runtime calibration, bounded and time limited
             g = {"step": int(par("step", GOV["step"])), "ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99)),
-                 "reserve": par("reserve", float(CFG.get("auto_week_reserve", 3))), "day_max": par("day_max", auto_lanes.BAND_HI), "rates": gv.get("rates"), "margin": owner_margin(now)}
+                 "reserve": par("reserve", float(CFG.get("auto_week_reserve", 3))), "day_max": par("day_max", auto_lanes.BAND_HI), "rates": gv.get("rates"), "margin": owner_margin(now, hist, gv.get("rates"), gv.get("week_reset"))}
             return auto_lanes.apply(gv, core_lanes, hist, now, g, prev)
         import lane_cost, pace
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
@@ -1908,7 +1916,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     except Exception: prev_mode = None
     rates = measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
     gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=ready)
-    gv = forecast_step(gv, rates, now)
+    gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
     if DRY: return rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready), now)

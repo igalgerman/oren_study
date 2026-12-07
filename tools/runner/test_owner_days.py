@@ -89,6 +89,37 @@ import gov_agent as G
 s = G.snapshot(RUNS, {}, wed)
 assert "fri 6.0, sat 6.0" in s["busy_days"] and "OWNER'S BUSY DAYS" in G.brief(s, "test", [])
 
+# 100 % COMES FIRST. Not using it (afternoon, the meter explains by the factory alone) -> most of today's margin is released
+rates = {"base_h": 0.3, "cost": 0.1, "busy": 2.0, "by_cause": {"other": 0.1}, "source": "measured"}
+now = FRI + 16 * H
+quiet = [{"at": now - 4 * H + k * H, "week": 80 + k * 0.4, "busy": 2} for k in range(5)]          # 1.6 points: the factory alone explains it
+using = [{"at": now - 4 * H + k * H, "week": 80 + k * 1.0, "busy": 2} for k in range(5)]          # 4 points: someone else is working
+assert O.idle(quiet, rates, now) and not O.idle(using, rates, now) and not O.idle(quiet, rates, FRI + 9 * H) and not O.idle(quiet, None, now)
+if (RUNS / O.NAME).exists(): (RUNS / O.NAME).unlink()
+lanes8 = [{"at": now - 10 * H, "week": 76, "busy": 8}]                              # the factory ran 8 lanes today: it can still burn the margin
+assert O.plan({}, RUNS, now, lanes8 + quiet, rates, RESET)(now, RESET) < O.plan({}, RUNS, now, lanes8 + using, rates, RESET)(now, RESET)
+# never held longer than the factory could still burn it: full far from the reset, shrinking near it, nothing in the last 3 h
+full = lambda t: O.margin_fn({}, RUNS)(t, RESET)
+held = lambda t: O.plan({}, RUNS, t, using, rates, RESET)(t, RESET)
+assert abs(held(wed) - full(wed)) < 1e-9, (held(wed), full(wed))
+late = RESET - 5 * H
+assert 0 < held(late) < full(late) and abs(held(late) - O.holdable(using, rates, late, RESET)) < 1e-9, (held(late), full(late))
+assert held(RESET - 3 * H) == 0 and held(RESET - 1 * H) == 0
+
+# the last hours before the reset: no reserve, no stop below 100; before them nothing changes
+g = {**R.GOV, "end_free_h": 3, "week_stop": 97}
+t0 = RESET - 10 * H
+gate = lambda w, t: R.week_gate({"week_pct": w, "week_reset": RESET, "now": t, "c": 95, "stop": False, "why": "w"}, g)
+assert gate(99, t0)["limit_hit"] and gate(96, t0)["stop"]
+late = RESET - 2 * H
+assert not gate(99, late)["stop"] and gate(99, late)["end_free"] and gate(100, late)["limit_hit"]
+assert R.stop_filter([{"labels": []}], gate(99, late)) and R.stop_filter([{"labels": []}], gate(100, late)) == []
+assert not R.end_free({**g, "end_free_h": 0}, RESET, late) and not R.end_free(g, RESET, RESET + H)
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
+usage = lambda w, t: {"at": iso(t), "buckets": [{"kind": "seven_day", "pct": w, "reset": iso(RESET)}]}
+assert not R.governor(usage(98, late), [], late, g, ready=9)["stop"] and R.governor(usage(98, t0), [], t0, g, ready=9)["stop"]
+assert R.GOV["end_free_h"] == 3
+
 # the fast credit spend ends by itself at the renewal
 import credit_cap as C
 cfg = {"credit_cap": {"daily_mult": 4.0, "pace_to_expiry": False, "plan_first": False},

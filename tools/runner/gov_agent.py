@@ -78,13 +78,13 @@ def snapshot(runs=None, cfg=None, now=None):
     target = max(0.0, float(cfg.get("auto_week_goal", 99)) - reserve)
     week, reset = _num(gv.get("week_pct")), _num(gv.get("week_reset"))
     import owner_days
-    margin = owner_days.margin_fn(cfg, runs, now, gov_rules.param("margin_scale", 1.0, now, st=st))
+    margin = owner_days.plan(cfg, runs, now, hist, rates, reset, gov_rules.param("margin_scale", 1.0, now, st=st), int(cfg.get("governor_ceiling", 24)))
     kept = margin(now, reset) if reset and reset > now else 0.0
     days = owner_days.load(runs)
     busy_days = owner_days.line(days, cfg)
     live = owner_days.live(days, cfg, now)
     today = israel_time.now_il(now).date()
-    owner = {"history": owner_days.history_line(days), "today": today.isoformat(), "busy_today": margin(now, now + 3600) > 0,
+    owner = {"history": owner_days.history_line(days), "today": today.isoformat(), "busy_today": margin(now, now + 3600) > 0, "idle": owner_days.idle(hist, rates, now),
              "more": bool(live and live[1] > owner_days.extras(days, cfg).get(today.weekday(), 0.0))}
     try:
         import credit_pace
@@ -123,13 +123,19 @@ def h_credit_stalled(s, mem, c):
     k = s["credit"]
     if k["stalled"]: return str(int(s["now"] // (12 * 3600))), f"credit lane stalled: {k['credit']} of {k['reviews']} reviews in 6 h on the credit while credit is left" + (f" ({k['skip']})" if k["skip"] else "")
 
+def h_behind_goal(s, mem, c):
+    v = s.get("view")
+    if v and s["reset"] and 0 < s["reset"] - s["now"] <= 48 * 3600 and v["recent"] < s["target"] - 2:
+        return (f"{int((s['reset'] - s['now']) // (6 * 3600))}:{int(s['reset'])}",
+                f"the week is on course to end at {v['recent']:.0f}% and the goal is {s['target']:.0f}%: speed up")
+
 def h_owner_day(s, mem, c):
     o = s.get("owner") or {}
     if o.get("busy_today") or o.get("more"):
         return o["today"] + (":more" if o.get("more") else ""), ("the owner uses more today than the history expected: adjust the margin" if o.get("more")
                                                                 else "today is one of the owner's busy days: check the history and the margin")
 
-HOOKS = (("schedule", h_schedule), ("owner_day", h_owner_day), ("week_started", h_week_started), ("week_ending", h_week_ending), ("usage_alarm", h_usage_alarm),
+HOOKS = (("schedule", h_schedule), ("behind_goal", h_behind_goal), ("owner_day", h_owner_day), ("week_started", h_week_started), ("week_ending", h_week_ending), ("usage_alarm", h_usage_alarm),
          ("forecast_change", h_forecast_change), ("credit_stalled", h_credit_stalled))
 
 def fired(s, mem, c):
@@ -192,6 +198,7 @@ def brief(s, why, past):
            "WEEK  " + forecast.line(v), f"RESET {_il(s['reset'])}" if s.get("reset") else "RESET unknown"]
     out.append(f"OWNER'S BUSY DAYS, points kept per day: {s.get('busy_days') or 'unknown'} (already in the forecast and the daily limit; their work comes first)")
     out.append("THEIR OWN USE BY DAY (points of the week, not the factory): " + ((s.get("owner") or {}).get("history") or "none recorded yet"))
+    if (s.get("owner") or {}).get("idle"): out.append("THEY ARE NOT USING THE PLAN NOW: most of today's margin is already released to the factory.")
     a = gv.get("auto") or {}
     if a: out.append(f"TODAY allowance {a.get('limit', 0):.1f}% of the week, used {a.get('used', 0):.1f}%, {a.get('hours_left', 0):.1f} h left in this day")
     if r: out.append("BURN BY CAUSE (last 24 h, %/h): " + ", ".join(f"{k} {x:.2f}" for k, x in (r.get("by_cause") or {}).items())
@@ -221,7 +228,8 @@ def _expect(d):
     return f"{e.get('metric')} {e.get('op')} {e.get('value')}" if e.get("metric") else "nothing"
 
 PROMPT = """You are the usage governor of a software factory that runs on a weekly plan budget. Read the page, compare the options, decide, answer.
-Goal: the week ends near the target: not used up early (work stops), not left over (lost at the reset). Plan before the reset and ramp up after it.
+Goal: the week MUST end at the target (100 %): what is left at the reset is lost. Not used up early either (work stops). Plan before the reset and ramp
+up after it; when the forecast is under the target near the end, speed up.
 The owner's own work comes first: read their use by day; raise margin_scale when they use more than is kept, lower it only when the history
 clearly shows less.
 Hard rules: quality first: never ask for a weaker model or less effort. Never park or stop work. Owner orders stay. Doing nothing is a good answer
