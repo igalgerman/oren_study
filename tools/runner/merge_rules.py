@@ -61,12 +61,12 @@ def standing_refusal(today):
     if not STANDING_QUOTE.strip(): return "no standing approval recorded"
     return "" if today <= STANDING_UNTIL else f"the owner's standing approval expired on {STANDING_UNTIL}"
 
-def owner_reason(files, labels=(), patches=None):
+def owner_reason(files, labels=(), patches=None, narrow=True):
     """Pure: '' when no owner reason exists, else why the owner still decides: the approver's hard stops (CLAUDE.md, the merge guard and
     approval code, secrets / money / kid privacy, deletes, sensitive workflows, label keep-owner, unreadable file list) plus FLOW.md, permissions
     and settings files. files = [{path, previous?, status?}] (None = unreadable)."""
     import approver
-    why = approver.needs_owner(files, labels, patches)
+    why = approver.needs_owner(files, labels, patches, narrow)
     if why: return why
     for f in files or []:
         for q in (f.get("path"), f.get("previous")):

@@ -26,6 +26,20 @@ verdict and CI ok. It merges only if the approver approves; otherwise it goes ba
 
 Code: areas 1-5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-9 `tools/runner/owner_areas.py` (path lists, conservative: a false hit means one card).
 
+## The narrower rule (#2781)
+Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
+Two cases no longer reach the owner (`approver.comment_only`, `approver.runner_scope_ok`; a PR that is not the owner's still gets the Opus approver, #1607):
+- A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money, privacy) or an area 6-9 file whose patch changes ONLY comments or
+  blank lines (a trailing comment may change when the code part stays the same; `.py .sh .toml .yml .yaml .txt .cfg .ini` with `#`, `.js .mjs .cjs .ts` with `//`).
+  Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
+- A change to `tools/runner/runner.py` only inside functions that are not gate code (no merge / approver / owner / Tier R / trust / verdict / secret / token /
+  permission / delete word in the function name or the changed line; no top-level code line changed; `gh()` and `run()` stay gate code).
+Never narrowed: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, config.toml,
+CLAUDE.md, `.claude/hooks/`), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
+`keep-owner`, an unreadable file list or patch. Any doubt keeps the old answer: the owner.
+The owner's cards as ONE short list, one plain Hebrew sentence each: `python3 tools/runner/owner_cards.py list`. The 7-day audit (old trigger rule vs. now):
+`python3 tools/runner/owner_cards.py audit [days]`. Tests: `tools/runner/test_comment_only.py`.
+
 ## What the owner sees
 - Every owner merge card says in plain Hebrew why it is his (`אצלך כי: ...`, `merge_ok.card_reason`).
 - Every owner script card says why the script gate could not run it (`script_gate.todo_title`).

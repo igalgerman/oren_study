@@ -21,9 +21,12 @@ def path_area(path):
         if p.startswith(pre) or (en == "stable release" and ("stable_release" in p or "release_stable" in p)): return en, he
     return None
 
-def extra_reason(files):
-    """'' or 'touches <area> (<path>)' for the first file (or rename source) in areas 6-9."""
+def extra_reason(files, patches=None):
+    """'' or 'touches <area> (<path>)' for the first file (or rename source) in areas 6-9. #2781: a plain modification whose patch is comment-only
+    (approver.comment_only_file; patches = {path: patch}) is no hit."""
+    import approver
     for f in files or []:
+        if approver.comment_only_file(f, patches): continue
         for q in (f.get("path") if isinstance(f, dict) else f, f.get("previous") if isinstance(f, dict) else ""):
             a = path_area(q)
             if a: return f"touches {a[0]} ({_p(q)})"

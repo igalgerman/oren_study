@@ -35,6 +35,86 @@ def approval_path(path):
 def keep_word_path(path):
     p = _p(path).lower(); return any(w in p for w in KEEP_WORDS)
 
+# #2781: a change that touches ONLY comments / blank lines of a file whose NAME looks like secrets / money / privacy (or a release, hardware,
+# outward-send, cutover path) is harmless: it no longer reaches the owner. The approval rules, CLAUDE.md, hooks, the merge gate, settings, workflow
+# content (workflow_sensitive), deletes, renames and keep-owner are never exempt. Any doubt (no patch, a changed code part, a quote before the
+# '#', an unknown file kind, a secret-looking string in the new text) = not comment-only = the old, safe answer.
+HASH_EXT = (".py", ".sh", ".toml", ".yml", ".yaml", ".txt", ".cfg", ".ini")
+SLASH_EXT = (".js", ".mjs", ".cjs", ".ts")
+SECRET_TEXT = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{10,}|\bsk-[A-Za-z0-9_-]{8,}|\bAKIA[0-9A-Z]{12,}"
+                         r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,}", re.I)
+RE_LONG_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
+
+def _secret_like(text):
+    if SECRET_TEXT.search(text): return True
+    return any(re.search(r"\d", m) and re.search(r"[A-Za-z]", m) for m in RE_LONG_TOKEN.findall(text))
+
+def _comment_split(path, t):
+    """One changed line (without its +/-) -> ('blank' | 'comment', '') or ('code', <code part before a trailing comment, or the whole line>) or None (unclear)."""
+    s = t.strip()
+    if not s: return "blank", ""
+    hash_style = path.endswith(HASH_EXT)
+    if hash_style and s.startswith("#"): return ("code", s) if s.startswith("#!") else ("comment", "")
+    if not hash_style and s.startswith("//"): return "comment", ""
+    if not hash_style and s.startswith("/*") and s.endswith("*/") and s.count("/*") == 1: return "comment", ""
+    m = re.search(r"\s#" if hash_style else r"\s//", t)
+    if m and t[:m.start()].strip():
+        pre = t[:m.start()]
+        if any(q in pre for q in "'\"`"): return None             # the marker may sit inside a string
+        return "code", pre.rstrip()
+    return "code", t.rstrip()
+
+def comment_only(path, patch):
+    """Pure (#2781): True when `patch` (the diff text of one file) changes only comments and blank lines (a trailing comment may change when its code
+    part stays the same), with no secret-looking text added. None / empty patch, no changed line, a code change or an unknown file kind -> False."""
+    p = _p(path).lower()
+    if not patch or not p.endswith(HASH_EXT + SLASH_EXT): return False
+    old, new, n = [], [], 0
+    for l in patch.splitlines():
+        if l[:1] not in ("+", "-") or l[:3] in ("+++", "---"): continue
+        n += 1
+        r = _comment_split(p, l[1:])
+        if r is None: return False
+        if l[0] == "+" and _secret_like(l[1:]): return False
+        if r[0] == "code": (new if l[0] == "+" else old).append(r[1])
+    return n > 0 and sorted(old) == sorted(new)
+
+def comment_only_file(f, patches):
+    """Pure (#2781): a file row {path, previous?, status?} whose patch is comment-only AND which is a plain modification (no rename, delete or new file)."""
+    if not isinstance(f, dict) or not f.get("path"): return False
+    if f.get("status") not in (None, "modified", "changed") or (f.get("previous") and _p(f["previous"]) != _p(f["path"])): return False
+    return comment_only(f["path"], (patches or {}).get(f["path"]))
+
+# #2781, the second narrowing: tools/runner/runner.py is one big file and nearly every runner PR touched it, so each one reached the owner as "approval
+# rules" (the audit: 38 of 53 cards in 7 days). Its gate parts (merge, approvers, owner gate, Tier R, trust, verdicts, deletes, secrets) stay his. A change
+# elsewhere in runner.py passes when EVERY changed line sits inside one top-level `def` / `class` (nested lines only; no top-level code line changes),
+# and neither that function's name nor any changed line holds a gate word. Any doubt (no patch, no enclosing def, a top-level constant) = the owner.
+RUNNER_FILE = "tools/runner/runner.py"
+GATE_WORDS = re.compile(r"merge|approv|owner|tier_?r|gate|trust|verdict|secret|token|credential|permission|auto_?ok|review_?refusal|admin|delete|unlink|rmtree|force[-_ ]?push|--force|push\W+\S*(main|master)|ghauth|repo_access|keep-owner|(?:def|class) (?:gh|run)\b", re.I)
+
+def runner_scope_ok(patch):
+    """Pure (#2781): True when a runner.py patch changes only lines nested inside top-level functions / classes that are not gate code (see above)."""
+    if not patch: return False
+    scope, n = None, 0
+    for l in patch.splitlines():
+        if l.startswith("@@"):
+            m = re.match(r"@@[^@]*@@\s?(.*)", l); scope = m.group(1) if m else None
+            continue
+        if l[:3] in ("+++", "---") or not l[:1] in (" ", "+", "-"): continue
+        t = l[1:]
+        top = bool(t) and not t[0].isspace()                          # a column-0 line: a def, a class, a decorator, a constant, an import
+        if top and l[0] != "-" and not t.startswith(("#", ")", "]", "}")): scope = t        # a new top-level line starts a new scope
+        if l[0] == " ": continue
+        n += 1
+        if not t.strip(): continue
+        if t.lstrip().startswith("#"):                                                          # a comment line: only its words can matter
+            if GATE_WORDS.search(t) or _secret_like(t): return False
+            continue
+        if top and not t.startswith(("def ", "class ", "async def ")): return False            # top-level code or a constant changed
+        if scope is None or not scope.startswith(("def ", "class ", "async def ")): return False   # not inside a known def
+        if GATE_WORDS.search(scope) or GATE_WORDS.search(t): return False
+    return n > 0
+
 def workflow_sensitive(patch):
     """Pure: a workflow patch (None / '' = unreadable) that touches secrets, permissions or the merge gate.
     #1722: a read-only permissions line, a secret the workflow already used (seen on a context or removed line) and a removed secret do not count."""
@@ -59,9 +139,9 @@ def file_list(raw, changed_files):
     if not all(isinstance(f, dict) for f in raw): return None
     return [{"path": f.get("filename"), "previous": f.get("previous_filename") or "", "status": f.get("status")} for f in raw]
 
-def needs_owner(files, labels=(), patches=None):
+def needs_owner(files, labels=(), patches=None, narrow=True):
     """-> '' when an agent may approve, else the plain reason the owner decides. files = [{path, previous?, status?}] (None = unreadable),
-    patches = {path: patch text}."""
+    patches = {path: patch text}. #2781: narrow=True lets a comment-only change of a keyword-named / owner-area file pass; narrow=False is the old rule (audit)."""
     names = [l.get("name") if isinstance(l, dict) else l for l in labels or []]
     if "keep-owner" in names: return "labelled keep-owner"
     if not files: return "no readable file list"
@@ -71,13 +151,15 @@ def needs_owner(files, labels=(), patches=None):
         if not p: return "unreadable file list"
         for q in (p, _p(f.get("previous") if isinstance(f, dict) else "")):     # a rename: the old path counts too
             if not q: continue
-            if approval_path(q): return f"changes the approval rules ({q})"
-            if keep_word_path(q): return f"touches secrets, money or the kid's privacy ({q})"
+            if approval_path(q) and not (narrow and q == p == RUNNER_FILE and isinstance(f, dict) and f.get("status") in (None, "modified")
+                                         and runner_scope_ok((patches or {}).get(p))):
+                return f"changes the approval rules ({q})"
+            if keep_word_path(q) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, money or the kid's privacy ({q})"
         if isinstance(f, dict) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/"):
             return f"deletes a file ({p})"
         if p.startswith(".github/workflows/") and workflow_sensitive(patches.get(p)): return f"changes a workflow's secrets, permissions or merge gate ({p})"
     import owner_areas
-    return owner_areas.extra_reason(files)       # #2644: stable release, hardware, outward sends, the three-repos cutover
+    return owner_areas.extra_reason(files, patches if narrow else None)       # #2644: stable release, hardware, outward sends, the three-repos cutover
 
 def _edited(c):
     """A comment changed after it was posted (GraphQL includesCreatedEdit / REST updated_at) never counts as the approver's word."""
