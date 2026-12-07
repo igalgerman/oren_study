@@ -172,8 +172,8 @@ res, c = e2e(185, "review", ["VERDICT: PASS"], [(0, "")])
 assert res.startswith("DONE") and c["worker"] == 0 and c["review"] == 1, (res, c)                  # resume-at-review: no new worker
 res, c = e2e(186, "fix", ["VERDICT: PASS"], [(0, "")], stored="VERDICT: FIX add test")
 assert res.startswith("DONE") and c["worker"] == 0 and c["fix"] == 1 and c["review"] == 1, (res, c)  # resume-at-fix: fix first, then review
-for _i, _st in ((190, "VERDICT: FIX"), (191, "")):   # #2682: no review points for the head -> no fix round, the review starts
-    res, c = e2e(_i, "fix", ["VERDICT: PASS"], [(0, "")], stored=_st)
+for _n, _st in ((190, "VERDICT: FIX"), (191, "")):   # #2682: no review points for the head -> no fix round, the review starts
+    res, c = e2e(_n, "fix", ["VERDICT: PASS"], [(0, "")], stored=_st)
     assert c["fix"] == 0 and c["review"] == 1, (res, c)
 res, c = e2e(187, "merge", [], [(0, "")])
 assert res.startswith("DONE") and c["worker"] == c["review"] == c["fix"] == 0, (res, c)
