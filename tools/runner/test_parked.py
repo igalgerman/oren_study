@@ -43,6 +43,7 @@ assert "date passed" in al[1][1], al
 pol = I(278, ["core"], title="Polish backlog (core)", body="Rolling list...\n\n- a (PR #1)\n- b (PR #1)", c=3)
 cm = lambda h, body: {"created_at": iso(h), "body": body}
 assert P.polish_notes(pol, [cm(2, "- c (PR #2)\n- d (PR #2)")]) == [now - 3 * 3600] * 2 + [now - 2 * 3600] * 2
+assert not P.polish_due(pol, [cm(2, "- \n- \n- \n- \n- \n- \n- \n- \n- ")], now)           # #2729: empty "- " lines are no notes
 assert not P.polish_due(pol, [cm(2, "- c (PR #2)\n- d (PR #2)")], now)                # 4 notes, oldest 3 h
 assert not P.polish_due(pol, [cm(2, "- c (PR #2)\n- d (PR #2)\n- e (PR #3)")], now)   # 5 notes: no longer due (#1478)
 assert P.POLISH_MAX == 8 and P.POLISH_H == 24                                          # #1478: 8 notes; the age rule stays

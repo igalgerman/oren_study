@@ -2053,7 +2053,7 @@ def sos_tick(rts, now=None):
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
     if rc: return                                    # unreadable: nothing changes
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
-    ready = len(R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n))))
+    ready = len(R.pass_now(issues, refuse=refuse_unreadable(R.stall_refuse())))     # #2729: the same start filters as run_pass (PR waits, fresh work)
     r = sos.tick(now, sos.World(lanes, ready, R.RUNS, R.pid_alive, _send_orch, log), R.RUNS / "sos.json")
     if r in ("raised", "cleared"): log(f"sos_tick: {r}")
 

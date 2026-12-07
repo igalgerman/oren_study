@@ -157,7 +157,15 @@ assert [i["number"] for i in lanes.queued(r3)] == [13]                      # th
 assert not (r3 / "lanes_restart").exists() and not (r3 / "lanes.json").exists()
 lanes.request_restart(r3, 1); assert lanes.restart_asked(r3, 2) is False and not (r3 / "lanes_restart").exists()   # a request for another poller is dropped
 
+
+# --- #2729: the ready count applies the same start filters as run_pass (read-only)
+import runner as R
+held = R.stall_refuse(waits=lambda n: n == 1, probe=lambda n: "a cloud session works on it" if n == 2 else "")
+assert held(1) and held(2) and not held(3)                   # PR waits / fresh work: no ready work for the alarm
+assert R.stall_refuse(waits=lambda n: False, probe=lambda n: "")(5) is False
+
 # the watchdog wires it in
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "sos_tick" in src and "import sos" in src
+assert "R.stall_refuse(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]   # #2729
 print("test_sos: ok")
