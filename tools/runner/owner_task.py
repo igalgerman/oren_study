@@ -337,7 +337,7 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
 
 def main(argv=None):
     """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
-    owner_task.py follow-up <issue> <text>   (sends a message to the running worker's tab)
+    owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
     owner_task.py usage [--day|--week]   (no flag = today)"""
     import argparse
     a = list(sys.argv[1:] if argv is None else argv)
@@ -346,8 +346,13 @@ def main(argv=None):
         since = time.strftime("%Y-%m-%d 00:00") if "--week" not in a else time.strftime("%Y-%m-%d 00:00", time.localtime(time.time() - 6 * 86400))
         print(usage_text(usage(rows, since))); return 0
     if a and a[0] == "follow-up" and len(a) >= 3:
+        if "--same-task" not in a:   # #2881: new work piled on a running worker led to two builds; new work gets its own issue
+            print("refused: a follow-up must clarify the SAME task (add --same-task). New work = a new issue (owner_task.py start)."); return 2
+        dry = "--dry" in a
+        text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
+        if dry: print("would send:", text); return 0
         import runner as R
-        rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], " ".join(a[2:])), timeout=30)[0]
+        rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]
         print("sent" if rc == 0 else f"hc send failed rc={rc}"); return 0 if rc == 0 else 2
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)

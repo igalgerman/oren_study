@@ -2758,6 +2758,15 @@ def pr_waits(n, lookup=None, gate=None):
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
 
+def overlap_probe(n):
+    """#2881: another in-progress issue names the same file as n -> why text, else ''. gh unreadable -> ''."""
+    try:
+        rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
+        rc2, mine = gh("issue", "view", str(n), "--json", "body")
+        if rc or rc2: return ""
+        return doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in json.loads(out)])
+    except (OSError, ValueError, KeyError): return ""
+
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
     or a live cloud session (a lock held by a runner process, or a current run with no RESULT line, no refused start and a comment in the last 20 min, #2751).
@@ -2769,6 +2778,8 @@ def fresh_probe(n, now=None):
         b = doublework.fresh_branch(remote.branch_dates(n, run), n, now, remote._epoch)
         if b: return f"branch {b} has a commit in the last {doublework.FRESH_H} h"
         if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
+        why = overlap_probe(n)
+        if why: return why
     except (OSError, ValueError): return ""
     return ""
 
