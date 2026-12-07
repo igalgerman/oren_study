@@ -62,6 +62,7 @@ def _gh_read(*a):
         if r is not None and r[0] == 0: return r
     except Exception: pass
     return R.gh(*a)
+import merge_rules  # #2805: the one green-rollup rule
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
@@ -1464,7 +1465,7 @@ def lock_alarm(info, alive, now, waiting=()):
 def green_waiting():
     rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
     if rc: return []
-    ok = lambda p: p.get("statusCheckRollup") and all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in p["statusCheckRollup"])
+    ok = lambda p: p.get("statusCheckRollup") and merge_rules.rollup_green(p["statusCheckRollup"])
     return [p["number"] for p in json.loads(out) if not p.get("isDraft") and ok(p)]
 
 def lock_state(now=None):
@@ -1508,7 +1509,7 @@ def waiting_reviews(prs, now, tier_r=frozenset()):
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY): continue
         if p["number"] in tier_r and reviewed_pass(p): continue
         checks = p.get("statusCheckRollup") or []
-        if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
+        if not checks or not merge_rules.rollup_green(checks): continue
         t = _age_min(p.get("updatedAt") or p.get("createdAt"), now)
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
@@ -1635,7 +1636,7 @@ def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN):
     for p in prs:
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned: continue
         checks = p.get("statusCheckRollup") or []
-        if not checks or not all((c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") for c in checks): continue
+        if not checks or not merge_rules.rollup_green(checks): continue
         commits = p.get("commits") or []
         head = (commits[-1].get("committedDate") or "") if commits else ""
         verdicts = [c.get("createdAt") or "" for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
