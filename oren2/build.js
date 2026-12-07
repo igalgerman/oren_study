@@ -63,7 +63,7 @@ const NEWB=b=>`כָּל הַכָּבוֹד! פָּתַחְתָּ קֻבִּיָ�
 const NEWA=a=>`פָּתַחְתָּ מָקוֹם חָדָשׁ: ${a.in}!`;
 const GO='הַמְשֵׁךְ';
 /* #679: show Dad or Mom what he built */
-const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='הִרְאֵיתִי לְאַבָּא וּלְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500,SHOWBIG='זֶה גָּדוֹל מִדַּי לִשְׁלֹחַ. נַסֵּה לַעֲשׂוֹת קָטָן יוֹתֵר.';/* #2243: said when a creation is over SHOW_BYTES (never silence) */
+const SHOWB='הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',SHOWSAID='שָׁלַחְנוּ לְאַבָּא אוֹ לְאִמָּא!',SHOW_MAX=5,SHOW_BYTES=1500,SHOWBIG='זֶה גָּדוֹל מִדַּי לִשְׁלֹחַ. נַסֵּה לַעֲשׂוֹת קָטָן יוֹתֵר.';/* #2243: said when a creation is over SHOW_BYTES (never silence) */
 BW.speakList=()=>{const gaps=new Set();const us=[...new Set(BLOCKS.map(b=>b.u))].sort((a,b)=>a-b);for(let i=1;i<us.length;i++)for(let n=1;n<=us[i]-us[i-1];n++)gaps.add(n);
   return [GS.replace(/[💎⭐] /g,''),SHOWB,SHOWSAID,SHOWBIG,HINT.replace('👇 ',''),REMOVE,NOGEM,FIRST,...BLOCKS.map(b=>b.n),...AREAS.map(a=>a.n),...BLOCKS.filter(b=>b.u).map(NEWB),...AREAS.filter(a=>a.u).map(NEWA),...[...gaps].map(NEXT)];};
 BW.BLOCKS=BLOCKS;BW.AREAS=AREAS;
