@@ -2052,12 +2052,18 @@ def sos_tick(rts, now=None):
     if freeze.is_frozen(R.RUNS) or now - _sos["last"] < 120: return
     _sos["last"] = now
     import sos; importlib.reload(sos)
-    lanes = sum(1 for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass"))
+    tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass")]
+    lanes = len(tabs)
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
-    if rc: return                                    # unreadable: nothing changes
+    if rc:                                           # unreadable: nothing changes, but the row says so
+        sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
-    ready = R.stall_ready(issues, refuse_unreadable(R.stall_refuse()))     # #2729: the same start filters as run_pass (PR waits, fresh work)
-    r = sos.tick(now, sos.World(lanes, ready, R.RUNS, R.pid_alive, _send_orch, log), R.RUNS / "sos.json")
+    c = R.stall_counts(issues, refuse_unreadable(R.stall_refuse()))     # #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
+    sf = R.RUNS / "sos.json"
+    r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, c["raw"], c["ready"], c["refusal"], st, st.get("blocker", "")))
     if r in ("raised", "cleared"): log(f"sos_tick: {r}")
 
 def pool_wait_tick():

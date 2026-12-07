@@ -76,6 +76,9 @@ def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
+def _sos_ticks():
+    """#2740: the tick log reads old rows (missing fields, a broken line) and appends a new one."""
+    S = m("sos"); assert len(S.tick_rows(RUNS)) == 2; S.log_tick(RUNS, S.tick_row(NOW, [], 0, 0, 0, None, {}, "")); assert len(S.tick_rows(RUNS)) == 3
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
 def _owner_task():
     O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
@@ -229,6 +232,7 @@ STATE_FILES = {
     "d1_meter_tick.json": _d1_tick,
     "sos_starts.json": lambda: m("sos").starts(RUNS),
     "review_log.jsonl": _review_log,
+    "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
 }
 
