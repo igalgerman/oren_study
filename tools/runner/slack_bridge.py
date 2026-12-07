@@ -28,6 +28,7 @@ import dot_waits as _W
 import dot_protocol as _P      # #2076
 import dot_inbox as _inbox      # #2588
 import dot_noise as _noise      # #2641
+import dot_latency as _L      # #2739
 ROY_ANSWER_S, ROY_KEEP = _W.NO_ANSWER_S, 500        # #2032 no answer after 4 h (config [dot_waits]) = one alarm; the newest 500 requests stay known (a redelivered event is never run twice)
 OUTBOX_POLL_S = 2      # #1884 the loop reads the outbox after every recv: a queued post waits at most ~2 s (was 15)
 DM_PER_HOUR = 10      # #1905 direct messages to the owner: at most this many per hour, extra ones dropped with ONE flag per hour
@@ -421,8 +422,11 @@ class Bridge:
         rec = self.roy[rid] = {"channel": ch, "ts": ts, "at": self.clock(), "sent": False, "answered": False, "alarmed": False,
                                "msg": ROY_HEADER + f"> (from roy, channel {chs}, ts {tss}, id {rid})\n" + note + quote(body)}
         for k in [k for k, v in self.roy.items() if v["answered"]][:-ROY_KEEP]: del self.roy[k]
+        try: _L.stamp(rec, "sent", float(ts))
+        except (TypeError, ValueError): pass
+        _L.stamp(rec, "received", rec["at"])      # #2739 stage times; a receipt/ETA is not the answer
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
-        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; self._post_answer(rid)
+        if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
             try: res = self.dot_run(body, rid=rid)
             except Exception: res = None; self.flag("out:dot-exec-failed")
@@ -444,7 +448,7 @@ class Bridge:
 
     def _send_roy(self, rid):
         r = self.roy[rid]
-        if self.send("inspector", r["msg"]) == 0: r["sent"] = True
+        if self.send("inspector", r["msg"]) == 0: r["sent"] = True; _L.stamp(r, "queued", self.clock())
         else: self.flag("in:send-failed")
 
     def _post_answer(self, rid):
@@ -728,6 +732,8 @@ class Bridge:
             if r.get("answer") and not r["answered"]: self._post_answer(rid)
             if not r["answered"] and not r["alarmed"] and self.clock() - r["at"] > ROY_ANSWER_S:
                 r["alarmed"] = True; self.send("inspector", f"ROY NO ANSWER (#1867): request {rid} has no FACTORY OK/NO after {ROY_ANSWER_S // 60} min")
+        try: _L.tick(self)      # #2739 no substantive answer by the limit: one alarm naming the holder
+        except Exception: self.flag("latency:failed")
         self.save()
         if self.dot is not None:
             try: self.dot.flush(); self.dot.check(); self.save()

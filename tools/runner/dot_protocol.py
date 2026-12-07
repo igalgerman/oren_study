@@ -11,6 +11,7 @@ import html, re, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import israel_time
+import dot_latency as _L      # #2739
 
 POST_CAP, MAX_PARTS = 900, 6        # characters per Slack post (the bridge cap is 1000), parts per message
 ETA_AFTER_S, OWN_ACK_S, ALARM_GAP_S = 10 * 60, 15 * 60, 3600
@@ -106,7 +107,8 @@ class RoyProtocol:
     def answered(self, rid, verdict, text):
         """Called by Bridge.answer: ok with text, no, eta, blocked move the state; ok with no text is only a receipt (the request stays open)."""
         r = self.br.roy[rid]; now = self.now()
-        if verdict == "ok" and not text: return
+        if verdict == "ok" and not text: _L.stamp(r, "assigned", now); return      # #2739 a receipt: someone owns it, not an answer
+        _L.stamp(r, "assigned" if verdict in ("eta", "blocked") else "answered", now)
         r["state"], r["state_at"] = {"ok": "answered", "no": "answered", "eta": "eta-given", "blocked": "blocked"}[verdict], now
         if verdict == "ok": r["detail"] = text
         r["nudged"] = False; self.br.noise.handled(rid)      # #2641 later dot lines for this id are noise
@@ -131,7 +133,7 @@ class RoyProtocol:
         r = self.br.roy.get(m.group(1)) if m else None
         if not r or r.get("answered"): return ""
         rid = m.group(1)
-        r["state"], r["state_at"], r["answered"], r["nudged"] = "answered", self.now(), True, False
+        r["state"], r["state_at"], r["answered"], r["nudged"] = "answered", self.now(), True, False; _L.stamp(r, "answered", self.now())
         self.br.noise.handled(rid); self.st["ids"] = [i for i in self.st["ids"] if i != rid]; self.br.outlog(f"proto closed {rid} by a posted answer line (#2117)")
         return rid
     def migrate(self, now):
