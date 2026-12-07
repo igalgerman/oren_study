@@ -1,0 +1,173 @@
+"""#2783 daily ticket cleanup: once a day (watchdog `ticket_groom_tick`, no model, no manual start) every open ticket is checked and the reversible
+problems are fixed. It reuses the grooming rules of the parked tick (#1708 unblock, #282 night report) and the Due reminders (#241); no new service.
+Checks: duplicates, outdated text (a Blocked-by line naming a closed issue, 30+ days untouched), blocked label with no Blocked-by line, blocked label whose
+blockers are all closed, missing Acceptance / lane / model / effort label, an overdue live proof (a Due line a day past on a live-proof issue), and a failed
+run (last stats event `blocked` / `red_escalated`) with no open ticket naming it.
+Fixes are only a label change + ONE short comment (marker `(#2783)`); the same issue + kind is not commented again for 7 days. Nothing is merged, closed, deleted
+or granted. What needs a decision (duplicates to close, stale or overdue tickets) is only LISTED in the report line. The one report line goes to the orchestrator,
+never to the owner. State .runs/ticket_groom.json {day, at, tried_at, report, told}. `missed()` is the deterministic alarm when the daily run did not happen.
+Pure: analyze(). Side effects: tick() through the injected gh / file_issue / tell."""
+import calendar, difflib, json, os, re, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+STATE = "ticket_groom.json"
+HOUR = 5                    # local hour of the daily run (config `ticket_groom_hour`, 0 = off)
+RETRY_S = 3600              # GitHub unreadable: try again after this
+ALARM_AFTER_H = 2           # the daily run is "missed" this many hours after its hour
+STALE_DAYS = 30
+OVERDUE_S = 86400           # a live proof 1 day past its Due
+TOLD_S = 7 * 86400          # the same issue + kind gets a comment at most once per 7 days
+FAIL_S = 86400              # a failed run counts for 24 h
+FAIL_EVENTS = ("blocked", "red_escalated")
+LANES = ("core", "pack", "review")
+EXEMPT = {"ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order", "owner-now", "canary", "question", "wontfix", "duplicate", "invalid"}
+BOOKKEEPING = ("Batch:", "Daily retro", "Polish backlog (", "Find work", "Health regression", "Owner questions", "Failure with no ticket")
+MARK = "(#2783)"
+ACCEPT_RE = re.compile(r"^#{2,3}\s*Acceptance\b", re.I | re.M)
+DUE_RE = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")      # same line as due.py (#241)
+LIVE_RE = re.compile(r"live[ -]?(?:proof|check)", re.I)
+
+def _epoch(s):
+    try: return calendar.timegm(time.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, OverflowError): return None
+
+def blockers(body):
+    """Issue numbers of the 'Blocked by: #1, #2' lines (the same rule as runner.blockers)."""
+    out = []
+    for line in (body or "").splitlines():
+        if line.lstrip(" \t-*>").lower().startswith("blocked by"): out += [int(x) for x in re.findall(r"#(\d+)", line)]
+    return out
+
+def _norm(title): return " ".join(re.findall(r"[a-z0-9]+", (title or "").lower()))
+def _nums(s): return re.findall(r"\d+", s)
+
+def _fix(n, kind, comment, add=(), remove=()): return {"number": n, "kind": kind, "comment": f"{comment} {MARK}", "add": list(add), "remove": list(remove)}
+
+def analyze(issues, events, now):
+    """pure -> {'fixes': [{number, kind, comment, add, remove}], 'left': [(n, text)], 'file': [(title, body)]}. issues: gh JSON with label NAMES, state OPEN/CLOSED."""
+    state = {i["number"]: i["state"] for i in issues}
+    opened = [i for i in issues if i["state"] == "OPEN"]
+    fixes, left, file_ = [], [], []
+    live = [i for i in opened if not (set(i["labels"]) & EXEMPT)]
+    for i in live:
+        n, L, body = i["number"], set(i["labels"]), i.get("body") or ""
+        bl = [b for b in blockers(body) if b != n]
+        # blocked label: no line / every blocker closed
+        if "blocked" in L:
+            if not bl: fixes.append(_fix(n, "blocked-no-line", "Labelled blocked but no 'Blocked by: #n' line names a blocker: blocked removed (put the label back with the line if it really waits).", remove=["blocked"]))
+            elif all(state.get(b) == "CLOSED" for b in bl):
+                fixes.append(_fix(n, "blocker-closed", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set.", add=["ready-for-agent"], remove=["blocked"]))
+        elif bl and all(state.get(b) == "CLOSED" for b in bl):
+            fixes.append(_fix(n, "outdated-line", f"The 'Blocked by' line names {', '.join(f'#{b}' for b in bl)}, all closed: that line is outdated, nothing blocks this issue."))
+        # incomplete
+        missing = []
+        if not ACCEPT_RE.search(body): missing.append("an '## Acceptance' list in the body")
+        if not set(LANES) & L: missing.append("a lane label (core / pack / review)")
+        if not any(l.startswith("model:") for l in L): missing.append("a model label")
+        if not any(l.startswith("effort:") for l in L): missing.append("an effort label")
+        if missing:
+            if L & {"needs-triage", "needs-info"}: left.append((n, "incomplete, already waiting for triage: " + ", ".join(missing)))
+            else:
+                drop = ["ready-for-agent"] if "ready-for-agent" in L and not ACCEPT_RE.search(body) else []
+                fixes.append(_fix(n, "incomplete", "Missing " + ", ".join(missing) + ": needs-triage set" + (" and ready-for-agent removed (the runner refuses an issue without Acceptance)." if drop else "."), add=["needs-triage"], remove=drop))
+        # stale
+        up = _epoch(i.get("updatedAt"))
+        if up and (now - up) / 86400 >= STALE_DAYS: left.append((n, f"untouched {int((now - up) / 86400)} days: still needed?"))
+        # overdue live proof
+        m = DUE_RE.search(body)
+        if m and LIVE_RE.search((i.get("title") or "") + "\n" + body):
+            try: due = time.mktime(time.strptime(" ".join(m[1].split()), "%Y-%m-%d %H:%M"))
+            except (ValueError, OverflowError): due = None
+            if due and now - due >= OVERDUE_S:
+                fixes.append(_fix(n, "live-proof-overdue", f"The live proof was due {' '.join(m[1].split())} and is overdue: run it and post the result."))
+                left.append((n, "live proof overdue"))
+    # duplicates (the newer number gets the comment; nothing is closed)
+    cand = sorted((i for i in live if not (i.get("title") or "").startswith(BOOKKEEPING)), key=lambda i: i["number"])
+    for k, b in enumerate(cand):
+        nb = _norm(b["title"])
+        for a in cand[:k]:
+            na = _norm(a["title"])
+            if na and _nums(na) == _nums(nb) and difflib.SequenceMatcher(None, na, nb).ratio() >= 0.92:
+                fixes.append(_fix(b["number"], "duplicate", f"Looks like a duplicate of #{a['number']} (same title). Not closed: the orchestrator decides which one stays."))
+                left.append((b["number"], f"duplicate of #{a['number']}"))
+                break
+    # failed runs with no open ticket
+    last = {}
+    for e in sorted(events or [], key=lambda e: e.get("ts", 0)): last[e.get("issue")] = e
+    texts = "\n".join((i.get("title") or "") + "\n" + (i.get("body") or "") for i in opened)
+    for n, e in sorted(last.items(), key=lambda kv: str(kv[0])):
+        if e.get("event") in FAIL_EVENTS and now - e.get("ts", 0) <= FAIL_S and isinstance(n, int) and state.get(n) != "OPEN" and not re.search(rf"#{n}\b", texts):
+            file_.append((f"Failure with no ticket: the run of #{n} ended {e['event']}",
+                          f"Filed by the daily ticket cleanup {MARK}: the last run of #{n} ended `{e['event']}` and no open ticket names it.\n\n"
+                          f"Do: find why (runner log, the issue comments), fix it or file the right ticket, and say so here.\n\n## Acceptance\n- The cause of the failed run of #{n} is named in a comment.\n"
+                          "- It is fixed, or an open ticket owns the fix.\n\nPrivacy: no play data, never the kid's name."))
+    return {"fixes": fixes, "left": left, "file": file_}
+
+def report_line(r):
+    """One plain-words line a day: what was fixed, what was filed, what is left."""
+    if not r.get("ok"): return "TICKET CLEANUP (#2783): could not read GitHub, tried again later"
+    fixed = r.get("fixed") or {}; total = sum(fixed.values()); left = r.get("left") or []
+    how = " (" + ", ".join(f"{k} {v}" for k, v in sorted(fixed.items())) + ")" if fixed else ""
+    nums = " (" + ", ".join(f"#{n}" for n, _ in left[:8]) + (", ..." if len(left) > 8 else "") + ")" if left else ""
+    return f"TICKET CLEANUP (#2783): fixed {total}{how}, filed {r.get('filed', 0)}, left {len(left)}{nums}"
+
+def _load(runs):
+    try: d = json.loads((Path(runs or RUNS) / STATE).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def _save(runs, st):
+    try: p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True); (p / STATE).write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+
+def last_day(runs=None): return _load(runs).get("day")
+def last_report(runs=None): return _load(runs).get("report") or ""
+
+def _day(t): return time.strftime("%Y-%m-%d", time.localtime(t))
+
+def tick(now, runs, gh, file_issue, tell, hour=HOUR, events=None, log=print):
+    """Watchdog hook, every pass: once a day at/after `hour` (local). gh(*args) -> (rc, out); file_issue(title, body) -> (rc, out); tell(text) -> report line to the orchestrator.
+    -> the result dict {ok, fixed, filed, left} after a run, else None (too early, done today, retry wait, GitHub unreadable). Never raises."""
+    if not hour or time.localtime(now).tm_hour < hour: return None
+    st = _load(runs)
+    if st.get("day") == _day(now) or now - float(st.get("tried_at", 0)) < RETRY_S: return None
+    st["tried_at"] = now; _save(runs, st)
+    try:
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
+        if rc: log(f"ticket_groom: GitHub unreadable (rc {rc})"); return None
+        issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
+        if events is None:
+            import stats; events = stats.read_events(Path(runs or RUNS) / "stats.jsonl")
+        res = analyze(issues, [e for e in events if now - e.get("ts", 0) <= FAIL_S], now)
+        told = {k: v for k, v in (st.get("told") or {}).items() if now - v < TOLD_S}
+        fixed, filed = {}, 0
+        for f in res["fixes"]:
+            key = f"{f['number']}:{f['kind']}"
+            if key in told: continue
+            n = str(f["number"])
+            if f["add"] or f["remove"]:
+                argv = ["issue", "edit", n]
+                if f["add"]: argv += ["--add-label", ",".join(f["add"])]
+                if f["remove"]: argv += ["--remove-label", ",".join(f["remove"])]
+                if gh(*argv)[0]: log(f"ticket_groom: label edit of #{n} failed"); continue
+            if gh("issue", "comment", n, "--body", f["comment"])[0]: log(f"ticket_groom: comment on #{n} failed"); continue
+            told[key] = now; fixed[f["kind"]] = fixed.get(f["kind"], 0) + 1
+        for title, body in res["file"]:
+            key = "file:" + title
+            if key in told: continue
+            if file_issue(title, body)[0] == 0: told[key] = now; filed += 1
+        r = {"ok": True, "fixed": fixed, "filed": filed, "left": res["left"]}
+        line = report_line(r)
+        st.update(day=_day(now), at=now, report=line, told=told); _save(runs, st)
+        tell(line); log(line)
+        return r
+    except Exception as e:
+        log(f"ticket_groom: failed {e!r}"[:200]); return None
+
+def missed(now, runs=None, hour=HOUR, after_h=ALARM_AFTER_H):
+    """Deterministic alarm text when the daily check did not run today (state file only), else None. hour 0 = off."""
+    if not hour or time.localtime(now).tm_hour < hour + after_h: return None
+    st = _load(runs)
+    if st.get("day") == _day(now): return None
+    return f"TICKET CLEANUP (#2783): the daily check did not run on {_day(now)} (last good day: {st.get('day') or 'never'}). Look at the watchdog log for ticket_groom."
