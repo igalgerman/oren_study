@@ -774,6 +774,17 @@ t('2817: over the cap the line says how many are in use and how many are allowed
   const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: true } }, [])
   assert.equal(l.lines[0].text, 'Workers: 1 running now. 5 lanes in use, only 2 allowed.')
 })
+t('2866: the first-screen Workers line counts new work against the cap, not every lane lock', () => {
+  const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: false, kinds: { new: 1, waiting: 2, testing: 1, other: 1 } } }, [])
+  assert.equal(l.lines[0].text, 'Workers: 1 running now. 1 of 2 lanes in use.')
+  assert.ok(!l.lines[0].text.includes('only'), l.lines[0].text)
+})
+t('2866: OVERUSE says "at the floor" only when allowed is at the real governor floor', () => {
+  const al = f => L({ ...full, alarms: [{ name: 'OVERUSE', since: '20:09', age_min: 80 }], plan: { allowed: 2, busy: 2, express: 0, warn: false, stop: false, projected: 136, floor: f, kinds: { new: 2, waiting: 0, testing: 0, other: 0 } } })
+  const todo = f => fold(al(f), 'needs').body.find(x => x.kind === 'alarm').todo
+  assert.ok(!todo(1).includes('at the floor'), todo(1))
+  assert.ok(todo(2).includes('at the floor'), todo(2))
+})
 t('2817: tiles grow with their text instead of spilling out', () => {
   const src = readFileSync(new URL('./main.js', import.meta.url), 'utf8')
   assert.ok(src.includes('["min_h", 76]') && !src.includes('["h", 76]') && src.includes('["min_w", 92]') && !src.includes('["w", 92]'), 'a tile grows with its text (#2862)')

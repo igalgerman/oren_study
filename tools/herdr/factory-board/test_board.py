@@ -433,6 +433,28 @@ class Install(unittest.TestCase):
                 "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
         over = [a for a in B.build(d, NOW)["alarms"] if a["name"] == "LANES OVER"]
         self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"])
+    def test_2866_express_label_on_a_waiting_lane_does_not_hide_over_the_cap(self):
+        op = [{"number": n, "title": "t", "labels": [{"name": "in-progress"}] + ([{"name": "express"}] if n == 4 else [])} for n in (1, 2, 3, 4)]
+        d = mk({"gh_cache.json": {"ts": NOW, "open": op, "prs": [{"number": 90, "state": "OPEN", "body": "Fixes #4", "labels": [{"name": "owner-merge"}]}]},
+                "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
+        orig = B._config_table; B._config_table = lambda: {"express_lanes": 4}
+        try: b = B.build(d, NOW)
+        finally: B._config_table = orig
+        self.assertEqual((b["plan"]["kinds"]["new"], b["plan"]["kinds"]["waiting"], b["plan"]["express"]), (3, 1, 0))   # 4 waits: its express label counts for nothing
+        self.assertEqual(len([a for a in b["alarms"] if a["name"] == "LANES OVER"]), 1)
+    def test_2866_plan_carries_the_real_governor_floor(self):
+        d = mk({"governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}, "lanes.json": {"at": NOW, "issues": []}})
+        orig = B._config_table; B._config_table = lambda: {"governor_floor": 1}
+        try: self.assertEqual(B.build(d, NOW)["plan"]["floor"], 1)
+        finally: B._config_table = orig
+    def test_2867_owner_worker_rows_get_their_issues_project(self):
+        gh = {"ts": NOW, "open": [{"number": 9001, "title": "g", "labels": [{"name": "core"}]}, {"number": 9002, "title": "i", "labels": [{"name": "infra"}]}], "prs": []}
+        row = lambda n: {"kind": "owner-worker", "name": f"owner-task-{n}", "issue": n, "where": "local", "pr": None, "state": "running"}
+        b = B.build(mk({"gh_cache.json": gh, "owner_task.json": {"at": NOW, "panel_rows": [row(9001), row(9002)]}}), NOW)
+        by = {r["issue"]: r["project"] for r in b["owner_workers"]["rows"]}
+        by_run = {r["n"]: r["project"] for r in B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW, "issues": [9001, 9002]}}), NOW)["running"]}
+        self.assertEqual(by, by_run)   # the same rule as the running rows
+        self.assertNotEqual(by[9001], by[9002])
     def test_2866_unused_credit_over_the_threshold_raises_an_alarm(self):
         orig = B._credit; B.CREDIT_UNUSED_USD = REAL_THRESHOLD
         try:

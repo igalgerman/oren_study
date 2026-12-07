@@ -167,36 +167,41 @@ def _express_limit():
     try: return int(_config_table().get("express_lanes") or 0)
     except Exception: return 0
 
-def _kinds(runs, nums, running, express):
-    """#2866: the lanes by kind. The governor cap covers NEW work only: `new` (express lanes above the cap are inside it, said apart as `express`); the rest holds a lane
-    lock but is not new work: `testing` (stage-<n> = review: the cloud review / tester), `other` (stage = fix), `waiting` (its PR waits: merge OK, CI, conflict...)."""
+def _kind_nums(runs, nums, running):
+    """#2866: the lane numbers by kind. The governor cap covers NEW work only (`new`); the rest holds a lane lock but is not new work:
+    `testing` (stage-<n> = review: the cloud review / tester), `other` (stage = fix), `waiting` (its PR waits: merge OK, CI, conflict...)."""
     state = {r.get("n"): r.get("state") for r in running}
-    k = {"new": 0, "waiting": 0, "testing": 0, "other": 0}
+    k = {"new": [], "waiting": [], "testing": [], "other": []}
     for n in nums:
         try: st = (Path(runs) / f"stage-{n}").read_text(encoding="utf-8").strip()
         except OSError: st = ""
-        k["testing" if st == "review" else "other" if st == "fix" else "waiting" if state.get(n, "running") != "running" else "new"] += 1
+        k["testing" if st == "review" else "other" if st == "fix" else "waiting" if state.get(n, "running") != "running" else "new"].append(n)
     return k
+
+def _governor_floor():
+    try: return int(_config_table().get("governor_floor", 1))
+    except Exception: return 1
 
 def _plan(runs, now, lanes, gh=None, running=None):
     """#1413: lanes allowed (the governor's last decision, governor.json < STALE_S old) vs working now, with the governor's own reason line and
     its week projection; None = no fresh governor file (unknown). #2645: busy is the length of `lanes` (the one list Running now, Agents and the header
-    all show); express = break-glass lanes above the governor number (config express_lanes, #1261): 3 working vs allowed 2 + express 1 is no warning."""
+    all show); express = break-glass lanes above the governor number (config express_lanes, #1261): 3 working vs allowed 2 + express 1 is no warning.
+    #2866: the express count is taken among the NEW lanes only (an express label on a waiting lane does not hide an over-cap)."""
     g = _src(runs, "governor.json", now, "at", LOOP_STALE_S)
     if g is None or not isinstance(g.get("lanes"), (int, float)): return None
     wp = g.get("week_projected")
     nums = None if lanes is None else list(lanes.get("issues") or [])
     busy = None if nums is None else len(nums)
     ex = 0
+    kn = None if nums is None else _kind_nums(runs, nums, running or [])
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
         li = _open_lane_issues(gh)
-        if li is not None and nums is not None: ex = min(lane_count.express_extra(li, nums, _express_limit()), max(0, len(nums) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
-        kn = _kinds(runs, nums or [], running or [], ex)
-        pl = lane_count.plan(g, list(range(kn['new'])), ex)   # #2866: the cap covers new work only
+        if li is not None and kn is not None: ex = min(lane_count.express_extra(li, kn["new"], _express_limit()), max(0, len(kn["new"]) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
+        pl = lane_count.plan(g, list(range(len(kn["new"]) if kn else 0)), ex)   # #2866: the cap covers new work only
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
-    kinds = None if nums is None else _kinds(runs, nums, running or [], ex)
-    return {"kinds": kinds, "allowed": pl["allowed"], "busy": busy, "express": ex, "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
+    return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
+            "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
             "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
 
 def _pass(runs):
@@ -724,7 +729,8 @@ def build(runs, now=None, alive=None, windows=None):
     if isinstance(unused, (int, float)) and unused >= CREDIT_UNUSED_USD:   # #2866: unused credit is an alarm with a named action (board.js ALARMS), never only a pace line
         alarms = (alarms or []) + [{"name": "CREDIT UNUSED", "since": None, "age_min": None, "why": f"about ${round(unused)} unused when the credit ends at this pace"}]
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
-    owner_workers = None if ow is None else {"rows": [r for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
+    by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
+    owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
     if owner_workers and owner_workers["warn"]: alarms = (alarms or []) + [{"name": "OWNER WORKERS", "since": None, "age_min": None, "why": owner_workers["warn"][:200]}]
     return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,

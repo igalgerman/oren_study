@@ -112,7 +112,8 @@ function summaryLines(b, lanes, owners) {
   const out = [], p = b.plan
   const busyNow = rows => rows.filter(r => r.pill.tone === 'run').length
   const now = busyNow(lanes), own = busyNow(owners)   // owner workers hold no lane: said apart
-  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${p.busy > p.allowed ? `${p.busy} lanes in use, only ${p.allowed} allowed` : `${p.busy} of ${p.allowed} lanes in use`}${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
+  const used = p && p.kinds && isN(p.kinds.new) ? Math.max(0, p.kinds.new - (isN(p.express) ? p.express : 0)) : p && p.busy   // #2866: the cap covers new work only; old board files keep busy
+  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${used > p.allowed ? `${used} lanes in use, only ${p.allowed} allowed` : `${used} of ${p.allowed} lanes in use`}${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
   else out.push({ text: Array.isArray(b.running) ? `Workers: ${now} running now. No fresh lane number.` : 'Workers: no data.', tone: 'unknown' })
   const c = b.credit && b.credit.pace
   if (c) out.push(...paceLines(c).slice(0, 2).map(x => ({ text: x.text, tone: x.tone })))
@@ -341,7 +342,7 @@ const ALARMS = {
 function alarmRow(a, b) {
   const key = String(a.name).toUpperCase(), known = ALARMS[key]
   let [what, todo, usage] = known || [`${lowerFirst(a.name)}: no plain text is written for this alarm yet`, 'nothing for you; the orchestrator checks it (see the watchdog log)', false]
-  if (key === 'OVERUSE' && b.plan && isN(b.plan.allowed) && b.plan.allowed <= 2) todo = `no lane action is possible: lanes are already at the floor (${b.plan.allowed} allowed). The inspector watches the base burn (owner chats, control sessions); the orchestrator parks P2 / P3 issues or lowers effort only if the projection stays over 100%`   // #2866: an alarm says what was done or why nothing can be
+  if (key === 'OVERUSE' && b.plan && isN(b.plan.allowed) && b.plan.allowed <= (isN(b.plan.floor) ? b.plan.floor : 2)) todo = `no lane action is possible: lanes are already at the floor (${b.plan.allowed} allowed). The inspector watches the base burn (owner chats, control sessions); the orchestrator parks P2 / P3 issues or lowers effort only if the projection stays over 100%`   // #2866: an alarm says what was done or why nothing can be
   const P = b.plan && isN(b.plan.projected) ? b.plan.projected : null, wk = b.usage && isN(b.usage.week) ? b.usage.week : null
   const proj = key === 'OVERUSE' || key === 'UNDERUSE' || key === 'BEHIND' ? (P != null ? ` The week is at ${wk != null ? wk + '%' : 'an unknown number'} now and projected at ${P}% by its end (the governor's lane plan: the pace so far, the same number it plans lanes with).` : ' No projection is available right now.') : ''
   const cause = (key === 'LANES OVER' || key === 'OWNER WORKERS' || key === 'CREDIT UNUSED') && a.why ? ` (${a.why})` : key === 'SPLIT' && b.split_check && Array.isArray(b.split_check.mismatch) && b.split_check.mismatch.length ? ` (issues ${b.split_check.mismatch.slice(0, 5).map(n => '#' + n).join(', ')})` : ''
