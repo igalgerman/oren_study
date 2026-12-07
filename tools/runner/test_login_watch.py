@@ -36,6 +36,20 @@ assert L.probe(t + 120, good, w.clear, f) == "wait" and len(calls) == 1         
 assert L.probe(t + 301, bad, w.clear, f) == "failed" and w.cleared == 0
 assert L.probe(t + 602, good, w.clear, f) == "resumed" and w.cleared == 1 and not L.active(f)
 assert L.probe(t + 1000, good, w.clear, f) == "idle" and len(calls) == 3          # nothing to probe when no revoke
+# 4b. refusal -> probe success -> refusal again within 3 h: no second card/push (the 3 h mark survives the resume)
+f3 = sf(); w3 = W(); L.on_refusal("login revoked", T0, w3.card, w3.push, f3)
+assert L.probe(T0 + 400, good, w3.clear, f3) == "resumed" and not L.active(f3)
+assert L.on_refusal("login revoked", T0 + 900, w3.card, w3.push, f3) is False and len(w3.cards) == 1 and len(w3.pushes) == 1 and L.active(f3)
+assert L.on_refusal("login revoked", T0 + 3 * 3600 + 1, w3.card, w3.push, f3) is True and len(w3.pushes) == 2
+# 4c. default_check reads loggedIn from the JSON
+import remote
+def _chk(rc, out):
+    remote.sh = lambda cmd, env=None: (rc, out); return L.default_check()
+_sh = remote.sh
+assert _chk(0, '{"loggedIn": true}') is True and _chk(0, '{"loggedIn": false}') is False and _chk(1, '{"loggedIn": true}') is False
+assert _chk(0, "Logged in as x") is True and _chk(0, "Not logged in") is False
+remote.sh = _sh
+assert not L.is_login_error("gh: HTTP 401 Bad credentials")
 # 5. a probe that raises is a failure, never a crash
 f2 = sf(); L.on_refusal("login revoked", T0, w.card, w.push, f2)
 def boom(): raise OSError("x")

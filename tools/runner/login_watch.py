@@ -8,7 +8,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = RUNS / "login_revoked.json"
 NOTE_S = 3 * 3600
 PROBE_S = 300
-LOGIN_RE = re.compile(r"login (revoked|expired|required|failed)|(revoked|expired) (login|session|token)|not logged in|please run /?login|run claude (/)?login|\b401\b|unauthori[sz]ed", re.I)
+LOGIN_RE = re.compile(r"login (revoked|expired|required|failed)|(revoked|expired) (login|session|token)|not logged in|please run /?login|run claude (/)?login|claude[^\n]{0,40}(401|unauthori[sz]ed)", re.I)
 
 def is_login_error(error):
     return bool(LOGIN_RE.search(error or ""))
@@ -22,6 +22,10 @@ def _write(st, f):
     try: f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
+def _kept(st):
+    """A resume ends the pause but keeps the 3 h push mark: a false-OK probe followed by a new refusal must not push the owner again."""
+    return {"noted": st["noted"]} if st.get("noted") else {}
+
 def active(f=None):
     return bool(_read(f).get("at"))
 
@@ -29,7 +33,7 @@ def why(f=None):
     return "login revoked: the cloud login needs the owner" if active(f) else ""
 
 CARD = {"title_he": "להתחבר מחדש ל-Claude (ההתחברות לענן בוטלה)",
-        "steps_he": ["לפתוח טרמינל במחשב", "להריץ: claude /login", "להשלים את ההתחברות בדפדפן"],
+        "steps_he": ["לפתוח טרמינל במחשב", "להריץ: claude auth login", "להשלים את ההתחברות בדפדפן"],
         "check": "cloud-login"}
 
 def on_refusal(error, now, card, push, f=None):
@@ -50,6 +54,10 @@ def default_check():
     """The cheap login check: `claude auth status` (no model call, no session)."""
     import remote
     rc, out = remote.sh([remote.CLAUDE, "auth", "status"], env=remote.clean_env())
+    try:
+        d = json.loads(out)
+        if isinstance(d, dict) and "loggedIn" in d: return rc == 0 and d["loggedIn"] is True   # exit 0 with loggedIn false is NOT logged in
+    except ValueError: pass
     return rc == 0 and not is_login_error(out) and not re.search(r"not logged in|logged out", out or "", re.I)
 
 def probe(now, check, clear, f=None):
@@ -62,7 +70,7 @@ def probe(now, check, clear, f=None):
     except Exception: ok = False
     if ok:
         try: clear()
-        finally: _write({}, f)
+        finally: _write(_kept(st), f)
         return "resumed"
     _write(st, f)
     return "failed"
@@ -72,7 +80,7 @@ def resume(runs=None):
     runs = Path(runs or RUNS)
     try: (runs / "remote_refused.json").unlink()
     except OSError: pass
-    _write({}, runs / "login_revoked.json")
+    f = runs / "login_revoked.json"; _write(_kept(_read(f)), f)
 
 def default_card(item):
     """The owner to-do card (#895): project/repo of the infra registry entry, one card per revoke (the key is stable: an open card is 'exists')."""
