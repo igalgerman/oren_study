@@ -209,7 +209,7 @@ function goDom(dm,via){close();sfx.pop&&sfx.pop(3);
   const tl=T.S().tl,dt=[...(((T.S().daily||{}).t)||[]),...(((T.S().daily||{}).q)||[])];let pool=T.dailyPool().filter(id=>H.domOf(id)===dm).sort((a,b)=>((tl[a]||{}).n|0)-((tl[b]||{}).n|0));
   const nw=pool.filter(id=>!dt.includes(id));if(nw.length)pool=nw;   /* #634 not a mission he already played today */
   const id=pool.length?O.pick(pool.slice(0,3)):null;
-  if(id&&onPath){T.pathFirst(id);return;}   /* #834 a path step: first among the open ones, so "continue" after it stays on the path */
+  if(id&&onPath){if(via&&O.evVia)O.evVia(via);T.pathFirst(id);return;}   /* #834 a path step: first among the open ones, so "continue" after it stays on the path */
   if(id){const d=T.dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);O.persist();}if(id){if(via&&O.evVia)O.evVia(via);T.ACT[id].run(O.showMap);}else O.showMap();}
 H.goDom=goDom;
 function chooser(cls,dm,head,sub){const el=lock('htopic '+cls,`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2>${head}</h2><div class="sub">${sub}</div>`);
