@@ -97,6 +97,6 @@ print("ok #840 other conflict -> resolver")
 # the runner uses it: before the review, before the merge, with a log line + one PR comment
 src = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
 assert "mech_update(" in src.split("def _ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
-assert src.index("mech_update(pr, _br or branch_of(n), log)") < src.index('rv, verdict = remote_review(n, pr, red')
+assert src.index("mech_update(pr, _br or branch_of(n), log)") < src.index('rv, verdict = remote_review(n, pr, rred')
 assert "Runner: merged main + rebuilt" in src and "[runner] #840" in src
 print("ok #840 wired before review and merge")

@@ -16,11 +16,13 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None):
-    """Append one line. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject)."""
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None):
+    """Append one line. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
+    #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them."""
     try:
         d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
         row = {"ts": int(now or time.time()), "pr": int(pr), "head": head, "kind": kind, "model": model, "effort": effort, "verdict": verdict}
+        if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
         return True
     except (OSError, ValueError, TypeError): return False
@@ -64,3 +66,37 @@ def daily_line(events, since):
     for e in events or []:
         if e.get("event") == "merged" and e.get("ts", 0) >= since: c[e.get("by") if e.get("by") in c else "auto"] += 1
     return f"AUTO-MERGE: auto-merged {c['auto']}, approver-first {c['approver']}, owner cards {c['owner']} (24 h)"
+
+def cost_kind(r, first_heads):
+    """#2880: the cost kind of a log row: first (the first real review of a PR), fix delta (a re-review after a fix round), carried (no model run),
+    resolve (a re-review of a head after a main merge / conflict resolve / rebuild: kind rereview). Pure."""
+    if r.get("kind") == "carry": return "carried"
+    if r.get("kind") == "rereview": return "resolve"
+    if r.get("kind") == "review": return "first" if first_heads.get(r.get("pr")) == r.get("head") else "fix delta"
+    return ""
+
+def cost_report(runs=None, since=0):
+    """#2880: runs and tokens per review kind -> {kind: {"runs": n, "tokens": n, "known": n}}; known = runs that carried a TOKENS line. A carried row costs 0 and counts as a run.
+    Compare two periods (before/after #2879) with `since`. Also shown in the daily health line (cost_line)."""
+    rs = [r for r in rows(runs) if r.get("ts", 0) >= since]
+    first = {}
+    for r in rs:
+        if r.get("kind") == "review": first.setdefault(r.get("pr"), r.get("head"))
+    out = {k: {"runs": 0, "tokens": 0, "known": 0} for k in ("first", "fix delta", "carried", "resolve")}
+    carried = {(r.get("pr"), r.get("head")) for r in rs if r.get("kind") == "carry"}
+    for r in rs:
+        if r.get("kind") == "review" and (r.get("pr"), r.get("head")) in carried: continue      # the copy row carry() writes is no model run
+        k = cost_kind(r, first)
+        if not k: continue
+        o = out[k]; o["runs"] += 1
+        t = r.get("tokens")
+        if isinstance(t, dict): o["known"] += 1; o["tokens"] += int(t.get("input") or 0) + int(t.get("output") or 0)
+    return out
+
+def cost_line(runs=None, since=0):
+    """#2880: one health line: REVIEW COST: first 12 runs (avg 40k), fix delta ..., carried n (no model run), resolve ..."""
+    parts = []
+    for k, o in cost_report(runs, since).items():
+        avg = f" (avg {o['tokens'] // o['known'] // 1000}k tokens, {o['known']} measured)" if o["known"] else ""
+        parts.append(f"{k} {o['runs']} runs{avg}")
+    return "REVIEW COST: " + ", ".join(parts)
