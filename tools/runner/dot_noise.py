@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 DOT_CAP, MAX_PARTS, BATCH_S, KEEP_DAYS, KEEP_IDS = 200, 15, 3 * 3600, 14, 500      # DOT_CAP: Dot post cap after the REQ id
+IDLE_MERGE_S = 1800      # #2743 the same idle/stale alarm text is sent once per this window
 QUEUE_WAIT_S, QUEUE_WARN, QUEUE_MAX, ALARM_GAP_S = 60, 40, 50, 600
 NEVER = re.compile(r"(?i)\bSOS\b|SLACK-OWNER-TEXT|owner (reaction|answer)|DOT APPROVAL COUNTS|\bQUESTION\b|dot question|DOT (NO|MESSAGE)|UNANSWERED|STALE|IDLE|ALARM")      # never suppressed
 DOT_SRC = re.compile(r"\bROY (ACK|NACK|RESULT)\b|\[dot (acked|refused|result)|FACTORY ACK")
@@ -20,6 +21,8 @@ DUP_WORDS = re.compile(r"(?i)duplicat|same card|twice|already (handled|done|fixe
 ID_RE = re.compile(r"\b((?:dt|dq|sy|r)-[A-Za-z0-9_-]{3,36})\b")
 STATUS_RE = re.compile(r"^\s*(?:REQ [A-Za-z0-9_-]+:?\s*)?(?:UPDATE|STATUS)\b")
 
+IDLE_RE = re.compile(r"\bIDLE\b|\bSTALE\b|NO ANSWER|UNANSWERED")      # #2743 repeating alarms; an SOS or a question is never merged
+def idle_key(text): return re.sub(r"\s+", " ", str(text or "")).strip()[:300]
 def is_status_post(text): return bool(STATUS_RE.match(text or "")) and "?" not in (text or "")
 def expects_ack(text): return not is_status_post(text)      # 7: a status post (UPDATE kind, no question) expects no ACK
 
@@ -40,6 +43,7 @@ def day_of(now): return time.strftime("%Y-%m-%d", time.gmtime(now))
 
 class Noise:
     def __init__(self, st, clock=time.time, log=lambda line: None):
+        self.suffix = ""
         self.st, self.clock, self.log = st.setdefault("dot_noise", {}), clock, log
         for k, v in (("ids", {}), ("handled", []), ("daily", {}), ("batch", []), ("batch_at", 0), ("q_alarm_at", 0)): self.st.setdefault(k, v)
     def _count(self, key):
@@ -62,6 +66,14 @@ class Noise:
     def admit(self, text):
         """-> True: deliver to the inspector chat; False: logged only (count kept). One request id = at most one chat line."""
         k = self.classify(text)
+        t0 = str(text or "")
+        if k == "never" and IDLE_RE.search(t0) and not re.search(r"\bSOS\b|\bQUESTION\b", t0):      # #2743 merge a repeated idle alarm with the same content inside the window
+            now, key = self.clock(), idle_key(t0)
+            seen, reps = self.st.setdefault("idle_seen", {}), self.st.setdefault("idle_repeats", {})
+            for o in [x for x, t in seen.items() if now - t >= IDLE_MERGE_S and x != key]: seen.pop(o, None); reps.pop(o, None)
+            if key in seen and now - seen[key] < IDLE_MERGE_S:
+                reps[key] = reps.get(key, 0) + 1; self._count("suppressed"); self.log(f"noise suppressed idle repeat n={reps[key]}"); return False
+            self.suffix = f" (+{reps.pop(key)} repeats merged)" if reps.get(key) else ""; seen[key] = now      # the sender appends it to the message that ends the window
         if k in ("real", "never"):
             m = ID_RE.search(str(text or "")) if k == "real" and DOT_SRC.search(str(text or "")) else None
             if m: self.st["ids"].setdefault(m.group(1), 0); self.st["ids"] = dict(list(self.st["ids"].items())[-KEEP_IDS:])
