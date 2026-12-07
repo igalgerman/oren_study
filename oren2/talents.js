@@ -1509,7 +1509,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
     box2.appendChild(send);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */

@@ -1466,7 +1466,7 @@ window.__buildCheck=buildCheck;
 /* #1455 an automated session (browser driven by a script: tour, tests, desktop checks; a PR preview; this PC) carries auto:1 on its session-start event; the play tools skip it unless asked for it */
 const isAuto=()=>!!(navigator.webdriver||window.__auto||/[?&]auto=1(&|$)/.test(location.search)||/^(localhost|127\.0\.0\.1|pr-\d+\.)/.test(location.hostname));
 const EV={k:'oren4-ev',tap:null,sid:(Math.random().toString(36).slice(2)+'0000000000').slice(0,10),n:0,cap:20000,fail:0,max:600,buf:[],last:0,busy:0,drop:0,dm:0,t0:Date.now(),s:'',sT:Date.now(),m:'',q:'',lv:'',qT:0,lf:0,act:Date.now(),hid:0};window.__EV=EV;
-try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length);}catch(e){}
+try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o.ev))EV.buf=o.ev.slice(-EV.max).map(e=>(e.osid||(e.osid=o.sid),e));EV.drop+=Math.max(0,o.ev.length-EV.buf.length)+(o.drop|0);EV.dm+=o.dm|0;/* #2774 drops and marked drops survive a page kill or reload */}catch(e){}
 /* #1072 the buffer never loses events silently: every event cut by the trim (new events or a failed send put back) is counted in EV.drop; a 'drp' marker
    {n:new drops,tot:all drops} rides at the front of the next batch (EV.dm = drops already marked), so the count reaches the server without a session-end event.
    A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
@@ -1508,7 +1508,7 @@ function evStKeep(){try{localStorage.setItem('oren4-evst',JSON.stringify({sid:EV
 /* #1073 a page that ends with no page-hide (killed tab, crash, power) leaves no session end: this heartbeat (session, last mission, events so far, time) is kept every minute and after each send; the next load that finds one with no end flag logs it as a 'lost' row (ago = seconds since the page last showed life) */
 /* #1073 review: the end flag is sticky (EV.ended): pagehide sets it, and the sends that follow (evFlush('hide') -> evKeep -> evLive) keep writing end:1 instead of a fresh heartbeat; a page restored from bfcache (pageshow persisted) lives on and clears it */
 function evLive(end){if(end)EV.ended=1;try{localStorage.setItem('oren4-evlive',JSON.stringify(EV.ended?{sid:EV.sid,end:1}:{sid:EV.sid,t:Date.now(),n:EV.n,m:EV.m}));}catch(x){}}
-function evKeep(){evLive();try{if(EV.buf.length)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf}));else localStorage.removeItem(EV.k);}catch(x){}}
+function evKeep(){evLive();try{if(EV.buf.length||EV.drop>EV.dm)localStorage.setItem(EV.k,JSON.stringify({sid:EV.sid,ev:EV.buf,drop:EV.drop,dm:EV.dm}));else localStorage.removeItem(EV.k);}catch(x){}}
 /* #1602 the sender. Every send's outcome is counted (EV.st: ok, 4xx, 5xx, aborted, network error, biggest/last size, screenshots sent/dropped, beacons, no family id) and the
    totals ride as a 'snd' event at the front of the next batch and in the session-end event, so a loss shows up in the log itself. Events never carry screenshots: they go
    alone, one per request, after the events they belong to landed; one that fails twice is dropped and counted. The session start goes alone right after load, retried until it
@@ -1526,7 +1526,7 @@ const evStat=()=>Object.assign({},EV.st);
 /* #1073 save sync leaves one short row per result: op pull|up, r ok|nf|fail, st = HTTP status (0 = no answer), pre:1 = the read made before an upload, rev:1 = the upload after the crossed-upload check (#1433), pc:1 = the page was closing or hidden (not a real outage) */
 const evHid=()=>{try{return document.visibilityState==='hidden';}catch(e){return false;}};
 function fsLog(op,r,st,pre){track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
-function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
+function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n/* #2774 the marker takes one EV.cap slot (harmless: the cap is only a runaway guard) */,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
   if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
 function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: started again when the page is shown again */const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
   const later=()=>setTimeout(evStart,Math.min(30000,(window.__ssWait||2000)*Math.pow(2,Math.min(EV.ssN,5))));
@@ -6463,7 +6463,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
     box2.appendChild(send);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
