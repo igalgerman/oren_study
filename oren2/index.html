@@ -1348,8 +1348,12 @@ const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
-function dailyFinished(a,b){const ids=new Set();for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i])ids.add(x);});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
-function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);if(i>=0)d.done[i]=1;d.q=d.q||[];if(!d.q.includes(x))d.q.push(x);});}
+function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
+function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
+  if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
+  else if(i>=0){/* #2708 left fast on the other device: swapped like quick() does locally, never a star for a mission he did not play */
+    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.dailyPool&&T.fitPick){const alt=T.dailyPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
+  if(!d.q.includes(x))d.q.push(x);});}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
   if(g){save.gems=(save.gems|0)+g;save.t=Math.max((+save.t||0)+1,Date.now());}   /* the refund must beat a peer's newer save.t, or a merge could lose it */if(save.av&&save.av.hat)delete save.av.hat;return g;}
@@ -12903,7 +12907,7 @@ function countQ(L){const rr=L===1?[1,2]:L===2?[2,3]:[3,5],cc=L===1?[2,3]:L===2?[
   return Q(L,rows>1?`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר? (${rows} שׁוּרוֹת, ${cols} קֻבִּיּוֹת בְּכָל שׁוּרָה)`:`כַּמָּה קֻבִּיּוֹת יֵשׁ בַּקִּיר?`,String(n),ds.map(String),{art:wall(rows,cols,pick(['K','R','B','Y'])),cls:'num',ex:rows>1?`${rows} שׁוּרוֹת שֶׁל ${cols}: ${plusEq(rows,cols)}`:`${n} קֻבִּיּוֹת`,key:rows+'x'+cols});}
 const BLK_CNT={id:'blk-count',name:'כַּמָּה קֻבִּיּוֹת?',icon:()=>wall(2,3),skill:'חשבון: שורות × עמודות (כפל ראשון)',run:back=>{const L=lvl('blk-count');const o={id:'blk-count',title:'כַּמָּה קֻבִּיּוֹת?',bg:'city',back,lv:L,again:()=>BLK_CNT.run(back)};
   const seen=new Set(),list=[];for(let t=0;list.length<6&&t<200;t++){const q=countQ(t<2&&L>1?L-1:L);if(seen.has(q.key))continue;seen.add(q.key);list.push(q);}
-  lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)))});}};
+  lesson({...o,cards:L===1?[{art:wall(2,3,'R'),t:'כְּשֶׁיֵּשׁ שׁוּרוֹת שָׁווֹת, אֶפְשָׁר לִסְפֹּר שׁוּרָה אַחַת וּלְחַבֵּר: 3 וְעוֹד 3 זֶה 6.'}]:L===2?[{art:wall(3,4,'B'),t:'שָׁלוֹשׁ שׁוּרוֹת שֶׁל אַרְבַּע קֻבִּיּוֹת: 4 וְעוֹד 4 וְעוֹד 4 – בְּיַחַד 12.'}]:[],then:()=>runQuiz(o,list.map(q=>()=>mkQ(q)),()=>BLK_CNT.run(back))});}};
 /* views: from above / from the front. hm[z][x] = height (z=0 front) */
 const hmCols=hm=>hm.map(r=>r.map(v=>'B'.repeat(v)));
 const topView=hm=>{const D=hm.length;return Array.from({length:D},(_,i)=>hm[D-1-i].map(v=>v?'B':'.').join(''));};
@@ -12920,7 +12924,7 @@ const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִי�
   const seen=new Set(),list=[];kinds.forEach(k=>{let q;for(let t=0;t<50;t++){q=viewQ(L,k);if(q.ds.length===2&&!seen.has(q.key))break;}seen.add(q.key);list.push(q);});
   const ex=[[1,1,0],[1,0,0]];
   lesson({...o,cards:L===1?[{art:`<div class="e2row">${cab(hmCols(ex),{s:30})}<span class="e2arr">⬅</span>${gridSVG(topView(ex),26)}</div>`,t:'כְּשֶׁמִּסְתַּכְּלִים מִלְמַעְלָה, כְּמוֹ צִפּוֹר, רוֹאִים אֵיפֹה עוֹמְדוֹת הַקֻּבִּיּוֹת.'}]
-   :L===2?[{art:`<div class="e2row">${cab(hmCols([[2,1,0],[1,1,1]]),{s:30})}<span class="e2arr">⬅</span>${gridSVG(frontView([[2,1,0],[1,1,1]]),26)}</div>`,t:'כְּשֶׁמִּסְתַּכְּלִים מִקָּדִימָה, רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'}]:[],then:()=>runQuiz(o,list)});}};
+   :L===2?[{art:`<div class="e2row">${cab(hmCols([[2,1,0],[1,1,1]]),{s:30})}<span class="e2arr">⬅</span>${gridSVG(frontView([[2,1,0],[1,1,1]]),26)}</div>`,t:'כְּשֶׁמִּסְתַּכְּלִים מִקָּדִימָה, רוֹאִים כַּמָּה גָּבוֹהַּ כָּל טוּר.'}]:[],then:()=>runQuiz(o,list,()=>BLK_VIEW.run(back))});}};
 /* free building: tap a tower to make it taller (or the floor to start one) */
 const FW=6,FD=5,FH=5;
 function freeBuild(back){const E=T.S();E.e2=E.e2||{};let cells=(E.e2.fb||'').split(',');if(cells.length!==FW*FD)cells=Array(FW*FD).fill('');let sel='R',erase=false,placed=0;
