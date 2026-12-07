@@ -25,6 +25,16 @@ assert not c("tools/playlog.py", patch(" x = 1"))                               
 assert not c("tools/playlog.py", patch("-#!/usr/bin/env python3", "+#!/bin/sh"))                         # the shebang is code
 assert not c("tools/a.js", patch("-# a", "+# b"))                                                        # '#' is no comment in JS
 assert not c("tools/a.bin", patch("-# a", "+# b"))
+# #2781 review RED: a content line that starts with '++' / '--' is code, not a '+++'/'---' file header (GitHub's patches have no headers)
+assert not c("tools/playlog.js", patch("-// a", "+// b", "+++sent;"))
+assert not c("tools/playlog.js", patch("-// a", "+// b", "---retries;"))
+assert not c("tools/playlog.yml", patch("-# a", "+# b", "----"))                                         # a removed YAML '---'
+assert not c("tools/playlog.py", patch("-# a", "+# b", "+++x"))
+for code_line in ("+++sent;", "---retries;"):
+    assert A.needs_owner(F("tools/vapid_secrets.js"), (), {"tools/vapid_secrets.js": patch("-// a", "+// b", code_line)}), code_line
+    assert M.owner_reason(F("tools/vapid_secrets.js"), (), {"tools/vapid_secrets.js": patch("-// a", "+// b", code_line)}), code_line
+# real file headers before the first '@@' (a git diff) are still skipped
+assert c("tools/playlog.py", "--- a/tools/playlog.py\n+++ b/tools/playlog.py\n" + patch("-# a", "+# b"))
 # a comment that smuggles a secret is not harmless
 for s in ("# token = ghp_abcdefghijklmnopqrstuvwxyz0123456789", "# -----BEGIN PRIVATE KEY-----", "# key AKIAABCDEFGHIJKLMNOP",
           "# password: hunter2hunter2", "# " + "a1b2c3d4" * 5, "# sk-ant-abcdefghijklmnop"):

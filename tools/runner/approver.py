@@ -77,13 +77,16 @@ def comment_only(path, patch):
     IN ORDER inside the SAME block, so a moved or reordered code line never passes."""
     p = _p(path).lower()
     if not patch or not p.endswith(HASH_EXT + SLASH_EXT): return False
-    old, new, n = [], [], 0
+    old, new, n, hunk = [], [], 0, False
     def close():
         nonlocal old, new
         ok = old == new; old, new = [], []; return ok
     for l in patch.splitlines():
-        if l[:1] not in ("+", "-") or l[:3] in ("+++", "---"):
-            if not close(): return False                       # context line or hunk header: the block ends
+        if l.startswith("@@"): hunk = True
+        # #2781 review: '+++'/'---' are file headers ONLY before the first '@@' (GitHub's files API has none); after it they are content lines
+        # ('+++sent;', '--retries;', a removed YAML '---') and are compared like any other changed line
+        if l[:1] not in ("+", "-") or (not hunk and l[:3] in ("+++", "---")):
+            if not close(): return False                       # context line, hunk header or file header: the block ends
             continue
         n += 1
         r = _comment_split(p, l[1:])
