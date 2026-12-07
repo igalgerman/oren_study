@@ -12,7 +12,9 @@ def repo():
     for n in FILES: (r / n).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(REPO / n, r / n)
     return r
 r = repo(); before = {n: (r / n).read_bytes() for n in FILES}
-assert m.main(check=True, root=r) == 0 and {n: (r / n).read_bytes() for n in FILES} == before and not list((Path(os.environ["OREN_HOME"]) / "backups").glob("*")) if (Path(os.environ["OREN_HOME"]) / "backups").exists() else True, "--check changes nothing"
+rc = m.main(check=True, root=r)
+assert rc == 0 and {n: (r / n).read_bytes() for n in FILES} == before, "--check changes no file"
+assert not (Path(os.environ["OREN_HOME"]) / "backups").exists(), "--check makes no backup"
 assert m.main(root=r) == 0, "the old wording is found exactly once in the real files"
 f, o, e = (r / "FLOW.md").read_text(encoding="utf-8"), (r / "ORCHESTRATOR.md").read_text(encoding="utf-8"), (r / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
 assert "## When to wake an agent (#2885" in f and "No `FYI:` lines" in f and "ROY REQUEST UNANSWERED, DOT NO ACK, refused" not in f and "3-hour digest (#2885)" in f

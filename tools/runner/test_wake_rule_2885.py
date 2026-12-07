@@ -28,6 +28,10 @@ r.remote.pr_for = lambda n, **k: (None, None)
 r.set_labels = lambda *a, **k: None; r.stat = lambda *a, **k: None
 r.limit_park(78, 10, "worker")
 assert "inspector" not in {x[1] for x in sent if x[0] == "send"}, sent   # the line is a note to the orchestrator (batched or at once)
+import notes
+queued = notes._load(notes._path())
+told_orch = [x for x in sent if x[:2] == ("send", "orchestrator")] or [i for i in queued.get("items", []) if "LIMIT #78" in i]
+assert told_orch, "the start-limit line reached the orchestrator (at once or in its notes batch)"
 import alerts as A
 P = os.path.join(tempfile.mkdtemp(), "alerts.json")
 from pathlib import Path; P = Path(P)
