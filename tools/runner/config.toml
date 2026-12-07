@@ -217,15 +217,19 @@ credit_monthly_usd = 200           # the full monthly credit (the owner, 3 Dec)
 credit_grant_usd = 129.22          # FIRST cycle only (owner's console, 3 Dec): the real grant, counted from credit_grant_date; ignored once that cycle is over
 credit_grant_date = "2026-12-03"
 credit_lanes_max = 3               # cap of parallel credit reviews
+credit_lanes_min = 3               # #2875: all of them stay open (owner 7 Dec: bigger pace)
 console_balance_usd = 201.18       # #2005 owner console note (4 Dec): credits left. With the date below (inside the cycle) the balance is min(this, credit_monthly_usd - console_month_spend_usd) minus the ledger spend after the date; an older cycle's note is ignored
 console_month_spend_usd = 28.03    # #2005 owner console note: spend this month of the credit_monthly_usd limit (resets with the cycle)
 console_note_date = "2026-12-04"   # #2005 the day the owner read the two numbers; update all three together (owner script 1951 sets the balance)
 
 # #2478 credit cap (credit_cap.py): daily cap, plan first, pause after errors, 80 percent alarm. Rollback: enabled = false
+# #2875 owner 7 Dec: 'we can use cradits it bigger pace we can finsih them early'. Only the existing credit: no top-up, no raised paid limit; reviewer model and
+# effort unchanged; used up -> reviews go back to the plan by themselves. Old values: daily_mult 1.5, pace_to_expiry true, plan_first true (and credit_lanes_min 1).
 [credit_cap]
 enabled = true
-daily_mult = 1.5          # daily cap = this x the linear pace (credit_monthly_usd / days of the cycle), and never above this x the pace still needed (balance / days left)
-plan_first = true         # no credit run while the plan is under its pace (.runs/pace.json level behind)
+daily_mult = 4.0          # daily cap = this x the linear pace (credit_monthly_usd / days of the cycle); still a guard against a runaway loop
+pace_to_expiry = false    # true = also never above daily_mult x the pace still needed (balance / days left), so the credit lasts to the credit day
+plan_first = false        # true = no credit run while the plan is under its pace (.runs/pace.json level behind)
 alarm_pct = 80            # ONE alarm a day at this share of the cap
 max_fail_streak = 3       # failed runs in a row (error / unread / incomplete) that pause the lane
 pause_minutes = 120
