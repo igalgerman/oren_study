@@ -160,9 +160,17 @@ def panel_rows(workers):
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
 
+def _reported(issue):
+    """#2887: the last RESULT:/QUESTION: line in the cached comments is 'RESULT: DONE' (the final report is posted before it, so the tab may close)."""
+    last = None
+    for c in issue.get("comments") or []:
+        for ln in str((c or {}).get("body") or "").splitlines():
+            if re.match(r"\s*(RESULT|QUESTION):", ln): last = ln.strip()
+    return bool(last and re.match(r"RESULT:\s*DONE\b", last))
+
 def workers_of(gh):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
-    state: running | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
+    state: running | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
     gh = gh or {}; out = []
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
         ls = _names(i)
@@ -173,6 +181,7 @@ def workers_of(gh):
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
         st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
+        if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         out.append({"issue": n, "where": "cloud" if "cloud" in ls else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
@@ -182,7 +191,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed."""
     out = []
     for w in workers:
-        if w["state"] in ("merged", "closed"): continue
+        if w["state"] in ("merged", "closed", "reported"): continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") != "local" or terminals is None: continue
@@ -275,6 +284,20 @@ def governor_tick(now, usage_json, hist, runs=None, alarm=None, today=None, work
 def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
+
+_OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged"}
+def close_finished(workers, terminals, close, hc, now, logpath=None):
+    """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
+    gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
+    PR-open workers keep the tab; terminals None (herdr unknown) = nothing. close(cmd)->rc. -> the issues closed."""
+    out = []
+    for w in workers:
+        n = w["issue"]
+        if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
+        for c in close_cmds(hc, n): close(c)
+        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]]), logpath)
+        out.append(n)
+    return out
 
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
