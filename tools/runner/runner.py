@@ -917,10 +917,10 @@ class MergeOkUpdated(Exception):
     """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
     def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
 
-def record_review(pr, head, plan, kind, verdict_kind):
+def record_review(pr, head, plan, kind, verdict_kind, n=None):
     """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS)
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")))      # #2880: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -4875,7 +4875,7 @@ def process_locked(issue, where="local"):
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): record_review(pr, reviewed["sha"], ran, "review", kind)      # #2644: model + effort of every review run
+            if not (rnd == 1 and step == "fix"): record_review(pr, reviewed["sha"], ran, "review", kind, n)      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -4974,7 +4974,7 @@ def process_locked(issue, where="local"):
                                         ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
-            record_review(pr, new, plan, "rereview", kind_)          # #2644: re-reviews log model + effort too
+            record_review(pr, new, plan, "rereview", kind_, n)          # #2644: re-reviews log model + effort too
             if kind_ == "notes":
                 if not plan["polish"]: post_polish(n, lane, pr, text_)
                 post_decided(n, pr, text_)
