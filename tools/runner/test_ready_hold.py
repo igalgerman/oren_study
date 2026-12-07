@@ -1,4 +1,5 @@
 """#2724: ready issues that cannot start (owner merge-OK on an open PR, core cap full) are not 'work ready'. Run: python3 tools/runner/test_ready_hold.py"""
+import os as _o; _D = _o.path.dirname(_o.path.abspath(__file__))
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import ready_hold as RH
 
@@ -48,7 +49,7 @@ print("ok2")
 
 # review fixes: the LIVE core limit, the split in state.json, the alarm names the holder
 import runner as RN
-assert "core_limit_now()" in open("health.py").read() and "core_limit_now()" in open("watchdog.py").read() and "R.MAX_CORE" not in open("watchdog.py").read()
+assert "core_limit_now()" in open(_o.path.join(_D, "health.py")).read() and "core_limit_now()" in open(_o.path.join(_D, "watchdog.py")).read() and "R.MAX_CORE" not in open(_o.path.join(_D, "watchdog.py")).read()
 r = RH.split([iss(4, "core")], [], max_core=3, core_held=3, runner=RN)       # slot ceiling 8, live limit 3 and full -> held, not startable
 assert r["core"] == [4] and r["startable"] == []
 import tempfile, json
@@ -86,7 +87,7 @@ try:
     try: W.starve_tick(now)
     finally: starve.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # starve_tick reached the check (no swallowed ValueError)
-    assert "live=live_idle_full()" in open("watchdog.py").read()                           # IDLE-HELD still gets the held counts
+    assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
 finally:
     ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
