@@ -848,8 +848,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
         if not checks_green(checks): continue
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
-        level = tester.parse_level(info.get("review"))
-        if not any((f.get("path") or "").startswith("oren2/") for f in p.get("files") or []): level = "T0"
+        level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in p.get("files") or []))   # #2709: the one level rule
         if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": continue
         issues = pr_issues(p.get("body"))
         if not issues: continue

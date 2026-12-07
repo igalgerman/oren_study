@@ -12,6 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import console_mirror as CM
 import console_state as CS
 import health as H
 import israel_time as IT
@@ -199,7 +200,7 @@ def a_start_pass(env):
     return True, "started one runner pass: " + str((env.get("start_pass") or _start_pass)())
 
 def _start_pass():
-    subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=__import__("runner").no_window())
+    subprocess.Popen([sys.executable, str(HERE / "runner.py")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, creationflags=_runner().no_window())
     return "started"
 
 def _observe(name):
@@ -240,14 +241,18 @@ def build_card(ms, st, now):
         card["reds"] = card["reds"][:max(0, len(card["reds"]) * 3 // 4 - 1)]; card["more_reds"] = len(reds) - len(card["reds"])
     return card
 
+def _runner():
+    import runner as R      # lazy: runner imports this module's siblings
+    return R
+
 def push_card(card, now, cs, conf, http, enabled=False, repo=""):
     """Push through the console state push (#888 part A): only when the card changed or every 10 min, with the push key. -> None (off / no console),
     True (pushed), False (failed: retried next tick). Off by default (`health_card_push`) until the Worker side of #888 exists."""
-    if not enabled or not conf or not conf.get("url") or not conf.get("push_key"): return None
+    if not enabled or not conf or not conf.get("url") or not conf.get("push_key") or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo or ""): return None   # #2709: the watchdog always passes the real repo; no fallback name
     digest = hashlib.sha1(json.dumps({k: v for k, v in card.items() if k != "at"}, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     if digest == cs.get("digest") and now - cs.get("pushed_at", 0) < PUSH_EVERY_S: return None
     # the Worker reads the card from `state`, wants `repo` as owner/name and stamps the push time itself ('ישן' after 30 min, #1726)
-    code, _ = CS.post(conf, {"project": "health", "repo": repo if re.fullmatch(r"[\w.-]+/[\w.-]+", repo or "") else "health/health", "state": card}, http)
+    code, _ = CS.post(conf, {"project": "health", "repo": repo, "state": card}, http)
     if code != 200: return False
     cs["digest"], cs["pushed_at"] = digest, now
     return True
@@ -334,10 +339,10 @@ def run(now=None, runs=None, gh=None, alarm=None, http=None, conf=None, cache=No
             except Exception: en = False
         else: en = push_enabled
         if conf is None:
-            try: import console_mirror as CM; c = CM.conf()
+            try: c = CM.conf()
             except Exception: c = None
         else: c = conf
-        r = push_card(card, now, st.setdefault("card_push", {}), c, http or __import__("console_mirror").http, en, repo)
+        r = push_card(card, now, st.setdefault("card_push", {}), c, http or CM.http, en, repo)
         return "ok" if r in (None, True) else "push failed"
     def p_daily():
         if not daily_due(now, st): return "not due"
