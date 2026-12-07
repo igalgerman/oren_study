@@ -4546,7 +4546,9 @@ def core_held():
 
 def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in lane_issues(issues))     # #910: the canary has its own slot
+    li = lane_issues(issues)     # #910: the canary has its own slot
+    try: return len(__import__("ready_hold").split(li, None, core_limit_now(), core_held(), runner=sys.modules[__name__])["startable"])      # #2752: only startable work is ready (not owner-held, core-full, blocked)
+    except Exception: return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in li)
 
 def ai_ready_list(issues):
     """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""

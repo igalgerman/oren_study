@@ -39,3 +39,8 @@ def main_cause(counts):
     """The biggest bucket of {owner, core, startable} counts -> its plain name ('none' when all are 0)."""
     k = max(NAMES, key=lambda k: (counts or {}).get(k, 0))
     return NAMES[k] if (counts or {}).get(k, 0) else "none"
+
+def text(sp):
+    """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
+    held = [(n, k) for k in ("owner", "core") for n in (sp or {}).get(k, [])]
+    return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
