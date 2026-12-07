@@ -81,6 +81,9 @@ def _pc_mem():
     _sub("pc_mem.jsonl", "health"); P = m("pcload")
     P.record_mem({"ram_total": 16 * 1024 ** 3, "ram_avail": 6 * 1024 ** 3, "procs": []}, NOW, RUNS)
     assert len((RUNS / "health" / "pc_mem.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+def _sos_ticks():
+    """#2740: the tick log reads old rows (missing fields, a broken line) and appends a new one."""
+    S = m("sos"); assert len(S.tick_rows(RUNS)) == 2; S.log_tick(RUNS, S.tick_row(NOW, [], 0, 0, 0, None, {}, "")); assert len(S.tick_rows(RUNS)) == 3
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
 def _owner_task():
     O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
@@ -234,6 +237,7 @@ STATE_FILES = {
     "d1_meter_tick.json": _d1_tick,
     "sos_starts.json": lambda: m("sos").starts(RUNS),
     "review_log.jsonl": _review_log,
+    "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
     "pc_mem.jsonl": _pc_mem,
 }
@@ -244,9 +248,9 @@ def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
-       "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl")
+       "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl")
 _other("lock or heartbeat file: its content is not read",
-       "credit_cap.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
+       "credit_cap.lock events.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
 _other("static config or data shipped in the repo, not runner state",
        "owner_apply_allow.json owner_todo_seed.json slack_allow.json tiers.json registry.json settings.json manifest.json coverage.json universe.json bench_issues.json parent_actions.json")
 _other("display output, written only (nobody reads it back as state)",

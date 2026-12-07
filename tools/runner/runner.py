@@ -2772,6 +2772,27 @@ def stall_ready(issues, refuse=None):
     issues, _ = gate(untrusted_not_ready(issues))
     return len(pass_now(issues, refuse=refuse))
 
+def refusal_code(now=None):
+    """#2740: why the runner itself would start nothing now, as a short code ('+' joins several; '' = no known refusal). Read-only."""
+    now = time.time() if now is None else now
+    out = []
+    try:
+        if diskwatch.stop_lanes_now(RUNS): out.append("disk-stop")
+        if remote_paused(refusal_state(), now): out.append("cloud-pause")
+        if dead_paused(dead_state(), now): out.append("dead-lanes")
+        if pcload.busy(RUNS): out.append("pc-load")
+    except Exception: pass
+    return "+".join(out)
+
+def stall_counts(issues, refuse=None):
+    """#2740: for the stall alarm -> {raw, ready, refusal}. raw = ready issues run_pass's pre-filters and `refuse` (PR waits, fresh work) let through,
+    minus owner merge-OK holds (Tier R label); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
+    issues, _ = gate(untrusted_not_ready(issues))
+    sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
+    raw, ready = len(sp["startable"]) + len(sp["core"]), len(pass_now(issues, refuse=refuse))
+    code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
+    return {"raw": raw, "ready": ready, "refusal": code}
+
 def stale_session_note(n, why, tell=None):
     """#1167: a cloud session held but silent is told to the orchestrator ONCE per issue (marker file), not held silently."""
     if "cloud session" not in why: return False
@@ -3154,7 +3175,10 @@ def precheck_text(n, pr, log=None):
         d = json.loads(out)
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
         text = precheck.run(d, n, CFG)
-        if text: log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
+        if text:
+            log_to(log, f"[runner] #1755 #{pr}: pre-check failed, back to the worker without a review: {text.splitlines()[0][:200]}")
+            try: gh("pr", "comment", str(pr), "--body", redact(scrub.scrub(text)), log=log)      # #2771: the points are also on the PR (the worker and a resume read them there)
+            except Exception as e: log_to(log, f"[runner] #2771 #{pr}: pre-check comment not posted: {e!r}")
         return text
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
@@ -3834,6 +3858,8 @@ def has_points(text):
     """#2618: does `text` hold at least one real fix point? A bare `VERDICT: FIX` / `FIX` and the runner's own placeholder line do not."""
     t = (text or "").strip()
     if not t: return False
+    m = re.match(r"(?:VERDICT:\s*)?FIX pre-check \(no review was started\):[ \t]*(.*)", t)      # #2771: the pre-check shape holds its points on the first line
+    if m: return bool(m.group(1).strip())
     if len(t.splitlines()) == 1:
         body = re.sub(r"^(VERDICT:\s*)?FIX\b[:\s-]*", "", t).strip()
         return bool(body) and not body.startswith(FIX_PLACEHOLDER)
@@ -3887,11 +3913,12 @@ def missing_list_question(line):
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
-    return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
-            f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
-            f"`{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
-            "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE + "A reviewer point about a missed Acceptance point is fixed only when its proof is named:\n---\n"
-            + review_text[-6000:] + "\n---" + TOKEN_NOTE)
+    return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
+            + review_text[-6000:] + "\n---\n"
+            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
+            + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
+            "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
+            + "A reviewer point about a missed Acceptance point is fixed only when its proof is named." + TOKEN_NOTE)
 
 @staged("fix")
 def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None):
