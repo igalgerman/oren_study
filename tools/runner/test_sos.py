@@ -1,6 +1,6 @@
 """#2595: a stalled factory is an SOS: detected deterministically, handed to the orchestrator as ONE standing task re-sent every 10 min,
 cleared when a lane runs; a stale poller is restarted by the watchdog by itself. Run: python3 tools/runner/test_sos.py"""
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import os, tempfile, time; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import sos as S
 
@@ -174,6 +174,47 @@ R.pass_now = lambda issues, gv=None, refuse=None: (_seen.append(issues), [(i, "r
 _mk = lambda n, body: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": body, "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}
 assert R.stall_ready([_mk(1, "do x\n\n## Acceptance\n- done\n"), _mk(2, "no acceptance here")]) == 1      # #2: demoted by gate()
 assert R.stall_ready([_mk(2, "no acceptance here")]) == 0
-assert "author" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0] and "R.stall_ready(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
+assert "author" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0] and "R.stall_counts(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
+
+# --- #2740: a stall caused by the runner's own refusal is an SOS that names the refusal
+st = {}; S.blocker(T0, st, 0, 0, [], None, 0, raw=3, refusal="cloud-pause")        # raw ready work, nothing startable (7 Dec: revoked login pause)
+b = S.blocker(T0 + 30 * MIN, st, 0, 0, [], None, 0, raw=3, refusal="cloud-pause")
+assert b and "cloud-pause" in b and "3 ready" in b, b
+st = {}; S.blocker(T0, st, 0, 0, [], None, 0, raw=0, refusal="")
+assert S.blocker(T0 + 90 * MIN, st, 0, 0, [], None, 0, raw=0, refusal="") is None  # only owner merge-OK waits: raw is 0, no SOS
+f10, io10 = sf(), IO(); io10.ready, io10.raw, io10.refusal = 0, 2, "cloud-pause"
+tick(io10, T0, f10); assert tick(io10, T0 + 31 * MIN, f10) == "raised" and "cloud-pause" in io10.sent[-1]
+f11, io11 = sf(), IO(); io11.ready, io11.raw, io11.refusal = 0, 0, ""
+tick(io11, T0, f11); assert tick(io11, T0 + 60 * MIN, f11) == "ok" and not io11.sent
+
+# the tick log: one capped row per call
+lr = Path(tempfile.mkdtemp())
+for i in range(25): S.log_tick(lr, {"ts": T0 + i, "lanes": 0}, cap=20)
+rows = S.tick_rows(lr); assert len(rows) == 20 and rows[-1]["ts"] == T0 + 24 and rows[0]["ts"] == T0 + 5
+row = S.tick_row(T0, ["run-1"], 1, 3, 0, "cloud-pause", {"idle_since": T0 - 60}, "why")
+assert set(row) >= {"ts", "tabs", "lanes", "raw", "ready", "refusal", "idle_since", "blocker"} and row["refusal"] == "cloud-pause"
+
+# runner: raw / startable / refusal code (replay of the 7 Dec cloud-start pause, PC load, disk stop)
+import runner as R
+_ok = lambda n, body="do x\n\n## Acceptance\n- done\n", labels=("ready-for-agent",): {"number": n, "labels": list(labels), "title": "t", "body": body, "author": {"login": "oren-study-bot", "is_bot": True}, "createdAt": "2026-12-01T00:00:00Z", "updatedAt": "2026-12-01T00:00:00Z"}
+R.pass_now = lambda issues, gv=None, refuse=None: []                         # the pause makes pass_now 0
+_sv2 = (R.refusal_state, R.dead_state, R.diskwatch.stop_lanes_now, R.pcload.busy)
+try:
+    R.refusal_state = lambda: {"at": time.time(), "error": "login revoked", "issue": 5}; R.dead_state = lambda: {}
+    R.diskwatch.stop_lanes_now = lambda runs: False; R.pcload.busy = lambda runs, now=None: False
+    c = R.stall_counts([_ok(1), _ok(2)], refuse=lambda n: False)
+    assert c["raw"] == 2 and c["ready"] == 0 and c["refusal"] == "cloud-pause", c
+    R.refusal_state = lambda: {}; R.pcload.busy = lambda runs, now=None: True
+    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "pc-load"
+    R.pcload.busy = lambda runs, now=None: False; R.diskwatch.stop_lanes_now = lambda runs: True
+    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "disk-stop"
+    R.diskwatch.stop_lanes_now = lambda runs: False
+    assert R.stall_counts([_ok(1)], refuse=lambda n: False)["refusal"] == "other"   # nothing known refuses, still nothing starts
+    c = R.stall_counts([_ok(1, labels=("ready-for-agent", "owner-merge")), _ok(2)], refuse=lambda n: n == 2)   # owner merge-OK / PR waits: not ready work
+    assert c["raw"] == 0 and c["refusal"] == "", c
+finally:
+    R.refusal_state, R.dead_state, R.diskwatch.stop_lanes_now, R.pcload.busy = _sv2
+wsrc = src.split("def sos_tick")[1].split("def pool_wait_tick")[0]
+assert "log_tick" in wsrc and "stall_counts" in wsrc and wsrc.index("if rc:") > wsrc.index("log_tick") or wsrc.count("log_tick") >= 2   # also the failed GitHub read logs a row
 
 print("test_sos: ok")
