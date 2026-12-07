@@ -2,6 +2,8 @@
 Rules (config `[credit_cap]`, rollback: `enabled = false`):
 - Daily cap: at most `daily_mult` (1.5) x the linear pace = daily_mult * credit_monthly_usd / days of the cycle (about 5 percent of the month). Spend of the
   local calendar day comes from the lane's ledger (reviews and jobs). A run starts only when spent + the average run cost still fits.
+- #2875: with that second limit on, a cap near one run budget stops the lane after a few runs (the hard check below wants room for a FULL budget):
+  7 Dec: cap 4.5 USD, budget 3, runs of about 0.4 -> 4 reviews a day. Keep the cap several times max_budget_usd.
 - Plan first: while the plan is UNDER its pace (.runs/pace.json level 'behind', fresh) no credit run starts; the review runs on the plan. No fresh pace = no block.
 - Nothing to read: a PR whose diff holds no file but the built copies (or no file) is not sent to the credit lane (`nothing_to_read`).
 - Repeated errors: `max_fail_streak` (3) failed runs in a row (error / unread / incomplete) pause the lane for `pause_minutes` (120); ONE alarm; a good run resets.
@@ -13,7 +15,7 @@ from datetime import date, datetime
 from pathlib import Path
 import credit_pace as P
 
-DEFAULTS = {"enabled": True, "daily_mult": 1.5, "plan_first": True, "alarm_pct": 80, "max_fail_streak": 3, "pause_minutes": 120}
+DEFAULTS = {"enabled": True, "daily_mult": 1.5, "pace_to_expiry": True, "plan_first": True, "alarm_pct": 80, "max_fail_streak": 3, "pause_minutes": 120}
 FAILS = ("error", "unread", "incomplete")
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names only, never read
 PACE_MAX_AGE = 15 * 60
@@ -25,12 +27,12 @@ def settings(cfg, today=None):
     return out
 
 def daily_cap(cfg, today=None, runs=None, now=None):
-    """USD per day: daily_mult x the linear pace of the current cycle; with runs, also x the pace still needed (balance / days left), whichever is lower,
-    so a lane that spent at the cap on earlier days gets a smaller cap and the credit lasts to the credit day."""
+    """USD per day: daily_mult x the linear pace of the current cycle; with runs and `pace_to_expiry`, also x the pace still needed (balance / days left),
+    whichever is lower, so the credit lasts to the credit day. pace_to_expiry = false (#2875, owner: finishing early is fine): the linear pace only."""
     s = P.settings(cfg); today = today or date.today(); c = settings(cfg, today)
     start, exp = P.cycle(today, int(s["credit_day"]) or 29)
     lin = float(s["credit_monthly_usd"]) / max(1, (exp - start).days + 1)
-    if runs is not None:
+    if runs is not None and c["pace_to_expiry"]:
         try:
             i = P.compute(cfg, runs, now if now is not None else time.time(), today)
             if i["status"] not in ("unknown", "expired"): lin = min(lin, i["need_per_day"])
