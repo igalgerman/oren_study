@@ -455,12 +455,18 @@ def handoff_now_text(role, hpy, sd=None):
 SAVED_RECENT_S = 600   # #1311: a handoff file written in the last 10 min plus a standalone "HANDOFF SAVED" reply = saved, though this ask did not rewrite it
 
 def saved_reply(screen):
-    """#1311: True when the screen shows a line that is only "HANDOFF SAVED" (the reply; the instruction line says 'reply HANDOFF SAVED' and does not count)."""
+    """#1311: True when the screen shows a line that starts with "HANDOFF SAVED" (the reply; the instruction line says 'reply HANDOFF SAVED' and does not count)."""
     return saved_count(screen) > 0
 
 def saved_count(screen):
-    """#1787: how many standalone "HANDOFF SAVED" lines the screen shows."""
-    return len(re.findall(r"(?m)^\W*HANDOFF SAVED\W*$", screen or ""))
+    """#1787: how many "HANDOFF SAVED" reply lines (may continue with more text, #1787) the screen shows."""
+    n = 0
+    for m in re.finditer(r"(?m)^\W*HANDOFF SAVED\b(.*)$", screen or ""):
+        rest = m.group(1)
+        if re.search(r"\b(not|no|never|fail\w*|error|cannot|can't|couldn't|unable)\b|n't", rest, re.I): continue   # negated reply
+        if "Finish the owner's current request" in rest: continue   # our own instruction line, wrapped so that it starts with these words
+        n += 1
+    return n
 
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
