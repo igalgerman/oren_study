@@ -919,7 +919,7 @@ def starve_tick(now=None):
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now), blocking=rs.get("issue") if R.remote_paused(rs, now) else None)
+        msg = starve.check(_starve, busy, R.governor_now(now)["lanes"], ready, now, __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now)), blocking=rs.get("issue") if R.remote_paused(rs, now) else None)
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"starve tick failed: {e!r}")
