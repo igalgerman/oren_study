@@ -202,7 +202,7 @@ function remPanel(box,sec,re){const m=(T.S().set||{}).rem;
 /* two big cards of other domains the kid did least today */
 const fresh=dm=>{if(dm==='math'||dm==='arcade')return true;const dd=T.S().daily||{},dt=(dd.t||[]).concat(dd.q||[]);return T.dailyPool().some(id=>H.domOf(id)===dm&&!dt.includes(id));};   /* #634 a domain with a mission he has not played today */
 function cards(ex){const r=day();return DOMS.filter(d=>d.id!==ex&&enabled(d.id)&&fresh(d.id)).map(d=>[d,(r.dom[d.id]|0)+Math.random()]).sort((a,b)=>a[1]-b[1]).slice(0,2).map(x=>x[0]);}
-function goDom(dm){close();sfx.pop&&sfx.pop(3);
+function goDom(dm,via){close();sfx.pop&&sfx.pop(3);
   const onPath=!!T.pathFirst&&!(T.S().set||{}).noDaily;   /* #834 the daily path only when the parent has it on */
   if(dm==='math'){const lv=T.nextLevel&&T.nextLevel();if(lv){if(onPath)T.pathFirst('math');else if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);}else O.showJourney();return;}
   if(dm==='arcade'){window.TAL_arcade(O.showMap);return;}
@@ -210,10 +210,10 @@ function goDom(dm){close();sfx.pop&&sfx.pop(3);
   const nw=pool.filter(id=>!dt.includes(id));if(nw.length)pool=nw;   /* #634 not a mission he already played today */
   const id=pool.length?O.pick(pool.slice(0,3)):null;
   if(id&&onPath){T.pathFirst(id);return;}   /* #834 a path step: first among the open ones, so "continue" after it stays on the path */
-  if(id){const d=T.dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);O.persist();}if(id)T.ACT[id].run(O.showMap);else O.showMap();}
+  if(id){const d=T.dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);O.persist();}if(id){if(via&&O.evVia)O.evVia(via);T.ACT[id].run(O.showMap);}else O.showMap();}
 H.goDom=goDom;
 function chooser(cls,dm,head,sub){const el=lock('htopic '+cls,`<div class="hfr"><span class="hav bob">${friend()}</span></div><h2>${head}</h2><div class="sub">${sub}</div>`);
-  const row=h('div','hcards');cards(dm).forEach(d=>{const b=h('button','dcard',`<span class="dic"><span>${d.e}</span></span><b>${d.n}</b>`);b.style.setProperty('--dc',d.c);b.onclick=()=>{O.evVia&&O.evVia('topic-card');goDom(d.id);};row.appendChild(b);});el.firstChild.appendChild(row);
+  const row=h('div','hcards');cards(dm).forEach(d=>{const b=h('button','dcard',`<span class="dic"><span>${d.e}</span></span><b>${d.n}</b>`);b.style.setProperty('--dc',d.c);b.onclick=()=>goDom(d.id,'topic-card');row.appendChild(b);});el.firstChild.appendChild(row);
   const o=h('button','bigbtn hcont','<span>לְהַמְשִׁיךְ לְשַׂחֵק</span>');o.onclick=()=>{sfx.pop&&sfx.pop(1);close();after();};el.firstChild.appendChild(o);   /* #1725 straight back to what he was doing */
   sfx.star&&sfx.star(0);say(head+' '+sub+T.choiceSay(el,'.hcards b,.hcont span:last-child'));return el;}
 /* #1725 once per domain per day, never a lock: the friend asks, the big button goes on */

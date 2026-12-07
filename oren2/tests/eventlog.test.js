@@ -296,6 +296,12 @@ function fakeD1() {
       const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
+      { const v = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, H = window.HEALTH, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
+          const dm = H.domOf(T.dailyPool().find(id => H.domOf(id) && H.domOf(id) !== 'math' && H.domOf(id) !== 'arcade'));
+          const m0 = cnt('mis').length; H.goDom(dm, 'topic-card'); await sl(300); const ms = cnt('mis').slice(m0);
+          const m1 = cnt('mis').length; H.goDom('no-such-domain', 'topic-card'); await sl(100); const none = cnt('mis').length === m1;
+          return { dm, vias: ms.map(x => x.via), none }; });
+        ok('#2845 a topic card that starts a mission logs via topic-card; a card with no mission starts nothing', !!v.dm && v.vias.length >= 1 && v.vias[0] === 'topic-card' && v.none, JSON.stringify(v)); }
     // #1926 own page without the family (the quiz answers stamp save.frt, and the family sync would hand it to the later #1681 page)
     const cq = await b.newContext(L.VIEWPORT); await cq.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
     const pq = await cq.newPage(); await pq.goto(BASE + '/'); await pq.waitForFunction(() => window.OREN && window.OREN.evlog, null, { timeout: 20000 }); await L.noCoach(pq);
