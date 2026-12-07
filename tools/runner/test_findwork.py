@@ -59,3 +59,13 @@ r8, p8, f8, _, _, _ = go(T0 + 20 * 60, runs=rr6, credit=CRED_OK); assert len(f8)
 # it only queues work: the module has no lane or cap setting
 src = Path(F.__file__).read_text(encoding="utf-8"); assert "max_budget_usd" not in src.replace("never touches max_budget_usd", "") and "lanes_mode" not in src
 print("test_findwork: ok")
+
+# --- #2734: a grooming task (no code) that ends DONE with no PR is closed by the runner, any other issue still blocks
+assert F.is_groom_title("Find work: groom the backlog (2026-12-07 12:00)") and not F.is_groom_title("Fix the map") and not F.is_groom_title(None)
+assert F.GROOM_PREFIX == "Find work: groom"
+_rs = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py"), encoding="utf-8").read(); _k = _rs.index("worker said DONE but no open PR")
+assert "is_groom_title" in _rs[_k - 700:_k], "runner: the grooming task is closed before the Blocked line"
+assert "worker said DONE but no open PR" in _rs[_k:_k + 100], "other issues still block"
+# the task text: the Acceptance list goes into the issue body (a comment is not read)
+assert "under '## Acceptance'" in F.BODY and "comment is not read" in F.BODY
+print("ok #2734 grooming task without a PR")

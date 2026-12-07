@@ -4784,6 +4784,9 @@ def process_locked(issue, where="local"):
             if step == "merge": break
             pr = ensure_pr_ready(n, res if res.startswith("RESULT: DONE") else "")      # #747: DONE (also on resume) -> draft marked ready / PR opened by the runner
             if not pr and (why := merged_elsewhere(n, res, since=started)): raise EndedMerged(why)   # #1841: a re-run of a merged batch is DONE
+            if not pr and __import__("findwork").is_groom_title(issue.get("title")):    # #2734: a grooming task changes labels and comments only: DONE with no PR and no pushed lane branch is its normal end (ensure_pr_ready found no branch)
+                gh("issue", "close", str(n), "--comment", "Grooming done, no code and no PR (runner).")
+                set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE grooming, no PR"
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             mark_pass(n)                         # #2329: the PR is open: the lane is free at once (review, CI, tester and merge wait hold none); a FIX takes it back (clear_pass below)
             if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver

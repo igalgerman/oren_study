@@ -41,9 +41,15 @@ def _save(runs, st):
     try: Path(runs).mkdir(parents=True, exist_ok=True); (Path(runs) / STATE).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
+GROOM_PREFIX = "Find work: groom"
+
+def is_groom_title(title):
+    """#2734: True for the grooming task this module files (labels and comments only, no code, so DONE without a PR is a normal end)."""
+    return str(title or "").startswith(GROOM_PREFIX)
+
 BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget is going unused while fewer issues are ready than lanes are free.\n\n"
         "Do: groom the backlog so more issues are ready-for-agent. Read the open issues that are not ready (needs-triage, needs-info, no Acceptance, no lane) and for each "
-        "give a P-level, an Acceptance list and a lane yourself; batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane "
+        "give a P-level, an Acceptance list and a lane yourself, and write each Acceptance list in the issue BODY under '## Acceptance' (a comment is not read: the runner refuses the issue); batch small ones (/batch); mark what is ready `ready-for-agent`. Also look for polish notes, review-lane "
         "and credit-lane jobs the backlog is missing. Never raise lanes or paid caps and never touch a hard stop; ask the owner nothing that a written rule decides.\n\n"
         "## Acceptance\n- Every open issue not ready has a label saying why, or was made ready-for-agent.\n- One comment here lists what was groomed (issue numbers only).\n"
         "Privacy: no play data, no kid's words, never the kid's name.")
@@ -57,7 +63,7 @@ def tick(now, runs, cfg, send, file_issue, alarms, live, credit, start_credit_jo
     if not d: return None
     done, why = [], []
     if d["groom"]:
-        rc, out = file_issue(f"Find work: groom the backlog ({time.strftime('%Y-%m-%d %H:%M', time.localtime(now))})", BODY)
+        rc, out = file_issue(f"{GROOM_PREFIX} the backlog ({time.strftime('%Y-%m-%d %H:%M', time.localtime(now))})", BODY)
         if rc == 0: done.append("filed one grooming issue (ready-for-agent)"); why.append(d["why"][0])
         else: log(f"findwork: the grooming issue was not filed (rc {rc}): {str(out)[-120:]}")
     if d["credit"]:
