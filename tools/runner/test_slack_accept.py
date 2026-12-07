@@ -101,6 +101,12 @@ assert run_live(Bridge(R()))[0][4].count("late") == 0, "an answer inside the fir
 rows = run_live(Bridge(R(), delay=8))      # the same late dot with a SHORT window: the window ended, never answered = NOT WORKING
 assert rows[0][2] == A.BAD and "never answered" in rows[0][4] + rows[0][5], rows[0]
 assert "NOT WORKING" in A.short(rows, "now") and "never" in A.short(rows, "now"), "the report says per row posted / late / never"
+# #2784 the live run of 6 Dec used a 420 s window: a dot that wakes after 8 ticks misses a 7-tick window. Reproduced with the fake bridge: the miss must name the short window as the likely cause, and a documented minimum exists
+assert A.MIN_WINDOW_S >= 1800 and A.MIN_WINDOW_S <= A.WINDOW_S
+rows = run_live(Bridge(R(), delay=8), wait_s=7, owner_wait_s=7)
+assert rows[1][2] == A.BAD and "shorter than the minimum" in rows[1][5] and "not proof" in rows[1][5], rows[1]
+rows = run_live(Bridge(R(), delay=8), wait_s=A.MIN_WINDOW_S, owner_wait_s=A.MIN_WINDOW_S)
+assert [r[2] for r in rows] == [A.OK] * 8, rows      # the same late dot passes with the documented window
 # #2046 review: ONE deadline per row (not one per wait inside it): a dot that takes 6 s per step never stretches a 10 s row
 rows = run_live(Bridge(R(), lag=3))
 assert rows[0][2] == A.BAD and rows[0][3] <= 12 and rows[2][3] <= 12, [(r[0], r[2], r[3]) for r in rows]
