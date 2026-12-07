@@ -20,7 +20,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // #1580 the owner's names: בּוֹנִי (builder) and גַּלִּי (brave one); no placeholder in any line, any scene, or the names
   const PLACE = /בַּנַּאי|אַמִּיץ|בנאי|אמיץ/, strip = s => s.replace(/[ְ-ׇ]/g, '');
   ok('#1580 names are בּוֹנִי and גַּלִּי, and every trio line (all scenes) is free of the placeholders', I.names.b === 'בּוֹנִי' && I.names.r === 'גַּלִּי' && !Object.values(I.names).concat(I.sl).filter(t => PLACE.test(t) || PLACE.test(strip(t))).length && I.sl.some(t => t.includes('אֲנִי בּוֹנִי')) && I.sl.some(t => t.includes('אֲנִי גַּלִּי')), JSON.stringify(I.names));
-  ok('5-8 scenes',I.sc >= 5 && I.sc <= 8, String(I.sc));
+  ok('5-8 scenes', I.sc >= 5 && I.sc <= 8, String(I.sc));
   // --- parent setting off: no visit, no first meeting ---
   await p.evaluate(() => { window.TAL.S().set.noTrio = 1; });
   const off = await p.evaluate(() => { let called = 0; const f = window.TRIO.first(); window.TRIO.visit(() => called++); return { f, called, on: window.TRIO.on(), has: !!document.querySelector('.trio') }; });
@@ -52,6 +52,27 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('the first meeting is once: not repeated on the next home', !again.a && again.met === 1);
   const sync = await p.evaluate(() => { const o = window.OREN; const keep = o.save.trio; o.save.trio = {}; o.mergeIn({ trio: { met: 1, n: 3 } }); const r = o.save.trio.met === 1; o.save.trio = keep; return r; });
   ok('the flag syncs: a save from another device with it set stops the meeting here', sync);
+  // --- #2707 polish: sound button, replay, layout, pacing on the end of speech, finite pulse, one day source ---
+  const P = await p.evaluate(async () => { const R = window.TRIO, t = R.state(); R._setDue(0); t.used = R.SCENES.filter(s => s.id !== 'tower').map(s => s.id); window.__trioAuto = 60000; R.visit(() => {});
+    for (let i = 0; i < 60 && !(document.querySelector('.trio .tbub') && !document.querySelector('.trio .tbub').hidden); i++) await new Promise(r => setTimeout(r, 100)); const ov = document.querySelector('.trio'), q = s => ov.querySelector(s);
+    const snd = q('.tsnd'), rep = q('.tbub .trep'), bub = q('.tbub').getBoundingClientRect(), row = q('.trow').getBoundingClientRect();
+    const before = window.OREN.save.snd; if (snd) snd.click(); const after = window.OREN.save.snd; window.OREN.save.snd = before;
+    const tap = q('.ttap'); const anim = tap ? getComputedStyle(tap).animationIterationCount : '';
+    const r0 = q('.tch.g').getBoundingClientRect();
+    return { snd: !!snd, sndVisible: !!snd && snd.getBoundingClientRect().width > 20, rep: !!rep, sndChanged: before !== after, gap: q('.trow').offsetTop - (q('.tbub').offsetTop + q('.tbub').offsetHeight), bubTop: bub.top, vh: innerHeight, chW: r0.width, anim }; });
+  ok('#2707 a sound button stays on the overlay and changes the sound setting', P.snd && P.sndVisible && P.sndChanged, JSON.stringify(P));
+  ok('#2707 the speech bubble has a replay (speaker) button', P.rep);
+  ok('#2707 the bubble sits right above the cast (not far up in the sky)', P.gap >= -5 && P.gap < 60, String(P.gap));
+  ok('#2707 the cast is bigger than before (80 px or more; was 62 on a phone)', P.chW >= 80, String(P.chW));
+  ok('#2707 the tap buttons stop pulsing after a few cycles', P.anim !== 'infinite', P.anim);
+  const PC = await p.evaluate(async () => { const R = window.TRIO, sl = ms => new Promise(r => setTimeout(r, ms)); R.skip(); R._setDue(0); R.state().used = R.SCENES.filter(s => s.id !== 'tower').map(s => s.id); window.__trioAuto = 60000;
+    const n0 = R.said.length; R.visit(() => {}); for (let i = 0; i < 60 && R.said.length === n0; i++) await sl(100);
+    window.__sq = { cur: { t: 'slow clip' }, list: [] }; const n1 = R.said.length; await sl(4500); const held = R.said.length - n1;
+    window.__sq = { cur: null, list: [] }; await sl(900); const freed = R.said.length - n1; window.__sq = undefined; R.skip(); return { held, freed }; });
+  ok('#2707 the next line waits for the end of the voice (a slow clip holds the bubble)', PC.held <= 1 && PC.freed > PC.held, JSON.stringify(PC));
+  const DS = await p.evaluate(() => { const R = window.TRIO; return typeof R.dayNum === 'function' && R.dayNum() === Date.parse(R.state().day + 'T00:00:00Z') / 864e5; });
+  ok('#2707 scene rotation uses the same (local) day as the used-today list', DS);
+  await p.evaluate(() => { const R = window.TRIO; R.skip(); R.state().used = []; window.__trioAuto = 0; delete window.__trioAuto; window.OREN.showMap(); });
   // --- visit timing ---
   const T1 = await p.evaluate(() => { const R = window.TRIO; const out = {}; R._setDue(Date.now() + 5 * 60e3); out.early = R.due(); R._setDue(0); out.late = R.due();
     let n = 0; const vis = R.visit(() => n++); out.visited = vis === true && !!document.querySelector('.trio'); out.nextBefore = n; out.due = R.state().due - Date.now(); out.again = R.due(); return out; });

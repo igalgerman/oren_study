@@ -52,6 +52,8 @@ TR.active=()=>!!(ov&&ov.isConnected);
 const blocked=()=>!!document.querySelector('.tlock,.hlock,.tour')||document.body.classList.contains('tlocked')||!!($('#dlg')&&!$('#dlg').hidden);
 TR.blocked=blocked;
 const after=(ms,fn,raw)=>{const r=run;timers.push(setTimeout(()=>{if(r!==run)return;if(blocked())return close();fn();},raw?ms:D(ms)));};
+/* #2707 pace on the end of the speech: wait at least ms (the text is read), then until the voice queue is empty (at most 10 s more) */
+const afterSay=(ms,fn)=>{let waited=0;const go=()=>{if(busy()&&waited<1e4){waited+=150;return after(150,go,1);}fn();};after(ms,go);};
 const AUTO=()=>window.__trioAuto||8000;   /* ~8 s without a tap: it goes on by itself (not sped up by the test clock; a test sets __trioAuto) */
 /* the sound follows the sound setting */
 const snd=f=>{try{if((O.save.snd|0)<1||!O.audio||!O.audio())return;f(O.A.ctx.currentTime);}catch(e){}};
@@ -62,11 +64,15 @@ const sfxBoom=()=>snd(t=>[84,88,91,96].forEach((n,k)=>O.tone(O.NT(n),t+k*.06,.12
 const busy=()=>{const q=window.__sq;return !!(q&&(q.cur||q.list.length));};
 const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
-  if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML=t;b.className='tbub pop '+c;b.hidden=false;}}}
+  if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep','🔊');rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
+    rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
+    const e=ov.querySelector('.tch.'+c);if(e){const br=b.getBoundingClientRect(),er=e.getBoundingClientRect();b.style.setProperty('--tx',Math.max(18,Math.min(br.width-18,er.left+er.width/2-br.left))+'px');}}}}   /* the tail points at who speaks */
 /* ---------- the overlay ---------- */
 function build(cast){close(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
-  ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><div class="tsky"></div><div class="tbub" hidden></div><div class="tprop"></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
-  document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();return ov;}
+  ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
+  document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();
+  const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(mb)sb.innerHTML=mb.innerHTML;};sync();   /* #2707 the top bar is under the overlay: its sound button again here */
+  sb.onclick=()=>{if(mb)mb.click();sync();};return ov;}
 function close(quiet){run++;timers.forEach(clearTimeout);timers=[];if(ov){ov.remove();ov=null;}if(!quiet&&TR._done){const f=TR._done;TR._done=null;f();}}
 const rain=()=>{if(!ov||O.RM())return;const cols=['#ffd23f','#3fae5a','#3a8fc4','#e0402a','#f0902a','#fff'];const s=ov.querySelector('.tsky');
   for(let i=0;i<26;i++){const d=document.createElement('i');d.className='tbc';d.style.cssText=`left:${(i*37)%100}%;background:${cols[i%6]};animation-delay:${(i%9)*.08}s`;s.appendChild(d);}};
@@ -77,14 +83,15 @@ function tapPhase(taps,onPick,defI){const box=ov.querySelector('.ttaps');box.inn
   taps.forEach((t,i)=>{const b=h('button','ttap',`<span>${t.e}</span>`);b.setAttribute('aria-label','גַּע');b.onclick=()=>pick(i,0);box.appendChild(b);});
   TR.pick=i=>pick(i==null?defI|0:i,0);after(AUTO(),()=>pick(defI|0,1),1);}   /* ~8 s of nothing: it goes on by itself */
 function play(sc,next){TR._done=next;ov=build(['g','b','r']);ov.dataset.scene=sc.id;ov.querySelector('.tprop').innerHTML=PROP[sc.prop]||'';
-  enter(['g','b','r'],()=>{say(sc.open[0],sc.open[1]);after(2600,()=>{say(sc.ask[0],sc.ask[1]);ov.classList.add('ask');
+  enter(['g','b','r'],()=>{say(sc.open[0],sc.open[1]);afterSay(2600,()=>{say(sc.ask[0],sc.ask[1]);ov.classList.add('ask');
     tapPhase(sc.taps,(i,auto)=>{ov.classList.remove('ask');ov.classList.add('fx-'+sc.fx);ov.dataset.pick=i;if(sc.go&&!auto)TR.went=true;sfxBoom();if(sc.fx==='fire')rain();
       if(sc.fx==='chest'){const s=STICKERS[(st().n|0)%STICKERS.length];st().st=(st().st||[]).concat(s).slice(-24);ov.querySelector('.tprop').innerHTML=`<span class="tem tsticker">${s}</span>`;}
       const w=sc.taps[i].w;if(w){const e=ov.querySelector('.tch.'+w);if(e)e.classList.add('hop');}
-      say(sc.res[0],sc.res[1]);after(2400,()=>{say('f',sc.fr);ov.querySelector('.tch.f').classList.add('hop');after(2400,()=>close());});},sc.def|0);});});}
+      say(sc.res[0],sc.res[1]);afterSay(2400,()=>{say('f',sc.fr);ov.querySelector('.tch.f').classList.add('hop');afterSay(2400,()=>close());});},sc.def|0);});});}
 /* ---------- when ---------- */
-const sceneNow=()=>{const t=st(),dn=Math.floor(NOW()/864e5),n=SCENES.length;for(let k=0;k<n;k++){const s=SCENES[(dn+k)%n];if(!(t.used||[]).includes(s.id))return s;}return null;};
-TR.pick=null;TR.sceneNow=sceneNow;
+const dayNum=()=>Date.parse(st().day+'T00:00:00Z')/864e5;   /* #2707 the same local day as the used-today list */
+const sceneNow=()=>{const t=st(),dn=dayNum(),n=SCENES.length;for(let k=0;k<n;k++){const s=SCENES[(dn+k)%n];if(!(t.used||[]).includes(s.id))return s;}return null;};
+TR.pick=null;TR.sceneNow=sceneNow;TR.dayNum=dayNum;
 TR.due=()=>{const t=st();return on()&&!TR.active()&&!!t.met&&NOW()>=(t.due||0)&&!!sceneNow();};
 TR.visit=next=>{next=typeof next==='function'?next:()=>{};
   if(!TR.due()||busy()||blocked()){return next();}
@@ -95,10 +102,10 @@ TR.visit=next=>{next=typeof next==='function'?next:()=>{};
 TR.first=()=>{const t=st();if(t.met||!on()||TR.active()||!T.S().prof||blocked())return false;
   t.met=1;   /* only now that it shows: behind a lock it waits for the next home */t.due=NOW()+GAPMIN+Math.random()*(GAPMAX-GAPMIN);O.persist();
   const cast=['g','b','r'];ov=build(cast);ov.dataset.scene='first';TR._done=null;
-  enter(cast,()=>{let k=0;const hello=()=>{if(k>=3){return after(500,fin);}const c=cast[k];say(c,HELLO[c]);after(2800,()=>{k++;hello();});};
-    const fin=()=>{say('f',FIRST.open);after(2200,()=>{say('g',FIRST.ask);ov.classList.add('ask');gave();});};
+  enter(cast,()=>{let k=0;const hello=()=>{if(k>=3){return after(500,fin);}const c=cast[k];say(c,HELLO[c]);afterSay(2800,()=>{k++;hello();});};
+    const fin=()=>{say('f',FIRST.open);afterSay(2200,()=>{say('g',FIRST.ask);ov.classList.add('ask');gave();});};
     const gave=()=>{const box=ov.querySelector('.ttaps');box.innerHTML='';let n=0;const got={};
-      const one=c=>{if(got[c]||!ov)return;got[c]=1;n++;sfxPop();const e=ov.querySelector('.tch.'+c);e.classList.add('hop','has');say(c,FIRST.thx[c]);if(n>=3){box.innerHTML='';after(2200,()=>{say('f',FIRST.fr);after(2400,()=>{say('r',FIRST.bye);sfxBoom();rain();after(2000,()=>close());});});}};
+      const one=c=>{if(got[c]||!ov)return;got[c]=1;n++;sfxPop();const e=ov.querySelector('.tch.'+c);e.classList.add('hop','has');say(c,FIRST.thx[c]);if(n>=3){box.innerHTML='';afterSay(2200,()=>{say('f',FIRST.fr);afterSay(2400,()=>{say('r',FIRST.bye);sfxBoom();rain();afterSay(2000,()=>close());});});}};
       cast.forEach(c=>{const b=h('button','ttap '+c,'<span>🧱</span>');b.dataset.c=c;b.setAttribute('aria-label','גַּע');b.onclick=()=>one(c);box.appendChild(b);});
       TR.give=one;after(AUTO(),()=>{cast.forEach(c=>one(c));},1);};   /* ~8 s of nothing: each gets his block by itself */
     hello();});
