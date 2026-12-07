@@ -93,6 +93,10 @@ class DotLink:
         if dot_noise.is_status_post(text) or d.get("status_kind"): d["status_kind"] = True      # #2641 a status post expects no ROY ACK: not tracked, no alarm
         else: self.pending[rid] = {"ts": tss[0], "at": self.pending.get(rid, {}).get("at", now)}
         DD.log(rid, d["status"], tries, now); self.log(f"out dot {d['status']} id={rid} tries={tries}")
+    def _answered(self, rid):
+        """#2872 any answer of the dot (ACK, NACK, RESULT, FACTORY OK/NO) proves the request arrived, whatever the read-back said: no retry post, no NOT DELIVERED alarm."""
+        d = self.deliv.get(rid)
+        if d is not None and d.get("status") != "FOUND": d["status"] = "ANSWERED"; d.pop("lines", None)
     def _deliv_check(self):
         """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm (Slack + dot), logged FAILED."""
         import dot_delivery as DD
@@ -111,13 +115,13 @@ class DotLink:
         if not isinstance(ev, dict) or ev.get("type") != "message" or ev.get("subtype") not in (None, "bot_message") or (ev.get("subtype") and not ev.get("bot_id")) or ev.get("user") != self.dot_id or not self.ids_ok(): return None
         t = self.TOP.fullmatch((ev.get("text") or "").strip())      # #1990 top-level ROY ACK|NACK|RESULT <dq-id>: same sender checks, no thread needed
         if t and not ev.get("thread_ts") and t.group(2) in self.pending:
-            verb, rid, body = t.groups(); del self.pending[rid]; self.log(f"in dot {verb} id={rid}")
+            verb, rid, body = t.groups(); del self.pending[rid]; self._answered(rid); self.log(f"in dot {verb} id={rid}")
             body = B.clean(body or "")[:B.LINE_MAX]
             if body and B.scan(body): body = "(text withheld)"
             return (verb + (": " + body if body else "")), rid
         m = self.REPLY.match(ev.get("text") or ""); p = self.pending.get(m.group(2)) if m else None
         if not p or ev.get("thread_ts") != p["ts"]: return None
-        del self.pending[m.group(2)]; return m.group(1), m.group(2)
+        del self.pending[m.group(2)]; self._answered(m.group(2)); return m.group(1), m.group(2)
     def check(self):
         """One alarm (to the inspector) per request with no answer after answer_minutes. -> [ids].
         #1971 While an open P0 names the bridge, the alarms collapse: ONE per hour with a count of dot ids."""
