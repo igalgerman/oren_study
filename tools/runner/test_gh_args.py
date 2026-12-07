@@ -1,5 +1,5 @@
 # #2725: gh() must not add --repo to `gh api` (gh api rejects it: 'unknown flag: --repo').
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 import fakegh; fakegh.install()
 import sys; sys.argv.append("--dry-run")
 import runner as r
