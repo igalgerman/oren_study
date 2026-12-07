@@ -2,11 +2,12 @@
 """#2661: list game test files (oren2/tests/*.js) that read the calendar date with a bare `new Date()` / `Date()` /
 `new Date(Date.now()...)` and neither use the fixed clock helper (`fixedClock`, tests/lib.js) nor say `clock-ok:` (a file that
 only compares against the same real clock). A date-dependent test goes red on some days (the #685 ask break, every 3rd day).
-Exit 1 when the list is not empty. python3 tools/check_bare_date.py"""
+Plain `Date.now()` (elapsed time, timeouts) is exempt: it does not pick a calendar day; only a date made from it is flagged.
+Exit 1 when the list is not empty. python3 oren2/ci/check_bare_date.py"""
 import re, sys
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parents[1] / "oren2" / "tests"
+TESTS = Path(__file__).resolve().parents[1] / "tests"
 BARE = re.compile(r"new Date\(\s*\)|(?<![\w.])Date\(\s*\)|new Date\(\s*Date\.now\(")
 OK = re.compile(r"fixedClock|clock-ok:")
 

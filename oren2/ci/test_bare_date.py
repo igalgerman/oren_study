@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""#2661: the check that bans a bare Date() in game tests (tools/check_bare_date.py) lists a fixture with a bare Date and
-does not list one that uses the fixed clock helper (or a `clock-ok:` marker). python3 tools/test_bare_date_in_tests.py"""
+"""#2661: the check that bans a bare Date() in game tests (oren2/ci/check_bare_date.py) lists a fixture with a bare Date and
+does not list one that uses the fixed clock helper (or a `clock-ok:` marker). python3 oren2/ci/test_bare_date.py"""
 import unittest
 from pathlib import Path
 import check_bare_date as C
