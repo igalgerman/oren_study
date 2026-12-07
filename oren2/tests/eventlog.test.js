@@ -522,14 +522,14 @@ function fakeD1() {
   // #1681 a page open across a deploy notices the new build and reloads at home (never during a mission); every log batch carries its build id
   { MODE.build = 'aaaaaaa'; const c6 = await b.newContext(L.VIEWPORT); await c6.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__logGap = 0; });
     const p6 = await c6.newPage(); await p6.goto(BASE + '/'); await p6.waitForFunction(() => window.OREN && window.OREN.family && window.__BUILD === 'aaaaaaa' && window.__buildCheck, null, { timeout: 20000 }); await L.noCoach(p6);
-    await p6.evaluate(() => { window.__marker1681 = 1; const O = window.__oren4; O.save.story.intro = 1; O.save.frt = 77; window.OREN.persist(); O.playLevel(O.ALLLV[0]); }); await sleep(500);
+    await p6.evaluate(() => { window.__marker1681 = 1; const O = window.__oren4; O.save.story.intro = 1; O.save.frt = 77; O.save.k1681 = 77; window.OREN.persist(); O.playLevel(O.ALLLV[0]); }); await sleep(500);
     const sid6 = await p6.evaluate(() => window.OREN.evlog().sid);
     await p6.evaluate(() => window.OREN.track('tap', { s: 'x', tg: '#b1681' })); await p6.evaluate(() => window.OREN.flush && window.OREN.flush('sync')); await sleep(300);
     MODE.build = 'bbbbbbb'; await p6.evaluate(() => window.__buildCheck()); await sleep(1500);
     ok('#1681 the new build is seen, but a running mission is never interrupted', await p6.evaluate(() => window.__marker1681 === 1 && window.__BUILD === 'aaaaaaa' && !document.getElementById('sPlay').hidden));
     const nav = p6.waitForFunction(() => window.__BUILD === 'bbbbbbb' && window.OREN && window.OREN.family, null, { timeout: 20000 });
     await p6.evaluate(() => { window.__oren4.showMap(); }); await nav;
-    const rl = await p6.evaluate(() => ({ m: window.__marker1681, g: window.OREN.save.frt, b: window.__BUILD })); ok('#1681 back at home the page reloads onto the new build, and the progress is still there', rl.m === undefined && rl.g === 77 && rl.b === 'bbbbbbb', JSON.stringify(rl));
+    const rl = await p6.evaluate(() => ({ m: window.__marker1681, g: window.OREN.save.k1681, b: window.__BUILD })); ok('#1681 back at home the page reloads onto the new build, and the progress is still there', rl.m === undefined && rl.g === 77 && rl.b === 'bbbbbbb', JSON.stringify(rl));
     const seen = WIRE.filter(w => w.sid === sid6); ok('#1681 every log batch of the old page carries its build id', seen.length > 0 && seen.every(w => w.ver === 'aaaaaaa'), JSON.stringify(seen));
     await c6.close(); MODE.build = ''; }
   // #1604 the test setup stubs the production log address: a page on an artifact host that posts there lands on the stub (never the network), and the suite would fail at exit

@@ -393,6 +393,13 @@ function quiet(t){if(vOn||document.hidden||window.__noAuto||ovOpen()||(window.HE
   document.querySelectorAll('.chs').forEach(r=>{const s=r._q;if(!s||r._rx||!r.offsetParent||r.classList.contains('lsn')||done(r)||speedy(r))return;
     if(t-Math.max(s.t0,s.lt||0,vE)<RX.QUIET)return;const hb=helpOf(r);if(!hb||hb.step||!hb.el.isConnected||!ownOk()||!reacted(r,'hint'))return;
     hb.el.classList.add('offer');own(RXL.hint,{ms:3500});});}   /* #53: one of the friend's own lines (one per GAP) */
+/* #2384 return cue on the free-play screens (arcade games, stories, building blocks): the first one opened after RX.BREAK without any friend
+   activity says the "welcome back" line once (same line, same break and same S.frt clock as a question row, so the two never both fire). Said only
+   when no voice is speaking or waiting (never over the narrator) and within the friend's own GAP. Start / stuck / help cues there are left out (docs/companion-audit.md). */
+const CUE=/^(arc-|story-|blk-)/;FR.CUE=CUE;
+FR.cue=m=>{if(!CUE.test(String(m||'')))return '';const S=O.save;if(!S)return '';const t=Date.now(),b=S.frt;S.frt=t;if(!b||t-b<RX.BREAK)return '';
+  let n=0;const go=()=>{if(document.hidden||++n>30)return;if(busy())return void setTimeout(go,300);   /* waits for the screen's own reading to end, up to 9 s, then says it once */
+    if(!FR.shown()&&onAct())FR.mount();ownAt=Date.now();talk(RXL.back,{ms:3500});};setTimeout(go,700);return RXL.back;};
 const lsOff=()=>window.__listen===false;
 const noVoice=()=>!!(window.__fast||window.__noAuto||navigator.onLine===false||(O.save&&O.save.set&&O.save.set.autoRead===0));
 const P4=()=>(window.__oren4||{}).play;

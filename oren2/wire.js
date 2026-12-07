@@ -34,6 +34,9 @@ step('health',()=>{if(W.HEALTH&&W.HEALTH.wrapRuns)W.HEALTH.wrapRuns();});
 /* day log: every activity run opens a log line (after all packs added theirs); path steps he did not reach yesterday */
 step('daylog',()=>{const D=W.DAYLOG;if(!D)return;D.wrap();D.pathLeft();});
 
+/* #2384 return cue of the friend on arcade, story and building-block missions (every mission open goes through O.evMission) */
+step('friendcue',()=>{const f=O.evMission,F=W.FRIEND;if(!f||!F||!F.cue||f._fc)return;const g=function(m){const r=f.apply(this,arguments);try{F.cue(m);}catch(e){}return r;};g._fc=1;O.evMission=g;});
+
 /* event log (#348): every activity run is a 'mission opened' event (after all packs added or replaced their runs) */
 step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);try{const d=T.dailyEnsure();if(!d.t.includes(a.id)){d.q=d.q||[];if(!d.q.includes(a.id)){d.q.push(a.id);O.persist();}}}catch(e){}/* #1601 opened outside the path = not offered again today. A path step is not marked here: d.t already keeps it out of new picks, and a device sync (#1594) reads d.q as finished, which would close a step he can still continue or the parent can still skip */return r(back);};f._ev=1;a.run=f;});});
 })();
