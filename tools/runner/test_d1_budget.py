@@ -17,13 +17,23 @@ def steps_in_watchdog():
     body = src[src.index("def main():"):]
     return set(re.findall(r'\bstep\("([a-z_0-9]+)"', body)) | set(re.findall(r'\("([a-z_0-9]+_tick)", ', body))
 
-def rows_per_hour_game_health(step_s=None, events=20000):
-    """Rows the tick reads from the events endpoint (what D1 counts), scaled to one hour by the tick gate."""
-    served = []
-    now = 1_700_000_000
-    with tempfile.TemporaryDirectory() as h:
-        T.tick(now=now, force=True, home=h, get=lambda q: (served.append(events), {"ev": [], "next": None})[1], put=lambda *a, **k: 200, uni={}, site={}, s5=None)
-    return sum(served) * (3600 / (step_s or T.STEP_S))
+RATE_PER_MS = 20000 / (24 * 3600 * 1000)   # fixture: the log grows by 20000 events per day, so a 24 h window holds 20000 rows
+
+def rows_per_hour_game_health(step_s=None, window_ms=None):
+    """Rows the tick pulls from the events endpoint (what D1 counts): the fake serves rate x the asked from..to window, a page of q["n"] at a time,
+    so a wider window or a more frequent tick both show. Scaled to one hour by the tick gate."""
+    served = [0]; left = {}
+    def get(q):
+        total = left.setdefault("n", int(RATE_PER_MS * (q["to"] - q["from"])))
+        k = min(q["n"], total); left["n"] = total - k; served[0] += k
+        return {"ev": [], "next": "c" if left["n"] > 0 else None}
+    if window_ms is not None: T.WINDOW_MS, old = window_ms, T.WINDOW_MS
+    else: old = T.WINDOW_MS
+    try:
+        with tempfile.TemporaryDirectory() as h:
+            T.tick(now=1_700_000_000, force=True, home=h, get=get, put=lambda *a, **k: 200, uni={}, site={}, s5=None)
+    finally: T.WINDOW_MS = old
+    return served[0] * (3600 / (step_s or T.STEP_S))
 
 def over_budget(step, rows_per_hour):
     assert step in BUDGET, f"step {step} has no entry in tools/runner/d1_budget.json"
@@ -42,7 +52,7 @@ def test_missing_entry_fails():                                       # (3) the 
 def test_over_budget_fails_and_game_health_passes():                  # (2) (4)
     assert not over_budget("game_health_tick", rows_per_hour_game_health())          # hourly gate, 24 h window
     assert over_budget("game_health_tick", rows_per_hour_game_health(step_s=300))     # the old 5-min tick (#2623) breaches the budget
-    assert over_budget("game_health_tick", rows_per_hour_game_health(events=10**6))   # a window that reads everything breaches it
+    assert over_budget("game_health_tick", rows_per_hour_game_health(window_ms=10**13))   # reads the whole log (the other half of the #2623 cause) breaches it
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):

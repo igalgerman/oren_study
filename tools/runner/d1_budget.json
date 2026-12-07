@@ -1,5 +1,5 @@
 {
- "note": "#2658: rows-read budget per hour for each watchdog tick step (D1). 0 = the step reads no D1 rows. A new step must add its entry; test_d1_budget.py fails without it.",
+ "note": "#2658: rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. A new step must add its entry; test_d1_budget.py fails without it.",
  "steps": {
   "ai_governor_refresh_tick": 0,
   "ai_observer_tick": 0,
