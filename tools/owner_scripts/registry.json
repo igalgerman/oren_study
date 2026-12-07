@@ -36,22 +36,28 @@
    "id": "1890",
    "file": "1890_recover_task.py",
    "status": "pending",
-   "kind": "agent",
-   "added": "2026-12-06T05:56:00Z"
+   "kind": "owner-only",
+   "added": "2026-12-06T05:56:00Z",
+   "reason": "gate",
+   "gate_reason": "approver DENY: rewrites a Windows scheduled task; the script says agents never run it"
   },
   {
    "id": "1837",
    "file": "1837_config_local.py",
    "status": "pending",
-   "kind": "agent",
-   "added": "2026-12-06T05:56:00Z"
+   "kind": "owner-only",
+   "added": "2026-12-06T05:56:00Z",
+   "reason": "gate",
+   "gate_reason": "never: an irreversible delete"
   },
   {
    "id": "2067",
    "file": "2067_game_checkout_key.py",
    "status": "pending",
-   "kind": "agent",
-   "added": "2026-12-06T05:56:00Z"
+   "kind": "owner-only",
+   "added": "2026-12-06T05:56:00Z",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "1858",
@@ -92,15 +98,19 @@
    "id": "1881",
    "file": "1881_restart_all.py",
    "status": "blocked",
-   "kind": "agent",
-   "note": "needs the other scripts first, restarts the runner"
+   "kind": "owner-only",
+   "note": "needs the other scripts first, restarts the runner",
+   "reason": "gate",
+   "gate_reason": "never: an irreversible delete"
   },
   {
    "id": "2251",
    "file": "2251_week_stop.py",
    "status": "blocked",
-   "kind": "agent",
-   "note": "own step: a week-stop time, not part of the batch"
+   "kind": "owner-only",
+   "note": "own step: a week-stop time, not part of the batch",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "796a",
@@ -115,8 +125,10 @@
    "id": "796b",
    "file": "796_game_checkout.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "862",
@@ -131,8 +143,10 @@
    "id": "1607",
    "file": "1607_owner_load.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a force push"
   },
   {
    "id": "1831",
@@ -145,8 +159,10 @@
    "id": "1855",
    "file": "1855_relay_rules.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: permissions, settings or instruction files"
   },
   {
    "id": "1873",
@@ -159,8 +175,10 @@
    "id": "1887",
    "file": "1887_dot_approval.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "1899",
@@ -173,36 +191,46 @@
    "id": "1900",
    "file": "1900_slack_rename.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "1910",
    "file": "1910_merge_rule_wording.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "1951",
    "file": "1951_credit_snapshot.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: money or a paid limit"
   },
   {
    "id": "2010",
    "file": "2010_slack_dot_channels.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "2084",
    "file": "2084_slack_owner_channel.py",
    "status": "done",
-   "kind": "agent",
-   "note": "old script (issue closed), registered as done"
+   "kind": "owner-only",
+   "note": "old script (issue closed), registered as done",
+   "reason": "gate",
+   "gate_reason": "never: a secret shown or sent"
   },
   {
    "id": "2088",

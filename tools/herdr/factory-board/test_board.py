@@ -115,6 +115,14 @@ class T(unittest.TestCase):
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
+    def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
+        d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],
+                                    "warn": "WARNING owner workers: projected week use 120 %"}})
+        b = B.build(d, NOW)
+        self.assertEqual([r["issue"] for r in b["owner_workers"]["rows"]], [9001])
+        self.assertEqual([a["name"] for a in b["alarms"] or []].count("OWNER WORKERS"), 1)
+        self.assertIsNone(B.build(mk({}), NOW)["owner_workers"])
+
     def test_owner_questions_need_the_qs_key(self):
         q = [{"text": f"q{i}", "en": f"question {i}?", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
         b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
