@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""#2760 (epic 2756, part 4/5) the Factory journal VIEW in the existing owner console (tab 'יומן').
+A plain script, NO model, no gh, no new poll. The watchdog tick builds ONE small json from files the factory already keeps and pushes it through the SAME writer
+as the other console cards (`console_state.post`, push key, table `console_state`, project `journal`): when something changed and at least every PUSH_EVERY_S.
+So the cloud side adds no table and no read of its own; the page reads ONE row, only while its journal tab is open (D1 budget: tools/runner/d1_budget.json,
+`journal_view_tick`: reads 0 rows, at most 6 row writes an hour).
+
+WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
+  events    the last 24 h of the ONE journal (factory_journal.read, #2757-#2759), newest at most MAX_EVENTS, cut to fit; the page filters them (time, source, severity,
+            worker, task, event). Fields are short: t time, s source, v severity, e event, w worker, k task, c correlation id, d detail line.
+  store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
+  workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
+  forecast  the NEXT 24 HOURS, kept apart from the events: it is its own key, it is never written to the journal and nothing here reads it back as an event.
+            It uses existing scheduler data ONLY: the order, blockers and ETA of the dashboard model (`plan` of console_now's saved model, the same eta_plan the tabs
+            'עכשיו' / 'משימות' use), the nightly retro hour (config.toml), the lanes override and the freeze flag. Each ETA says where it comes from and when it was
+            last updated (`source`, `updated_at`); an ETA the scheduler does not have is None with its reason (`why`), never a guess.
+Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
+import hashlib, json, os, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import factory_journal as J
+import journal_events as JE
+
+PROJECT = "journal"
+PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
+WINDOW_S = 86400              # the events shown and the forecast horizon
+MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
+MAX_EVENTS, MAX_FORECAST = 120, 12
+FORECAST_STALE_S = 1800
+SHOWN = ("running", "ready", "waiting", "blocked", "needs_you")      # the states of the scheduler's list that belong in a forecast
+SOURCE = "dashboard eta_plan (measured merge rate), via the console model"
+
+def _scrub(t):
+    try:
+        import scrub; return scrub.scrub(t)
+    except Exception: return t
+def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+def _event(e):
+    d = e.get("detail") or {}
+    o = {"t": e["ts"], "s": e.get("source", ""), "v": e.get("severity", ""), "e": e.get("event", ""), "c": e.get("correlation_id", "")}
+    if e.get("worker") is not None: o["w"] = e["worker"]
+    if e.get("task") is not None: o["k"] = e["task"]
+    if d: o["d"] = _scrub(" ".join(f"{k}={v}" for k, v in d.items()))[:100]
+    return o
+
+def _next_hour(now, hour):
+    """epoch of the next local `hour`:00 after now (within 24 h)."""
+    lt = time.localtime(now)
+    t = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hour, 0, 0, 0, 0, -1))
+    return int(t if t > now else t + WINDOW_S)
+
+def _windows(now, w):
+    out = []
+    if "retro_hour" in w:
+        h = w.get("retro_hour")
+        if isinstance(h, int) and not isinstance(h, bool) and 0 < h < 24: out.append({"what": "retro", "state": "ok", "at": _next_hour(now, h)})
+        elif h is None: out.append({"what": "retro", "state": "unknown", "at": None})      # 0 = the retro is off: no window
+    ov = w.get("override")
+    if isinstance(ov, dict) and ov.get("mode"):
+        until = _num(ov.get("until"))
+        if until is None or until > now:
+            n = ov["mode"] if ov["mode"] != "lanes" else f"lanes {ov.get('n')}"
+            out.append({"what": "mode", "state": "ok", "name": str(n)[:30], "until": until})
+    if w.get("frozen") is True: out.append({"what": "frozen", "state": "ok"})
+    return out
+
+def _forecast(now, model, model_at, windows):
+    f = {"state": "unknown", "source": SOURCE, "updated_at": None, "items": [], "windows": _windows(now, windows or {})}
+    if not isinstance(model, dict) or _num(model_at) is None: return f
+    f["updated_at"] = int(model_at)
+    f["state"] = "stale" if now - model_at > FORECAST_STALE_S else "ok"
+    plan = model.get("plan") or {}
+    rows = [r for r in (model.get("rows") or []) if isinstance(r, dict) and r.get("state") in SHOWN]
+    for r in rows[:MAX_FORECAST]:
+        v = plan.get(str(r["n"]), plan.get(r["n"]))
+        it = {"n": r["n"], "t": _scrub(str(r.get("title") or ""))[:80], "p": r.get("prio") or "-", "st": r["state"],
+              "blockers": [b for b in (r.get("blockers") or []) if isinstance(b, int)][:5], "eta": None, "in24": False}
+        if isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v):
+            it["eta"] = {"lo": int(v[0]), "hi": int(v[1])}; it["in24"] = v[0] <= now + WINDOW_S
+        else: it["why"] = (v if isinstance(v, str) else "no estimate")[:60]
+        f["items"].append(it)
+    f["more"] = max(0, len(rows) - MAX_FORECAST)
+    return f
+
+def build(runs, now, model, model_at, windows):
+    """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""
+    evs = J.read(since=now - WINDOW_S, runs=runs)
+    newest = J.read(runs=runs, limit=1)
+    if not newest: st = {"state": "unknown", "newest_age_s": None}
+    else:
+        age = max(0, int(now - newest[-1]["ts"]))
+        st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
+    evs = evs[-MAX_EVENTS:]
+    st["n"] = len(evs)
+    w = JE.workers_view(runs, now)
+    lv = JE.lanes_view(runs, now)
+    lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
+    return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
+            "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
+            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "forecast": _forecast(now, model, model_at, windows)}
+
+def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
+
+def payload(repo, state):
+    """-> {"project", "repo", "state"}, cut to MAX_BYTES: the OLDEST events go first (down to 10), then the last forecast rows (down to 3), then the rest of the events."""
+    s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
+    while _size(s) > MAX_BYTES and (len(s["events"]) > 10 or len(fc["items"]) > 3 or s["events"]):
+        if len(s["events"]) > 10: s["events"].pop(0)
+        elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
+        else: s["events"].pop(0)
+    return {"project": PROJECT, "repo": repo, "state": s}
+
+def _digest(s):
+    """What counts as a change: not the clock or the ages (they move every minute)."""
+    d = json.loads(json.dumps(s)); d.pop("at", None); d["store"].pop("newest_age_s", None); d["workers"].pop("age_s", None)
+    for v in d["lanes"].values(): v.pop("age_s", None)
+    return hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()
+
+# ---------- the watchdog tick ----------
+def _load(runs):
+    try: return json.loads((Path(runs) / "journal_view.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+def _save(runs, st):
+    try: Path(runs).mkdir(parents=True, exist_ok=True); (Path(runs) / "journal_view.json").write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+
+def scheduler_data(runs, now):
+    """-> (model, model_at, windows) from files that already exist: console_now's saved model, config.toml's retro hour, the override and freeze files."""
+    runs = Path(runs); model = at = None
+    try:
+        st = json.loads((runs / "console_now.json").read_text(encoding="utf-8")); model, at = st.get("model"), st.get("built")
+    except (OSError, ValueError): pass
+    w = {}
+    try:
+        import runner as R; w["retro_hour"] = R.CFG.get("retro_hour")
+    except Exception: pass
+    try:
+        ov = json.loads((runs / "override.json").read_text(encoding="utf-8")); w["override"] = ov if isinstance(ov, dict) else None
+    except (OSError, ValueError): w["override"] = None
+    w["frozen"] = (runs / "frozen").exists()
+    return model, at, w
+
+_UNSET = object()
+def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, windows=None):
+    """One watchdog pass (cheap: local files only). -> True when the push failed (the caller's backoff counts it). Never raises, never calls a model."""
+    import console_mirror as CM, console_state as CS
+    now = time.time() if now is None else now
+    c = c or CM.conf()
+    if not c: return False
+    try:
+        runs = Path(runs or J.runs_dir())
+        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
+        try:
+            import scrub; scrub.require()                       # #876: no names list, nothing leaves
+        except RuntimeError as e:
+            CM.log(f"journal: {e}"); return True
+        body = payload(os.environ.get("JOURNAL_VIEW_REPO") or _repo(), build(runs, now, model, model_at, windows or {}))
+        dg, st = _digest(body["state"]), _load(runs)
+        if dg == st.get("digest") and now - st.get("at", 0) < PUSH_EVERY_S: return False
+        code, _ = CS.post(c, body, http)
+        if code != 200: CM.log(f"journal: not pushed (HTTP {code}); retried next tick"); return True
+        _save(runs, {"digest": dg, "at": now, "bytes": _size(body["state"])})
+        return False
+    except Exception as e:
+        CM.log(f"journal: tick failed: {type(e).__name__}: {e}"); return True
+
+def _repo():
+    import ghcache; return ghcache.REPO
+
+if __name__ == "__main__":
+    s = build(J.runs_dir(), time.time(), *scheduler_data(J.runs_dir(), time.time()))
+    print(json.dumps(payload("-", s)["state"], ensure_ascii=False))

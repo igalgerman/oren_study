@@ -165,7 +165,7 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
             try:
                 import dashboard
                 m = (model_fn or dashboard.gather)()
-                st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy")}; st["built"] = now
+                st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy", "plan")}   # #2760: `plan` (the scheduler's ETAs) is read by journal_view.py's forecast; st["built"] = now
             except BaseException as e:                            # gather() exits on a gh error: keep the last model, try next tick
                 log(f"model not built: {type(e).__name__}: {e}"); failed = failed or "model" not in st
         if "model" in st:
