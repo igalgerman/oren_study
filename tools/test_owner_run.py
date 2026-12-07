@@ -91,19 +91,22 @@ by = {e["id"]: e for e in reg}
 for i in ("2425", "2055", "1732", "1858", "2422"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "settings", i
 for i in ("2240", "2415", "2091"): assert by[i]["secret"] and by[i]["kind"] == "owner-only" and by[i]["reason"] == "secret", i
 for i in ("1890", "1837", "2067"): assert by[i]["kind"] == "owner-only" and by[i]["reason"] == "gate" and by[i]["gate_reason"], i   # #2648: the gate refused them
-# #2648: a gate-refused script moves to owner-only (with the gate reason) and the alarm text changes
-t, sd, root, home = setup(); rp = sd / "registry.json"
+# #2648: a gate-refused script is owner-only (kept in the private home, NOT in the tracked registry) and the alarm text changes
+t, sd, root, home = setup(); rp = sd / "registry.json"; raw = rp.read_text(encoding="utf-8")
 reg = R.load_registry(rp); st = R.stale_pending(reg, {}, T0 + 7300)
 before = R.alarm_text([e for e in st if e["id"] == "1"]); assert "agent-run" in before and "script_gate.py" in before
-assert R.mark_gate_refused("1_x.py", "never: an irreversible delete", registry=rp) is True
-e1 = {e["id"]: e for e in R.load_registry(rp)}["1"]; assert e1["kind"] == "owner-only" and e1["reason"] == "gate" and "irreversible delete" in e1["gate_reason"], e1
-assert R.problems(R.load_registry(rp), sd) == []
-after = R.alarm_text([e for e in R.stale_pending(R.load_registry(rp), {}, T0 + 7300) if e["id"] == "1"])
-assert "agent-run" not in after and "script_gate.py" not in after and "irreversible delete" in after, after
-assert R.mark_gate_refused("1_x.py", "again", registry=rp) is False          # already owner-only: no second card
-assert R.mark_gate_refused("nope.py", "x", registry=rp) is False
+assert R.mark_gate_refused("1_x.py", "never: an irreversible delete", t / "bak") is True and R.mark_gate_refused("1_x.py", "again", t / "bak") is False
+assert rp.read_text(encoding="utf-8") == raw                                  # the tracked registry is untouched
+ref = R.read_refused(t / "bak")
+st2 = R.stale_pending(reg, {}, T0 + 7300, refused=ref); e1 = [e for e in st2 if e["id"] == "1"]
+assert e1 and e1[0]["kind"] == "owner-only" and e1[0]["reason"] == "gate"
+after = R.alarm_text(e1); assert "agent-run" not in after and "script_gate.py" not in after and "irreversible delete" in after, after
+sent2 = []; _t.time = lambda: T0 + 7300
+try: txt = R.alarm_tick(lambda *a, **k: sent2.append(a), registry=rp, backup_root=t / "bak")
+finally: _t.time = real
+assert "1 (owner-only: gate - never: an irreversible delete)" in txt and "agent-run" not in txt, txt
 # the registry check: an agent-kind script that the static gate rules refuse must be owner-only
-import importlib.util as _u; sys.path.insert(0, str(Path(__file__).resolve().parent / "runner")); import script_gate as G
+sys.path.insert(0, str(Path(__file__).resolve().parent / "runner")); import script_gate as G
 for e in R.load_registry():
     if e.get("kind", "agent") == "agent": assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
 # the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)

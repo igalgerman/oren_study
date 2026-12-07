@@ -2,7 +2,7 @@
 """Owner runner (#2547, #1486, #1673): the PERMANENT way the owner applies owner scripts. Agents never run THIS file (an agent runs an agent-kind script
 through tools/runner/script_gate.py after the Opus approver, #2422).
 The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked), kind ('agent' by default; 'owner-only' needs a
-named KEEP reason or reason 'gate' written by script_gate.py when it refused the script: money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), added (UTC).
+named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
 Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for all pending
 scripts that need no secret, in registry order, stop at the first failure. Step 3: each secret script is its own prompted step (y/N, you type the secret).
@@ -38,26 +38,13 @@ def problems(reg, scripts_dir=None):
         if not (sd / str(f)).is_file(): bad.append(f"{i}: file {f} does not exist")
         if e.get("status") not in STATUS: bad.append(f"{i}: status must be one of {STATUS}")
         if e.get("kind", "agent") not in ("agent", "owner-only"): bad.append(f"{i}: kind must be agent or owner-only")
-        if e.get("kind", "agent") == "owner-only" and e.get("reason") not in KEEP + (GATE,): bad.append(f"{i}: owner-only needs a KEEP reason {KEEP}")
+        if e.get("kind", "agent") == "owner-only" and e.get("reason") not in KEEP + (GATE,): bad.append(f"{i}: owner-only needs a KEEP reason {KEEP} or '{GATE}'")
         if e.get("secret") and e.get("kind") != "owner-only": bad.append(f"{i}: a secret script is owner-only (reason secret)")
         if e.get("status") == "pending" and not e.get("added"): bad.append(f"{i}: pending needs 'added' (the 2 h alarm clock)")
     for p in sorted(sd.glob("*.py")):
         if p.name.startswith("_") or p.name in SKIP_FILES: continue
         if p.name not in files: bad.append(f"{p.name}: not in the registry (add one entry to registry.json)")
     return bad
-
-def gate_entry(file, registry=None):
-    return next((e for e in load_registry(registry) if e.get("file") == Path(file).name), None)
-
-def mark_gate_refused(file, why, registry=None):
-    """#2648: the gate refused this script -> kind owner-only, reason 'gate', gate_reason = why. -> True when changed; False when unknown or already owner-only."""
-    path = Path(registry or REGISTRY); data = json.loads(path.read_text(encoding="utf-8"))
-    for e in data["scripts"]:
-        if e.get("file") == Path(file).name:
-            if e.get("kind", "agent") == "owner-only": return False
-            e["kind"], e["reason"], e["gate_reason"] = "owner-only", GATE, " ".join(str(why).split())[:200]
-            path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8"); return True
-    return False
 
 def home_dir(home=None, backup_root=None):
     return Path(backup_root or os.environ.get("OREN_HOME") or Path(home or Path.home()) / "factory_backups")
@@ -70,8 +57,22 @@ def mark_done(folder, sid):
     Path(folder).mkdir(parents=True, exist_ok=True); d = read_state(folder); d[sid] = time.strftime("%Y-%m-%dT%H:%M:%S")
     (Path(folder) / "owner_run_state.json").write_text(json.dumps({"done": d}, indent=1), encoding="utf-8")
 
-def effective(reg, done):
-    return [dict(e, status="done") if e["id"] in done else e for e in reg]
+def read_refused(folder):
+    """#2648: scripts the gate refused at run time: {file: reason}. Kept in the private home next to 'done', never in the tracked registry (a tracked write stops main sync)."""
+    try: return json.loads((Path(folder) / "gate_refused.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+
+def mark_gate_refused(file, why, folder=None):
+    """The gate refused this script: record it (file name -> reason) in the home folder. -> True when newly recorded, False when it was already."""
+    folder = Path(folder or home_dir()); d = read_refused(folder); n = Path(file).name
+    if n in d: return False
+    folder.mkdir(parents=True, exist_ok=True); d[n] = " ".join(str(why).split())[:200]
+    (folder / "gate_refused.json").write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8"); return True
+
+def effective(reg, done, refused=None):
+    refused = refused or {}
+    return [dict(e, status="done") if e["id"] in done else
+            dict(e, kind="owner-only", reason=GATE, gate_reason=refused[e["file"]]) if e.get("file") in refused and e.get("kind", "agent") == "agent" else e for e in reg]
 
 def files_to_save(root, home):
     """Every file the scripts can change (repo files and the owner's user files)."""
@@ -160,9 +161,9 @@ def epoch(s):
     try: return calendar.timegm(time.strptime((s or "")[:19], "%Y-%m-%dT%H:%M:%S"))
     except ValueError: return 0
 
-def stale_pending(reg, done, now, hours=ALARM_H):
+def stale_pending(reg, done, now, hours=ALARM_H, refused=None):
     """Entries pending (not done, not blocked) for more than `hours` since 'added'."""
-    return [e for e in effective(reg, done) if e["status"] == "pending" and epoch(e.get("added")) and now - epoch(e["added"]) > hours * 3600]
+    return [e for e in effective(reg, done, refused) if e["status"] == "pending" and epoch(e.get("added")) and now - epoch(e["added"]) > hours * 3600]
 
 def alarm_text(stale):
     who = lambda e: f"{e['id']} ({'owner-only: ' + e.get('reason', '') + (' - ' + e['gate_reason'] if e.get('gate_reason') else '') if e.get('kind') == 'owner-only' else 'agent-run'})"
@@ -174,9 +175,9 @@ def alarm_text(stale):
 
 def alarm_tick(alarm, now=None, registry=None, backup_root=None):
     """Watchdog hook: ONE alarm (alerts.py repeats it only every alert_repeat_minutes) while a script is pending over 2 h. -> the text or ''."""
-    try: reg = load_registry(registry); done = read_state(home_dir(backup_root=backup_root))
+    try: reg = load_registry(registry); hd = home_dir(backup_root=backup_root); done = read_state(hd); refused = read_refused(hd)
     except (OSError, ValueError, KeyError): return ""
-    st = stale_pending(reg, done, now or time.time())
+    st = stale_pending(reg, done, now or time.time(), refused=refused)
     if not st: return ""
     text = alarm_text(st); alarm("OWNER-RUN-PENDING", "owner_run", text); return text
 
