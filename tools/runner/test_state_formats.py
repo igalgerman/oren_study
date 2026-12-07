@@ -44,6 +44,7 @@ def _self_restart(): m("watchdog")._self_restart_at()
 def _last_pass(): m("watchdog").last_pass_start()
 def _refused(): m("runner").refusal_state()
 def _dead(): m("runner").dead_state()
+def _login(): m("login_watch").active(RUNS / "login_revoked.json")
 def _journal_state():
     E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
     assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
@@ -161,6 +162,7 @@ STATE_FILES = {
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "remote_refused.json": _refused,
     "dead_lanes.json": _dead,
+    "login_revoked.json": _login,
     "pass_start.json": _last_pass,
     "sweep_seen.json": _sweep,
     "watchdog_self_restart.json": _self_restart,
