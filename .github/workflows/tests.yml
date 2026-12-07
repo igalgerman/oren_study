@@ -48,7 +48,18 @@ jobs:
           pr=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty' 2>/dev/null) || exit 0
           [ -n "$pr" ] || { echo "no PR for $GITHUB_SHA: full run"; exit 0; }
           head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha 2>/dev/null) || exit 0
-          n=$(gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq "[.[] | select(.context == \"tests-tree\" and .state == \"success\" and (.description == \"tree=$tree game=true\" or .description == \"tree=$tree game=false\"))] | length" 2>/dev/null) || exit 0
+          sel() { gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq "[.[] | select(.context == \"tests-tree\" and .state == \"success\" and .description == \"tree=$tree game=$1\")] | length" 2>/dev/null; }
+          n=$(sel true) || exit 0
+          if [ "${n:-0}" -eq 0 ]; then
+            # #2667 review: a game=false status (shards skipped in the PR) counts only when main's parent has a green tests run, else the parent's game change was never shard-tested
+            n=$(sel false) || exit 0
+            if [ "${n:-0}" -gt 0 ]; then
+              parent=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq '.parents[0].sha' 2>/dev/null) || exit 0
+              [ -n "$parent" ] || exit 0
+              ok=$(gh api "repos/$REPO/actions/workflows/tests.yml/runs?head_sha=$parent&status=success" --jq '.total_count' 2>/dev/null) || exit 0
+              [ "${ok:-0}" -gt 0 ] || { echo "game=false tree $tree, but parent $parent has no green tests run: full run"; n=0; }
+            fi
+          fi
           if [ "${n:-0}" -gt 0 ]; then echo reused=true >> "$GITHUB_OUTPUT"; echo "tree $tree was green in PR #$pr (head $head): tests reused"; else echo "no green PR result for tree $tree: full run"; fi
   changes:
     needs: reuse

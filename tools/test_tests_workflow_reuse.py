@@ -47,19 +47,21 @@ fake.write_text('''#!/bin/bash
 echo "$@" >> "$FAKE_LOG"
 case "$*" in
   *"-X POST"*"/cancel"*) exit 0;;
+  *"actions/workflows/tests.yml/runs?head_sha"*) [ "$FAKE_PARENT" = fail ] && exit 1; echo "$FAKE_PARENT"; exit 0;;
   *"actions/workflows/tests.yml/runs"*) printf '%s\\n' $FAKE_QUEUED; exit 0;;
+  *"/commits/"*"parents"*) echo parentsha; exit 0;;
   *"/commits/"*"/pulls"*) [ "$FAKE_PR" = fail ] && exit 1; echo "$FAKE_PR"; exit 0;;
   *"/pulls/"*) echo headsha; exit 0;;
   *"/actions/runs/"*"/jobs"*) id=$(echo "$*" | sed 's|.*actions/runs/\\([0-9]*\\)/jobs.*|\\1|'); case " $FAKE_STARTED " in *" $id "*) echo 3;; *) echo 0;; esac; exit 0;;
-  *"/statuses"*) [ "$FAKE_STATUS" = fail ] && exit 1; echo "$FAKE_STATUS"; exit 0;;
+  *"/statuses"*) [ "$FAKE_STATUS" = fail ] && exit 1; case "$FAKE_STATUS" in 0) echo 0;; 1) echo 1;; *) case "$*" in *"game=$FAKE_STATUS\\\""*) echo 1;; *) echo 0;; esac;; esac; exit 0;;
 esac
 exit 1
 ''')
 fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-def run(pr="12", status="1", queued="90 95 120 130", started=""):
+def run(pr="12", status="1", parent="1", queued="90 95 120 130", started=""):
     out = work / "out"; out.write_text(""); log = work / "log"; log.write_text("")
     env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r",
-               GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_QUEUED=queued, FAKE_STARTED=started, FAKE_LOG=str(log))
+               GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_PARENT=parent, FAKE_QUEUED=queued, FAKE_STARTED=started, FAKE_LOG=str(log))
     p = subprocess.run(["bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     o = out.read_text(); return ("reused=true" in o), log.read_text()
@@ -72,7 +74,12 @@ assert "runs/90/cancel" in log and "runs/95/cancel" in log, "older queued main r
 _, log = run(queued="90 95", started="95")
 assert "runs/90/cancel" in log and "runs/95/cancel" not in log, "a queued run that has a started job must not be cancelled"
 # #2667: a tools-only PR status (game=false) of the identical tree is accepted, and the jq filter names the tree
-_, log = run(); assert f"tree={TREE} game=false" in log, "the game=false status of the identical tree is accepted"
+_, log = run(status="false"); assert f"tree={TREE} game=false" in log, "the game=false status of the identical tree is accepted"
+# #2667 review: a game=false status is accepted only when main's parent has a green tests run
+assert run(status="false", parent="1")[0], "game=false + green parent -> reused"
+assert not run(status="false", parent="0")[0], "game=false + parent not green -> full run"
+assert not run(status="false", parent="fail")[0], "game=false + parent API failure -> full run"
+assert run(status="true", parent="0")[0], "game=true needs no parent check"
 assert not run(status="0")[0], "no matching green status -> full run"
 assert not run(pr="")[0], "no PR for the commit -> full run"
 assert not run(pr="fail")[0] and not run(status="fail")[0], "an API failure -> full run, never a reuse"
