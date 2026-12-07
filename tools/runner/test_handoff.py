@@ -59,6 +59,14 @@ with tempfile.TemporaryDirectory() as t:
     class _Tty(io.StringIO):
         def isatty(self): return True
     assert H.piped_text(_Tty("typed")) == ""                                    # a terminal is never read (it would wait)
+    # #2719: an open stdin that never closes (Windows: select fails, read blocks) returns at once, and real piped text is still read
+    import threading, time
+    class _Open(io.StringIO):
+        def __init__(self): super().__init__(); self.stop = threading.Event()
+        def read(self, *a): self.stop.wait(30); return ""
+    o = _Open(); t0 = time.time()
+    assert H.piped_text(o) == "" and time.time() - t0 < 5; o.stop.set()
+    assert H.save("inbox", deps(t), piped=H.piped_text(io.StringIO("new notes\n")))[0] == 2
     # a failed push keeps the live file and logs; the next save retries
     live(t, "inbox", "## Now\nok\n"); r = H.save("inbox", deps(t, GH(fail_put=True)))
     assert r[0] == 1 and H.live_path("inbox", Path(t) / "runs").exists() and "push failed" in (Path(t) / "runs" / "handoff.log").read_text()
