@@ -54,10 +54,10 @@ check(ev(limit=1) == ["lane_done"], "limit keeps the newest")
 check(ev(source="nobody") == [], "no match = empty list")
 
 # --- Acceptance 2a: refuses fields that hold prompts, credentials or personal data
-for k in ("prompt", "api_key", "token", "password", "Authorization", "email", "phone", "kid_answer", "transcript"):
+for k in ("prompt", "api_key", "apiKey", "token", "access_token", "password", "Authorization", "email", "phone", "kid_answer", "transcript", "message", "text", "body", "home_address"):
     check(refused(source="runner", event="x", detail={k: "v"}), "field name refused: " + k)
 for v in ("sk-abcdefghijklmnopqrstuvwx", "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "github_pat_11AAAAAAA0abcdefghijkl", "Bearer abcdefghijklmnop",
-          "someone@example.com", "+972 50-123-4567", "password=hunter2", "-----BEGIN PRIVATE KEY-----", "a" * 40 + "0123456789abcdef",
+          "someone@example.com", "+972 50-123-4567", "0501234567", "password=hunter2", "-----BEGIN PRIVATE KEY-----",
           "please write me a story about a dragon and then fix the code in the file and tell me what you see " * 3):
     check(refused(source="runner", event="x", detail={"note": v}), "value refused: " + v[:30])
 check(refused(source="runner", event="x", worker="me@example.com"), "personal data in a top-level field refused")
@@ -70,6 +70,21 @@ ok = J.append(source="runner", event="pr_merged", detail={"pr": 9010, "ci": "gre
 check(ok["detail"]["pr"] == 9010, "plain scalars pass: %r" % ok)
 lines = (RUNS / "journal" / "events.jsonl").read_text(encoding="utf-8")
 check("sk-" not in lines and "hunter2" not in lines and "example.com" not in lines, "nothing refused reached the file")
+
+# --- review of #2767, RED 1: ordinary Factory ids are stored (uuid hex, commit SHA, cloud session id, long branch names)
+import uuid
+for fld, val in (("correlation_id", uuid.uuid4().hex), ("correlation_id", "a" * 40 + "0123456789abcdef"), ("worker", "session_01USAbYRr97CbpxuhrLCwe18"),
+                 ("worker", "worker-" + "b" * 40)):
+    try: r = J.append(source="runner", event="id_check", **{fld: val}); check(r[fld] == val, f"{fld} stored as given")
+    except J.Refused as x: check(False, f"ordinary id refused as {fld}: {val[:20]} ({x})")
+try: r = J.append(source="runner", event="id_check", detail={"sha": "0123456789abcdef0123456789abcdef01234567", "id": uuid.uuid4().hex}); check(r["detail"]["sha"].startswith("0123"), "a 40-char commit SHA in detail is stored")
+except J.Refused as x: check(False, "commit SHA in detail refused: %s" % x)
+# --- review of #2767, RED 2: ordinary telemetry keys are stored (token counts, percentages, counts), secret-looking keys still refused
+for k in ("input_tokens", "output_tokens", "tokens_used", "cache_read_tokens", "context_pct", "message_count", "child_pid", "ip_address", "contextSize"):
+    try: J.append(source="runner", event="key_check", detail={k: 1})
+    except J.Refused as x: check(False, f"telemetry key refused: {k} ({x})")
+for k in ("api_key", "prompt", "token", "auth_token", "refresh-token", "secretKey", "private_key", "password_hash", "user_email", "email_address"):
+    check(refused(source="runner", event="x", detail={k: 1}), "secret-looking key still refused: " + k)
 
 # --- Acceptance 2b: size cap (oldest dropped, newest kept, file never above the cap)
 RUNS2 = Path(tempfile.mkdtemp(prefix="journal-cap-"))
@@ -97,8 +112,9 @@ for n in range(6):
     check(t == list(range(60)), "writer %d kept its own order" % n)
 
 # a damaged line in the store does not break the reader
+n_before = len(J.read())
 with open(RUNS / "journal" / "events.jsonl", "a", encoding="utf-8") as f: f.write("{broken\n")
-check(len(J.read()) == 4, "reader skips a damaged line")
+check(len(J.read()) == n_before and n_before > 4, "reader skips a damaged line")
 
 print("FAILED: %d" % len(fails) if fails else "ok test_factory_journal")
 sys.exit(1 if fails else 0)

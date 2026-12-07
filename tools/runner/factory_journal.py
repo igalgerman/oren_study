@@ -17,7 +17,7 @@ Several writers at once are safe: an exclusive flock on events.lock around every
 SIZE CAP: the file never grows above `max_bytes` (default 2 MB); when a new event would not fit, the OLDEST lines are dropped (down to ~75 %), the file is
 replaced atomically (temp file + os.replace), so a reader never sees a half file. One event is at most 2 KB.
 PRIVACY (refused with `Refused`, nothing is stored): field names or values that look like prompts, credentials, personal data or the kid's name
-(secret words in a detail key, key/token/password shapes, emails, phone numbers, long free text, the names list of scrub.py). Short scalars only. Never play data (#786).
+(secret words as whole parts of a detail key, known key/token/password shapes, emails, phone numbers, long free text, the names list of scrub.py). Short scalars only. Never play data (#786).
 READER: `read(since, until, source, severity, min_severity, worker, task, event, correlation_id, limit)` -> list of events, oldest first (limit keeps the newest);
 a damaged line is skipped. Command line: `python3 tools/runner/factory_journal.py [--source s] [--event e] [--worker w] [--task n] [--severity s] [--limit n]`."""
 import argparse, json, os, re, sys, time, uuid
@@ -34,12 +34,21 @@ MAX_DETAIL_KEYS = 12
 MAX_STR = 120
 
 ID_RE = re.compile(r"^[A-Za-z0-9_.:#/-]{1,64}$")
-BAD_KEY = re.compile(r"(?i)prompt|token|secret|passw|credential|api[_-]?key|authoriz|cookie|e-?mail|phone|address|\bkid\b|kid_|child|answer|transcript|message|body|content|text")
+# Secret-looking detail KEYS: whole words of the key only (split on _ - . and camelCase), never substrings: `input_tokens`, `context_pct`, `ip_address` are telemetry.
+# A key ending in a counter word (`message_count`, `child_pid`, `token_len`) is a number about the thing, not the thing.
+BAD_WORDS = frozenset("prompt authorization secret passwd password credential credentials cookie email phone kid child answer answers transcript message body content text token "
+                      "apikey privatekey secretkey accesskey sshkey emailaddress homeaddress streetaddress".split())
+COUNTER_WORDS = frozenset("count num total len length size bytes pct ms age pid id".split())
 BAD_VALUE = re.compile(
     r"(?i)(\bsk-[A-Za-z0-9_-]{8,}|\bgh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{10,}|\bAKIA[0-9A-Z]{12,}|\bbearer\s+\S{8,}"
     r"|[\w.+-]+@[\w-]+\.[\w.-]+|-----BEGIN [A-Z ]*KEY|(?:passw\w*|secret|token|api[_-]?key)\s*[=:]"
-    r"|\+\d[\d -]{8,}\d|(?<!\d)\(?\d{2,3}\)?[ -]\d{3}[ -]\d{3,4}(?!\d)|(?<![\d.])0\d{9}(?!\d)"
-    r"|[A-Za-z0-9+/_=-]{32,})")
+    r"|\+\d[\d -]{8,}\d|(?<!\d)\(?\d{2,3}\)?[ -]\d{3}[ -]\d{3,4}(?!\d)|(?<![\w.])0[2-9]\d{8}(?!\w))")
+# No generic "long unbroken run" rule: uuid hex, commit SHAs and cloud session ids are normal Factory ids (review of #2767).
+
+def bad_key(k):
+    parts = [w.lower() for w in re.split(r"[_.\-]+|(?<=[a-z0-9])(?=[A-Z])", k) if w]
+    if len(parts) > 1 and parts[-1] in COUNTER_WORDS: return False
+    return any(w in BAD_WORDS for w in parts) or any(a + b in BAD_WORDS for a, b in zip(parts, parts[1:]))
 
 class Refused(ValueError):
     """The event was not stored: bad shape, too big, or it looks like it holds a prompt, a credential or personal data."""
@@ -77,7 +86,7 @@ def _detail(d, names):
     for k, v in d.items():
         k = str(k)
         if not re.match(r"^[A-Za-z0-9_.-]{1,40}$", k): raise Refused(f"detail key {k[:20]!r}: not a short name")
-        if BAD_KEY.search(k): raise Refused(f"detail key {k!r}: a field of this kind (prompt, credential, personal data) is not stored")
+        if bad_key(k): raise Refused(f"detail key {k!r}: a field of this kind (prompt, credential, personal data) is not stored")
         if isinstance(v, str): _check_text(f"detail.{k}", v, names)
         elif v is not None and not isinstance(v, (bool, int, float)): raise Refused(f"detail.{k}: scalars only (no nested data)")
         out[k] = v
