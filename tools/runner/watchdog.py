@@ -1776,7 +1776,13 @@ def usage_tick():
     import usage_report; importlib.reload(usage_report); usage_report.tick(tell, enabled=bool(R.CFG.get("usage_report", True)))   # #1333: one daily line, report only (also while frozen)
 
 def live_idle_data():
-    """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line."""
+    """#1067: (ready issues, busy lanes now, lanes) from the gh cache and the lane config; None when GitHub cannot be read. Never a pass output line.
+    Always the 3-tuple: starve_tick, ramp_check, use_it and findwork unpack exactly 3 (#2724 round 2)."""
+    d = live_idle_full()
+    return d[:3] if d else None
+
+def live_idle_full():
+    """#2724: live_idle_data + a 4th value {owner, core}: ready issues that cannot start, by holder. Only usage_alarms (IDLE-HELD) reads the 4th value."""
     try:
         import ghcache
         c = ghcache.load()
@@ -1805,7 +1811,7 @@ def usage_alarm_tick():
     """#710: every 5 min the usage alarms (UNDERUSE, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED): watchdog tell + owner push, once per rule per 3 h."""
     if time.time() - _ualarm["last"] < 300: return
     _ualarm["last"] = time.time()
-    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_data())
+    import usage_alarms; importlib.reload(usage_alarms); usage_alarms.tick(tell, log, alarm=alarm, live=live_idle_full())
 
 _orun = {"last": 0.0}
 def owner_run_tick():

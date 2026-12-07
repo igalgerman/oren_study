@@ -65,3 +65,28 @@ t = [x for x in out if x[0] == "IDLE-HELD"]
 assert t and "owner merge-OK on an open PR" in t[0][1] and "not the governor" in t[0][1], out
 assert not [x for x in U.evaluate({}, 0, [], now + 3600, {}, live=(0, 1, 4, {}))[0] if x[0] == "IDLE-HELD"]
 print("ok3")
+
+# round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
+import sys; sys.argv.append("--dry-run")
+import watchdog as W, ghcache, ramp_check, use_it, findwork, starve
+fake = {"open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
+                 {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
+_load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
+ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
+try:
+    live, full = W.live_idle_data(), W.live_idle_full()
+    assert live == (1, 0, 4), live
+    assert full[:3] == live and full[3] == {"owner": 1, "core": 0}, full
+    ready, busy, lanes = live                                                              # the shape starve_tick / findwork / ramp / use_it unpack
+    findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
+    ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
+    called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
+    seen, _starve_check = [], starve.check
+    starve.check = lambda st, busy, allowed, ready, now, why, blocking=None: seen.append((busy, ready)) or None
+    try: W.starve_tick(now)
+    finally: starve.check = _starve_check
+    assert seen == [(0, 1)], seen                                                          # starve_tick reached the check (no swallowed ValueError)
+    assert "live=live_idle_full()" in open("watchdog.py").read()                           # IDLE-HELD still gets the held counts
+finally:
+    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+print("ok4")
