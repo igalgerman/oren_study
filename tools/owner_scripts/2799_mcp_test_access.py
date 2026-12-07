@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Owner script (#2799): revoke or grant the Dot's TEST-profile access (pause_today / resume_today on the isolated TEST save). Agents never run it.
-The switch is the Pages variable MCP_TEST_OFF (plain text, no secret). Set = both TEST actions are refused (and audited) after the redeploy; absent = access is on.
+"""Owner script (#2799): revoke or grant the Dot's TEST-profile access (the Dot route tools on the isolated TEST save: pause/resume and, since #2806, plan, skip, next by topic, grant, message, reminder, undo). Agents never run it.
+The switch is the Pages variable MCP_TEST_OFF (plain text, no secret). Set = all the TEST tools are refused (and audited) after the redeploy; absent = access is on.
 It never touches the family save, the MCP_TOKEN or any secret, and prints no secret.
   no flag   = REVOKE: set MCP_TEST_OFF=1 and redeploy. Undo = --grant.
   --grant   = delete MCP_TEST_OFF and redeploy (access back on).

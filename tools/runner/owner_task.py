@@ -115,14 +115,16 @@ def usage(rows, since=None, lane_week_pct=None):
     known = [_num(r.get("week_pct")) for r in rs]; known = [x for x in known if x is not None]
     hrs = [h for h in (_hours(r["start"], r["end"]) for r in rs if r["end"] != "-") if h is not None]
     tk = [_num(r.get("tokens")) for r in rs]; tk = [x for x in tk if x is not None]       # #2654: the tracker's real tokens (filled by fill_usage), never a guess
-    out = {"started": len(rs), "hours": round(sum(hrs), 2), "week_pct": round(sum(known), 2) if known else None, "unknown_runs": len(rs) - len(known),
+    out = {"started": len(rs), "hours": round(sum(hrs), 2), "hours_known": len(hrs), "week_pct": round(sum(known), 2) if known else None, "unknown_runs": len(rs) - len(known),
            "tokens": round(sum(tk)) if tk else None}
     if known and lane_week_pct is not None: out["lanes_week_pct"] = lane_week_pct
     return out
 
-def usage_text(u):
+def usage_text(u, prefix=True):
+    """#2849: `owner workers:` once per line (prefix=False for the second part); hours only from runs that have ended, else 'no hours data' (never 0.0 h)."""
     wp = "unknown" if u["week_pct"] is None else f"{u['week_pct']} %"
-    s = f"owner workers: {u['started']} started, {u['hours']} h, {wp} of the week"
+    hrs = f"{u['hours']} h" if u.get("hours_known") else "no hours data"
+    s = f"{'owner workers: ' if prefix else ''}{u['started']} started, {hrs}, {wp} of the week"
     if u.get("tokens") is not None: s += f", {u['tokens']} tokens"
     if u["unknown_runs"]: s += f" ({u['unknown_runs']} run(s) without usage numbers)"
     if u.get("lanes_week_pct") is not None: s += f"; normal lanes {u['lanes_week_pct']} %"
@@ -246,7 +248,7 @@ def governor_tick(now, usage_json, hist, runs=None, alarm=None, today=None, work
     d["usage_day"] = usage(rows, time.strftime("%Y-%m-%d 00:00", time.localtime(now)) if today is None else day0)
     d["usage_week"] = usage(rows, time.strftime("%Y-%m-%d 00:00", time.localtime(now - 6 * 86400)) if today is None else "0000")
     ws = list(workers or [])
-    d["usage_line"] = usage_text(d["usage_day"]) + " (today); " + usage_text(d["usage_week"]) + " (7 days)"
+    d["usage_line"] = usage_text(d["usage_day"]) + " (today); " + usage_text(d["usage_week"], False) + " (7 days)"   # #2849: the prefix once
     d["workers"], d["state_line"], d["panel_rows"] = ws, state_line(ws), panel_rows(ws)
     d["alarms"] = list(alarms)
     pts = sorted((h["at"], h["week"]) for h in hist or [] if isinstance(h.get("week"), (int, float)) and h.get("at") is not None)

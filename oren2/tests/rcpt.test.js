@@ -70,16 +70,16 @@ function fakeD1() {
     const audit = () => { try { return D.prepare('SELECT route, ok FROM dot_audit ORDER BY id').all().filter(x => /^test:/.test(x.route)); } catch (e) { return []; } };
     const t0 = audit().length, before = get(TEST);
     const list = await raw({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'test');
-    ok('tools/list on the test profile shows only pause_today and resume_today', list.j.result.tools.map(x => x.name).sort().join() === 'pause_today,resume_today', JSON.stringify(list.j.result.tools.map(x => x.name)));
-    for (const t of ['send_message', 'send_reminder', 'change_plan', 'get_progress', 'get_day_summary', 'get_play_log', 'no_such_tool']) {
+    ok('tools/list on the test profile shows only the Dot route tools (no reads)', list.j.result.tools.map(x => x.name).sort().join() === 'change_plan,grant_time,next_by_topic,pause_today,resume_today,send_message,send_reminder,skip_now,undo_action', JSON.stringify(list.j.result.tools.map(x => x.name)));
+    for (const t of ['get_progress', 'get_day_summary', 'get_play_log', 'no_such_tool', 'pay_money', 'show_secret', 'delete_save', 'merge_pr']) {
       const x = await raw({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: t, arguments: { text: 'hi', kind: 'water', op: 'reset' } } }, 'test');
       ok('test profile refuses ' + t, x.j.result && x.j.result.isError && /test profile/.test(x.j.result.content[0].text), JSON.stringify(x.j)); }
     ok('refused tools changed nothing in the test save', get(TEST) === before);
-    ok('every refused call is one audit row (no params)', audit().length - t0 === 7 && audit().slice(t0).every(x => x.route === 'test:other' && x.ok === 0), JSON.stringify(audit().slice(t0)));
+    ok('every refused call is one audit row (no params)', audit().length - t0 === 8 && audit().slice(t0).every(x => x.route === 'test:other' && x.ok === 0), JSON.stringify(audit().slice(t0)));
     for (const prof of ['family', 'prod', 'TEST', '']) {
       const x = await raw({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'pause_today', arguments: {} } }, prof);
       ok('profile "' + prof + '" is refused (400), never the family save', x.st === 400 && get(FAM) === REAL && get(TEST) === before, x.st); }
-    ok('a refused profile is one audit row each', audit().slice(t0 + 7).length === 4 && audit().slice(t0 + 7).every(x => x.route === 'test:profile' && x.ok === 0));
+    ok('a refused profile is one audit row each', audit().slice(t0 + 8).length === 4 && audit().slice(t0 + 8).every(x => x.route === 'test:profile' && x.ok === 0));
     const a1 = audit().length;
     const pa = await call('pause_today'), re = await call('resume_today');
     ok('pause and resume on the test profile work with no code and give receipts', !pa.err && pa.j.state === 'sent' && !re.err && re.j.state === 'sent');
@@ -93,5 +93,99 @@ function fakeD1() {
     ok('revoked test access does not touch the family route (no header still works)', !(await call('pause_today', null)).err); put(FAM, REAL);
     delete env.MCP_TEST_OFF; ok('access granted again: pause works', !(await call('pause_today')).err);
     ok('through all of this the family save was never changed', get(FAM) === REAL); }
+
+  // ===== #2806 the general Dot route on the TEST profile: every reversible catalog action with NO code, device receipts, exact undo; words to the child only after a yes =====
+  { const SAVE0 = () => JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } });
+    const reset = () => { kv.set(TEST, SAVE0()); D.prepare('DELETE FROM famsave WHERE id=?').run(TEST); try { D.prepare('DELETE FROM saves WHERE id=?').run(TEST); } catch (e) {} put(FAM, REAL); delete env.MCP_TEST_OFF; };
+    const callA = async (name, args, prof = 'test') => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof) h['x-test-profile'] = prof;
+      const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args || {} } }) }), env);
+      const j = await r.json(); const t = j.result.content[0].text; return { err: !!j.result.isError, text: t, j: (() => { try { return JSON.parse(t); } catch (e) { return {}; } })() }; };
+    const audit = () => { try { return D.prepare('SELECT route, ok FROM dot_audit ORDER BY id').all().filter(x => /^test:/.test(x.route)); } catch (e) { return []; } };
+    // the device pass: stamp receipts the way the kid's device does (core.html paRcpt), with the commands it took (pcA), whose effect it saw (pcE), that did nothing (pcN) or that it undid (pcU)
+    const dev = (t, pcA, pcU, pcE, pcN) => { const S = save(); paRcpt(S.set, day, t, pcA || {}, pcU || {}, pcE || {}, pcN || {}); putAll(S); };
+    const rc = id => save().set.rcpt[id];
+    // the device's upload: the worker reads the `saves` copy until the family has ever synced, so every store gets the stamped save
+    const putAll = S => { const j = JSON.stringify(S); put(TEST, j); kv.set(TEST, j); D.prepare('INSERT INTO saves(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(TEST, j, Date.now()); };
+    reset();
+    // family route: the four test-only tools do not exist there (not listed, refused), send_message there keeps sending without a yes (unchanged)
+    const fl = await (async () => { const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env); return (await r.json()).result.tools.map(x => x.name); })();
+    ok('the family tools/list has none of the four test-only tools', ['next_by_topic', 'skip_now', 'grant_time', 'undo_action'].every(t => !fl.includes(t)) && fl.includes('send_message'), fl.join());
+    for (const t of ['next_by_topic', 'skip_now', 'grant_time', 'undo_action']) { const x = await callA(t, { topic: 'math', minutes: 5, id: 'x' }, null); ok('family route refuses ' + t, x.err && /only on the test profile/.test(x.text), x.text); }
+    ok('the family save is untouched by those refusals', get(FAM) === REAL);
+    const fm = await callA('send_message', { text: 'hello' }, null); ok('family send_message still sends with no yes step (unchanged)', !fm.err && fm.j.ok === true && JSON.parse(get(FAM)).set.rem.x === 'hello'); put(FAM, REAL);
+    const a0 = audit().length;
+
+    // grant_time: no code, receipt, device applied, exact undo
+    const g = await callA('grant_time', { minutes: 15 });
+    ok('grant_time: receipt sent, today = the limit it was (45) + 15, like the panel', !g.err && g.j.state === 'sent' && save().set.lim.today.min === 60 && save().set.lim.today.add === 15, g.text);
+    ok('grant_time is applied by the device only when the limit is that grant', (dev(now + 1), rc(g.j.id).s === 'applied'));
+    ok('grant_time: bad minutes refused, nothing changed', (await callA('grant_time', { minutes: 61 })).err && (await callA('grant_time', { minutes: 0 })).err && (await callA('grant_time', { minutes: '5' })).err && save().set.lim.today.add === 15);
+    const ug = await callA('undo_action', { id: g.j.id });
+    ok('undo_action puts back the EXACT earlier limit', !ug.err && ug.j.state === 'sent' && JSON.stringify(save().set.lim.today) === JSON.stringify(PREV), ug.text);
+    ok('the undo receipt is applied by the device, and the original is marked undone', (dev(now + 2), rc(ug.j.id).s === 'applied' && !!rc(g.j.id).un));
+    ok('a second undo of the same receipt is refused', /already undone/.test((await callA('undo_action', { id: g.j.id })).text));
+    ok('undo of an unknown receipt is refused', (await callA('undo_action', { id: 'nope' })).err);
+    ok('undo of a pause still works through the same tool (exact previous value)', await (async () => { const p = await callA('pause_today'); dev(now + 3); const u = await callA('undo_action', { id: p.j.id }); return !u.err && JSON.stringify(save().set.lim.today) === JSON.stringify(PREV); })());
+
+    // skip_now / next_by_topic / change_plan: a plan command for the kid's device; applied only when the device ran it; undo = the device's own pc undo
+    reset();
+    const sk = await callA('skip_now');
+    const cmd = save().set.pc.find(x => x.k === 'now');
+    ok('skip_now writes one pc command (same format as the panel) and a receipt', !sk.err && !!cmd && cmd.to === 'kid' && rc(sk.j.id).c === cmd.i && rc(sk.j.id).s === 'sent');
+    dev(now + 1, {}); ok('the device has not run it yet: seen, never applied on a guess', rc(sk.j.id).s === 'seen');
+    dev(now + 1.5, { [cmd.i]: now }); ok('#2806 the device TOOK it (pcA) but no effect is visible yet (a skip still waiting): still seen, not applied', rc(sk.j.id).s === 'seen');
+    dev(now + 2, { [cmd.i]: now }, {}, { [cmd.i]: now }); ok('the device ran it and saw the effect (pcE): applied', rc(sk.j.id).s === 'applied');
+    const us = await callA('undo_action', { id: sk.j.id }); const ucmd = save().set.pc.find(x => x.k === 'undo');
+    ok('undo of a skip = a pc undo command naming the skip (the device already has this)', !us.err && !!ucmd && ucmd.a === cmd.i && rc(us.j.id).c === cmd.i);
+    dev(now + 3, { [cmd.i]: now }, {}, { [cmd.i]: now }); ok('undo not applied until the device marks it (pcU)', rc(us.j.id).s === 'seen');
+    dev(now + 4, { [cmd.i]: now }, { [cmd.i]: now }, { [cmd.i]: now }); ok('undo applied once the device undid it', rc(us.j.id).s === 'applied');
+    const bt = await callA('next_by_topic', { topic: 'music' }); ok('next_by_topic: an unknown topic is refused, nothing written', bt.err && !save().set.pc.some(x => x.k === 'topic'));
+    const nt = await callA('next_by_topic', { topic: 'math' }); const tc = save().set.pc.find(x => x.k === 'topic');
+    ok('next_by_topic writes a topic command (the device picks the mission) and a receipt', !nt.err && tc && tc.a === 'math' && rc(nt.j.id).c === tc.i);
+    const cp = await callA('change_plan', { op: 'drop', mission: 'm1' }); ok('change_plan drop: pc command + receipt', !cp.err && save().set.pc.some(x => x.k === 'drop' && x.a === 'm1') && !!rc(cp.j.id));
+    for (const op of ['up', 'down', 'add', 'reset', 'new']) { const x = await callA('change_plan', { op, mission: 'm1' }); ok('on the test profile change_plan ' + op + ' is refused (no exact undo)', x.err && /exact undo/.test(x.text)); }
+    ok('on the family route those ops still work (unchanged)', !(await callA('change_plan', { op: 'up', mission: 'm1' }, null)).err); put(FAM, REAL);
+
+    // #2806 a command that ran and changed nothing is 'failed' (like the model), never applied; its undo is then refused
+    { const sk2 = await callA('skip_now'), c2 = save().set.pc.filter(x => x.k === 'now').pop();
+      dev(now + 5, { [c2.i]: now }, {}, {}, { [c2.i]: now }); ok('#2806 a skip that did not happen (pcN) is failed, not applied', rc(sk2.j.id).s === 'failed', JSON.stringify(rc(sk2.j.id)));
+      ok('#2806 a failed action cannot be undone (nothing to put back)', /did not happen/.test((await callA('undo_action', { id: sk2.j.id })).text));
+      const dp = await callA('change_plan', { op: 'drop', mission: 'zz9' }), c3 = save().set.pc.filter(x => x.k === 'drop').pop();
+      dev(now + 6, { [c3.i]: now }, {}, {}, { [c3.i]: now }); ok('#2806 a drop of a mission that is not in the plan is failed', rc(dp.j.id).s === 'failed');
+      const tp = await callA('next_by_topic', { topic: 'calm' }), c4 = save().set.pc.filter(x => x.k === 'topic').pop();
+      dev(now + 7, { [c4.i]: now }, {}, {}, { [c4.i]: now }); ok('#2806 a topic with no mission left is failed', rc(tp.j.id).s === 'failed');
+      const ok4 = await callA('change_plan', { op: 'drop', mission: 'm4' }), c5 = save().set.pc.filter(x => x.k === 'drop').pop(); dev(now + 8, { [c5.i]: now }, {}, { [c5.i]: now });
+      const u5 = await callA('undo_action', { id: ok4.j.id }), cu = save().set.pc.find(x => x.k === 'undo' && x.a === c5.i);
+      ok('#2806 the undo receipt names its own command (cu)', rc(u5.j.id).cu === cu.i);
+      dev(now + 9, { [c5.i]: now, [cu.i]: now }, {}, { [c5.i]: now }, { [cu.i]: now }); ok('#2806 an undo that put nothing back (pcN) is failed, never applied', rc(u5.j.id).s === 'failed'); }
+
+    // messages and reminders: show the exact text first; nothing written, nothing queued, no receipt until the owner's yes; no code at any step
+    reset(); const b4 = get(TEST), n4 = audit().length;
+    const sm = await callA('send_message', { text: ' Dinner is ready ' });
+    ok('send_message without a yes only shows the exact text', !sm.err && sm.j.state === 'needs_yes' && sm.j.shown === 'Dinner is ready', sm.text);
+    const sr = await callA('send_reminder', { kind: 'water', in_minutes: 5 });
+    ok('send_reminder without a yes only shows the exact action', sr.j.state === 'needs_yes' && sr.j.shown === 'water +5', sr.text);
+    ok('nothing was sent: the test save is byte-identical', get(TEST) === b4);
+    ok('a wrong confirm value is not a yes', (await callA('send_message', { text: 'Hi', confirm: 'true' })).j.state === 'needs_yes' && get(TEST) === b4);
+    ok('the two shown-only calls are audited as not sent (ok 0)', audit().slice(n4).slice(0, 2).every(x => x.ok === 0 && /^test:send_/.test(x.route)));
+    ok('a bad text is refused even with a yes', (await callA('send_message', { text: 'x'.repeat(121), confirm: 'yes' })).err && get(TEST) === b4);
+    const ym = await callA('send_message', { text: 'Dinner is ready', confirm: 'yes' });
+    ok('with the yes the message is sent: receipt sent, set.rem holds the shown text', !ym.err && ym.j.state === 'sent' && save().set.rem.x === 'Dinner is ready' && rc(ym.j.id).r === save().set.rem.t);
+    { const S = save(); S.set.rem.ok = 1; putAll(S); } dev(now + 5); ok('message applied once the device showed it (set.rem.ok)', rc(ym.j.id).s === 'applied');
+    const yr = await callA('send_reminder', { kind: 'eat', in_minutes: 0, confirm: 'yes' }); ok('a reminder is sent only with the yes', !yr.err && save().set.rem.k === 'eat');
+    ok('a message cannot be undone', /cannot be undone/.test((await callA('undo_action', { id: ym.j.id })).text));
+    ok('receipts keep no text and no kid data', !JSON.stringify(save().set.rcpt).includes('Dinner'));
+    ok('mcpLog has the message (as before, shown in the parent panel)', save().set.mcpLog.some(x => x.tool === 'send_message'));
+    ok('the family save is still untouched', get(FAM) === REAL);
+
+    // revoke covers every new tool; every call is one audit row; no params in it
+    reset(); env.MCP_TEST_OFF = '1'; const b5 = get(TEST), a5 = audit().length;
+    const tools = [['grant_time', { minutes: 5 }], ['skip_now', {}], ['next_by_topic', { topic: 'math' }], ['change_plan', { op: 'drop', mission: 'm1' }], ['send_message', { text: 'hi', confirm: 'yes' }], ['send_reminder', { kind: 'water', confirm: 'yes' }], ['undo_action', { id: 'x' }]];
+    for (const [t, a] of tools) { const x = await callA(t, a); ok('revoked: ' + t + ' refused', x.err && /revoked/.test(x.text), x.text); }
+    ok('revoked: nothing written, one refused audit row each', get(TEST) === b5 && audit().slice(a5).length === 7 && audit().slice(a5).every(x => x.ok === 0));
+    delete env.MCP_TEST_OFF; ok('granted again: grant_time works', !(await callA('grant_time', { minutes: 5 })).err);
+    ok('audit rows hold only the route and ok (no params, no text)', audit().every(x => Object.keys(x).sort().join() === 'ok,route'));
+    ok('through all of #2806 the family save was never changed', get(FAM) === REAL);
+  }
   L.finish('rcpt', res);   // prints the RESULT line run.sh needs (without it the suite counts as failed)
 })().catch(e => { console.log(res.join('\n')); console.log('FAIL crashed — ' + e.stack); console.log('RESULT rcpt 0 1'); process.exitCode = 1; });
