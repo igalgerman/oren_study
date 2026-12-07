@@ -112,12 +112,15 @@ def tick(now, io, state_file):
         st["blocker"] = b
         if st.get("sent_at") is None or now - st["sent_at"] >= REPEAT_MIN * 60:
             out = "repeated" if st.get("sent_once") else "raised"
-            if io.send(message(st["n"], b, st["since"], now)) == 0: st["sent_at"], st["sent_once"] = now, True; acts.append("task_sent")    # a failed send is tried again next tick
-            _journal(io, "incident_open", "sos", "sos", "sos", "orchestrator", now, severity="error", reason=b, event_on_repeat=out == "repeated")
+            sent = io.send(message(st["n"], b, st["since"], now)) == 0
+            if sent: st["sent_at"], st["sent_once"] = now, True; acts.append("task_sent")    # a failed send is tried again next tick
+            _journal(io, "incident_open", "sos", "sos", "sos", "orchestrator", now, severity="error", reason=b, event_on_repeat=sent and out == "repeated")   # a failed send is no repeat
         else: out = "held"
     elif clear:
         why = "no ready work waits" if max(io.ready, raw or 0) <= 0 else "a lane runs and an issue started"
         io.send(f"SOS #{st['n']} cleared: no blocker holds and {why} (open {int((now - st['since']) / 60)} min). The standing task ends.")
+        for a in acts: _journal(io, "incident_action", "sos", a, now)       # a poller fix of this same tick belongs to the incident BEFORE it ends
+        acts.clear()
         _journal(io, "incident_resolve", "sos", why, now)
         io.log(f"sos: #{st['n']} cleared after {int((now - st['since']) / 60)} min")
         for k in ("since", "n", "sent_at", "sent_once", "blocker"): st.pop(k, None)

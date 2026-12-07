@@ -105,5 +105,53 @@ check(E.incident_open(None, "x" * 500, "k", "s", "o", T) is not None, "a long or
 check(E.incident_action(RUNS, "never-opened", "x", T) is None and E.incident_resolve(RUNS, "never-opened", "x", T) is None, "an action or resolution for an incident that is not open writes nothing (nothing invented backwards)")
 v = E.incidents_view(RUNS, T + 100)
 check(any(i["correlation_id"] == cid3 and i["owner"] == "orchestrator" for i in v["open"]), "view lists open incidents with their owner: %r" % v)
+
+# ---- review round 1 (#2788)
+# (1) a one-off alarm subject never alarms again: ANY later incident_open sweeps it closed as quiet_24h, stamped at its last alarm; the state stays bounded
+RUNS3 = Path(tempfile.mkdtemp(prefix="jinc3-")); P3 = Path(tempfile.mkdtemp()) / "alerts.json"
+def alarm3(now, subj, rule="STUCK"):
+    return A.raise_alarm(rule, subj, "x", False, now=now, path=P3, orch_state="live", health={}, tell=lambda t: 0, inspector=lambda t: 0, push=lambda *a: 1, inspector_state="live", journal_runs=RUNS3)
+for k in range(6): alarm3(T + k * MIN, f"run-{k}")                                   # six one-off subjects
+check(len(E.incidents_view(RUNS3, T + 10 * MIN)["open"]) == 6, "six one-off alarms are six open incidents")
+alarm3(T + 30 * 3600, "run-other")                                                 # a day later, a different alarm
+r3 = J.read(event="incident_resolved", runs=RUNS3)
+check(len(r3) == 6 and all(e["detail"].get("resolution") == "quiet_24h" for e in r3), "every silent one-off incident is closed as quiet_24h: %r" % len(r3))
+check(sorted(e["ts"] for e in r3) == [T + k * MIN for k in range(6)], "each is closed at ITS last alarm time, not at the sweep time")
+check([i["key"] for i in E.incidents_view(RUNS3, T + 30 * 3600)["open"]] == ["STUCK-run-other"], "only the new alarm is still open: %r" % E.incidents_view(RUNS3, T + 30 * 3600)["open"])
+st3 = json.loads((RUNS3 / "journal_state.json").read_text())
+check(len(st3.get("incidents", {})) == 1 and "incident_n" not in st3, "the state does not grow with closed incidents: %r" % list(st3))
+alarm3(T + 60 * 3600, "run-0")                                                     # the same subject again after being swept: a NEW incident with a NEW id
+ids = [e["correlation_id"] for e in J.read(event="incident_open", runs=RUNS3) if e["detail"].get("rule") == "STUCK"]
+check(len(ids) == len(set(ids)) == 8, "ids never repeat after a close: %r" % ids)
+# an SOS is never swept as quiet (it has its own explicit resolution)
+RUNS4 = Path(tempfile.mkdtemp(prefix="jinc4-"))
+E.incident_open(RUNS4, "sos", "sos", "sos", "orchestrator", T); E.incident_open(RUNS4, "other", "alarm", "alerts", "orchestrator", T + 30 * 3600)
+check([i["key"] for i in E.incidents_view(RUNS4, T + 30 * 3600)["open"]] == ["other", "sos"], "an open SOS is not closed as quiet")
+# two long keys with the same first 40 characters are two incidents
+a1 = E.incident_open(RUNS4, "L" * 50 + "a", "alarm", "alerts", "o", T)[0]; a2 = E.incident_open(RUNS4, "L" * 50 + "b", "alarm", "alerts", "o", T)[0]
+check(a1 != a2 and len(a1) <= 64, "long keys do not merge")
+# (2) a refused detail is retried with the reason withheld and then with ids only (the third try is sent)
+RUNS5 = Path(tempfile.mkdtemp(prefix="jinc5-"))
+c5, _ = E.incident_open(RUNS5, "p2", "alarm", "alerts", "o", T, reason="token=abcdefgh12345678", rule="token=abcdefgh12345678")
+e5 = J.read(event="incident_open", runs=RUNS5)
+check(len(e5) == 1 and e5[0]["detail"] == {"kind": "alarm"} and "abcdefgh" not in json.dumps(J.read(runs=RUNS5)), "reason and rule both private: the open event is still stored with the kind only: %r" % e5)
+# (3) a poller fix in the SAME tick that clears the SOS is an action of the incident, written BEFORE its resolution
+RUNS6 = Path(tempfile.mkdtemp(prefix="jinc6-")); io6 = IO(); io6.runs = RUNS6; sf6 = Path(tempfile.mkdtemp()) / "sos.json"
+S.tick(T, io6, sf6); S.tick(T + 30 * MIN, io6, sf6)
+io6.lanes, io6.starts, io6.poller, io6.code = 1, [{"at": T + 31 * MIN, "ok": True, "err": ""}], (777, T - 100, 0), T + 5
+check(S.tick(T + 35 * MIN, io6, sf6) == "cleared" and io6.killed == [777], "the same tick clears the SOS and kills the old poller")
+o6 = [(e["event"], e["detail"].get("action")) for e in J.read(runs=RUNS6)]
+check(("incident_action", "poller_killed") in o6 and o6.index(("incident_action", "poller_killed")) < [x[0] for x in o6].index("incident_resolved"), "the poller kill is written before the resolution: %r" % o6)
+# (4) a failed send of a repeat writes no incident_repeated and does not count a repeat
+RUNS7 = Path(tempfile.mkdtemp(prefix="jinc7-")); io7 = IO(); io7.runs = RUNS7; sf7 = Path(tempfile.mkdtemp()) / "sos.json"
+S.tick(T, io7, sf7); S.tick(T + 30 * MIN, io7, sf7); io7.rc = 1
+for k in range(1, 6): S.tick(T + (40 + k) * MIN, io7, sf7)
+check(J.read(event="incident_repeated", runs=RUNS7) == [] and E.incidents_view(RUNS7, T + 80 * MIN)["open"][0]["repeats"] == 0, "failed repeat sends write no repeat: %r" % J.read(event="incident_repeated", runs=RUNS7))
+io7.rc = 0; S.tick(T + 60 * MIN, io7, sf7)
+check(len(J.read(event="incident_repeated", runs=RUNS7)) == 1, "the first send that works is ONE repeat")
+# a digested alarm (held for the digest, nothing sent) is not an action
+RUNS8 = Path(tempfile.mkdtemp(prefix="jinc8-")); P8 = Path(tempfile.mkdtemp()) / "alerts.json"
+o8 = A.raise_alarm("SLOW-THING", "run-1", "nothing urgent", False, now=T, path=P8, orch_state="live", health={}, tell=lambda t: 0, inspector=lambda t: 0, push=lambda *a: 1, inspector_state="live", digest_h=3, journal_runs=RUNS8)
+check(o8 == "digested" and J.read(event="incident_action", runs=RUNS8) == [] and len(J.read(event="incident_open", runs=RUNS8)) == 1, "a digested alarm opens the incident but records no send: %r" % J.read(runs=RUNS8))
 print("FAILED %d" % len(fails) if fails else "OK test_journal_incidents")
 sys.exit(1 if fails else 0)

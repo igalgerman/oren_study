@@ -99,8 +99,8 @@ def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_ru
     try:
         import journal_events as E
         key = f"{rule}|{subject}"
-        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out != "suppressed")
-        if r and out != "suppressed": E.incident_action(journal_runs, key, f"alarm_{out}", now)
+        r = E.incident_open(journal_runs, key, "alarm", "alerts", "orchestrator", now, severity="info" if info else "warn", rule=clean(rule), event_on_repeat=out not in ("suppressed", "digested"))
+        if r and out not in ("suppressed", "digested"): E.incident_action(journal_runs, key, f"alarm_{out}", now)
     except Exception: pass
     return out
 
