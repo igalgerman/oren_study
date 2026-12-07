@@ -472,6 +472,19 @@ class Bridge:
         if self.proto is not None: self.proto.answered(rid, verdict, det if verdict == "ok" else why or det)      # #2076 only a text closes the request
         self._post_answer(rid); return "answered"      # #2044 a later answer for the same id replaces the earlier one (a correction): it is posted in the same thread, Roy reads the last FACTORY line
 
+    def correct(self, rid, text):
+        """#2775 after an automatic refusal the inspector adds a visible FACTORY NOTE in the same thread. Recorded in the request; the refusal stands; the secret/name/play filter applies. -> answered|dropped."""
+        r = self.roy.get(rid)
+        if not r or not r.get("prescreen") or self.reply is None: return "dropped"
+        line = f"FACTORY NOTE {rid} inspector correction: " + " ".join(_P.tidy(text).split())[:LONG_MAX]
+        bad = scan(line, self.names, private=self.data_ok(r.get("channel")))
+        if bad: self.flag("out:" + bad); return "dropped"
+        try: self.reply(r["channel"], r["ts"], line)
+        except Exception: self.flag("out:post-failed"); return "dropped"
+        r.setdefault("corrections", []).append(int(self.clock()))
+        if self.tiers is not None: self.tiers._audit("roy", "T0", "roy_request", "done", "correction " + rid)
+        return "answered"
+
     def _topic_failed(self, topic, e):
         """#2445 a topic post that fails because the channel cannot be seen or created (name_taken / channel_not_found): one neutral alarm per topic+reason per hour."""
         msg = str(e)
@@ -541,6 +554,8 @@ class Bridge:
         op, topic = item.get("op"), item.get("topic")
         if op == "answer":      # #1867; #2076 an ok carries its answer text in `detail` (slack_io answer --text), a receipt alone never closes
             r = self.answer(str(item.get("id") or ""), item.get("verdict"), str(item.get("reason") or ""), detail=str(item.get("detail") or "")); self.save(); return r
+        if op == "correct":      # #2775
+            r = self.correct(str(item.get("id") or ""), str(item.get("text") or "")); self.save(); return r
         if self.api_topics is None: return "refused"
         try:
             if op == "dot_task":                                               # #1867 a for-dot issue = one thread in factory-to-dot (the title is filtered)

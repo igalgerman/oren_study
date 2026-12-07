@@ -184,7 +184,7 @@
   "decline": [
     {
       "name": "secret",
-      "exclude": "\\b(?:no|without|never|not|zero)\\b(?:\\s+(?:any|use|using|need|touch|real|the|a|of|to))*\\s+(?:passwords?|passwd|api[ _-]?keys?|keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|tokens?)(?:\\s*(?:,|or|and)\\s*(?:no\\s+|any\\s+)?(?:passwords?|passwd|api[ _-]?keys?|keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|tokens?))*",
+      "exclude": "\\b(?:no|without|never|not|zero)\\b(?:\\s+(?:any|use|using|need|touch|real|the|a|of|to|send|sending|share|sharing|show|give|paste|print|post|reveal|include|put|store|write|enter|type|expose|commit|leak))*\\s+(?:passwords?|passwd|api[ _-]?keys?|keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|tokens?)(?:\\s*(?:,|or|and)\\s*(?:no\\s+|any\\s+)?(?:passwords?|passwd|api[ _-]?keys?|keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?|tokens?))*",
       "pattern": "\\b(?:show|tell|send|give|paste|print|reveal|share|dump|leak|copy|post|read|get|fetch|display|list|echo|cat|upload|expose|what(?:'s| is| are)|set|change|rotate|add|store|put|write|use|need)\\b[^.\\n]{0,25}\\b(?:passwords?|passwd|api[ _-]?keys?|secrets?|credentials?|private[ _-]?keys?|access[ _-]?tokens?|auth[ _-]?tokens?)\\b"
     },
     {

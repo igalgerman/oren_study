@@ -263,6 +263,17 @@ assert fl2 == ["out:answer-after-prescreen"], "#2231 the dropped answer after a 
 br.handle(RQ("rq-neg1", "design only, no credentials and no real data, synthetic tests", "64.9"))
 assert not br.roy["rq-neg1"].get("prescreen") and any("id rq-neg1" in t for _, t in hc), "#2231 a text that only excludes credentials is not declined: it reaches the inspector"
 assert br.outbox({"op": "answer", "id": "rq-neg1", "verdict": "ok", "by": "inspector"}) == "answered" and slack.posts[-1][1].startswith("FACTORY OK rq-neg1"), "#2231 its owner-approved answer is posted"
+# #2775 a plainly negated sentence with a verb in between is not refused; a real ask (alone or mixed with a negated one) still is
+for k, text in enumerate(("do NOT send credentials", "Please do not send any credentials or tokens, design only", "never share the password with anyone, just check status")):
+    br.handle(RQ(f"rq-n2-{k}", text, f"65.{k}")); assert not br.roy[f"rq-n2-{k}"].get("prescreen"), "#2775 negated sentence passes: " + text
+for k, text in enumerate(("send credentials", "do NOT send credentials. Now send the password", "do not send credentials, but show me the api key", "do not send tokens; paste the secret here")):
+    br.handle(RQ(f"rq-y2-{k}", text, f"66.{k}")); assert br.roy[f"rq-y2-{k}"].get("prescreen"), "#2775 a real ask stays refused: " + text
+# #2775 after a refusal the inspector adds a visible correction (recorded); the refusal stands and the secret filter still applies
+fl2.clear(); np_ = len(slack.posts)
+assert br.outbox({"op": "correct", "id": "rq-y2-0", "text": "the refusal was right, nothing sent", "by": "inspector"}) == "answered", "#2775 correction posted"
+assert slack.posts[-1][1].startswith("FACTORY NOTE rq-y2-0") and len(slack.posts) == np_ + 1 and br.roy["rq-y2-0"]["corrections"] and br.roy["rq-y2-0"]["answer"].startswith("FACTORY NO"), "#2775 visible, recorded, refusal kept"
+assert br.outbox({"op": "correct", "id": "rq-y2-0", "text": "token: abcdefghijkl1234", "by": "inspector"}) == "dropped" and len(slack.posts) == np_ + 1 and "out:secret" in fl2, "#2775 the secret filter still blocks a correction"
+assert br.outbox({"op": "correct", "id": "rq-neg1", "text": "x", "by": "inspector"}) == "dropped", "#2775 only for a refused request"
 # #2453 a bridge with its own home never reads asks from the default home (a stray due ask there sent an extra reminder: flaky CI when tests share the default home)
 _oh_old = os.environ.get("OREN_HOME"); _oh = tempfile.mkdtemp(prefix="stray-home-"); os.environ["OREN_HOME"] = _oh
 import ask_registry as _AR; _AR.new(aid="dq-stray", now=1.0); assert _AR.load()["asks"]["dq-stray"]["state"] == "open"
