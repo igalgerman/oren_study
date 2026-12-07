@@ -3257,6 +3257,9 @@ def stat(n, lane, event, **extra):
         with open(RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"ts": int(time.time()), "issue": n, "lane": lane, "event": event, **extra}) + chr(10))
     except Exception: pass
+    try:
+        import journal_events; journal_events.on_stat(RUNS, n, lane, event, extra)      # #2758: the task lifecycle in the factory journal; never raises
+    except Exception: pass
 
 def log_runner_fix(n, lane, labels, since):
     """#1137: a P0/P1 issue whose merged PR touches tools/runner/ -> one 'start->merge N min' log line + stats event. Start = the issue's
