@@ -197,7 +197,7 @@ RES = ["BLOCKED red"]; R.process({"number": 9006, "title": "t", "labels": ["owne
 assert calls["end"][-1] == "reverted" and calls["finish"] == 2, calls
 print("ok")
 # #2887: a local worker that is finished closes its own tab (the runner never reaches `end` for no-PR tasks and skips `manual` issues)
-def _i(n, labels, state="OPEN", comments=()): return {"number": n, "state": state, "labels": [{"name": x} for x in labels], "comments": [{"body": b} for b in comments]}
+def _i(n, labels, state="OPEN", comments=()): return {"number": n, "state": state, "labels": [{"name": x} for x in labels], "comments": [{"body": b, "author": {"login": "oren-study-bot"}} for b in comments]}
 gh = {"open": [_i(8001, ["owner-worker", "manual"], comments=["working", "the report: x", "RESULT: DONE"]),       # no PR, reported done
                _i(8002, ["owner-worker", "manual"], comments=["working"]),                                          # still working
                _i(8003, ["owner-worker", "manual", "blocked"], comments=["RESULT: DONE", "QUESTION: which?"]),    # parked / waiting for the owner
@@ -205,7 +205,9 @@ gh = {"open": [_i(8001, ["owner-worker", "manual"], comments=["working", "the re
       "closed": [_i(8005, ["owner-worker", "manual"], "CLOSED"),                                                    # closed, no PR
                  _i(8006, ["owner-worker", "manual"], "CLOSED")],                                                   # manual + merged PR
       "prs": [{"number": 4, "headRefName": "lane/8004", "state": "OPEN", "body": ""}, {"number": 6, "headRefName": "lane/8006", "state": "MERGED", "body": ""}]}
+gh["open"].append(dict(_i(8007, ["owner-worker", "manual"], comments=["working"]), comments=[{"body": "RESULT: DONE", "author": {"login": "stranger"}}]))   # an untrusted RESULT: DONE
 ws = {w["issue"]: w for w in O.workers_of(gh)}
+assert ws[8007]["state"] == "running" and O.close_finished([ws[8007]], {"owner-task-8007": {}}, lambda c: 1/0, "hc", "t", None) == []      # keeps its tab
 assert [ws[k]["state"] for k in (8001, 8002, 8003, 8004, 8005, 8006)] == ["reported", "running", "parked", "running", "closed", "merged"], ws
 live = {O.term_name(k): {"status": "idle"} for k in ws}
 cl, lg4 = [], os.path.join(tempfile.mkdtemp(), "c.log")

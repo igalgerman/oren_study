@@ -162,8 +162,9 @@ def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.g
 
 def _reported(issue):
     """#2887: the last RESULT:/QUESTION: line in the cached comments is 'RESULT: DONE' (the final report is posted before it, so the tab may close)."""
+    import trust      # only the owner login and the App bot may write a control line (#800): anyone can comment on the public repo
     last = None
-    for c in issue.get("comments") or []:
+    for c in trust.only(issue.get("comments") or []):
         for ln in str((c or {}).get("body") or "").splitlines():
             if re.match(r"\s*(RESULT|QUESTION):", ln): last = ln.strip()
     return bool(last and re.match(r"RESULT:\s*DONE\b", last))
@@ -188,7 +189,7 @@ def workers_of(gh):
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
 def reconcile(workers, terminals, now, idle_s=IDLE_S):
     """Alarms for the workers that are not moving: parked (issue waits), stale (local, the herdr tab is gone), idle (tab idle over idle_s).
-    terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed."""
+    terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
     out = []
     for w in workers:
         if w["state"] in ("merged", "closed", "reported"): continue
