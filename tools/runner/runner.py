@@ -3694,6 +3694,10 @@ def staged(kind):
         return wrapper
     return deco
 
+def staged_call(kind, n, fn, *a, **k):
+    """#2668: run fn(*a, **k) with .runs/stage-<n> = kind (like `staged`, for a call that is not a lane step function)."""
+    return staged(kind)(lambda _n, *x, **y: fn(*x, **y))(n, *a, **k)
+
 @staged("fix")
 def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None):
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
@@ -3706,7 +3710,17 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
 
-def cloud_job(n, kind, text="", pr_for=None, start=None):
+def cloud_fix_cap(n):
+    """#2668: the lane cap for `--cloud-fix`: reads the issue's labels and the governor file; any read error lets the fix go (a fix never waits on a broken read)."""
+    try:
+        import lane_count
+        rc, out = gh("issue", "view", str(n), "--json", "labels")
+        labels = [l["name"] for l in json.loads(out).get("labels", [])] if rc == 0 else []
+        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        return lane_count.fix_room(RUNS, n, time.time(), labels, gv)
+    except Exception: return True, ""
+
+def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None):
     """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
     try: pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
@@ -3716,6 +3730,9 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
         if not has_points(text): text = head_fix_points(pr)     # #2682: no points given -> only the review of the current head; failing checks alone never start a round
         if not text: return f"refused: no fix round for #{n}: no review points for the current head of PR #{pr}; run --cloud-review first"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
+    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
+        ok, why = fix_cap(n)
+        if not ok: return f"refused: {why}"
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
         ok, why = fix_lock(n, pr, "cloud-fix by hand")[0]()
         if not ok: return f"refused: {why}"
@@ -4574,6 +4591,7 @@ def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
     n = issue["number"]; lane = lane_of(issue["labels"])
     d = RUNS / str(n); d.mkdir(parents=True, exist_ok=True)
+    for old in d.glob("worker*.out"): old.unlink(missing_ok=True)       # #2668: an earlier run's RESULT line must not make this live run look finished (lane_count.finished)
     set_where(n, where)
     log = d / "run.log"
     wt = Path(CFG["worktree_prefix"] + str(n))
@@ -4832,7 +4850,7 @@ def process_locked(issue, where="local"):
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s())      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
                 remote_question(res)
             else:
-                out, res = agent(f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)
+                out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), worker_prompt(n, lane, rv, bug="bug" in issue["labels"]), wt, WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
             if not res.startswith("RESULT: DONE"):
                 raise Blocked(res or "fix worker gave no RESULT line")
             relay_report(n, res)                         # #784
@@ -5054,7 +5072,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)
-        print(cloud_job(int(args[0].lstrip("#")), "fix" if fix is not None else "review", fix or "")); return 0
+        print(cloud_job(int(args[0].lstrip("#")), "fix" if fix is not None else "review", fix or "", fix_cap=cloud_fix_cap)); return 0
     if USE_HERDR and not TERM:        # started from run.cmd / a shell: re-launch inside a herdr terminal and return at once
         return launch_self()
     if "--lanes" in sys.argv:         # #289: the ONE poller for every cloud lane (window `lanes`)

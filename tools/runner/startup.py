@@ -5,7 +5,7 @@ script (no model call) and the automatic archive of notes whose issue closed.
   python tools/runner/startup.py state     -> live state in a few lines (open PRs, freeze, governor, issue counts); never written into notes
   python tools/runner/startup.py archive   -> move closed-issue entries of every role state file to <role>-archive.md (no role reads that at start)
 Notes entry = a line starting with '- ' that names its issue as #n. An entry whose issues are all closed is archived; entries without an issue stay."""
-import json, os, re, sys
+import json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -138,7 +138,7 @@ def live_state(cache=None, gh=_gh, runs=None):
         if li is None:
             rc, out = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels"); li = json.loads(out) if rc == 0 else None
             if li is not None: li = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in li]
-        L.append(lane_count.state_line(lane_count.working(li, *_lane_rule()), lane_count.plan(g, ())['allowed']) if li is not None and g else "lanes: unknown")
+        L.append(lane_count.state_line(lane_count.working(li, *_lane_rule(), lane_count.fix_rounds(runs, time.time()), lambda n: lane_count.finished(runs, n)), lane_count.plan(g, ())['allowed']) if li is not None and g else "lanes: unknown")
     except Exception: L.append("lanes: unknown")
     if c:
         prs = [p for p in c.get("prs", []) if p.get("state") == "OPEN"]; iss = list(c.get("open", []))
