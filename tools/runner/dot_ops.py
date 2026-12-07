@@ -120,8 +120,10 @@ def daily_summary(day=None, home=None, send=None):
         if r.get("result") in ("refused", "denied"): rf += 1
         elif r.get("op") == "add_task": ad += 1
         elif r.get("op") in STATUS_OPS: st += 1
-    if not (st or ad or rf): return ""
-    line = f"Dot ops {day}: {st} status answers, {ad} tasks added, {rf} requests refused."
+    try: import dot_delivery; dl = dot_delivery.rate_line()      # #2626 counted delivery rate of the inspector -> dot link
+    except Exception: dl = ""
+    if not (st or ad or rf or dl): return ""
+    line = f"Dot ops {day}: {st} status answers, {ad} tasks added, {rf} requests refused." + (" " + dl + "." if dl else "")
     if send is None:
         import owner_push as OP; send = OP.console_notice
     send(line); return line

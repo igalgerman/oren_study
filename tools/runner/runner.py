@@ -1004,12 +1004,16 @@ def resolve_cwd(repo):
 LOCAL_LANES = int(CFG.get("local_lanes", 1))
 REMOTE_LANES = int(CFG.get("remote_lanes", 0))
 
+def gov_is_stop(gv, now=None):
+    """#2594: ONE check for 'the governor says STOP now': stop set, fresh (< 15 min), and the 5h reset not passed (#269, #450). Pure."""
+    now = time.time() if now is None else now
+    return bool(gv["stop"]) and now - gv["at"] < 15 * 60 and not (gv.get("reset") and gv["reset"] <= now)
+
 def total_lanes():
     """#133: lanes in total = local + remote (replaces max_parallel). #239: remote = the governor's last count (.runs/governor.json, < 15 min old)."""
     try:
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-        stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
-        if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
+        if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if gov_is_stop(gv) else int(gv["lanes"]))   # #269: a stop from before the 5h reset is over
         if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: alarm text '(N lanes)' only: a stale night 0 is still 0, not the floor (the lane gate is governor_now)
     except Exception: pass
     return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
@@ -2439,8 +2443,8 @@ def fix_resume(red0, info):
     v = (info or {}).get("verdict", "")
     kind, text, _ = parse_verdict(v)
     if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
-    if kind == "fix": return "fix", v, ""
-    if parse_verdict(red0)[0] == "fix" or tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    if kind == "fix" and has_points(v): return "fix", v, ""           # #2618: a FIX with no point is no fix round: the review starts
+    if (parse_verdict(red0)[0] == "fix" and has_points(red0)) or tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
     return "review", "", ""
 
 def _resume_file(n, name):
@@ -3038,7 +3042,7 @@ def precheck_text(n, pr, log=None):
     """#1755: the deterministic pre-check of PR `pr` (precheck.py) -> None (passes, off, or unreadable: the review starts as before) or the VERDICT: FIX text. Never raises."""
     try:
         if CFG.get("precheck", True) is False: return None
-        rc, out = gh("pr", "view", str(pr), "--json", "state,isDraft,labels,body,files,statusCheckRollup", log=log)
+        rc, out = gh("pr", "view", str(pr), "--json", "state,isDraft,labels,body,files,statusCheckRollup,mergeable", log=log)
         if rc or not (out or "").strip(): return None
         d = json.loads(out)
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
@@ -3615,7 +3619,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
     except remote.ReadRefused as e: return f"RESULT: STUCK GitHub read refused: {e} (#2075, retry later)"
     if not pr: return f"no open PR for #{n}"
     if kind != "review":                              # #1997: no points given -> the failing checks; none -> refused
-        given = (text or "").strip()
+        given = has_points(text)
         text, why = fix_points(text, None if given else failing_check_points(pr), latest="" if given else latest_fix_verdict(pr))
         if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
@@ -3702,11 +3706,21 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
 
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
 
+FIX_PLACEHOLDER = "see the last VERDICT comment on PR"
+def has_points(text):
+    """#2618: does `text` hold at least one real fix point? A bare `VERDICT: FIX` / `FIX` and the runner's own placeholder line do not."""
+    t = (text or "").strip()
+    if not t: return False
+    if len(t.splitlines()) == 1:
+        body = re.sub(r"^(VERDICT:\s*)?FIX\b[:\s-]*", "", t).strip()
+        return bool(body) and not body.startswith(FIX_PLACEHOLDER)
+    return True
+
 def fix_points(review_text, failing=None, max_lines=None, latest=""):
     """#1997: the points of a fix round. Reviewer points win; with none, the failing checks: [(name, log text)] -> each name + the last `max_lines` log
     lines (through the secret and kid-name filter). -> (points, why): points '' = no fix round, `why` is the one log line."""
-    if (review_text or "").strip(): return review_text, ""
-    if (latest or "").strip(): return latest, ""                      # the PR's own latest `VERDICT: FIX` comment (ORCH 5 Dec)
+    if has_points(review_text): return review_text, ""
+    if has_points(latest): return latest, ""                      # the PR's own latest `VERDICT: FIX` comment (ORCH 5 Dec)
     if not failing: return "", "no fix round sent: no reviewer points and no failing checks"
     n = max_lines or FIX_TAIL_LINES
     parts = []
@@ -3740,7 +3754,7 @@ def missing_list_question(line):
     return bool(MISSING_LIST_RE.search(line or ""))
 
 def remote_fix_prompt(n, review_text, br=None):
-    if not (review_text or "").strip(): raise ValueError("#1997: a fix round never carries an empty point list")
+    if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}: the reviewer of the PR on branch {br} asked for fixes. If you are not on that branch: "
             f"`git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD + "Fix exactly these points (new commit, "
@@ -3754,7 +3768,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> without it.
     lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
     session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way."""
-    review_text, why = fix_points(review_text, failing() if failing and not (review_text or "").strip() else None)    # #1997: never an empty list
+    review_text, why = fix_points(review_text, failing() if failing and not has_points(review_text) else None)    # #1997: never an empty list
     if not review_text:
         log_line(f"{now()} #{n}: {why}")
         return f"RESULT: STUCK {why}"
@@ -4639,7 +4653,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
-                rv = verdict = red0 or latest_fix_verdict(pr) or f"VERDICT: FIX see the last VERDICT comment on PR #{pr}"
+                rv = verdict = red0 if has_points(red0) else latest_fix_verdict(pr) or f"VERDICT: FIX {FIX_PLACEHOLDER} #{pr}"    # #2618: the placeholder holds no point: remote_fix reads the failing checks, or no round
             elif (wait_tools_green(n, pr, log=log), pc := precheck_text(n, pr, log))[1] is not None:   # #2061: wait for the tools check first; #1755: a cheap script before the Opus review; a failure goes back to the worker, no review is started
                 rv = verdict = pc
                 stat(n, lane, "precheck_fix", cause="precheck")     # #2054: reviews the pre-check bounced
@@ -4682,7 +4696,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
-            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
+            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)

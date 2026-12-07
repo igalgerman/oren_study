@@ -85,6 +85,7 @@ STATE_FILES = {
     "console_state.json": call("console_state", "_load"),
     "console_msgs.json": call("console", "_load"),
     "console_mirror.json": call("console_mirror", "_load"),
+    "console_probe.json": call("console_probe", "_load", RUNS / "console_probe.json"),
     "console_now.json": call("console_now", "_load"),
     "control_health.json": call("control_health", "load"),
     "crash_issue.json": lambda: m("crash_issue")._load(RUNS / "crash_issue.json"),
@@ -218,7 +219,7 @@ STATE_FILES = {
 OTHER = {}
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
-       "actions.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
+       "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl")
 _other("lock or heartbeat file: its content is not read",

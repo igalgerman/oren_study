@@ -48,9 +48,9 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Do first: #2460 (main test red) and PR #2452 (#2450 P0 pop-ups), then PR #2442 (#2438 P0 REST reads), PRs #2447/#2446 (#2445/#2425 P0 Slack), PR #2428 (#2422 script gate, owner-merge likely). Then the parked RED issues of #2455 (#2239, #2422, #2382, #2354), the conflict line #2454, CI time #2453. Open game PRs: #2402, #2405, #2409, #2410, #2423. Answer each RETRO line above with ANSWER <n>. Suggested skills: batch, status, three-repos.
+Do first: PRs #2639 and #2646 (D1 quota P0 #2623/#2642), then close #2638 once a deploy is green and confirm LIVE. Then PR #2650 (#2645 board), the fresh-branch redo of PR #2459 (#2456), PR #2410 (#2393 backgammon, red tests), PR #2636 (#2619). Fix the state labels on #2623 and #2642. Open P1s with owner-now: #2644, #2645, #2649. Answer each RETRO line above with ANSWER <n>. Suggested skills: batch, status, three-repos.
 
-PLAYLOG: HTTP 200, 34 sessions
+PLAYLOG: HTTP 503, 0 sessions
 
 
 ---

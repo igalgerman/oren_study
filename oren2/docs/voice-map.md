@@ -62,6 +62,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `bag.js` | 30 (the bag: item name and effect line, #664; all through `say` via `O.say`) |
 | `moments.js` | 66, 81, 84-88 (the daily surprise line, the riddle and its answer, #680 / #1011; all through `say` via `O.say`) |
 | `bridge.js` | 43, 44, 49, 56 (the broken bridges, #998) |
+| `backgammon.js` | 64 (`say`: sets `O.sayNow` for each tutorial / game sentence, #2393), called at 112, 124 |
 | `build.js` | 10, 83, 95, 100, 102, 107, 113, 130 (building world #64: block and area names, cards, hints; all through `say` via `O.say`) |
 | `checkers.js` | 64 (`say`: sets `O.sayNow` for each tutorial / game sentence, #2392), called at 71 |
 | `chess.js` | 95, 111, 115, 181, 258 |

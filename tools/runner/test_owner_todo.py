@@ -94,6 +94,12 @@ import playlog as _PL; _dk = Path(tempfile.mkdtemp(prefix="dk-")); _PL_home, _PL
 assert T.run_check("drop-key-stored", "o/a", ctx()) is False, "no marker: missing"
 (_dk / "drop_key_stored").write_text("2026-12-05 10:00"); assert T.run_check("drop-key-stored", "o/a", ctx()) is True
 _PL.HOME = _PL_home
+# #2635: cf-read-token = the file cf_read.token in the private folder holds a token (fake value)
+_cf = Path(tempfile.mkdtemp(prefix="cf-")); _PL.HOME = _cf
+assert T.run_check("cf-read-token", "o/a", ctx()) is False, "no file: missing"
+(_cf / "cf_read.token").write_text("junk"); assert T.run_check("cf-read-token", "o/a", ctx()) is False, "not a token shape"
+(_cf / "cf_read.token").write_text("FAKETOKEN_" + "x" * 30 + "\n"); assert T.run_check("cf-read-token", "o/a", ctx()) is True
+_PL.HOME = _PL_home
 var = lambda v: {"repos/o/a/actions/variables/DEPLOY_ENABLED": (0, {"name": "DEPLOY_ENABLED", "value": v})}   # #815
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("1"))) is True and T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx(var("true"))) is False
 assert T.run_check("variable:DEPLOY_ENABLED=1", "o/a", ctx()) is None                                         # not set / unreadable = stays open
