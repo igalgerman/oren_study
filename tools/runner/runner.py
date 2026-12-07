@@ -1629,7 +1629,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     off = off or off_lane
     issues, _ = gate(issues)
     busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: a running canary in its own slot is no busy lane
-    rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
+    rbusy = remote_count(busy, where, off)
     out, dropped = [], set()
     hold = None
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
@@ -3078,7 +3078,7 @@ def sync_decision(branch, into, dirty, behind):
 
 def dirty_files(status):
     """Pure (#326): the tracked changed paths of `git status --porcelain` (untracked '??' left out)."""
-    return [l[3:].strip() for l in status.splitlines() if l.strip() and not l.startswith("??") and l[3:].strip() != LOCAL_CFG]
+    return [l[3:].strip() for l in status.splitlines() if re.match(r"[ MADRCTU]{2} \S", l) and l[3:].strip() != LOCAL_CFG]     # #2679: only real porcelain rows (stderr warnings merged into the output are no files)
 
 def sync_main(log=None, info=None, checkout=None):
     """Fast-forward the main checkout to origin/main when that is harmless. Returns a message ('' = nothing to say); never raises.
@@ -4557,10 +4557,14 @@ def running_info(issues, busy):
         types[st if st in ("review", "fix") else "express" if "express" in lab.get(n, []) else "new"] += 1
     return {"labels": list(busy), "types": types}
 
+def remote_count(busy, where, off, every=False):
+    """#2679: the ONE count of busy issues on a cloud lane (pass_choice and remote_busy share it); every=True counts local lanes too (#1220)."""
+    return sum((where(b) == "remote" or every) and not off(b) for b in busy)
+
 def remote_busy(busy):
     """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
     #1220: local lanes count too (they burn usage as well; the governor's busy is every lane really running)."""
-    return sum((where_of(b) == "remote" or GOV["fix_inputs"]) and not off_lane(b) for b in busy)
+    return remote_count(busy, where_of, off_lane, GOV["fix_inputs"])
 
 class core_slot:
     """One of the core slot locks (cross-process). While it waits, .runs/<n>/core_wait says so (#277).
@@ -5218,7 +5222,10 @@ def one_pass(fn):
         with ghcache.no_wait():                 # #911: a pass holds the lock: a rate limit ends its call at once, the next pass retries (never a wait inside the lock)
             return fn()
     except Exception as e:                      # #357: a crashed pass leaves one FAILED line, then the traceback as before
-        log_pass_exit(repr(e)); raise
+        log_pass_exit(repr(e))
+        try: notify_pass(1, 0, f"pass: error {e!r}"[:300], NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None)      # #2679: a crashed pass reaches the orchestrator at once (never batched)
+        except Exception: pass
+        raise
     finally: lock.__exit__()
 
 def with_lanes(terms):
