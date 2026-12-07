@@ -148,27 +148,35 @@ function fakeD1() {
     await open();
     const txt = async () => await p.locator('#app').innerText();
     ok('#2760 journal tab: the seven real events show, newest first', await evN() === 7 && /7 מתוך 7 אירועים/.test(await txt()));
-    const names = await p.locator('.ev .hd b').allInnerTexts();
+    const names = await p.locator('.ev .ty bdi').allInnerTexts();
     ok('#2760 journal tab: the stall is visible end to end: open, owner, action, resolved (one id), then the task events', names.join() === 'work_held,worker_up,work_started,incident_resolved,incident_action,incident_owner,incident_open', names.join());
-    const ids = await p.locator('.ev', { hasText: 'incident_' }).evaluateAll(l => [...new Set(l.map(x => /מזהה\s+(\S+)/.exec(x.innerText)[1]))]);
+    const ids = await p.locator('.ev', { hasText: 'incident_' }).evaluateAll(l => [...new Set(l.map(x => x.querySelector('.more div:nth-child(3) bdi').textContent))]);
     ok('#2760 journal tab: the whole stall carries ONE correlation id', ids.length === 1 && /^inc-sos-/.test(ids[0]), ids.join());
     ok('#2760 journal tab: severity is a word, not only a colour; the error shows "שגיאה"', /שגיאה/.test(await p.locator('.ev.error').innerText()));
     ok('#2760 journal tab: requested / cap / actual of an unknown source say "לא ידוע", never 0', /מבוקש\s+לא ידוע\s+·\s+מותר\s+לא ידוע\s+·\s+בפועל\s+לא ידוע/.test(await p.locator('#jlanes').innerText()) && /עובדים: לא ידוע/.test(await p.locator('#jlanes').innerText()));
-    // the filters: time, source, severity, worker, task, event
+    // the filters: time, type, severity, writer (the worker if named, else the writing part)
     const sel = async (f, v) => { await p.selectOption('.jf select[data-f=' + f + ']', v); await p.waitForTimeout(80); };
-    await sel('source', 'sos'); ok('#2760 filter by source', await evN() === 4 && /4 מתוך 7/.test(await txt()));
-    await sel('severity', 'error'); ok('#2760 filter by severity (with the source)', await evN() === 1 && /incident_open/.test(await txt()));
-    await sel('severity', ''); await sel('source', '');
-    await sel('task', '77'); ok('#2760 filter by task', await evN() === 3);
-    await sel('event', 'work_held'); ok('#2760 filter by event (with the task)', await evN() === 1 && /waits for 76/.test(await txt()));
-    await sel('event', ''); await sel('task', '');
+    await sel('writer', 'sos'); ok('#2888 filter by writer (source)', await evN() === 4 && /4 מתוך 7/.test(await txt()));
+    await sel('severity', 'error'); ok('#2888 filter by severity (with the writer)', await evN() === 1 && /incident_open/.test(await txt()));
+    await sel('severity', ''); await sel('writer', '');
+    await sel('event', 'work_held'); ok('#2888 filter by type; the short line shows in the row', await evN() === 1 && /waits for 76/.test(await p.locator('.ev .tx').first().innerText()));
+    await sel('event', '');
     await sel('time', '3600'); ok('#2760 filter by time: nothing in the last hour says so (not "all quiet")', await evN() === 0 && /אין אירועים שמתאימים למסננים/.test(await txt()) && /0 מתוך 7/.test(await txt()));
     await sel('time', '21600'); ok('#2760 filter by time: 6 hours show all seven', await evN() === 7);
     await sel('time', '86400');
-    const wk = await p.locator('.jf select[data-f=worker] option').allInnerTexts();
-    ok('#2760 worker filter: the options come from the data (the one worker that was recorded)', wk.length === 2 && /כל העובדים/.test(wk[0]) && wk[1] === 'cloud-77', wk.join('|'));
-    await sel('worker', 'cloud-77'); ok('#2760 filter by worker: only that worker\'s event shows', await evN() === 1 && /worker_up/.test(await txt()) && /1 מתוך 7/.test(await txt()));
-    await sel('worker', ''); ok('#2760 filter by worker: cleared shows all again', await evN() === 7);
+    const wk = await p.locator('.jf select[data-f=writer] option').allInnerTexts();
+    ok('#2888 writer filter: options come from the data (worker name when given, else source)', /כל הכותבים/.test(wk[0]) && wk.includes('cloud-77') && wk.includes('sos') && wk.includes('runner') && !wk.includes('watchdog'), wk.join('|'));
+    await sel('writer', 'cloud-77'); ok('#2888 filter by writer: only that worker\'s event shows', await evN() === 1 && /worker_up/.test(await txt()) && /1 מתוך 7/.test(await txt()));
+    await sel('writer', ''); ok('#2888 filter by writer: cleared shows all again', await evN() === 7);
+    // #2888 the clean row: time, icon + type, severity (word + glyph), one short line, writer; the rest opens on demand
+    { const r = p.locator('.ev', { hasText: 'incident_open' }).first();
+      const cells = await r.evaluate(x => ({ tm: x.querySelector('.tm').innerText, ty: x.querySelector('.ty').innerText, sv: x.querySelector('.sv').innerText, wr: x.querySelector('.wr').innerText, tx: x.querySelector('.tx').innerText, open: x.open, moreShown: x.querySelector('.more').checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }), lines: x.querySelector('summary').getBoundingClientRect().height }));
+      ok('#2888 row: time (Israel hh:mm), icon + type, severity word + glyph, writer, one short line', /^\d\d:\d\d$/.test(cells.tm) && /🚨\s*incident_open/.test(cells.ty) && /✖\s*שגיאה/.test(cells.sv) && cells.wr === 'sos' && cells.tx.length > 0, JSON.stringify(cells));
+      ok('#2888 row: task, PR, blockers and full text are hidden until opened', !cells.open && !cells.moreShown && cells.lines < 110, JSON.stringify(cells));
+      await r.locator('summary').click(); await p.waitForTimeout(60);
+      ok('#2888 row: opening shows the date, source, task, worker and id; a missing value says "לא ידוע"', await r.evaluate(x => x.open && /מקור\s+sos/.test(x.querySelector('.more').innerText) && /משימה: לא ידוע/.test(x.querySelector('.more').innerText) && /עובד לא ידוע/.test(x.querySelector('.more').innerText)));
+      await r.locator('summary').click(); }
+    ok('#2888 row: a missing short line shows "אין תיאור", never 0 or a guess', /אין תיאור/.test(await txt()) && !/\b0\b שגיאה/.test(await txt()));
     // the forecast: its own dashed section, apart from the events
     const fc = p.locator('#jfc');
     ok('#2760 forecast: its own section, labelled a forecast that is not an event and not kept in the journal', await fc.count() === 1 && /תחזית ל-24 השעות הבאות/.test(await fc.innerText()) && /לא אירועים: היא לא נשמרת ביומן/.test(await fc.innerText()) && await p.locator('.ev #jfc, #jfc .ev').count() === 0);
@@ -177,8 +185,8 @@ function fakeD1() {
     ok('#2760 forecast: an ETA the scheduler does not have is shown as unknown with its reason', /צפי:\s+לא ידוע\s+\(no speed measured yet\)/.test(ft), ft);
     ok('#2760 forecast: the next nightly retro is a scheduled window', /סיכום לילי:\s+\d\d:\d\d/.test(ft));
     ok('#2760 journal tab: read-only (no input, textarea, form or button in the page), RTL, no sideways scroll', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0 && await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
-    ok('#2760 journal tab: a filter survives the auto-refresh redraw', await (async () => { await sel('source', 'runner'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('.jf select[data-f=source]').inputValue()) === 'runner' && await evN() === 2; })());
-    await snap('journal');
+    ok('#2760 journal tab: a filter survives the auto-refresh redraw', await (async () => { await sel('writer', 'runner'); await p.evaluate(() => load()); await p.waitForTimeout(250); return (await p.locator('.jf select[data-f=writer]').inputValue()) === 'runner' && await evN() === 2; })());
+    await sel('writer', ''); await p.evaluate(() => document.querySelector('.ev').scrollIntoView()); await snap('journal');
     // stale and unknown are shown as such
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 45 * 6e4); await open();
     ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
