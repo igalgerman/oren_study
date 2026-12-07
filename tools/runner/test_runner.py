@@ -2080,6 +2080,10 @@ assert "VERDICT" in _calls[-1] and "70" in _calls[-1]
 assert r.cloud_job(7, "fix", "FIX a; b", pr_for=lambda n: (70, "claude/x"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}) == "started u"
 assert "FIX a; b" in _calls[-1] and "claude/x" in _calls[-1]
 assert r.cloud_job(7, "review", "", pr_for=lambda n: (None, None), start=None) == "no open PR for #7"
+# #2668: --cloud-fix respects the lane cap; the refusal says so and nothing starts (P0 / express are let through by the cap check itself)
+_n = len(_calls)
+assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (False, "over the cap: working 4, allowed 2")).startswith("refused: over the cap") and len(_calls) == _n
+assert r.cloud_job(8, "fix", "FIX a; b", pr_for=lambda n: (80, "claude/y"), start=lambda n, t, cwd: _calls.append(t) or {"ok": True, "url": "u"}, fix_cap=lambda n: (True, "")) == "started u"
 _orch = (r.ROOT / "ORCHESTRATOR.md").read_text(encoding="utf-8")
 assert "--cloud-review" in _orch and "--cloud-fix" in _orch and "read-only lookups" in _orch
 print("ok #289 orchestrator reviews/fixes in the cloud")

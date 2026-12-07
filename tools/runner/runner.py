@@ -3706,7 +3706,17 @@ def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, po
     if st["state"] == "timeout": return f"RESULT: STUCK cloud resolve silent for {timeout_s // 60} min"
     return st["line"]
 
-def cloud_job(n, kind, text="", pr_for=None, start=None):
+def cloud_fix_cap(n):
+    """#2668: the lane cap for `--cloud-fix`: reads the issue's labels and the governor file; any read error lets the fix go (a fix never waits on a broken read)."""
+    try:
+        import lane_count
+        rc, out = gh("issue", "view", str(n), "--json", "labels")
+        labels = [l["name"] for l in json.loads(out).get("labels", [])] if rc == 0 else []
+        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        return lane_count.fix_room(RUNS, n, time.time(), labels, gv)
+    except Exception: return True, ""
+
+def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None):
     """#289 (ORCHESTRATOR.md): the orchestrator's review / fix of issue n's PR as a cloud session, never a local sub-agent.
     kind review -> the cloud reviewer prompt (#134); fix -> the cloud fix prompt with the points in text. -> one line."""
     try: pr, br = (pr_for or (lambda k: remote.pr_for(k, run=run)))(n)
@@ -3717,6 +3727,9 @@ def cloud_job(n, kind, text="", pr_for=None, start=None):
         text, why = fix_points(text, None if given else failing_check_points(pr), latest="" if given else latest_fix_verdict(pr))
         if not text: return f"refused: {why}"
     task = remote_review_prompt(n, pr) if kind == "review" else remote_fix_prompt(n, text, br)
+    if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
+        ok, why = fix_cap(n)
+        if not ok: return f"refused: {why}"
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
         ok, why = fix_lock(n, pr, "cloud-fix by hand")[0]()
         if not ok: return f"refused: {why}"
@@ -5044,7 +5057,7 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)
-        print(cloud_job(int(args[0].lstrip("#")), "fix" if fix is not None else "review", fix or "")); return 0
+        print(cloud_job(int(args[0].lstrip("#")), "fix" if fix is not None else "review", fix or "", fix_cap=cloud_fix_cap)); return 0
     if USE_HERDR and not TERM:        # started from run.cmd / a shell: re-launch inside a herdr terminal and return at once
         return launch_self()
     if "--lanes" in sys.argv:         # #289: the ONE poller for every cloud lane (window `lanes`)

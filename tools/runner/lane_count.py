@@ -9,12 +9,41 @@ from pathlib import Path
 UNDER_S = 600                     # N < M with ready work this long = warn
 RAISE_EVERY_S = 1800              # a standing warning is re-raised this often until it clears
 
-def working(issues, off_lane=None, canary_slot=False):
+FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
+
+def fix_rounds(runs, now, limit_s=FIX_LOCK_S):
+    """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label)."""
+    out = set()
+    try:
+        for f in (Path(runs) / "fixlock").glob("*.json"):
+            try:
+                at = float(json.loads(f.read_text(encoding="utf-8")).get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
+            except (OSError, ValueError): continue
+            if now - at <= limit_s: out.add(n)
+    except OSError: pass
+    return out
+
+def finished(runs, n):
+    """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
+    the lane is over, the label may lag behind (merged PR, runner waiting). Never raises."""
+    runs = Path(runs)
+    try:
+        if (runs / f"stage-{n}").read_text(encoding="utf-8").strip() in ("review", "fix"): return False
+    except OSError: pass
+    try:
+        res = [l.strip() for l in (runs / str(n) / "worker1.out").read_text(encoding="utf-8", errors="replace").splitlines() if l.strip().startswith("RESULT:")]
+    except OSError: return False
+    return bool(res) and res[-1].startswith(("RESULT: DONE", "RESULT: STUCK"))
+
+def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None):
     """-> sorted numbers of the lanes really working, by the runner's own rule (#2597 review): in-progress (local and cloud), not `manual`, not the canary
-    when it has its own slot (#910), not a run that holds no lane (`off_lane(n)`: waits for a core slot, sits past review PASS, API-credit review)."""
-    off = off_lane or (lambda n: False)
-    return sorted(i["number"] for i in issues or [] if "in-progress" in i["labels"] and "manual" not in i["labels"]
-                  and not (canary_slot and "canary" in i["labels"]) and not off(i["number"]))
+    when it has its own slot (#910), not a run that holds no lane (`off_lane(n)`: waits for a core slot, sits past review PASS, API-credit review).
+    #2668: `extra` = issues with a live cloud fix round: counted even without the label and even off lane (the fix holds a lane again); `finished(n)` = the worker's
+    RESULT line is out: no lane."""
+    off, fin = off_lane or (lambda n: False), finished or (lambda n: False)
+    extra = set(extra or ())
+    return sorted(i["number"] for i in issues or [] if "manual" not in i["labels"] and not (canary_slot and "canary" in i["labels"])
+                  and (i["number"] in extra or ("in-progress" in i["labels"] and not off(i["number"]) and not fin(i["number"]))))
 
 def split(issues, nums):
     """#2614: (local, cloud) counts of the working lanes; a cloud worker is an issue labelled `cloud` (remote.py's own marker)."""
@@ -108,7 +137,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         write_working(runs, now)
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
     else:
-        nums, rd = working(issues, off_lane, canary_slot), ready(issues)
+        nums, rd = working(issues, off_lane, canary_slot, fix_rounds(runs, now), lambda n: finished(runs, n)), ready(issues)
         ex = express_extra(issues, nums, express_limit)
         why = factor(gv, rd, True)
         loc, cl = split(issues, nums); write_working(runs, now, nums, loc, cl)
@@ -121,3 +150,13 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
             S["raised"] = now; alarm("LANES-COUNT", "lanes", "STILL " + f"{state_line(nums, m, ex)}; limiting factor {why}")
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
+
+def fix_room(runs, n, now, labels, gv, express_label=("express", "P0")):
+    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 / express issue and an
+    issue that already holds a lane always go; a stale or unknown count never blocks; otherwise working must be below allowed (stop = 0), else it says plainly it waits."""
+    if set(labels or []) & set(express_label): return True, ""
+    r = read_working(runs, now)
+    if not r or n in r.get("labels", []): return True, ""
+    m = allowed_of(gv or {})
+    if r["n"] >= m: return False, f"over the cap: working {r['n']}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
+    return True, ""
