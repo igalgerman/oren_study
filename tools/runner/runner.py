@@ -1088,12 +1088,16 @@ def resolve_cwd(repo):
 LOCAL_LANES = int(CFG.get("local_lanes", 1))
 REMOTE_LANES = int(CFG.get("remote_lanes", 0))
 
+def gov_is_stop(gv, now=None):
+    """#2594: ONE check for 'the governor says STOP now': stop set, fresh (< 15 min), and the 5h reset not passed (#269, #450). Pure."""
+    now = time.time() if now is None else now
+    return bool(gv["stop"]) and now - gv["at"] < 15 * 60 and not (gv.get("reset") and gv["reset"] <= now)
+
 def total_lanes():
     """#133: lanes in total = local + remote (replaces max_parallel). #239: remote = the governor's last count (.runs/governor.json, < 15 min old)."""
     try:
         gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
-        stop = gv["stop"] and not (gv.get("reset") and gv["reset"] <= time.time())   # #269: a stop from before the 5h reset is over
-        if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if stop else int(gv["lanes"]))
+        if time.time() - gv["at"] < 15 * 60: return LOCAL_LANES + (0 if gov_is_stop(gv) else int(gv["lanes"]))   # #269: a stop from before the 5h reset is over
         if night_zero_held(gv, time.time()): return LOCAL_LANES      # #1491: alarm text '(N lanes)' only: a stale night 0 is still 0, not the floor (the lane gate is governor_now)
     except Exception: pass
     return LOCAL_LANES + (GOV_FIX_FLOOR() if GOV["fix_inputs"] else REMOTE_LANES)
@@ -4533,6 +4537,10 @@ def process(issue, where="local"):
     if fast_ok(issue.get("labels", [])):
         try:
             out = fast_path.finish(issue["number"], res, issue["labels"], MAIN_CHECKOUT, fast_files(issue["number"]))
+            if "owner-now" in issue["labels"]:      # #2655: the owner worker's end: end log line + tab closed (finish already ran: not twice)
+                import owner_task
+                pr = remote.find_pr(issue["number"], state="all", fields="number") or {}
+                owner_task.end(issue["number"], res, f"#{pr['number']}" if pr.get("number") else None, where, issue.get("title", ""), now(), issue["labels"], MAIN_CHECKOUT, finish=lambda *a: out)
             if out in ("reverted", "revert-failed"): tell_orchestrator(f"FAST PATH #{issue['number']}: check failed, live change {out}" + (" (revert FAILED: look at the main checkout)" if out == "revert-failed" else ""))
         except Exception as e: log_line(f"#{issue['number']}: fast path finish failed: {e}")
     return res
@@ -4793,7 +4801,7 @@ def process_locked(issue, where="local"):
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
-            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
+            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)

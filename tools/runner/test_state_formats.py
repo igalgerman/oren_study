@@ -71,6 +71,9 @@ def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notic
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
 def _handoff(): m("handoff").request_refresh(RUNS / "handoff.json", "orchestrator", NOW)
+def _owner_task():
+    O = m("owner_task"); O.state_line(O._load(RUNS).get("workers") or [])          # startup line / board read it as-is
+    O.governor_tick(NOW, {}, [], runs=RUNS, alarm=lambda *a, **k: None)          # the watchdog tick reads the old state, then rewrites it
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 STATE_FILES = {
@@ -216,6 +219,7 @@ STATE_FILES = {
     "sos.json": lambda: m("sos").tick(NOW, __import__("types").SimpleNamespace(lanes=0, ready=1, starts=[], poller=None, code=None, kill=lambda p: None, restart=lambda p: None, send=lambda t: 0, log=lambda t: None), RUNS / "sos.json"),
     "sos_starts.json": lambda: m("sos").starts(RUNS),
     "review_log.jsonl": _review_log,
+    "owner_task.json": _owner_task,
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
@@ -241,7 +245,7 @@ GAP = {}         # #2566: every state file has a reader call; a new file with no
 GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
-       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json .meta.json wait.json rename_backup.json")
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 

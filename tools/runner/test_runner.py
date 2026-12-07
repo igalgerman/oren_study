@@ -2,6 +2,7 @@
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import fakegh; fakegh.install()   # #1161: never the real gh
+import json
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
@@ -1675,7 +1676,6 @@ assert _s.count("merged_elsewhere(n, res, since=started)") == 2 and "isinstance(
 assert r.pr_issues("Fixes #2002\nFixes #1983\nFixes #1841\nFixes " + r.REPO + "#2004") == [2002, 1983, 1841, 2004]
 print("ok #1841 merged batch re-run is done")
 # #248: watchdog backstop: reap run windows of closed issues, escalate stuck runs
-import json
 _rt = [{"name": f"run-{n}", "state": "live", "address": f"a{n}"} for n in (1, 2, 3, 4)] + [{"name": "run-pass-9", "state": "live", "address": "ap"}, {"name": "run-5", "state": "finished", "address": "a5"}]
 _cs = {1: 1000.0, 2: 1000.0 + 590, 3: 1000.0, 5: 1000.0}                       # 1 old, 2 inside grace, 3 lock holder, 4 open, 5 finished window
 assert W.reap_runs(_rt, _cs, 1000.0 + 600, lock_holder=3) == [("a1", 1)], W.reap_runs(_rt, _cs, 1600.0, 3)
@@ -1732,7 +1732,6 @@ assert _told5 == [] and _json.loads((W.R.RUNS / "stuck_lanes.json").read_text(en
 W.tell, W.run_mtime, W.R.gh = _sv[:3]; W._stuck.clear(); W._stuck.update(_sv[3])
 print("ok requeued run dropped from stuck lanes (#521)")
 # #135: a cloud QUESTION parks the issue (lane freed, owner asked); the owner's answer resumes the same session
-import json
 _saved = {k: getattr(r, k) for k in ("gh", "set_labels", "tell_orchestrator")}
 _lab, _gh, _told = [], [], []
 r.gh = lambda *a, **k: (_gh.append(a), (0, ""))[1]
@@ -1921,7 +1920,6 @@ try:
 finally:
     for k, v in _saved.items(): setattr(r, k, v)
 print("ok #357 early pass exits are logged")
-import json
 # #652 (owner 27 Nov): close on merge + deploy; the #453 'Refs #n + later' rule is gone
 for _p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):          # worker: Fixes/Closes, no later / Due: / Refs
     assert "Refs #7" not in _p and "`later`" not in _p and "Due:" not in _p and "#453" not in _p, _p
@@ -1930,6 +1928,12 @@ for _p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):                
     assert "#453" not in _p and "Refs #" not in _p and "`later`" not in _p and "live check" not in _p, _p
 assert not hasattr(r, "live_hint") and not hasattr(r, "live_rule")
 assert r.remote.fixes("Fixes #7", 7) and not r.remote.fixes("Fixes #70", 7)
+import doublework as _dw   # #2594: one closing-keyword regex, one governor STOP check
+assert r.remote.fixes("Resolved #7", 7) and _dw.closed_issues("Resolved #7", "o/r") == [7]
+_n = __import__("time").time(); _gv = {"stop": True, "at": _n - 60}
+assert r.gov_is_stop(_gv, _n) and not r.gov_is_stop({**_gv, "reset": _n - 1}, _n) and not r.gov_is_stop({**_gv, "at": _n - 1000}, _n) and not r.gov_is_stop({**_gv, "stop": False}, _n)
+import canary as _cn
+assert _cn.gov_stop.__code__.co_names.count("gov_is_stop") == 1
 _saved = {k: getattr(r, k) for k in ("gh", "tell_orchestrator")}
 try:                                                                                   # the DONE step with a fake gh: always closes
     _calls = []

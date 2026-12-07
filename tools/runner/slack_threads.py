@@ -79,7 +79,8 @@ class DotLink:
     def _send(self, rid, text, tries=1, lines=None):
         """#2626 post `REQ id: text` as numbered parts (each <= the post cap, none cut), read every part back, keep the verdict and log it."""
         import dot_protocol as P, dot_delivery as DD
-        lines = lines or P.split_parts(f"REQ {rid}: {text}", head=f"REQ {rid}:")
+        import dot_noise
+        lines = lines or dot_noise.cap_post(text, rid)      # #2641 the Dot cap: ~200 characters after the REQ id, split into numbered parts, read back whole
         tss = [self.post(self.channel, l) for l in lines]
         now = self.clock(); self.log(f"out dot posted ts={tss[0]} id={rid}")      # #1963 the id lets a live check follow THIS request
         try: v = self.verify(self.channel, tss, lines)
@@ -88,7 +89,9 @@ class DotLink:
         d = self.deliv.setdefault(rid, {"at": now, "lines": lines}); d.update(status="FOUND" if ok else ("POSTED" if not v else "NOT VERIFIED"), tries=tries, last=now, ts=tss[0], why="" if ok else (v or "no read-back configured"))      # POSTED = no read-back configured: never retried, never alarmed
         if ok: d.pop("lines", None)
         else: d["lines"] = lines
-        self.pending[rid] = {"ts": tss[0], "at": self.pending.get(rid, {}).get("at", now)}
+        import dot_noise
+        if dot_noise.is_status_post(text) or d.get("status_kind"): d["status_kind"] = True      # #2641 a status post expects no ROY ACK: not tracked, no alarm
+        else: self.pending[rid] = {"ts": tss[0], "at": self.pending.get(rid, {}).get("at", now)}
         DD.log(rid, d["status"], tries, now); self.log(f"out dot {d['status']} id={rid} tries={tries}")
     def _deliv_check(self):
         """#2626 a post that is not read back: posted once more after RETRY_S; still not read back = ONE alarm (Slack + dot), logged FAILED."""

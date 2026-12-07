@@ -158,6 +158,9 @@ def live_state(cache=None, gh=_gh, runs=None):
         for i in iss:
             for lb in i.get("labels") or [{"name": "(none)"}]: by[lb["name"]] = by.get(lb["name"], 0) + 1
         L.append(f"open issues: {len(iss)} (" + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])[:8]) + ")")
+    try:      # #2654: the owner workers (#2649): one line, from the state the watchdog keeps (owner_task.json)
+        import owner_task; L.append(owner_task.state_line(owner_task._load(runs).get("workers") or []))
+    except Exception: L.append("owner workers: unknown")
     try:
         import three_repos; L.append(three_repos.one_line(three_repos.live_rows(c, gh)))   # #2011: the repo move, status read live from its issues
     except Exception: L.append("three repos: unknown (skill three-repos)")

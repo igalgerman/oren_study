@@ -144,7 +144,7 @@ def gov_stop():
     """#450: the governor says STOP now (.runs/governor.json, fresh, the 5h reset not passed) -> the canary cannot start."""
     try:
         gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
-        return bool(gv["stop"]) and time.time() - gv["at"] < 15 * 60 and not (gv.get("reset") and gv["reset"] <= time.time())
+        return R.gov_is_stop(gv)   # #2594: the runner's check, shared
     except Exception: return False
 
 def _say(text):
