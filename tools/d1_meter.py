@@ -10,7 +10,7 @@ HOME = Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
 TOKEN_FILE = "cf_read.token"
 URL = "https://api.cloudflare.com/client/v4/graphql"
 QUERY = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
-         "d1AnalyticsAdaptiveGroups(limit:1000,filter:{datetimeGt:$s,datetimeLt:$e}){sum{rowsRead rowsWritten}}}}}")
+         "d1AnalyticsAdaptiveGroups(limit:1000,filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){sum{rowsRead rowsWritten}}}}}")
 
 def read_token(home=None):
     try: return (Path(home or HOME) / TOKEN_FILE).read_text(encoding="utf-8").strip()
