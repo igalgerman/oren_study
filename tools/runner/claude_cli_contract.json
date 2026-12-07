@@ -1,0 +1,13 @@
+{
+  "_doc": "#2659: recorded `claude --help` contract for the cloud start/send commands (claude 2.1.337). test_cloud_contract.py checks the args remote.py builds against it. A start-command change that needs a new flag updates this file in the same PR.",
+  "cli_version": "2.1.337",
+  "flags": {
+    "--cloud": {"takes": "value", "note": "[description|session_id|url]: the prompt is ONLY its argument; stdin/file is refused ('--cloud requires a description', #2575)"},
+    "--model": {"takes": "value"},
+    "--effort": {"takes": "value", "values": ["low", "medium", "high", "xhigh", "max"]},
+    "--permission-mode": {"takes": "value", "values": ["acceptEdits", "auto", "bypassPermissions", "default", "dontAsk", "plan"]},
+    "-p": {"takes": "none"},
+    "--output-format": {"takes": "value", "values": ["text", "json", "stream-json"]}
+  },
+  "prompt": {"form": "argument", "stdin": false, "file_redirect": false}
+}
