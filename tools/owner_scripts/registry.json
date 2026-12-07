@@ -257,6 +257,14 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-06T19:30:00Z"
+  },
+  {
+   "id": "2456",
+   "file": "2456_skill_build_session.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-07T05:50:00Z"
   }
  ]
 }
