@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner script (#2785): turn the family devices switch on (meta fam_enforce, see oren2/cf/tools/fam_part.js, #1614). Agents never run it.
+"""Owner script (#2785): turn the family devices switch on (meta fam_enforce, see fam_part.js in the game repo, #1614). Agents never run it.
 ON means: only connected parent devices read or write the family save, the play log and the sync reports. It is REFUSED while no parent device is connected (table famdev empty).
   --check   = dry run: only READS (the switch, fam_enforce_at, the NUMBER of connected devices); changes NOTHING (no database row, no file) and prints what it would do.
   (none)    = back up the previous values (a small json in <private folder>/backups/2785_fam_switch/, no secret, no save content), then switch on.
