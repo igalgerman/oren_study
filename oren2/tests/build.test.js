@@ -165,6 +165,14 @@ const shots = !!process.env.SHOTS;
       O.mergeIn({ t: T0 - 1e6, bw: { a: { meadow: { '1,1': 'stone' } }, seen: [], first: 1 } }); const older = JSON.stringify(O.save.bw.a);
       O.mergeIn({ t: T0 + 1e6, bw: { a: { meadow: { '2,2': 'glass' } }, seen: ['glass'], first: 1 } }); return { older, newer: JSON.stringify(O.save.bw.a) }; });
     ok('bw: an older copy does not overwrite, a newer copy wins (mergeIn)', /0,0/.test(m.older) && !/1,1/.test(m.older) && /2,2/.test(m.newer) && !/0,0/.test(m.newer), JSON.stringify(m));
+    // #2728 two devices: the parent's reply (it.r) on one copy survives the family-save merge from the other copy, in both directions
+    const rj = await p.evaluate(() => { const O = window.OREN; O.save.set = O.save.set || {}; O.save.set.show = [{ i: 'zz1', t: 1, k: 'art', p: 'x' }]; O.persist(); const T0 = Date.now();
+      /* the parent's phone answered with a heart; its (newer) set copy holds the same creation with r */
+      O.mergeIn({ t: T0 + 1e6, setT: T0 + 1e6, set: { show: [{ i: 'zz1', t: 1, k: 'art', p: 'x', r: 'h' }] } }); const gotR = (O.save.set.show.find(x => x.i === 'zz1') || {}).r;
+      /* the kid's device (older copy, no r) arrives after: the answer stays, nothing is doubled */
+      O.mergeIn({ t: T0 - 1e6, setT: T0 - 1e6, set: { show: [{ i: 'zz1', t: 1, k: 'art', p: 'x' }, { i: 'zz2', t: 2, k: 'art', p: 'y' }] } }); const L = O.save.set.show;
+      return { gotR, keepR: (L.find(x => x.i === 'zz1') || {}).r, n: L.length, has2: !!L.find(x => x.i === 'zz2') }; });
+    ok('#2728 set.show: the parent reply r survives the family-save merge in both directions, no creation doubled', rj.gotR === 'h' && rj.keepR === 'h' && rj.n === 2 && rj.has2, JSON.stringify(rj));
     // kid text: every spoken line has nikud
     const sl = await p.evaluate(() => window.BW.speakList());
     ok('speakList: block names, area names, cards, hints (all with nikud)', sl.length >= 30 && sl.every(s => NIK.test(s)) && sl.some(s => /זְכוּכִית/.test(s)) && sl.some(s => /חֲסֵרִים יַהֲלוֹמִים/.test(s)), sl.filter(s => !NIK.test(s)).join(' | '));
