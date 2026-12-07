@@ -951,7 +951,10 @@ def alarm_tick():
     new, _alarm["sent"], fin2 = pick_alarms(al, _alarm["sent"], fin, _alarm.get("finish", (0, 0)), now)
     if fin2 != fin: save_finish_state(fin2)
     if new:
-        alarm("IDLE", "lanes", "IDLE ALARM (watchdog): " + " · ".join(new))
+        kinds = dict((a[1], a[0]) for a in al if isinstance(a, tuple))
+        for t in new:       # #2748: one alarm per kind (its own key), so an earlier stuck-PR alarm never hides a free-lanes alarm
+            k = kinds.get(t, "lanes")
+            alarm("IDLE-FREE" if k == "free" else "IDLE", k, "IDLE ALARM (watchdog): " + t)
         push_idle_slack(new)
 
 def push_idle_slack(new, post=None):
