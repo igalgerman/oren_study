@@ -273,6 +273,10 @@ def daily_line(ms, st, now, d):
         if a is not None: parts.append(f"{id} {name}: {a:.1f}{unit}" + (f" (אתמול {b:.1f}{unit})" if b is not None else ""))
     fx = [f for f in st.get("fixed") or [] if now - f["ts"] < DAY]
     parts.append(f"תוקנו לבד: {len(fx)}" + (" (" + ", ".join(f"{f['id']} {f.get('action')}" for f in fx[-5:]) + ")" if fx else ""))
+    try:      # #2654: the owner workers' daily and weekly usage (owner_task.py keeps the line), numbers only
+        import owner_task; ul = owner_task._load(owner_task.RUNS).get("usage_line")
+        if ul: parts.append(ul)
+    except Exception: pass
     reds = sorted(k for k, m in real.items() if m["c"] == "r")
     parts.append("אדום עכשיו: " + (", ".join(reds) if reds else "אין"))
     try:
