@@ -1,7 +1,7 @@
 """#904 merge-OK for Tier R PRs: no review/green -> no item; tap -> gate open -> merge with the head; head moved -> refused; no tap -> never merged.
 Fake gh / fake owner gate. Run: python3 tools/runner/test_merge_ok.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import json, re, sys
+import json, re, sys, tempfile
 import trust
 _login = trust.login   # fixtures: answer records / ANSWERED come from the App bot, the rest from the owner (like test_owner_q.py)
 trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
@@ -142,6 +142,18 @@ ics = {5: [rec(k1, M.OK)]}
 assert M.gate_state(7, H1, [5], read=lambda n: (ics[n], [q1])) == "open"
 assert M.gate_state(7, H2, [5], read=lambda n: (ics[n], [q1, q2])) == "closed"
 assert M.gate_state(7, H1, [5], read=lambda n: (None, None)) == "error"
+# #2780: gate_state reads the same local chat record as owner_q.merge_state (the GitHub record may still be queued)
+from pathlib import Path
+_cs = OQ.CHAT_STATE; OQ.CHAT_STATE = Path(tempfile.mkdtemp(prefix="lc-")) / "qwin_chat.json"
+def loc(rec_): OQ.CHAT_STATE.write_text(json.dumps(rec_), encoding="utf-8")
+rd = lambda qs: (lambda n: ([], qs))
+loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "open", "local chat OK opens the gate"
+loc({k1: {"answer": M.LATER, "final": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "not now"
+loc({k1: {"answer": M.OK, "final": True, "undo": True}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "undone"
+loc({k1: {"answer": M.OK, "final": False}}); assert M.gate_state(7, H1, [5], read=rd([q1])) == "closed", "not final"
+loc({k1: {"answer": M.OK, "final": True}}); assert M.gate_state(7, H2, [5], read=rd([q1, q2])) == "closed", "another head's question"
+assert M.gate_state(7, H1, [6], read=rd([q1])) == "closed", "another issue's question"
+OQ.CHAT_STATE = _cs
 
 # merge.py: merges only with --match-head-commit <the head the gate was checked for>; the labels are never edited
 R.MERGE_OK = lambda pr, head, issues: "open" if head == H1 else "closed"
