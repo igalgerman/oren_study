@@ -70,7 +70,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('#995 every played (green) level starts again with one real tap: it is a button, it leaves home and its name is spoken first',res.every(x=>x.tap&&x.role==='button'&&x.tab===0&&x.left&&x.named),JSON.stringify(res));
   ok('#995 the replays cover a mission, a math level and the fallback',res[0].rp&&res[0].rp.id&&res[3].rp&&res[3].rp.id&&res[4].rp&&res[4].rp.lv,JSON.stringify(res.map(x=>x.rp)));
   ok('#995 a FINISHED replay never moves or loses the progress: story chapter and scene, the day\'s path and what is done stay the same (only a real-world mission it earned may join), the map shows the same levels, no path step is started',res.every(x=>x.fin&&x.notStep&&x.same&&x.map),JSON.stringify(res));
-  ok('#995 the level being played now (glowing) is not a replay button',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('role')==='img'));}
+  ok('#995 #2845 the level being played now (glowing) is not a replay button: its tap is the big play (aria-current kept)',await p.evaluate(()=>document.querySelector('#sHome .lmap .lvl.cur').getAttribute('aria-current')==='step'));}
  // --- #996 ahead of the glowing level: the next level is locked (grey, says why when tapped, never starts), the goal at the top shows where the story ends;
  // the next level opens when the missions of the level are done (a new day alone does not open it) ---
  {const ahead=()=>p.evaluate(()=>{const q=s=>[...document.querySelectorAll('#sHome '+s)],y=e=>e?e.getBoundingClientRect().top:-1,O=window.OREN,T=window.TAL;
@@ -88,6 +88,11 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    ok('#996 a tap on the locked level: the friend says why (the level name + it opens when the missions are done), nothing starts, nothing changes, still on home',a1.bub===want&&/\S/.test(want)&&a1.homeShown&&a1.st===undefined&&a1.mix===a0.mix&&a1.daily===a0.daily&&a1.lock==='5'&&a1.wrong===0,JSON.stringify(a1)+' want '+want);
    await p.locator('#sHome .lmap .lgoal').click({timeout:5000});await sleep(400);const a2=await ahead();
    ok('#996 a tap on the goal says where the story ends, nothing starts',a2.bub===await p.evaluate(()=>window.STORYMIX.goalSay())&&a2.homeShown&&a2.st===undefined&&a2.mix===a0.mix&&a2.daily===a0.daily,JSON.stringify(a2));
+   ok('#2845 the glowing level is a button; the start-of-day bubble no longer asks a question; the lock line speaks of this level',await p.evaluate(()=>{const c=document.querySelector('#sHome .lmap .lvl.cur'),b=document.querySelector('#sHome .hbub2');return !!c&&c.getAttribute('role')==='button'&&c.tabIndex===0&&!(b&&/מָה בָּא לְךָ/.test(b.textContent))&&/הַשָּׁלָב הַזֶּה/.test(window.STORYMIX.lockSay(5));}));
+   await p.evaluate(()=>{window.__goHit=0;const g=document.querySelector('#sHome [data-act="go"]');const o=g.onclick;g.onclick=e=>{window.__goHit++;};});
+   await p.locator('#sHome .lmap .lvl.cur').click({timeout:5000});await sleep(200);
+   ok('#2845 a tap on the glowing node does what the big play does',await p.evaluate(()=>window.__goHit===1));
+   ok('#2845 the effects canvas is hidden on the parent panel and back on home',await p.evaluate(()=>{const O=window.OREN,cv=document.getElementById('fx');O.setScreen('sPar','valley',()=>{});const a=cv.style.visibility;O.setScreen('sHome','meadow');return a==='hidden'&&cv.style.visibility==='';}));
    // fake date: yesterday's path is gone, a new day starts; the level of the story is still not finished, so the next level stays locked
    await p.evaluate(()=>{const O=window.OREN,T=window.TAL;T.dailyEnsure();T.S().daily.d='2000-01-01';O.persist();});await home();await sleep(300);const a3=await ahead();
    ok('#996 a new day alone does not open the next level (fake date: the story is where it was)',a3.cur==='4'&&a3.lock==='5'&&a3.mix===a0.mix&&await p.evaluate(()=>window.TAL.S().daily.d===window.OREN.today()),JSON.stringify(a3));

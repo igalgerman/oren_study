@@ -244,7 +244,7 @@ assert not (runner.RUNS / "credit-review.lock").exists()                        
 
 # the review round tries the lane first and only then the normal reviewer (the old path stays reachable)
 src = (here / "runner.py").read_text(encoding="utf-8")
-assert src.index("api_review(n, pr, red, plan[") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
+assert src.index("api_review(n, pr, rred, plan[") < src.index("elif where == \"remote\":                  # #134: the reviewer is a cloud session too")
 # the reviewer prompt is the same task, only the comment is posted by the runner; same colours and gates
 p = runner.api_review_prompt(1460, 5, "")
 assert "VERDICT:" in p and "`python3 tools/runner/owner_q.py gate #1460`" in p and "post nothing" in p and runner.review_colours("") in p
@@ -261,7 +261,7 @@ runner.RUNS = Path(runs()); runner.run = lambda cmd, **k: (1, "boom") if cmd[:3]
 assert runner.api_review(1463, 8, "", "opus", "high", d, lg, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD))) is None
 assert "failed" in lg.read_text(encoding="utf-8")
 # the plan is computed before the API lane in the review round
-assert src.index('plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511') < src.index("api_review(n, pr, red, plan[")
+assert src.index('plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511') < src.index("api_review(n, pr, rred, plan[")
 # the expiry alert tells the owner to change the config date too
 assert "key_expires" in A.ALERT and "by itself" not in A.ALERT
 
