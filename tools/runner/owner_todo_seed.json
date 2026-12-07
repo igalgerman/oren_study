@@ -489,5 +489,18 @@
  ],
  "check": "app-key-present",
  "kind": "step"
+},
+{
+ "slug": "fam-switch-on",
+ "project": "game",
+ "issue": 2785,
+ "title_he": "להפעיל את מתג מכשירי המשפחה (אחרי שמכשיר הורה מחובר)",
+ "steps_he": [
+  "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2785_fam_switch.py --check",
+  "אם כתוב שיש מכשיר מחובר: להריץ בלי --check (ביטול: עם --off)",
+  "בדיקה: ה-check מדפיס ON; ללחוץ עשיתי"
+ ],
+ "check": "fam-switch-on",
+ "kind": "step"
 }
 ]
