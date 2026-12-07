@@ -4624,8 +4624,23 @@ def fast_files(n):
         return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
     except Exception: return []
 
+def start_waits(issue):
+    """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
+    a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
+    the labels stay ready-for-agent, so the next pass starts it by itself once the blockers close (select(), same rule). An issue that already has its PR resumes.
+    -> '' (start) or the WAITING result text."""
+    n = issue["number"]
+    bl = [b for b in dict.fromkeys(blockers(issue.get("body"))) if b != n and blocker_open(b)]
+    if not bl or find_pr(n): return ""
+    set_labels(n, remove=["in-progress"])
+    txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
+    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
+    return "WAITING: " + txt
+
 def process(issue, where="local"):
     """#2596: process_one + the fast path's end step: DONE = merged, BLOCKED = the check failed -> the live local commits are reverted (fast_path.finish), ONE log line."""
+    wait = start_waits(issue)
+    if wait: return wait
     res = process_one(issue, where)
     if fast_ok(issue.get("labels", [])):
         try:
