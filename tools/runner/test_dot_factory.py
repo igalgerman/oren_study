@@ -93,9 +93,9 @@ br.handle(msg(f"ROY NACK {tid} cannot reach the page", ts="b.1"))
 assert acks_of(br)[tid]["state"] == "nacked", "ROY NACK marks it nacked"
 assert any(s[1].startswith("[for orchestrator]") and "cannot reach the page" in s[1] and "untrusted" in s[1] for s in out.sent), "nack reason reaches the requester as data"
 now[0] += 300; br.factory.idle(); assert not noack(out) and len([p for p in out.posted if "FACTORY TASK" in p[1]]) == 1, "nacked: no repost"
-# a wrong sender or a thread reply never acks
+# a wrong sender never acks (#2701: a thread reply FROM the dot does, test_dot_nack_thread.py)
 br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "who acks", "inspector")
-br.handle(msg(f"ROY ACK {tid}", user=OTHER, ts="c.1")); br.handle(msg(f"ROY ACK {tid}", thread_ts="1.0", ts="c.2"))
+br.handle(msg(f"ROY ACK {tid}", user=OTHER, ts="c.1")); br.handle(msg(f"ROY ACK {tid}", user=OTHER, thread_ts="1.0", ts="c.2"))
 assert acks_of(br)[tid]["state"] == "sent", "only the verified dot id acks"
 # #2032 tolerant waits: ACK wait 15 min, quiet reposts at 15 min, 1 h, 4 h (max 3), ONE alarm after the last wait, a late ack closes with no alarm
 M = 60

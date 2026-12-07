@@ -305,7 +305,7 @@ class Bridge:
             if self._own(ev): return ack                           # #1883: an echo of our own app (its bot_id or user): no tier check, no audit, no flag
             if self.proto is not None and self.proto.nudge(ev): self.save(); return ack      # #2076 Roy's nudge in a request thread reopens it (the next tick answers)
             if (self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
-                    and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
+                    and (not ev.get("thread_ts") or self.factory.is_thread_ack(ev.get("text"))) and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 a result/need for a factory task from the verified dot id (data only)
             if (self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.approvals.message(ev.get("user"), ev.get("text") or "")):
