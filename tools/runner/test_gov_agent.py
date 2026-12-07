@@ -30,7 +30,7 @@ def snap(now=T, week=40.0, reset=T + 80 * H, alarms=(), stalled=False, r=rates):
 
 # hooks: each named event, once per occurrence
 names = lambda s, mem: [n for n, _, _ in A.fired(s, mem, c)]
-assert [n for n, _ in A.HOOKS] == ["schedule", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled"]
+assert [n for n, _ in A.HOOKS] == ["schedule", "owner_day", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled"]
 mem = {"last_run": T - H, "reset": T + 80 * H, "forecast": 80.0, "alarms": []}
 assert names(snap(), mem) == [], names(snap(), mem)
 assert names(snap(), {**mem, "last_run": T - 7 * H}) == ["schedule"]
@@ -42,6 +42,13 @@ assert names(snap(stalled=True), mem) == ["credit_stalled"]
 hits = A.fired(snap(alarms=["OVERUSE"], stalled=True), mem, c)
 after = A.remember(mem, snap(alarms=["OVERUSE"], stalled=True), hits, T)
 assert names(snap(alarms=["OVERUSE"], stalled=True), after) == [], "the same occurrence does not wake it again"
+# the owner's busy day wakes it once, and again when they use more than expected
+day = {"today": "2026-12-11", "busy_today": True, "more": False, "history": "fri 04: 9.0"}
+assert names({**snap(), "owner": day}, mem) == ["owner_day"]
+done = {**mem, "seen": {"owner_day": "2026-12-11"}}
+assert names({**snap(), "owner": day}, done) == [] and names({**snap(), "owner": {**day, "more": True}}, done) == ["owner_day"]
+assert "fri 04: 9.0" in A.brief({**snap(), "owner": day}, "t", [])
+
 # adding a hook is one function and one line
 A.HOOKS += (("mine", lambda s, m, c: ("k", "my event")),)
 assert "mine" in names(snap(), mem)

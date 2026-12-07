@@ -460,6 +460,9 @@ def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
         import usage_roles; usage_roles.save_day(t["day"], t.get("roles") or {}, RUNS, now)      # #2396: per role and model, 7 days, with cache reads
     except Exception as e: log(f"usage roles not saved: {e!r}")
     try:
+        import owner_days; owner_days.record(t.get("split"), now, RUNS)      # #2875: the history of the owner's own use per day
+    except Exception as e: log(f"owner day not saved: {e!r}")
+    try:
         RUNS.mkdir(exist_ok=True)
         (RUNS / OUT_NAME).write_text(json.dumps(t), encoding="utf-8")
         (RUNS / "usage_alarm.json").write_text(json.dumps(sent), encoding="utf-8")

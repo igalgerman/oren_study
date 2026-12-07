@@ -95,14 +95,15 @@ def project(week_pct, hours_left, base_h, cost, lanes):
     """pure: the week % at the reset with `lanes` busy lanes all the way."""
     return week_pct + (base_h + cost * lanes) * max(0.0, hours_left)
 
-def view(week_pct, week_reset, now, r, target):
-    """pure: the ONE weekly view: {target, hours_left, budget_h, recent (the last 24 h pace goes on), no_lanes, lanes_that_fit}. None without a reading or rates."""
+def view(week_pct, week_reset, now, r, target, kept=0.0):
+    """pure: the ONE weekly view: {target, hours_left, budget_h, recent (the last 24 h pace goes on), no_lanes, lanes_that_fit, kept}. None without a reading or rates.
+    kept = the owner's busy-day points still ahead (owner_days.py): they will be burned too, and are not the lanes' budget."""
     if week_pct is None or week_reset is None or week_reset <= now or not r: return None
     h = (week_reset - now) / 3600
-    budget = max(0.0, target - week_pct) / max(h, 0.5)
+    budget = max(0.0, target - week_pct - kept) / max(h, 0.5)
     return {"week_pct": week_pct, "target": target, "hours_left": h, "budget_h": budget, "base_h": r["base_h"], "cost": r["cost"],
-            "recent": project(week_pct, h, r["base_h"], r["cost"], r.get("busy") or 0.0),
-            "no_lanes": project(week_pct, h, r["base_h"], r["cost"], 0),
+            "recent": project(week_pct, h, r["base_h"], r["cost"], r.get("busy") or 0.0) + kept, "kept": kept,
+            "no_lanes": project(week_pct, h, r["base_h"], r["cost"], 0) + kept,
             "lanes_that_fit": max(0.0, (budget - r["base_h"]) / r["cost"]), "source": r.get("source", "measured")}
 
 def causes_line(r):
@@ -114,4 +115,5 @@ def line(v, r=None):
     if not v: return "forecast: no measured burn yet"
     return (f"week {v['week_pct']:.0f}%, {v['hours_left']:.0f} h left: at the last day's pace it ends at {v['recent']:.0f}% (target {v['target']:.0f}%), with no lanes at "
             f"{v['no_lanes']:.0f}%; budget {v['budget_h']:.2f}%/h = base {v['base_h']:.2f} + {v['lanes_that_fit']:.1f} lanes x {v['cost']:.2f} ({v['source']})"
+            + (f"; {v['kept']:.1f}% still kept for your busy days" if v.get("kept", 0) >= 0.05 else "")
             + (f"; burn by cause: {causes_line(r)}" if r and r.get("by_cause") else ""))

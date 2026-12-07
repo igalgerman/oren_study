@@ -52,6 +52,7 @@ assert "target 96%" in F.line(v, r) and "burn by cause" in F.line(v, r) and F.li
 
 # in the runner: the measured numbers replace the fit constants and give the weekly projection
 import runner as R
+R.CFG["owner_margin"] = {"enabled": False}      # the owner's busy-day margin has its own test (test_owner_days.py)
 gv = R.forecast_step({"week_pct": 40.0, "week_reset": T + 80 * H, "week_projected": 134.0}, r, T)
 assert abs(gv["week_projected"] - v["recent"]) < 1e-9 and gv["slope_projected"] == 134.0 and gv["week_slope"] == "measured 24 h", gv
 assert R.forecast_step({"week_pct": None}, r, T) == {"week_pct": None}

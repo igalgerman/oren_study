@@ -69,7 +69,7 @@ def credit_state(events, skips, balance, min_run, now, share_min, span=6 * 3600)
 def snapshot(runs=None, cfg=None, now=None):
     """Everything the hooks and the page need, from local files only (no GitHub call)."""
     runs = Path(runs or RUNS); now = now or time.time(); cfg = cfg or {}
-    import forecast, gov_rules
+    import forecast, gov_rules, israel_time
     gv = _json(runs / "governor.json")
     hist = _jsonl(runs / "usage_hist.jsonl", now - 8 * 86400)
     st = gov_rules.load(runs)
@@ -77,6 +77,15 @@ def snapshot(runs=None, cfg=None, now=None):
     reserve = gov_rules.param("reserve", float(cfg.get("auto_week_reserve", 3)), now, st=st)
     target = max(0.0, float(cfg.get("auto_week_goal", 99)) - reserve)
     week, reset = _num(gv.get("week_pct")), _num(gv.get("week_reset"))
+    import owner_days
+    margin = owner_days.margin_fn(cfg, runs, now, gov_rules.param("margin_scale", 1.0, now, st=st))
+    kept = margin(now, reset) if reset and reset > now else 0.0
+    days = owner_days.load(runs)
+    busy_days = owner_days.line(days, cfg)
+    live = owner_days.live(days, cfg, now)
+    today = israel_time.now_il(now).date()
+    owner = {"history": owner_days.history_line(days), "today": today.isoformat(), "busy_today": margin(now, now + 3600) > 0,
+             "more": bool(live and live[1] > owner_days.extras(days, cfg).get(today.weekday(), 0.0))}
     try:
         import credit_pace
         ci = credit_pace.compute(cfg, runs, now)
@@ -85,7 +94,7 @@ def snapshot(runs=None, cfg=None, now=None):
     except Exception: balance, min_run, enabled = None, 3.0, False
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
                           min_run, now, float(settings(cfg)["credit_share_min"]))
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target), "week": week, "reset": reset,
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -114,7 +123,13 @@ def h_credit_stalled(s, mem, c):
     k = s["credit"]
     if k["stalled"]: return str(int(s["now"] // (12 * 3600))), f"credit lane stalled: {k['credit']} of {k['reviews']} reviews in 6 h on the credit while credit is left" + (f" ({k['skip']})" if k["skip"] else "")
 
-HOOKS = (("schedule", h_schedule), ("week_started", h_week_started), ("week_ending", h_week_ending), ("usage_alarm", h_usage_alarm),
+def h_owner_day(s, mem, c):
+    o = s.get("owner") or {}
+    if o.get("busy_today") or o.get("more"):
+        return o["today"] + (":more" if o.get("more") else ""), ("the owner uses more today than the history expected: adjust the margin" if o.get("more")
+                                                                else "today is one of the owner's busy days: check the history and the margin")
+
+HOOKS = (("schedule", h_schedule), ("owner_day", h_owner_day), ("week_started", h_week_started), ("week_ending", h_week_ending), ("usage_alarm", h_usage_alarm),
          ("forecast_change", h_forecast_change), ("credit_stalled", h_credit_stalled))
 
 def fired(s, mem, c):
@@ -146,7 +161,7 @@ def options(s):
     if not v: return []
     import forecast
     cur = int(s["gv"].get("lanes") or 0)
-    return [(n, forecast.project(v["week_pct"], v["hours_left"], v["base_h"], v["cost"], n)) for n in sorted({0, 1, 2, 4, 6, 8, 12, cur})]
+    return [(n, forecast.project(v["week_pct"], v["hours_left"], v["base_h"], v["cost"], n) + v.get("kept", 0.0)) for n in sorted({0, 1, 2, 4, 6, 8, 12, cur})]
 
 def check(rows, s, now):
     """pure: the due expectations of earlier decisions -> (rows with `outcome` filled, those just checked)."""
@@ -175,6 +190,8 @@ def brief(s, why, past):
     gv, v, r, c = s["gv"], s.get("view"), s.get("rates"), s["credit"]
     out = [f"GOVERNOR PAGE {_il(s['now'])} (Israel). Woken by: {why}", "",
            "WEEK  " + forecast.line(v), f"RESET {_il(s['reset'])}" if s.get("reset") else "RESET unknown"]
+    out.append(f"OWNER'S BUSY DAYS, points kept per day: {s.get('busy_days') or 'unknown'} (already in the forecast and the daily limit; their work comes first)")
+    out.append("THEIR OWN USE BY DAY (points of the week, not the factory): " + ((s.get("owner") or {}).get("history") or "none recorded yet"))
     a = gv.get("auto") or {}
     if a: out.append(f"TODAY allowance {a.get('limit', 0):.1f}% of the week, used {a.get('used', 0):.1f}%, {a.get('hours_left', 0):.1f} h left in this day")
     if r: out.append("BURN BY CAUSE (last 24 h, %/h): " + ", ".join(f"{k} {x:.2f}" for k, x in (r.get("by_cause") or {}).items())
@@ -205,6 +222,8 @@ def _expect(d):
 
 PROMPT = """You are the usage governor of a software factory that runs on a weekly plan budget. Read the page, compare the options, decide, answer.
 Goal: the week ends near the target: not used up early (work stops), not left over (lost at the reset). Plan before the reset and ramp up after it.
+The owner's own work comes first: read their use by day; raise margin_scale when they use more than is kept, lower it only when the history
+clearly shows less.
 Hard rules: quality first: never ask for a weaker model or less effort. Never park or stop work. Owner orders stay. Doing nothing is a good answer
 when the forecast is near the target: do not act to look busy. Prefer one small, short action over a big long one. Learn from MISSED expectations
 (calibrate base_scale / cost_scale when the forecast itself was wrong).

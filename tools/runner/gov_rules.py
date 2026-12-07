@@ -19,10 +19,11 @@ PARAM_MAX_H = 48.0
 # name: (lowest, highest, what it does). The default lives with its reader (config.toml / the code), never here.
 PARAMS = {
     "day_max": (8.0, 24.0, "the most one day may use, points of the week (default 18)"),
-    "reserve": (1.0, 10.0, "points of the week kept free at the end (config auto_week_reserve)"),
+    "reserve": (0.0, 10.0, "points of the week kept free at the end (config auto_week_reserve)"),
     "step": (1.0, 4.0, "most lanes the count moves in one pass (default 2)"),
     "base_scale": (0.5, 2.0, "factor on the measured base burn, to calibrate the forecast (default 1)"),
     "cost_scale": (0.5, 2.0, "factor on the measured cost of a lane-hour (default 1)"),
+    "margin_scale": (0.5, 2.0, "factor on the points kept for the owner's busy days (default 1): raise it when the history shows they use more"),
     "orch_notes_minutes": (30.0, 90.0, "non-urgent notes to the orchestrator are batched this long: fewer wake-ups of a long session (config)"),
 }
 

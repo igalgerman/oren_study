@@ -1746,13 +1746,21 @@ def measured_rates(hist, now):
         return forecast.scaled(r, gov_rules.param("base_scale", 1.0, now, st=st), gov_rules.param("cost_scale", 1.0, now, st=st))
     except Exception: return None
 
+def owner_margin(now):
+    """#2875: f(a, b) = points of the week kept for the owner between two times (busy Fridays and Saturdays, from history; owner_days.py)."""
+    try:
+        import gov_rules, owner_days
+        return owner_days.margin_fn(CFG, RUNS, now, gov_rules.param("margin_scale", 1.0, now, runs=RUNS))
+    except Exception: return lambda a, b: 0.0
+
 def forecast_step(gv, rates, now):
     """#2875: the weekly projection of the same measured numbers the daily lanes use (one view); the old slope stays as `slope_projected`. Never raises."""
     try:
         if not rates or gv.get("week_pct") is None or gv.get("week_reset") is None or gv["week_reset"] <= now: return gv
         import forecast
-        proj = forecast.project(gv["week_pct"], (gv["week_reset"] - now) / 3600, rates["base_h"], rates["cost"], rates.get("busy") or 0.0)
-        return {**gv, "rates": rates, "slope_projected": gv.get("week_projected"), "week_projected": proj, "week_slope": f"{rates.get('source', 'measured')} 24 h"}
+        kept = owner_margin(now)(now, gv["week_reset"])
+        proj = forecast.project(gv["week_pct"], (gv["week_reset"] - now) / 3600, rates["base_h"], rates["cost"], rates.get("busy") or 0.0) + kept
+        return {**gv, "owner_kept": kept, "rates": rates, "slope_projected": gv.get("week_projected"), "week_projected": proj, "week_slope": f"{rates.get('source', 'measured')} 24 h"}
     except Exception: return gv
 
 def rules_step(gv, now):
@@ -1772,7 +1780,7 @@ def cost_step(gv, core_lanes, hist, now, prev):
             st = gov_rules.load(RUNS)
             par = lambda name, default: gov_rules.param(name, default, now, st=st)      # #2875: the governor agent's runtime calibration, bounded and time limited
             g = {"step": int(par("step", GOV["step"])), "ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99)),
-                 "reserve": par("reserve", float(CFG.get("auto_week_reserve", 3))), "day_max": par("day_max", auto_lanes.BAND_HI), "rates": gv.get("rates")}
+                 "reserve": par("reserve", float(CFG.get("auto_week_reserve", 3))), "day_max": par("day_max", auto_lanes.BAND_HI), "rates": gv.get("rates"), "margin": owner_margin(now)}
             return auto_lanes.apply(gv, core_lanes, hist, now, g, prev)
         import lane_cost, pace
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)

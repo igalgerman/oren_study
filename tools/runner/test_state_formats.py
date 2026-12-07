@@ -104,6 +104,7 @@ STATE_FILES = {
     "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
+    "owner_days.json": lambda: m("owner_days").extras(m("owner_days").load(RUNS), {}),
     "credit_skips.jsonl": lambda: m("credit_review").note_skip(RUNS, NOW, "plan first"),
     "pace.json": _pace,
     "pc.json": _pc,

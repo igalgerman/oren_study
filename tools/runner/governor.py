@@ -195,7 +195,9 @@ def extras(now, runs=None):
         r, w, reset = gv.get("rates"), gv.get("week_pct"), gv.get("week_reset")
         cfg = _cfg()
         target = float(cfg.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(cfg.get("auto_week_reserve", 3)), now, runs)
-        out.append("  forecast: " + forecast.line(forecast.view(w, reset, now, r, target), r).replace("forecast: ", ""))
+        out.append("  forecast: " + forecast.line(forecast.view(w, reset, now, r, target, gv.get("owner_kept") or 0.0), r).replace("forecast: ", ""))
+        import owner_days
+        out.append("  kept for your busy days (points of the week per day): " + owner_days.line(owner_days.load(runs), cfg))
         lines = gov_rules.lines(gov_rules.load(runs), now, _il)
         out += (["  rules and changed parameters (remove: governor.py rule remove <id> | param reset <name>):"] + ["  " + x for x in lines]) if lines else ["  rules: none"]
         import gov_agent

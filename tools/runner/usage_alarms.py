@@ -101,9 +101,9 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (long control sessions, owner chats); never a weaker model or effort"
                                 if lanes <= (gv.get("n_lo") or 0) else "Fix: lower governor_ceiling or park low-priority issues") + sp, False))   # #1220
-    if proj is not None and (reset - now) <= 2 * 86400 and not (95 <= proj <= 99):      # #2412: the projection should land on 95-99 % in the last two days
-        out.append(("PROJECTION", f"The week will reach about {proj:.0f}% at the reset ({'under 95%: budget left over' if proj < 95 else 'over 99%: the week stop may bite'}; now {W:.0f}%, {used}). "
-                                  "Fix: none by hand, the soft daily limit sets the lanes; check the governor line if it stays out of 95-99", False))
+    if proj is not None and (reset - now) <= 2 * 86400 and not (97 <= proj <= 101):      # #2412/#2875: the projection should land near 100 % in the last two days
+        out.append(("PROJECTION", f"The week will reach about {proj:.0f}% at the reset ({'under 97%: budget left over' if proj < 97 else 'over 101%: the week stop will bite early'}; now {W:.0f}%, {used}). "
+                                  "Fix: none by hand, the soft daily limit sets the lanes; check the governor line if it stays out of 97-101", False))
     pc = pace_alarm(hist, now, ((gv.get("auto") or {}).get("limit") or 0) / 24.0)
     if pc: out.append(("PACE", pc, False))
     bn = burn_3h(hist, now, W, reset, cfg)
