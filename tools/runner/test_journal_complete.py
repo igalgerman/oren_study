@@ -39,7 +39,7 @@ check("journal_events.on_merged(RUNS, n" in ended and ended.index("on_merged") >
       "the Ended branch calls on_merged only when the PR really was merged")
 # path 3: owner merge / fast path / batch / any other: no runner event at all, GitHub is the source (pr_merged)
 r3 = fresh()
-prs = M.merged_prs([{"number": 501, "mergedAt": "2027-01-15T08:00:05Z", "body": "Summary\n\nFixes igalgerman/oren_study#2895\nFixes #2896"},
+prs = M.merged_prs([{"number": 501, "mergedAt": "2027-01-15T08:00:05Z", "body": "Summary\n\nFixes some-owner/some-repo#2895\nFixes #2896"},
                     {"number": 502, "mergedAt": "2027-01-15T09:30:00Z", "body": "owner hand fix, no issue"},
                     {"number": 503, "mergedAt": None, "body": "open, not merged"}, {"number": "x"}, "junk"])
 check([p["pr"] for p in prs] == [501, 502] and prs[0]["issues"] == [2895, 2896] and prs[1]["issues"] == [], "merged_prs: only merged ones, the fixed issues read from the body: %r" % prs)
