@@ -58,6 +58,11 @@ s = JV.build(TMP, NOW + 30 * 3600, None, None, {})
 assert s["store"]["state"] == "stale" and s["store"]["newest_age_s"] > 29 * 3600, "a store whose newest event is over 24 h old is STALE"
 assert s["events"] == [], "only the last 24 h are pushed, the old one is not repeated as if it were now"
 
+reset(); ev(1, task=10); J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # written LAST but stamped 30 h ago
+s = JV.build(TMP, NOW, None, None, {})
+assert s["store"]["state"] == "ok" and s["store"]["newest_age_s"] == 599, "newest = the latest event TIME, not the last line written"
+assert [e["e"] for e in s["events"]] == ["work_started"]
+
 # ---- 3. the forecast: apart from the events, priority order, blockers, windows, ETA with source and last-updated time
 reset()
 ev(1, task=10)
@@ -158,5 +163,27 @@ assert s["events"][0]["v"] == "error" and s["events"][0]["s"] == "sos" and s["in
 assert "no merge" not in json.dumps(s) and "workers_unknown" not in names, "only what was recorded"
 sent = API(); JV.tick(now=NOW, c=CONF, http=sent.http, runs=TMP, model=model(), model_at=NOW, windows={})
 assert sent.calls[-1][3]["state"]["events"][0]["e"] == "incident_open", "the pushed body carries the stall"
+
+# ---- 8. the forecast uses EXISTING scheduler data only: console_now's saved model (its eta_plan), no gh, no network, no new poll
+import console_now as CN
+class Ctl:
+    frozen = False
+    def hc(self, *a, **k): return 0, ""
+fake = API()
+assert CN.tick(now=NOW, c=CONF, http=fake.http, model_fn=lambda: model(), gov_fn=lambda: "", repo="o/x", ctl=Ctl()) is False
+m, at, w = JV.scheduler_data(TMP, NOW)
+assert at == NOW and m["plan"]["10"] == [NOW + 1800, NOW + 2700] and [r["n"] for r in m["rows"]][:2] == [10, 11], "console_now keeps the plan the forecast reads"
+assert w["frozen"] is False and "retro_hour" in w and w["override"] is None
+open(os.path.join(TMP, "override.json"), "w").write(json.dumps({"mode": "save", "set": NOW, "until": NOW + 7200}))
+assert JV.scheduler_data(TMP, NOW)[2]["override"]["mode"] == "save"
+open(os.path.join(TMP, "frozen"), "w").write("1")
+assert JV.scheduler_data(TMP, NOW)[2]["frozen"] is True and any(x["what"] == "frozen" for x in JV.build(TMP, NOW, m, at, JV.scheduler_data(TMP, NOW)[2])["forecast"]["windows"])
+os.remove(os.path.join(TMP, "frozen")); os.remove(os.path.join(TMP, "override.json"))
+src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal_view.py"), encoding="utf-8").read()
+assert not [w for w in ("subprocess", "urllib", "requests", "gh ", "claude") if "import " + w in src or '["' + w in src], "no gh call, no network call, no model in the view builder"
+default = API()
+assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
+wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
+assert wd.index('step("console_now_tick"') < wd.index('step("journal_view_tick"'), "the view tick runs after console_now (it reads that tick's model)"
 
 print("ok test_journal_view")

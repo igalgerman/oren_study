@@ -343,6 +343,24 @@ const path = require('path');
       ok('state api: unknown fields are dropped (only the known ones are stored)', !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('junk') && (await bad({ ...S('extra'), state: { ...S('extra').state, junk: 'x' } })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='extra'").get().json.includes('junk'));
       ok('state api: only POST pushes, only GET reads', (await api(S('game'), 'pk', 'PUT')).status === 405);
       sq.exec("DELETE FROM console_state WHERE project NOT IN ('game','infra')");
+      // ----- #2760 the Factory journal view (project 'journal'): own validator, own (larger) size limit, never listed with the status cards -----
+      const JV = () => ({ v: 1, at: 1800000000, store: { state: 'ok', newest_age_s: 12, n: 1 }, workers: { state: 'unknown', age_s: null, n: 0 },
+        lanes: { requested: { v: null, state: 'unknown', age_s: null }, cap: { v: 2, state: 'ok', age_s: 5 }, actual: { v: 1, state: 'stale', age_s: 400 } }, incidents_open: 1,
+        events: [{ t: 1799999990, s: 'sos', v: 'error', e: 'incident_open', c: 'inc-sos-1', k: 12, w: 'cloud-12', d: 'kind=sos' }],
+        forecast: { state: 'ok', source: 'eta_plan', updated_at: 1799999900, more: 0, windows: [{ what: 'retro', state: 'ok', at: 1800003600 }, { what: 'mode', state: 'ok', name: 'fast', until: 1800007200 }],
+          items: [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [4], eta: { lo: 1800001000, hi: 1800002000 }, in24: true }, { n: 6, t: 'y', p: 'P2', st: 'blocked', blockers: [], eta: null, in24: false, why: 'blocked' }] } });
+      const jp = (st, k = 'pk') => api({ project: 'journal', repo: 'o/r', state: st }, k);
+      ok('journal api: the push key stores it, the read key reads it by project, and it is one row', (await jp(JV())).status === 200 && (await (await api(null, 'rk', 'GET', '?project=journal')).json()).states[0].state.events[0].e === 'incident_open' && sq.prepare("SELECT COUNT(*) n FROM console_state WHERE project='journal'").get().n === 1);
+      ok('journal api: the read key cannot push; unknown fields (a prompt, a token) are dropped, not stored', (await jp(JV(), 'rk')).status === 403 && (await jp({ ...JV(), prompt: 'secret text', events: [{ ...JV().events[0] }] })).status === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('secret text'));
+      const jb = async f => { const x = JV(); f(x); return (await jp(x)).status; };
+      ok('journal api: bad shapes are refused', (await jb(x => { x.v = 2; })) === 400 && (await jb(x => { x.events[0].v = 'loud'; })) === 400 && (await jb(x => { x.events[0].c = ''; })) === 400 && (await jb(x => { x.store.state = 'fine'; })) === 400
+        && (await jb(x => { x.lanes.cap.v = -1; })) === 400 && (await jb(x => { x.forecast.items[0].eta = { lo: 'a', hi: 2 }; })) === 400 && (await jb(x => { x.forecast.windows[0].what = 'deploy'; })) === 400 && (await jb(x => { x.events[0].d = 'x'.repeat(101); })) === 400
+        && (await jb(x => { x.events = new Array(151).fill(x.events[0]); })) === 400 && (await jb(x => { x.forecast.items = new Array(13).fill(x.forecast.items[0]); })) === 400 && (await jb(x => { delete x.forecast; })) === 400);
+      ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
+      const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
+      ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
+      ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
+      sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
       const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },
         running: [{ n: 7, t: 'רץ', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'חסום' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2' }, { n: 10, t: 'שלך', s: 'needs_you', p: '-' }],
