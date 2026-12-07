@@ -1541,12 +1541,19 @@ def orch_idle_tick(now=None, ts=None):
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
     if not d or d.get("state") != "live": return                      # gone/finished: the #140 restart check handles it
-    rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
-    try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
-    except (ValueError, KeyError, TypeError): parked = set()
-    owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())   # #471: a live run reviews/merges its own PR
+    ts = windows() if ts is None else ts
+    locked = locked_issues()
     nums = {n for n in map(_gap_issue, prs) if n is not None}
-    try: held = held_prs(prs, parked, review_passed(nums, ever=True))   # #1165: auto-resume starts a new run: an earlier PASS still counts
+    try: passed = review_passed(nums, ever=True)                       # #1165: auto-resume starts a new run: an earlier PASS still counts
+    except Exception: passed = None
+    parked = set()
+    live_run = any(t.get("state") == "live" and re.match(r"^run-\d+$", t.get("name") or "") for t in ts)
+    if locked or live_run or passed is None or (nums & passed):       # #2633: skip the gh call only when nothing needs `parked` (run_owned AND held_prs, #1165)
+        rc2, out2 = R.gh("issue", "list", "--state", "open", "--label", "blocked", "--limit", "200", "--json", "number")
+        try: parked = {i["number"] for i in json.loads(out2)} if rc2 == 0 else set()
+        except (ValueError, KeyError, TypeError): parked = set()
+    owned = run_owned(prs, ts, parked, locked)   # #471: a live run reviews/merges its own PR
+    try: held = held_prs(prs, parked, passed)
     except Exception: held = set()
     try: carded = merge_ok_open(prs, OQ.open_list())                    # #542: an open merge-OK question = waits for the owner, not for a review
     except Exception: carded = set()
