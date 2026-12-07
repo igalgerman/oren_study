@@ -182,6 +182,8 @@ def slack_history(conf=None):
 
 WINDOW_S = 6 * 3600      # #2046 the dot answers only after the owner prompts it (its wake), so a row waits hours, not 120 s
 
+MIN_WINDOW_S = 1800     # #2784 the dot wakes late (a live run with a 420 s window missed rows 2 and 3, earlier runs passed): never judge a row 'never answered' on less than this
+
 def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=120, sleep=time.sleep, clock=time.time, queue=None, history=None, tag=None, ops_run=None, on_row=None, on_start=None):
     """-> rows like run(). #2085 on_start(n, name, until_ts) before a row waits, on_row(rows_so_far) as each row ends. Every request goes through the bridge's own outbox in the REAL runs folder; the proof is ITS log and state, for THIS run's ids.
     An unreadable or half-written state is 'unknown', never an answer. A step that needs the owner waits up to owner_wait_s.
@@ -311,6 +313,7 @@ def live(runs=None, wait_s=WINDOW_S, owner_wait_s=WINDOW_S, late_s=120, post_s=1
         dt = clock() - t0
         if res == OK and dt > late_s and n <= 5: ev += f" (answered late, after {dt:.0f} s)"
         elif res == BAD and n <= 5 and re.search(r"within \d+ s", why): ev = (ev + "; " if ev else "") + f"posted, never answered in the {win // 3600 if win >= 3600 else win}{' h' if win >= 3600 else ' s'} window"
+        if res == BAD and n <= 5 and win < MIN_WINDOW_S and re.search(r"within \d+ s|no ROY REQUEST", why): why += f" (the window of {win} s is shorter than the minimum {MIN_WINDOW_S} s the dot needs to wake: a miss here is not proof the dot or the bridge is broken; re-run with the default window)"      # #2784
         out.append((n, name, res, round(dt, 2), ev, why))
         if on_row: on_row(list(out))
     return out
