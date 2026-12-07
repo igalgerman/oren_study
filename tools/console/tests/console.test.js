@@ -147,26 +147,28 @@ function fakeD1() {
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 2 * 6e4);
     await open();
     const txt = async () => await p.locator('#app').innerText();
-    ok('#2760 journal tab: the six real events show, newest first', await evN() === 6 && /6 מתוך 6 אירועים/.test(await txt()));
+    ok('#2760 journal tab: the seven real events show, newest first', await evN() === 7 && /7 מתוך 7 אירועים/.test(await txt()));
     const names = await p.locator('.ev .hd b').allInnerTexts();
-    ok('#2760 journal tab: the stall is visible end to end: open, owner, action, resolved (one id), then the task events', names.join() === 'work_held,work_started,incident_resolved,incident_action,incident_owner,incident_open', names.join());
+    ok('#2760 journal tab: the stall is visible end to end: open, owner, action, resolved (one id), then the task events', names.join() === 'work_held,worker_up,work_started,incident_resolved,incident_action,incident_owner,incident_open', names.join());
     const ids = await p.locator('.ev', { hasText: 'incident_' }).evaluateAll(l => [...new Set(l.map(x => /מזהה\s+(\S+)/.exec(x.innerText)[1]))]);
     ok('#2760 journal tab: the whole stall carries ONE correlation id', ids.length === 1 && /^inc-sos-/.test(ids[0]), ids.join());
     ok('#2760 journal tab: severity is a word, not only a colour; the error shows "שגיאה"', /שגיאה/.test(await p.locator('.ev.error').innerText()));
     ok('#2760 journal tab: requested / cap / actual of an unknown source say "לא ידוע", never 0', /מבוקש\s+לא ידוע\s+·\s+מותר\s+לא ידוע\s+·\s+בפועל\s+לא ידוע/.test(await p.locator('#jlanes').innerText()) && /עובדים: לא ידוע/.test(await p.locator('#jlanes').innerText()));
     // the filters: time, source, severity, worker, task, event
     const sel = async (f, v) => { await p.selectOption('.jf select[data-f=' + f + ']', v); await p.waitForTimeout(80); };
-    await sel('source', 'sos'); ok('#2760 filter by source', await evN() === 4 && /4 מתוך 6/.test(await txt()));
+    await sel('source', 'sos'); ok('#2760 filter by source', await evN() === 4 && /4 מתוך 7/.test(await txt()));
     await sel('severity', 'error'); ok('#2760 filter by severity (with the source)', await evN() === 1 && /incident_open/.test(await txt()));
     await sel('severity', ''); await sel('source', '');
-    await sel('task', '77'); ok('#2760 filter by task', await evN() === 2);
+    await sel('task', '77'); ok('#2760 filter by task', await evN() === 3);
     await sel('event', 'work_held'); ok('#2760 filter by event (with the task)', await evN() === 1 && /waits for 76/.test(await txt()));
     await sel('event', ''); await sel('task', '');
-    await sel('time', '3600'); ok('#2760 filter by time: nothing in the last hour says so (not "all quiet")', await evN() === 0 && /אין אירועים שמתאימים למסננים/.test(await txt()) && /0 מתוך 6/.test(await txt()));
-    await sel('time', '21600'); ok('#2760 filter by time: 6 hours show all six', await evN() === 6);
+    await sel('time', '3600'); ok('#2760 filter by time: nothing in the last hour says so (not "all quiet")', await evN() === 0 && /אין אירועים שמתאימים למסננים/.test(await txt()) && /0 מתוך 7/.test(await txt()));
+    await sel('time', '21600'); ok('#2760 filter by time: 6 hours show all seven', await evN() === 7);
     await sel('time', '86400');
     const wk = await p.locator('.jf select[data-f=worker] option').allInnerTexts();
-    ok('#2760 worker filter exists (options come from the data; none had a worker here)', wk.length === 1 && /כל העובדים/.test(wk[0]));
+    ok('#2760 worker filter: the options come from the data (the one worker that was recorded)', wk.length === 2 && /כל העובדים/.test(wk[0]) && wk[1] === 'cloud-77', wk.join('|'));
+    await sel('worker', 'cloud-77'); ok('#2760 filter by worker: only that worker\'s event shows', await evN() === 1 && /worker_up/.test(await txt()) && /1 מתוך 7/.test(await txt()));
+    await sel('worker', ''); ok('#2760 filter by worker: cleared shows all again', await evN() === 7);
     // the forecast: its own dashed section, apart from the events
     const fc = p.locator('#jfc');
     ok('#2760 forecast: its own section, labelled a forecast that is not an event and not kept in the journal', await fc.count() === 1 && /תחזית ל-24 השעות הבאות/.test(await fc.innerText()) && /לא אירועים: היא לא נשמרת ביומן/.test(await fc.innerText()) && await p.locator('.ev #jfc, #jfc .ev').count() === 0);
@@ -186,6 +188,9 @@ function fakeD1() {
     const S = { ...FX, store: { state: 'stale', newest_age_s: 40 * 3600, n: 0 }, events: [], forecast: { ...FX.forecast, state: 'stale' } };
     await put(S); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#2760 journal tab: a stale store says how old the newest event is; a stale forecast says "(ישן)"', /ישן: האירוע האחרון לפני/.test(await txt()) && /\(ישן\)/.test(await p.locator('#jfc').innerText()));
+    await p.route('**/api/console/state?project=journal', r => r.fulfill({ status: 500, body: '{}' })); await open();
+    ok('#2760 journal tab: a failed read says so (not "no journal yet"), and keeps the last data', await p.locator('#jerr').count() === 1 && /לא הצלחתי לקרוא את היומן/.test(await txt()) && !/עוד אין יומן/.test(await txt()));
+    await p.unroute('**/api/console/state?project=journal');
     ok('#2760 journal tab: the other cards never list the journal row (the status card shape is different)', !(await (await fetch(BASE + '/api/console/state', { headers: { 'x-console-key': 'read-k' } })).json()).states.some(x => x.project === 'journal'));
     await p.click('nav button[data-t=open]'); await p.reload(); await p.waitForSelector('.q'); }
   // more than 5 open questions: 5 first, the rest behind "עוד N"

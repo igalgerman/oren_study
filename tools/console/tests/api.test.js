@@ -359,6 +359,8 @@ const path = require('path');
       ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
       const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
       ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
+      ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
+        (await jb(x => { x.events[0].s = 's'.repeat(64); x.events[0].e = 'e'.repeat(64); })) === 200 && (await jb(x => { x.events[0].e = 'e'.repeat(65); })) === 400 && (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----

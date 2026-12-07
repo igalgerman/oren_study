@@ -3,7 +3,8 @@
 A plain script, NO model, no gh, no new poll. The watchdog tick builds ONE small json from files the factory already keeps and pushes it through the SAME writer
 as the other console cards (`console_state.post`, push key, table `console_state`, project `journal`): when something changed and at least every PUSH_EVERY_S.
 So the cloud side adds no table and no read of its own; the page reads ONE row, only while its journal tab is open (D1 budget: tools/runner/d1_budget.json,
-`journal_view_tick`: reads 0 rows, at most 6 row writes an hour).
+`journal_view_tick`: reads 0 rows, at most 12 row writes an hour: a change at most every MIN_GAP_S, no change every PUSH_EVERY_S;
+the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
   events    the last 24 h of the ONE journal (factory_journal.read, #2757-#2759), newest at most MAX_EVENTS, cut to fit; the page filters them (time, source, severity,
@@ -24,6 +25,7 @@ import journal_events as JE
 
 PROJECT = "journal"
 PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
+MIN_GAP_S = 300               # a CHANGE is pushed at most this often: at most 12 row writes an hour (a new event every minute must not mean a write every minute)
 WINDOW_S = 86400              # the events shown and the forecast horizon
 MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
 MAX_EVENTS, MAX_FORECAST = 120, 12
@@ -59,7 +61,8 @@ def _windows(now, w):
         elif h is None: out.append({"what": "retro", "state": "unknown", "at": None})      # 0 = the retro is off: no window
     ov = w.get("override")
     if isinstance(ov, dict) and ov.get("mode"):
-        until = _num(ov.get("until"))
+        until = _num(ov.get("until"))              # runner.override_make stores a FLOAT (time.time() + 3 h); the console wants whole seconds
+        until = int(until) if until is not None else None
         if until is None or until > now:
             n = ov["mode"] if ov["mode"] != "lanes" else f"lanes {ov.get('n')}"
             out.append({"what": "mode", "state": "ok", "name": str(n)[:30], "until": until})
@@ -79,7 +82,7 @@ def _forecast(now, model, model_at, windows):
               "blockers": [b for b in (r.get("blockers") or []) if isinstance(b, int)][:5], "eta": None, "in24": False}
         if isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v):
             it["eta"] = {"lo": int(v[0]), "hi": int(v[1])}; it["in24"] = v[0] <= now + WINDOW_S
-        else: it["why"] = (v if isinstance(v, str) else "no estimate")[:60]
+        else: it["why"] = (v if isinstance(v, str) and v else "no estimate")[:60]       # never an empty reason (the console refuses it)
         f["items"].append(it)
     f["more"] = max(0, len(rows) - MAX_FORECAST)
     return f
@@ -155,9 +158,11 @@ def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, wi
             import scrub; scrub.require()                       # #876: no names list, nothing leaves
         except RuntimeError as e:
             CM.log(f"journal: {e}"); return True
-        body = payload(os.environ.get("JOURNAL_VIEW_REPO") or _repo(), build(runs, now, model, model_at, windows or {}))
+        body = payload(_repo(), build(runs, now, model, model_at, windows or {}))
         dg, st = _digest(body["state"]), _load(runs)
-        if dg == st.get("digest") and now - st.get("at", 0) < PUSH_EVERY_S: return False
+        since = now - st.get("at", 0)
+        if dg == st.get("digest") and since < PUSH_EVERY_S: return False
+        if dg != st.get("digest") and since < MIN_GAP_S: return False                  # changed, but pushed less than 5 min ago: the next tick after the gap
         code, _ = CS.post(c, body, http)
         if code != 200: CM.log(f"journal: not pushed (HTTP {code}); retried next tick"); return True
         _save(runs, {"digest": dg, "at": now, "bytes": _size(body["state"])})

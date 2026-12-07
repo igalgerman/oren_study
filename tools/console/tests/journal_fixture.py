@@ -20,6 +20,7 @@ sos.tick(T0, io, sf); sos.tick(T0 + 30 * MIN, io, sf)                     # the 
 io.lanes = 1; io.starts = [{"at": T0 + 90 * MIN, "ok": True, "err": ""}]; sos.tick(T0 + 100 * MIN, io, sf)       # resolved
 JE.on_stat(Path(TMP), 77, "pack", "start", now=NOW - 3 * 3600)             # a task starts and is held, through the real lifecycle writer
 JE.on_stat(Path(TMP), 77, "pack", "waiting", extra={"why": "waits for 76"}, now=NOW - 2 * 3600)
+J.append(source="watchdog", event="worker_up", worker="cloud-77", task=77, correlation_id="task-77", ts=NOW - 9000, runs=TMP)   # a running worker (the worker filter needs one)
 J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # older than 24 h: must not show
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},

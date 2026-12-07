@@ -481,7 +481,7 @@ function conJournalClean(o){
  for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return null;out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
  if(!arr(o.events,150))return null;
  for(const e of o.events){
-  if(!ob(e)||!Number.isFinite(e.t)||e.t<0||!sx(e.s,40)||!['debug','info','warn','error','critical'].includes(e.v)||!sx(e.e,60)||!sx(e.c,64)||(e.w!=null&&!sx(e.w,64))||(e.k!=null&&!(nn(e.k)||sx(e.k,64)))||(e.d!=null&&!sx(e.d,100,0)))return null;
+  if(!ob(e)||!Number.isFinite(e.t)||e.t<0||!sx(e.s,64)||!['debug','info','warn','error','critical'].includes(e.v)||!sx(e.e,64)||!sx(e.c,64)||(e.w!=null&&!sx(e.w,64))||(e.k!=null&&!(nn(e.k)||sx(e.k,64)))||(e.d!=null&&!sx(e.d,100,0)))return null;
   const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
  if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return null;
  const fc={state:f.state,source:f.source,updated_at:f.updated_at==null?null:f.updated_at,items:[],windows:[],more:f.more||0};

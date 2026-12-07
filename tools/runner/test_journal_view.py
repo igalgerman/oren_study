@@ -15,7 +15,7 @@ CONF = {"url": "https://x.test", "push_key": "pk", "read_key": "rk"}
 
 def reset():
     import shutil; shutil.rmtree(os.path.join(TMP, "journal"), ignore_errors=True)
-    for f in ("journal_state.json",):
+    for f in ("journal_state.json", "journal_view.json"):
         try: os.remove(os.path.join(TMP, f))
         except OSError: pass
 
@@ -87,6 +87,18 @@ assert s["forecast"]["state"] == "unknown", "a model with no build time is unkno
 s = JV.build(TMP, NOW, model(), NOW - 7200, {})
 assert s["forecast"]["state"] == "stale", "a model built over 30 min ago is stale (the ETA is shown with its age, flagged)"
 
+# ---- 3a. the console takes whole seconds: runner.override_make stores a FLOAT until (time.time() + 3 h), an empty plan reason is never sent
+w = JV.build(TMP, NOW, model(), NOW, {"override": {"mode": "fast", "set": NOW, "until": NOW + 10800.5}})["forecast"]["windows"]
+mw = [x for x in w if x["what"] == "mode"][0]
+assert mw["until"] == NOW + 10800 and isinstance(mw["until"], int), "a float until is pushed as whole seconds"
+m2 = model(); m2["plan"]["14"] = ""
+assert [i for i in JV.build(TMP, NOW, m2, NOW, {})["forecast"]["items"] if i["n"] == 14][0]["why"] == "no estimate", "an empty reason becomes 'no estimate'"
+import runner as R
+ov = R.override_make("fast", float(NOW) + 0.5)                   # the real record the runner and the console mode command write
+assert isinstance(ov["until"], float), "(the real record holds a float)"
+fw = [x for x in JV.build(TMP, NOW, model(), NOW, {"override": ov})["forecast"]["windows"] if x["what"] == "mode"][0]
+assert isinstance(fw["until"], int) and isinstance(fw["name"], str)
+
 # ---- 3b. the forecast is never written into the event history
 reset()
 ev(1, task=10)
@@ -129,13 +141,20 @@ JV.tick(now=NOW + 60, c=CONF, http=api.http, runs=TMP, model=model(), model_at=N
 assert len(api.calls) == 1, "unchanged and young: no push"
 ev(50, task=11)
 JV.tick(now=NOW + 120, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
-assert len(api.calls) == 2, "a new event is pushed"
-JV.tick(now=NOW + 120 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+assert len(api.calls) == 1, "a change inside the 5 min gap is NOT pushed yet (at most 12 row writes an hour, not one per minute)"
+JV.tick(now=NOW + JV.MIN_GAP_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
+assert len(api.calls) == 2, "after the gap the new event is pushed"
+JV.tick(now=NOW + JV.MIN_GAP_S + 1 + JV.PUSH_EVERY_S + 1, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW - 60, windows={})
 assert len(api.calls) == 3, "unchanged but 10 min old: pushed again (the page's own 'old' test needs it)"
-api.fail = True; ev(60, task=12)
-assert JV.tick(now=NOW + 1000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
+T6 = NOW + 2000
+# the write rate: a new event EVERY minute for an hour is at most 12 pushes
+n0 = len(api.calls)
+for m in range(60): ev(100 + m, task=500 + m); JV.tick(now=T6 + 60 * m, c=CONF, http=api.http, runs=TMP, model=model(), model_at=T6, windows={})
+assert len(api.calls) - n0 <= 12, f"{len(api.calls) - n0} writes in an hour"
+api.fail = True; ev(300, task=12)
+assert JV.tick(now=T6 + 4000, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={}) is True, "a failed push reports failure"
 api.fail = False
-JV.tick(now=NOW + 1060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
+JV.tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=NOW, windows={})
 assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
 assert JV.tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
 
@@ -181,7 +200,7 @@ assert JV.scheduler_data(TMP, NOW)[2]["frozen"] is True and any(x["what"] == "fr
 os.remove(os.path.join(TMP, "frozen")); os.remove(os.path.join(TMP, "override.json"))
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "journal_view.py"), encoding="utf-8").read()
 assert not [w for w in ("subprocess", "urllib", "requests", "gh ", "claude") if "import " + w in src or '["' + w in src], "no gh call, no network call, no model in the view builder"
-default = API()
+default = API(); os.remove(os.path.join(TMP, "journal_view.json"))
 assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 assert wd.index('step("console_now_tick"') < wd.index('step("journal_view_tick"'), "the view tick runs after console_now (it reads that tick's model)"
