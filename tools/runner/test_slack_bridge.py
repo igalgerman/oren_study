@@ -744,6 +744,7 @@ import subprocess as _spx, textwrap as _tw, time as _tm, signal as _sg
 _pidf = Path(tempfile.mkdtemp()) / "child.pid"
 _par = _spx.Popen([sys.executable, "-c", _tw.dedent(f"""
     import sys; sys.path.insert(0, {str(Path(IO.__file__).resolve().parent)!r})
+    import os; os.environ.pop("OREN_TEST", None)   # #2802: this child tests the REAL detach; the test kills the sleeper right after (SIGKILL below)
     import slack_io as IO, subprocess
     p = IO.spawn_detached([sys.executable, "-c", "import time; time.sleep(30)"], subprocess.DEVNULL)
     open({str(_pidf)!r}, "w").write(str(p.pid)); import time; time.sleep(30)""")])

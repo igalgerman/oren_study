@@ -205,6 +205,8 @@ print("test_mainsync: game checkout alarm ok")
 
 # ---- 8. #1837: config.local.toml never makes the checkout dirty; any other dirty tracked file still skips; the fix line + one alarm a day ----
 assert R.dirty_files(" M tools/runner/config.local.toml\n M tools/runner/runner.py\n?? x\n") == ["tools/runner/runner.py"]
+# #2679: git warnings (stderr merged into the output) are no dirty files
+assert R.dirty_files("warning: LF will be replaced by CRLF in a.txt.\n M tools/runner/runner.py\nfatal: x\nAM new.py\nR  a.py -> b.py\n") == ["tools/runner/runner.py", "new.py", "a.py -> b.py"], R.dirty_files("warning: LF will be replaced by CRLF in a.txt.\n M tools/runner/runner.py\nfatal: x\nAM new.py\nR  a.py -> b.py\n")
 def push_other(name, text):
     p = other / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
     git("add", ".", cwd=other); git("commit", "-qm", "c " + text, cwd=other); git("push", "-q", "origin", "main", cwd=other)

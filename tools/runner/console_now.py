@@ -105,6 +105,7 @@ class Ctl:
     def frozen(self): return is_frozen()
     def spawn_freeze(self):
         """`runner.py --freeze` takes minutes (it waits for the windows): started detached and windowless, never waited for."""
+        __import__("testguard").popen("console_now.spawn_freeze")   # #2802
         with open(R.RUNS / "freeze.out", "a", encoding="utf-8") as out:
             subprocess.Popen([R.pythonw(), str(HERE / "runner.py"), "--freeze"], cwd=str(HERE.parent.parent),
                              stdout=out, stderr=subprocess.STDOUT, creationflags=R.no_window())
