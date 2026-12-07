@@ -82,11 +82,11 @@ class Bridge:
         s.write()
 OWN, DOTID = "U0OWN", "U0DOT"
 def hist(posts): return (lambda oldest: posts), OWN, DOTID
-def run_live(b, posts=(("U0OWN", "9.1", [("U0DOT", "status: fine")]),), **kw):
+def run_live(b, history=None, posts=(("U0OWN", "9.1", [("U0DOT", "status: fine")]),), **kw):
     now = [0.0]
     def sleep(x): now[0] += x; b.tick()
     kw.setdefault("wait_s", 10); kw.setdefault("owner_wait_s", 20); kw.setdefault("late_s", 4)
-    return A.live(runs=b.runs, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=hist(list(posts)), tag="acct", ops_run=lambda cmd: (0, "line1\nline2" if "startup.py" in " ".join(cmd) else "dry run ok"), **kw)
+    return A.live(runs=b.runs, sleep=sleep, clock=lambda: now[0], queue=b.queue, history=history or hist(list(posts)), tag="acct", ops_run=lambda cmd: (0, "line1\nline2" if "startup.py" in " ".join(cmd) else "dry run ok"), **kw)
 def R(): return Path(tempfile.mkdtemp())
 
 rows = run_live(Bridge(R()))
@@ -175,6 +175,23 @@ rf = Path(tempfile.mkdtemp()) / "live.md"; rf.write_text("LIVE report text\n", e
 assert A.main(["--deliver", "--as", "inspector", "--report", str(rf)]) == 0 and sent == ["LIVE report text"] and not ran, (sent, ran)
 assert A.main(["--deliver", "--as", "inspector", "--report", str(rf.parent / "missing.md")]) == 2, "a missing report file refuses"
 A.deliver = del0; A.run = run0
+# #2640 Slack system events (a subtype) under the owner id are not owner status posts
+class FakeIO:
+    def __init__(s, msgs): s.msgs = msgs
+    def api(s, method, token, **kw):
+        if method == "conversations.history": return {"messages": s.msgs}
+        return {"messages": [{"ts": kw["ts"]}, {"user": DOTID, "text": "status: fine"}]}
+def row6(msgs):
+    real0 = A.real_io; A.real_io = lambda runs=None: FakeIO(msgs)
+    try:
+        conf = type("C", (), {"dot_channel": "CDOT", "bot": "xoxb", "owner_id": OWN, "dot_id": DOTID, "roy_id": ""})()
+        h = A.slack_history(conf)
+    finally: A.real_io = real0
+    return run_live(Bridge(R()), history=h)[5]
+sysev = {"user": OWN, "ts": "5.1", "subtype": "channel_visibility", "text": "made private"}
+assert row6([sysev])[2] == A.WAIT, "an owner system event alone is 'no owner status post' (PENDING)"
+assert row6([sysev, {"user": OWN, "ts": "9.1", "text": "status?", "reply_count": 1}])[2] == A.OK, "a real owner post with a dot reply works"
+assert row6([sysev, {"user": OWN, "ts": "9.1", "text": "status?"}])[2] == A.BAD, "a real owner post with no reply is NOT WORKING"
 try: A.main(["--nope"]); raise AssertionError("unknown flag must exit 2")
 except SystemExit as e: assert e.code == 2
 print("ok")
