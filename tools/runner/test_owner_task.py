@@ -56,6 +56,13 @@ assert ok and "herdr tab owner-task-9001" in line and "herdr.space=spc1" in cmds
 ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, show=lambda n: "no tab holds it")
 assert not ok and "is running" in line and "no tab holds it" in line, line
 assert O.parse_log(open(lg).read())[-1]["outcome"] == "started-no-tab"
+# #2791 owner: the Herdr tab is optional, default yes. tab=False: no space label, Herdr not touched, still a success
+asked = []
+ok, line = O.start("v", "go", "local", {"via": "chat"}, OWN, mk, sp, logpath=lg, space="spc1", show=lambda n: asked.append(n) or "x", tab=False)
+assert ok and not asked and "without a Herdr tab" in line and "hc attach owner-task-9001" in line, line
+assert not any(str(a).startswith("herdr.space=") for a in cmds[-1]) and unknown_flags(cmds[-1]) == [], cmds[-1]
+assert O.parse_log(open(lg).read())[-1]["outcome"] == "started"
+import inspect; assert inspect.signature(O.start).parameters["tab"].default is True
 # cloud: a link, no terminal
 n = len(cmds); ok, line = O.start("x", "q", "cloud", {"via": "chat"}, OWN, mk, sp, logpath=lg); assert ok and "cloud" in line and len(cmds) == n
 # no quote refused; Dot: verified relay starts, unsure waits, ACK without quote refused

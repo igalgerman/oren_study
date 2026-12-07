@@ -301,9 +301,10 @@ def end(issue, result, pr, where, task, start_time, labels, checkout, close=None
     write_log(log_line(start_time, now, task, where, issue, pr, out), logpath)
     return out
 
-def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None):
+def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=None, spawn=None, now=None, logpath=None, cloud_link=None, ls=None, clock=time.time, sleep=time.sleep, space="", show=None, tab=True):
     """Start an owner worker. make_issue(title, body, labels)->issue number; spawn(cmd)->rc or (rc, output); show(issue)->'' or why no Herdr tab (show_tab).
-    Returns (ok, one-line answer). The one line names the terminal or the link."""
+    tab=False (--no-tab): no Herdr tab, the worker runs only as the hc terminal. Returns (ok, one-line answer). The one line names the terminal or the link."""
+    if not tab: space, show = "", None
     why = refuse(task, quote, src, owner_id, where)
     if why: return False, f"refused: {why}"
     now = now or time.strftime("%Y-%m-%d %H:%M")
@@ -327,10 +328,11 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
     why = show(n) if show else ""
     write_log(log_line(now, None, task, where, n, None, "started-no-tab" if why else "started"), logpath)
     if why: return False, f"owner worker #{n} is running (terminal {term_name(n)}) but no Herdr tab of that name shows it: {why}"
+    if not tab: return True, f"owner worker #{n} started without a Herdr tab: hc attach {term_name(n)}"
     return True, f"owner worker #{n} started: herdr tab {term_name(n)}"
 
 def main(argv=None):
-    """owner_task.py start [--where local|cloud] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
+    """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
     owner_task.py follow-up <issue> <text>   (sends a message to the running worker's tab)
     owner_task.py usage [--day|--week]   (no flag = today)"""
     import argparse
@@ -346,7 +348,7 @@ def main(argv=None):
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
-        for k in ("from-owner", "unsure", "confirmed"): ap.add_argument("--" + k, action="store_true")
+        for k in ("from-owner", "unsure", "confirmed", "no-tab"): ap.add_argument("--" + k, action="store_true")
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
         import runner as R, fast_path as F
@@ -362,7 +364,7 @@ def main(argv=None):
         run = lambda c: R.run(c, timeout=30)
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run,
-                      ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run))
+                      ls=lambda: run([os.environ.get("HC", "hc"), "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab)
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2
 
