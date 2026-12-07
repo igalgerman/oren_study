@@ -99,3 +99,4 @@ Every owner chat message is split into items first, each item is ONE line in the
 
 ## State files (#2488)
 - A change of a state file format (anything under `.runs`, e.g. `gh_limited.json`) must keep reading the old format: add the old shape as a fixture in `tools/runner/testdata/state/<name>` and keep its case in `tools/runner/test_state_formats.py` green. A new state file needs a fixture and a case there, or the test fails with its name (#2304).
+- Before every push the push guard (`GIT_PUSH`) runs `tools/pre_push_rules.py` when the diff touches `tools/` (#2027): the repo-rule tests a PR's own CI fails most (new state file without a fixture, `no_window` lint, infra/game split, utf8run, projects, watchdog guard). A failure names the test; fix it before the push, not after a red CI run.
