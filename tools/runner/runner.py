@@ -844,7 +844,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
-        checks = [{"bucket": "pass" if (c.get("conclusion") or c.get("status")) in ("SUCCESS", "SKIPPED", "NEUTRAL") else "fail"} for c in p.get("statusCheckRollup") or []]
+        checks = [{"bucket": "pass" if merge_rules.check_ok(c) else "fail"} for c in p.get("statusCheckRollup") or []]
         if not checks_green(checks): continue
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
