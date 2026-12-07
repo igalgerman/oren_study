@@ -100,6 +100,7 @@ def bridge_p0_open():
     except Exception: return False
 
 def api(method, token, **params):
+    __import__("testguard").http("slack api " + method)   # #2802
     form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
     req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
     try:
@@ -301,6 +302,7 @@ def detach_flags(os_name=None):
 
 def spawn_detached(cmd, out, cwd=None, os_name=None):
     """#2047: start `cmd` so it is NOT a child of this process's job / session (list args, no shell). -> the Popen."""
+    __import__("testguard").popen("detached process")   # #2802
     flags, fallback = detach_flags(os_name)
     kw = {} if (os_name or os.name) == "nt" else {"start_new_session": True}
     try: return subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=cwd, creationflags=flags, **kw)
@@ -357,6 +359,7 @@ def main(argv):
     rp = sub.add_parser("report"); rp.add_argument("--id", required=True); rp.add_argument("--text", required=True); rp.add_argument("--as", dest="role", default="")      # #2440 a finished report to the private dot channel (numbered parts, receipt when read back)
     dm = sub.add_parser("dm"); dm.add_argument("--text", required=True); dm.add_argument("--as", dest="role", default="")      # #1905 direct message to the owner
     r = sub.add_parser("reply"); r.add_argument("--channel", required=True); r.add_argument("--thread", required=True); r.add_argument("--text", required=True); r.add_argument("--as", dest="role", default="")      # #1873 FACTORY OK|NO in the dot's thread
+    co = sub.add_parser("correct"); co.add_argument("id"); co.add_argument("--text", required=True); co.add_argument("--as", dest="role", default="")      # #2775 a visible note after an automatic refusal
     an = sub.add_parser("answer"); an.add_argument("id"); an.add_argument("verdict", choices=("ok", "no", "eta", "blocked")); an.add_argument("--reason", default=""); an.add_argument("--text", default=""); an.add_argument("--as", dest="role", default="")      # #1867; #2076 ok needs --text (the visible answer), eta|blocked take --reason
     tk = sub.add_parser("task"); tk.add_argument("--number", required=True); tk.add_argument("--title", required=True); tk.add_argument("--labels", default=""); tk.add_argument("--as", dest="role", default="")
     ft = sub.add_parser("factory"); ft.add_argument("kind", choices=("research", "check")); ft.add_argument("--text", required=True); ft.add_argument("--for", dest="requester", choices=("inspector", "orchestrator"), default="inspector"); ft.add_argument("--as", dest="role", default="")      # #1887 a dot task
@@ -391,6 +394,7 @@ def main(argv):
         return queue_wait({"op": "reply", "channel": a.channel, "thread": a.thread, "text": a.text}, a.role)
     if a.cmd == "report": return queue_wait({"op": "report", "id": a.id, "text": a.text}, a.role)
     if a.cmd == "dm": return queue_wait({"op": "dm", "text": a.text}, a.role)      # #2074 a DM cannot be read back (no scope): this prints NOT VERIFIED; owner questions go to `post --topic owner-ask`
+    if a.cmd == "correct": return queue_wait({"op": "correct", "id": a.id, "text": a.text}, a.role)      # #2775
     if a.cmd == "answer": return queue_wait({"op": "answer", "id": a.id, "verdict": a.verdict, "reason": a.reason, "detail": a.text}, a.role)
     if a.cmd == "task":
         ok, v = valid_task_number(a.number)

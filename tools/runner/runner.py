@@ -5,10 +5,11 @@ import contextlib, json, os, re, shutil, subprocess, sys, tempfile, threading, t
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
+import login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, pr_rest, waitcp   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
 CFG = localcfg.load(HERE)                       # #1837: config.toml with the owner's untracked config.local.toml over it
@@ -1635,7 +1636,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     off = off or off_lane
     issues, _ = gate(issues)
     busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: a running canary in its own slot is no busy lane
-    rbusy = sum(where(b) == "remote" and not off(b) for b in busy)     # same as remote_busy()
+    rbusy = remote_count(busy, where, off)
     out, dropped = [], set()
     hold = None
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
@@ -2337,6 +2338,7 @@ def pause_why(state, now):
     """#1364: the cloud refusal pause as text (reason + end time) for the pass and --dry-run; '' when no pause is on."""
     if not remote_paused(state, now): return ""
     end = time.strftime("%H:%M", time.localtime(state["at"] + REFUSE_PAUSE_S))
+    if login_watch.active(): return f"cloud starts paused: login revoked, waiting for the owner to log in (probe every 5 min): {str(state.get('error', '?'))[:80]}"
     return f"cloud starts paused until {end}: {str(state.get('error', '?'))[:120]} (#{state.get('issue', '?')})"
 
 def note_due(state, now):
@@ -2426,6 +2428,9 @@ def record_dead(n, now=None):
         tell_orchestrator(msg)
     return count
 
+def owner_push_send(text):
+    import owner_push; return owner_push.send(text)
+
 def record_refusal(n, error, now=None):
     """Remember the refusal (pauses cloud starts for an hour); one orchestrator note + watchdog.log line per hour. -> True when noted."""
     now = time.time() if now is None else now
@@ -2434,6 +2439,8 @@ def record_refusal(n, error, now=None):
     if due: st["noted"] = now
     RUNS.mkdir(parents=True, exist_ok=True)
     (RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
+    try: login_watch.on_refusal(error, now, login_watch.default_card, owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
+    except Exception: pass
     if due:
         msg = f"cloud start refused for #{n}: {error[:200]} - cloud starts paused 1 h; issues run locally if a local lane is free, else wait"
         with open(RUNS / "watchdog.log", "a", encoding="utf-8") as f:
@@ -2784,7 +2791,7 @@ def refusal_code(now=None):
     out = []
     try:
         if diskwatch.stop_lanes_now(RUNS): out.append("disk-stop")
-        if remote_paused(refusal_state(), now): out.append("cloud-pause")
+        if remote_paused(refusal_state(), now): out.append("login-revoked" if login_watch.active() else "cloud-pause")   # #2749: name the cause
         if dead_paused(dead_state(), now): out.append("dead-lanes")
         if pcload.busy(RUNS): out.append("pc-load")
     except Exception: pass
@@ -3026,6 +3033,7 @@ def real_gh_blocked(cmd, env):
     return f"BLOCKED (#1161): a test reached the real gh ({found or 'not found'}); put a fake gh in a temp dir on PATH (gh.cmd on Windows)"
 
 def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
+    if cmd and HC and str(cmd[0]) == HC: testguard.run("hc " + " ".join(map(str, cmd[1:3])))   # #2802
     e = dict(os.environ); e.update(env or {})
     e["PATH"] = CFG["extra_path"].replace("/c/", "C:/", 1) + os.pathsep + e["PATH"]
     cap = ghcache.tick_cap(); timeout = tick_timeout(timeout)
@@ -3084,7 +3092,7 @@ def sync_decision(branch, into, dirty, behind):
 
 def dirty_files(status):
     """Pure (#326): the tracked changed paths of `git status --porcelain` (untracked '??' left out)."""
-    return [l[3:].strip() for l in status.splitlines() if l.strip() and not l.startswith("??") and l[3:].strip() != LOCAL_CFG]
+    return [l[3:].strip() for l in status.splitlines() if re.match(r"[ MADRCTU]{2} \S", l) and l[3:].strip() != LOCAL_CFG]     # #2679: only real porcelain rows (stderr warnings merged into the output are no files)
 
 def sync_main(log=None, info=None, checkout=None):
     """Fast-forward the main checkout to origin/main when that is harmless. Returns a message ('' = nothing to say); never raises.
@@ -4563,10 +4571,14 @@ def running_info(issues, busy):
         types[st if st in ("review", "fix") else "express" if "express" in lab.get(n, []) else "new"] += 1
     return {"labels": list(busy), "types": types}
 
+def remote_count(busy, where, off, every=False):
+    """#2679: the ONE count of busy issues on a cloud lane (pass_choice and remote_busy share it); every=True counts local lanes too (#1220)."""
+    return sum((where(b) == "remote" or every) and not off(b) for b in busy)
+
 def remote_busy(busy):
     """#277: in-progress issues that really use a cloud lane (a run still waiting for a core slot does not).
     #1220: local lanes count too (they burn usage as well; the governor's busy is every lane really running)."""
-    return sum((where_of(b) == "remote" or GOV["fix_inputs"]) and not off_lane(b) for b in busy)
+    return remote_count(busy, where_of, off_lane, GOV["fix_inputs"])
 
 class core_slot:
     """One of the core slot locks (cross-process). While it waits, .runs/<n>/core_wait says so (#277).
@@ -5224,7 +5236,10 @@ def one_pass(fn):
         with ghcache.no_wait():                 # #911: a pass holds the lock: a rate limit ends its call at once, the next pass retries (never a wait inside the lock)
             return fn()
     except Exception as e:                      # #357: a crashed pass leaves one FAILED line, then the traceback as before
-        log_pass_exit(repr(e)); raise
+        log_pass_exit(repr(e))
+        try: notify_pass(1, 0, f"pass: error {e!r}"[:300], NOTIFY, lambda to, t: hc("send", to, t, timeout=30) if USE_HERDR else None)      # #2679: a crashed pass reaches the orchestrator at once (never batched)
+        except Exception: pass
+        raise
     finally: lock.__exit__()
 
 def with_lanes(terms):

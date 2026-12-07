@@ -488,6 +488,17 @@ assert QW.question_back("כן", "x? 1) כן 2) לא") is False and QW.question_b
 fresh(); T(0); (QW.DIR / "p0.answers.json").write_text(json.dumps({"answers": {"a": "כן"}})); T(5)      # a real answer still counts
 assert QW.load()["p0"]["answered"] and marked == ["p0"] and posted, (marked, posted)
 print("ok qwin #894 page always alive")
+# #2679: a CLI answer saved DURING the tick (after it loaded its state) gives no second OWNER ANSWERED note from the page branch
+fresh(); T(0); (QW.DIR / "p0.answers.json").write_text(json.dumps({"answers": {"a": "כן"}})); h.sent.clear(); marked.clear(); posted.clear()
+_pa = QW.page_answer
+def _race(key):
+    st = QW.load(); st[key]["answered"] = True; QW.save(st)          # the CLI answer lands now, after the tick's own load()
+    return _pa(key)
+QW.page_answer = _race
+try: T(5)
+finally: QW.page_answer = _pa
+assert not [m for _, m in h.sent if "OWNER ANSWERED" in m] and not marked and not posted, (h.sent, marked, posted)
+print("ok qwin #2679 no duplicate answered note")
 
 # #368 real process: the real _spawn starts the real ask.py (no browser), the URL is read from its log,
 # an answer POSTed to the page lands in <key>.answers.json and page_answer reads it
