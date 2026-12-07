@@ -42,6 +42,8 @@ br.handle(msg('ROY APPROVE q-zzz "yes x"', ts="9.2")); assert not counted(out), 
 br.handle(msg('ROY APPROVE q-aaa ""', ts="9.3")); assert not counted(out), "no quote refused"
 br.handle(msg('ROY APPROVE q-aaa "not sure, maybe later"', ts="9.4")); assert not counted(out), "no explicit yes refused"
 br.handle(msg('ROY APPROVE q-aaa "yes, token xoxb-123456789012-abcdefghijkl"', ts="9.5")); assert not counted(out), "secret in the words refused"
+for i, w in enumerate(("ok but not yet", "merge later", "ok do not merge", "yes, if the tests pass", "ok don't merge", "yes wait until Monday")):
+    br.handle(msg(f'ROY APPROVE q-aaa "{w}"', ts=f"8.{i}")); assert not counted(out), f"a condition or negation after the yes does not count: {w}"
 br.approvals.close("q-aaa"); br.handle(msg('ROY APPROVE q-aaa "yes go"', ts="9.6")); assert not counted(out), "closed question refused"
 br, out, H = mk(); assert not br.approvals.expect("q-hk1", "A", kind="money", action="pay 5") and not br.approvals.s, "hard kind: no record"
 br.handle(msg('ROY APPROVE q-hk1 "yes pay"')); assert not counted(out), "a hard-stop kind never counts from the dot"
