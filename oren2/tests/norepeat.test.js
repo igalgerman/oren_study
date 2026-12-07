@@ -50,6 +50,13 @@ const { chromium } = require('playwright');
     return { newer: run(true), older: run(false) }; });
   for (const k of ['newer', 'older']) ok(dm[k].done.includes('math') && dm[k].done.includes('aa') && dm[k].q.includes('zz') && dm[k].q.includes('aa'), 'synced device (' + k + ' copy wins): finished missions of the other device stay finished and are in the not-again list', JSON.stringify(dm[k]));
 
+  /* #2708: a mission the kid left fast on the other device (only in its q) is SWAPPED on the winning path like quick() does locally, never marked done */
+  const qs = await page.evaluate(() => { const O = window.OREN, T = window.TAL, d0 = T.dailyEnsure().d, pool = T.dailyPool().filter(x => T.ACT[x] && x !== 'math'), [p0, p1] = pool;
+    const run = (mineNewer) => { const mine = { d: d0, t: ['math', p0, p1], done: [0, 0, 0], q: [] }, other = { d: d0, t: ['math', p0, p1], done: [0, 0, 0], q: [p1] };
+      O.save.daily = JSON.parse(JSON.stringify(mine)); O.save.t = 100; O.mergeIn({ t: mineNewer ? 50 : 200, daily: other }); const r = O.save.daily; return { t: r.t, done: r.done, q: r.q, p1 }; };
+    return { newer: run(true), older: run(false) }; });
+  for (const k of ['newer', 'older']) { const r = qs[k]; ok(r.q.includes(r.p1) && !r.t.includes(r.p1) && r.done.every(x => !x), '#2708 quit-fast mission of the other device (' + k + ' copy wins): swapped for another mission, no star for it', JSON.stringify(r)); }
+
   /* #1594: every activity reachable from home (the day pool): once played today, the planner and the 'fit' picker never offer it again while unplayed ones remain */
   const sw = await page.evaluate(() => { const T = window.TAL, LN = window.LEARN, pool = T.dailyPool().filter(x => T.ACT[x]), keep = pool.slice(-4), bad = [];
     pool.filter(x => !keep.includes(x)).forEach(x => T.record(x, 1)); const d = T.dailyEnsure(), used = new Set([...d.t, ...(d.q || [])]);
