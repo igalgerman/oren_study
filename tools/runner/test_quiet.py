@@ -457,3 +457,14 @@ finally:
     R.gh, R.run, R.hc_json, R.pr_waits, W.tell, W.pass_decision, W.log, R.pass_now = _sv
     (R.RUNS / "pass_start.json").unlink(missing_ok=True); (R.RUNS / "backoff.json").unlink(missing_ok=True)
 print("pr-waiting issues are no pass candidates ok (#2001)")
+# #2679: a pass that crashes tells the orchestrator (`pass: error`), not only the log
+_sv = (R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit)
+sent = []
+R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit = (lambda *a, **k: sent.append(a) or (0, "")), True, "orchestrator", lambda e: None
+try:
+    def boom(): raise RuntimeError("kaput")
+    try: R.one_pass(boom); raise SystemExit("one_pass swallowed the crash")
+    except RuntimeError: pass
+finally: R.hc, R.USE_HERDR, R.NOTIFY, R.log_pass_exit = _sv
+assert len(sent) == 1 and sent[0][:2] == ("send", "orchestrator") and sent[0][2].startswith("pass: error") and "kaput" in sent[0][2], sent
+print("a crashed pass tells the orchestrator ok (#2679)")
