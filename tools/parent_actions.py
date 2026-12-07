@@ -254,6 +254,9 @@ def send(req, state, now, confirmed=False, ttl=CMD_TTL):
 def _effect_visible(act, state, req, day, now):
     """Observed effect: read the save back and compare it with the value the command must have written."""
     lim, plan = state["set"].get("lim", {}), state["set"].get("plan", [])
+    if act == "resume_today":               # #2799: effect visible = no pause is left open
+        aud = state["set"].get("audit", [])
+        return not any(x.get("kind") == "run" and x.get("ok") and x.get("action") in ("pause_today", "pause_timed") and not _undone(aud, x["id"]) for x in aud)
     if act in ("pause_today", "pause_timed"):
         want = {"d": day, "min": int(state.get("time", {}).get(day, 0)) // 60}
         if lim.get("today") != want:
@@ -363,3 +366,37 @@ def dot_run(req, state, day, now, approvals):
         _audit(state, "run", rid, act, False, why, now)
         return _receipt(rid, act, False, why, status=status)
     return execute(req, state, day, now)
+
+
+# ---- #2799 TEST-only Dot entry (production wiring is a separate issue, #2807) ----
+TEST_PROFILE = "test"      # the isolated TEST profile (the worker's `x-test-profile: test` save); never the family save
+
+
+def dot_test_access(state, on):
+    """Grant (True) or revoke (False) the Dot's TEST access. Revoked is the default: a TEST save never granted refuses every call."""
+    state["set"]["dot_test_on"] = bool(on)
+
+
+def dot_test_call(req, profile, state, day, now):
+    """The Dot's TEST-only entry: pause_today / resume_today ONLY, on the TEST profile's save ONLY, with NO one-time code (owner decision 7 Dec).
+    Queues the command for the TEST device (receipt 'sent'; the device's kid_pull moves it to seen -> applied | failed, or sweep to expired; resume puts the
+    exact previous value back). One audit line per call. Every other action, profile or save is refused; a refusal on the wrong profile / save touches nothing.
+    Every other route (dot_run with its code, execute, send with confirm) keeps its rules."""
+    rid = req.get("id") if isinstance(req, dict) and isinstance(req.get("id"), str) else "?"
+    act = req.get("action") if isinstance(req, dict) and isinstance(req.get("action"), str) else "?"
+    def no(reason):
+        return {"id": rid, "action": act, "state": "refused", "reason": reason}
+    if not isinstance(profile, str) or profile != TEST_PROFILE:
+        return no("profile_not_test")
+    if state.get("profile") != TEST_PROFILE:
+        return no("not_test_save")
+    if not state["set"].get("dot_test_on"):
+        _audit(state, "dot_test", rid, act, False, "access_revoked", now)
+        return no("access_revoked")
+    if act not in DOT_ACTIONS:
+        reason = "not_enabled" if act in _CATALOG else ("unknown_action" if isinstance(req, dict) and isinstance(req.get("action"), str) else "bad_request")
+        _audit(state, "dot_test", rid, act, False, reason, now)
+        return no(reason)
+    out = send(req, state, now)                 # same validator, replay and audit as every route; safe tier needs no confirm
+    _audit(state, "dot_test", rid, act, out["state"] != "refused", out["reason"] if out["state"] == "refused" else "sent", now)
+    return out
