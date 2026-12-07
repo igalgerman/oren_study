@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Owner runner (#2547, #1486, #1673): the PERMANENT way the owner applies owner scripts. Agents never run THIS file (an agent runs an agent-kind script
 through tools/runner/script_gate.py after the Opus approver, #2422).
-The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked), kind ('agent' by default; 'owner-only' needs a
+The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
 named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
 Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for all pending
@@ -20,7 +20,7 @@ REGISTRY = SCRIPTS / "registry.json"
 sys.path.insert(0, str(SCRIPTS)); import _py   # #2431: the python path to print
 KEEP = ("money", "secret", "privacy", "delete", "force-push", "settings")   # the only reasons for kind owner-only (CLAUDE.md "Owner load")
 GATE = "gate"     # #2648: reason of a script the script gate refused (the text is in gate_reason)
-STATUS = ("pending", "done", "blocked")
+STATUS = ("pending", "done", "blocked", "standing")   # standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
 ALARM_H = 2
 SKIP_FILES = ("TEMPLATE.py",)
 

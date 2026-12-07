@@ -58,6 +58,30 @@ assert len(ids) == 2 and all(len(i) == 32 for i in ids), ids    # a fresh random
 H.broken = set()
 assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound"]
 print("ok smoke")
+# #2675: reasons, 90 s of retries, no sleep when healthy
+_rs, _rq = d.time.sleep, d._req
+slept = []; d.time.sleep = slept.append
+H.broken = set(); d.smoke(URL); assert slept == [], slept                    # healthy: no wait
+H.broken = {"page"}; why = {}; res = dict(d.smoke(URL, why=why)); assert res["page loads"] is False
+assert sum(slept) >= 90, sum(slept)                                           # a broken check retries for at least 90 s
+assert why["page loads"] == "HTTP 404" and "D1 bound" not in why, why
+H.broken = set()
+seq = iter([404] * 8 + [200])                                                # slow new URL: 404 for longer than the old 5 tries, then ok
+_page_orig = d._page
+d._page = lambda b: next(seq) == 200
+slept.clear(); assert dict(d.smoke(URL))["page loads"] is True and len(slept) == 8; d._page = _page_orig
+def _seq_req(codes):
+    it = iter(codes)
+    def f(m, u, b=None):
+        c = next(it)
+        if c == "refused": d.LAST[0] = "ConnectionRefusedError"; raise ConnectionRefusedError("secret-body-xyz")
+        d.LAST[0] = f"HTTP {c}"; return c, "secret-body-xyz"
+    return f
+for codes, want in (([404] * 3, "HTTP 404"), ([500] * 3, "HTTP 500"), (["refused"] * 3, "ConnectionRefusedError")):
+    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("save round trip", "D1 bound", "/api/tts/status"), why=why)
+    assert why == {"page loads": want}, (why, want)
+d._req = _rq; d.time.sleep = _rs
+print("ok smoke reasons")
 
 # main: writes the step summary + outputs, exit code 1 on a failed deploy or a failed smoke
 tmp = tempfile.mkdtemp(); log = os.path.join(tmp, "deploy.log"); summ = os.path.join(tmp, "summary.md"); outp = os.path.join(tmp, "out")
@@ -72,7 +96,8 @@ assert d.main(["report", log]) == 1 and "ok=false" in open(outp).read()
 # forced failure (D1 not bound on the live site): exit 1 -> the deploy job fails (GitHub deployment = failed, dashboard deploy event ok=false)
 # and the `deploy` commit status = failure (#815: the watchdog opens/comments the P0 issue "Deploy failed" in INFRA)
 H.broken = {"d1"}; open(outp, "w").close()
-assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound" in open(summ).read()
+assert d.main(["smoke", URL]) == 1 and "smoke=false" in open(outp).read() and "FAILED: D1 bound (last try:" in open(summ).read()
+assert "secret" not in open(summ).read()
 H.broken = set()
 wf = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".github", "workflows", "deploy.yml"), encoding="utf-8").read()
 assert "deploy_ci.py smoke \"${{ steps.report.outputs.url }}\" https://oren-game.pages.dev" in wf, "smoke must check the deployment URL and production"

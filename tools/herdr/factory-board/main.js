@@ -103,7 +103,7 @@ export default class FactoryBoard extends View {
     // #1802: six tiles, big value + short label + small sub; the Needs tile opens the first question, the others open their fold
     const spark = (vals) => S(hflex(), ["items_end"], ["gap", 1], ["h", 14], ["children", vals.map((v) => S(div(), ["w", 4], ["h", Math.max(2, Math.round(14 * v / 100))], ["bg", t.foreground + "66"]))]);
     const tileEl = (x) => {
-      const inner = S(vflex(), ["w", 92], ["h", 76], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", t.hover],
+      const inner = S(vflex(), ["w", 92], ["min_h", 76], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", t.hover],
         ["child", text(x.label, "mute", { size: 12 })],
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", x.pct != null ? bar(x.pct, 76, 4) : div()],

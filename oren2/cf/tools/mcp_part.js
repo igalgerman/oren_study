@@ -4,8 +4,10 @@
    Read tools: get_day_summary, get_play_log, get_progress (only whitelisted fields of the save: never the parent password, the family id or any key).
    Write tools = only what the parent panel can already do: send_message, send_reminder (set.rem), change_plan (set.pc command, same format as the panel),
    pause_today / resume_today (set.lim.today; resume restores the previous value, #2330). No delete tool. Each write is appended to set.mcpLog (newest 30; shown in the parent panel under the reminder tab).
+   #2799 TEST profile (header x-test-profile: test): ONLY pause_today / resume_today, on the TEST save, no one-time code; every other tool (reads too) and any other header value is refused;
+   revoke = set the Pages variable MCP_TEST_OFF=1 and redeploy (owner script tools/owner_scripts/2799_mcp_test_access.py): both are then refused. Every TEST call, refused ones too, is one dot_audit row (route test:<tool>|test:other|test:profile, never params).
    Limits per token: MCP_RATE calls/minute (60), MCP_WRITES writes/hour (60); counters live in the worker instance. */
-const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_TEST_FAM='7e577e577e577e577e577e577e577e57',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'];
+const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_TEST_FAM='7e577e577e577e577e577e577e577e57',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'],MCP_TEST_TOOLS=['pause_today','resume_today'];
 const mcpCnt=new Map();
 function mcpHit(k,lim){const now=Date.now();for(const [a,v] of mcpCnt)if(v.e<now)mcpCnt.delete(a);const v=mcpCnt.get(k)||{n:0,e:0};if(!v.e)v.e=now+(k.startsWith('w')?36e5:6e4);v.n++;mcpCnt.set(k,v);return v.n<=lim;}
 const mcpR=(id,result)=>J({jsonrpc:'2.0',id:id==null?null:id,result});
@@ -60,14 +62,18 @@ async function mcp(req,env){const tokH=await mcpAuth(req,env);
  if(!tokH)return new Response('{"error":"unauthorized"}',{status:401,headers:Object.assign({'www-authenticate':'Bearer'},JH)});
  if(req.method!=='POST')return J({error:'method'},405);
  if(!mcpHit('r'+tokH,+env.MCP_RATE||60))return new Response('{"error":"rate limited"}',{status:429,headers:Object.assign({'retry-after':'60'},JH)});
- const fid=req.headers.get('x-test-profile')==='test'?MCP_TEST_FAM:MCP_FAM,t=await req.text();let o;if(t.length>20000)return mcpE(null,-32600,'too big');
+ const th=req.headers.get('x-test-profile'),test=th==='test';
+ if(th!==null&&!test){await dotAudit(env,'MCP','test:profile',false);return J({error:'unknown test profile'},400);}
+ const fid=test?MCP_TEST_FAM:MCP_FAM,t=await req.text();let o;if(t.length>20000)return mcpE(null,-32600,'too big');
  try{o=JSON.parse(t);if(!o||typeof o!=='object'||Array.isArray(o))throw 0;}catch(e){return mcpE(null,-32700,'parse error');}
  if(o.id===undefined&&typeof o.method==='string')return new Response(null,{status:202});/* a notification */
  const id=o.id,p=o.params&&typeof o.params==='object'?o.params:{};
  if(o.method==='initialize')return mcpR(id,{protocolVersion:typeof p.protocolVersion==='string'?p.protocolVersion:'2025-03-26',capabilities:{tools:{}},serverInfo:{name:'oren-day',version:'1'}});
  if(o.method==='ping')return mcpR(id,{});
- if(o.method==='tools/list')return mcpR(id,{tools:MCP_TOOLS});
+ if(o.method==='tools/list')return mcpR(id,{tools:test?MCP_TOOLS.filter(x=>MCP_TEST_TOOLS.includes(x.name)):MCP_TOOLS});
  if(o.method==='tools/call'){const name=String(p.name||''),a=p.arguments&&typeof p.arguments==='object'?p.arguments:{};
+  const tn='test:'+(MCP_TEST_TOOLS.includes(name)?name:'other');
+  if(test&&(!MCP_TEST_TOOLS.includes(name)||/^(1|true|on|yes)$/i.test(String(env.MCP_TEST_OFF||'')))){await dotAudit(env,'MCP',tn,false);return mcpR(id,mcpT(MCP_TEST_TOOLS.includes(name)?'the test profile access is revoked':'not available on the test profile',1));}
   if(!MCP_TOOLS.some(x=>x.name===name))return mcpE(id,-32602,'unknown tool');
-  try{const r=(await mcpRead(name,a,env,fid))||(await mcpWrite(name,a,env,tokH,fid));return mcpR(id,r);}catch(e){return mcpR(id,mcpT('failed: '+String(e&&e.message||e).slice(0,100),1));}}
+  try{const r=(await mcpRead(name,a,env,fid))||(await mcpWrite(name,a,env,tokH,fid));if(test)await dotAudit(env,'MCP',tn,!r.isError);return mcpR(id,r);}catch(e){return mcpR(id,mcpT('failed: '+String(e&&e.message||e).slice(0,100),1));}}
  return mcpE(id,-32601,'method not found');}
