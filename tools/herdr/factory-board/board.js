@@ -134,15 +134,17 @@ function tilesOf(b) {
   const weekT = tile('week', 'Week', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
   const busy = p && isN(p.busy) ? p.busy : null
   const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : isN(p.express) && p.express > 0 ? `+${p.express} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
-  const m = T && Array.isArray(T.merged) && isN(T.merged[0]) && isN(T.merged[1]) ? T.merged : null
-  const dif = m ? m[0] - m[1] : 0
-  const age = isN(b.gh_age_min) ? `${b.gh_age_min}m old` : ''   // #2786: the counts say how old their GitHub read is
-  const prsT = tile('prs', 'Merged/open', m && Array.isArray(b.prs) ? { value: `${m[0]}/${openCount(b)}`, tone: 'plain', sub: age || 'today', trend: dif > 0 ? `↑${dif}` : dif < 0 ? `↓${-dif}` : '=' } : { ...na, sub: age })
+  const m = b.merged && isN(b.merged.last24) && isN(b.merged.prev24) ? [b.merged.last24, b.merged.prev24] : null
+  const vs = (a, p) => `${a > p ? `↑${a - p}` : a < p ? `↓${p - a}` : '='} vs yesterday`   // #2862: the arrow compares with the 24 h before, never the open number
+  const nodata = { value: 'no data', tone: 'unknown' }
+  const prsT = tile('prs', 'PRs', m && Array.isArray(b.prs) ? { value: `${m[0]} / ${openCount(b)}`, tone: 'plain', sub: 'merged 24h / open now', trend: vs(m[0], m[1]) } : { ...nodata, sub: 'merged 24h / open now' })
+  const ic = b.issues_closed, io = b.queue && isN(b.queue.open) ? b.queue.open : null
+  const issuesT = tile('issues', 'Issues', ic && isN(ic.last24) && isN(ic.prev24) && io != null ? { value: `${ic.last24} / ${io}`, tone: 'plain', sub: 'closed 24h / open now', trend: vs(ic.last24, ic.prev24) } : { ...nodata, sub: 'closed 24h / open now' })
   const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
   const P = C && C.pace
   const creditT = tile('credit', 'Credit', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `$${Math.round(P.per_day)}/d of ${Math.round(P.need_per_day)}`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
   const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '', opens: 'needs' } : na)
-  return [needsT, weekT, lanesT, prsT, creditT, ciT]
+  return [needsT, weekT, lanesT, prsT, issuesT, creditT, ciT]
 }
 
 // #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);

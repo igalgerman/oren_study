@@ -75,6 +75,11 @@ class T(unittest.TestCase):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [
             {"number": i, "state": "MERGED", "mergedAt": iso(s), "labels": []} for i, s in enumerate((100, 3600, 90000, 100000, 200000))]}}), NOW)
         self.assertEqual((b["merged"]["last24"], b["merged"]["prev24"]), (2, 2)); self.assertEqual(b["gh_pct"], 25)
+    def test_issues_closed_counts_24h_and_the_day_before(self):
+        """#2862: the Issues tile: closed in 24 h and in the 24 h before, from the cache's closed list; no cache = None."""
+        b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [], "closed": [{"number": i, "closedAt": iso(s)} for i, s in enumerate((100, 3600, 90000, 200000))]}}), NOW)
+        self.assertEqual(b["issues_closed"], {"last24": 2, "prev24": 1})
+        self.assertIsNone(B.build(mk({}), NOW)["issues_closed"])
     def test_main_ci_maps_the_writers_states(self):
         """#1327: .runs/main_ci.json is written by ghcache.main_ci_of: SUCCESS -> pass, FAILURE / ERROR -> fail, everything else unknown."""
         def ci(state, at=NOW, drop=False):

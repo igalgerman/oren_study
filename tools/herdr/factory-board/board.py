@@ -650,8 +650,10 @@ def build(runs, now=None, alive=None, windows=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
-    prs = merged = gh_merged = open_prs = None
+    prs = merged = gh_merged = open_prs = issues_closed = None
     if gh is not None:
+        cl = [t for t in (_epoch(i.get("closedAt")) for i in gh.get("closed") or [] if isinstance(i, dict)) if t]   # #2862: issues closed in the last 24 h and the 24 h before
+        issues_closed = {"last24": sum(1 for t in cl if now - 86400 <= t <= now), "prev24": sum(1 for t in cl if now - 172800 <= t < now - 86400)}
         allp = gh.get("prs") or []
         prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or ""), "url": _url(p, base, "pull", p.get("number"))} for p in allp if str(p.get("state", "")).upper() == "OPEN"]
         ts = sorted(t for t in (_epoch(p.get("mergedAt")) for p in allp) if t)
@@ -708,7 +710,7 @@ def build(runs, now=None, alive=None, windows=None):
     if owner_workers and owner_workers["warn"]: alarms = (alarms or []) + [{"name": "OWNER WORKERS", "since": None, "age_min": None, "why": owner_workers["warn"][:200]}]
     return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
-            "open_prs": open_prs, "gh_at": gh_at, "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
+            "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
             "five_h_note": _five_h_note(runs, u, now),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
