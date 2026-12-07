@@ -133,7 +133,10 @@ function tilesOf(b) {
   const needsT = tile('needs', 'Needs you', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
   const weekT = tile('week', 'Week', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
   const busy = p && isN(p.busy) ? p.busy : null
-  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : isN(p.express) && p.express > 0 ? `+${p.express} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
+  const K = p && p.kinds ? p.kinds : null   // #2866: the cap covers new work only; express lanes are inside `new` and said apart
+  const ex = p && isN(p.express) ? p.express : 0
+  const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${K ? Math.max(0, K.new - ex) : busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : ex > 0 ? `+${ex} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
+  const apartT = tile('apart', 'Not new', K ? { value: `${K.waiting} / ${K.testing} / ${K.other}`, tone: 'plain', sub: 'waiting / testing / other' } : { value: 'no data', tone: 'unknown', sub: 'waiting / testing / other' })
   const m = b.merged && isN(b.merged.last24) && isN(b.merged.prev24) ? [b.merged.last24, b.merged.prev24] : null
   const vs = (a, p) => `${a > p ? `↑${a - p}` : a < p ? `↓${p - a}` : '='} vs yesterday`   // #2862: the arrow compares with the 24 h before, never the open number
   const nodata = { value: 'no data', tone: 'unknown' }
@@ -144,7 +147,7 @@ function tilesOf(b) {
   const P = C && C.pace
   const creditT = tile('credit', 'Credit', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `$${Math.round(P.per_day)}/d of ${Math.round(P.need_per_day)}`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
   const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '', opens: 'needs' } : na)
-  return [needsT, weekT, lanesT, prsT, issuesT, creditT, ciT]
+  return [needsT, weekT, lanesT, apartT, prsT, issuesT, creditT, ciT]
 }
 
 // #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
@@ -235,7 +238,8 @@ function foldBodies(b, rows, now, hist) {
   else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
   if (b.plan && isN(b.plan.allowed)) {
     const rule = (String(b.plan.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
-    uBody.push({ kind: 'line', text: `Lanes: ${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working of ${b.plan.allowed} allowed${isN(b.plan.express) && b.plan.express > 0 ? ` + ${b.plan.express} express` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
+    const K = b.plan.kinds, ex = isN(b.plan.express) ? b.plan.express : 0
+    uBody.push({ kind: 'line', text: `Lanes: ${K ? `${Math.max(0, K.new - ex)} new` : `${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working`} of ${b.plan.allowed} allowed${ex > 0 ? ` + ${ex} express` : ''}${K ? `; apart: ${K.waiting} waiting, ${K.testing} testing, ${K.other} other` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
   }
   if (b.owner_workers && b.owner_workers.usage_line) uBody.push({ kind: 'line', text: b.owner_workers.usage_line, tone: 'plain' })   // #2654 owner workers: daily and weekly sums
   const usageSummary = [five == null ? unk('5h no data') : seg(`5h ${five}%`), seg(', ', 'mute'), week == null ? unk('week no data') : seg(`week ${week}%`)]

@@ -138,7 +138,7 @@ t('1413: history is closed by default, shows the newest point, and moves back an
 t('fresh board: header, headline with Answer, health line, project rows, five folds in design order, footer', () => {
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'Factory')
-  assert.deepEqual(l.tiles.map(x => x.key), ['needs', 'week', 'lanes', 'prs', 'issues', 'credit', 'ci'], 'seven tiles'); assert.equal(tile(l, 'needs').url, 'https://github.com/x/y/issues/1#c1')
+  assert.deepEqual(l.tiles.map(x => x.key), ['needs', 'week', 'lanes', 'apart', 'prs', 'issues', 'credit', 'ci'], 'eight tiles'); assert.equal(tile(l, 'needs').url, 'https://github.com/x/y/issues/1#c1')
   assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Topics', 'Work', 'Usage', 'Today', 'API credit', 'History'])
   assert.deepEqual(l.folds.map(f => f.open), [false, true, true, false, false, false, false, false], 'Agents and Topics open by default; History closed')
   assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, 0 min ago, local files'); assert.equal(l.footer.tone, 'mute')
@@ -214,9 +214,9 @@ t('2827 Week tile: trend line keeps the newest 6 points, row fits the tile, <2 p
   assert.ok(width <= 92 - 2 * 8, `row ${width} must fit 76`)
   assert.equal(wk([{ week: 5 }]).spark, null); assert.equal(wk([]).spark, null)
 })
-t('1802: tiles hold no sentences: label <= 12 chars, value <= 10, sub <= 22 (#2862)', () => {
+t('1802: tiles hold no sentences: label <= 12 chars, value <= 10, sub <= 25 (#2862)', () => {
   for (const b of [full, gameFull, { ...gameFull, frozen: true, credit: { lane: 'on', balance: 12, today_usd: 1, grants: [] } }]) for (const x of L(b).tiles) {
-    assert.ok(x.label.length <= 12 && x.value.length <= 10 && x.sub.length <= 22, x.key)   // #2862: a count tile says what it counts, so it grows with its text
+    assert.ok(x.label.length <= 12 && x.value.length <= 10 && x.sub.length <= 25, x.key)   // #2862: a count tile says what it counts, so it grows with its text
     assert.ok(!/[!?]|\.\s|\.$/.test(x.label + x.value + x.sub), x.key)
   }
 })
@@ -326,7 +326,7 @@ t('every null field says in words that data is missing, tone unknown, never gree
   const nulls = { at: now, at_local: '14:05', moving: null, merged: null, lanes: null, running: null, prs: null, queue: null, owner_q: null, owner_qs: null, alarms: null, gh_pct: null, main_ci: null, usage: null, projects: null, today: null }
   const l = L(nulls, null)
   assert.equal(l.view, 'fresh'); assert.equal(l.projects.length, 0)
-  assert.equal(l.tiles.length, 7); for (const i of l.tiles) assert.deepEqual([i.value, i.tone], [['prs', 'issues'].includes(i.key) ? 'no data' : 'n/a', 'unknown'], i.key)
+  assert.equal(l.tiles.length, 8); for (const i of l.tiles) assert.deepEqual([i.value, i.tone], [['prs', 'issues', 'apart'].includes(i.key) ? 'no data' : 'n/a', 'unknown'], i.key)
   for (const f of l.folds) { assert.ok(f.summary.some(x => /no (\w+ )?data/.test(x.text)), f.id); for (const x of f.summary) assert.ok(x.text === ', ' || x.tone === 'unknown', f.id + ' ' + x.text) }
   assert.ok(!flat(l).includes('"tone":"done"') && !flat(l).includes('"tone":"stuck"'), 'no green or red anywhere')
 })
@@ -794,6 +794,16 @@ t('2849: the owner-workers usage line shows once in the whole panel, with real h
   const l = L({ ...full, owner_workers: { rows: [], warn: '', usage_line: line } })
   assert.equal(flat(l).split('owner workers:').length - 1, 1, 'once'); assert.ok(!flat(l).includes('0.0 h'))
   assert.ok(flat(fold(l, 'usage').body).includes('1.5 h'))
+})
+t('2866: Lanes counts only new work against the cap; waiting / testing / other are one tile that says what it counts', () => {
+  const plan = { allowed: 2, busy: 5, express: 1, warn: false, stop: false, kinds: { new: 3, waiting: 1, testing: 1, other: 0 } }
+  const l = L({ ...full, plan }, []), lt = tile(l, 'lanes'), at = tile(l, 'apart')
+  assert.deepEqual([lt.value, lt.sub, lt.label], ['2/2', '+1 express', 'Lanes'], 'new work in the cap; the express lane is apart')
+  assert.deepEqual([at.label, at.value, at.sub], ['Not new', '1 / 1 / 0', 'waiting / testing / other'])
+  assert.equal(l.tiles.map(x => x.key).indexOf('apart'), l.tiles.map(x => x.key).indexOf('lanes') + 1)
+  const old = L({ ...full, plan: { allowed: 2, busy: 3, express: 0, warn: false, stop: false } }, [])
+  assert.equal(tile(old, 'lanes').value, '3/2', 'an old board file without kinds keeps the old number'); assert.equal(tile(old, 'apart').value, 'no data')
+  assert.ok(flat(fold(l, 'usage').body).includes('Lanes: 2 new of 2 allowed + 1 express; apart: 1 waiting, 1 testing, 0 other'), flat(fold(l, 'usage').body))
 })
 console.log(`${n} board tests passed`)
 

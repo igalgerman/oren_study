@@ -167,7 +167,18 @@ def _express_limit():
     try: return int(_config_table().get("express_lanes") or 0)
     except Exception: return 0
 
-def _plan(runs, now, lanes, gh=None):
+def _kinds(runs, nums, running, express):
+    """#2866: the lanes by kind. The governor cap covers NEW work only: `new` (express lanes above the cap are inside it, said apart as `express`); the rest holds a lane
+    lock but is not new work: `testing` (stage-<n> = review: the cloud review / tester), `other` (stage = fix), `waiting` (its PR waits: merge OK, CI, conflict...)."""
+    state = {r.get("n"): r.get("state") for r in running}
+    k = {"new": 0, "waiting": 0, "testing": 0, "other": 0}
+    for n in nums:
+        try: st = (Path(runs) / f"stage-{n}").read_text(encoding="utf-8").strip()
+        except OSError: st = ""
+        k["testing" if st == "review" else "other" if st == "fix" else "waiting" if state.get(n, "running") != "running" else "new"] += 1
+    return k
+
+def _plan(runs, now, lanes, gh=None, running=None):
     """#1413: lanes allowed (the governor's last decision, governor.json < STALE_S old) vs working now, with the governor's own reason line and
     its week projection; None = no fresh governor file (unknown). #2645: busy is the length of `lanes` (the one list Running now, Agents and the header
     all show); express = break-glass lanes above the governor number (config express_lanes, #1261): 3 working vs allowed 2 + express 1 is no warning."""
@@ -181,9 +192,11 @@ def _plan(runs, now, lanes, gh=None):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import lane_count
         li = _open_lane_issues(gh)
         if li is not None and nums is not None: ex = min(lane_count.express_extra(li, nums, _express_limit()), max(0, len(nums) - lane_count.allowed_of(g)))   # only the express lanes really above allowed
-        pl = lane_count.plan(g, nums or [], ex)
+        kn = _kinds(runs, nums or [], running or [], ex)
+        pl = lane_count.plan(g, list(range(kn['new'])), ex)   # #2866: the cap covers new work only
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
-    return {"allowed": pl["allowed"], "busy": busy, "express": ex, "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
+    kinds = None if nums is None else _kinds(runs, nums, running or [], ex)
+    return {"kinds": kinds, "allowed": pl["allowed"], "busy": busy, "express": ex, "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
             "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
 
 def _pass(runs):
@@ -699,10 +712,10 @@ def build(runs, now=None, alive=None, windows=None):
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     alarms = _alarms(runs, now)
-    plan = _plan(runs, now, lanes, gh)
-    if plan and isinstance(plan.get("busy"), int) and plan["busy"] > plan["allowed"] + plan["express"]:   # #2645: over the cap = ONE alarm with the reason
+    plan = _plan(runs, now, lanes, gh, running)
+    if plan and plan.get("kinds") and plan["kinds"]["new"] > plan["allowed"] + plan["express"]:   # #2645: over the cap = ONE alarm with the reason; #2866: only new work counts against the cap
         alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
-                                    "why": f"working {plan['busy']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
+                                    "why": f"working {plan['kinds']['new']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
     if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     owner_workers = None if ow is None else {"rows": [r for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),

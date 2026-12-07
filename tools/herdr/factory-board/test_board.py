@@ -417,6 +417,21 @@ class Install(unittest.TestCase):
         self.assertTrue(b["plan"]["warn"])
         over = [a for a in b["alarms"] if a["name"] == "LANES OVER"]
         self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"]); self.assertIn("allowed 2", over[0]["why"])
+    # ---- #2866: the cap covers only new work; waiting (PR waits), testing (review stage), other (fix stage) are counted apart
+    def test_2866_lane_kinds_new_waiting_testing_other(self):
+        d = mk({"gh_cache.json": {"ts": NOW, "open": [{"number": n, "title": f"t{n}", "labels": [{"name": "in-progress"}]} for n in (1, 2, 3, 4, 5)],
+                                  "prs": [{"number": 90, "state": "OPEN", "body": "Fixes #2", "labels": [{"name": "owner-merge"}]}]},
+                "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
+        (d / "stage-3").write_text("review"); (d / "stage-4").write_text("fix")
+        b = B.build(d, NOW); p = b["plan"]
+        self.assertEqual(p["kinds"], {"new": 2, "waiting": 1, "testing": 1, "other": 1})   # 1,5 new; 2 PR waits; 3 review; 4 fix
+        self.assertEqual(p["busy"], 5)
+        self.assertFalse([a for a in b["alarms"] or [] if a["name"] == "LANES OVER"], "waiting / testing / other lanes are no 'over the cap'")
+    def test_2866_over_the_cap_counts_only_new_work(self):
+        d = mk({"gh_cache.json": {"ts": NOW, "open": [{"number": n, "title": "t", "labels": [{"name": "in-progress"}]} for n in (1, 2, 3)], "prs": []},
+                "governor.json": {"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes"}})
+        over = [a for a in B.build(d, NOW)["alarms"] if a["name"] == "LANES OVER"]
+        self.assertEqual(len(over), 1); self.assertIn("working 3", over[0]["why"])
     def test_2645_a_pr_waiting_on_ci_row_is_marked_ci(self):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
