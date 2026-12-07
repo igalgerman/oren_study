@@ -235,6 +235,7 @@ STATE_FILES = {
     "orphans_seen.json": _wd("orphans_seen.json"),
     "report_registry.json": _wd("report_registry.json"),
     "review_gap.json": _wd("review_gap.json"),
+    "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #2885
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
     "slack_bridge_watch.json": _wd("slack_bridge_watch.json"),

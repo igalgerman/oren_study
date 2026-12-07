@@ -1633,8 +1633,7 @@ def orch_idle_tick(now=None, ts=None):
     if act == "nudge":
         if not _orch["first"]: _orch["first"] = now
         _orch["nudged"] = now
-        try: seen = json.loads(NUDGED_HEADS.read_text(encoding="utf-8"))
-        except (OSError, ValueError): seen = {}
+        seen = read_state(NUDGED_HEADS)
         fresh = new_nudge_prs(waiting, prs, seen)       # #2885: once per PR and head; a repeat only wakes the orchestrator again for nothing
         try: NUDGED_HEADS.write_text(json.dumps(seen), encoding="utf-8")
         except OSError: pass
