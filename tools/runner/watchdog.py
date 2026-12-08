@@ -1821,6 +1821,9 @@ def owner_task_tick():
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): usage = None
     al = OT.reconcile(ws, terms, now) if gh else []
+    if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
+        try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
+        except Exception as e: log(f"owner_task close: {e!r}")
     # alarm() dedupes by rule+subject (alerts.py), so raising parked/stale/idle every minute is one alarm per repeat window
     OT.governor_tick(now, usage, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.RUNS, alarm, workers=ws, alarms=al)
     for a in al: alarm("OWNER-WORKER-" + a["kind"].upper(), f"#{a['issue']}", a["text"])
