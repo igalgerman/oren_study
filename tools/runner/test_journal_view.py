@@ -126,6 +126,34 @@ tiny = JV.payload("o/x", JV.build(TMP, NOW, big, NOW, {"retro_hour": 23, "overri
 JV.MAX_BYTES = old_max
 assert len(json.dumps(tiny["state"], ensure_ascii=False).encode("utf-8")) <= 900, "even when nothing fits, the payload ends under the limit (last resort: the forecast goes too)"
 
+# ---- #3004 incidents stay visible; routine events go first; the view says where routine events start; a cut reason says so
+reset()
+INC0 = NOW - 20 * 3600
+J.append(runs=TMP, source="watchdog", event="incident_open", severity="warn", correlation_id="inc-a", ts=INC0, detail={"reason": "R" * 110, "kind": "stall"})
+J.append(runs=TMP, source="watchdog", event="incident_owner", severity="info", correlation_id="inc-a", ts=INC0 + 1, detail={"owner": "orchestrator"})
+J.append(runs=TMP, source="watchdog", event="incident_action", severity="info", correlation_id="inc-a", ts=INC0 + 2, detail={"action": "restart"})
+J.append(runs=TMP, source="watchdog", event="incident_resolved", severity="info", correlation_id="inc-a", ts=INC0 + 3, detail={"how": "restart"})
+for i in range(400): ev(i, task=i, event="work_held", severity="warn", correlation_id=f"task-{i}", worker=f"cloud-{i}", detail={"reason": "x" * 100, "attempt": i})
+p = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23}))
+evs = p["state"]["events"]
+assert [e["e"] for e in evs if e["c"] == "inc-a"] == ["incident_open", "incident_owner", "incident_action", "incident_resolved"], "all 4 events of a 20 h old incident stay"
+assert sum(1 for e in evs if not e["e"].startswith("incident_")) < 400, "routine events were dropped"
+rf = p["state"]["store"]["routine_from"]
+assert rf == min(e["t"] for e in evs if not e["e"].startswith("incident_")) and rf > INC0, "the view says from what time its routine events start"
+assert [e["t"] for e in evs] == sorted(e["t"] for e in evs), "oldest first"
+d = next(e for e in evs if e["e"] == "incident_open")["d"]
+assert d.startswith("reason=") and d.endswith("\u2026") and len(d) <= 100, "a cut reason says it was cut"
+assert JV._size(p["state"]) <= JV.MAX_BYTES
+# routine events are dropped before incidents even under a tight limit
+old = JV.MAX_BYTES; JV.MAX_BYTES = 6000
+p2 = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23})); JV.MAX_BYTES = old
+assert JV._size(p2["state"]) <= 6000 and len([e for e in p2["state"]["events"] if e["c"] == "inc-a"]) == 4, "incidents outlast routine events"
+# a whole short reason is not marked as cut
+reset()
+J.append(runs=TMP, source="watchdog", event="incident_open", severity="warn", correlation_id="inc-b", ts=NOW - 100, detail={"reason": "short"})
+s = JV.build(TMP, NOW, None, None, {})
+assert s["events"][0]["d"] == "reason=short"
+
 # ---- 5. no private data: scrubbed titles, no detail value that the journal would refuse
 reset()
 m = model(); m["rows"][0]["title"] = "Fix for Zzkidname the kid"

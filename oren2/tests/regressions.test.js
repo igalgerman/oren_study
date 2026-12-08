@@ -210,8 +210,8 @@ const { chromium } = require('playwright');
           const q = window.__quiz; const c = q && q.wrap.isConnected && q.wrap.querySelector('.chs'); if (c && c.children[q.ans] && !c.children[q.ans].disabled) c.children[q.ans].click(); return false; }, id);
         await L.sleep(120);
       }
-      const sv = await p.evaluate(id => ({ s: (window.TAL.S().tl[id] || {}).s | 0, m2: (window.TAL.S().m2 || {}).rhy, en: window.OREN.save.en2 ? Object.keys(window.OREN.save.en2.i || {}).length : 0 }), id);
-      ok('#555 a ' + id + ' round ends on the end screen, stars and progress saved', end && sv.s > 0 && (id === 'eng-abc' ? sv.en > 0 : sv.m2 >= 1), JSON.stringify(Object.assign({ end }, sv)));
+      const sv = await p.evaluate(id => ({ s: (window.TAL.S().tl[id] || {}).s | 0, n: (window.TAL.S().tl[id] || {}).n | 0, m2: (window.TAL.S().m2 || {}).rhy, en: window.OREN.save.en2 ? Object.keys(window.OREN.save.en2.i || {}).length : 0 }), id);
+      ok('#555 a ' + id + ' round ends on the end screen, stars and progress saved', end && sv.s > 0 && (id === 'eng-abc' ? sv.en > 0 : sv.m2 >= 1 && sv.n >= 1), JSON.stringify(Object.assign({ end }, sv)));
     }
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.__lessons = true; });
     // #59: journey levels are short too; the place-value split (num-pv2, 42 = 40 + 2) is 5 questions a level, not 5 + 6 + 8
