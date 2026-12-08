@@ -50,6 +50,16 @@ def decide(now, st, raw, pct_):
         st.pop("stall_at", None)                                      # a short critical dip that never became a stall
     return ev, st
 
+def refused_now(now, lines, grace=360):
+    """#3023: True when gh_limited.log (`ts who res kind wait=Ns ...`) shows a refusal still running: its wait has not ended, or it was
+    logged within `grace` s (the log gets a line per refused call, the readings may look healthy meanwhile)."""
+    for l in reversed(lines[-200:]):
+        try:
+            f = l.split(); t = float(f[0]); w = float(next((x[5:-1] for x in f if x.startswith("wait=")), 0))
+        except (IndexError, ValueError, StopIteration): continue
+        if t <= now and (now - t <= grace or now < t + w): return True
+    return False
+
 def next_fix(closed_nums):
     """The fix a repeated stall should open, or None: only when fixes 1-6 are all built (their epic issue numbers are closed);
     then the first unbuilt one (fix 7)."""
@@ -105,11 +115,15 @@ def tick(now, push, file_issue, closed_nums, log=print, runs=None, raw=None, pct
     runs = Path(runs or RUNS)
     if raw is None or pct_ is None:
         import budget; pct_ = budget.pct(now=now); raw = budget.level(now=now)
+    try: lim = (runs / "gh_limited.log").read_text(encoding="utf-8").splitlines()
+    except OSError: lim = []
+    if refused_now(now, lim): raw = "critical"                        # #3023: refused calls are stall time even when the readings look healthy
     st = _load(runs)
     ev, st = decide(now, st, raw, pct_)
     for kind, arg in ev:
         msg = message(kind, arg, pct_); log(f"gh budget {kind} {arg}: {msg}")
-        try: push(msg)
+        try:
+            if push(msg) == 0: log(f"gh budget message not sent ({kind} {arg}): {msg}")   # #3023: owner_push.send returns 0 when nothing took it
         except Exception as e: log(f"gh budget push failed: {e!r}")
         fix = next_fix(closed_nums) if kind == "stall" else None
         if fix:                                                       # one P1 issue per stall, numbers only (no play data)

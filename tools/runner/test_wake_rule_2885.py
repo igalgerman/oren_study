@@ -104,4 +104,10 @@ now = time.mktime(time.strptime("2026-12-07 12:00:00", "%Y-%m-%d %H:%M:%S"))
 rep = A.alarm_report(lines, now, hours=48)
 assert rep == {"RESTARTED": {"told": 3}, "STUCK": {"told": 1, "suppressed": 1}}, rep
 assert A.report_text(rep).splitlines()[0].startswith("ALARMS last 48 h: 5 in 2 rules; most frequent: RESTARTED 3"), A.report_text(rep)
+# #3005: a subject that holds a colon is still counted under its rule; lines without a colon count as before
+lines2 = lines + ["2026-12-07 10:00:00 alarm STARTUP-OVER-CAP lane:issue-5: told: over the cap: 3",
+                  "2026-12-07 10:01:00 alarm LIVE-BUILD main:abc123: suppressed: live build: old"]
+rep2 = A.alarm_report(lines2, now, hours=48)
+assert rep2["STARTUP-OVER-CAP"] == {"told": 1} and rep2["LIVE-BUILD"] == {"suppressed": 1}, rep2
+assert {k: v for k, v in rep2.items() if k in rep} == rep, rep2
 print("ok #2885.8 alarm report")
