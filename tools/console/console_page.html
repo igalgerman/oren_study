@@ -61,7 +61,7 @@ const sorted=/*SORT*/;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='',weekly=null,journal=null,jErr=false,jf={time:'86400',event:'',severity:'',writer:''};
+let pushDone=false,pushKey=null,tab='open',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
 const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -204,9 +204,12 @@ async function ctlSend(body){
 /* #2760 the Factory journal view: ONE row (project journal) read only while this tab is open. Filters (time, source, severity, worker, task, event) work on the pushed events in the page;
    unknown and stale data is said so (never a blank that looks like 'all quiet'); the 24 h forecast is its own dashed section, apart from the events. Read-only: no write, no command. */
 async function loadJournal(rk){
- const r=await api('state?project=journal',rk).catch(()=>null);
- jErr=!r||r.s!==200;      /* a failed read says so, it is not 'no journal yet' */
- if(r&&r.s===200){const x=(r.j.states||[])[0];journal=x?{at:x.at,s:x.state}:null;}
+ const r=await api('journal',rk).catch(()=>null);      /* #2761 the ONE shared journal API (the same one the Dot reads and adds through) */
+ jErr=!r||r.s!==200;jLoad=false;      /* a failed read says so, it is not 'no journal yet' */
+ if(r&&r.s===200){const j=r.j;
+  /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
+  const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
+  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const TYI=[['incident','🚨'],['work','🛠'],['worker','👷'],['lane','🛤'],['task','📌'],['deploy','🚀']];
@@ -229,7 +232,7 @@ function jRow(e){
 function drawJournal(app){
  const d=journal&&journal.s;
  if(jErr)app.insertAdjacentHTML('beforeend','<p class="err" id="jerr">לא הצלחתי לקרוא את היומן'+(d?' (מוצגים הנתונים האחרונים)':'')+'</p>');
- if(!d){if(!jErr)app.insertAdjacentHTML('beforeend','<p class="sm" id="jnone">עוד אין יומן: לא ידוע</p>');return;}
+ if(!d){if(!jErr)app.insertAdjacentHTML('beforeend',jLoad?'<p class="sm" id="jload">טוען…</p>':'<p class="sm" id="jnone">עוד אין יומן: לא ידוע</p>');return;}      /* while the read runs: 'loading', never a 'no journal yet' that is not known yet */
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
@@ -282,7 +285,7 @@ function draw(){
  badge(v.count);
  saveDrafts();const app=$('#app');app.innerHTML='';
  const nav=document.createElement('nav');nav.setAttribute('role','tablist');
- [['open','מחכה לך'],['now','עכשיו'],['tasks','משימות'],['ctl','שליטה'],['done','נענו'],['notes','עדכונים'],['week','שבועי'],['journal','יומן']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();if(k==='journal')loadJournal(LS.get('conRead')).then(()=>{if(tab==='journal')draw();});};nav.appendChild(b);});
+ [['open','מחכה לך'],['now','עכשיו'],['tasks','משימות'],['ctl','שליטה'],['done','נענו'],['notes','עדכונים'],['week','שבועי'],['journal','יומן']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;if(k==='journal')jLoad=true;draw();if(k==='journal')loadJournal(LS.get('conRead')).then(()=>{if(tab==='journal')draw();});};nav.appendChild(b);});
  app.appendChild(nav);
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
  if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else if(tab==='now')drawNow(app);else if(tab==='tasks')drawTasks(app);else if(tab==='ctl')drawCtl(app);else if(tab==='week')drawWeek(app);else if(tab==='journal')drawJournal(app);else drawNotices(app);
