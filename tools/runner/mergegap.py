@@ -93,7 +93,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
     (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state."""
     card, gate = card or _default_card, gate or _default_gate
-    first, stuck = first or (lambda r: R.APPROVER_FIRST(r["pr"], [{"name": x} for x in r.get("labels", ())])), stuck or (lambda r: R.APPROVER_STUCK(r["pr"], r["sha"], R.pr_issues(r["body"])))
+    first, stuck = first or (lambda r: R.APPROVER_FIRST(r["pr"], [{"name": x} for x in r.get("labels", ())])), stuck or (lambda r: R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}))
     for r in rows:
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
         k = str(r["pr"])

@@ -46,16 +46,19 @@ The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-r
 Owner decision, 8 Dec 2026: three kinds of PR are no longer owner cards. The separate Opus approver (#1607, effort medium or higher, on the exact head) decides, and the owner gets ONE plain notice
 after the merge that he can override (an override is a new issue; the Sunday round lists it). Code: `approver.relaxed_kinds` / `approver.approver_first`, `merge_rules.approver_first_refusal`. Test: `tools/runner/test_approver_kinds.py`.
 1. **protected-neutral**: a PR that touches the shared console file `tools/console/console_part.js` (the whole file is protected, #3046) but whose patch touches no approval behaviour: no changed line or
-   function context mentions questions, answers, merge, approval, owner, cards, receipts, sign-in, keys, gates, trust, labels, permissions; and no NEW network call or browser storage. Only this file:
+   function context mentions questions, answers, merge, approval, owner, cards, receipts, sign-in, keys, gates, trust, labels, permissions; and no NEW network call or browser storage (also no new
+   `.src =`, `.href =`, `window.open`, `location` change, or a loading tag such as `<img>` / `<script>`). Only this file:
    every other approval-rule file (merge.py, owner_q.py, qwin.py, console_mirror.py, approver.py, runner.py, config.toml, hooks, CLAUDE.md, ...) is still an owner card, whatever the patch.
 2. **slack-notify**: a code change (plain modification) of the Slack and notification tools (`owner_areas.SENDS`) that adds no new kind of outward send: no new URL, network or process call, import, send-like function,
    channel or recipient, secret-looking text, and no removed redaction, rate limit or guard. A new send file, a rename or a delete is still a card.
-3. **owner-scripts**: a code change of the owner scripts, their registry and their runner (`owner_areas.OWNER_SCRIPTS`; a new script file is allowed): no delete, force push, CLAUDE.md or settings edit, secret, money, privacy,
+3. **owner-scripts**: a code change of the owner scripts, their registry and their runner (`owner_areas.OWNER_SCRIPTS`; a new script file is allowed): no delete (also `-X DELETE`, `branch -D`, `--delete`, `rmdir`), force push (also a `+branch` refspec), CLAUDE.md or settings edit, secret, money, privacy,
    merge call, no registry `"kind": "agent"`, and no removed `--check`, backup, undo, `exit(2)` or registry reason. Only the owner still runs the scripts.
 Kind 1 is deliberately ONE file. #3046 also judged `config.toml` (PR 2992) as no change to approvals, but it holds the approval settings (owner login, trust, merge place), so a patch-text check cannot tell safely;
 a second file is added only by a new issue with its own test. A PR that ALSO touches a rule or settings file (`merge_rules.RULE_PATHS`: FLOW.md, `.claude/settings`, permissions, hooks, merge_rules.py, tester.py) is never moved: it keeps its old answer.
 Kind 3 needs `"kind": "owner-only"` on every NEW registry entry (`owner_run.py` reads an entry with no kind as agent-run). No card while the approver works: `runner._merge_ok_wait` and `merge_ok_sweep` hold such a PR
-(`APPROVER_FIRST`) and post the owner card only when `APPROVER_STUCK` says the approver rejected, never started or never answered. Tests: `test_approver_first_wait.py`.
+(`APPROVER_FIRST`) and post the owner card only when `APPROVER_STUCK` says the approver rejected, never started or never answered. All four skips (also `mergegap.tier_r_step` and `held_merge_ok`) use the
+one check `runner.approver_first_stuck`: a head with no approver code of this runner (moved after the lane, a cloud or manual PR, a failed file read) gets the approver started there, and if there is still no code
+it counts as "never started" (the card and the 2 h alarm), never a silent wait. Tests: `test_approver_first_wait.py`, `test_mergegap.py`.
 These stay owner cards (unchanged): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
 or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
 Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure;

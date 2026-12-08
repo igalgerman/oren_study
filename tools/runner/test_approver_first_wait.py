@@ -19,7 +19,13 @@ R.REVIEW_OK = lambda *a, **k: True
 R.AUTO_OK = lambda *a, **k: False             # the no-card rule refuses these kinds (merge_rules.approver_first_refusal)
 R.APPROVER_OK = lambda *a, **k: False
 asked, posted = [], []
-R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: asked.append(pr) or True
+ask_writes = [True]          # a real _approver_ask writes the one-time code of the run it started (no code: refused / file read failed)
+def fake_ask(pr, sha, issues, d, log=None):
+    asked.append(pr)
+    if ask_writes[0]:
+        m = R._approver_mark(pr, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text("0123456789abcdef", encoding="utf-8")
+    return ask_writes[0]
+R.APPROVER_ASK = fake_ask
 M.ensure_item = lambda *a, **k: posted.append(a) or "url"
 R.MERGE_OK_POST = lambda pr, sha, issues, title, log=None, why="": posted.append((pr, why)) or "url"
 stuck = [""]
@@ -57,6 +63,25 @@ stuck[0] = ""; cards.clear()
 assert R.merge_ok_sweep([sweep_pr(H1)], post=post, issue_labels=nolab, first=lambda pr, labels: "") == [1690] and cards == [1690]
 print("ok #3049 approver-first wait: no owner card while the approver works")
 
+# ---- fix round 4: no approver code for the head is never a silent wait (a card, or the approver is started there) ----
+H2, H3, H4, H5 = "b" * 40, "c" * 40, "d" * 40, "e" * 40
+R.APPROVER_FIRST = lambda pr, labels, log=None: "slack-notify"; stuck[0] = ""
+# (c) the first file read in _approver_ask failed: no marker, yet APPROVER_FIRST names a kind -> ONE owner card ("not started"), not a model hold
+asked.clear(); posted.clear(); ask_writes[0] = False
+try: R.merge_ok_wait(7, H2); raise SystemExit("must wait")
+except R.MergeOkWaiting as e: assert not e.model and not e.kind, e
+assert asked == [7] and posted == [(7, R.APPROVER_WHY_HE["not started"])], (asked, posted)
+# (a) a head that moved after the lane ended (main merged in): the sweep starts the approver for it and posts no card while it works
+cards.clear(); asked.clear(); ask_writes[0] = True
+assert R.merge_ok_sweep([sweep_pr(H3)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and cards == [] and asked == [1690], (cards, asked)
+assert R.merge_ok_sweep([sweep_pr(H3)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and asked == [1690], asked     # once per head
+# (b) a cloud / manual PR whose approver cannot be started here (no code): the owner card, never a silent wait
+cards.clear(); asked.clear(); ask_writes[0] = False
+assert R.merge_ok_sweep([sweep_pr(H4)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [1690] and cards == [1690] and asked == [1690], (cards, asked)
+ask_writes[0] = True
+assert R.approver_first_stuck(1690, H5, [5]) == "not started"          # no d: never asks, no code = stuck
+print("ok #3049 fix round 4: no approver code for the head -> the approver is started or the owner card comes")
+
 # the notice reads labels, and computes the kind BEFORE it writes its marker (a failed read must not lose the notice)
 import approver as A, owner_push
 sent, seen = [], []
@@ -87,6 +112,9 @@ approved[0] = True; assert R.held_merge_ok(5, info) is False and not R._resume_f
 approved[0] = False; assert R.merge_ok_hold(5, E) and R.held_merge_ok(5, info) is True
 stuck[0] = "no answer"; assert R.held_merge_ok(5, info) is False and not R._resume_file(5, "merge_ok_hold").exists()      # stuck: released (the merge step posts the card)
 stuck[0] = ""
+# (c) a moved-kind hold for a head with no approver code (failed first file read) is released at once: the merge step asks again or posts the card
+class E3(E): sha = "f" * 40
+assert R.merge_ok_hold(5, E3) and R.held_merge_ok(5, {"pr": 7, "sha": "f" * 40}) is False and not R._resume_file(5, "merge_ok_hold").exists()
 class E2(E): kind = ""
 assert R.merge_ok_hold(5, E2) and R.held_merge_ok(5, info) is False, "a plain model hold keeps the #2644 release on an Opus review"
 print("ok #3049 held_merge_ok: moved-kind hold released only by approval or a stuck approver")

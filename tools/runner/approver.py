@@ -148,7 +148,8 @@ KIND_RULES = {
 }
 WORDS_APPROVAL = re.compile(r"question|answer|merge|approv|owner|card|receipt|sign.?in|log.?in|auth|token|secret|password|api.?key|read.?key|\bkey\b|gate|trust|verdict|label|permission|"
                             r"console_answers|qwin|review|reject|decision|session|cookie|csrf|credential|bearer", re.I)
-RE_JS_NET = re.compile(r"\bsend\s*\(|conRand|conDigits|crypto|fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|eval\s*\(|new\s+Function|document\.cookie|localStorage|sessionStorage|postMessage|\bimport\s*\(")
+RE_JS_NET = re.compile(r"\bsend\s*\(|conRand|conDigits|crypto|fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|eval\s*\(|new\s+Function|document\.cookie|localStorage|sessionStorage|postMessage|\bimport\s*\(|"
+                       r"\bsrc\s*=|\.href\s*=|\.action\s*=|window\.open|\bopen\s*\(|\blocation\s*(\.\s*(href|assign|replace)\b|=(?!=))|createElement\(\s*['\x22`](script|img|iframe|link|form|object|embed)|<\s*(img|script|iframe|link|form|object|embed)\b")   # #3049 fix 4: new Image().src=, window.open, location.href= and tags that load a URL
 WORDS_PRIVACY = r"redact|scrub|privacy|\bkid|playlog|play_?data|mask"
 RE_SEND_NEW = re.compile(r"https?://|urlopen|urllib|requests\.|httpx|http\.client|socket|smtp|subprocess|os\.system|os\.popen|\bcurl\b|webhook|postMessage|^\s*(import|from)\s|\bgh\b|"
                          r"\b\w*(send|push|notify|deliver|publish|broadcast)\w*\s*\(|\bpost\w*\s*\(|--no-verify|--admin|bypass|skip.?ci|chat\.|files\.upload|\bdef\s+\w*(send|post|push|notify|deliver|publish|broadcast|dm)\w*\s*\(|"
@@ -157,7 +158,8 @@ RE_SEND_GUARD = re.compile(r"redact|scrub|privacy|\bkid|playlog|play_?data|mask|
 RE_SCRIPT_DANGER = re.compile(r"\brm\b|rmtree|os\.remove|unlink|\bdrop\b|delete\s+from|--force|push\s+-f|force-with|claude\.md|\.claude|settings|permission|secret|token|password|credential|"
                               r"api[_-]?key|billing|\bpaid\b|budget|money|payment|pay\(|" + WORDS_PRIVACY + r"|gh\s+pr\s+merge|\bmerge\b|\"kind\"\s*:\s*\"agent\"|\bkind\b['\x22\s:=,()\[\]]{0,8}agent\b|"
                               r"\b(repo|issue|pr|release)\b.{0,12}\bdelete\b|\bpush\b.*(\s-f\b|['\x22,]\s*-f\b|[\s'\x22,]:[\w/.-])|\breset\b.*--hard|\bgit\b.{0,6}\bclean\b|requests\.(post|put|patch|delete)|urlopen|"
-                              r"--no-verify|--admin|--no-gpg|bypass|skip.?ci", re.I)
+                              r"--no-verify|--admin|--no-gpg|bypass|skip.?ci|"
+                              r"\bpush\b.*[\s'\x22,]\+[\w/.:-]|-X[\s'\x22,]*DELETE\b|--method[\s'\x22,=]*DELETE\b|\bbranch\b.{0,6}-[dD]\b|--delete\b|rmdir|removedirs", re.I)   # #3049 fix 4: +refspec force push, REST DELETE, branch -D, rmdir
 RE_SCRIPT_GUARD = re.compile(r"owner.only|--check|backup|undo|exit\(2\)|refus|\"kind\"|\"reason\"|\"secret\"|\"waits\"|\"gate_reason\"", re.I)
 
 def _changed(patch):

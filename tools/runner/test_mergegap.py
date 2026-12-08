@@ -127,7 +127,15 @@ print("ok #1472 merge gap")
 KIND, STUCK = ["slack-notify"], [""]
 MG.R.APPROVER_FIRST = lambda pr, labels, log=None: KIND[0]
 MG.R.APPROVER_STUCK = lambda pr, sha, issues: STUCK[0]
+ASKED, ASK_WRITES = [], [False]          # fix round 4: the step starts the approver for a head it never saw; no approver code for the head = stuck (card + alarm)
+def fake_ask(pr_, sha, issues, d, log=None):
+    ASKED.append(pr_)
+    if ASK_WRITES[0]: m = MG.R._approver_mark(pr_, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text("0123456789abcdef", encoding="utf-8")
+MG.R.APPROVER_ASK = fake_ask
 g[0] = "closed"
+cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [9] and len(alarms) == 1, (ASKED, cards, alarms)   # a cloud PR / failed read: no code -> the card and the 2 h alarm, never silent
+ASKED.clear(); ASK_WRITES[0] = True
+cards, calls, alarms = tr_tick([tp(5)], g); assert ASKED == [9] and cards == [], (ASKED, cards)                                    # a head the lane never asked: the approver is started here, no card
 cards, calls, alarms = tr_tick([tp(5)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)           # waits for the approver: no card
 cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)         # 3 h: still no card and NO 2 h alarm
 g[0] = "open"; cards, calls, alarms = tr_tick([tp(5)], g); assert calls == ["9"] and cards == [], (calls, cards)                  # an owner OK on the card still merges

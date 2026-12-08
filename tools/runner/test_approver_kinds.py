@@ -154,6 +154,19 @@ for pt in (patch("-    kind = e.get('kind', 'owner-only')", "+    kind = 'agent'
     assert A.relaxed_kinds(F(RUN), {RUN: pt}) == {}, pt
 assert owner(RUN, sc) == ""
 
+# ---- #3049 fix round 4: force push and irreversible deletes in owner scripts, new network calls in the console file ----
+for pt in (patch("+    run(['git', 'push', 'origin', '+main'])"), patch("+    run('git push origin +main')"), patch("+    run(['gh', 'api', '-X', 'DELETE', 'repos/o/r/git/refs/heads/x'])"),
+           patch("+    run(['gh', 'api', '--method', 'DELETE', 'repos/o/r/issues/1'])"), patch("+    run(['git', 'branch', '-D', 'x'])"), patch("+    run(['git', 'push', 'origin', '--delete', 'x'])"),
+           patch("+    os.rmdir(d)"), patch("+    os.removedirs(d)")):
+    assert "owner scripts" in owner(OS, pt), pt
+    assert A.relaxed_kinds(F(OS), {OS: pt}) == {}, pt
+for pt in (patch("-  a = 1", "+  new Image().src = u + x"), patch("-  a = 1", "+  window.open(u)"), patch("-  a = 1", "+  location.href = u"), patch("-  a = 1", "+  location.assign(u)"),
+           patch("-  a = 1", "+  location = u"), patch("-  a = 1", "+  const s = document.createElement('script')"), patch("-  a = 1", "+  el.innerHTML = '<img src=\"' + u + '\">'"),
+           patch("-  a = 1", "+  a.href = u")):
+    assert "approval rules" in owner(CON, pt), pt
+    assert A.relaxed_kinds(F(CON), {CON: pt}) == {}, pt
+assert owner(CON, patch("-  rows.reverse();", "+  rows.sort((a, b) => b.t - a.t);")) == "" and owner(OS, sc) == ""      # the plain edits still pass
+
 # ---- the approver is REQUIRED for these kinds: the no-card rule (review + green CI) must not merge them alone ----
 assert A.approver_first(F(CON), (), {CON: journal}) == "protected-neutral" and A.approver_first(F(SL), (), {SL: fix}) == "slack-notify"
 assert A.approver_first(F(OS), (), {OS: sc}) == "owner-scripts"
