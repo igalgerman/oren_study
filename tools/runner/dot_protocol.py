@@ -55,6 +55,11 @@ def split_parts(text, cap=POST_CAP, head="", max_parts=MAX_PARTS):
 def head_of(line):
     m = HEAD_RE.match(line or ""); return m.group(0) if m else ""
 
+_LINK_RE = re.compile(r"<((?:https?|mailto):[^<>|\s]+)(?:\|([^<>]*))?>")
+def _unlink(t):
+    """#2974 Slack wraps a bare domain as <http://d.com|d.com> (or <url>): back to the posted text. Run BEFORE html.unescape (a posted literal <x> comes back as &lt;x&gt;)."""
+    return _LINK_RE.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(1), t)
+
 def verify(br, channel, tss, lines, thread=None):
     """Read every posted line back. -> '' (read-back not configured) | 'FOUND k of n' | 'NOT VERIFIED (reason)'. A failed read is NOT VERIFIED with its reason (the post happened: never reposted)."""
     rb = getattr(br, "readback", None)
@@ -64,7 +69,7 @@ def verify(br, channel, tss, lines, thread=None):
         try: got = rb(channel, ts, thread)
         except Exception as e: return f"NOT VERIFIED (read failed: {str(e)[:60]})"
         if isinstance(got, list): got = next((m.get("text") for m in got if isinstance(m, dict) and str(m.get("ts")) == str(ts)), None)      # #2074 read() returns the message dicts
-        if got is not None and " ".join(html.unescape(str(got)).split()) == " ".join(line.split()): found += 1      # Slack sends & < > back as &amp; &lt; &gt;
+        if got is not None and " ".join(html.unescape(_unlink(str(got))).split()) == " ".join(line.split()): found += 1      # Slack sends & < > back as &amp; &lt; &gt;
         elif not why: why = f"message not found, part {i}" if got is None else f"text differs, part {i}"      # #2872 which part, never its text
     return f"FOUND {found} of {len(lines)}" if found == len(lines) else f"NOT VERIFIED ({why}, {found} of {len(lines)} found)"
 
