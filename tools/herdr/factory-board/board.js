@@ -118,7 +118,7 @@ function summaryLines(b) {
 const openCount = b => isN(b.open_prs) ? b.open_prs : b.prs.length   // GitHub's own total, both repositories
 function tilesOf(b) {
   const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
-  const need = isN(q) ? (Array.isArray(b.owner_qs) ? b.owner_qs.length : q) : null   // #2967: the tile counts the cards the Needs fold lists   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
+  const need = isN(q) ? q : null   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
   const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
   const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-6)
   const na = { value: 'n/a', tone: 'unknown' }

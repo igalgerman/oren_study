@@ -143,6 +143,13 @@ def _questions(insp, by=None):
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out[:5]
 
+def _count_qs(insp):
+    """#2967: how many valid open questions the inspector lists (before _questions cuts to 5), None when it lists none."""
+    qs = (insp or {}).get("qs")
+    if not isinstance(qs, list): return None
+    n = sum(1 for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str))
+    return n or None   # an empty list keeps the inspector's own number
+
 def _alarms(runs, now):
     """#1413: active usage alarms {name, since (time last sent), age_min}."""
     a = _src(runs, "usage_alarms.json", now, "at", LOOP_STALE_S)
@@ -745,7 +752,7 @@ def build(runs, now=None, alive=None, windows=None):
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
-            "owner_q": oq if isinstance(oq, int) else None,
+            "owner_q": _count_qs(insp.get("data") or insp) if insp is not None and _count_qs(insp.get("data") or insp) is not None else oq if isinstance(oq, int) else None,   # #2967: the count is the listed cards before the cut of 5
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
             "alarms": alarms, "split_check": split,
             "gh_pct": gh_pct,

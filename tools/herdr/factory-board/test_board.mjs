@@ -201,7 +201,6 @@ t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, cr
   assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: 5 } }), 'prs').trend, '↓2 vs yesterday')
   assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: null } }), 'prs').trend, '', '#2967: missing history shows no trend')
   assert.equal(tile(L({ ...full, main_ci: 'running' }), 'ci').value, 'running')
-  assert.equal(tile(L({ ...full, owner_q: 5, owner_qs: [{ text: 'a', url: 'https://x/1' }] }), 'needs').value, '1', '#2967: counts the cards listed')
   assert.deepEqual(L({ ...full, credit: null }).lines, [], '#2967: no sentences repeating the tiles')
   assert.deepEqual([tile(L({ ...full, credit: c }), 'credit').value, tile(L({ ...full, credit: c }), 'credit').sub], ['$29', '$2.25 today'])
   assert.deepEqual([tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').value, tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').tone], ['n/a', 'unknown'])
@@ -770,12 +769,6 @@ t('2786: owner workers are said apart from the lanes; PRs not listed are named',
   const l = L({ ...full, open_prs: full.prs.length + 1, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 8, busy: 1, express: 0 },
     owner_workers: { rows: [{ name: 'owner-task-701', issue: 701, state: 'running' }], warn: '', usage_line: '' } }, [])
   assert.ok(flat(fold(l, 'work').body).includes('1 more open, not listed here'))
-})
-t('2817: over the cap the line says how many are in use and how many are allowed', () => {
-  const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: true } }, [])
-})
-t('2866: the first-screen Workers line counts new work against the cap, not every lane lock', () => {
-  const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: false, kinds: { new: 1, waiting: 2, testing: 1, other: 1 } } }, [])
 })
 t('2866: OVERUSE says "at the floor" only when allowed is at the real governor floor', () => {
   const al = f => L({ ...full, alarms: [{ name: 'OVERUSE', since: '20:09', age_min: 80 }], plan: { allowed: 2, busy: 2, express: 0, warn: false, stop: false, projected: 136, floor: f, kinds: { new: 2, waiting: 0, testing: 0, other: 0 } } })
