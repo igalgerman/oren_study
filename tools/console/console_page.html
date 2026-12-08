@@ -128,6 +128,20 @@ async function answer(q,a,el){
  else if(r&&r.s===403){LS.del('conAns');m.remove();askKey(q,a,el,'מפתח התשובות לא נכון');}
  else m.textContent='לא נשמר, נסו שוב';
 }
+/* #3035 a link holds only the card id in the fragment (#<id>): that exact card is shown. Not open any more = its state (answered, closed, replaced by a newer head), never another card's buttons. Reading the fragment answers nothing. */
+const linkKey=()=>{try{return decodeURIComponent(location.hash.slice(1));}catch(e){return '';}};
+function drawLinked(app,key){
+ const q=rows.find(r=>r.key===key);
+ const back=document.createElement('button');back.className='o';back.textContent='כל הכרטיסים';back.onclick=()=>{history.replaceState(null,'',location.pathname+location.search);draw();};
+ if(q&&q.answered_at==null){const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);app.appendChild(back);return;}
+ const d=document.createElement('section');d.className='row';
+ let line;
+ if(!q)line='הכרטיס לא נמצא';
+ else{const m=q.merge,nw=m&&rows.find(r=>r.answered_at==null&&r.merge&&r.merge.pr===m.pr&&r.merge.head!==m.head&&r.repo===q.repo);
+  line=q.via==='closed-local'?(nw?'הכרטיס הוחלף בכרטיס חדש יותר (גרסה אחרת של אותו PR)':'הכרטיס נסגר'):m?sorted([q],Date.now(),1e15).answered[0].line:'✓ נענה: '+q.answer;}
+ d.innerHTML='<p class="tx">'+esc(q?short(q.text_he):key)+'</p><div><span class="ans">'+esc(line)+'</span></div>';
+ app.appendChild(d);app.appendChild(back);
+}
 function drawOpen(app,v){
  if(!v.count){app.insertAdjacentHTML('beforeend','<p class="none">אין מה לעשות ✓</p>');return;}
  if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;draw();};app.appendChild(s);}
@@ -285,7 +299,7 @@ function draw(){
  [['open','מחכה לך'],['now','עכשיו'],['tasks','משימות'],['ctl','שליטה'],['done','נענו'],['notes','עדכונים'],['week','שבועי'],['journal','יומן']].forEach(([k,t])=>{const b=document.createElement('button');b.textContent=t;b.dataset.t=k;b.setAttribute('role','tab');b.setAttribute('aria-selected',tab===k?'true':'false');b.onclick=()=>{tab=k;draw();if(k==='journal')loadJournal(LS.get('conRead')).then(()=>{if(tab==='journal')draw();});};nav.appendChild(b);});
  app.appendChild(nav);
  if(loadErr){const p=document.createElement('p');p.className='err';p.textContent=loadErr;app.appendChild(p);}
- if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else if(tab==='now')drawNow(app);else if(tab==='tasks')drawTasks(app);else if(tab==='ctl')drawCtl(app);else if(tab==='week')drawWeek(app);else if(tab==='journal')drawJournal(app);else drawNotices(app);
+ if(tab==='open'&&linkKey()&&!loadErr)drawLinked(app,linkKey());else if(tab==='open')drawOpen(app,v);else if(tab==='done')drawDone(app);else if(tab==='now')drawNow(app);else if(tab==='tasks')drawTasks(app);else if(tab==='ctl')drawCtl(app);else if(tab==='week')drawWeek(app);else if(tab==='journal')drawJournal(app);else drawNotices(app);
  drawStamp();
 }
 /* #879 app-icon badge = the open count (iPhone home-screen app 16.4+, Windows PWA; Android shows only a dot) */
@@ -315,6 +329,7 @@ async function pushOn(){
 }
 function drawStamp(){const s=$('#st');if(!at){s.textContent='';return;}const old=Date.now()-at>6e5;s.className=old?'old':'';s.textContent=old?'הנתונים ישנים':'נתונים מ-'+hm(at);}
 load();
+addEventListener('hashchange',()=>{if(LS.get('conRead'))draw();});
 setInterval(()=>{if(!document.hidden&&!busy&&!document.activeElement.matches('textarea'))load();else drawStamp();},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load();});
 </script>

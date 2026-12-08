@@ -227,6 +227,31 @@ function fakeD1() {
   await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
   ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
+  // #3035 a link with only the card id in the fragment opens exactly that card; a card no longer open shows its state, never another card's buttons
+  { const HD = c => c.repeat(40), mp = (pr, c) => ({ merge: { pr, head: HD(c) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
+    await push('lk1', mp(11, 'b')); await push('lk2', mp(12, 'c')); await push('lk3', mp(13, 'd')); await push('lk4', mp(13, 'e'));
+    await apiAnswer('lk2', 'מאשר מיזוג', 'console');
+    await fetch(BASE + '/api/console/merge-receipt', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', key: 'lk2', state: 'merged', detail: 'ccccccc' }) });
+    await fetch(BASE + '/api/console/question-close', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ repo: 'test-owner/test-repo', key: 'lk3' }) });
+    const cards = () => p.evaluate(() => [...document.querySelectorAll('.q')].map(e => e.dataset.k));
+    const btns = () => p.locator('button[data-a]').count();
+    await p.goto(BASE + '/console#lk1'); await p.reload(); await p.waitForSelector('.q[data-k="lk1"]');
+    ok('#3035 the link opens exactly that card, with its two buttons, and nothing else', JSON.stringify(await cards()) === '["lk1"]' && await btns() === 2);
+    ok('#3035 opening the link answers nothing by itself', D1.db.prepare("SELECT answer FROM questions WHERE key='lk1'").get().answer === null);
+    await p.evaluate(() => { location.hash = 'lk2'; }); await p.waitForFunction(() => /מוזג/.test(document.querySelector('#app').innerText));
+    ok('#3035 a card already answered shows its state, no buttons', (await cards()).length === 0 && await btns() === 0 && /התקבל/.test(await p.locator('#app').innerText()));
+    await p.evaluate(() => { location.hash = 'lk3'; }); await p.waitForFunction(() => /הוחלף/.test(document.querySelector('#app').innerText));
+    ok('#3035 a card replaced by a newer head says so and shows no buttons (not the newer card\'s either)', (await cards()).length === 0 && await btns() === 0);
+    await p.evaluate(() => { location.hash = 'nope'; }); await p.waitForFunction(() => /לא נמצא/.test(document.querySelector('#app').innerText));
+    ok('#3035 an unknown id shows "not found", no buttons', await btns() === 0);
+    // the login first, then the card
+    const c2 = await b.newContext(L.VIEWPORT); const p2 = await c2.newPage();
+    await p2.goto(BASE + '/console#lk1'); await p2.waitForSelector('#rk');
+    await p2.fill('#rk', 'read-k'); await p2.fill('#ak', 'ans-k'); await p2.click('#setup button'); await p2.waitForSelector('.q[data-k="lk1"]');
+    ok('#3035 login entered first, then the same card opens', JSON.stringify(await p2.evaluate(() => [...document.querySelectorAll('.q')].map(e => e.dataset.k))) === '["lk1"]');
+    const html = await (await fetch(BASE + '/console')).text();
+    ok('#3035 the link holds no key or token and the page served without login holds no data', !/read-k|ans-k|push-k/.test(html) && !/lk1/.test(html));
+    await c2.close(); await p.goto(BASE + '/console'); await p.waitForSelector('.q'); }
   // #1238 a half-typed free answer survives a refresh (text, focus, cursor); a project filter
   await p.click('.q >> nth=0 >> button[data-other]');
   const ta = p.locator('.q textarea:visible').first(); await ta.fill('חצי תשובה'); await ta.evaluate(e => e.setSelectionRange(2, 4));

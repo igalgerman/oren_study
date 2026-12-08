@@ -6,7 +6,7 @@ Keys and url: ~/.oren/console.json {"url", "push_key", "read_key"}, never in the
 #977: several repos: every console project (config.toml `[console.projects]`, console.json "projects"; owner_q.console_projects) is mirrored with its
 own repo + project name, and a pull takes the answered rows of every configured repo (the answer is written on the question's own repo). Every HTTP call is bounded (#365);
 a failure is logged and retried next tick, it never raises into the tick."""
-import hashlib, json, os, re, time, urllib.error, urllib.request
+import hashlib, json, os, re, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime
 from pathlib import Path
 import runner as R
@@ -59,8 +59,9 @@ def _ms(iso):
     try: return int(datetime.fromisoformat((iso or "").replace("Z", "+00:00")).timestamp() * 1000)
     except ValueError: return None
 
-def question_payload(q, project, repo=None):
-    """The console row of one open question (the shape of POST /api/console/question)."""
+def question_payload(q, project, repo=None, base=None):
+    """The console row of one open question (the shape of POST /api/console/question).
+    #3035: `base` = the console address of the local config (never in the repo): a merge card then carries the link that opens exactly that card."""
     text, opts, _ = QW.headline(q)
     rec = next((re.sub(r"\s*[(\[]?(מומלץ|recommended)[)\]]?\s*", " ", o, flags=re.I).strip() for o in opts if re.search(r"מומלץ|recommended", o, re.I)), None)
     n = QW.issue_no(q)
@@ -70,7 +71,12 @@ def question_payload(q, project, repo=None):
     if n: p["issue"] = n
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
+    if mk and base: p["text_he"] += "\n" + card_link(base, q["key"])   # #3035: the chat card links to this exact card (no key, no token in it)
     return {k: v for k, v in p.items() if v is not None}
+
+def card_link(base, key):
+    """#3035: the console link to ONE card: the page address and the card id as the fragment (read by the page only; the login stays as today)."""
+    return base.rstrip("/") + "/console#" + urllib.parse.quote(key, safe="")
 
 def merge_ref(text):
     """#2869: (pr, head) of a merge-OK card text, else None (the machine marker, never the wording)."""
@@ -91,11 +97,11 @@ def push(qs, c, st, project, now, repo=None):
     for q in items:
         if q["key"] not in hold and ORD.kind_of(q)[0]: ORD.note_shown(q["key"], ORD.kind_of(q)[1])
     items = [q for q in items if q["key"] not in hold]
-    digest = hashlib.sha1(json.dumps([question_payload(q, project, repo) for q in items], sort_keys=True).encode()).hexdigest()
+    digest = hashlib.sha1(json.dumps([question_payload(q, project, repo, c["url"]) for q in items], sort_keys=True).encode()).hexdigest()
     failed = False
     if digest != st.get("digest") or now - st.get("pushed_at", 0) >= EVERY_S:
         for q in items:
-            code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question", c["push_key"], question_payload(q, project, repo))
+            code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question", c["push_key"], question_payload(q, project, repo, c["url"]))
             if code != 200: failed = True; st["carded"] = []; log(f"question {q['key']} not mirrored (HTTP {code}); retried next tick"); break   # #1363: not on the card any more
             carded = st.setdefault("carded", [])                # #1301: on the card at least once (qwin: a merge-ok question that never gets there for 30 min gets the PC page)
             if q["key"] not in carded: carded.append(q["key"]); del carded[:-500]
