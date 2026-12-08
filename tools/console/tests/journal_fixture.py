@@ -24,6 +24,12 @@ J.append(source="watchdog", event="worker_up", worker="cloud-77", task=77, corre
 J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # older than 24 h: must not show
 ASTRAL = len(sys.argv) > 2 and sys.argv[2] == "astral"       # #2910: text made of characters outside the BMP (2 UTF-16 units in JS, 1 code point in Python)
 if ASTRAL: J.append(source="runner", event="work_held", severity="warn", worker="w1", task=88, ts=NOW - 600, runs=TMP, detail={"reason": "\U0001F512" * 60})
+ODD = len(sys.argv) > 2 and sys.argv[2] == "odd"             # #2910: ids the journal accepts as bare numbers, and an incident whose texts are made of 2-unit characters
+if ODD:
+    J.append(source="runner", event="odd_numbers", worker=7, task=5, correlation_id=123456, ts=NOW - 500, runs=TMP)
+    J.append(source="runner", event="odd_big_task", task=10**13, ts=NOW - 400, runs=TMP)
+    JE.incident_open(TMP, "odd-1", "\U0001F512" * 30, "alerts", "\U0001F512" * 30, NOW - 3000)
+    JE.incident_resolve(TMP, "odd-1", "\U0001F512" * 60, NOW - 1000)
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},

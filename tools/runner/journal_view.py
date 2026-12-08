@@ -49,9 +49,11 @@ def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool)
 
 def _event(e):
     d = e.get("detail") or {}
-    o = {"t": e["ts"], "s": e.get("source", ""), "v": e.get("severity", ""), "e": e.get("event", ""), "c": e.get("correlation_id", "")}
-    if e.get("worker") is not None: o["w"] = e["worker"]
-    if e.get("task") is not None: o["k"] = e["task"]
+    # #2910 the console wants TEXT for s, e, c, w (the journal also accepts a bare number as a short id: sent as a number, the push got HTTP 400) and a whole number 0..1e12 or text for k
+    o = {"t": e["ts"], "s": _cut(e.get("source", ""), 64), "v": e.get("severity", ""), "e": _cut(e.get("event", ""), 64), "c": _cut(e.get("correlation_id", ""), 64) or "-"}
+    if e.get("worker") is not None: o["w"] = _cut(e["worker"], 64)
+    k = e.get("task")
+    if k is not None: o["k"] = k if isinstance(k, int) and not isinstance(k, bool) and 0 <= k <= 10**12 else _cut(k, 64)
     if d:
         items = sorted(d.items(), key=lambda kv: kv[0] != "reason")         # #3004 the reason first, so a cut takes the end of the line, not the reason
         t = _scrub(" ".join(f"{k}={v}" for k, v in items))
@@ -114,8 +116,8 @@ def _incident(every):
     mins = d.get("open_min") if isinstance(d.get("open_min"), int) else None
     if opened is None and mins is not None: opened = r["ts"] - mins * 60
     if opened is None or mins is None or not isinstance(d.get("repeats"), int): return {"state": "unknown"}
-    return {"state": "ok", "cid": str(cid)[:64], "kind": str(d.get("kind") or "unknown")[:40], "owner": str(owner or "unknown")[:40], "source": str(r.get("source", ""))[:64],
-            "opened": int(opened), "resolved": int(r["ts"]), "resolution": _scrub(str(d.get("resolution") or "unknown"))[:60], "open_min": mins, "repeats": d["repeats"]}
+    return {"state": "ok", "cid": _cut(cid, 64) or "unknown", "kind": _cut(d.get("kind") or "unknown", 40), "owner": _cut(owner or "unknown", 40), "source": _cut(r.get("source", ""), 64),
+            "opened": int(opened), "resolved": int(r["ts"]), "resolution": _cut(_scrub(str(d.get("resolution") or "unknown")), 60) or "unknown", "open_min": mins, "repeats": d["repeats"]}
 
 def build(runs, now, model, model_at, windows):
     """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""

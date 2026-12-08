@@ -183,7 +183,7 @@ async function consoleApi(req,env,u){
   if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   const smax=o.project==='journal'?CON_JOURNAL_MAX:CON_STATE_MAX;if(new TextEncoder().encode(JSON.stringify(o.state==null?null:o.state)).length>smax)return J({error:'too big (max '+smax+' bytes)'},413);
-  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
+  const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #2761 the shared journal API: READ (the pushed journal row + the added entries) and ADD (a new entry), nothing else. Own keys, deny by default: JOURNAL_READ_KEY reads, JOURNAL_ADD_KEY adds
@@ -518,31 +518,33 @@ function conNowClean(o){
 const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(freeze|unfreeze|undo)$/.test(o.cmd||'')&&o.arg==null);
 /* #2760 the Factory journal view (project 'journal', tools/runner/journal_view.py): the last 24 h of the ONE journal + a next-24-hours forecast in its own key.
    Only these fields are kept; short ids and scrubbed titles, no prompts, no credentials, no play data (#786). The forecast is data of the scheduler, never an event. */
-function conJournalClean(o){
+/* #2910 the rule that refused a journal push (a name only, never the payload text): the 400 body says it, so the sender's log names the failing field */
+let conJWhy='';function conJW(w){conJWhy=w;return null;}
+function conJournalClean(o){conJWhy='';
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=1e12,sx=(x,n,min)=>typeof x==='string'&&x.length>=(min==null?1:min)&&x.length<=n,arr=(x,n)=>Array.isArray(x)&&x.length<=n,ob=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const ST=['ok','stale','unknown'],nul=(x,f)=>x==null||f(x);
- if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nul(o.store.routine_from,nn)||!nn(o.incidents_open))return null;
+ if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nul(o.store.routine_from,nn)||!nn(o.incidents_open))return conJW('top');
  const w=o.workers,l=o.lanes,f=o.forecast;
- if(!ob(w)||!ST.includes(w.state)||!nul(w.age_s,nn)||!nn(w.n)||!ob(l)||!ob(f))return null;
+ if(!ob(w)||!ST.includes(w.state)||!nul(w.age_s,nn)||!nn(w.n)||!ob(l)||!ob(f))return conJW('workers_lanes_forecast');
  const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n,routine_from:o.store.routine_from==null?null:o.store.routine_from},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
- for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return null;out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
- if(!arr(o.events,200))return null;
+ for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return conJW('lanes.item');out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
+ if(!arr(o.events,200))return conJW('events.count');
  for(const e of o.events){
-  if(!ob(e)||!Number.isFinite(e.t)||e.t<0||!sx(e.s,64)||!['debug','info','warn','error','critical'].includes(e.v)||!sx(e.e,64)||!sx(e.c,64)||(e.w!=null&&!sx(e.w,64))||(e.k!=null&&!(nn(e.k)||sx(e.k,64)))||(e.d!=null&&!sx(e.d,100,0)))return null;
+  const bf=!ob(e)?'not an object':!(Number.isFinite(e.t)&&e.t>=0)?'t':!sx(e.s,64)?'s':!['debug','info','warn','error','critical'].includes(e.v)?'v':!sx(e.e,64)?'e':!sx(e.c,64)?'c':(e.w!=null&&!sx(e.w,64))?'w':(e.k!=null&&!(nn(e.k)||sx(e.k,64)))?'k':(e.d!=null&&!sx(e.d,100,0))?'d':null;if(bf)return conJW('event.'+bf);
   const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
- if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return null;
+ if(!ST.includes(f.state)||!sx(f.source,120)||!nul(f.updated_at,nn)||!arr(f.items,12)||!arr(f.windows,6)||!nul(f.more,nn))return conJW('forecast.head');
  const fc={state:f.state,source:f.source,updated_at:f.updated_at==null?null:f.updated_at,items:[],windows:[],more:f.more||0};
  for(const i of f.items){
-  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return null;
+  if(!ob(i)||!nn(i.n)||!sx(i.t,80,0)||!sx(i.p,4)||!['running','ready','waiting','blocked','needs_you'].includes(i.st)||!arr(i.blockers,5)||!i.blockers.every(nn)||typeof i.in24!=='boolean'||(i.why!=null&&!sx(i.why,60))||(i.eta!=null&&!(ob(i.eta)&&nn(i.eta.lo)&&nn(i.eta.hi))))return conJW('forecast.item');
   const r={n:i.n,t:i.t,p:i.p,st:i.st,blockers:i.blockers,eta:i.eta==null?null:{lo:i.eta.lo,hi:i.eta.hi},in24:i.in24};if(i.why)r.why=i.why;fc.items.push(r);}
  for(const x of f.windows){
-  if(!ob(x)||!['retro','mode','frozen'].includes(x.what)||!ST.includes(x.state)||!nul(x.at,nn)||!nul(x.until,nn)||(x.name!=null&&!sx(x.name,30)))return null;
+  if(!ob(x)||!['retro','mode','frozen'].includes(x.what)||!ST.includes(x.state)||!nul(x.at,nn)||!nul(x.until,nn)||(x.name!=null&&!sx(x.name,30)))return conJW('forecast.window');
   const r={what:x.what,state:x.state};if(x.at!==undefined)r.at=x.at;if(x.until!==undefined)r.until=x.until;if(x.name)r.name=x.name;fc.windows.push(r);}
  const n=o.incident;
  if(n!=null){
-  if(!ob(n)||!['ok','unknown'].includes(n.state))return null;
+  if(!ob(n)||!['ok','unknown'].includes(n.state))return conJW('incident.shape');
   if(n.state==='unknown')out.incident={state:'unknown'};
-  else{if(!sx(n.cid,64)||!sx(n.kind,40)||!sx(n.owner,40)||!sx(n.source,64)||!nn(n.opened)||!nn(n.resolved)||!sx(n.resolution,60)||!nn(n.open_min)||!nn(n.repeats))return null;
+  else{if(!sx(n.cid,64)||!sx(n.kind,40)||!sx(n.owner,40)||!sx(n.source,64)||!nn(n.opened)||!nn(n.resolved)||!sx(n.resolution,60)||!nn(n.open_min)||!nn(n.repeats))return conJW('incident.field');
    out.incident={state:'ok',cid:n.cid,kind:n.kind,owner:n.owner,source:n.source,opened:n.opened,resolved:n.resolved,resolution:n.resolution,open_min:n.open_min,repeats:n.repeats};}}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
