@@ -649,12 +649,21 @@ def merge_deploys(events, ci_events, ci=True):
     """deploy_in_ci: the runner no longer deploys, so its old deploy records are replaced by the workflow's deploys."""
     return [e for e in events if e.get("event") != "deploy"] + ci_events if ci else events
 
-def ci_deploys(n=8):
-    """The last `n` deploys of the deploy workflow, read from GitHub; [] if gh fails."""
-    rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[].statuses_url]"])
-    if rc: return []
+def deployments(n=8):
+    """One gh call (#2942): the last `n` production deployments as [{"sha", "statuses_url"}]; None if gh fails.
+    gather() passes it to ci_deploys and ci_voice so the list is read once per dashboard gather."""
+    rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[]|{sha,statuses_url}]"])
+    return None if rc else json.loads(out or "[]")
+
+def ci_deploys(n=8, deps=None):
+    """The last `n` deploys of the deploy workflow, read from GitHub; [] if gh fails. `deps` = deployments() result (no extra list call)."""
+    if deps is None:
+        rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[].statuses_url]"])
+        if rc: return []
+        urls = json.loads(out or "[]")
+    else: urls = [d["statuses_url"] for d in deps]
     st = []
-    for u in json.loads(out or "[]"):
+    for u in urls:
         rc, o = R.run(["gh", "api", u + "?per_page=1", "--jq", ".[0]"])
         st.append(None if rc or not o.strip() or o.strip() == "null" else json.loads(o))
     return deploy_events(st)
@@ -667,11 +676,15 @@ def voice_missing(statuses):
             return {"n": int(n.group(1)), "text": d} if n else None
     return None
 
-def ci_voice(n=3):
-    """#400: the voice-missing status of the newest production deploy that has one (pregen runs after the deploy); None if gh fails."""
-    rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[].sha]"])
-    if rc: return None
-    for sha in json.loads(out or "[]"):
+def ci_voice(n=3, deps=None):
+    """#400: the voice-missing status of the newest production deploy that has one (pregen runs after the deploy); None if gh fails.
+    `deps` = deployments() result: the newest `n` are used, no extra list call (#2942)."""
+    if deps is None:
+        rc, out = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/deployments?environment=production&per_page={n}", "--jq", "[.[].sha]"])
+        if rc: return None
+        shas = json.loads(out or "[]")
+    else: shas = [d["sha"] for d in deps[:n]]
+    for sha in shas:
         rc, o = R.run(["gh", "api", f"repos/{R.repos.deploy_repo()}/commits/{sha}/statuses?per_page=100"])
         v = None if rc else voice_missing(json.loads(o or "[]"))
         if v: return v
@@ -725,7 +738,8 @@ def gather():
     issues, prs = fetch()
     now = time.time()
     ci = R.CFG.get("deploy_in_ci", True)
-    ev = merge_deploys(S.read_events(R.RUNS / "stats.jsonl"), ci_deploys() if ci else [], ci)
+    deps = deployments() if ci else None                   # #2942: one list call for deploys and voice
+    ev = merge_deploys(S.read_events(R.RUNS / "stats.jsonl"), ci_deploys(deps=deps) if ci and deps is not None else [], ci)
     import owner_q
     qs = owner_q.open_list() or []                        # #193
     m = model(issues, prs, ev, now, runner_log(), RM.cloud(), {int(r[1:]) for r in map(PK.owner_q_ref, qs) if r}, S.mergegap_state())
@@ -752,7 +766,7 @@ def gather():
     try: m["ctx"] = ctx_line(json.loads((R.RUNS / "handoff.json").read_text(encoding="utf-8")))   # #1213 (written by the watchdog's handoff tick)
     except Exception: m["ctx"] = ""
     import pcload; m["pc"] = pc_line(pcload.load(), now)    # #293 (written by the watchdog)
-    m["voice"] = ci_voice() if ci else None                # #400
+    m["voice"] = ci_voice(deps=deps) if ci and deps is not None else None                # #400
     return m
 
 def main():

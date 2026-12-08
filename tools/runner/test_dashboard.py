@@ -152,6 +152,17 @@ vs = [{"context": "tests", "state": "success", "description": "green"},
       {"context": "voice-missing", "state": "success", "description": "22 of 3400 kid sentences have no recording yet"}]
 assert D.voice_missing(vs) == {"n": 22, "text": "22 of 3400 kid sentences have no recording yet"}, D.voice_missing(vs)
 assert D.voice_missing([{"context": "tests", "description": "x"}]) is None and D.voice_missing([]) is None
+# #2942: gather reads the deployments list once; ci_deploys and ci_voice reuse it (no second list call)
+_calls = []; _r0 = D.R.run
+def _fake(cmd, **k):
+    c = " ".join(cmd); _calls.append(c)
+    if "deployments?" in c: return 0, '[{"sha":"s1","statuses_url":"https://x/s1"}]'
+    if "commits/s1/statuses" in c: return 0, '[{"context":"voice-missing","description":"5 of 9 kid sentences have no recording yet"}]'
+    return 0, '{"state":"success","created_at":"2026-01-01T00:00:00Z","environment_url":"u"}'
+D.R.run = _fake
+_deps = D.deployments(); _ev = D.ci_deploys(deps=_deps); _v = D.ci_voice(deps=_deps)
+D.R.run = _r0
+assert sum("deployments?" in c for c in _calls) == 1 and len(_ev) == 1 and _v["n"] == 5, (_calls, _ev, _v)
 mv = D.model(issues, prs, ev, now); mv["voice"] = D.voice_missing(vs)
 assert "Voice: 22 of 3400 kid sentences have no recording yet (first 20 in the deploy log)" in D.text(mv)
 hc = D._health_card(mv)

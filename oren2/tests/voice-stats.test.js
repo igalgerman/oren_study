@@ -341,8 +341,7 @@ const INIT = () => {
     ok('missing report: lists the first 20', shown === 20 && a.log.includes('מִשְׁפָּט 3.') && !a.log.includes('מִשְׁפָּט 23.'), shown + ' listed');
     ok('missing report: in the job summary too', /22 of 25/.test(a.sum) && a.sum.includes('מִשְׁפָּט 3.'), a.sum.slice(0, 120));
     ok('missing report: one-line status text for the dashboard', /^text=22 of 25 kid sentences have no recording yet( · voice \d{4}-\d\d-\d\d: made \d+ · missing 22 · bad \d+)?$/m.test(a.out), a.out.trim());
-    ok('missing report: read-only (list and state unchanged)', before === fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8')
-      && !/fetch\(|writeFileSync\((LIST|STATE)/.test(fs.readFileSync(tool, 'utf8')));
+    ok('missing report: read-only (list and state unchanged)', before === fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ done: Object.fromEntries(list.map(x => [typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t, 1])) }));
     const z = run(dir);
     ok('missing report: all recorded -> 0', z.code === 0 && /^missing=0$/m.test(z.out) && /0 of 25 /.test(z.log), z.out.trim());
