@@ -135,6 +135,7 @@ function belongs(lv){const [A]=catPair();const ws=shuf(B.CAT[A][1]);const shown=
 function part(lv){const [p,w,g,ds]=lpick('th-rel',B.PART);
   return mk('rel',lv,{kind:'words',html:`<div class="thw">${p}</div>`,text:g==='f'?'הִיא חֵלֶק שֶׁל...':'הוּא חֵלֶק שֶׁל...',ans:{t:'txt',v:w},ds:shuf(ds).slice(0,nOpts(lv)-1).map(v=>({t:'txt',v})),rule:`${p} — חֵלֶק שֶׁל ${w}`,key:'pa'+p});}
 /* "and": וּ before ב/מ/פ or a letter with shva, else וְ */
+/* #2793 only the plain vav (וְ / וּ): a chataf start (וַ) is not handled, no SYN word has one today */
 const vav=w=>/^[במפ]/.test(w)||/ְ/.test((/^.([֑-ׇ]*)/.exec(w)||[])[1]||'')?'וּ':'וְ';
 function syn(lv){const [w,s,ds]=lpick('th-rel',B.SYN);
   return mk('rel',lv,{kind:'words',html:`<div class="thw">${w}</div>`,text:'אֵיזוֹ מִלָּה אוֹמֶרֶת כִּמְעַט אוֹתוֹ דָּבָר?',ans:{t:'txt',v:s},ds:shuf(ds).slice(0,nOpts(lv)-1).map(v=>({t:'txt',v})),rule:`${w} ${vav(s)}${s} — כִּמְעַט אוֹתוֹ דָּבָר`,key:'sy'+w});}

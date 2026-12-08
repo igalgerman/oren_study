@@ -1847,6 +1847,7 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
 /* #401: the server speaks at most 400 chars a request. A longer text is cut at sentence ends (else at a word) into parts
    of at most 400, spoken one after the other. pregen.js uses this same function, so every part's audio exists in advance. */
 /* #266 U+2063 (invisible separator) marks separate clips: an opening and then each choice, every one a fixed text that pregen makes in advance */
+/* #2793 whitespace is collapsed in short texts too: a runtime text with a double space gets a new audio key (0 of 215 static texts have one) */
 function ttsParts(s,max=400){s=String(s);if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
@@ -1875,7 +1876,7 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
-    if(navigator.onLine===false){browserSay(t,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
+    if(navigator.onLine===false){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
     if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o,sqTag(done.it)));vmMark(rp,lang,slow);
     if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
