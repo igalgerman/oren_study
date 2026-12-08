@@ -138,7 +138,7 @@ t('1413: history is closed by default, shows the newest point, and moves back an
 t('fresh board: header, headline with Answer, health line, project rows, five folds in design order, footer', () => {
   const l = L()
   assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'Factory')
-  assert.deepEqual(l.tiles.map(x => x.key), ['needs', 'week', 'lanes', 'apart', 'prs', 'issues', 'credit', 'ci'], 'eight tiles'); assert.equal(tile(l, 'needs').url, 'https://github.com/x/y/issues/1#c1')
+  assert.deepEqual(l.tiles.map(x => x.key), ['needs', 'week', 'lanes', 'prs', 'issues', 'credit', 'ci'], 'seven tiles'); assert.equal(tile(l, 'needs').url, 'https://github.com/x/y/issues/1#c1')
   assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Topics', 'Work', 'Usage', 'Today', 'API credit', 'History'])
   assert.deepEqual(l.folds.map(f => f.open), [false, true, true, false, false, false, false, false], 'Agents and Topics open by default; History closed')
   assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, 0 min ago, local files'); assert.equal(l.footer.tone, 'mute')
@@ -189,7 +189,7 @@ t('agent names: a real name beats the bare tab number; only a number reads "agen
 t('needs tile: question + alarm count, red only above 0, link only for https; n/a when unknown', () => {
   const h = b => tile(L({ ...full, ...b }), 'needs')
   assert.deepEqual([h({ owner_q: 0, owner_qs: [], alarms: [] }).value, h({ owner_q: 0, owner_qs: [], alarms: [] }).tone, h({ owner_q: 0, owner_qs: [], alarms: [] }).url], ['0', 'plain', null])
-  assert.deepEqual([h({ owner_q: 3, alarms: [] }).value, h({ owner_q: 3, alarms: [] }).tone], ['3', 'stuck'])
+  assert.deepEqual([h({ owner_q: 3, owner_qs: null, alarms: [] }).value, h({ owner_q: 3, owner_qs: null, alarms: [] }).tone], ['3', 'stuck'])
   assert.equal(h({ owner_q: 0, owner_qs: [], alarms: [{ name: 'IDLE' }] }).value, '0', '#2645: agent alarms are not owner items')
   assert.deepEqual([h({ owner_q: null, alarms: null }).value, h({ owner_q: null, alarms: null }).tone], ['n/a', 'unknown'])
   for (const url of ['http://x/y', 'javascript:alert(1)', '', null, undefined]) assert.equal(h({ owner_qs: [{ text: 'q', window: 'w', url }] }).url, null, String(url))
@@ -197,8 +197,12 @@ t('needs tile: question + alarm count, red only above 0, link only for https; n/
 t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, credit left + today, CI pass plain / fail red / n/a', () => {
   const l = L({ ...gameFull, history: [{ week: 10 }, { week: 20 }, { week: 34 }] }), c = { lane: 'on', why: '', spent: 1, balance: 28.7, today_usd: 2.25, grants: [] }
   assert.deepEqual([tile(l, 'week').value, tile(l, 'week').pct, tile(l, 'week').sub, tile(l, 'week').spark], ['34%', 34, '→ 66%', [10, 20, 34]])
-  assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['12 / 9', 'merged 24h / open now', '↑3 vs yesterday'])
+  assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['12 / 9', 'merged / open', '↑3 vs yesterday'])
   assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: 5 } }), 'prs').trend, '↓2 vs yesterday')
+  assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: null } }), 'prs').trend, '', '#2967: missing history shows no trend')
+  assert.equal(tile(L({ ...full, main_ci: 'running' }), 'ci').value, 'running')
+  assert.equal(tile(L({ ...full, owner_q: 5, owner_qs: [{ text: 'a', url: 'https://x/1' }] }), 'needs').value, '1', '#2967: counts the cards listed')
+  assert.deepEqual(L({ ...full, credit: null }).lines, [], '#2967: no sentences repeating the tiles')
   assert.deepEqual([tile(L({ ...full, credit: c }), 'credit').value, tile(L({ ...full, credit: c }), 'credit').sub], ['$29', '$2.25 today'])
   assert.deepEqual([tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').value, tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').tone], ['n/a', 'unknown'])
   assert.deepEqual([tile(L(), 'ci').value, tile(L(), 'ci').tone, tile(L({ ...full, main_ci: 'fail' }), 'ci').tone, tile(L({ ...full, main_ci: null }), 'ci').value], ['pass', 'plain', 'stuck', 'n/a'])
@@ -326,7 +330,7 @@ t('every null field says in words that data is missing, tone unknown, never gree
   const nulls = { at: now, at_local: '14:05', moving: null, merged: null, lanes: null, running: null, prs: null, queue: null, owner_q: null, owner_qs: null, alarms: null, gh_pct: null, main_ci: null, usage: null, projects: null, today: null }
   const l = L(nulls, null)
   assert.equal(l.view, 'fresh'); assert.equal(l.projects.length, 0)
-  assert.equal(l.tiles.length, 8); for (const i of l.tiles) assert.deepEqual([i.value, i.tone], [['prs', 'issues', 'apart'].includes(i.key) ? 'no data' : 'n/a', 'unknown'], i.key)
+  assert.equal(l.tiles.length, 7); for (const i of l.tiles) assert.deepEqual([i.value, i.tone], [['prs', 'issues'].includes(i.key) ? 'no data' : 'n/a', 'unknown'], i.key)
   for (const f of l.folds) { assert.ok(f.summary.some(x => /no (\w+ )?data/.test(x.text)), f.id); for (const x of f.summary) assert.ok(x.text === ', ' || x.tone === 'unknown', f.id + ' ' + x.text) }
   assert.ok(!flat(l).includes('"tone":"done"') && !flat(l).includes('"tone":"stuck"'), 'no green or red anywhere')
 })
@@ -717,11 +721,11 @@ t('2786: a task with a window and a cloud worker counts once', () => {
 t('2786: PR counts use GitHub total, show the age of the data, and say the refresh time', () => {
   const b = { ...full, open_prs: 12, gh_age_min: 4, gh_at: now - 240, gh_at_local: '14:01', leave_min: 6 }
   const l = L(b)
-  assert.equal(tile(l, 'prs').value, '12 / 12'); assert.deepEqual([tile(l, 'prs').label, tile(l, 'prs').sub], ['PRs', 'merged 24h / open now'])
+  assert.equal(tile(l, 'prs').value, '12 / 12'); assert.deepEqual([tile(l, 'prs').label, tile(l, 'prs').sub], ['PRs', 'merged / open'])
   assert.ok(sum(fold(l, 'work')).startsWith('12 PRs'))
   assert.ok(l.footer.text.includes('GitHub read 14:01, 4 min ago') && l.footer.text.includes('leaves within 6 min of the GitHub read'), l.footer.text)
   assert.ok(l.footer.text.includes('4 min ago'), 'the age of the GitHub read stays in the footer')
-  const old = tile(L({ ...b, prs: null, gh_age_min: 25 }), 'prs'); assert.deepEqual([old.value, old.sub], ['no data', 'merged 24h / open now'])
+  const old = tile(L({ ...b, prs: null, gh_age_min: 25 }), 'prs'); assert.deepEqual([old.value, old.sub], ['no data', 'merged / open'])
 })
 t('2786: the 5h bar has a value, or the reason and since when', () => {
   const note = "Claude's usage reading carries no 5-hour figure, since 2027-01-01 09:00 or earlier."
@@ -738,19 +742,17 @@ t('2786: walk: no section of a board with no data shows undefined, NaN or null',
 })
 t('2786: workers running now vs lanes is said in words on the first screen', () => {
   const l = L({ ...full, lanes: { issues: [700, 701] }, running: [item(700, 'running'), item(701, 'ci', 55)], plan: { allowed: 10, busy: 2, express: 0, warn: true, stop: false } }, [])
-  assert.equal(l.lines[0].text, 'Workers: 1 running now. 2 of 10 lanes in use.')
   assert.deepEqual(l.projects[0].meta[0].text, '2 running')
-  assert.equal(L({ ...full, plan: null }).lines[0].tone, 'unknown')
 })
 t('2786: the credit pace and its estimate are on the first screen and are the only figure', () => {
   const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
   const credit = { lane: 'on', why: '', reviews: 5, spent: 10, grants: [{ usd: 129, left: 129, expires: '2027-01-28 11:30', days_left: 21 }], balance: 99, cap: 229, spent_of_cap: 100, pace }
   const l = L({ ...full, credit }), txt = l.lines.map(x => x.text).join(' ')
-  assert.ok(txt.includes('$66 left') && txt.includes('needs $3.02 a day: behind') && txt.includes('about $19 is unused when it ends on 29.1'), txt)
-  assert.equal(tile(l, 'credit').value, '$66'); assert.equal(tile(l, 'credit').sub, '$2/d of 3')
+  assert.ok(txt.includes('about $19 is unused when it ends on 29.1') && !txt.includes('$66 left'), txt)
+  assert.equal(tile(l, 'credit').value, '$66'); assert.equal(tile(l, 'credit').sub, 'uses $2/day')
   const f = flat(fold(l, 'credit').body); assert.ok(!f.includes('Balance left') && !f.includes('129'), f)
   assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text.includes('runs out in about 4.2 days')))
-  assert.ok(L(full).lines.some(x => x.text === 'API credit pace: no data.'))
+  assert.deepEqual(L(full).lines, [])
 })
 t('2786: ready to start and held are said apart', () => {
   assert.ok(flat(fold(L({ ...full, queue: { ...full.queue, ready: 8, held: 7 } }), 'work').body).includes('7 marked ready but held'))
@@ -767,17 +769,13 @@ t('2786: every alarm the usage alarms can raise has plain words on the board', (
 t('2786: owner workers are said apart from the lanes; PRs not listed are named', () => {
   const l = L({ ...full, open_prs: full.prs.length + 1, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 8, busy: 1, express: 0 },
     owner_workers: { rows: [{ name: 'owner-task-701', issue: 701, state: 'running' }], warn: '', usage_line: '' } }, [])
-  assert.equal(l.lines[0].text, 'Workers: 1 running now. 1 of 8 lanes in use. Plus 1 owner worker.')
   assert.ok(flat(fold(l, 'work').body).includes('1 more open, not listed here'))
 })
 t('2817: over the cap the line says how many are in use and how many are allowed', () => {
   const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: true } }, [])
-  assert.equal(l.lines[0].text, 'Workers: 1 running now. 5 lanes in use, only 2 allowed.')
 })
 t('2866: the first-screen Workers line counts new work against the cap, not every lane lock', () => {
   const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')], plan: { allowed: 2, busy: 5, express: 0, warn: false, kinds: { new: 1, waiting: 2, testing: 1, other: 1 } } }, [])
-  assert.equal(l.lines[0].text, 'Workers: 1 running now. 1 of 2 lanes in use.')
-  assert.ok(!l.lines[0].text.includes('only'), l.lines[0].text)
 })
 t('2866: OVERUSE says "at the floor" only when allowed is at the real governor floor', () => {
   const al = f => L({ ...full, alarms: [{ name: 'OVERUSE', since: '20:09', age_min: 80 }], plan: { allowed: 2, busy: 2, express: 0, warn: false, stop: false, projected: 136, floor: f, kinds: { new: 2, waiting: 0, testing: 0, other: 0 } } })
@@ -792,10 +790,10 @@ t('2817: tiles grow with their text instead of spilling out', () => {
 t('2862: count tiles say what they count: PRs merged 24h / open now, Issues closed 24h / open now, "vs yesterday", "no data"', () => {
   const b = { ...full, open_prs: 13, merged: { last_age_s: 5, last24: 77, prev24: 70 }, issues_closed: { last24: 20, prev24: 25 }, queue: { ...full.queue, open: 31 } }
   const p = tile(L(b), 'prs'), i = tile(L(b), 'issues')
-  assert.deepEqual([p.label, p.value, p.sub, p.trend], ['PRs', '77 / 13', 'merged 24h / open now', '↑7 vs yesterday'])
-  assert.deepEqual([i.label, i.value, i.sub, i.trend], ['Issues', '20 / 31', 'closed 24h / open now', '↓5 vs yesterday'])
+  assert.deepEqual([p.label, p.value, p.sub, p.trend], ['PRs', '77 / 13', 'merged / open', '↑7 vs yesterday'])
+  assert.deepEqual([i.label, i.value, i.sub, i.trend], ['Issues', '20 / 31', 'closed / open', '↓5 vs yesterday'])
   assert.equal(tile(L({ ...b, merged: { last_age_s: 5, last24: 5, prev24: 5 } }), 'prs').trend, '= vs yesterday')
-  const none = tile(L({ ...b, issues_closed: null }), 'issues'); assert.deepEqual([none.value, none.sub, none.tone], ['no data', 'closed 24h / open now', 'unknown'])
+  const none = tile(L({ ...b, issues_closed: null }), 'issues'); assert.deepEqual([none.value, none.sub, none.tone], ['no data', 'closed / open', 'unknown'])
   assert.equal(tile(L({ ...b, queue: { ...b.queue, open: null } }), 'issues').value, 'no data', 'a missing open count is no data, never a guess')
   assert.equal(tile(L({ ...b, merged: null }), 'prs').value, 'no data')
   assert.equal(tile(L(b), 'ci').label, 'CI main'); assert.equal(tile(L(b), 'ci').value, 'pass')
@@ -808,12 +806,11 @@ t('2849: the owner-workers usage line shows once in the whole panel, with real h
 })
 t('2866: Lanes counts only new work against the cap; waiting / testing / other are one tile that says what it counts', () => {
   const plan = { allowed: 2, busy: 5, express: 1, warn: false, stop: false, kinds: { new: 3, waiting: 1, testing: 1, other: 0 } }
-  const l = L({ ...full, plan }, []), lt = tile(l, 'lanes'), at = tile(l, 'apart')
+  const l = L({ ...full, plan }, []), lt = tile(l, 'lanes')
   assert.deepEqual([lt.value, lt.sub, lt.label], ['2/2', '+1 express', 'Lanes'], 'new work in the cap; the express lane is apart')
-  assert.deepEqual([at.label, at.value, at.sub], ['Not new', '1 / 1 / 0', 'waiting / testing / other'])
-  assert.equal(l.tiles.map(x => x.key).indexOf('apart'), l.tiles.map(x => x.key).indexOf('lanes') + 1)
+  assert.ok(!l.tiles.some(x => x.key === 'apart'), '#2967: the unclear Not new tile is gone (the Usage fold still says it in words)')
   const old = L({ ...full, plan: { allowed: 2, busy: 3, express: 0, warn: false, stop: false } }, [])
-  assert.equal(tile(old, 'lanes').value, '3/2', 'an old board file without kinds keeps the old number'); assert.equal(tile(old, 'apart').value, 'no data')
+  assert.equal(tile(old, 'lanes').value, '3/2', 'an old board file without kinds keeps the old number')
   assert.ok(flat(fold(l, 'usage').body).includes('Lanes: 2 new of 2 allowed + 1 express; apart: 1 waiting, 1 testing, 0 other'), flat(fold(l, 'usage').body))
 })
 t('2866: an alarm for unused credit names its action; the overuse alarm says what to do or why no lane action exists', () => {

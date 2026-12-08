@@ -107,18 +107,10 @@ function paceLines(p) {
     { kind: 'line', text: end, tone: 'plain' },
     ...(p.console_note ? [{ kind: 'line', text: `Based on the Console numbers noted on ${day(p.console_note)}, minus our own spend log since.`, tone: 'mute' }] : [])]
 }
-// #2786: the first screen says it in words: workers running now vs lanes, then the credit pace and where it ends
-function summaryLines(b, lanes, owners) {
-  const out = [], p = b.plan
-  const busyNow = rows => rows.filter(r => r.pill.tone === 'run').length
-  const now = busyNow(lanes), own = busyNow(owners)   // owner workers hold no lane: said apart
-  const used = p && p.kinds && isN(p.kinds.new) ? Math.max(0, p.kinds.new - (isN(p.express) ? p.express : 0)) : p && p.busy   // #2866: the cap covers new work only; old board files keep busy
-  if (p && isN(p.busy) && isN(p.allowed)) out.push({ text: `Workers: ${now} running now. ${used > p.allowed ? `${used} lanes in use, only ${p.allowed} allowed` : `${used} of ${p.allowed} lanes in use`}${p.express > 0 ? ` (+${p.express} express)` : ''}${b.frozen === true ? ', frozen' : p.stop ? ', stopped by the governor' : ''}.${own ? ` Plus ${pl(own, 'owner worker')}.` : ''}`, tone: p.warn ? 'need' : 'plain' })
-  else out.push({ text: Array.isArray(b.running) ? `Workers: ${now} running now. No fresh lane number.` : 'Workers: no data.', tone: 'unknown' })
+// #2967: under the tiles only what no tile says: where the credit pace ends. Workers and credit-left sentences repeated the Lanes and Credit tiles and are gone.
+function summaryLines(b) {
   const c = b.credit && b.credit.pace
-  if (c) out.push(...paceLines(c).slice(0, 2).map(x => ({ text: x.text, tone: x.tone })))
-  else out.push({ text: 'API credit pace: no data.', tone: 'unknown' })
-  return out
+  return c ? [{ text: paceLines(c)[1].text, tone: 'plain' }] : []
 }
 
 // #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
@@ -126,7 +118,7 @@ function summaryLines(b, lanes, owners) {
 const openCount = b => isN(b.open_prs) ? b.open_prs : b.prs.length   // GitHub's own total, both repositories
 function tilesOf(b) {
   const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
-  const need = isN(q) ? q : null   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
+  const need = isN(q) ? (Array.isArray(b.owner_qs) ? b.owner_qs.length : q) : null   // #2967: the tile counts the cards the Needs fold lists   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
   const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
   const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-6)
   const na = { value: 'n/a', tone: 'unknown' }
@@ -137,18 +129,17 @@ function tilesOf(b) {
   const K = p && p.kinds ? p.kinds : null   // #2866: the cap covers new work only; express lanes are inside `new` and said apart
   const ex = p && isN(p.express) ? p.express : 0
   const lanesT = tile('lanes', 'Lanes', !p || busy == null || !isN(p.allowed) ? na : { value: `${K ? Math.max(0, K.new - ex) : busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'frozen' : p.stop ? 'stopped' : ex > 0 ? `+${ex} express` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
-  const apartT = tile('apart', 'Not new', K ? { value: `${K.waiting} / ${K.testing} / ${K.other}`, tone: 'plain', sub: 'waiting / testing / other' } : { value: 'no data', tone: 'unknown', sub: 'waiting / testing / other' })
-  const m = b.merged && isN(b.merged.last24) && isN(b.merged.prev24) ? [b.merged.last24, b.merged.prev24] : null
-  const vs = (a, p) => `${a > p ? `↑${a - p}` : a < p ? `↓${p - a}` : '='} vs yesterday`   // #2862: the arrow compares with the 24 h before, never the open number
+  const m = b.merged && isN(b.merged.last24) ? [b.merged.last24, isN(b.merged.prev24) ? b.merged.prev24 : null] : null   // #2967: no history = no 'vs yesterday'
+  const vs = (a, p) => p == null ? '' : `${a > p ? `↑${a - p}` : a < p ? `↓${p - a}` : '='} vs yesterday`   // #2862: the arrow compares with the 24 h before, never the open number
   const nodata = { value: 'no data', tone: 'unknown' }
-  const prsT = tile('prs', 'PRs', m && Array.isArray(b.prs) ? { value: `${m[0]} / ${openCount(b)}`, tone: 'plain', sub: 'merged 24h / open now', trend: vs(m[0], m[1]) } : { ...nodata, sub: 'merged 24h / open now' })
+  const prsT = tile('prs', 'PRs', m && Array.isArray(b.prs) ? { value: `${m[0]} / ${openCount(b)}`, tone: 'plain', sub: 'merged / open', trend: vs(m[0], m[1]) } : { ...nodata, sub: 'merged / open' })
   const ic = b.issues_closed, io = b.queue && isN(b.queue.open) ? b.queue.open : null
-  const issuesT = tile('issues', 'Issues', ic && isN(ic.last24) && isN(ic.prev24) && io != null ? { value: `${ic.last24} / ${io}`, tone: 'plain', sub: 'closed 24h / open now', trend: vs(ic.last24, ic.prev24) } : { ...nodata, sub: 'closed 24h / open now' })
+  const issuesT = tile('issues', 'Issues', ic && isN(ic.last24) && io != null ? { value: `${ic.last24} / ${io}`, tone: 'plain', sub: 'closed / open', trend: vs(ic.last24, isN(ic.prev24) ? ic.prev24 : null) } : { ...nodata, sub: 'closed / open' })
   const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
   const P = C && C.pace
-  const creditT = tile('credit', 'Credit', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `$${Math.round(P.per_day)}/d of ${Math.round(P.need_per_day)}`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
-  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '', opens: 'needs' } : na)
-  return [needsT, weekT, lanesT, apartT, prsT, issuesT, creditT, ciT]
+  const creditT = tile('credit', 'Credit', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `uses $${Math.round(P.per_day)}/day`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} today` : '', opens: 'credit' })
+  const ciT = tile('ci', 'CI main', b.main_ci === 'pass' ? { value: 'pass', tone: 'plain' } : b.main_ci === 'fail' ? { value: 'fail', tone: 'stuck', sub: b.main_ci_run ? String(b.main_ci_run) : '', opens: 'needs' } : b.main_ci === 'running' ? { value: 'running', tone: 'plain' } : na)
+  return [needsT, weekT, lanesT, prsT, issuesT, creditT, ciT]
 }
 
 // #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
@@ -377,6 +368,6 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const gh = isN(b.gh_at) ? `. GitHub read ${b.gh_at_local}, ${Math.max(0, ageMin(now, b.gh_at))} min ago` : ''
   const leave = isN(b.leave_min) ? `. Merged work leaves within ${b.leave_min} min of the GitHub read that shows it` : ''
   const run = runningOf(b, states), all = run.all || [], owners = run.owners || []
-  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b, all, owners), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
+  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files${gh}${leave}`, tone: 'mute', icon: 'clock' } }
 }
