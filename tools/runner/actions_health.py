@@ -39,11 +39,12 @@ def read(now, get):
         for p in prs:                                   # GitHub starts no pull_request workflows for a PR with merge conflicts: not an Actions fault
             d = get(f"pulls/{p['number']}") or {}
             if d.get("mergeable_state") == "dirty" or d.get("mergeable") is False: continue
-            live.append(p)
+            p["updated_at"] = d.get("updated_at") or p.get("updated_at"); live.append(p)
         prs = live
         for p in prs:
             c = get(f"commits/{p['head']['sha']}") or {}
-            p["_push_at"] = _epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or "")
+            at = [t for t in (_epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or ""), _epoch(p.get("updated_at") or "")) if t]
+            p["_push_at"] = max(at) if at else None      # the commit may be old when pushed: the later of commit date and PR update
         def has_suite(sha):
             s = (get(f"commits/{sha}/check-suites") or {}).get("check_suites") or []
             return any((x.get("app") or {}).get("slug") == "github-actions" for x in s)

@@ -40,4 +40,11 @@ def fake(path):
     if path.startswith("commits/"): return {"commit": {"committer": {"date": old}}}
     if path.startswith("actions/runs"): return {"workflow_runs": []}
 ns, sf = A.read(T, fake); assert ns == [2, 3] and sf == [], (ns, sf)
+# 6) an old commit pushed just now (PR updated_at is recent) is not an alarm yet: push time = the later of commit date and updated_at
+fresh = datetime.datetime.fromtimestamp(T - 60, datetime.timezone.utc).isoformat()
+def fake2(path):
+    if path.startswith("pulls?"): return [{"number": 4, "head": {"sha": "d"}}]
+    if path == "pulls/4": return {"mergeable_state": "clean", "mergeable": True, "updated_at": fresh}
+    return fake(path)
+ns, sf = A.read(T, fake2); assert ns == [], ns
 print("ok")
