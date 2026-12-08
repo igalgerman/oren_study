@@ -215,7 +215,7 @@ def alarm_report(lines, now, hours=48):
     """pure: watchdog log lines (`YYYY-MM-DD HH:MM:SS alarm RULE SUBJECT: OUTCOME: text`) -> {rule: {outcome: count}} for the last `hours` h."""
     out = {}
     for l in lines:
-        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) alarm (\S+) [^:]*: (\w+):", l)
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) alarm (\S+) .*?: (\w+):", l)
         if not m: continue
         try: t = time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S"))
         except ValueError: continue
