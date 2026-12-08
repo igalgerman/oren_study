@@ -70,3 +70,28 @@ issues[0]["labels"] = ["owner"]; done.pop()
 assert D.tick(fail_comment, told.append, lambda s: None, now=now, ask=lambda w, q: asked.append(w), st={}) == [] and told == []
 assert D.tick(lambda *a: (1, "boom"), told.append, lambda s: None, now=now, st={}) is None and told == []
 print("due tests OK")
+
+# --- #2894: a future Due where due_of does not look (comment, mid-line, second body line) -> ONE warning ---
+F = "2026-12-20 10:00"
+assert D.ignored_due("x", [], now) == []
+assert D.ignored_due("Due: 2026-12-20 10:00", [], now) == []                       # the one due.py reads
+assert D.ignored_due("see Due: 2026-12-20 10:00 ok", [], now) == [F]               # mid-line
+assert D.ignored_due("Due: 2026-12-19 09:00\nDue: 2026-12-20 10:00", [], now) == [F]   # second body line
+assert D.ignored_due("x", [{"body": "reminder\nDue: 2026-12-20 10:00"}], now) == [F]   # comment
+assert D.ignored_due("x", [{"body": "Due: 2026-11-01 10:00"}], now) == []          # past: nothing to warn
+assert D.ignored_due("x", [{"body": D.warn_text([F])}], now) == []                 # our own warning is not a Due
+W = lambda n, body, c=(): {**I(n, body), "comments": list(c)}
+def gh2(*a):
+    calls.append(a)
+    if a[:2] == ("issue", "list"): return 0, json.dumps(wissues)
+    return 0, ""
+wissues = [W(1, "hi", [{"body": "Due: 2026-12-20 10:00"}]), W(2, "Due: 2026-12-20 10:00"), W(3, "a Due: 2026-12-20 10:00 b")]
+calls.clear(); told.clear()
+assert D.tick(gh2, told.append, lambda s: None, now=now, st={}) == []
+wc = [a for a in calls if a[:2] == ("issue", "comment")]
+assert sorted(a[2] for a in wc) == ["1", "3"] and len(told) == 2 and "#1" in told[0], (wc, told)
+wissues[0]["comments"].append({"body": D.warn_text([F])})                          # already warned -> silent
+calls.clear(); told.clear()
+D.tick(gh2, told.append, lambda s: None, now=now, st={})
+assert not any(a[2] == "1" for a in calls if a[:2] == ("issue", "comment")), calls
+print("test_due #2894 ok")

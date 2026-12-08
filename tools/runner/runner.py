@@ -354,7 +354,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -369,7 +369,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary.
     #2596: fast_lanes = extra slots for the fast path (labels fast-path / owner-now, runner and tooling work only): such an issue starts at once even when
     every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot."""
-    open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
+    if open_nums is None: open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done; #2839: the caller may give the set from the FULL list (refused issues still block)
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     can_free = 0
     if canary_slot > 0:                                                 # #910: the canary has its own slot, it is not an express or a normal lane
@@ -851,8 +851,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
-        checks = [{"bucket": "pass" if merge_rules.check_ok(c) else "fail"} for c in p.get("statusCheckRollup") or []]
-        if not checks_green(checks): continue
+        if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
         level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in p.get("files") or []))   # #2709: the one level rule
@@ -1652,7 +1651,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT, FAST_LANES)
+        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT, FAST_LANES,
+                       open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -2809,6 +2809,15 @@ def pr_waits(n, lookup=None, gate=None):
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
 
+def overlap_probe(n):
+    """#2881: another in-progress issue names the same file as n -> why text, else ''. gh unreadable -> ''."""
+    try:
+        rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
+        rc2, mine = gh("issue", "view", str(n), "--json", "body")
+        if rc or rc2: return ""
+        return doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in json.loads(out)])
+    except (OSError, ValueError, KeyError): return ""
+
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
     or a live cloud session (a lock held by a runner process, or a current run with no RESULT line, no refused start and a comment in the last 20 min, #2751).
@@ -2820,6 +2829,8 @@ def fresh_probe(n, now=None):
         b = doublework.fresh_branch(remote.branch_dates(n, run), n, now, remote._epoch)
         if b: return f"branch {b} has a commit in the last {doublework.FRESH_H} h"
         if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
+        why = overlap_probe(n)
+        if why: return why
     except (OSError, ValueError): return ""
     return ""
 
@@ -3989,11 +4000,17 @@ def missing_list_question(line):
     """#1997: a worker QUESTION that is about a missing fix point list: a runner defect for the orchestrator, never an owner card."""
     return bool(MISSING_LIST_RE.search(line or ""))
 
+def fix_text_first(text):
+    """#2832: the points of a fix round, the `VERDICT: FIX ...` line FIRST (a reviewer comment has it last; cap_prompt keeps the head and the tail, so a long
+    comment lost its points in the middle), then the rest of the comment, newest part, to 3000 chars."""
+    v = remote.verdict_from([text])[0]
+    return (v + "\n" + text[-3000:]) if v and len(text) > len(v) + 1 else text[-6000:]
+
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
-            + review_text[-6000:] + "\n---\n"
+            + fix_text_first(review_text) + "\n---\n"
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
@@ -4585,7 +4602,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage. #2878: a queued cloud pick is NOT off-lane: lanes.serve has no cap, so it keeps counting for the lane and core limits (it is only shown as waiting, lanes.virtual)
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
@@ -4596,7 +4613,9 @@ def core_held():
 
 def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in lane_issues(issues))     # #910: the canary has its own slot
+    li = lane_issues(issues)     # #910: the canary has its own slot
+    try: return len(__import__("ready_hold").split(li, None, core_limit_now(), core_held(), runner=sys.modules[__name__])["startable"])      # #2752: only startable work is ready (not owner-held, core-full, blocked)
+    except Exception: return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in li)
 
 def ai_ready_list(issues):
     """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""
@@ -4680,8 +4699,27 @@ def fast_files(n):
         return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
     except Exception: return []
 
+def start_waits(issue):
+    """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
+    a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
+    the labels stay ready-for-agent, so the next pass starts it by itself once the blockers close (select(), same rule). An issue that already has its PR resumes.
+    -> '' (start) or the WAITING result text."""
+    n = issue["number"]
+    body = issue.get("body")
+    if body is None:                  # #2839: the poller queue carries no body: read it live (unreadable = no blocker known, start as before)
+        try: body = (issue_by_number(n) or {}).get("body")
+        except (Exception, SystemExit): body = None
+    bl = [b for b in dict.fromkeys(blockers(body)) if b != n and blocker_open(b)]
+    if not bl or find_pr(n): return ""
+    set_labels(n, remove=["in-progress"])
+    txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
+    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
+    return "WAITING: " + txt
+
 def process(issue, where="local"):
     """#2596: process_one + the fast path's end step: DONE = merged, BLOCKED = the check failed -> the live local commits are reverted (fast_path.finish), ONE log line."""
+    wait = start_waits(issue)
+    if wait: return wait
     res = process_one(issue, where)
     if fast_ok(issue.get("labels", [])):
         try:
@@ -5230,7 +5268,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done)
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=spawn_lanes)    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5327,9 +5365,17 @@ def spawn_lanes():
     """#289: make sure the ONE poller window `lanes` (runner.py --lanes) is live. -> (rc, out); name_taken = already live."""
     if not (USE_HERDR and TERM): return 0, "no herdr: the pass runs cloud picks itself"
     parent = CFG.get("parent") or hc_json("get", TERM, "--json").get("parent", "")
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--name", "lanes", "--cwd", str(ROOT), "--label", "role=runner"]
-    if parent: cmd += ["--parent", parent]
-    return run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", "--term=lanes"])
+    import lanes
+    if lanes.primary_alive(RUNS, pid_alive): return 0, "name_taken (the poller that takes new picks is live)"
+    # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
+    # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
+    names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
+    for i, name in enumerate(names):
+        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
+        if parent: cmd += ["--parent", parent]
+        rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
+        if not rc or "name_taken" not in (out or "") or i >= 1: return rc, out
+    return rc, out
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""

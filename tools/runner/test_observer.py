@@ -128,6 +128,57 @@ def test_single_start_refuses_open_blocker():   # #2225
         R.run_issue(2156); assert len(ran) == 1                                 # blocker closed: starts
     finally: R.issue_by_number, R.blocker_open, R.log_line, R.set_labels, R.process, R.DRY, R.ensure_labels = o
 
+def test_every_start_path_refuses_open_blocker():   # #2839
+    """The poller, the watchdog orphan pickup and red_stale hand issues to process() without select(): process() itself must not start a fresh issue whose blocker is open."""
+    labels, ran, logs = [], [], []
+    o = (R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok)
+    try:
+        R.process_one = lambda *a: ran.append(a) or "DONE"
+        R.find_pr = lambda n: None; R.fast_ok = lambda l: False
+        R.set_labels = lambda *a, **k: labels.append((a, k)); R.log_line = logs.append
+        iss = {"number": 2782, "labels": ["ready-for-agent", "in-progress"], "title": "t", "body": "Blocked by: #2758\nBlocked by: #2761"}
+        R.blocker_open = lambda m: m == 2761                       # blocker open (also past review, PR waiting for the merge-OK)
+        res = R.process(iss, "remote")
+        assert ran == [] and res.startswith("WAITING") and "#2761" in res
+        assert labels == [((2782,), {"remove": ["in-progress"]})]  # back to plain ready: no blocked label, so it restarts by itself
+        ready = {**iss, "labels": ["ready-for-agent"]}
+        assert R.ready_issues([ready], {2761}) == []               # still held while the blocker is open
+        assert [i["number"] for i in R.ready_issues([ready], set())] == [2782]   # blocker closed: the pass picks it again
+        R.blocker_open = lambda m: False
+        assert R.process(iss, "remote") == "DONE" and len(ran) == 1
+        R.blocker_open = lambda m: True; R.find_pr = lambda n: {"number": 9}   # an issue that already has its PR resumes
+        assert R.process(iss, "remote") == "DONE" and len(ran) == 2
+    finally: R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok = o
+
+def test_poller_queue_path_refuses_open_blocker():   # #2839 (2nd cause): the queued pick has no body
+    """start_chosen queues number/labels/title/createdAt only; process() must read the body live, so the poller path holds too."""
+    import tempfile, lanes
+    labels, ran = [], []
+    o = (R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok, R.issue_by_number)
+    try:
+        R.process_one = lambda *a: ran.append(a) or "DONE"
+        R.find_pr = lambda n: None; R.fast_ok = lambda l: False
+        R.set_labels = lambda *a, **k: labels.append((a, k)); R.log_line = lambda *a: None
+        R.issue_by_number = lambda n: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": "Blocked by: #2895"}
+        R.blocker_open = lambda m: m == 2895
+        with tempfile.TemporaryDirectory() as d:
+            lanes.queue(Path(d), {"number": 2910, "labels": ["ready-for-agent", "in-progress"], "title": "t", "createdAt": "x"})
+            picked = lanes.queued(Path(d))[0]
+            assert "body" not in picked
+            res = R.process(picked, "remote")
+        assert ran == [] and res.startswith("WAITING") and "#2895" in res
+        R.blocker_open = lambda m: False
+        assert R.process(picked, "remote") == "DONE" and len(ran) == 1
+    finally: R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok, R.issue_by_number = o
+
+def test_refused_blocker_still_blocks_dependent():   # #2839 (2nd cause): pass_choice drops refused issues from the pool
+    mk = lambda n, *l, body="": {"number": n, "labels": list(l), "title": "t", "createdAt": f"2026-12-0{n % 9 + 1}", "body": body}
+    blocker = mk(2895, "ready-for-agent", "P2"); dep = mk(2910, "ready-for-agent", "P2", body="Blocked by: #2895\n## Acceptance\n- x")
+    blocker["body"] = "## Acceptance\n- x"
+    gv = {"stop": False, "lanes": 3, "week_pct": 10}
+    out = R.pass_choice([blocker, dep], 0, 3, gv, 0, lambda n: False, refuse=lambda n: n == 2895)   # blocker refused (PR waits for the merge-OK)
+    assert [c["number"] for c, _ in out] == [], out
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)

@@ -274,7 +274,7 @@ sys.path.insert(0, str(GAME))
 import pa_catalog
 names = [t["name"] for t in pa_catalog.mcp_tools()]
 assert sorted(names) == sorted(["get_day_summary", "get_play_log", "get_progress", "send_message", "send_reminder", "change_plan", "pause_today", "resume_today",
-                          "next_by_topic", "skip_now", "grant_time", "undo_action"]), names     # #2806: the last four exist on the TEST profile only (mcp_part.js MCP_TEST_ONLY)
+                          "next_by_topic", "skip_now", "grant_time", "pause_timed", "undo_action"]), names     # #2806/#2840: the last five exist on the TEST profile only (mcp_part.js MCP_TEST_ONLY)
 assert pa_catalog.panel_labels()["pause_today"] == "עצירה להיום"
 print("ok one catalog (MCP tools, panel labels, maps_to)")
 
@@ -430,7 +430,7 @@ def run_dev(s, now):
 
 
 # the catalog says which actions the route may run: free (reversible, no code) / yes (shown text, then a yes) / nothing else
-FREE = ["pause_today", "resume_today", "next_by_topic", "skip_now", "grant_time", "change_plan", "undo_action"]
+FREE = ["pause_today", "pause_timed", "resume_today", "next_by_topic", "skip_now", "grant_time", "change_plan", "undo_action"]
 YES = ["send_message", "send_reminder"]
 dots = {k: e.get("dot") for k, e in PA.catalog().items() if e.get("dot")}
 assert sorted(k for k, v in dots.items() if v == "free") == sorted(FREE) and sorted(k for k, v in dots.items() if v == "yes") == sorted(YES), dots
@@ -461,6 +461,18 @@ for act, prm, effect, mark in CASES:
     assert PA.dot_undo("g-" + act, PA.TEST_PROFILE, s, DAY, 21)["reason"] in ("already_undone", "not_applied"), act
     for line in s["set"]["audit"]:
         assert set(line) <= {"kind", "id", "action", "ok", "reason", "t"}, line
+# #2840 timed pause on the Dot route: no code, device receipt, the device puts the earlier limit back by itself at resume_at, exact undo before that
+s = gsave(); pre = s["set"]["lim"]["today"]
+assert gcall("pause_timed", "pt1", s, 10, {"minutes": 30})["state"] == "sent" and s["set"]["lim"]["today"] == pre, "nothing changes until the device takes it"
+run_dev(s, 11)
+assert PA.receipt(s, "pt1")["state"] == "applied" and s["set"]["lim"]["resume_at"] == 11 + 1800 and s["set"]["lim"]["today"] != pre
+PA.tick(s, DAY, 11 + 1799); assert s["set"]["lim"]["today"] != pre, "not before the time"
+PA.tick(s, DAY, 11 + 1800); assert s["set"]["lim"]["today"] == pre and "resume_at" not in s["set"]["lim"], "back by itself"
+s = gsave(); gcall("pause_timed", "pt2", s, 10, {"minutes": 5}); run_dev(s, 11)
+u = PA.dot_undo("pt2", PA.TEST_PROFILE, s, DAY, 12)
+assert u["ok"] and s["set"]["lim"]["today"] == pre and "resume_at" not in s["set"]["lim"], "exact undo before the timer"
+for bad in (0, 241, "5", True):
+    assert gcall("pause_timed", "ptb%s" % bad, gsave(), 1, {"minutes": bad})["reason"] == "bad_params", bad
 # change_plan on the Dot route: only the ops with an exact device undo (drop / off / know); the others stay panel-only
 for op, prm, want in [("off", {"op": "off", "mission": "add"}, ["x1", "x2"]), ("know", {"op": "know", "mission": "x1"}, ["x1", "a1", "x2"])]:
     s = gsave(); before = list(s["set"]["plan"])
@@ -510,7 +522,7 @@ for act in ["grant_minutes", "rm", None, 5, "PAUSE_TODAY"]:       # unknown but 
     rc = gcall(act, "u-" + str(act), gsave(), 1)
     assert rc["state"] == "refused" and rc["reason"] in ("unknown_action", "bad_request"), (act, rc)
 # the read tools are not part of this route; a param that names a secret is not a catalog param
-for act, prm in [("get_progress", {}), ("get_play_log", {}), ("pause_timed", {"minutes": 5}), ("pause_today", {"password": "x"}), ("grant_time", {"minutes": 61}), ("grant_time", {"minutes": 0}), ("grant_time", {"minutes": "5"}), ("next_by_topic", {"topic": "a b"}), ("change_plan", {"op": "format_disk"})]:
+for act, prm in [("get_progress", {}), ("get_play_log", {}), ("pause_timed", {"minutes": 241}), ("pause_today", {"password": "x"}), ("grant_time", {"minutes": 61}), ("grant_time", {"minutes": 0}), ("grant_time", {"minutes": "5"}), ("next_by_topic", {"topic": "a b"}), ("change_plan", {"op": "format_disk"})]:
     rc = gcall(act, "p-" + act, gsave(), 1, prm)
     assert rc["state"] == "refused" and rc["reason"] in ("not_enabled", "bad_params"), (act, rc)
 print("ok #2806 hard stops and unknown actions refused")

@@ -121,6 +121,38 @@ assert len(alarms) == 1, alarms
 cards, calls, alarms = tr_tick([tp(100)], g)                                     # 100 min: no alarm yet
 assert alarms == [], alarms
 print("ok #1472 merge gap")
+# ---- #2855: a PR that only waits for the owner's merge-OK takes the Tier R path, never the orchestrator alarm ----
+GATE_REF = "REFUSED: PR #1: the owner gate of #1 is CLOSED (`owner_q.py gate #1`: no owner_q answer yet)"
+assert ids(MG.stalled([pr(1, files=("tools/runner/merge.py",))], NOW)) == [(1, "tier-r")]       # path-derived hold (merge gate path)
+assert ids(MG.stalled([pr(1, files=("tools/x.py",))], NOW)) == [(1, "")]
+assert ids(MG.stalled([pr(1, files=(".github/workflows/a.yml",))], NOW)) == [(1, "")]            # workflow-only: the guard judges the patch
+acts, calls, alarms, _ = run_tick([pr(1, files=("tools/runner/merge.py",))])
+assert calls == [] and alarms == [], alarms
+# closed owner gate of the issue: refused by the guard -> Tier R path (card), no alarm; the card exists for the head
+cards, alarms2 = [], []
+path = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
+gh = lambda *a, **k: (0, json.dumps([pr(1)])) if a[:2] == ("pr", "list") else (0, "[]")
+MG.tick(gh, lambda p_, **k: (1, GATE_REF), lambda *a, **k: alarms2.append(a), path, now=NOW, card=lambda r: cards.append(r["pr"]), gate=lambda r: "closed")
+assert cards == [1] and alarms2 == [], (cards, alarms2)
+assert json.loads(path.read_text())["1"]["owner"] == "a" * 40                                      # marked for the idle alarm
+# the PR's own / the issue's label refusal (path or issue label only the guard saw) is the same
+assert MG.owner_refusal("REFUSED: PR #1: PR has label owner-merge (Tier R)") and MG.owner_refusal(GATE_REF)
+# other refusals alarm as before, nothing is loosened
+for bad in ("REFUSED: PR #1: PR is a draft", "REFUSED: PR #1: PR has label blocked", "REFUSED: PR #1: cannot read the owner gate of #1", "REFUSED: PR #1: touches a merge-gate path"):
+    assert not MG.owner_refusal(bad), bad
+    acts, calls, alarms, _ = run_tick([pr(1)], merge_rc={1: (1, bad)}); assert len(alarms) == 1, bad
+# no card for the head and it cannot be made: ONE alarm
+def boom(r): raise RuntimeError("gh down")
+al = []; path2 = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
+for _ in range(2): MG.tick(gh, lambda p_, **k: (1, GATE_REF), lambda *a, **k: al.append(a), path2, now=NOW, card=boom, gate=lambda r: "closed")
+assert len(al) == 1 and "card could not be made" in al[0][2], al
+# the idle alarm ('has not moved') skips the PR that waits only for the owner on its current head
+import watchdog as W
+_p = [{"number": 7, "title": "t", "updatedAt": "2020-01-01T00:00:00Z", "headRefOid": "h1"}]
+assert W.owner_wait_prs(_p, {"7": {"owner": "h1"}}) == {7} and W.owner_wait_prs(_p, {"7": {"owner": "old"}}) == set()
+assert W.idle_alarms([], _p, NOW, None, 3, owner_wait={7}) == [] and any(k == "pr7" for k, _t in W.idle_alarms([], _p, NOW, None, 3))
+print("ok #2855 owner-wait")
+
 
 # ---- #2272: merge-in-Actions mode: a clean green PR waiting 30+ min raises exactly ONE alert (plain words + who acts), never merges here ----
 def actions_tick(prs, state=False):

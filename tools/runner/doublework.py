@@ -28,7 +28,7 @@ def live_session(comments, now, current_run, state_from, epoch, hours=LIVE_MIN /
     cur = current_run(comments)
     if not cur or not (cur[0].get("body") or "").startswith("Runner: started ("): return False
     if state_from([c.get("body", "") for c in cur], None)["state"] != "working": return False
-    if any((c.get("body") or "").startswith(REFUSED) for c in cur): return False
+    if any((c.get("body") or "").startswith(REFUSED) or ((c.get("body") or "").startswith("Runner:") and "back in the queue" in (c.get("body") or "")) for c in cur): return False   # #2833: a requeue comment ends the run too
     t = max((epoch(c.get("createdAt", "")) for c in cur), default=0)
     return t > 0 and now - t <= hours * 3600
 
@@ -78,3 +78,21 @@ def count_24h(runs, now=None):
 def draft_comment(n, keep, why):
     return (f"Runner (#{n}): two open PRs for this issue. Keeping #{keep} ({why}); this one is marked as draft. "
             f"Nothing is closed: the code stays here until the kept PR is merged.")
+
+# #2881: two issues that build the same change must not run at once.
+PATH_RE = r"(?<![\w/.])((?:[\w.-]+/)+[\w.-]+\.(?:js|css|html|py|md|json|toml|sh|yml|yaml))\b"
+
+def files_of(text):
+    """Pure: the file paths an issue text names (dir/file.ext)."""
+    return set(re.findall(PATH_RE, text or ""))
+
+def overlap_why(n, body, others):
+    """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
+    `rule` words (the Acceptance title is not compared, only named files). The caller holds n (Blocked by) so only one runs."""
+    mine = files_of(body)
+    if not mine: return ""
+    for m, b in others:
+        if m == n: continue
+        same = sorted(mine & files_of(b))
+        if same: return f"#{m} is in progress and names the same file {same[0]}"
+    return ""

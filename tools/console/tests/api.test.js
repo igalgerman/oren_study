@@ -361,6 +361,9 @@ const path = require('path');
       ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
       ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
         (await jb(x => { x.events[0].s = 's'.repeat(64); x.events[0].e = 'e'.repeat(64); })) === 200 && (await jb(x => { x.events[0].e = 'e'.repeat(65); })) === 400 && (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
+      { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
+        const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
+        ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
@@ -510,6 +513,27 @@ const path = require('path');
     const cl = await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json();
     ok('console close: the row leaves the open list with no answer, via closed-local', cl.changed === true && !(await (await c('/questions', 'read-k')).json()).questions.some(x => x.key === 'gone1') && sq.prepare("SELECT answer,via FROM questions WHERE key='gone1'").get().via === 'closed-local');
     ok('console close: closing twice, an answered row or an unknown row changes nothing; bad body -> 400', (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json()).changed === false && (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'q1' })).json()).changed === false && sq.prepare("SELECT answer FROM questions WHERE key='q1' AND repo=?").get(Q.repo).answer === 'כן' && (await c('/question-close', 'push-k', { repo: 'x' })).status === 400);
+    // #2869 a merge card tied to the exact head: only the console answers, 'received' at once, then 'merged' / 'refused'
+    { const H1 = 'a'.repeat(40), MC = { repo: Q.repo, project: 'game', text_he: 'אישור מיזוג: PR #7', options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, merge: { pr: 7, head: H1 } };
+      await c('/question', 'push-k', { ...MC, key: 'mc1' }); await c('/question', 'push-k', { ...MC, key: 'mc2' }); await c('/question', 'push-k', { ...MC, key: 'mc3' });
+      ok('merge card: the question push records the PR and the exact head; a bad head is not recorded', sq.prepare("SELECT pr,head,state FROM merge_cards WHERE key='mc1'").get().head === H1 && sq.prepare("SELECT state FROM merge_cards WHERE key='mc1'").get().state === 'asked' && (await c('/question', 'push-k', { ...MC, key: 'mc9', merge: { pr: 7, head: 'abc' } }), !sq.prepare("SELECT 1 FROM merge_cards WHERE key='mc9'").get()));
+      ok('merge card: an answer relayed under another via (dot, chat, anything) is refused, the card stays open', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'mc1', answer: 'מאשר מיזוג', via: 'dot' })).status === 403 && (await c('/answer', 'ans-k', { repo: Q.repo, key: 'mc1', answer: 'מאשר מיזוג', via: 'chat' })).status === 403 && sq.prepare("SELECT answered_at FROM questions WHERE key='mc1'").get().answered_at === null);
+      ok('merge card: the push and read keys cannot answer it', (await c('/answer', 'push-k', { repo: Q.repo, key: 'mc1', answer: 'מאשר מיזוג', via: 'console' })).status === 403 && (await c('/answer', 'read-k', { repo: Q.repo, key: 'mc1', answer: 'מאשר מיזוג', via: 'console' })).status === 403);
+      ok('merge card: the console answer is taken', (await c('/answer', 'ans-k', { repo: Q.repo, key: 'mc1', answer: 'מאשר מיזוג', via: 'console' })).status === 200);
+      const lst = async () => (await (await c('/questions?state=answered', 'read-k')).json()).questions.find(x => x.key === 'mc1');
+      ok('merge card: the list carries the card (pr, head, state asked) for the pull', (await lst()).merge.head === H1 && (await lst()).merge.state === 'asked');
+      const srt = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conSortCollapse[\s\S]*?(?=\nfunction conRows)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
+      const line = async () => srt([await lst()], Date.now()).answered[0].line;
+      ok("merge card: right after the tap the console says 'התקבל' (received), still waiting", (await line()) === '✓ התקבל · ממתין למיזוג (aaaaaaa)', await line());
+      ok('merge card: only the push key writes a receipt', (await c('/merge-receipt', 'ans-k', { repo: Q.repo, key: 'mc1', state: 'merged' })).status === 403 && (await c('/merge-receipt', 'read-k', { repo: Q.repo, key: 'mc1', state: 'merged' })).status === 403 && (await c('/merge-receipt', 'push-k', { repo: Q.repo, key: 'mc1', state: 'done' })).status === 400);
+      ok("merge card: receipt 'merged' shows as מוזג", (await (await c('/merge-receipt', 'push-k', { repo: Q.repo, key: 'mc1', state: 'merged', detail: 'aaaaaaa' })).json()).changed === true && (await line()) === '✓ התקבל · מוזג (aaaaaaa)', await line());
+      ok('merge card: a receipt is written once (a later refused does not overwrite merged)', (await (await c('/merge-receipt', 'push-k', { repo: Q.repo, key: 'mc1', state: 'refused', detail: 'x' })).json()).changed === false && (await line()) === '✓ התקבל · מוזג (aaaaaaa)');
+      await c('/answer', 'ans-k', { repo: Q.repo, key: 'mc2', answer: 'מאשר מיזוג', via: 'console' }); await c('/merge-receipt', 'push-k', { repo: Q.repo, key: 'mc2', state: 'refused', detail: 'הגרסה השתנתה' });
+      const l2 = (await (await c('/questions?state=answered', 'read-k')).json()).questions.find(x => x.key === 'mc2');
+      ok("merge card: receipt 'refused' shows the reason", srt([l2], Date.now()).answered[0].line === '✗ התקבל · נדחה: הגרסה השתנתה');
+      await c('/answer', 'ans-k', { repo: Q.repo, key: 'mc3', answer: 'לא עכשיו', via: 'console' });
+      ok("merge card: 'not now' is received with no merge wording", srt([(await (await c('/questions?state=answered', 'read-k')).json()).questions.find(x => x.key === 'mc3')], Date.now()).answered[0].line === '✓ התקבל: לא עכשיו');
+      ok('merge card: a plain answered question keeps its old line', srt([done[0]], Date.now(), 1e15).answered[0].line === '✓ נענה: כן'); }
     ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
     ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403);
     // #873 the console page: html + manifest from the worker, no data in the page, the same pure sort function as the card

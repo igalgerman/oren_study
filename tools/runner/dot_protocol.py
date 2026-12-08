@@ -60,12 +60,12 @@ def verify(br, channel, tss, lines, thread=None):
     rb = getattr(br, "readback", None)
     if rb is None or not tss or not all(tss): return ""
     found, why = 0, ""
-    for ts, line in zip(tss, lines):
+    for i, (ts, line) in enumerate(zip(tss, lines), 1):
         try: got = rb(channel, ts, thread)
         except Exception as e: return f"NOT VERIFIED (read failed: {str(e)[:60]})"
         if isinstance(got, list): got = next((m.get("text") for m in got if isinstance(m, dict) and str(m.get("ts")) == str(ts)), None)      # #2074 read() returns the message dicts
         if got is not None and " ".join(html.unescape(str(got)).split()) == " ".join(line.split()): found += 1      # Slack sends & < > back as &amp; &lt; &gt;
-        elif not why: why = "message not found" if got is None else "text differs"
+        elif not why: why = f"message not found, part {i}" if got is None else f"text differs, part {i}"      # #2872 which part, never its text
     return f"FOUND {found} of {len(lines)}" if found == len(lines) else f"NOT VERIFIED ({why}, {found} of {len(lines)} found)"
 
 def post_lines(br, channel, thread, lines, rec=None):

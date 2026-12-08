@@ -36,7 +36,7 @@ R.hc_json = bad_hc_json
 beat = R.RUNS / "watchdog.beat"
 if beat.exists(): beat.unlink()
 logs.clear(); W._step_err.clear()
-W.tick()
+W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 for n in ["canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick", "check_control", "cleanup"]:
     assert n in ran, (n, ran)
 assert beat.exists(), "beat not written"
@@ -45,7 +45,7 @@ assert any(m.startswith("step all_windows failed") for m in logs), logs
 
 # 3. the next tick (same errors) logs nothing new; the beat is written again
 beat.unlink(); ran.clear(); n_logs = len(logs)
-W.tick()
+W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 PROBE_LINE = "D1 rows_read skipped: no token saved or no answer"       # #2642: console_probe_tick prints it each tick while no token is saved
 assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if m != PROBE_LINE] == [], logs[n_logs:]
 
@@ -71,7 +71,7 @@ ok = W.step("hang_tick", lambda: 7, limit=1); assert ok == 7, "a finished abando
 def sleeper(*a, **k): ran.append("sleeper"); time.sleep(3)
 W.sync_tick = sleeper; W.STEP_LIMITS["sync_tick"] = 1
 ran.clear(); logs.clear(); beat.write_text("1")
-t0 = time.time(); W.tick()
+t0 = time.time(); W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 assert time.time() - t0 < 30 and "alarm_tick" in ran and "orch_idle_tick" in ran, ran
 assert int(beat.read_text()) > time.time() - 60, "the beat did not move"
 assert any("step sync_tick abandoned" in m for m in logs), logs
@@ -82,7 +82,7 @@ assert any(m.startswith("step slow_tick took ") for m in logs), logs
 W.STEP_SLOW_S = 5; logs.clear(); W.step("fast_tick", lambda: 1); assert not logs, logs
 # fresh (the module reloads) runs in the main thread, never in an abandonable worker
 where = []; W.fresh = lambda *a, **k: where.append(threading.current_thread() is threading.main_thread())
-W.sync_tick = lambda *a, **k: None; W.tick(); assert where == [True], where
+W.sync_tick = lambda *a, **k: None; W.tick(); W.join_bg(); assert where == [True], where
 
 # 5. a step hung for good: past STEP_HUNG_EXIT_S the loop exits (beatcheck restarts it) with watchdog.step naming the step
 exits = []; W._exit = exits.append; logs.clear(); W._step_err.clear()

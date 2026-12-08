@@ -1,0 +1,130 @@
+"""#2878: a restart request on the cloud lanes poller never holds new cloud picks longer than a few minutes; a queued pick is waiting, not working;
+the drain holder is named in ONE alarm (SOS); no issue is ever run by two pollers. Run: python3 tools/runner/test_lanes_drain.py"""
+import json, os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+from pathlib import Path
+import lanes as L
+import sos as S
+
+T0 = 1_800_000_000
+OLD, NEW = 77, 88
+alive = lambda p: p in (OLD, NEW)
+
+# ---- 1. the drain is bounded: a long lane keeps the old poller up, the queued pick still starts (on a new poller) within DRAIN_MAX_S ----
+runs = Path(tempfile.mkdtemp(prefix="lanes-drain-"))
+clock, pending, retired_calls, done_old = [T0], [], [], []
+L.queue(runs, {"number": 11})
+def nap_old(s):
+    clock[0] += s
+    if clock[0] == T0 + 10:                                   # the lane #11 runs; the watchdog asks the poller to restart, and #13 arrives
+        L.request_restart(runs, OLD, now=clock[0]); L.queue(runs, {"number": 13})
+    if clock[0] > T0 + 3600: raise SystemExit("old poller never exited")
+    if retired_calls and pending: pending.pop(0)()            # the long lane ends only after the poller retired
+asked_at = {}
+def on_retire():
+    retired_calls.append(clock[0])
+    # at this moment: the old poller no longer owns lanes.json, its running lane is still held, the pick is still queued
+    assert not (runs / "lanes.json").exists() and (runs / f"lanes.{OLD}.json").exists()
+    assert L.held(runs, alive) == {11, 13}, L.held(runs, alive)
+    # the new poller (a second process) starts on the new code and takes the queued pick while #11 still runs
+    seen = []
+    L.serve(runs, lambda i: seen.append(i["number"]) or "RESULT: DONE", lambda n, r: done_old.append(("new", n)), pid=NEW, alive=alive,
+            clock=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s), idle_s=20, start=lambda fn: fn())
+    assert seen == [13], seen                                   # #11 is not run a second time by the new poller
+served = L.serve(runs, lambda i: "RESULT: DONE", lambda n, r: done_old.append(("old", n)), pid=OLD, alive=alive, clock=lambda: clock[0], sleep=nap_old,
+                 start=lambda fn: pending.append(fn), on_retire=on_retire)
+assert len(retired_calls) == 1, retired_calls
+assert 10 + L.DRAIN_MAX_S <= retired_calls[0] - T0 <= 10 + L.DRAIN_MAX_S + L.STEP_S, retired_calls[0] - T0   # a few minutes, not the longest lane
+assert L.DRAIN_MAX_S <= 300
+assert ("new", 13) in done_old and ("old", 11) in done_old and served == 1, (done_old, served)
+assert L.queued(runs) == [] and not list(runs.glob("lanes*.json")) and not (runs / "lanes_restart").exists(), list(runs.iterdir())
+print("ok #2878 bounded drain")
+
+# ---- 2. no drain bound before the limit: the picks wait, nothing retires early ----
+r2 = Path(tempfile.mkdtemp()); c2, p2, calls2 = [T0], [], []
+L.queue(r2, {"number": 1})
+def nap2(s):
+    c2[0] += s
+    if c2[0] == T0 + 10: L.request_restart(r2, OLD, now=c2[0]); L.queue(r2, {"number": 2})
+    if c2[0] >= T0 + 10 + L.DRAIN_MAX_S - L.STEP_S and p2: p2.pop(0)()      # the lane ends just before the limit
+    if c2[0] > T0 + 3600: raise SystemExit("never exited")
+L.serve(r2, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c2[0], sleep=nap2, start=lambda fn: p2.append(fn), on_retire=lambda: calls2.append(1))
+assert calls2 == [] and [i["number"] for i in L.queued(r2)] == [2]           # ended by itself: the pick waits for the next poller as before
+print("ok #2878 no early retire")
+
+# ---- 3. a request for a dead poller is dropped; for a live other poller it is kept (the retired poller keeps draining) ----
+r3 = Path(tempfile.mkdtemp())
+L.request_restart(r3, OLD, now=T0)
+assert L.restart_asked(r3, NEW, alive) is False and (r3 / "lanes_restart").exists()      # OLD is alive: NEW must not erase its request
+assert L.restart_asked(r3, OLD, alive) is True
+assert L.restart_asked(r3, NEW, lambda p: False) is False and not (r3 / "lanes_restart").exists()   # OLD is dead: dropped
+(r3 / "lanes_restart").write_text("77", encoding="utf-8")                                  # the old file format (a bare pid) still works
+assert L.restart_asked(r3, OLD, alive) is True
+print("ok #2878 restart request")
+
+# ---- 4. no issue is ever run by two pollers ----
+r4 = Path(tempfile.mkdtemp())
+L.write_state(r4, OLD, {5}, T0, T0, retired=True)                                         # OLD (retired) still runs #5
+L.queue(r4, {"number": 5})                                                                # a second hand-over of the same issue
+ran, c4, steps = [], [T0], []
+def nap4(sec):
+    c4[0] += sec; steps.append(list(ran))
+    if len(steps) == 5: L.clear_state(r4, OLD)                                           # OLD's #5 ends only now
+    if len(steps) > 200: raise SystemExit("never exited")
+L.serve(r4, lambda i: ran.append(i["number"]) or "x", lambda n, r: None, pid=NEW, alive=lambda p: p == NEW or (p == OLD and len(steps) < 5), clock=lambda: c4[0], sleep=nap4, idle_s=30, start=lambda fn: fn())
+assert all(x == [] for x in steps[:5]) and ran == [5], (steps[:6], ran)                  # NEW starts #5 only after OLD ended it, never while OLD runs it
+assert L.queued(r4) == []
+print("ok #2878 never two pollers")
+
+# ---- 5. a queued pick is waiting, not working ----
+r5 = Path(tempfile.mkdtemp())
+L.write_state(r5, NEW, {3}, T0, T0); L.queue(r5, {"number": 4})
+rows = {r["name"]: r for r in L.virtual(r5, alive)}
+assert rows["run-3"]["status"] == "working" and rows["run-4"]["status"] == "waiting", rows
+assert L.is_queued(r5, 4) and not L.is_queued(r5, 3)
+import runner as R
+L.queue(R.RUNS, {"number": 90001})
+assert R.off_lane(90001) is False                                 # #2878 review: a queued pick STILL holds a lane for the lane and core limits (lanes.serve has no cap)
+L.take(R.RUNS, 90001)
+print("ok #2878 waiting not working")
+
+# ---- 6. one alarm names the poller drain as the holder ----
+r6 = Path(tempfile.mkdtemp())
+L.write_state(r6, OLD, {11, 12}, T0, T0 - 7200); L.request_restart(r6, OLD, now=T0 - 1800)
+L.queue(r6, {"number": 20}); os.utime(r6 / "lanes" / "20.json", (T0 - 1500, T0 - 1500))
+txt = S.drain_holder(r6, alive, T0)
+assert txt and "drain" in txt and "#20" in txt and str(OLD) in txt and "2 lane" in txt, txt
+assert S.drain_holder(r6, alive, T0 - 1450) is None                                         # a pick that waited a few seconds is no alarm
+assert S.drain_holder(r6, lambda p: False, T0) is None                                      # the poller is gone: no holder
+r7 = Path(tempfile.mkdtemp()); L.write_state(r7, OLD, {1}, T0, T0 - 100); L.queue(r7, {"number": 20}); os.utime(r7 / "lanes" / "20.json", (T0 - 1500, T0 - 1500))
+assert S.drain_holder(r7, alive, T0) is None                                                # no restart asked: not a drain
+class IO:
+    def __init__(self): self.lanes, self.ready, self.starts, self.poller, self.code, self.sent, self.logs, self.drain = 2, 1, [], None, 0, [], [], txt
+    def send(self, t): self.sent.append(t); return 0
+    def log(self, t): self.logs.append(t)
+    def kill(self, p): pass
+    def restart(self, p): pass
+io = IO(); st = Path(tempfile.mkdtemp()) / "sos.json"
+assert S.tick(T0, io, st) == "raised" and len(io.sent) == 1 and "drain" in io.sent[0] and "#20" in io.sent[0], io.sent
+assert S.tick(T0 + 60, io, st) == "held" and len(io.sent) == 1                              # ONE alarm, not one per tick
+io.drain = None
+print("ok #2878 drain alarm")
+
+# ---- 7. review: a queued remote pick still counts as busy and toward the core limit; spawn_lanes never starts a third poller ----
+def _iss(n, lab, ip=False): return {"number": n, "labels": lab + (["in-progress"] if ip else []), "createdAt": "2026-12-01T00:00:00Z", "body": "x", "title": "t"}
+L.queue(R.RUNS, {"number": 90010})
+off = {n for n in (90010,) if R.off_lane(n)}
+assert off == set(), off                                                                    # the `off` set of select() / core_limit_pass / the watchdog lane check holds no queued pick
+q = [_iss(90010, ["core", "ready-for-agent"], ip=True), _iss(90011, ["core", "ready-for-agent"]), _iss(90012, ["pack", "ready-for-agent"])]
+assert R.select(q, 1, 1, off=off) == [], "one lane, held by the queued pick: nothing else starts"
+assert [i["number"] for i in R.select(q, 2, 1, off=off)] == [90012], "max_core 1 held by the queued core pick: only the pack issue starts"
+L.take(R.RUNS, 90010)
+calls = []
+def _fake_run(cmd, **k): calls.append(cmd[cmd.index("--name") + 1]); return (1, "name_taken")
+_saved = (R.USE_HERDR, R.TERM, R.run, R.CFG.get("parent"))
+R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = True, "x", _fake_run, "p"
+L.write_state(R.RUNS, os.getpid(), {7}, T0, T0, retired=True)                               # one retired poller alive
+rc, out = R.spawn_lanes()
+assert calls == ["lanes", "lanes-b"] and "name_taken" in out, (calls, out)                  # lanes-b taken (a poller still starting): stop there, no `lanes-c`
+R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = _saved
+L.clear_state(R.RUNS, os.getpid())
+print("ok #2878 review fixes")
