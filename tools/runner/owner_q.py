@@ -14,6 +14,7 @@ Usage:
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
   python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
+#2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
 import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
@@ -276,6 +277,16 @@ def yes_in(out):
     ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
     return any(YES_RE.match(a) for a in ans) and not any(NO_RE.match(a) for a in ans)
 
+REFUSAL_RE = re.compile(r"^\s*(?:\d\)\s*)?(לא\b|no\b|not now\b|later\b|אחר כך|reaction (?:THUMBS_DOWN|-1)\b)", re.I)
+
+def refusal(a):
+    """Pure (#2838): True for a 'no' / 'not now' answer (also a chat answer with its read-back suffix, a thumbs-down reaction). A bare '2)' is not one: it may be a design option."""
+    return bool(REFUSAL_RE.match(a or ""))
+
+def approved(answers):
+    """Pure (#2838): the gate is open only when the owner's latest answer is not a refusal (answers oldest first, as gate() lists them); no answer = False."""
+    return bool(answers) and not refusal(answers[-1])
+
 def gate_child_cmd(n):
     return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
 
@@ -304,7 +315,7 @@ def merge_state(n, issue_comments, question_comments, local=None):
     if not qs: return "none"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
-    return "open" if gate(n, issue_comments, question_comments, local) else "closed"
+    return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
 
 GATE_TRIES = (LONG_S, LONG_S, LONG_S)               # #908/#912: a read that times out (PC at 100% CPU) is retried, 3 tries, never quick()
 RL_WAITS, RL_CAP = 2, 300                          # #911: waits for a rate-limit reset per try, longest single wait (s)
@@ -954,6 +965,7 @@ def main(argv):
         ics, qcs = gate_read(n)                              # #908: retried with a longer timeout
         if qcs is None or ics is None: print("unreadable, retry: could not read GitHub (gh), this is NOT an answer" + (": " + LAST_WHY if LAST_WHY else "")); return 2
         got = gate(n, ics, qcs, local_chat())
+        if got and not approved(got): print("CLOSED: the owner said no / not now for #%d: " % n + " | ".join(got)); return 1     # #2838
         print(("OPEN: " + " | ".join(got)) if got else f"CLOSED: no owner_q answer for #{n} (free comments never count, #608)")
         return 0 if got else 1
     print(__doc__); return 2

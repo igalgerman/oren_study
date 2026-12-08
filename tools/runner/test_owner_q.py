@@ -1055,3 +1055,23 @@ OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 failed rc=1: 'HTTP 403 rat
 assert "token present" in OQ.app_why() and "rate limit" in OQ.app_why()
 OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 ok\n", encoding="utf-8"); assert "did not fail" in OQ.app_why(); OQ.LOG = _l
 print("ok owner_q #2634 local chat gate + alarm reason")
+
+# #2838: only an approving answer opens a gate: 'no' / 'not now' (or a thumbs-down) keeps the held work held; one approving answer opens it
+_gq = [{"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), "reactionGroups": []}]
+for _a in ("לא", "לא עכשיו", "לא, לא עכשיו", "no", "No, not now", "not now", "later", "אחר כך"):
+    assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "closed", f"#2838: the answer {_a!r} keeps the gate closed"
+for _a in ("כן", "yes", "מאשר מיזוג", "approve", "1) כן", "A: simple one", "2) blue"):
+    assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "open", f"#2838: the answer {_a!r} opens the gate"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, "no")}, {"body": OQ.answer_body(QK, "yes")}], _gq) == "open", "#2838: a later yes opens it"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, "yes")}, {"body": OQ.answer_body(QK, "no")}], _gq) == "closed", "#2838: a later no closes it again"
+_gq2 = [{"body": _gq[0]["body"], "reactionGroups": [{"content": "THUMBS_DOWN", "users": {"nodes": [{"login": trust.OWNER}]}}]}]
+assert OQ.merge_state(64, [], _gq2) == "closed", "#2838: a thumbs-down is a no"
+assert OQ.refusal("לא") and OQ.refusal("Not now (inspector chat)") and OQ.refusal("reaction THUMBS_DOWN") and not OQ.refusal("כן") and not OQ.refusal("reaction THUMBS_UP")
+_gr, _lc = OQ.gate_read, OQ.local_chat
+OQ.gate_read = lambda n, **kw: ([{"body": OQ.answer_body(QK, "לא עכשיו")}], _gq); OQ.local_chat = lambda: {}
+_out = _Out()
+with contextlib.redirect_stdout(_out): _rc = OQ.main(["gate", "#64"])
+OQ.gate_read, OQ.local_chat = _gr, _lc
+assert _rc == 1 and _out.getvalue().startswith("CLOSED"), _out.getvalue()
+assert "do not answer" not in OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]).lower()
+print("ok owner_q #2838 a no / not-now answer keeps the gate closed")
