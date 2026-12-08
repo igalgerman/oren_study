@@ -103,7 +103,9 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
                       "open_end": sum(1 for n, c in created.items() if (c or 0) < min(h0 + 3600, now) and not (closed_at.get(n) and closed_at[n] < min(h0 + 3600, now)))})
     # how the work really gets done (24 h, the runner's own records)
     ev24 = [e for e in events if e.get("ts", 0) > now - 86400]
-    by_runner, started = S.finish_rate([e for e in events if e.get("issue") not in can], now)   # #538: canaries apart
+    ev_nc = [e for e in events if e.get("issue") not in can]   # #538: canaries apart
+    by_runner, started = S.finish_rate(ev_nc, now)             # #2829: merged by anyone / started (the same numbers as the watchdog alarm)
+    by_alone = S.finish_rate(ev_nc, now, alone=True)[0]        # #2829: merged by the runner alone
     fixes = sum(e.get("event") == "review_fix" for e in ev24); passes = sum(e.get("event") == "review_pass" for e in ev24)
     red_esc = sum(e.get("event") == "red_escalated" for e in ev24)      # #303: still RED after the Opus fix round -> orchestrator
     deploys = [e for e in events if e.get("event") == "deploy"]
@@ -141,7 +143,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
         "last_deploy": max(deploys, key=lambda e: e["ts"]) if deploys else None,
         "fc": fc,
         "fc_p0": forecast(by_prio["P0"], p0_closed, [], now, history_h) if by_prio["P0"] else None, "p0_open": by_prio["P0"],
-        "truth": {"started": started, "by_runner": by_runner, "merged_by": S.merged_by([e for e in events if e.get("issue") not in can], now),   # #851
+        "truth": {"started": started, "by_runner": by_runner, "by_alone": by_alone, "merged_by": S.merged_by([e for e in events if e.get("issue") not in can], now),   # #851
                   "by_runner": by_runner, "fixes": fixes, "passes": passes, "sent": CA.sent_split(ev24), "red_escalated": red_esc,
                   "canary": sum(within(m, 24) for m in can_merged),
                   "deploys_ok": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok")),
@@ -262,7 +264,7 @@ def text(m):
              f"Speed: closing {fc['c6']:.1f}/h (last 6 h), {fc['c24']:.1f}/h (24 h); new issues {fc['o6']:.1f}/h, {fc['o24']:.1f}/h",
              f"Forecast (estimate, {m['history_h']:.0f} h of history): " + fc_text(fc, m["now"], "all open issues"),
              "  " + (fc_text(m["fc_p0"], m["now"], f"the {m['p0_open']} open P0") if m["fc_p0"] else "no open P0"),
-             f"Runner (24 h): started {tr['started']}, finished by itself {tr['by_runner']} ({pct(tr['by_runner'], tr['started'])}); "
+             f"Runner (24 h): started {tr['started']}, finished {tr['by_runner']} ({pct(tr['by_runner'], tr['started'])}; by the runner alone {tr['by_alone']}); "
              f"PRs not finished by the runner (by hand, or it crashed after merging) ≈ {max(0, m['merged_24h'] - tr['by_runner'])} (recorded: auto-merge {tr['merged_by'].get('auto', 0)}, by hand {tr['merged_by'].get('hand', 0)}); reviews {CA.sent_text(tr['fixes'], tr['fixes'] + tr['passes'], tr['sent'])}; "
              f"to the orchestrator after 3 RED reviews: {tr.get('red_escalated', 0)}; canary PRs merged {tr.get('canary', 0)} (not counted above)",
              f"Average: build {S.fmt(m['avg_build'])}, review {S.fmt(m['avg_review'])}, start to merge {S.fmt(m['avg_merge'])}",

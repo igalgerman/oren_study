@@ -46,11 +46,16 @@ def compute(events, now=None):
     }
     return {"issues": issues, "totals": totals}
 
-def finish_rate(events, now=None):
-    """#148: -> (finished, started) in the last 24 h: distinct issues the runner merged by itself / started (#851: events by auto/hand are not the runner's)."""
+def finish_rate(events, now=None, gated=(), alone=False):
+    """#148, #2829: -> (finished, started) in the last 24 h: distinct issues with a merged event of any `by` / started.
+    alone=True: only the runner's own merges (second number). gated = issues waiting only on an owner gate: not counted as started unless merged."""
     now = time.time() if now is None else now
     ev = [e for e in events if e.get("ts", 0) > now - 86400]
-    return (len({e["issue"] for e in ev if e.get("event") == "merged" and e.get("by", "runner") == "runner"}), len({e["issue"] for e in ev if e.get("event") == "start"}))
+    done = {e["issue"] for e in ev if e.get("event") == "merged" and (not alone or e.get("by", "runner") == "runner")}
+    begun = {e["issue"] for e in ev if e.get("event") == "start"}
+    done &= begun                                           # only issues started in the window (a merge of an older start is not this rate)
+    started = begun - (set(gated) - done)
+    return (len(done), len(started))
 
 def fmt(s):
     if s is None: return "-"

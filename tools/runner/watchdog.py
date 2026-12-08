@@ -883,10 +883,16 @@ def owner_wait_prs(prs, state=None):
     st = state if state is not None else read_state(R.RUNS / "mergegap.json", {})
     return {p["number"] for p in prs if (st.get(str(p["number"])) or {}).get("owner") and st[str(p["number"])]["owner"] == p.get("headRefOid")}
 
+def _pr_issue(p):
+    """#2829: the issue number a PR belongs to (lane/N branch or a Fixes line), else None."""
+    import stats
+    try: return stats.pr_issue(p)
+    except Exception: return None
+
 def alarms_once(now=None):
     now = now or time.time()
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
-    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid")
+    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid,headRefName,body")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
@@ -901,7 +907,10 @@ def alarms_once(now=None):
     except Exception as e:
         log(f"cloud lanes unreadable: {e!r}"); cloud = []
     import stats
-    finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now)    # #148
+    prs = json.loads(out2)
+    ow = owner_wait_prs(prs)
+    gated = {n for p in prs for n in [_pr_issue(p)] if n and p["number"] in ow}   # #2829: waiting only on the owner: not a miss
+    finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now, gated)    # #148
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
     prs = json.loads(out2)
     return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, owner_wait_prs(prs)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))

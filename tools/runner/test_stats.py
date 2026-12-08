@@ -68,8 +68,15 @@ f = Path(os.environ["RUNNER_RUNS"]) / "m.jsonl"
 assert len(S.record_merges(prs, NOW2, path=f)) == 2 and len(S.record_merges(prs, NOW2, path=f)) == 0 and len(S.read_events(f)) == 2   # file: never twice
 assert S.backfill(apply=False, run=lambda: "[]").startswith("backfill 7 days: 0")
 base = S.finish_rate(EV, NOW2)
-assert base == (1, 1) and S.finish_rate(EV + new, NOW2) == base                          # runner-finished rate unchanged by auto/hand events
-assert S.finish_rate(EV + [ev(100, "start", NOW2 - 5000), dict(new[0])], NOW2) == (1, 2)
+assert base == (1, 1) and S.finish_rate(EV + new, NOW2) == base                          # #2829: a merge by auto adds no start: same
+assert S.finish_rate(EV + [ev(100, "start", NOW2 - 5000), dict(new[0])], NOW2) == (2, 2)   # #2829: auto/hand merges count as finished
+assert S.finish_rate(EV + [ev(100, "start", NOW2 - 5000), dict(new[0])], NOW2, alone=True) == (1, 2)   # runner alone: second number
+assert S.finish_rate(EV + [ev(300, "start", NOW2 - 5000)], NOW2, gated={300}) == (1, 1)   # waiting only on an owner gate: not a miss
+assert S.finish_rate(EV + [ev(300, "start", NOW2 - 5000), ev(300, "merged", NOW2 - 10)], NOW2, gated={300}) == (2, 2)   # gated but merged: counted
 assert S.merged_by(EV + new, NOW2) == {"runner": 1, "auto": 1}
 assert S.report(EV + new, NOW2)
 print("test_stats #851 ok")
+# #2829: the watchdog alarm and the dashboard use the same stats.finish_rate; a PR waiting only on the owner leaves the denominator
+import watchdog as _W
+assert _W._pr_issue({"number": 5, "headRefName": "lane/300", "title": "x"}) == 300
+print("test_stats #2829 ok")

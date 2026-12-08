@@ -59,7 +59,7 @@ assert m2["truth"]["stuck"] == [("integrate.sh exit 4", [3, 4])], m2["truth"]["s
 assert [(r["n"], r["step"]) for r in m2["running"]] == [(1, "deploying")], m2["running"]
 assert len(m2["hours"]) == 24 and m2["recent"][0]["n"] == 7
 t2 = D.text(m2)
-assert "Forecast (estimate" in t2 and "finished by itself 1 (50%)" in t2, t2
+assert "Forecast (estimate" in t2 and "finished 1 (50%; by the runner alone 1)" in t2, t2
 pg = D.page(m2)
 assert "ESTIMATE" in pg and "How the work really gets done" in pg and "Recently finished" in pg
 # #148: the finish-rate tile on the first screen, with the top stuck reasons from runner.log
