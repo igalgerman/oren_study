@@ -134,6 +134,26 @@ assert owner(REG, patch("+  {", '+   "id": "3050",', '+   "file": "3050_x.py",',
 assert owner(REG, patch('-   "added": "2026-12-06T05:56:00Z"', '+   "added": "2026-12-07T05:56:00Z"')) == ""     # a note on an existing entry
 assert owner(REG, patch('+  {"id": "1", "file": "1_a.py", "kind": "owner-only"}, {"id": "2", "file": "2_b.py"},')) != ""   # one entry with, one without
 
+# ---- #3049 fix round 3: floor holes ----
+# console: a new bare send(, the random / digits helpers and crypto are not "neutral"
+for pt in (patch("-  a = 1", "+  send(msg)"), patch("-  a = 1", "+  ws.send(msg)"), patch("-  a = 1", "+  const c = conRand(6)"), patch("-  a = 1", "+  const d = conDigits(4)"),
+           patch("-  a = 1", "+  const b = crypto.getRandomValues(new Uint8Array(4))")):
+    assert "approval rules" in owner(CON, pt), pt
+    assert A.relaxed_kinds(F(CON), {CON: pt}) == {}, pt
+assert owner(CON, patch("-  rows.reverse();", "+  rows.sort((a, b) => b.t - a.t);")) == ""              # a plain journal edit still passes
+# Slack / notify: a new call of an EXISTING send helper is a new outward send
+for pt in (patch("+    phone_push(text)"), patch("+    _hc_send(text)"), patch("+    owner_push.send(text)"), patch("+    notify_owner(x)"), patch("+    post_message(x)")):
+    assert "outward sends" in owner(SL, pt), pt
+    assert A.relaxed_kinds(F(SL), {SL: pt}) == {}, pt
+assert owner(SL, patch("-    phone_push(text)", "+    phone_push(text[:100])")) != ""                    # a changed call of a helper is doubt too
+assert owner(SL, fix) == ""                                                                             # the plain fix still passes
+# owner_run.py: a kind defaulting to / set to agent makes scripts agent-run
+for pt in (patch("-    kind = e.get('kind', 'owner-only')", "+    kind = 'agent'"), patch('-    kind = "owner-only"', '+    kind = "agent"'), patch("+    e.setdefault('kind', 'agent')"),
+           patch('-        if e.get("kind", "agent") == "owner-only": x()', '+        if e.get("kind", "owner-only") == "agent": x()'), patch("-    if kind == 'owner-only':", "+    if kind:")):
+    assert "owner scripts" in owner(RUN, pt), pt
+    assert A.relaxed_kinds(F(RUN), {RUN: pt}) == {}, pt
+assert owner(RUN, sc) == ""
+
 # ---- the approver is REQUIRED for these kinds: the no-card rule (review + green CI) must not merge them alone ----
 assert A.approver_first(F(CON), (), {CON: journal}) == "protected-neutral" and A.approver_first(F(SL), (), {SL: fix}) == "slack-notify"
 assert A.approver_first(F(OS), (), {OS: sc}) == "owner-scripts"
@@ -157,7 +177,8 @@ assert "KIND" not in A.prompt(3049, 7, "a" * 40, "o/r", "0123456789abcdef", "") 
 c = {"body": "מתקן סדר ביומן.\napprover PR #7 head " + "a" * 40 + " APPROVE 0123456789abcdef"}
 assert A.notice_text(7, c) == "אושר ומוזג בשבילך (PR #7): מתקן סדר ביומן."                 # unchanged without a kind
 n = A.notice_text(7, c, "slack-notify")
-assert "PR #7" in n and A.KIND_HE["slack-notify"] in n and "לבטל" in n, n
+assert "PR #7" in n and A.KIND_HE["slack-notify"] in n and n.endswith("אם זה לא מתאים, אפשר לבטל בבקשה חדשה."), n
+assert "יוחזר" not in n and "יוחזר" not in A.notice_text(7, c, "owner-scripts")                         # no promise of an automatic undo
 for k in A.KIND_HE: assert A.KIND_HE[k] in A.notice_text(7, c, k) and "לבטל" in A.notice_text(7, c, k)
 
 # ---- owner_cards: the moved kinds are no owner card, the stays-owner kinds still are ----

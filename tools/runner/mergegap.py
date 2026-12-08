@@ -63,7 +63,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         needs_test = tester.needs_test(level_of(p, info["review"]))
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
-                    "auto": p.get("autoMergeRequest") is not None, "untested": needs_test and not passed,
+                    "auto": p.get("autoMergeRequest") is not None, "labels": sorted(L), "untested": needs_test and not passed,
                     "title": p.get("title") or "", "verdict": info["verdict"], "body": p.get("body") or ""})
     return sorted(out, key=lambda r: (not r["p0"], r["since"], r["pr"]))
 
@@ -88,11 +88,12 @@ def _default_gate(r):
     import merge_ok
     return merge_ok.gate_state(r["pr"], r["sha"], R.pr_issues(r["body"]))
 
-def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN):
+def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, first=None, stuck=None):
     """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
     (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state."""
     card, gate = card or _default_card, gate or _default_gate
+    first, stuck = first or (lambda r: R.APPROVER_FIRST(r["pr"], [{"name": x} for x in r.get("labels", ())])), stuck or (lambda r: R.APPROVER_STUCK(r["pr"], r["sha"], R.pr_issues(r["body"])))
     for r in rows:
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
         k = str(r["pr"])
@@ -104,6 +105,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                     state[k] = {**state.get(k, {}), "mhead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): PR #{r['pr']} has the owner's merge-OK but the merge was refused: {line.strip()[:300]}")
                 continue
+            if first(r) and not stuck(r): continue                  # #3049: one of the moved kinds: the Opus approver decides, no owner card and no 2 h alarm while it works (a card once it rejected / never started / never answered)
             card(r)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head

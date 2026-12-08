@@ -1101,7 +1101,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     kind = APPROVER_FIRST(pr, d.get("labels"), log)
     if kind:                                                     # #3049: one of the three moved kinds: the Opus approver decides, NO owner card while it works
         stuck = APPROVER_STUCK(pr, sha, issues)
-        if not stuck: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
+        if not stuck: raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver ({kind}, head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, kind=kind)
         log_to(log, f"[runner] #3049: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
         MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
         raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
@@ -2815,7 +2815,7 @@ def merge_ok_hold(n, e):
     the head moves or the gate changes. An unreadable gate is not held (it stays the #908 retry). -> held?"""
     if e.unreadable or not e.sha or not CFG.get("merge_ok_hold", True): return False
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
-    _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n], "model": bool(getattr(e, "model", False))}), encoding="utf-8")
+    _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n], "model": bool(getattr(e, "model", False)), "kind": getattr(e, "kind", "")}), encoding="utf-8")
     return True
 
 def settle_waiting(n, base, resumed, fixed, why="waiting"):
@@ -2855,6 +2855,9 @@ def held_merge_ok(n, info, gate=None):
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
+        if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or APPROVER_STUCK(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False
+        return True
     if h.get("model"):                                       # #2644: waits for the Opus approver, no owner card; released by an Opus review on the head or the approval
         if model_gate_cleared(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False
         if APPROVER_STUCK(h.get("pr"), h.get("sha"), h.get("issues") or [n]):   # rejected / start failed / no answer: drop the hold; the merge step posts the owner card (model_gate_wait)
@@ -3139,8 +3142,8 @@ def merge_rules_where_pc():
 class MergeOkWaiting(GateUnreadable):
     """#904: a Tier R PR (no-automerge / owner-merge) waits for the owner's merge-OK tap: not the issue's fault, never BLOCKED.
     #1259: a readable wait is held for that head (merge_ok_hold); only an unreadable gate is retried next pass."""
-    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False, model=False):
-        super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable, self.model = pr, sha, list(issues), unreadable, model   # #2644 model: waits for the Opus approver, not the owner
+    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False, model=False, kind=""):
+        super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable, self.model, self.kind = pr, sha, list(issues), unreadable, model, kind      # #3049 kind: a moved kind waits for the approver only   # #2644 model: waits for the Opus approver, not the owner
 
 def is_transient(e):
     """#284: a gh/git call that timed out under load is not the issue's fault: retry next pass, never BLOCK. #908: so is an unreadable owner gate."""

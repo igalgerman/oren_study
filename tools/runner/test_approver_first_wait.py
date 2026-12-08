@@ -72,3 +72,21 @@ R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/slack_io.py", 
 assert R._approver_notice(7, H1) is True and len(sent) == 1 and A.KIND_HE["slack-notify"] in sent[0] and "לבטל" in sent[0], sent
 assert any("labels" in a[a.index("--json") + 1] for a in seen if "--json" in a), seen
 print("ok #3049 approver notice")
+
+# ---- held_merge_ok: a moved kind's hold is NOT released by an Opus review alone (it would restart the issue every pass); only the approval or a stuck approver releases it ----
+class E: unreadable = False; pr = 7; sha = H1; issues = [5]; model = True; kind = "slack-notify"
+R.CFG["merge_ok_hold"] = True
+assert R.merge_ok_hold(5, E) is True
+info = {"pr": 7, "sha": H1}
+approved = [False]; stuck[0] = ""
+R.REVIEW_OK = lambda *a, **k: True                       # an Opus medium+ review PASS on the head
+R._approved_for = lambda pr, sha, issues: approved[0]
+assert R.held_merge_ok(5, info) is True, "the review alone must not release a moved kind"
+assert R._resume_file(5, "merge_ok_hold").exists()
+approved[0] = True; assert R.held_merge_ok(5, info) is False and not R._resume_file(5, "merge_ok_hold").exists()          # approved: released
+approved[0] = False; assert R.merge_ok_hold(5, E) and R.held_merge_ok(5, info) is True
+stuck[0] = "no answer"; assert R.held_merge_ok(5, info) is False and not R._resume_file(5, "merge_ok_hold").exists()      # stuck: released (the merge step posts the card)
+stuck[0] = ""
+class E2(E): kind = ""
+assert R.merge_ok_hold(5, E2) and R.held_merge_ok(5, info) is False, "a plain model hold keeps the #2644 release on an Opus review"
+print("ok #3049 held_merge_ok: moved-kind hold released only by approval or a stuck approver")

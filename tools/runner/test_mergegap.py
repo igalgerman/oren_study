@@ -7,6 +7,8 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 import json
 from pathlib import Path
 import mergegap as MG
+MG.R.APPROVER_FIRST = lambda pr, labels, log=None: ""      # #3049: no real gh in these tests; the moved kinds have their own section below
+MG.R.APPROVER_STUCK = lambda pr, sha, issues: ""
 
 NOW = 1_800_000_000.0
 def iso(min_ago): return time_iso(NOW - min_ago * 60)
@@ -121,6 +123,20 @@ assert len(alarms) == 1, alarms
 cards, calls, alarms = tr_tick([tp(100)], g)                                     # 100 min: no alarm yet
 assert alarms == [], alarms
 print("ok #1472 merge gap")
+# ---- #3049: a Tier R PR of a moved kind waits for the Opus approver: no owner card, no 2 h alarm; stuck approver -> the card and the alarm again ----
+KIND, STUCK = ["slack-notify"], [""]
+MG.R.APPROVER_FIRST = lambda pr, labels, log=None: KIND[0]
+MG.R.APPROVER_STUCK = lambda pr, sha, issues: STUCK[0]
+g[0] = "closed"
+cards, calls, alarms = tr_tick([tp(5)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)           # waits for the approver: no card
+cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)         # 3 h: still no card and NO 2 h alarm
+g[0] = "open"; cards, calls, alarms = tr_tick([tp(5)], g); assert calls == ["9"] and cards == [], (calls, cards)                  # an owner OK on the card still merges
+g[0] = "closed"; STUCK[0] = "rejected"
+cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [9] and len(alarms) == 1 and "2+ h" in alarms[0][2], (cards, alarms)  # the approver rejected: card + alarm as before
+STUCK[0] = ""; KIND[0] = ""
+cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [9] and len(alarms) == 1, (cards, alarms)                            # an ordinary Tier R PR: unchanged
+assert MG.stalled([pr(9, labels=["owner-merge"])], NOW)[0]["labels"] == ["owner-merge"]                                           # the row carries the labels (keep-owner reaches approver_first)
+print("ok #3049 merge gap: moved kinds wait for the approver")
 # ---- #2855: a PR that only waits for the owner's merge-OK takes the Tier R path, never the orchestrator alarm ----
 GATE_REF = "REFUSED: PR #1: the owner gate of #1 is CLOSED (`owner_q.py gate #1`: no owner_q answer yet)"
 assert ids(MG.stalled([pr(1, files=("tools/runner/merge.py",))], NOW)) == [(1, "tier-r")]       # path-derived hold (merge gate path)
