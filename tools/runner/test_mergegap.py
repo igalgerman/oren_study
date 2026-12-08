@@ -168,3 +168,15 @@ assert "PR #1" in alarms[0][2] and "orchestrator" in alarms[0][2] and "not merge
 calls, alarms = actions_tick([pr(2, ago=20)])
 assert calls == [] and alarms == [], alarms                                                   # under 30 min: quiet
 assert "title" in MG.FIELDS.split(","), MG.FIELDS      # #2272: without it every live alarm says "no title"
+# #3022: a PR whose issue has an open owner question raises no IDLE alarm; without a question it still does
+_qs = [{"window": "owner-task-7", "source": "owner-task-7", "gates": []}, {"window": "#9", "gates": ["#12"]}]
+assert W.asked_issues(_qs) == {7, 9, 12}, W.asked_issues(_qs)
+_pq = [{"number": 7, "title": "x", "body": "Fixes #7", "headRefName": "lane/7", "updatedAt": "2020-01-01T00:00:00Z"}]
+# #3022 reopened: the real OQ row shape (gates are ints via gates_of) must not raise
+import owner_q as _OQ
+_rows = [{"window": "owner-task-5", "gates": _OQ.gates_of("<!-- gates: #64 #70 -->")}, {"gates": [3, "#4"]}]
+assert _OQ.gates_of("<!-- gates: #64 #70 -->") == [64, 70]
+assert W.asked_issues(_rows) == {5, 64, 70, 3, 4}, W.asked_issues(_rows)    # ints and strings both work, no TypeError
+assert W.asked_prs(_pq, {7}) == {7} and W.asked_prs(_pq, {8}) == set()
+assert W.idle_alarms([], _pq, NOW, None, 3, owner_wait=W.asked_prs(_pq, {7})) == []
+assert any(k == "pr7" for k, _t in W.idle_alarms([], _pq, NOW, None, 3, owner_wait=W.asked_prs(_pq, set())))

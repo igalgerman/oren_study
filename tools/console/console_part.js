@@ -1,6 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
@@ -186,6 +186,25 @@ async function consoleApi(req,env,u){
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
+ /* #2761 the shared journal API: READ (the pushed journal row + the added entries) and ADD (a new entry), nothing else. Own keys, deny by default: JOURNAL_READ_KEY reads, JOURNAL_ADD_KEY adds
+    (the owner's console read key also reads: the page's journal tab uses this one API). No key is created by the code: a key that is not set as a secret means 403; replacing or removing the secret revokes it at once.
+    An added entry is data only: source and time are set HERE, the text passes the journal's filters, nothing reads it as an approval or a command, it is never edited or deleted (the table refuses both). */
+ if(p==='/api/console/journal'){
+  if(!(get||post))return J({error:'method'},405);
+  if(get){
+   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+   const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first(),now=Date.now();
+   const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
+   let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
+   return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,added});}
+  if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
+  const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
+  if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
+  const now=Date.now(),n=(await env.DB.prepare('SELECT COUNT(*) AS n FROM journal_adds WHERE at>?').bind(now-36e5).first());
+  if(n&&n.n>=CON_JOURNAL_ADDS_PER_HOUR)return J({error:'too many (max '+CON_JOURNAL_ADDS_PER_HOUR+' an hour)'},429);
+  const r=await env.DB.prepare('INSERT INTO journal_adds(at,source,kind,text,task,corrects) VALUES(?,?,?,?,?,?)').bind(now,CON_JOURNAL_ADD_SOURCE,t.kind,t.text,t.task,t.corrects).run();
+  return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,source:CON_JOURNAL_ADD_SOURCE,at:now});}
  return J({error:'not found'},404);}
 /* #879 Web Push without a payload (nothing to encrypt, no text leaves the site): the service worker shows a fixed Hebrew line. VAPID: ES256 JWT from two Pages secrets
    (VAPID_PUBLIC_KEY = base64url of the 65-byte public point, VAPID_PRIVATE_KEY = base64url of the 32-byte private d, VAPID_SUBJECT optional mailto:/https: contact). */
@@ -456,6 +475,19 @@ function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 /* ---- #888 the status card 'מה קורה': per project what is open, what waits, the last deploy ---- */
 const CON_STATE_MAX=10240;/* bytes of one project's json */
 const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
+const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
+const CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
+/* #2761 the text of an added entry: the SAME rules as the journal writer (tools/runner/factory_journal.py: secret shapes, emails, phones, short text only), a bit stricter because the cloud has no names list:
+   one line of printable ASCII, 3-100 characters (a private name or a prompt cannot ride along in Hebrew or in a long text). Only these fields; the sender never sets the source, the time or the id. */
+const CON_JADD_BAD=/(\bsk-[A-Za-z0-9_-]{8,}|\bgh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{10,}|\bAKIA[0-9A-Z]{12,}|\bbearer\s+\S{8,}|[\w.+-]+@[\w-]+\.[\w.-]+|-----BEGIN [A-Z ]*KEY|(?:passw\w*|secret|token|api[_-]?key)\s*[=:]|\+\d[\d -]{8,}\d|(?<!\d)\(?\d{2,3}\)?[ -]\d{3}[ -]\d{3,4}(?!\d)|(?<![\w.])0[2-9]\d{8}(?!\w))/i;
+function conJournalAddClean(o){
+ if(!o||typeof o!=='object'||Array.isArray(o))return null;
+ for(const k of Object.keys(o))if(!['text','kind','task','corrects'].includes(k))return null;
+ if(typeof o.text!=='string'||!/^[\x20-\x7E]{3,100}$/.test(o.text)||CON_JADD_BAD.test(o.text)||!/^\s*\S/.test(o.text))return null;
+ if(o.kind!=='note'&&o.kind!=='correction')return null;
+ const id=x=>x==null||(Number.isInteger(x)&&x>0&&x<=1e9);
+ if(!id(o.task)||!id(o.corrects)||(o.corrects!=null&&o.kind!=='correction'))return null;
+ return {text:o.text.trim(),kind:o.kind,task:o.task==null?null:o.task,corrects:o.corrects==null?null:o.corrects};}
 /* the pushed state, checked and cut to the known fields (counts, short issue titles, one governor line); anything else is dropped */
 function conStateClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
@@ -489,12 +521,12 @@ const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(
 function conJournalClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=1e12,sx=(x,n,min)=>typeof x==='string'&&x.length>=(min==null?1:min)&&x.length<=n,arr=(x,n)=>Array.isArray(x)&&x.length<=n,ob=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const ST=['ok','stale','unknown'],nul=(x,f)=>x==null||f(x);
- if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nn(o.incidents_open))return null;
+ if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nul(o.store.routine_from,nn)||!nn(o.incidents_open))return null;
  const w=o.workers,l=o.lanes,f=o.forecast;
  if(!ob(w)||!ST.includes(w.state)||!nul(w.age_s,nn)||!nn(w.n)||!ob(l)||!ob(f))return null;
- const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
+ const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n,routine_from:o.store.routine_from==null?null:o.store.routine_from},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
  for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return null;out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
- if(!arr(o.events,150))return null;
+ if(!arr(o.events,200))return null;
  for(const e of o.events){
   if(!ob(e)||!Number.isFinite(e.t)||e.t<0||!sx(e.s,64)||!['debug','info','warn','error','critical'].includes(e.v)||!sx(e.e,64)||!sx(e.c,64)||(e.w!=null&&!sx(e.w,64))||(e.k!=null&&!(nn(e.k)||sx(e.k,64)))||(e.d!=null&&!sx(e.d,100,0)))return null;
   const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}
@@ -506,6 +538,12 @@ function conJournalClean(o){
  for(const x of f.windows){
   if(!ob(x)||!['retro','mode','frozen'].includes(x.what)||!ST.includes(x.state)||!nul(x.at,nn)||!nul(x.until,nn)||(x.name!=null&&!sx(x.name,30)))return null;
   const r={what:x.what,state:x.state};if(x.at!==undefined)r.at=x.at;if(x.until!==undefined)r.until=x.until;if(x.name)r.name=x.name;fc.windows.push(r);}
+ const n=o.incident;
+ if(n!=null){
+  if(!ob(n)||!['ok','unknown'].includes(n.state))return null;
+  if(n.state==='unknown')out.incident={state:'unknown'};
+  else{if(!sx(n.cid,64)||!sx(n.kind,40)||!sx(n.owner,40)||!sx(n.source,64)||!nn(n.opened)||!nn(n.resolved)||!sx(n.resolution,60)||!nn(n.open_min)||!nn(n.repeats))return null;
+   out.incident={state:'ok',cid:n.cid,kind:n.kind,owner:n.owner,source:n.source,opened:n.opened,resolved:n.resolved,resolution:n.resolution,open_min:n.open_min,repeats:n.repeats};}}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

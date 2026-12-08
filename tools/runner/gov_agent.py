@@ -50,20 +50,32 @@ def _il(t):
     import israel_time; return israel_time.fmt(t)
 
 # ---------- what is going on ----------
-def credit_state(events, skips, balance, min_run, now, share_min, span=6 * 3600):
-    """pure: the reviews of the last `span` s -> {reviews, credit, share, skip, stalled}. Stalled = credit is left for a run and the lane took less
-    than share_min of at least 5 reviews."""
+CAP_WHY = "daily credit cap reached"
+
+def _day(ts):
+    from datetime import datetime
+    return datetime.fromtimestamp(ts).date()
+
+def credit_state(events, skips, balance, min_run, now, share_min, span=6 * 3600, ledger=None):
+    """pure: the reviews of the last `span` s -> {reviews, credit, share, skip, cap_reached, stalled}. Stalled = credit is left for a run and the lane took less
+    than share_min of at least 5 reviews, unless the most common reason is the daily cap and money really was spent on the day of that skip (#3024: that is the
+    design, the reviews then run on the plan). `ledger` = [(ts, cost_usd)] of the credit lane; judged per skip day, so skips of yesterday still count after the
+    day rolled over. A cap skip on a day with nothing spent (a cap too small for one run) is no excuse."""
     revs = [e for e in events if e.get("event") in ("review_pass", "review_fix") and e.get("ts", 0) > now - span and e.get("via") != "script"]
     on = sum(e.get("via") == "credit" for e in revs)
+    spent = {}
+    for ts, cost in ledger or []: spent[_day(ts)] = spent.get(_day(ts), 0.0) + (cost or 0.0)
     why = {}
     for s in skips:
         if s.get("ts", 0) > now - span:
             k = re.sub(r"\d+(\.\d+)?", "N", str(s.get("why")))       # the same reason with other numbers is one reason
-            why[k] = why.get(k, 0) + 1
+            used = k.startswith(CAP_WHY) and spent.get(_day(s["ts"]), 0.0) > 0
+            why[(k, used)] = why.get((k, used), 0) + 1
+    top = max(why, key=why.get) if why else ("", False)
     share = on / len(revs) if revs else None
     left = balance is not None and balance >= min_run
-    return {"reviews": len(revs), "credit": on, "share": share, "balance_left": bool(left),
-            "skip": max(why, key=why.get) if why else "", "stalled": bool(left and len(revs) >= 5 and share < share_min)}
+    low = bool(left and len(revs) >= 5 and share < share_min)       # credit is left but the lane took few reviews
+    return {"reviews": len(revs), "credit": on, "share": share, "balance_left": bool(left), "skip": top[0], "cap_reached": low and top[1], "stalled": low and not top[1]}
 
 def snapshot(runs=None, cfg=None, now=None):
     """Everything the hooks and the page need, from local files only (no GitHub call)."""
@@ -91,8 +103,11 @@ def snapshot(runs=None, cfg=None, now=None):
         balance = ci["balance"] if ci["status"] not in ("unknown", "expired") else None
         min_run = float(credit_pace.settings(cfg)["max_budget_usd"]); enabled = bool((cfg.get("credit_review") or {}).get("enabled"))
     except Exception: balance, min_run, enabled = None, 3.0, False
+    try:
+        import credit_cap; ledger = credit_cap._rows(runs)
+    except Exception: ledger = []
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
-                          min_run, now, float(settings(cfg)["credit_share_min"]))
+                          min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
     return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
@@ -210,7 +225,7 @@ def brief(s, why, past):
     out.append("LONG CONTROL SESSIONS count as 'control': they burn also with 0 lanes; the only lever here is orch_notes_minutes.")
     share = "unknown" if c["share"] is None else f"{c['share'] * 100:.0f}%"
     out.append(f"REVIEWS (6 h): {c['reviews']}, on the API credit {c['credit']} ({share}); credit left for runs: {'yes' if c['balance_left'] else 'no or lane off'}"
-               + (f"; most common reason for the plan: {c['skip']}" if c["skip"] else "") + (" -> STALLED" if c["stalled"] else ""))
+               + (f"; most common reason for the plan: {c['skip']}" if c["skip"] else "") + (" -> STALLED" if c["stalled"] else " -> daily cap reached (by design, reviews run on the plan)" if c.get("cap_reached") else ""))
     out.append(f"LANES allowed {gv.get('lanes', '?')}, ready issues {gv.get('ready', '?')}, rule now: {gv.get('lane_rule') or gv.get('rule') or '?'}")
     out.append("ALARMS: " + (", ".join(s["alarms"]) or "none"))
     out += ["RULES AND CHANGED PARAMETERS IN FORCE:"] + (gov_rules.lines(s["rules"], s["now"], _il) or ["  none"])

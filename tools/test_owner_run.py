@@ -124,3 +124,17 @@ assert "7" not in [e["id"] for e in R.effective(reg7, {}) if e["status"] == "pen
 assert "7" not in [e["id"] for e in R.stale_pending(reg7, {}, T0 + 10 * 86400)]
 rc, asked, ran = go(t, sd, root, home)
 assert all("7_tool.py" not in str(r) for r in ran) and all("7" not in a.split("apply ")[-1].split(" in this")[0].split(", ") for a in asked if "Step 2" in a), (asked, ran)
+
+# #2996: delete / privacy / gate-refused / waits scripts are never in the batch yes: each its own y/N with the reason; n skips only that one
+E5 = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "owner-only", "added": "2026-12-06T00:00:00Z"}, **k)
+reg5 = [E5("1", kind="agent"), E5("2", reason="delete"), E5("3", reason="privacy"), E5("4", reason="gate", gate_reason="never: test reason"), E5("5", reason="settings", waits="a device first")]
+def setup5():
+    t, sd, root, home = setup(reg=reg5); shutil.copy(sd / "1_x.py", sd / "5_x.py"); return t, sd, root, home
+t, sd, root, home = setup5(); rc, asked, ran = go(t, sd, root, home, answers=("y", "n", "n", "n", "n"))
+assert rc == 0 and len(asked) == 5, asked
+assert "apply 1 in" in asked[0], asked[0]
+assert "Own step 2" in asked[1] and "Own step 3" in asked[2] and "never: test reason" in asked[3] and "a device first" in asked[4], asked
+assert set(R.read_state(t / "bak")) == {"1"}, "an n on an own step must leave it pending and unapplied"
+t, sd, root, home = setup5(); rc, asked, ran = go(t, sd, root, home, answers=("y", "y", "n", "n", "y"))
+assert set(R.read_state(t / "bak")) == {"1", "2", "5"}
+print("#2996 ok")

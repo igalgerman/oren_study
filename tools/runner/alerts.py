@@ -108,6 +108,10 @@ def push_text(rule, subject, count, since):
     t = f"⚠️ התראה: {clean(rule)}" + (f" · {clean(subject)}" if subject else "")
     return t + (f" ×{count} מאז {hm(since)}" if count > 1 else "")
 
+def disarm_failed_text(pr, err):
+    """#2972: the one text of a failed auto-merge disarm (runner.disable_auto and merge.py)."""
+    return f"PR #{pr}: auto-merge is armed and could NOT be disarmed ({(err or '').strip()[:200]}); it may merge a head the guard refused"
+
 # ---------- side effects ----------
 def raise_alarm(rule, subject, text, info=False, now=None, path=None, journal_runs=None, **kw):
     """#2759: every alarm is also an incident of the factory journal (journal_events.incident_*): the same rule + subject while its incident is open is a repeat of it,
@@ -215,7 +219,7 @@ def alarm_report(lines, now, hours=48):
     """pure: watchdog log lines (`YYYY-MM-DD HH:MM:SS alarm RULE SUBJECT: OUTCOME: text`) -> {rule: {outcome: count}} for the last `hours` h."""
     out = {}
     for l in lines:
-        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) alarm (\S+) [^:]*: (\w+):", l)
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) alarm (\S+) .*?: (\w+):", l)
         if not m: continue
         try: t = time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S"))
         except ValueError: continue

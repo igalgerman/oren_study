@@ -1056,6 +1056,12 @@ def carry_main_moves(pr, br, wt, sha, log=None):
     return cur
 
 def merge_ok_wait(pr, sha, log=None, update=None):
+    """#2972: any wait for the owner's merge-OK / the approver on the current head first takes an armed auto-merge off (it was armed for an older head), then waits."""
+    try: return _merge_ok_wait(pr, sha, log, update)
+    except MergeOkWaiting:
+        disable_auto(pr, log); raise
+
+def _merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
@@ -1736,9 +1742,9 @@ def canary_slot_text(issues):
 def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
-    if diskwatch.stop_lanes_now(RUNS): return []        # #1863: disk free below disk_stop_gb: no new lanes (run_pass says why)
-    return pass_choice(issues, local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not pcload.busy(RUNS))
+    low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
+    return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low))
 
 def tester_waits(n):
     """#1624: True when issue n's reviewed PR is stored to resume at merge (review PASS, the tester gate runs there): read-only and short, so it needs no plan lane."""
@@ -3760,7 +3766,7 @@ TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST:
                "a missing TEST line counts as T2.")
 
 def review_colours(round1=""):
-    colours = ("Verdict colours (the last line, exactly one): `VERDICT: PASS` (GREEN, nothing to say; write the word PASS, never the colour name GREEN); "
+    colours = ("Verdict colours (the last line, exactly one; it starts with VERDICT: PASS, PASS-NOTES, PURPLE or FIX and never with a colour name, and nothing but the verdict word and its text follows): `VERDICT: PASS` (GREEN, nothing to say; write the word PASS, never the colour name GREEN); "
                "`VERDICT: PASS-NOTES <note>; <note>` (BLUE: nothing wrong for the kid or the parent, only polish such as naming, small cleanup, extra test idea, comment wording; one line, notes split by `;`); "
                "`VERDICT: PURPLE <question in one line> merge-safe` or `... hold` (PURPLE only for the owner-only kinds of CLAUDE.md 'Owner load' (#901): money or paid limits, "
                "secrets/keys/logins, the kid's privacy, irreversible deletes, a click only his account can make; merge-safe = merge now and ask, hold = park until he answers; "
@@ -4434,8 +4440,16 @@ def branch_of(n):
     return remote.pr_for(n, run=run)[1] or f"lane/{n}"
 
 def disable_auto(pr, log=None):
-    """#185: take a PR's auto-merge off (a FIX verdict, or the runner gave up on it); harmless when it was never set."""
-    if pr: gh("pr", "merge", str(pr), "--disable-auto", log=log)
+    """#185: take a PR's auto-merge off (a FIX verdict, or the runner gave up on it); harmless when it was never set.
+    #2972: a failed disarm is an alarm to the orchestrator (alerts.py), never silent; -> True when done."""
+    if not pr: return True
+    rc, out = gh("pr", "merge", str(pr), "--disable-auto", log=log)
+    if rc == 0: return True
+    msg = __import__("alerts").disarm_failed_text(pr, out)
+    log_to(log, f"[runner] #2972: {msg}")
+    try: __import__("alerts").raise_alarm("AUTO-MERGE-DISARM", f"#{pr}", msg)
+    except Exception: pass
+    return False
 
 def deploy_text(log):
     if CFG.get("deploy_in_ci", True):                      # #192: .github/workflows/deploy.yml deploys + pregens every green push to main
@@ -5485,13 +5499,19 @@ def spawn_lanes():
     parent = CFG.get("parent") or hc_json("get", TERM, "--json").get("parent", "")
     import lanes
     if lanes.primary_alive(RUNS, pid_alive): return 0, "name_taken (the poller that takes new picks is live)"
+    if parent:                                          # #3007: a parent window that is gone (hc get: not_found) makes hc run refuse every start: start without it
+        prc, pout = hc("get", parent, "--json")
+        if prc or "not_found" in (pout or "").lower().replace(" ", "_"): parent = ""
     # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
     # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
     names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
     for i, name in enumerate(names):
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
-        rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
+        tail = [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"]
+        rc, out = run(cmd + tail)
+        if rc and parent and "name_taken" not in (out or "").lower().replace(" ", "_"):    # #3007: hc run refused (maybe the parent): one try without it
+            cmd = cmd[:-2]; rc, out = run(cmd + tail)
         if not rc or "name_taken" not in (out or "").lower().replace(" ", "_") or i >= 1: return rc, out    # #3000: any case / spacing of the hc answer
     return rc, out
 

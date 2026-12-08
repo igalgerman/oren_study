@@ -650,6 +650,10 @@ def console_now_tick():
     import console_now; importlib.reload(console_now)
     (BO.failed if console_now.tick() else BO.ok)("console_now", alert=tell)
 
+def console_views_tick():
+    """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step."""
+    console_now_tick(); journal_view_tick()
+
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
     import console_state; importlib.reload(console_state)
@@ -892,6 +896,21 @@ def record_idle(now, running, allowed, ready, path=None):
             f.write(json.dumps({"ts": now, "idle": max(0, min(allowed - running, ready))}) + "\n")
     except OSError as e: log(f"idle sample not saved: {e!r}")
 
+def asked_issues(questions):
+    """Pure (#3022): -> {issue numbers} that have an OPEN owner question (OQ.open_list rows: the asking window, or a gates marker). They wait for the owner."""
+    out = set()
+    for q in questions or []:
+        for w in (q.get("window"), q.get("source")):
+            m = re.search(r"(?:issue|review|intake|remote|owner-task|run|lane|worker)-(\d+)$|^#(\d+)$", w or "")
+            if m: out.add(int(m[1] or m[2]))
+        out |= {int(d) for d in (re.sub(r"\D", "", str(g)) for g in q.get("gates") or []) if d}
+    return out
+
+def asked_prs(prs, asked):
+    """Pure (#3022): -> {PR numbers} whose issue has an open owner question (no IDLE alarm: only the owner's answer moves it)."""
+    import stats
+    return {p["number"] for p in prs if stats.pr_issue(p) in asked}
+
 def owner_wait_prs(prs, state=None):
     """#2855: see stats.owner_wait_prs (state .runs/mergegap.json)."""
     import stats
@@ -920,7 +939,9 @@ def alarms_once(now=None):
     fn = stats.finish_numbers(stats.read_events(R.RUNS / "stats.jsonl"), now, prs, st)    # #148, #2829: the dashboard's numbers
     finish = (fn["finished"], fn["started"])
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
-    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    try: asked = asked_issues(OQ.open_list())
+    except Exception as e: log(f"pr asked: {e!r}"); asked = set()
+    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st) | asked_prs(prs, asked)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):
@@ -1160,7 +1181,7 @@ STEP_SLOW_S = 5
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("check_lanes",))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
+BG_STEPS = frozenset(("check_lanes", "console_views_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
@@ -1300,8 +1321,7 @@ def tick():
         step("console_msgs_tick", console_msgs_tick)  # #887
         step("topics_tick", topics_tick)  # #949
         step("console_state_tick", console_state_tick)  # #888
-        step("console_now_tick", console_now_tick)  # #880
-        step("journal_view_tick", journal_view_tick)  # #2760 (after console_now: it reads that tick's saved model)
+        bg_step("console_views_tick", console_views_tick)  # #880 + #2760 off the main loop (console_now took 34-49 s)
         step("journal_merges_tick", journal_merges_tick)  # #2895
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863
@@ -1873,6 +1893,8 @@ def owner_task_tick():
     except Exception as e: log(f"owner_task usage: {e!r}")
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): usage = None
+    try: ws = OT.mark_waiting(ws, asked_issues(OQ.open_list()))      # #3022: an open owner question = waiting for the owner, no idle alarm
+    except Exception as e: log(f"owner_task asked: {e!r}")
     al = OT.reconcile(ws, terms, now) if gh else []
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))

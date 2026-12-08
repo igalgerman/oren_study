@@ -994,7 +994,7 @@ assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--auto", "--squa
 assert not any(c[0] == "refused" for c in calls), calls
 res, calls, posted = _slow_ci(["owner-merge"])
 assert isinstance(res, RN.MergeOkWaiting) and not res.unreadable and posted == [251], (res, calls)
-assert not any(c[:2] == ("pr", "merge") and "--disable-auto" in c for c in calls), "a Tier R PR waits, it is not refused (rc 7)"
+assert any(c[:2] == ("pr", "merge") and "--disable-auto" in c for c in calls), "#2972: a Tier R PR waits for the merge-OK: an armed auto-merge is taken off first (it is still not refused, rc 7)"
 res, calls, posted = _slow_ci(["owner-merge"], exempt=False)                          # control: the merge-OK read is refused...
 assert isinstance(res, RN.GateUnreadable) and not isinstance(res, RN.MergeOkWaiting) and "budget wait" in str(res), res
 assert not posted and not any(c[:2] == ("pr", "merge") for c in calls), calls          # ...it waits (GateUnreadable), never rc 7

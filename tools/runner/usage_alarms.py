@@ -108,10 +108,11 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     if proj is not None and (reset - now) <= 2 * 86400 and not (97 <= proj <= 101):      # #2412/#2875: the projection should land near 100 % in the last two days
         out.append(("PROJECTION", f"The week will reach about {proj:.0f}% at the reset ({'under 97%: budget left over' if proj < 97 else 'over 101%: the week stop will bite early'}; now {W:.0f}%, {used}). "
                                   "Fix: none by hand, the soft daily limit sets the lanes; check the governor line if it stays out of 97-101", False))
+    on_target = bool(gv.get("rates")) and wp is not None and wp >= cfg["underuse"]      # #3042: a measured forecast on target: no "add work" alarms (BEHIND, slow PACE)
     pc = pace_alarm(hist, now, ((gv.get("auto") or {}).get("limit") or 0) / 24.0)
-    if pc: out.append(("PACE", pc, False))
+    if pc and not (on_target and "below" in pc): out.append(("PACE", pc, False))
     bn = burn_3h(hist, now, W, reset, cfg)
-    if need > 0 and bn is not None and bn < cfg["behind_ratio"] * need:
+    if need > 0 and not on_target and bn is not None and bn < cfg["behind_ratio"] * need:
         out.append(("BEHIND", f"Burn over {cfg['behind_h']:.0f} h is {bn:.2f}%/h, below {cfg['behind_ratio'] * 100:.0f}% of the {need:.2f}%/h needed. "
                               "Fix: add ready issues or more parallel lanes" + sp, False))
     return out, st

@@ -775,6 +775,10 @@ assert r.parse_verdict("VERDICT: GREEN") == ("pass", "", "") and r.parse_verdict
 assert r.parse_verdict("VERDICT: GREEN looks fine")[0] == "none" and r.parse_verdict("VERDICT: GREENISH")[0] == "none" and r.parse_verdict("VERDICT: BLUE")[0] == "none"
 for _pp in (r.review_prompt(7, 9), r.review_prompt(7, 9, round1="x"), r.rereview_prompt(7, 9, "a" * 40, "b" * 40)):
     assert "never the colour name" in _pp, _pp
+# #2998 (8 Dec, issue 3027): the cloud prompts say the last line starts with one of the four words and never with a colour name
+_four = "starts with VERDICT: PASS, PASS-NOTES, PURPLE or FIX and never with a colour name"
+for _pp in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9), r.api_review_prompt(7, 9), r.remote_review_prompt(7, 9, round1="x"), r.rereview_prompt(7, 9, "a" * 40, "b" * 40)):
+    assert _four in _pp, _pp[-600:]
 assert r.FIX_ROUNDS == 2          # one more fix round before blocking (2 fixes, 3 reviews)
 print("ok #149")
 # #149: no screenshots when no oren2/ file changed
@@ -2485,7 +2489,7 @@ _g, _c = _fake(1, "some other error")
 assert _M.merge_pr("893", gh=_g, block=lambda p: "")[0] == 1 and len(_c) == 2
 _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
-assert _rc == 1 and "REFUSED" in _line and not _c        # same guard first
+assert _rc == 1 and "REFUSED" in _line and not [a for a in _c if a[:2] == ("pr", "merge") and "--disable-auto" not in a]        # same guard first (#2972: no merge call but the disarm)
 print("ok #1036 merge.py clean-status direct merge")
 
 # #1057: silent cloud worker: ONE nudge at nudge_minutes, restart NUDGE_GRACE min later, second silence -> owner push; an answer to the nudge resets it

@@ -1,0 +1,25 @@
+{
+ "note": "#2761 one list for both sides: the worker's add filter (tools/console/console_part.js) and the journal writer's (factory_journal.append). Each text in `refuse` is refused by BOTH; each in `accept` passes both. Tests: tools/console/tests/api.test.js and tools/runner/test_journal_api.py",
+ "refuse": [
+  "key sk-abcdefghijkl1234",
+  "ghp_abcdefghijklmnopqrstuv",
+  "github_pat_abcdefghij12",
+  "AKIAABCDEFGHIJKLMNOP",
+  "bearer abcdefgh12345",
+  "mail me at a.b@example.com",
+  "call +972 54 123 4567",
+  "call 054-123-4567",
+  "0541234567",
+  "-----BEGIN PRIVATE KEY-----",
+  "password: hunter2",
+  "token=abc",
+  "api_key = z",
+  "secret: x"
+ ],
+ "accept": [
+  "the stall was the cloud queue",
+  "correction: it was the local queue",
+  "worker cloud-77 restarted twice",
+  "task 2761 waits for 2760"
+ ]
+}
