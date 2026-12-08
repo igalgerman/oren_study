@@ -22,10 +22,13 @@ JE.on_stat(Path(TMP), 77, "pack", "start", now=NOW - 3 * 3600)             # a t
 JE.on_stat(Path(TMP), 77, "pack", "waiting", extra={"why": "waits for 76"}, now=NOW - 2 * 3600)
 J.append(source="watchdog", event="worker_up", worker="cloud-77", task=77, correlation_id="task-77", ts=NOW - 9000, runs=TMP)   # a running worker (the worker filter needs one)
 J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # older than 24 h: must not show
+ASTRAL = len(sys.argv) > 2 and sys.argv[2] == "astral"       # #2910: text made of characters outside the BMP (2 UTF-16 units in JS, 1 code point in Python)
+if ASTRAL: J.append(source="runner", event="work_held", severity="warn", worker="w1", task=88, ts=NOW - 600, runs=TMP, detail={"reason": "\U0001F512" * 60})
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},
         {"n": 14, "title": "No speed yet", "state": "ready", "prio": "P3", "blockers": []}]
+if ASTRAL: rows[0]["title"] = "\U0001F512" * 80
 model = {"rows": rows, "plan": {"10": [NOW + 1800, NOW + 2700], "11": [NOW + 7200, NOW + 9000], "12": [NOW + 14400, NOW + 18000], "14": "no speed measured yet"}}
 s = JV.build(TMP, NOW, model, NOW - 120, {"retro_hour": 23, "override": None, "frozen": False})
 print(json.dumps(JV.payload("o/r", s)["state"], ensure_ascii=False))
