@@ -28,6 +28,12 @@ assert "65%" in f[0][1] and "Fix:" in f[0][1], f[0][1]
 # OVERUSE (#1384: only from a slope of 24 h, never the prior burn): 1.1 %/h over 26 h -> 50 + 1.1*50 = 105
 f, _ = ev(gv(), busy=10, h=hist(1.1, hours=26)); assert "OVERUSE" in names(f) and "105%" in dict((r, t) for r, t, _ in f)["OVERUSE"]
 f, _ = ev(gv(), busy=10, h=hist(0.5)); assert "OVERUSE" not in names(f)          # 10 busy lanes but only 3 h of samples: the prior burn (155%) raises no alarm
+# #2979: week 60, 80 h left, n_hi 0, base 0.3/h, burn measured 124 %: only OVERUSE; with a calm burn only UNDERUSE, never 'full speed'
+g29 = gv(week_pct=60.0, week_reset=T0 + 80 * H, n_hi=0, b0=0.3, rates={"x": 1}, week_projected=124.0)
+f, _ = ev(g29, busy=4); assert names(f) == ["OVERUSE"], f
+g29 = gv(week_pct=60.0, week_reset=T0 + 80 * H, n_hi=0, b0=0.3, week_projected=95.0)
+f, _ = ev(g29, busy=0); u = dict((r, t) for r, t, _ in f)
+assert "UNDERUSE" in u and "OVERUSE" not in u and "full speed" not in u["UNDERUSE"] and "ready queue is empty" in u["UNDERUSE"] and "84%" in u["UNDERUSE"], f
 # STALE
 f, _ = ev(gv(stale_since=T0 - 600)); assert names(f) == ["STALE"] and "Fix:" in f[0][1], f
 # PLAN CHANGED is info only, once at the change
