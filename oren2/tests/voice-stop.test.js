@@ -60,19 +60,20 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // #401: a long text (1200 chars) is spoken fully, in order, in parts of at most 400 chars cut at sentence ends;
  // each next part is asked for only when the previous one ended; a short text is one request, as before
  const lt=await p.evaluate(async()=>{const urls=[],live=[];window.Audio=function(u){urls.push(u);const a={play(){live.push(a);setTimeout(()=>{a.onplaying&&a.onplaying();setTimeout(()=>a.onended&&a.onended(),20);},5);return Promise.resolve();},pause(){},addEventListener(){}};return a;};
-   window.__gv.ok=true;window.__fast=false;window.__noAuto=true;const S='נוֹעַם הוֹלֵךְ לַגַּן עִם הַכֶּלֶב שֶׁלּוֹ וְרוֹאֶה פְּרָחִים יָפִים. ';let long='';for(let i=1;long.length<1200;i++)long+=S.replace('.',' '+i+'.');long=long.trim();
+   window.__gv.ok=true;window.__fast=false;window.__noAuto=true;const S='נוֹעַם הוֹלֵךְ לַגַּן עִם הַכֶּלֶב שֶׁלּוֹ וְרוֹאֶה פְּרָחִים יָפִים. ';let long='';for(let i=1;window.__fullSpell(long).length<1200;i++)long+=S.replace('.',' '+i+'.');long=long.trim();/* fullSpell shortens the text, so the length that must stay over 800 is the spelled one */
    const get=u=>new URLSearchParams(u.split('?')[1]).get('t');
    window.OREN.hush();window.OREN.say(long);/* #397: the fake browser voice above never ends, so the queue is emptied first */const first=urls.length;await new Promise(r=>setTimeout(r,1500));const parts=urls.map(get);
    urls.length=0;window.OREN.say('שָׁלוֹם נוֹעַם.');await new Promise(r=>setTimeout(r,100));const short=urls.map(get);
    const pre=window.__ttsParts?window.__ttsParts(window.__fullSpell(long)):[];
-   window.__fast=true;window.__noAuto=false;window.__gv.ok=false;return {len:long.length,first,parts,full:window.__fullSpell(long),short,shortWant:window.__fullSpell('שָׁלוֹם נוֹעַם.'),pre};});
+   window.__fast=true;window.__noAuto=false;window.__gv.ok=false;return {len:long.length,first,parts,full:window.__fullSpell(long),edge:window.__ttsParts('.'+' x'.repeat(250)+' 3.5 '+'y '.repeat(150)+'!'),short,shortWant:window.__fullSpell('שָׁלוֹם נוֹעַם.'),pre};});
  ok('long text: first part only at the start (next after it ended)',lt.first===1,'requests at start '+lt.first);
- ok('long text: split in several parts of at most 400 chars',lt.len>=1200&&lt.parts.length>=3&&lt.parts.every(x=>x.length<=400),lt.parts.map(x=>x.length).join(','));
+ ok('long text: split in several parts of at most 400 chars',lt.full.length>=1200&&lt.parts.length>=3&&lt.parts.every(x=>x.length<=400),lt.parts.map(x=>x.length).join(','));
  ok('long text: spoken fully and in order (no cut word)',lt.parts.join(' ')===lt.full.replace(/\s+/g,' ').trim(),lt.parts.join(' ').length+' vs '+lt.full.length);
  ok('long text: every part ends at a sentence end',lt.parts.every(x=>/[.!?]$/.test(x)),lt.parts.map(x=>x.slice(-3)).join('|'));
  ok('pregen splitting = runtime splitting (same audio keys)',JSON.stringify(lt.pre)===JSON.stringify(lt.parts),lt.pre.length+' vs '+lt.parts.length);
  const pg=require('fs').readFileSync(require('path').join(__dirname,'../cf/tools/pregen.js'),'utf8');
  ok('pregen static pass uses the same splitter',/__ttsParts\(/.test(pg)&&!/__fullSpell\(s\)\.slice\(0, 400\)/.test(pg));
+ ok('splitter keeps a leading dot and 3.5 whole',lt.edge.length>=2&&lt.edge[0][0]==='.'&&lt.edge.join(' ').includes('3.5')&&!lt.edge.join(' ').includes('3. 5'),JSON.stringify(lt.edge).slice(0,200));
  ok('short text: one request, unchanged',lt.short.length===1&&lt.short[0]===lt.shortWant,JSON.stringify(lt.short));
  // #402 no waiting: while a question is shown, the next question's audio is already asked for in the background (mock fetch counts it);
  // the URL is exactly the one the voice plays next, asked for once; no Google voice = nothing fetched
