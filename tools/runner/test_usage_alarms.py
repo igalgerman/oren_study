@@ -202,3 +202,15 @@ _hist = [{"at": _t - 26 * 3600 + i * 1800, "week": 70 + i * 0.2} for i in range(
 fp, _ = U.evaluate({**_gp, "week_pct": _hist[-1]["week"]}, 2, _hist, _t, {})
 assert "PROJECTION" in [x[0] for x in fp], fp
 print("ok #2412 pace + projection alarms")
+
+# #3042 a measured forecast at or above usage_underuse_pct: no BEHIND and no slow PACE (they would advise more work while the week lands on target)
+_t3 = 1_800_000_000
+_h3 = [{"at": _t3 - 4 * 3600 + i * 1200, "week": 50 + 0.05 * i * 1200 / 3600, "busy": 4} for i in range(13)]     # 0.05 %/h: slow
+_g3 = {"week_pct": _h3[-1]["week"], "week_reset": _t3 + 50 * 3600, "need": 0.5, "n_hi": 4, "lanes": 4, "b": 0.2, "b0": 0.1, "auto": {"limit": 24.0}}
+f3, _ = U.evaluate({**_g3, "rates": {"x": 1}, "week_projected": 101.0}, 4, _h3, _t3, {})
+assert not {"BEHIND", "PACE"} & {x[0] for x in f3}, f3                                 # forecast 101%: neither
+f3, _ = U.evaluate({**_g3, "rates": {"x": 1}, "week_projected": 80.0}, 4, _h3, _t3, {})
+assert {"BEHIND", "PACE"} <= {x[0] for x in f3}, f3                                     # forecast below underuse: both fire
+f3, _ = U.evaluate({**_g3, "week_projected": 101.0}, 4, _h3, _t3, {})
+assert {"BEHIND", "PACE"} <= {x[0] for x in f3}, f3                                     # no measured forecast (no rates): both fire
+print("ok #3042 behind/slow pace follow the forecast")
