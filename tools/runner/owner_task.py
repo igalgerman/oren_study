@@ -312,7 +312,7 @@ def move(running, new, hc, run, comment):
     rc = run(follow_up_cmd(hc, running, msg))
     if rc != 0: return 2, f"hc send failed rc={rc}: the worker of #{running} was not told, nothing linked"
     comment(running, f"Moved a part of this task (#{running}) to #{new}; the worker was told to drop it.")
-    comment(new, f"Moved here from the running owner worker of #{running}; that worker was told to drop this part.")
+    comment(new, f"This issue (#{new}) got a part moved here from the running owner worker of #{running}; that worker was told to drop this part.")
     return 0, f"#{running} worker told to drop; #{running} and #{new} linked"
 
 def wait_visible(issue, ls, clock=time.time, sleep=time.sleep):
