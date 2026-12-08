@@ -5485,13 +5485,19 @@ def spawn_lanes():
     parent = CFG.get("parent") or hc_json("get", TERM, "--json").get("parent", "")
     import lanes
     if lanes.primary_alive(RUNS, pid_alive): return 0, "name_taken (the poller that takes new picks is live)"
+    if parent:                                          # #3007: a parent window that is gone (hc get: not_found) makes hc run refuse every start: start without it
+        prc, pout = hc("get", parent, "--json")
+        if prc or "not_found" in (pout or "").lower().replace(" ", "_"): parent = ""
     # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
     # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
     names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
     for i, name in enumerate(names):
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
-        rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
+        tail = [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"]
+        rc, out = run(cmd + tail)
+        if rc and parent and "name_taken" not in (out or "").lower().replace(" ", "_"):    # #3007: hc run refused (maybe the parent): one try without it
+            cmd = cmd[:-2]; rc, out = run(cmd + tail)
         if not rc or "name_taken" not in (out or "").lower().replace(" ", "_") or i >= 1: return rc, out    # #3000: any case / spacing of the hc answer
     return rc, out
 
