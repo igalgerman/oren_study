@@ -125,7 +125,7 @@ def build(runs, now, model, model_at, windows):
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
-            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(every), "forecast": _forecast(now, model, model_at, windows)}
+            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows)}
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
