@@ -361,6 +361,9 @@ const path = require('path');
       ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
       ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
         (await jb(x => { x.events[0].s = 's'.repeat(64); x.events[0].e = 'e'.repeat(64); })) === 200 && (await jb(x => { x.events[0].e = 'e'.repeat(65); })) === 400 && (await jb(x => { x.forecast.windows[1].until = 1800007200.5; })) === 400);
+      { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
+        const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
+        ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
