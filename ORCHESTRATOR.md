@@ -12,7 +12,7 @@ The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executo
   `python3 tools/runner/retro_answers.py <retro issue>` lists the ones with no answer yet (exit 1). The next retro opens with a `SYMPTOM:` line per last night's symptom (gone or still there, counts only).
 
 ## Testing (#618)
-Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T1+ the cloud Tester runs on the PR preview after the PASS; `TEST: FAIL` goes back to the worker. Never merge a T1+ PR by hand without `TEST: PASS` for its head. After each deploy the tour runs on production; a fail opens a P0 `Live tour failed after deploy <sha>`; with `express` it is the automatic undo (let it run), otherwise fix forward.
+Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T2 and T3 only the cloud Tester runs on the PR preview after the PASS (T0 and T1 are CI only, #2481); `TEST: FAIL` goes back to the worker. Never merge a T2+ PR by hand without `TEST: PASS` for its head. After each deploy the tour runs on production; a fail opens a P0 `Live tour failed after deploy <sha>`; with `express` it is the automatic undo (let it run), otherwise fix forward.
 
 ## The flow
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.

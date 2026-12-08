@@ -1154,9 +1154,9 @@ _exit = os._exit   # tests inject a fake
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
-    try:   # atomic (tmp + replace): a reader never sees the file empty mid-write (test_beat flake)
-        b = R.RUNS / "watchdog.beat"; t = b.with_name(f"watchdog.beat.{threading.get_ident()}.tmp")
-        t.write_text(str(int(time.time())), encoding="utf-8"); os.replace(t, b)
+    try:  # atomic: a reader never sees a truncated, empty beat
+        _b = R.RUNS / "watchdog.beat"; _t = _b.with_name(f"watchdog.beat.{os.getpid()}.{threading.get_ident()}.tmp")
+        _t.write_text(str(int(time.time())), encoding="utf-8"); os.replace(_t, _b)
     except OSError: pass
     if text is not None:
         try: (R.RUNS / "watchdog.step").write_text(text, encoding="utf-8")
@@ -1944,6 +1944,11 @@ def ci_gate_tick():
         rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
+    try:                                                           # #2856: no Actions check suite / startup_failure -> one alarm, state for the runner's CI wait
+        import actions_health as AH
+        ns, sf = AH.read(now, get); AH.write_state(ns, sf, now, R.RUNS)
+        if AH.alarm_text(ns, sf): alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(ns, sf))
+    except Exception as e: log(f"actions health check failed: {e!r}")
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
     live = live_idle_data()
