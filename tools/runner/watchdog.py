@@ -1940,6 +1940,11 @@ def ci_gate_tick():
         rc, out = R.run(["gh", "api", f"repos/{R.REPO}/{path}"], timeout=60)
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
+    try:                                                           # #2856: no Actions check suite / startup_failure -> one alarm, state for the runner's CI wait
+        import actions_health as AH
+        ns, sf = AH.read(now, get); AH.write_state(ns, sf, now, R.RUNS)
+        if AH.alarm_text(ns, sf): alarm("ACTIONS-DOWN", "github", "ALARM (CI): " + AH.alarm_text(ns, sf))
+    except Exception as e: log(f"actions health check failed: {e!r}")
     sig = ci_gate.read(now, get, stats.read_events(R.RUNS / "stats.jsonl")[-3000:], ov.get("until_merged") or [])
     if sig.get("ok"): (R.RUNS / "ci_signals.json").write_text(json.dumps(sig), encoding="utf-8")
     live = live_idle_data()

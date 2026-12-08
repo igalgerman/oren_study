@@ -189,6 +189,7 @@ STATE_FILES = {
     "gitid_alarm.json": lambda: m("gitid").alarm("remote: GH007 email privacy", RUNS, lambda *a: None, now=NOW),
     "disk.json": lambda: m("diskwatch").stop_lanes_now(RUNS / "disk.json"),
     "act.json": lambda: m("health_act").load_act(RUNS),
+    "actions_health.json": lambda: m("actions_health").wait_reason("none", NOW, RUNS),
     "ai_governor.json": lambda: m("ai_governor")._load("ai_governor.json", None),
     "ai_governor_hist.json": lambda: m("ai_governor")._load("ai_governor_hist.json", []),
     "ai_governor_state.json": lambda: m("ai_governor")._load("ai_governor_state.json", {}),
