@@ -290,10 +290,58 @@ def gate(issues):
     refused = no_acceptance(issues)
     return [demote(i) if i in refused else i for i in issues], refused
 
-def pending_nums(issues):
+def pending_nums(issues, waiting=None):
     """#465: numbers of the given (open) issues that still block their dependents. An open issue labelled 'later'
-    (code merged, only a live/owner check left, #453) counts as done. Shared by select() and the dashboard."""
-    return {i["number"] for i in issues if "later" not in i["labels"]}   # #2633: ["labels"] like select()
+    (code merged, only a live/owner check left, #453) counts as done. Shared by select() and the dashboard.
+    #3047: so does an open issue whose PR only waits for the owner's merge-OK (owner_waiting): waiting for the owner is not work and must not stop
+    the issues behind it; they start stacked on its PR head (note_stack) and cannot merge before it (stack_refusal)."""
+    waiting = owner_waiting() if waiting is None else waiting
+    return {i["number"] for i in issues if "later" not in i["labels"] and i["number"] not in waiting}   # #2633: ["labels"] like select()
+
+def owner_waiting():
+    """#3047: {issue: {pr, sha}} of the issues whose open PR waits for the owner's merge-OK on this head (the runner's merge_ok_hold files; a model-gate wait is not the owner)."""
+    out = {}
+    try: dirs = [d for d in RUNS.iterdir() if d.is_dir() and d.name.isdigit()]
+    except OSError: return out
+    for d in dirs:
+        try: h = json.loads((d / "merge_ok_hold").read_text(encoding="utf-8"))
+        except (OSError, ValueError): continue
+        if isinstance(h, dict) and h.get("pr") and h.get("sha") and not h.get("model"): out[int(d.name)] = {"pr": h["pr"], "sha": h["sha"]}
+    return out
+
+def note_stack(issue, waiting=None):
+    """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
+    ({blocker: {pr, sha}}; the worker prompt and the merge guard read it). -> that dict ({} = nothing to stack, no file)."""
+    waiting = owner_waiting() if waiting is None else waiting
+    st = {b: waiting[b] for b in blockers(issue.get("body")) if b in waiting}
+    if st:
+        n = issue["number"]; (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+        _resume_file(n, "stacked_on").write_text(json.dumps({str(b): v for b, v in st.items()}), encoding="utf-8")
+    return st
+
+def stacked_on(n):
+    try: d = json.loads(_resume_file(n, "stacked_on").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return {int(b): v for b, v in d.items()} if isinstance(d, dict) else {}
+
+def stack_note(n):
+    """#3047: the prompt part for a stacked worker ('' for any other issue)."""
+    st = stacked_on(n)
+    if not st: return ""
+    cmds = " ".join(f"`git fetch {REMOTE} pull/{v['pr']}/head:stack-{b}` (#{b})" for b, v in sorted(st.items()))
+    first = sorted(st)[0]
+    return (f"STACKED (#3047): this issue is blocked by {', '.join('#%d' % b for b in sorted(st))}, whose PR only waits for the owner's merge-OK. Build on that code: {cmds}, then create "
+            f"lane/{n} from `stack-{first}` instead of {BRANCH} (merge the other stack branch(es) in when there are several). The PR still targets {BRANCH}; the runner "
+            f"does not merge it before the blocker has merged, and then updates it from {BRANCH}. Do not change the blocker's files beyond what the issue needs.\n")
+
+def stack_refusal(issue_nums, state=None, labels=None):
+    """#3047 merge guard: '' or the reason a PR stacked on an unmerged blocker may not merge yet (state(b) OPEN/CLOSED, labels(b); a 'later' blocker is done)."""
+    state = state or issue_state_live
+    labels = labels or (lambda b: ISSUE_LABELS(b))
+    for n in issue_nums:
+        for b in stacked_on(n):
+            if state(b) == "OPEN" and "later" not in (labels(b) or []): return f"stacked on #{b} (its PR is not merged yet); the merge waits (#3047)"
+    return ""
 
 def ready_issues(issues, open_nums=None):
     """The issues select() may start (ready, not running, not blocked)."""
@@ -863,6 +911,8 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
     why = _split_guards().tree_refusal([f.get("path", "") for f in d.get("files") or []], body, d.get("headRefName") or "")
+    if why: return why
+    why = stack_refusal(pr_issues(body))                         # #3047: a PR stacked on a blocker's unmerged PR waits for it
     if why: return why
     return gate_refusal(body, GATE)
 
@@ -2238,6 +2288,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=()):
             f"and open ONE PR with a 'Fixes {FIXES_M}' line per member. Read CLAUDE.md and FLOW.md, then the issue "
             f"(`python3 tools/runner/view.py issue {n}` (trusted authors only)). Implement ONLY what the issue asks. Use the mattpocock-skills:tdd skill (test first; if it cannot load, write the failing test first anyway). {SKILL_NOTE + TOKEN_NOTE}{REPO_MOVE_NOTE} Write the PR body with the mattpocock-skills:pr shape (Summary, Evidence, Merge danger).\n"
             f"{ACCEPT}\n" + owner_gate(n) + SPEC + REPORT)
+    base += stack_note(n)                        # #3047: blocked only behind a PR that waits for the owner: build on its head
     if bug:
         base += "This is a BUG: follow docs/agents/skills/diagnosing-bugs.md, then tdd: reproduce it with a failing test, then fix it; say the root cause in the PR body.\n"
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
@@ -2971,6 +3022,7 @@ def stall_counts(issues, refuse=None):
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
     held.update({n: "core limit full" for n in sp["core"]})      # #2746: who holds each ready issue the alarm does not count
+    held.update(__import__("ready_hold").blocked(issues, sys.modules[__name__]))   # #3047: ready work blocked behind another issue is named too (never just 'PC load')
     return {"raw": raw, "ready": ready, "refusal": code, "held": held}
 
 def stale_session_note(n, why, tell=None):
@@ -5643,6 +5695,11 @@ def run_pass():
         chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
         chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup))     # #295; #2185: an issue with an open PR resumes; never a second worker
         chosen = read_ok_each('fresh-work', chosen, hold_fresh)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
+            try:
+                st = note_stack(c)
+                if st: log_line(f"{now()} #{c['number']}: started stacked on " + ", ".join(f"#{b} (PR {v['pr']})" for b, v in sorted(st.items())) + " (waits for the owner, #3047)")
+            except Exception as e: log_line(f"{now()} #{c['number']}: stack note failed: {e!r}")
         dedupe_open_prs()                                    # #843: two PRs for one issue: keep one, draft the other
     cutoff = CFG["stuck_hours"] * 3600
     import lanes
