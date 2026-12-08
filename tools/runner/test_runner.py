@@ -3070,7 +3070,7 @@ assert not r.gate_closed_wait("merge step failed: no open PR for issue #12") and
 assert not r.gate_closed_wait("CI red: tests") and not r.gate_closed_wait("")
 assert r.gate_wait_first(990210, "abc") and not r.gate_wait_first(990210, "abc") and r.gate_wait_first(990210, "def") and not r.gate_wait_first(990210, "def")
 _pl = _src.split("except Blocked as e:", 1)[1].split("except Exception as e:", 1)[0]
-assert _pl.index("gate_closed_wait") < _pl.index("block(n, str(e), log)")   # the wait check comes before block() (STUCK relay)
+assert _pl.index("gate_closed_wait") < _pl.index("block(n, why_, log)")   # the wait check comes before block() (STUCK relay)
 print("ok gate-closed wait (#2105)")
 
 # #2185: every pass step that reads GitHub is skipped (not a crash) when the read is refused; a ready issue that needs no read still starts

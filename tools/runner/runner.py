@@ -2028,6 +2028,7 @@ def finish_issue(n, text, live=None):
     if ok is None:                           # #1343: 'not checked' no longer closes a game issue
         gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: the live check did not run after the retries; the orchestrator handles it."))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+        run_log_reason(n, "merged and deployed, but the automatic live check did not run after the retries")   # #2859
         tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")   # game-tree-ok (#1378): text only (a command to run in the GAME checkout)
         return False
     text += "\n" + line
@@ -3359,11 +3360,13 @@ def park_issue(n, name, tail, since):
     hhmm = time.strftime("%H:%M", time.localtime(since))
     if not pending_question(tail):                   # #264: a permission menu / stuck window is not an owner question
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
+        run_log_reason(n, f"window {name} waited since {hhmm} with no QUESTION (permission menu?)")   # #2859
         gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: window `{name}` has waited since {hhmm} with no QUESTION (permission menu?). It stays open.\n\n"
            f"Its screen ends with:\n```\n{tail[-2000:]}\n```"))
         tell_orchestrator(f"STUCK #{n}: window {name} waits since {hhmm} with no QUESTION (permission menu?) - answer it in {name} or unblock")
         return True
     set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
+    run_log_reason(n, f"parked: window {name} waits for the owner since {hhmm}")   # #2859
     gh("issue", "comment", str(n), "--body", redact(f"Parked: window `{name}` has waited for the owner since {hhmm}. It stays open.\n\nIts screen ends with:\n```\n{tail[-2000:]}\n```\n"
        f"To resume: answer in the window, remove labels `blocked` and `ready-for-human`, run `tools/runner/run.cmd {n}`."))
     tell_orchestrator(f"#{n} parked: waiting for you since {hhmm} (window {name}). Ask the owner; to resume: answer in {name}, remove labels blocked + ready-for-human, run.cmd {n}.")
@@ -4023,10 +4026,12 @@ def park_remote(n, line):
     """#135: the cloud session posted QUESTION: on the issue: park it (lane freed), the question goes to the owner, the orchestrator is told."""
     if missing_list_question(line):                  # #1997: a runner defect (empty fix list): the orchestrator, never an owner card
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
+        run_log_reason(n, "cloud session asked about a missing fix point list (runner defect)")   # #2859
         gh("issue", "comment", str(n), "--body", "Runner: the cloud session asked about a missing fix point list; that is a runner defect, so it goes to the orchestrator, not the owner.")
         tell_orchestrator(f"#{n}: its cloud session asks about a missing fix point list (runner defect, no owner card): {line[:300]}")
         raise Parked(f"cloud session of #{n}: {line[:200]}")
     set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
+    run_log_reason(n, f"parked (cloud): waits for the owner: {line[:200]}")   # #2859
     gh("issue", "comment", str(n), "--body", "Parked (cloud): the cloud session waits for the owner (its question is above). The lane is free.\n\n"
        "Answer here on the issue (or through the question window / the orchestrator): the runner sends the answer to the same session and the issue resumes.")
     try:
@@ -4123,7 +4128,8 @@ def post_polish(n, lane, pr, notes):
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
     gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
-    if flag == "hold": set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
+    if flag == "hold":
+        set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
     try:                                                  # #220: into the questions issue -> a question window asks the owner
         import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question)
     except Exception: pass
@@ -4148,6 +4154,7 @@ def limit_park(n, count, what):
     if mpr:
         stat(n, "-", "ended", cause="already_merged"); return
     set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
+    run_log_reason(n, f"{count} model starts (limit {starts.limit()}); the {what} was not started")   # #2859
     gh("issue", "comment", str(n), "--body", f"Runner: {count} model starts on this issue (limit {starts.limit()}, #1259); "
        f"the {what} was not started and the lane is parked (blocked + manual). No auto-resume.")
     tell_all(f"LIMIT #{n}: {count} model starts (limit {starts.limit()}), parked (blocked + manual). Look first; to go on: "
@@ -4164,12 +4171,25 @@ def log_giveup(n, log, kind, text):
     """#2859: the resolve giveup also writes its reason to the run log (the issue comment is posted by the caller)."""
     log_to(log, f"[runner] BLOCKED #{n}: {kind}: {text}"[:600])
 
+def run_log_reason(n, why):
+    """#2859: the reason of a blocked/parked issue goes to its run log too (.runs/<n>/run.log), whichever path marked it."""
+    try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+    except OSError: return
+    log_to(RUNS / str(n) / "run.log", f"[runner] BLOCKED #{n}: {why}"[:600])
+
+def log_tail(log):
+    try: return "\n".join(Path(log).read_text(encoding="utf-8").splitlines()[-20:])
+    except OSError: return ""
+
+def block_stuck(n, hours):
+    """#2859: the sweep that blocks an in-progress issue with no runner process (reason: run log + issue)."""
+    set_labels(n, add=stuck_labels(), remove=["in-progress"])
+    why = f"in-progress for over {hours}h with no runner process; marked blocked."
+    run_log_reason(n, why)
+    gh("issue", "comment", str(n), "--body", f"Runner: {why}")
+
 def block(n, why, log):
-    tail = ""
-    try:
-        tail = "\n".join(Path(log).read_text(encoding="utf-8").splitlines()[-20:])
-    except OSError:
-        pass
+    tail = log_tail(log)
     why = block_reason(why, tail)   # #2859
     log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
     gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_all, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
@@ -5099,8 +5119,9 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
             return f"WAITING: {e}"
-        stat(n, lane, "blocked", why=str(e)[:200])
-        block(n, str(e), log); return f"BLOCKED: {e}"
+        why_ = block_reason(str(e), log_tail(log))   # #2859: the stats never get an empty reason
+        stat(n, lane, "blocked", why=why_[:200])
+        block(n, why_, log); return f"BLOCKED: {why_}"
     except Exception as e:                      # any crash: never leave the issue in-progress
         pcload.local_failure(repr(e), RUNS)     # #1144
         if isinstance(e, MergeOkWaiting):
@@ -5441,8 +5462,7 @@ def run_pass():
         return 0
     ensure_labels()
     for s in stuck:
-        set_labels(s["number"], add=stuck_labels(), remove=["in-progress"])
-        gh("issue", "comment", str(s["number"]), "--body", f"Runner: in-progress for over {CFG['stuck_hours']}h with no runner process; marked blocked.")
+        block_stuck(s["number"], CFG["stuck_hours"])
     results = []
     import lanes
     if lanes.queued(RUNS) and not any(wmap.get(c["number"]) == "remote" for c in chosen):
