@@ -1,0 +1,1 @@
+{"default_s": 20, "steps": {"todo_tick": 120, "sos_tick": 120, "check_lanes": 120, "console_now_tick": 60, "ghcache_tick": 60}}
