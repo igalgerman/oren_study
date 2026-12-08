@@ -256,3 +256,9 @@ w78 = {w["issue"]: w for w in O.workers_of(gh78, runs=rr)}
 assert w78[9101]["where"] == "cloud" and w78[9102]["where"] == "local", w78
 al78 = O.reconcile(list(w78.values()), {}, NOW)       # herdr knows no tab at all
 assert [a["issue"] for a in al78] == [9102], al78       # only the local one is stale
+_w3 = [{"issue": 9001, "where": "local", "pr": None, "state": "running"}]
+# #3022: an open owner question = waiting for the owner: no idle alarm; a gone tab still alarms; no question = alarms as before
+_wq = O.mark_waiting(_w3, {9001})
+assert _wq[0]["state"] == "waiting" and O.reconcile(_wq, term("idle", 3600), NOW) == [], "waiting worker must not raise idle"
+assert O.reconcile(_wq, {}, NOW)[0]["kind"] == "stale", "a gone tab still alarms"
+assert O.mark_waiting(_w3, {1})[0]["state"] == "running" and O.reconcile(O.mark_waiting(_w3, {1}), term("idle", 3600), NOW)[0]["kind"] == "idle"

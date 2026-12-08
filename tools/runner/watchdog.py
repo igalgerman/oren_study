@@ -892,6 +892,21 @@ def record_idle(now, running, allowed, ready, path=None):
             f.write(json.dumps({"ts": now, "idle": max(0, min(allowed - running, ready))}) + "\n")
     except OSError as e: log(f"idle sample not saved: {e!r}")
 
+def asked_issues(questions):
+    """Pure (#3022): -> {issue numbers} that have an OPEN owner question (OQ.open_list rows: the asking window, or a gates marker). They wait for the owner."""
+    out = set()
+    for q in questions or []:
+        for w in (q.get("window"), q.get("source")):
+            m = re.search(r"(?:issue|review|intake|remote|owner-task|run|lane|worker)-(\d+)$|^#(\d+)$", w or "")
+            if m: out.add(int(m[1] or m[2]))
+        out |= {int(re.sub(r"\D", "", g)) for g in q.get("gates") or [] if re.sub(r"\D", "", str(g))}
+    return out
+
+def asked_prs(prs, asked):
+    """Pure (#3022): -> {PR numbers} whose issue has an open owner question (no IDLE alarm: only the owner's answer moves it)."""
+    import stats
+    return {p["number"] for p in prs if stats.pr_issue(p) in asked}
+
 def owner_wait_prs(prs, state=None):
     """#2855: see stats.owner_wait_prs (state .runs/mergegap.json)."""
     import stats
@@ -920,7 +935,9 @@ def alarms_once(now=None):
     fn = stats.finish_numbers(stats.read_events(R.RUNS / "stats.jsonl"), now, prs, st)    # #148, #2829: the dashboard's numbers
     finish = (fn["finished"], fn["started"])
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
-    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    try: asked = asked_issues(OQ.open_list())
+    except Exception: asked = set()
+    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st) | asked_prs(prs, asked)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):
@@ -1873,6 +1890,8 @@ def owner_task_tick():
     except Exception as e: log(f"owner_task usage: {e!r}")
     try: usage = json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): usage = None
+    try: ws = OT.mark_waiting(ws, asked_issues(OQ.open_list()))      # #3022: an open owner question = waiting for the owner, no idle alarm
+    except Exception as e: log(f"owner_task asked: {e!r}")
     al = OT.reconcile(ws, terms, now) if gh else []
     if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
         try: OT.close_finished(ws, terms, lambda c: R.run(c, timeout=30)[0], os.environ.get("HC", "hc"), time.strftime("%Y-%m-%d %H:%M"))
