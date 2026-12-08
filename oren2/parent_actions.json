@@ -118,7 +118,12 @@
     }
    },
    "note": "mcp pause_today + set.lim.resume_at",
-   "maps_to": "pause_today"
+   "maps_to": "pause_today",
+   "dot": "free",
+   "label": "עצירה לכמה דקות",
+   "mcp": {
+    "desc": "Stop play for 1-240 minutes (today's limit = what he has already played), then the device puts the earlier limit back by itself, even with no parent device open. Dot TEST profile only. Undo before that: undo_action with the receipt id."
+   }
   },
   "next_by_topic": {
    "tier": "confirm",
