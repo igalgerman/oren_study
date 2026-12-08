@@ -3563,6 +3563,9 @@ def hc(*args, timeout=300):
     if cap and getattr(ghcache._TICK, "hc_down", False): return 124, "skipped: herdr timed out earlier in this watchdog tick"   # #2033: one hung hc call per tick, like gh
     rc, out = run([HC, *args], timeout=timeout)
     if cap and rc == 124 and out.startswith("timed out"): ghcache._TICK.hc_down = True
+    if args[:1] == ("send",) and len(args) > 1:
+        try: import journal_events; journal_events.on_message(RUNS, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
+        except Exception: pass
     return rc, out
 
 def hc_json(*args):
@@ -5146,6 +5149,8 @@ def process_locked(issue, where="local"):
             if CFG.get("ci_merge", True):                    # #74: CI decides, no local full suite; #302: no PR -> rc 4, never the local integrate.sh
                 rc, out = ci_integrate(n, wt, log, over, reviewed["sha"], since=started)           # #166: takes the lock itself, only around `gh pr merge`
                 kind["ci"] = rc == 6; kind["rc"] = rc
+                try: import journal_events; journal_events.on_ci(RUNS, n, rc)      # #2895: the CI result of this round in the factory journal
+                except Exception: pass
                 return rc, out
             with FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
                 rc, out = run([BASH, "tools/integrate.sh", branch_of(n), BRANCH], cwd=ROOT,
@@ -5226,6 +5231,8 @@ def process_locked(issue, where="local"):
         starts.end_run(n)                       # #1425
         stat(n, lane, "ended")
         if find_pr_merged(n, started) or isinstance(e, EndedMerged):   # #1343: GitHub closed it at merge (#1841: or the worker's DONE names the merged PR) (`Fixes #n`): the same LIVE gate as the DONE step
+            try: import journal_events; journal_events.on_merged(RUNS, n, "github")      # #2895: a merge GitHub did itself is a merge in the factory journal too
+            except Exception: pass
             if not finish_issue(n, f"Merged to {BRANCH} (issue closed by GitHub at merge), {deploy_text(log)}.{merged_proof(n)}", live=live_proof_retry()):
                 log_line(f"#{n}: merged but not closed (no LIVE line, the live check failed, or it could not run: alarmed)")
         set_labels(n, remove=["in-progress"])

@@ -49,6 +49,12 @@ def _journal_state():
     E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
     assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
     E.record_workers(RUNS, NOW, [7001], {7001}); E.record_lanes(RUNS, NOW, [7001]); E.on_stat(RUNS, 7001, "pack", "start", {})                      # and the writers keep it
+def _journal_newest():
+    _sub("newest.json", "journal"); J = m("factory_journal"); assert J.newest_ts(RUNS) == 1800000000.5; J.append(source="runner", event="x", ts=1800000001, runs=RUNS)      # #2895: the newest-event time
+def _journal_trim():
+    _sub("trim.json", "journal"); J = m("factory_journal"); assert J.info(RUNS)["last_trim"]["files"] == 2; J.append(source="runner", event="x", runs=RUNS)      # #2895: the last trim note
+def _journal_merges():
+    M = m("journal_merges"); assert M.tick(RUNS, NOW + 1, lambda *a: (1, "no network")) == 0      # #2895: the old shape (at + backfilled) is read: within 10 min no GitHub read happens
 def _read_json(name): return lambda: m("runner")._read_json(name)
 
 def _sub(name, sub):
@@ -257,6 +263,7 @@ STATE_FILES = {
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
     "journal_state.json": _journal_state,
+    "journal_merges.json": _journal_merges, "newest.json": _journal_newest, "trim.json": _journal_trim,
     "pc_mem.jsonl": _pc_mem,
 }
 

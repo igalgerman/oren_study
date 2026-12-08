@@ -1055,3 +1055,9 @@ OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 failed rc=1: 'HTTP 403 rat
 assert "token present" in OQ.app_why() and "rate limit" in OQ.app_why()
 OQ.LOG.write_text("2026-12-06 20:53:00 post_app #2620 ok\n", encoding="utf-8"); assert "did not fail" in OQ.app_why(); OQ.LOG = _l
 print("ok owner_q #2634 local chat gate + alarm reason")
+# #2895: owner questions and answers are events of the factory journal (window + key + a count, never the text)
+import factory_journal as _J
+_q = _J.read(event="owner_question", runs=R.RUNS); _a = _J.read(event="owner_answer", runs=R.RUNS)
+assert _q and all(set(e["detail"]) <= {"window", "key"} for e in _q), _q
+assert _a and all(e["detail"].get("count", 0) >= 1 for e in _a) and "Cloudflare" not in json.dumps(_J.read(runs=R.RUNS)), _a
+print("ok owner_q #2895 journal events")
