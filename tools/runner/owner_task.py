@@ -160,9 +160,18 @@ def panel_rows(workers):
 # ---- #2654 part 2: the wiring. Pure functions on data the watchdog already reads (gh cache, usage.json, usage_hist, usage_by_entity, herdr terminals).
 def _names(i): return {l.get("name") if isinstance(l, dict) else l for l in (i.get("labels") or [])}
 
+def _reported(issue):
+    """#2887: the last RESULT:/QUESTION: line in the cached comments is 'RESULT: DONE' (the final report is posted before it, so the tab may close)."""
+    import trust      # only the owner login and the App bot may write a control line (#800): anyone can comment on the public repo
+    last = None
+    for c in trust.only(issue.get("comments") or []):
+        for ln in str((c or {}).get("body") or "").splitlines():
+            if re.match(r"\s*(RESULT|QUESTION):", ln): last = ln.strip()
+    return bool(last and re.match(r"RESULT:\s*DONE\b", last))
+
 def workers_of(gh):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
-    state: running | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
+    state: running | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
     gh = gh or {}; out = []
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
         ls = _names(i)
@@ -173,16 +182,17 @@ def workers_of(gh):
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
         st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
+        if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         out.append({"issue": n, "where": "cloud" if "cloud" in ls else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
 def reconcile(workers, terminals, now, idle_s=IDLE_S):
     """Alarms for the workers that are not moving: parked (issue waits), stale (local, the herdr tab is gone), idle (tab idle over idle_s).
-    terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed."""
+    terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
     out = []
     for w in workers:
-        if w["state"] in ("merged", "closed"): continue
+        if w["state"] in ("merged", "closed", "reported"): continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") != "local" or terminals is None: continue
@@ -276,9 +286,34 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
+_OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged"}
+def close_finished(workers, terminals, close, hc, now, logpath=None):
+    """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
+    gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and
+    PR-open workers keep the tab; terminals None (herdr unknown) = nothing. close(cmd)->rc. -> the issues closed."""
+    out = []
+    for w in workers:
+        n = w["issue"]
+        if w.get("where") == "cloud" or w["state"] not in _OUTCOME or term_name(n) not in (terminals or {}): continue
+        for c in close_cmds(hc, n): close(c)
+        write_log(log_line("-", now, "owner worker", "local", n, w.get("pr"), _OUTCOME[w["state"]]), logpath)
+        out.append(n)
+    return out
+
 def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
     return [hc, "send", term_name(issue), text]
+
+def move(running, new, hc, run, comment):
+    """#2916: a part of the running worker's task moved to a new issue: tell the worker to drop it, link both issues.
+    run(cmd)->rc, comment(issue, text). The worker must be told first; if hc send fails nothing is linked. -> (rc, one line)"""
+    if running == new: return 2, "refused: the two issues are the same"
+    msg = f"Drop the part that moved to #{new}: do not build it here (#{new} does it). Keep only the rest of #{running}."
+    rc = run(follow_up_cmd(hc, running, msg))
+    if rc != 0: return 2, f"hc send failed rc={rc}: the worker of #{running} was not told, nothing linked"
+    comment(running, f"Moved a part of this task (#{running}) to #{new}; the worker was told to drop it.")
+    comment(new, f"This issue (#{new}) got a part moved here from the running owner worker of #{running}; that worker was told to drop this part.")
+    return 0, f"#{running} worker told to drop; #{running} and #{new} linked"
 
 def wait_visible(issue, ls, clock=time.time, sleep=time.sleep):
     """True when `ls()` (the text of `hc ls`) lists the worker's tab within TAB_SECONDS."""
@@ -337,7 +372,8 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
 
 def main(argv=None):
     """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
-    owner_task.py follow-up <issue> <text>   (sends a message to the running worker's tab)
+    owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
+    owner_task.py move <running-issue> <new-issue>   (#2916: the running worker drops that part; both issues linked)
     owner_task.py usage [--day|--week]   (no flag = today)"""
     import argparse
     a = list(sys.argv[1:] if argv is None else argv)
@@ -346,9 +382,20 @@ def main(argv=None):
         since = time.strftime("%Y-%m-%d 00:00") if "--week" not in a else time.strftime("%Y-%m-%d 00:00", time.localtime(time.time() - 6 * 86400))
         print(usage_text(usage(rows, since))); return 0
     if a and a[0] == "follow-up" and len(a) >= 3:
+        if "--same-task" not in a:   # #2881: new work piled on a running worker led to two builds; new work gets its own issue
+            print("refused: a follow-up must clarify the SAME task (add --same-task). New work = a new issue (owner_task.py start)."); return 2
+        dry = "--dry" in a
+        text = " ".join(x for x in a[2:] if x not in ("--same-task", "--dry"))
+        if dry: print("would send:", text); return 0
         import runner as R
-        rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], " ".join(a[2:])), timeout=30)[0]
+        rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]
         print("sent" if rc == 0 else f"hc send failed rc={rc}"); return 0 if rc == 0 else 2
+    if a and a[0] == "move":      # #2916
+        if len(a) != 3 or not all(x.isdigit() for x in a[1:]): print("usage: owner_task.py move <running-issue> <new-issue>"); return 2
+        import runner as R
+        rc, line = move(int(a[1]), int(a[2]), os.environ.get("HC", "hc"), lambda c: R.run(c, timeout=30)[0],
+                        lambda n, t: R.gh("issue", "comment", str(n), "--body", t))
+        print(line); return rc
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")

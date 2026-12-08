@@ -358,3 +358,14 @@ A.PUSH = lambda text: tg.append(text) or 1
 assert A.owner_note(100 * 3600 + 60) is True and len(tg) == 3
 OQ.post = _orig_post
 print("ok 899")
+
+# ---------- #2954: owner_note + fallback also run while the gh reads fail (no early return before them) ----------
+A.STATE = tmp / "ai_observer.2954.json"; starts.clear(); A.LAUNCH = LAUNCH()
+GHFAIL = lambda *a: (1, "boom")
+A.relay(told.append, lambda s: None, t0, gh=GHFAIL, api=API([]))
+assert len(starts) == 1 and starts[0]["name"] == "cloud-observer", starts          # issue list failed: fallback still started
+A.STATE = tmp / "ai_observer.2954b.json"; starts.clear()
+APIFAIL = lambda cmd: (1, "boom")
+A.relay(told.append, lambda s: None, t0, gh=lambda *a: (0, '[{"number": 5}]'), api=APIFAIL)
+assert len(starts) == 1, starts                                                    # comments read failed: fallback still started
+print("ok #2954 fallback runs while gh reads fail")

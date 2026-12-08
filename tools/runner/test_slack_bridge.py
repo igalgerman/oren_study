@@ -823,4 +823,26 @@ B.watch(NOW + 1000, {**old0, **hb(1000)}, st, alarm=w.alarm, restart=w.restart, 
 B.watch(NOW + 1900, {**old0, **hb(1900)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT0 + 30); assert w.restarts == 2, "30 min passed: the waiting commit restarts it once"
 B.watch(NOW + 1960, {**old0, **hb(1960)}, st, alarm=w.alarm, restart=w.restart, code_ts=CT0 + 30); assert w.restarts == 2
 print("ok #2270 bridge code restart throttle")
+# ---- #2801: every dropped answer/correct names a reason word (log + sender result), never the text ----
+def drop_case(item, setup=None):
+    b, out, clk = mkv(); lg = []; b.outlog = lg.append; b.reply = lambda ch, th, t: out.posted.append((ch, t))
+    b.roy["k1"] = {"channel": "C0DOTCH", "ts": "1.5", "at": 1000.0, "sent": True, "answered": False, "alarmed": False, "msg": "m"}
+    if setup: setup(b)
+    n = len(out.posted); r = b.outbox({"by": "inspector", "rid": "d1", **item}); return r, results["d1"], lg, len(out.posted) - n
+for nm, item, setup, word in [
+    ("unknown id", {"op": "answer", "id": "nope", "verdict": "ok", "reason": "x"}, None, "unknown-id"),
+    ("refused request", {"op": "answer", "id": "k1", "verdict": "ok", "reason": "x"}, lambda b: b.roy["k1"].update(prescreen=True), "prescreen"),
+    ("bad verdict", {"op": "answer", "id": "k1", "verdict": "maybe", "reason": "x"}, None, "bad-verdict"),
+    ("same answer again", {"op": "answer", "id": "k1", "verdict": "no", "reason": "x"}, lambda b: b.answer("k1", "no", "x"), "duplicate"),
+    ("correct unknown id", {"op": "correct", "id": "nope", "text": "x"}, None, "unknown-id"),
+    ("correct without refusal", {"op": "correct", "id": "k1", "text": "x"}, None, "not-refused"),
+    ("correct without reply", {"op": "correct", "id": "k1", "text": "x"}, lambda b: (b.roy["k1"].update(prescreen=True), setattr(b, "reply", None)), "no-reply"),
+]:
+    r, res, lg, posted = drop_case(item, setup)
+    assert r == "dropped" and posted == 0, f"#2801 {nm}: dropped, nothing posted"
+    assert res["status"] == "DROPPED" and res["rule"] == word and word in res["why"], f"#2801 {nm}: the sender's result names '{word}'"
+    assert any(l.startswith("out ") and " dropped" in l and l.endswith(f"rule={word}") for l in lg), f"#2801 {nm}: the log line has rule={word}"
+r, res, lg, posted = drop_case({"op": "correct", "id": "k1", "text": "x"}, lambda b: (b.roy["k1"].update(prescreen=True), setattr(b, "reply", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))))
+assert r == "dropped" and res["rule"] == "post-failed", "#2801 a failed correction post names post-failed"
+print("ok #2801 dropped answers name a reason")
 print("OK slack_bridge")

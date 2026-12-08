@@ -1,11 +1,17 @@
 """board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/factory-board/test_board.py"""
-import json, os, shutil, subprocess, sys, tempfile, time, unittest
+import atexit, json, os, shutil, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
 os.environ.setdefault("OREN_TEST", "1")
 import board as B
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
+
+_TMPS = []
+_mkdtemp = tempfile.mkdtemp
+def _tracked_mkdtemp(*a, **k): d = _mkdtemp(*a, **k); _TMPS.append(d); return d
+tempfile.mkdtemp = _tracked_mkdtemp   # #2891: every temp folder of these tests is removed at exit
+atexit.register(lambda: [shutil.rmtree(d, True) for d in _TMPS])
 
 NOW = 1_800_000_000
 REAL_THRESHOLD, B.CREDIT_UNUSED_USD = B.CREDIT_UNUSED_USD, 10 ** 9   # #2866: the fixtures read the repo's own credit config (200 unused): only the CREDIT UNUSED tests set the real threshold
@@ -494,11 +500,20 @@ class Install(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0); self.assertFalse((home / "mods").exists())
 
     def test_falls_back_past_broken_python3(self):
-        home, e = self.env(broken_first=True)
-        # broken python3/python first; a working one must be found further on (py -3 or none): either installs or stops untouched
+        # broken python3 first, a working python further on, no override: must install with the working one
+        home, e = self.env(broken_first=False)
+        bindir = Path(tempfile.mkdtemp())
+        (bindir / "python3").write_text("#!/bin/sh\nexit 126\n"); (bindir / "python3").chmod(0o755)
+        (bindir / "python").symlink_to(sys.executable)
+        e["PATH"] = str(bindir) + os.pathsep + e["PATH"]; e.pop("BOARD_PYTHON", None)
+        r = self.run_sh(e); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("factory-board", (home / "layouts" / "factory.json").read_text())
+
+    def test_space_in_board_python_hints_at_py3(self):
+        home, e = self.env(BOARD_PYTHON="/no such dir/python")
         r = self.run_sh(e)
-        if r.returncode == 0: self.assertIn("factory-board", (home / "layouts" / "factory.json").read_text())
-        else: self.assertFalse((home / "mods").exists())
+        self.assertNotEqual(r.returncode, 0); self.assertIn("py -3", r.stderr); self.assertIn("space", r.stderr)
+        self.assertFalse((home / "mods").exists())
 
 class Credit(unittest.TestCase):
     """#1464: the API credit block of board.json."""

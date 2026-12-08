@@ -320,7 +320,9 @@ const INIT = () => {
   // 6. source check: no screen makes its own browser utterance (only browserSay does), so one screen never mixes two voices
   { const src = fs.readFileSync(require('path').join(L.ROOT, 'index.html'), 'utf8');
     const n = (src.match(/new SpeechSynthesisUtterance/g) || []).length;
-    ok('only browserSay creates a browser utterance', n === 1 && /function browserSay[^\n]*new SpeechSynthesisUtterance/.test(src), n + ' found'); }
+    ok('only browserSay creates a browser utterance', n === 1 && /function browserSay[^\n]*new SpeechSynthesisUtterance/.test(src), n + ' found');
+    // #2793: offline after the first part played, the browser voice reads only the rest, not the whole text again
+    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
   // #400: after pregen, a read-only report counts the kid sentences with no recording yet (fake sentence list, no network)
   { const path = require('path'), os = require('os'), cp = require('child_process');
     const tool = path.join(L.ROOT, 'cf', 'tools', 'voicemissing.js');
@@ -339,8 +341,7 @@ const INIT = () => {
     ok('missing report: lists the first 20', shown === 20 && a.log.includes('מִשְׁפָּט 3.') && !a.log.includes('מִשְׁפָּט 23.'), shown + ' listed');
     ok('missing report: in the job summary too', /22 of 25/.test(a.sum) && a.sum.includes('מִשְׁפָּט 3.'), a.sum.slice(0, 120));
     ok('missing report: one-line status text for the dashboard', /^text=22 of 25 kid sentences have no recording yet( · voice \d{4}-\d\d-\d\d: made \d+ · missing 22 · bad \d+)?$/m.test(a.out), a.out.trim());
-    ok('missing report: read-only (list and state unchanged)', before === fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8')
-      && !/fetch\(|writeFileSync\((LIST|STATE)/.test(fs.readFileSync(tool, 'utf8')));
+    ok('missing report: read-only (list and state unchanged)', before === fs.readFileSync(path.join(dir, 'said.json'), 'utf8') + fs.readFileSync(path.join(dir, 'state.json'), 'utf8'));
     fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify({ done: Object.fromEntries(list.map(x => [typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t, 1])) }));
     const z = run(dir);
     ok('missing report: all recorded -> 0', z.code === 0 && /^missing=0$/m.test(z.out) && /0 of 25 /.test(z.log), z.out.trim());

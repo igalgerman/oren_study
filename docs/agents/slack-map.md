@@ -26,7 +26,7 @@ Neutral text only: no ids, names or play data here. Bridge rules: `slack-bridge.
 - The whole dot protocol on one page (ACK, ETA, nudge, read-back, numbered parts): `dot-protocol.md` (#2076).
 - Dot to factory: `ROY REQUEST <id> <text>` (top level in `factory-from-dot`, the dot's id only). Answer in the same thread: `FACTORY OK <id>` / `FACTORY NO <id> <reason>` (also `FACTORY ACK <id> <text>` / `FACTORY INFO <id> <text>`, #1905).
 - Factory to dot: `FACTORY TASK|CONFIRM|RULE ...` top level in `factory-to-dot`; the dot answers `ROY ACK|NACK` (#1903), results `ROY RESULT|NEED dt-<id> <text>`.
-- Approval through the dot: `ROY APPROVE <key> "<quote>"`, then `FACTORY CONFIRM`; hard stops also need the owner's own thumbs-up.
+- Approval through the dot: `ROY APPROVE <key> "<quote>"` (class A counts at once, #2865); hard stops also need the owner's own thumbs-up.
 
 ## The 12 end-to-end cases (#1906)
 Script: `python3 tools/runner/slack_e2e.py` (fakes only; writes `reports/slack-e2e.md`, PASS/FAIL/PENDING per case with timings). Test: `tools/runner/test_slack_e2e.py`. PENDING = waits for a PR not on main yet; never counted as PASS.

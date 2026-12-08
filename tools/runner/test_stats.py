@@ -68,8 +68,24 @@ f = Path(os.environ["RUNNER_RUNS"]) / "m.jsonl"
 assert len(S.record_merges(prs, NOW2, path=f)) == 2 and len(S.record_merges(prs, NOW2, path=f)) == 0 and len(S.read_events(f)) == 2   # file: never twice
 assert S.backfill(apply=False, run=lambda: "[]").startswith("backfill 7 days: 0")
 base = S.finish_rate(EV, NOW2)
-assert base == (1, 1) and S.finish_rate(EV + new, NOW2) == base                          # runner-finished rate unchanged by auto/hand events
-assert S.finish_rate(EV + [ev(100, "start", NOW2 - 5000), dict(new[0])], NOW2) == (1, 2)
+assert base == (1, 1) and S.finish_rate(EV + new, NOW2) == base                          # #2829: a merge by auto adds no start: same
+assert S.finish_rate(EV + [ev(100, "start", NOW2 - 5000), dict(new[0])], NOW2) == (2, 2)   # #2829: auto/hand merges count as finished
+assert S.finish_rate(EV + [ev(100, "start", NOW2 - 5000), dict(new[0])], NOW2, alone=True) == (1, 2)   # runner alone: second number
+assert S.finish_rate(EV + [ev(300, "start", NOW2 - 5000)], NOW2, gated={300}) == (1, 1)   # waiting only on an owner gate: not a miss
+assert S.finish_rate(EV + [ev(300, "start", NOW2 - 5000), ev(300, "merged", NOW2 - 10)], NOW2, gated={300}) == (2, 2)   # gated but merged: counted
 assert S.merged_by(EV + new, NOW2) == {"runner": 1, "auto": 1}
 assert S.report(EV + new, NOW2)
 print("test_stats #851 ok")
+# #2829: the watchdog alarm and the dashboard use the same stats.finish_rate; a PR waiting only on the owner leaves the denominator
+# the dashboard model and the watchdog alarm give the same (finished, started) for the same events and owner-wait PRs, and the waits are shown apart
+import dashboard as _D, watchdog as _W
+_ev = EV + [ev(300, "start", NOW2 - 5000), ev(301, "start", NOW2 - 4000), ev(301, "merged", NOW2 - 100)]
+_prs = [{"number": 5, "headRefName": "lane/300", "title": "x", "state": "OPEN", "headRefOid": "abc"}]
+_st = {"5": {"owner": "abc"}}
+assert _W.owner_wait_prs(_prs, _st) == {5}
+_fn = S.finish_numbers(_ev, NOW2, _prs, _st)
+assert (_fn["finished"], _fn["started"], _fn["waiting_owner"]) == (2, 2, 1), _fn      # 300 waits on the owner: out of started, shown apart
+assert S.finish_numbers(_ev, NOW2, _prs, {})["started"] == 3                           # head changed / no mark: it counts again
+_m = _D.model([], _prs, _ev, NOW2, owner_state=_st)["truth"]
+assert (_m["finished"], _m["started"], _m["waiting_owner"]) == (_fn["finished"], _fn["started"], _fn["waiting_owner"]), _m   # dashboard = alarm
+print("test_stats #2829 ok")

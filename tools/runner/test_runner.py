@@ -482,7 +482,7 @@ r.deploy_text = lambda log: "deployed ok https://x"
 assert r.deploy_main(None).startswith("deployed") and (_t / "deployed.sha").read_text() == "abc123"
 # #503: deploy_main never rebuilds + pushes to main (that push lost races -> BLOCKED); PRs carry the build, CI checks it
 _cmds = []
-r.run = lambda cmd, **kw: (_cmds.append(cmd), (1, "") if "diff" in cmd else (0, "def456" + chr(10)))[1]
+r.run = lambda cmd, **kw: (_cmds.append(cmd), (0, "def456" + chr(10)))[1]
 (_t / "deployed.sha").unlink()
 r.deploy_main(None)
 assert not any("push" in c for c in _cmds), _cmds
@@ -3070,7 +3070,7 @@ assert not r.gate_closed_wait("merge step failed: no open PR for issue #12") and
 assert not r.gate_closed_wait("CI red: tests") and not r.gate_closed_wait("")
 assert r.gate_wait_first(990210, "abc") and not r.gate_wait_first(990210, "abc") and r.gate_wait_first(990210, "def") and not r.gate_wait_first(990210, "def")
 _pl = _src.split("except Blocked as e:", 1)[1].split("except Exception as e:", 1)[0]
-assert _pl.index("gate_closed_wait") < _pl.index("block(n, str(e), log)")   # the wait check comes before block() (STUCK relay)
+assert _pl.index("gate_closed_wait") < _pl.index("block(n, why_, log)")   # the wait check comes before block() (STUCK relay)
 print("ok gate-closed wait (#2105)")
 
 # #2185: every pass step that reads GitHub is skipped (not a crash) when the read is refused; a ready issue that needs no read still starts
@@ -3153,3 +3153,35 @@ finally:
     import shutil as _sh2; _sh2.rmtree(r.RUNS / "2591", ignore_errors=True)   # its run.log names the repo: test_repos scans tools/runner
 assert _r1.startswith("RETRY") and ("reload", True) in _did and _r2.startswith("BLOCKED") and _did.count("block") == 1, (_r1, _r2, _did)
 print("ok #2591 mismatch: one full reload + retry, then blocked")
+
+# #2943: review PASS on A, main merged into the PR twice (B, then the runner's C), then merge: the review carries, merged (not 'gh pr merge failed')
+def _t2943(with_review, moved="main"):
+    import review_log, tempfile, pathlib
+    runs = pathlib.Path(tempfile.mkdtemp()); A, B, C = "a" * 40, "b" * 40, "c" * 40
+    if with_review: review_log.record(77, A, "opus", "medium", "review", "pass", runs=runs)
+    head = {"v": B}; st = {"merged": False}
+    def g(*a, **k):
+        if a[:2] == ("pr", "view") and "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % head["v"]
+        if a[:2] == ("pr", "view"): return 0, '{"state":"%s","mergeable":"MERGEABLE"}' % ("MERGED" if st["merged"] else "OPEN")
+        if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
+        if a[:2] == ("pr", "merge") and "--auto" not in a: st["merged"] = True; return 0, ""
+        return 1, "no"
+    def mech(pr, br, log=None):
+        head["v"] = C; review_log.carry(pr, B, C, runs); return 0, "", C           # like the real one: carries from the head it saw
+    def block(pr, log=None, repo=None, sha=""):
+        return "" if review_log.opus_pass(pr, sha, runs) else r.MODEL_GATE_REFUSAL + ": the Opus approver must approve it first (#2644)"
+    def wait(pr, sha, log=None, update=None):
+        if not review_log.opus_pass(pr, sha, runs): raise r.MergeOkWaiting("approver asked", pr=pr, sha=sha, model=True)
+    names = ["gh", "run", "mech_update", "merge_block", "merge_ok_wait", "head_moved", "RUNS"]
+    saved = {k: getattr(r, k) for k in names}; sp, ss = r.remote.pr_where, r.time.sleep
+    r.gh, r.run, r.mech_update, r.merge_block, r.merge_ok_wait, r.head_moved, r.RUNS = g, (lambda *a, **k: (0, "")), mech, block, wait, (lambda *a: moved), runs
+    r.remote.pr_where, r.time.sleep = (lambda n, run=None, state="open", repo=None: (77, "lane/77", r.REPO)), (lambda s: None)
+    try: return r.ci_integrate(77, "wt", None, None, A)
+    except r.MergeOkWaiting as e: return "WAIT", str(e)
+    finally:
+        for k, v in saved.items(): setattr(r, k, v)
+        r.remote.pr_where, r.time.sleep = sp, ss
+_t = _t2943(True); assert _t[0] == 0, _t
+_t = _t2943(False); assert _t[0] == "WAIT", _t                                       # no review at all: the approver is started, never 'gh pr merge failed'
+_t = _t2943(True, "code"); assert _t[0] == "WAIT", _t                                 # review on A, a worker code commit B, mech merge C: never merged without a review of the code
+print("ok #2943 review carries over two main merges; a gate refusal starts the approver")

@@ -163,6 +163,17 @@ JV.tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=
 assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
 assert JV.tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
 
+# ---- #2910 a refused push logs the server's reason (short error text), never the payload or the key; text of 2-unit characters is cut like the console counts
+import console_mirror as CM
+logged = []; _lg = CM.log; CM.log = logged.append
+try:
+    reset(); ev(400, task=12)
+    refuse = lambda method, url, key, body=None: (400, {"error": "bad request", "echo": "SECRETPAYLOAD"})
+    assert JV.tick(now=NOW + 9000, c=CONF, http=refuse, runs=TMP, model=model(), model_at=NOW, windows={}) is True
+finally: CM.log = _lg
+assert any("HTTP 400: bad request" in l for l in logged) and not any("SECRETPAYLOAD" in l or "pk" == l for l in logged), logged
+assert len(JV._cut("\U0001F512" * 80, 80)) == 40 and JV._cut("abc", 80) == "abc", "cut counts UTF-16 units"
+
 # ---- 7. END TO END: one real stall (the REAL sos.tick) is in the pushed view: open, owner, action, resolution under ONE correlation id
 reset()
 from pathlib import Path
@@ -209,5 +220,14 @@ default = API(); os.remove(os.path.join(TMP, "journal_view.json"))
 assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 assert wd.index('step("console_now_tick"') < wd.index('step("journal_view_tick"'), "the view tick runs after console_now (it reads that tick's model)"
+
+# ---- #2895: 90 days of history in the store; the console still gets a small page (the last 24 h, inside the size limit and the 120-event page)
+reset()
+for d in range(90):
+    for k in range(40): J.append(runs=TMP, source="runner", event="work_started", task=d * 100 + k, ts=NOW - d * 86400 - k * 600 - 60, now=NOW - d * 86400 - k * 600 - 60)
+b = JV.build(TMP, NOW, None, None, {})
+assert b["store"]["state"] == "ok" and len(b["events"]) <= JV.MAX_EVENTS and all(e["t"] >= NOW - JV.WINDOW_S for e in b["events"]), "only the last 24 h reach the console, whatever the store holds"
+assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the page stays inside the console size limit with 90 days stored"
+assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the page is cut, the history is not)"
 
 print("ok test_journal_view")

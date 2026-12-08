@@ -22,9 +22,11 @@ try { const vs = JSON.parse(fs.readFileSync(path.join(DIR, '..', 'oren-voicechec
 const day = new Date().toISOString().slice(0, 10), made = st.day === day ? st.newToday || 0 : 0;
 const dline = `voice ${day}: made ${made} · missing ${miss.length} · bad ${bad}`;
 try { const f = path.join(DIR, 'daily.json'); let d = {}; try { d = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {} d[day] = { made, missing: miss.length, bad }; fs.writeFileSync(f, JSON.stringify(d)); } catch (e) {}
+/* #2942: said.json comes from the pregen cache; if pregen failed early it can be from an earlier run, so say its age in the summary */
+let age = ''; try { const h = (Date.now() - fs.statSync(LIST).mtimeMs) / 36e5; if (h > 24) age = `\n(sentence list is ${Math.round(h)} h old: pregen may have failed early)\n`; } catch (e) {}
 const line = `${miss.length} of ${L.length} kid sentences have no recording yet · ${dline}`;
 const top = miss.slice(0, SHOW).map((x, i) => `  ${i + 1}. ${txt(x)}`);
 console.log('voice missing: ' + line + (miss.length > SHOW ? ` (first ${SHOW}):` : miss.length ? ':' : ''));
 top.forEach(l => console.log(l));
-add(process.env.GITHUB_STEP_SUMMARY, `### Voice recordings\n${line}\n` + (top.length ? '\n' + miss.slice(0, SHOW).map((x, i) => `${i + 1}. ${txt(x)}`).join('\n') + '\n' : ''));
+add(process.env.GITHUB_STEP_SUMMARY, `### Voice recordings\n${line}\n` + age + (top.length ? '\n' + miss.slice(0, SHOW).map((x, i) => `${i + 1}. ${txt(x)}`).join('\n') + '\n' : ''));
 add(process.env.GITHUB_OUTPUT, `missing=${miss.length}\ntext=${line}\n`);

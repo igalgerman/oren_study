@@ -55,12 +55,23 @@ def paths_in(text): return {m.rstrip(".") for m in PATH.findall(text or "")}
 def already_blocked(body):
     return {int(n) for m in BLOCKED.findall(body or "") for n in re.findall(r"\d+", m)}
 
+STOP = {"owner", "task", "batch", "that", "this", "with", "from", "into", "the", "and", "for", "please", "make", "add", "fix"}
+def title_words(title): return {w for w in re.findall(r"[a-z\u0590-\u05ff]{4,}", (title or "").lower())} - STOP
+
+def title_overlap(title, open_issues):
+    """#2916: open issues whose title shares most significant words with `title` (at least 3 shared and 60 % of the shorter title)."""
+    mine = title_words(title); out = []
+    for i in open_issues:
+        o = title_words(i.get("title", "")); k = len(mine & o)
+        if mine and o and k >= 3 and k >= 0.6 * min(len(mine), len(o)): out.append(i["number"])
+    return sorted(out)
+
 def overlap_blockers(title, body, open_issues):
     """Open issues (dicts number/title/body) that name a file the new issue names (built outputs ignored), lowest number first.
     Returns [] when the new issue already has a `Blocked by` line."""
     if already_blocked(body): return []
     mine = paths_in(f"{title}\n{body}") - set(BUILT)
-    if not mine: return []
+    if not mine: return title_overlap(title, open_issues)       # #2916: no file named -> compare title words
     return sorted(i["number"] for i in open_issues if mine & (paths_in(f"{i.get('title','')}\n{i.get('body','')}") - set(BUILT)))
 
 def with_blocked_by(title, body, open_issues):

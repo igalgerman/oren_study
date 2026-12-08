@@ -17,6 +17,7 @@ class Out:
 def mk(sync=False):
     out = Out(); rep = Path(tempfile.mkdtemp(prefix="dotrep-"))
     br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=[KID], clock=lambda: now[0], api_topics=object(), post=out.post)
+    br.noise.hold_alarm = lambda t: False   # #2885: this test covers the alarm logic; the 3 h digest hold is tested in test_wake_rule_2885.py
     br.dot_channel = DCH; br.tiers = TI.Tiers(tempfile.mkdtemp(prefix="tiers-"), {"owner": OWNER, "dot": DOT}, alarm=out.alarms.append, clock=lambda: now[0])
     br.factory = DF.FactoryTasks(br.state.setdefault("factory", {}), br, reports=rep, clock=lambda: now[0], names=[KID], sync=sync)
     return br, out, rep
@@ -212,7 +213,7 @@ now[0] += 20 * 3600; br.factory.idle(); assert not noack(out) and len([p for p i
 br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
 cid = "ap-test02"; br.approvals.expect(cid, "A"); br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
 br.handle(msg(f'ROY APPROVE {cid} "ok"', ts="z.2")); assert acks_of(br)[cid]["state"] == "acked", "ROY APPROVE counts as the ack"
-assert br.approvals.s[cid]["state"] == "confirming", "APPROVE alone only starts the confirm step"
+assert br.approvals.s[cid]["state"] == "done", "#2865: a class A ROY APPROVE with a plain yes counts at once (no FACTORY CONFIRM step)"
 # a record saved before this change: approval already done, ack still 'sent' -> closed on the next tick, no repost, no alarm
 br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
 cid = "ap-test03"; br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
@@ -234,3 +235,11 @@ doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="u
 assert "FACTORY TASK" in doc and "never shell" in doc and "never auto-merged" in doc, "dot executor rule documented"
 for n, s in timings: print(f"timing: {n}: {s:.0f} s (fake clock)")
 print("test_dot_factory: OK")
+
+# ---- #2872 a refused (nacked) task raises no DOT TASK IDLE alarm ----
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "refuse me", "orchestrator")
+br.handle(msg(f"ROY NACK {tid} not now", ts="n.1"))
+now[0] += 31 * 60; br.factory.idle(); br.factory.idle()
+assert not any("DOT TASK IDLE" in s[1] for s in out.sent), "a nacked task is not idle"
+assert br.factory.open_tasks() == [], "a nacked task is not open"
+print("test_dot_factory #2872 OK")

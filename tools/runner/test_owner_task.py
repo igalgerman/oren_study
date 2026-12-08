@@ -196,6 +196,29 @@ assert calls["finish"] == 1 and calls["end"] == ["merged"] and calls["close"][-1
 RES = ["BLOCKED red"]; R.process({"number": 9006, "title": "t", "labels": ["owner-now"]})
 assert calls["end"][-1] == "reverted" and calls["finish"] == 2, calls
 print("ok")
+# #2887: a local worker that is finished closes its own tab (the runner never reaches `end` for no-PR tasks and skips `manual` issues)
+def _i(n, labels, state="OPEN", comments=()): return {"number": n, "state": state, "labels": [{"name": x} for x in labels], "comments": [{"body": b, "author": {"login": "oren-study-bot"}} for b in comments]}
+gh = {"open": [_i(8001, ["owner-worker", "manual"], comments=["working", "the report: x", "RESULT: DONE"]),       # no PR, reported done
+               _i(8002, ["owner-worker", "manual"], comments=["working"]),                                          # still working
+               _i(8003, ["owner-worker", "manual", "blocked"], comments=["RESULT: DONE", "QUESTION: which?"]),    # parked / waiting for the owner
+               _i(8004, ["owner-worker", "manual"], comments=["RESULT: DONE https://x/pull/4"])],                  # PR open: the runner ends it
+      "closed": [_i(8005, ["owner-worker", "manual"], "CLOSED"),                                                    # closed, no PR
+                 _i(8006, ["owner-worker", "manual"], "CLOSED")],                                                   # manual + merged PR
+      "prs": [{"number": 4, "headRefName": "lane/8004", "state": "OPEN", "body": ""}, {"number": 6, "headRefName": "lane/8006", "state": "MERGED", "body": ""}]}
+gh["open"].append(dict(_i(8007, ["owner-worker", "manual"], comments=["working"]), comments=[{"body": "RESULT: DONE", "author": {"login": "stranger"}}]))   # an untrusted RESULT: DONE
+ws = {w["issue"]: w for w in O.workers_of(gh)}
+assert ws[8007]["state"] == "running" and O.close_finished([ws[8007]], {"owner-task-8007": {}}, lambda c: 1/0, "hc", "t", None) == []      # keeps its tab
+assert [ws[k]["state"] for k in (8001, 8002, 8003, 8004, 8005, 8006)] == ["reported", "running", "parked", "running", "closed", "merged"], ws
+live = {O.term_name(k): {"status": "idle"} for k in ws}
+cl, lg4 = [], os.path.join(tempfile.mkdtemp(), "c.log")
+done = O.close_finished(list(ws.values()), live, lambda c: cl.append(c) or 0, "hc", "2026-12-07 23:50", lg4)
+assert done == [8001, 8005, 8006], done
+assert sorted({c[-1] for c in cl}) == ["owner-task-8001", "owner-task-8005", "owner-task-8006"] and all(c[1] in ("kill", "rm") for c in cl), cl
+assert [r["outcome"] for r in O.parse_log(open(lg4).read())] == ["done-no-pr", "closed", "merged"]
+cl.clear(); live2 = {k: v for k, v in live.items() if k not in ("owner-task-8001", "owner-task-8005", "owner-task-8006")}
+assert O.close_finished(list(ws.values()), live2, lambda c: cl.append(c) or 0, "hc", "t", lg4) == [] and not cl      # tab already gone: nothing again
+assert O.close_finished(list(ws.values()), None, lambda c: cl.append(c) or 0, "hc", "t", lg4) == [] and not cl       # herdr unknown: nothing
+assert O.reconcile([ws[8001]], live, 0) == []                                                                          # a reported worker is not an idle alarm
 # the watchdog step itself runs (the reviewer's NameError): stubbed herdr and alarm, temporary RUNS, owner_task.json is written
 import watchdog as W, startup, runner as RR
 W.windows = lambda: [{"name": "owner-task-9001", "state": "live", "status": "working"}]
@@ -212,3 +235,14 @@ _two = O.usage_text(O.usage([]), True) + " (today); " + O.usage_text(O.usage([])
 assert _two.count("owner workers") == 1, _two
 _run = O.usage([{"start": "2026-12-07 10:00", "end": "2026-12-07 11:30", "task": "1"}]); assert "1.5 h" in O.usage_text(_run), O.usage_text(_run)
 _open = O.usage([{"start": "2026-12-07 10:00", "end": "-", "task": "1"}]); assert "no hours data" in O.usage_text(_open), "a run still going has no hours yet"
+
+# #2916: move <running> <new>: the running worker is told to drop the part, both issues are linked
+sent, said = [], []
+rc, line = O.move(7001, 7002, hc="hc", run=lambda c: sent.append(c) or 0, comment=lambda n, t: said.append((n, t)))
+assert rc == 0 and sent == [["hc", "send", "owner-task-7001", sent[0][3]]] and "#7002" in sent[0][3] and "drop" in sent[0][3].lower(), sent
+assert {n for n, _ in said} == {7001, 7002} and all("#7001" in t and "#7002" in t for _, t in said), said
+rc, line = O.move(7001, 7001, "hc", lambda c: 0, lambda n, t: None); assert rc == 2        # same issue refused
+sent.clear(); rc, line = O.move(7001, 7002, "hc", lambda c: 1, lambda n, t: said.append((n, t)))
+assert rc == 2 and "failed" in line       # worker not told = not moved
+assert O.main(["move", "7001"]) == 2
+print("ok move")

@@ -54,19 +54,19 @@ ev2 = ev + [{"ts": now - 900, "issue": 1, "event": "review_pass"}, {"ts": now - 
             {"ts": now - 700, "issue": 2, "event": "start"}, {"ts": now - 600, "issue": 2, "event": "review_fix"}]
 log = "2026-11-26 07:00:00 #3: BLOCKED: integrate.sh exit 4\n2026-11-26 07:10:00 #4: BLOCKED: integrate.sh exit 4"
 m2 = D.model(issues, prs, ev2, now, log)
-assert (m2["truth"]["started"], m2["truth"]["by_runner"], m2["truth"]["fixes"], m2["truth"]["passes"]) == (2, 1, 1, 1), m2["truth"]
+assert (m2["truth"]["started"], m2["truth"]["finished"], m2["truth"]["fixes"], m2["truth"]["passes"]) == (2, 1, 1, 1), m2["truth"]
 assert m2["truth"]["stuck"] == [("integrate.sh exit 4", [3, 4])], m2["truth"]["stuck"]
 assert [(r["n"], r["step"]) for r in m2["running"]] == [(1, "deploying")], m2["running"]
 assert len(m2["hours"]) == 24 and m2["recent"][0]["n"] == 7
 t2 = D.text(m2)
-assert "Forecast (estimate" in t2 and "finished by itself 1 (50%)" in t2, t2
+assert "Forecast (estimate" in t2 and "merged 1 (50%; by the runner alone 1)" in t2, t2
 pg = D.page(m2)
 assert "ESTIMATE" in pg and "How the work really gets done" in pg and "Recently finished" in pg
 # #148: the finish-rate tile on the first screen, with the top stuck reasons from runner.log
 assert D.S.finish_rate(ev2, now) == (1, 2) and D.S.finish_rate([], now) == (0, 0)
 assert D.S.finish_rate(ev2 + [{"ts": now - 90000, "issue": 9, "event": "start"}], now) == (1, 2)      # older than 24 h: not counted
 first = pg.split("More details")[0]
-assert "1 of 2" in first and "runner finished on its own" in first and "integrate.sh exit 4 (2)" in first, first
+assert "1 of 2" in first and "started issues merged" in first and "integrate.sh exit 4 (2)" in first, first
 low = D.page(D.model(issues, prs, ev2 + [{"ts": now - 500, "issue": 5, "event": "start"}], now, log))     # 1 of 3: under 50%
 assert re.search(r'<div class="card attn"><div class="big">1 of 3</div>', low)
 print("ok dashboard v2")
@@ -152,6 +152,17 @@ vs = [{"context": "tests", "state": "success", "description": "green"},
       {"context": "voice-missing", "state": "success", "description": "22 of 3400 kid sentences have no recording yet"}]
 assert D.voice_missing(vs) == {"n": 22, "text": "22 of 3400 kid sentences have no recording yet"}, D.voice_missing(vs)
 assert D.voice_missing([{"context": "tests", "description": "x"}]) is None and D.voice_missing([]) is None
+# #2942: gather reads the deployments list once; ci_deploys and ci_voice reuse it (no second list call)
+_calls = []; _r0 = D.R.run
+def _fake(cmd, **k):
+    c = " ".join(cmd); _calls.append(c)
+    if "deployments?" in c: return 0, '[{"sha":"s1","statuses_url":"https://x/s1"}]'
+    if "commits/s1/statuses" in c: return 0, '[{"context":"voice-missing","description":"5 of 9 kid sentences have no recording yet"}]'
+    return 0, '{"state":"success","created_at":"2026-01-01T00:00:00Z","environment_url":"u"}'
+D.R.run = _fake
+_deps = D.deployments(); _ev = D.ci_deploys(deps=_deps); _v = D.ci_voice(deps=_deps)
+D.R.run = _r0
+assert sum("deployments?" in c for c in _calls) == 1 and len(_ev) == 1 and _v["n"] == 5, (_calls, _ev, _v)
 mv = D.model(issues, prs, ev, now); mv["voice"] = D.voice_missing(vs)
 assert "Voice: 22 of 3400 kid sentences have no recording yet (first 20 in the deploy log)" in D.text(mv)
 hc = D._health_card(mv)
@@ -181,7 +192,7 @@ cprs = prs + [{"number": 61, "state": "MERGED", "mergedAt": "2026-11-26T07:20:00
               {"number": 62, "state": "MERGED", "mergedAt": "2026-11-26T07:40:00Z", "headRefName": "lane/60", "title": "canary", "body": ""}]
 cev = ev2 + [{"ts": now - 2400, "issue": 60, "event": "start"}, {"ts": now - 1200, "issue": 60, "event": "merged"}]
 mc = D.model(ci, cprs, cev, now, log)
-assert (mc["truth"]["started"], mc["truth"]["by_runner"], mc["truth"]["canary"]) == (2, 1, 2), mc["truth"]
+assert (mc["truth"]["started"], mc["truth"]["finished"], mc["truth"]["canary"]) == (2, 1, 2), mc["truth"]
 assert mc["merged_24h"] == 1, "the canary PRs are not in the merged count either"
 assert "canary PRs merged 2 (not counted above)" in D.text(mc), D.text(mc)
 assert "2</b> canary pull requests" in D.page(mc)

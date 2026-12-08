@@ -296,20 +296,23 @@ assert not dwl([C("Runner: started (pack lane)", mins(5)), C("Runner: cloud star
 assert not dwl([C("Runner: started (pack lane)", mins(25))])                                   # silent 25 min: stale
 assert dwl([C("Runner: started (pack lane)", mins(25)), C("STATUS: working", mins(10))])      # a comment 10 min ago: live
 assert dwl([C("Runner: started (pack lane)", mins(15))])
+# #2833: the dead-session requeue comment must not keep the issue held as live
+assert not dwl([C("Runner: started (pack lane)", mins(50)), C("Runner: the cloud session https://x showed no sign of life for 45 min (no comment, commit, branch or status change); back in the queue.", mins(1))])
 # fresh claude/* branch without a PR -> no start; a free issue starts; the skip is counted for the dashboard
 probe = lambda n: {800: "branch claude/github-issue-800-x has a commit in the last 2 h"}.get(n, "")
 recs = []; logs = []
 got = r.hold_fresh([I(800, ["ready-for-agent"]), I(801, ["ready-for-agent"])], probe, logs.append, lambda n, w: recs.append((n, w)))
 assert [c["number"] for c in got] == [801] and recs == [(800, "skipped start")] and "#800: not started" in logs[0], (got, recs, logs)
 # the real probe: fresh branch via fake gh, an open PR / stored resume is never held
-_bd, _ll, _rl = remote.branch_dates, remote.live_session, r.resume_lookup
+_bd, _ll, _rl, _op = remote.branch_dates, remote.live_session, r.resume_lookup, r.overlap_probe
+r.overlap_probe = lambda n: ""   # #2881: no real gh
 remote.branch_dates = lambda n, run=None: [(f"claude/github-issue-{n}-q", ago(0.5))] if n == 810 else []
 remote.live_session = lambda n, run=None, now=None: n == 811
 r.resume_lookup = lambda n: {"pr": 1} if n == 812 else None
 try:
     assert "claude/github-issue-810-q" in r.fresh_probe(810, NOW) and "cloud session" in r.fresh_probe(811, NOW)
     assert r.fresh_probe(812, NOW) == "" and r.fresh_probe(813, NOW) == ""
-finally: remote.branch_dates, remote.live_session, r.resume_lookup = _bd, _ll, _rl
+finally: remote.branch_dates, remote.live_session, r.resume_lookup, r.overlap_probe = _bd, _ll, _rl, _op
 # two open PRs for one issue: the PASS (or else the older) is kept, the other drafted with one comment, nothing closed
 def P(n, created, verdict="", draft=False, body=None):
     return {"number": n, "isDraft": draft, "createdAt": created, "body": body or f"Fixes #{n % 100 + 600}", "commits": [{"committedDate": "2026-11-28T09:00:00Z"}],

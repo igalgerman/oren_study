@@ -37,6 +37,14 @@ def _scrub(t):
     try:
         import scrub; return scrub.scrub(t)
     except Exception: return t
+def _cut(t, n):
+    """#2910 the first characters of t that take at most n UTF-16 units: the console counts like JavaScript (a character outside the BMP is 2 units), Python's [:n] counts code points."""
+    out, used = [], 0
+    for ch in str(t):
+        u = 2 if ord(ch) > 0xFFFF else 1
+        if used + u > n: break
+        out.append(ch); used += u
+    return "".join(out)
 def _num(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 def _event(e):
@@ -44,7 +52,7 @@ def _event(e):
     o = {"t": e["ts"], "s": e.get("source", ""), "v": e.get("severity", ""), "e": e.get("event", ""), "c": e.get("correlation_id", "")}
     if e.get("worker") is not None: o["w"] = e["worker"]
     if e.get("task") is not None: o["k"] = e["task"]
-    if d: o["d"] = _scrub(" ".join(f"{k}={v}" for k, v in d.items()))[:100]
+    if d: o["d"] = _cut(_scrub(" ".join(f"{k}={v}" for k, v in d.items())), 100)
     return o
 
 def _next_hour(now, hour):
@@ -65,7 +73,7 @@ def _windows(now, w):
         until = int(until) if until is not None else None
         if until is None or until > now:
             n = ov["mode"] if ov["mode"] != "lanes" else f"lanes {ov.get('n')}"
-            out.append({"what": "mode", "state": "ok", "name": str(n)[:30], "until": until})
+            out.append({"what": "mode", "state": "ok", "name": _cut(n, 30), "until": until})
     if w.get("frozen") is True: out.append({"what": "frozen", "state": "ok"})
     return out
 
@@ -78,11 +86,11 @@ def _forecast(now, model, model_at, windows):
     rows = [r for r in (model.get("rows") or []) if isinstance(r, dict) and r.get("state") in SHOWN]
     for r in rows[:MAX_FORECAST]:
         v = plan.get(str(r["n"]), plan.get(r["n"]))
-        it = {"n": r["n"], "t": _scrub(str(r.get("title") or ""))[:80], "p": r.get("prio") or "-", "st": r["state"],
+        it = {"n": r["n"], "t": _cut(_scrub(str(r.get("title") or "")), 80), "p": r.get("prio") or "-", "st": r["state"],
               "blockers": [b for b in (r.get("blockers") or []) if isinstance(b, int)][:5], "eta": None, "in24": False}
         if isinstance(v, (list, tuple)) and len(v) == 2 and all(_num(x) is not None for x in v):
             it["eta"] = {"lo": int(v[0]), "hi": int(v[1])}; it["in24"] = v[0] <= now + WINDOW_S
-        else: it["why"] = (v if isinstance(v, str) and v else "no estimate")[:60]       # never an empty reason (the console refuses it)
+        else: it["why"] = _cut(v if isinstance(v, str) and v else "no estimate", 60)       # never an empty reason (the console refuses it)
         f["items"].append(it)
     f["more"] = max(0, len(rows) - MAX_FORECAST)
     return f
@@ -105,12 +113,12 @@ def _incident(every):
 
 def build(runs, now, model, model_at, windows):
     """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""
-    every = J.read(runs=runs)                           # one local file read; an event may be stamped earlier than the one written before it (an incident closed at its last alarm time)
-    if not every: st = {"state": "unknown", "newest_age_s": None}
+    newest = J.newest_ts(runs)                          # #2895: the store holds 90 days in rotated files; the console gets ONLY the last 24 h (one small page) and the newest event time
+    if newest is None: st = {"state": "unknown", "newest_age_s": None}
     else:
-        age = max(0, int(now - max(e["ts"] for e in every)))
+        age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    evs = sorted((e for e in every if e["ts"] >= now - WINDOW_S), key=lambda e: e["ts"])[-MAX_EVENTS:]
+    evs = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])[-MAX_EVENTS:]
     st["n"] = len(evs)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
@@ -180,12 +188,17 @@ def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, wi
         since = now - st.get("at", 0)
         if dg == st.get("digest") and since < PUSH_EVERY_S: return False
         if dg != st.get("digest") and since < MIN_GAP_S: return False                  # changed, but pushed less than 5 min ago: the next tick after the gap
-        code, _ = CS.post(c, body, http)
-        if code != 200: CM.log(f"journal: not pushed (HTTP {code}); retried next tick"); return True
+        code, data = CS.post(c, body, http)
+        if code != 200: CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
         _save(runs, {"digest": dg, "at": now, "bytes": _size(body["state"])})
         return False
     except Exception as e:
         CM.log(f"journal: tick failed: {type(e).__name__}: {e}"); return True
+
+def _why(data):
+    """#2910 the server's own reason for a refusal (its short `error` text only, never the payload or a key)."""
+    e = data.get("error") if isinstance(data, dict) else None
+    return f": {_cut(' '.join(e.split()), 80)}" if isinstance(e, str) and e.strip() else ""
 
 def _repo():
     import ghcache; return ghcache.REPO

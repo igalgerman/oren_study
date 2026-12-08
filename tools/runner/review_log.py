@@ -16,14 +16,17 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None):
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False):
     """Append one line. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them."""
     try:
         d = _runs(runs); d.mkdir(parents=True, exist_ok=True)
         row = {"ts": int(now or time.time()), "pr": int(pr), "head": head, "kind": kind, "model": model, "effort": effort, "verdict": verdict}
+        if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
+        try: import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"])      # #2895: every review in the factory journal; never raises
+        except Exception: pass
         return True
     except (OSError, ValueError, TypeError): return False
 
@@ -37,11 +40,19 @@ def rows(runs=None):
         if isinstance(r, dict): out.append(r)
     return out
 
+def _full_before(pr, rs):
+    """#2901: True when a qualifying, NOT narrowed model review of this PR (any head, any verdict) exists in `rs`."""
+    return any(r.get("pr") == int(pr) and r.get("kind") in ("review", "rereview") and not r.get("narrow") and qualifies(r.get("model"), r.get("effort")) for r in rs)
+
 def opus_pass(pr, head, runs=None):
-    """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head."""
+    """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head.
+    #2901: a narrowed (delta) PASS counts only when a full (not narrowed) model review of the PR was logged before it."""
     if not head: return False
-    return any(r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES
-               and qualifies(r.get("model"), r.get("effort")) for r in rows(runs))
+    rs = rows(runs)
+    for i, r in enumerate(rs):
+        if (r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview") and r.get("verdict") in PASSES
+                and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i]))): return True
+    return False
 
 def carry(pr, old, new, runs=None):
     """A head that is ONLY a merge of main on top of a reviewed head counts as reviewed (#344): copy the old head's qualifying PASS row to the new head

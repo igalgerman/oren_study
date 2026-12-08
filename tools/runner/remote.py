@@ -125,7 +125,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None)
     task = gitid.prompt_prefix() + task                          # #889: every cloud session sets the noreply e-mail first
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
-    fixed = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    fixed = [HC, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
     task = cap_prompt(task, task_budget(fixed))                  # #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     if not desk:                                                 # #1259: every issue start counts; at the limit nothing starts (the issue is parked)
@@ -193,7 +193,9 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None):
 def send(session, text, run=sh, n=None):
     """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
     if n is not None: starts.take(n, "send")
-    rc, out = run([CLAUDE, "-p", "--cloud", session, "--output-format", "json", text], env=clean_env())
+    fixed = [CLAUDE, "-p", "--cloud", session, "--output-format", "json"]
+    text = one_line(cap_prompt(text, task_budget(fixed)).replace('"', "'"))   # #2832: like launch (#390, #2570): one line, capped; a newline cut the argv after the header, so a running worker got a fix round with no points
+    rc, out = run([*fixed, text], env=clean_env())
     for line in out.splitlines():
         try:
             d = json.loads(line)

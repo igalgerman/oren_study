@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#1887 Approval through the dot (owner decision 4 Dec 00:05, recorded). The inspector registers a pending question with expect(key, cls):
-  class A (merge-OK, T2, normal factory questions): `ROY APPROVE <key> "<owner words>"` from the verified dot id -> the bridge posts `FACTORY CONFIRM <key>: is this
+  class A (merge-OK, T2, normal factory questions): `ROY APPROVE <key> "<owner words>"` from the verified dot id -> (#2865: now counts at once, see below; the old two-step text that follows is the history) the bridge posts `FACTORY CONFIRM <key>: is this
     approval from the owner?` to the dot -> `ROY CONFIRM <key> yes "<owner words>"` within 10 min counts. A no, a wrong id/sender or no answer: does not count, the owner is asked again.
   class B (hard stops): the same AND one 👍 from the owner's own Slack account on a card the bridge posts (either order).
 Counting = ONE hc message to the inspector (`DOT APPROVAL COUNTS`, key, quote, sender=dot-relay) to record through the chat-answer path. This module opens no gate itself.
@@ -24,6 +24,18 @@ PLAIN_KINDS = ("merge_ok", "keep_question", "design_override", "parent_action") 
 PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= parent_actions.DOT_ACTIONS, checked by test); a timed pause or next-by-topic is a later reviewed issue
 HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
 OPTIONS_MAX = 4
+FILLER_WORDS = ("it", "please", "now", "go", "ahead", "this", "approved")      # #2865 the only words allowed after the yes word; any other word, a question mark or other letters = no count
+HE_YES = ("כן", "מאשר", "מאשר מיזוג", "כן מאשר", "כן מאשר מיזוג", "אישור")      # #2865 Hebrew yes answers count only as these exact phrases (after the same punctuation strip)
+YES_WORDS = ("yes", "ok", "okay", "approve", "approved", "go", "merge")      # #2865 the first word of the owner's relayed answer
+
+def plain_yes(text):
+    """#2865 allow list: True only when the WHOLE answer is a yes word plus fixed filler words (or an exact Hebrew yes phrase). Everything else (a condition, a question, other words or letters) is False."""
+    t = text.lower().replace(",", " ").replace(".", " ").replace("!", " ")
+    if "?" in t: return False
+    ws = t.split()
+    if not ws: return False
+    if " ".join(ws) in HE_YES: return True
+    return ws[0] in YES_WORDS and all(re.fullmatch(r"[a-z]+", w) and w in FILLER_WORDS for w in ws[1:])
 HARD_LINE = "Not through the dot: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). It goes through the owner script or the console."
 CODE_RE = re.compile(r'ROY CODE ([A-Z2-9]{8}) "([^"]{1,300})"')
 APPROVE_RE = re.compile(r'ROY APPROVE ([A-Za-z0-9_-]{4,40}) "([^"]{1,300})"')
@@ -129,6 +141,13 @@ class Approvals:
         if rec is None or rec["state"] not in ("waiting", "confirming"): self._audit("dot", "dot_approve" if a else "dot_confirm", "refused", "unknown or closed question key"); return True
         quote = B.clean((a or c)[3] if c else a[2])
         if B.scan(quote, self.names): self.br.flag("in:approval-text"); self._audit("dot", "dot_approve", "refused", "secret or name in the words"); return True
+        if a and rec["cls"] == "A":      # #2865 ordinary approval: the owner's yes in the dot chat counts at once, no FACTORY CONFIRM step (the dot cannot attest who typed it, and the sender id is already verified)
+            if rec["state"] != "waiting": return True
+            if not plain_yes(quote):      # only a bare yes counts; a condition, a negation or a question does not
+                self._audit("dot", "dot_approve", "refused", "no explicit unconditional yes in the words")
+                self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the answer is not a plain yes (a condition, a question or other words). The owner is asked again.")
+                return True
+            rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_approve", "done", "counted without a second step"); self._count(key, rec, via="dot chat"); self.br.save(); return True
         if a:
             if rec["state"] != "waiting": return True
             rec.update(state="confirming", quote=quote, asked=self.clock())

@@ -48,7 +48,7 @@ Check, with a few REST calls only:
 Then post ONE comment on the open issue labelled `ai-observer` (create it once if missing: title `AI observer (cloud)`,
 label `ai-observer`): at most 5 lines, each exactly
 `OBSERVER: <what is wrong, with #n> -> <the fix, who does it (orchestrator / worker / owner)>`
-or the single line `no problems`. "owner" only when it is truly his decision. Nothing else in that comment.
+or the single line `no problems`. "owner" only when it is truly his decision. Nothing else in that comment, except the runner fallback's first line `<!-- fallback #525 -->` (the fallback marker).
 
 ## Nightly retro
 Play data never goes to GitHub (#786): post only conclusion lines, no play numbers, answers, minutes or kid words.
