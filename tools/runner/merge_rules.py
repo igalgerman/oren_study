@@ -22,8 +22,19 @@ def check_ok(c):
     """#2805: ONE rule for a `statusCheckRollup` entry. A check run has `conclusion` / `status`, a commit status (`tests-tree`) only `state`."""
     return (c.get("conclusion") or c.get("status") or c.get("state") or "").upper() in OK_STATES
 
+def latest_checks(checks):
+    """#2893: only the newest run per (workflow, check name) counts: a re-run leaves an older CANCELLED / failed copy on the same head.
+    Newest = latest startedAt (completedAt / createdAt if missing); equal or no time = the later entry in the list."""
+    best = {}
+    for i, c in enumerate(checks or []):
+        key = (c.get("workflowName") or "", c.get("name") or c.get("context") or f"#{i}")
+        when = (c.get("startedAt") or c.get("completedAt") or c.get("createdAt") or "", i)
+        if key not in best or when >= best[key][0]: best[key] = (when, c)
+    return [v[1] for v in best.values()]
+
 def rollup_green(checks):
-    """#2805: a non-empty rollup whose every entry passed or was skipped."""
+    """#2805: a non-empty rollup whose every entry passed or was skipped (#2893: judged on the newest run per check)."""
+    checks = latest_checks(checks)
     return bool(checks) and all(check_ok(c) for c in checks)
 
 def green(p, ignore=OWN_WORKFLOW):
