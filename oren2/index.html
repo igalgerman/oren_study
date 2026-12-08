@@ -1959,7 +1959,7 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
 function ttsParts(s,max=400){s=String(s);if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
-  for(const sen of s.match(/[^.!?]+(?:[.!?]+|$)/g).map(x=>x.trim()).filter(Boolean)){
+  for(const sen of s.match(/.+?(?:[.!?]+(?=\s|$)|$)/g).map(x=>x.trim()).filter(Boolean)){/* a sentence ends at . ! ? followed by a space or the end: 3.5 stays whole, leading punctuation stays */
     if(sen.length<=max){put(sen);continue;}
     for(const w of sen.split(' ')){for(let i=0;i<w.length;i+=max)put(w.slice(i,i+max));}}
   if(cur)out.push(cur);return out;}
@@ -2003,7 +2003,7 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
   const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);if(a.__c)track('au',Object.assign({ev:'cut',why:'old',sn},sqTag(done.it)));clipLog(a,1,'old');try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
-  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again&&!part)track('rec',{what:'voice',bid:BUILD});track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
+  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again&&!part)track('rec',{what:'voice',bid:BUILD});if(!part)track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));/* once per say (part 0), as voiceLog: long texts do not inflate the #348 voice share */if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
       CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{clipLog(a);if(GV.audio===a&&!last){track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
