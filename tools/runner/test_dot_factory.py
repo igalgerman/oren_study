@@ -213,7 +213,7 @@ now[0] += 20 * 3600; br.factory.idle(); assert not noack(out) and len([p for p i
 br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
 cid = "ap-test02"; br.approvals.expect(cid, "A"); br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
 br.handle(msg(f'ROY APPROVE {cid} "ok"', ts="z.2")); assert acks_of(br)[cid]["state"] == "acked", "ROY APPROVE counts as the ack"
-assert br.approvals.s[cid]["state"] == "confirming", "APPROVE alone only starts the confirm step"
+assert br.approvals.s[cid]["state"] == "done", "#2865: a class A ROY APPROVE with a plain yes counts at once (no FACTORY CONFIRM step)"
 # a record saved before this change: approval already done, ack still 'sent' -> closed on the next tick, no repost, no alarm
 br, out, rep = mk(); br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, clock=lambda: now[0], names=[KID]); now[0] += 11
 cid = "ap-test03"; br.factory.watch(f"FACTORY CONFIRM {cid}: is this approval from the owner?")
