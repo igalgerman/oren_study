@@ -19,6 +19,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick"""
 import argparse, hashlib, json, os, re, sys, time
+from concurrent.futures import ThreadPoolExecutor   # #2803: the item checks run side by side
 from pathlib import Path
 from urllib.parse import quote
 HERE = Path(__file__).resolve().parent
@@ -350,11 +351,19 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         if items is None: return True
         st, failed = _st(), False
         todo = [it for it in items if it.get("check")]
-        from concurrent.futures import ThreadPoolExecutor   # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order
+        # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order. The watchdog's tick mode is
+        # thread-local, so it is copied into every worker (as watchdog.step does): bounded calls, one try, no rate-limit sleeps.
+        G = CM.R.ghcache; cap, down = G.tick_cap(), bool(getattr(G._TICK, "gh_down", False)); downs = []
         def _chk(it):
-            try: return run_item(it, ctx)
+            try:
+                if not cap: return run_item(it, ctx)
+                with CM.R.tick_mode(cap):
+                    G._TICK.gh_down = down
+                    try: return run_item(it, ctx)
+                    finally: downs.append(bool(getattr(G._TICK, "gh_down", False)))
             except Exception as e: log(f"check failed: {type(e).__name__}: {e}"); return None
         with ThreadPoolExecutor(max_workers=8) as ex: results = list(ex.map(_chk, todo))
+        if cap and any(downs): G._TICK.gh_down = True     # a gh timeout in a worker: the tick's later gh calls fail at once (#365)
         for it, r in zip(todo, results):
             if r is True:
                 if close(c, it, "check"): send("✓ " + it["title_he"]); it["status"] = "done"

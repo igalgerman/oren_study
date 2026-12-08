@@ -99,4 +99,16 @@ T._st = lambda: {"poll_at": 0, "seed_at": time.time(), "seen": [i["key"] for i i
 T._save = lambda st: None; T.merge_ok_batch = lambda *a, **k: None
 t0 = time.time(); T.tick(now=time.time(), send=lambda t: None, ctx=object())
 assert time.time() - t0 < 1.5, f"owner_todo item checks must run in parallel ({time.time()-t0:.1f} s)"
+# 12b. #2803 review: the parallel workers keep the watchdog's tick mode (thread-local cap copied in: one bounded try, no rate-limit sleeps)
+import runner as R
+seen = []
+T.run_item = lambda it, ctx: (seen.append(R.ghcache.tick_cap()), None)[1]
+with R.tick_mode(60): T.tick(now=time.time(), send=lambda t: None, ctx=object())
+assert len(seen) == len(items) and all(x == 60 for x in seen), f"every worker must see the tick cap 60: {seen}"
+assert R.ghcache.tick_cap() is None
+# a gh timeout inside a worker reaches the tick's thread (its later gh calls fail at once)
+T.run_item = lambda it, ctx: (setattr(R.ghcache._TICK, "gh_down", True), None)[1]
+with R.tick_mode(60):
+    T.tick(now=time.time(), send=lambda t: None, ctx=object())
+    assert R.ghcache._TICK.gh_down is True
 print("OK")
