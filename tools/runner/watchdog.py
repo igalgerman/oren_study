@@ -1154,7 +1154,9 @@ _exit = os._exit   # tests inject a fake
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
-    try: (R.RUNS / "watchdog.beat").write_text(str(int(time.time())), encoding="utf-8")
+    try:   # atomic (tmp + replace): a reader never sees the file empty mid-write (test_beat flake)
+        b = R.RUNS / "watchdog.beat"; t = b.with_name(f"watchdog.beat.{threading.get_ident()}.tmp")
+        t.write_text(str(int(time.time())), encoding="utf-8"); os.replace(t, b)
     except OSError: pass
     if text is not None:
         try: (R.RUNS / "watchdog.step").write_text(text, encoding="utf-8")
