@@ -879,14 +879,14 @@ def record_idle(now, running, allowed, ready, path=None):
     except OSError as e: log(f"idle sample not saved: {e!r}")
 
 def owner_wait_prs(prs, state=None):
-    """#2855: numbers of open PRs that mergegap marked as waiting only for the owner's merge-OK on their CURRENT head (state .runs/mergegap.json)."""
-    st = state if state is not None else read_state(R.RUNS / "mergegap.json", {})
-    return {p["number"] for p in prs if (st.get(str(p["number"])) or {}).get("owner") and st[str(p["number"])]["owner"] == p.get("headRefOid")}
+    """#2855: see stats.owner_wait_prs (state .runs/mergegap.json)."""
+    import stats
+    return stats.owner_wait_prs(prs, state if state is not None else read_state(R.RUNS / "mergegap.json", {}))
 
 def alarms_once(now=None):
     now = now or time.time()
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
-    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid")
+    rc2, out2 = _gh_read("pr", "list", "--state", "open", "--json", "number,title,updatedAt,headRefOid,headRefName,body")
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
@@ -901,10 +901,12 @@ def alarms_once(now=None):
     except Exception as e:
         log(f"cloud lanes unreadable: {e!r}"); cloud = []
     import stats
-    finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now)    # #148
-    _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
     prs = json.loads(out2)
-    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, owner_wait_prs(prs)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    st = read_state(R.RUNS / "mergegap.json", {})
+    fn = stats.finish_numbers(stats.read_events(R.RUNS / "stats.jsonl"), now, prs, st)    # #148, #2829: the dashboard's numbers
+    finish = (fn["finished"], fn["started"])
+    _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
+    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):

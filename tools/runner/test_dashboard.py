@@ -54,19 +54,19 @@ ev2 = ev + [{"ts": now - 900, "issue": 1, "event": "review_pass"}, {"ts": now - 
             {"ts": now - 700, "issue": 2, "event": "start"}, {"ts": now - 600, "issue": 2, "event": "review_fix"}]
 log = "2026-11-26 07:00:00 #3: BLOCKED: integrate.sh exit 4\n2026-11-26 07:10:00 #4: BLOCKED: integrate.sh exit 4"
 m2 = D.model(issues, prs, ev2, now, log)
-assert (m2["truth"]["started"], m2["truth"]["by_runner"], m2["truth"]["fixes"], m2["truth"]["passes"]) == (2, 1, 1, 1), m2["truth"]
+assert (m2["truth"]["started"], m2["truth"]["finished"], m2["truth"]["fixes"], m2["truth"]["passes"]) == (2, 1, 1, 1), m2["truth"]
 assert m2["truth"]["stuck"] == [("integrate.sh exit 4", [3, 4])], m2["truth"]["stuck"]
 assert [(r["n"], r["step"]) for r in m2["running"]] == [(1, "deploying")], m2["running"]
 assert len(m2["hours"]) == 24 and m2["recent"][0]["n"] == 7
 t2 = D.text(m2)
-assert "Forecast (estimate" in t2 and "finished by itself 1 (50%)" in t2, t2
+assert "Forecast (estimate" in t2 and "merged 1 (50%; by the runner alone 1)" in t2, t2
 pg = D.page(m2)
 assert "ESTIMATE" in pg and "How the work really gets done" in pg and "Recently finished" in pg
 # #148: the finish-rate tile on the first screen, with the top stuck reasons from runner.log
 assert D.S.finish_rate(ev2, now) == (1, 2) and D.S.finish_rate([], now) == (0, 0)
 assert D.S.finish_rate(ev2 + [{"ts": now - 90000, "issue": 9, "event": "start"}], now) == (1, 2)      # older than 24 h: not counted
 first = pg.split("More details")[0]
-assert "1 of 2" in first and "runner finished on its own" in first and "integrate.sh exit 4 (2)" in first, first
+assert "1 of 2" in first and "started issues merged" in first and "integrate.sh exit 4 (2)" in first, first
 low = D.page(D.model(issues, prs, ev2 + [{"ts": now - 500, "issue": 5, "event": "start"}], now, log))     # 1 of 3: under 50%
 assert re.search(r'<div class="card attn"><div class="big">1 of 3</div>', low)
 print("ok dashboard v2")
@@ -181,7 +181,7 @@ cprs = prs + [{"number": 61, "state": "MERGED", "mergedAt": "2026-11-26T07:20:00
               {"number": 62, "state": "MERGED", "mergedAt": "2026-11-26T07:40:00Z", "headRefName": "lane/60", "title": "canary", "body": ""}]
 cev = ev2 + [{"ts": now - 2400, "issue": 60, "event": "start"}, {"ts": now - 1200, "issue": 60, "event": "merged"}]
 mc = D.model(ci, cprs, cev, now, log)
-assert (mc["truth"]["started"], mc["truth"]["by_runner"], mc["truth"]["canary"]) == (2, 1, 2), mc["truth"]
+assert (mc["truth"]["started"], mc["truth"]["finished"], mc["truth"]["canary"]) == (2, 1, 2), mc["truth"]
 assert mc["merged_24h"] == 1, "the canary PRs are not in the merged count either"
 assert "canary PRs merged 2 (not counted above)" in D.text(mc), D.text(mc)
 assert "2</b> canary pull requests" in D.page(mc)
