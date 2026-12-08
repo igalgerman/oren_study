@@ -899,7 +899,7 @@ def asked_issues(questions):
         for w in (q.get("window"), q.get("source")):
             m = re.search(r"(?:issue|review|intake|remote|owner-task|run|lane|worker)-(\d+)$|^#(\d+)$", w or "")
             if m: out.add(int(m[1] or m[2]))
-        out |= {int(re.sub(r"\D", "", g)) for g in q.get("gates") or [] if re.sub(r"\D", "", str(g))}
+        out |= {int(d) for d in (re.sub(r"\D", "", str(g)) for g in q.get("gates") or []) if d}
     return out
 
 def asked_prs(prs, asked):
@@ -936,7 +936,7 @@ def alarms_once(now=None):
     finish = (fn["finished"], fn["started"])
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
     try: asked = asked_issues(OQ.open_list())
-    except Exception: asked = set()
+    except Exception as e: log(f"pr asked: {e!r}"); asked = set()
     return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st) | asked_prs(prs, asked)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
