@@ -155,6 +155,25 @@ filed.clear(); st = {}
 HR.run(d, {f"F{k + 1}": {"c": "y", "v": 1, "since": 0} for k in range(5)}, st, NOW, rows=many, prs=[], ctx={}, filer=filer, dirs={f"F{k + 1}": "low" for k in range(5)})
 assert len(filed) == 3, "at most 3 new health issues a day"
 
+# C5 (usage alarms, #710) has its own alarm path: no regression issue for a drift or a step (#3027); other CAPACITY metrics still get one
+cap_ids = {i: sp["dir"] for i, sp in HR.H.SPECS.items() if sp["group"] == "CAPACITY"}
+assert "C5" in cap_ids and len(cap_ids) > 1, cap_ids
+other = next(i for i, dr in cap_ids.items() if i != "C5" and dr == "low")
+def capsteps(k):                                                       # 4 bad hours, then one more per check (as sr / sr2 below)
+    rows = [r for i in ("C5", other) for r in series(lambda j: 150 if j <= 4 else noisy(j), id=i)]
+    return rows + [{"hour": H + n * HR_, "id": i, "p50": 150.0, "p95": 150.0, "min": 0, "max": 0, "n": 12} for i in ("C5", other) for n in range(k)]
+for kind, so in (("drift", False), ("step", True)):
+    dc = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear(); st = {}
+    dirs_c = {"C5": cap_ids["C5"], other: cap_ids[other]}
+    for k in (0, 1):                                                   # two hourly checks: a step needs 2 confirmations
+        HR.run(dc, {i: {"c": "y", "v": 1, "since": 0} for i in dirs_c}, st, NOW + k * HR_, rows=capsteps(k), prs=[{"number": 1, "ts": H - 3 * HR_, "paths": ["tools/runner/runner.py"], "labels": []}], ctx={}, filer=filer, dirs=dirs_c, acts=set(), step_only=so)
+    assert other in [f[0] for f in filed], f"{kind}: other CAPACITY metrics still file one: {filed}"
+    assert "C5" not in [f[0] for f in filed], f"{kind}: C5 must never file a regression issue (own alarm path, #710): {filed}"
+# the default dirs (no override) must not include C5 either
+dc = Path(tempfile.mkdtemp(prefix="hd-")); filed.clear(); st = {}
+HR.run(dc, {"C5": {"c": "r", "v": 1, "since": 0}}, st, NOW, rows=capsteps(1), prs=[], ctx={}, filer=filer, acts=set())
+assert "C5" not in [f[0] for f in filed], filed
+
 # ---------- H10: step change ----------
 def stepseries(i_step, level=150, id="F2"): return series(lambda i: level if i <= i_step else noisy(i), id=id)
 s = HR.step_change(stepseries(4), "F2", "low", NOW)
