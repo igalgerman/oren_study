@@ -296,6 +296,8 @@ assert not dwl([C("Runner: started (pack lane)", mins(5)), C("Runner: cloud star
 assert not dwl([C("Runner: started (pack lane)", mins(25))])                                   # silent 25 min: stale
 assert dwl([C("Runner: started (pack lane)", mins(25)), C("STATUS: working", mins(10))])      # a comment 10 min ago: live
 assert dwl([C("Runner: started (pack lane)", mins(15))])
+# #2833: the dead-session requeue comment must not keep the issue held as live
+assert not dwl([C("Runner: started (pack lane)", mins(50)), C("Runner: the cloud session https://x showed no sign of life for 45 min (no comment, commit, branch or status change); back in the queue.", mins(1))])
 # fresh claude/* branch without a PR -> no start; a free issue starts; the skip is counted for the dashboard
 probe = lambda n: {800: "branch claude/github-issue-800-x has a commit in the last 2 h"}.get(n, "")
 recs = []; logs = []
