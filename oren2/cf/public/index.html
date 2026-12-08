@@ -1688,7 +1688,7 @@ async function cloudInit(){
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));if(!old)localStorage.setItem('oren4-family',FAMILY);/* #1614 merged with the family copy: synced from now on */}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
       setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
-      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff skips the flush (cloud.next is reset, but a failed send waits for the next retry); the data is safe in localStorage and is sent later */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
+      document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff must not wait for it: cloud.next is reset and a flush is forced now (the data is also safe in localStorage) */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
       updateGems();emit('synced');return;}const db=await window.claude.use('db');const user=await window.claude.use('user');if(!db||!user)return;
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
     const snap=await ref.get();if(snap.exists)mergeIn(snap.data());else{const old=await db.doc(base+'progress').get();if(old.exists)migrateOld(old.data());}
@@ -2196,6 +2196,8 @@ $('#btnStart').onclick=()=>{audio();musicStart();if(save.story.intro&&hereResume
 const SPK={mixer:()=>[SPR.mixer,'הַמְּבַלְבֵּל'],pet:()=>[PET().s(),PET().n],nar:()=>[SPR.book,'הַמְּסַפֵּר']};
 const INTRO=[['nar','בְּאֶרֶץ הַבְּלוֹקִים, כָּל הַמִּסְפָּרִים חָיוּ בְּשָׁלוֹם.'],['mixer','חַ-חַ-חַ! אֲנִי הַמְּבַלְבֵּל! בִּלְבַּלְתִּי אֶת כָּל הַמִּסְפָּרִים!'],['pet','נוֹעַם! רַק אַתָּה יָכוֹל לְסַדֵּר אֶת הַמִּסְפָּרִים מֵחָדָשׁ.'],['pet','בְּכָל עוֹלָם מְחַכֶּה חָבֵר שֶׁצָּרִיךְ עֶזְרָה. אֲבָל קֹדֶם, בּוֹא נִבְנֶה אֶת הַגִּבּוֹר שֶׁלְּךָ!']];
 function graphemes(str){try{if(window.Intl&&Intl.Segmenter)return [...new Intl.Segmenter('he',{granularity:'grapheme'}).segment(str)].map(x=>x.segment);}catch(e){}return str.match(/[\s\S][\u0591-\u05C7]*/g)||[];}
+/* #2854 one outro for the first play and the replay; the last world adds the champion line */
+function outroPanels(Wd,fin){return Wd.outro.map(t=>[Wd.gd,t]).concat(fin?[['pet','נוֹעַם, אַתָּה אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!']]:[]);}
 function story(panels,done){const box=$('#dlg');let i=0,tw=0;
   const show=()=>{const [who,txt]=panels[i];const [spr,name]=(SPK[who]||(()=>[GUARD[who],(WORLDS.find(w=>w.gd===who)||{}).gname||'']))();
     const gs=graphemes(txt);const pitch=who==='mixer'?220:who==='pet'?660:who==='nar'?440:520+((who.charCodeAt(0)*7)%200);
@@ -2251,7 +2253,7 @@ let walkFrom=null;
 const KIND={learn:'לוֹמְדִים',game:'מִשְׂחָק',chal:'אֶתְגָּר',boss:'בּוֹס'};
 function showWorld(Wd){
   /* #1038: back during the end-of-world outro left it unseen (it is only marked seen when it ends): replay it on the next visit of the world */
-  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.outro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-out']=1;persist();showWorld(Wd);});return;}}
+  {const bs=Wd.levels.find(l=>l.type==='boss');if(Wd.outro&&bs&&stars(bs.id)&&save.story[Wd.id+'-in']&&!save.story[Wd.id+'-out']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';const fin=!!bs.u.final;story(outroPanels(Wd,fin),()=>{save.story[Wd.id+'-out']=1;persist();fin?showFinal():showWorld(Wd);});return;}}
   if(!save.story[Wd.id+'-in']){curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());$('#sWorld').innerHTML='';story(Wd.intro.map(t=>[Wd.gd,t]),()=>{save.story[Wd.id+'-in']=1;persist();showWorld(Wd);});return;}
   curWorld=Wd;setScreen('sWorld',Wd.bg,worldBack());walkFrom=null;
   const got=Wd.levels.reduce((s,l)=>s+stars(l.id),0);
@@ -2808,10 +2810,10 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
     const cont=()=>{walkFrom=lv.i;
-      if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){story(lv.w.outro.map(t=>[lv.w.gd,t]).concat(u.final?[['pet','נוֹעַם, אַתָּה אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!']]:[]),()=>{save.story[lv.w.id+'-out']=1;persist();u.final?showFinal():showWorld(lv.w);});return;}
+      if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;/* #2854 the win card does not stay behind the outro */story(outroPanels(lv.w,!!u.final),()=>{save.story[lv.w.id+'-out']=1;persist();u.final?showFinal():showWorld(lv.w);});return;}
       if(u.final)return showFinal();showWorld(lv.w);};
     const viaPath=pathLv===lv.id&&!u.final&&window.TAL&&TAL.nextStep;if(viaPath)pathLv=null;
-    const pathCont=()=>{walkFrom=lv.i;if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){story(lv.w.outro.map(t=>[lv.w.gd,t]),()=>{save.story[lv.w.id+'-out']=1;persist();TAL.nextStep();});return;}TAL.nextStep();};
+    const pathCont=()=>{walkFrom=lv.i;if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;story(outroPanels(lv.w,false),()=>{save.story[lv.w.id+'-out']=1;persist();TAL.nextStep();});return;}TAL.nextStep();};
     const n=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');n.onclick=viaPath?pathCont:nextLv?()=>{walkFrom=lv.i;startLevel(nextLv);}:cont;
     row.appendChild(n);card.appendChild(row);
     winRun(card);celebrate(card);
@@ -8283,7 +8285,7 @@ T.quest=()=>({e:'⛵',k:'⛵',a:HOME,z:M.dayEnd()});
 T.addSay&&T.addSay(['⛵ '+HOME]);   /* the home screen's clip (#266) */
 /* #996 the level map: a locked level ahead says why (no error feel: a friendly "waiting for us"), the goal at the top says where the story ends */
 M.lockSay=c=>'הַשָּׁלָב הַבָּא: '+SCRIPT[c-1].n+'. הוּא נִפְתָּח כְּשֶׁמְּסַיְּמִים אֶת הַשָּׁלָב הַזֶּה!';
-M.goalSay=()=>'בַּסּוֹף מַגִּיעִים אֶל: '+SCRIPT[NC-1].n+'!';
+M.goalSay=()=>'בַּסּוֹף יֵשׁ '+SCRIPT[NC-1].n+'!';
 M.speakList=()=>[...SCRIPT.map(ch=>ch.n),...SCRIPT.slice(1,NC-1).map((_,i)=>M.lockSay(i+2)),M.goalSay(),/* #995 a played level's name, said when he replays it */...SCRIPT.flatMap(ch=>ch.sc.flatMap(x=>[x[0],x[1]])),...STAY,...SCRIPT.map((_,i)=>SAIL(i+1)),HOME,'⛵ '+HOME,...memList(),...M.WORDS().flatMap(w=>[M.wordSay(w),M.backSay(w)])];
 window.STORYMIX=M;
 })();
