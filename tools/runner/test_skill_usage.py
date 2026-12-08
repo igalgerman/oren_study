@@ -136,4 +136,7 @@ ft = S.row_from_comments("worker", ["SKILLS-USED: tdd (pr and diagnosing-bugs do
 assert ft["used"] == ["tdd"] and ft["missing"] == ["pr"], ft
 ft2 = S.row_from_comments("worker", ["SKILLS-USED: tdd, pr"], "s", 10**7)
 assert ft2["used"] == ["pr", "tdd"] and ft2["missing"] == [], ft2
+# #2830 fix round: every project copy starts with its frontmatter on line 1, named mp-<skill>
+for d in sorted((ROOT / ".claude" / "skills").glob("mp-*")):
+    assert (d / "SKILL.md").read_text(encoding="utf-8").startswith(f"---\nname: {d.name}\n"), f"{d.name}: frontmatter must start on line 1"
 print("OK skill usage")

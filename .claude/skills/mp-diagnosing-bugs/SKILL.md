@@ -1,10 +1,10 @@
-<!-- Source: https://github.com/mattpocock/skills/blob/6f7f7831a625f040a8e06a0e7954826b87ce775a/skills/engineering/diagnosing-bugs/SKILL.md -->
-<!-- Version: mattpocock-skills 1.3.2 (commit 6f7f783), MIT License, Copyright (c) 2026 Matt Pocock (full notice at the end of this file) -->
-<!-- How WE use it: Workers on bug-labelled issues (runner.py worker prompts, local and cloud): reproduce with a failing test, find the root cause, fix, say the cause in the PR. -->
 ---
 name: mp-diagnosing-bugs
 description: Diagnosis loop for hard bugs and performance regressions. Use when the user says "diagnose"/"debug this", or reports something broken/throwing/failing/slow.
 ---
+<!-- Source: https://github.com/mattpocock/skills/blob/6f7f7831a625f040a8e06a0e7954826b87ce775a/skills/engineering/diagnosing-bugs/SKILL.md -->
+<!-- Version: mattpocock-skills 1.3.2 (commit 6f7f783), MIT License, Copyright (c) 2026 Matt Pocock (full notice at the end of this file) -->
+<!-- How WE use it: Workers on bug-labelled issues (runner.py worker prompts, local and cloud): reproduce with a failing test, find the root cause, fix, say the cause in the PR. -->
 
 # Diagnosing Bugs
 
