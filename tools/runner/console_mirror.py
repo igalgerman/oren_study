@@ -71,7 +71,7 @@ def question_payload(q, project, repo=None, base=None):
     if n: p["issue"] = n
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
-    if mk and base: p["text_he"] += "\n" + card_link(base, q["key"])   # #3035: the chat card links to this exact card (no key, no token in it)
+    if mk and base: p["merge"]["link"] = card_link(base, q["key"])   # #3035: its own field: the chat card draws it as 'open in the console' (no key, no token in it)
     return {k: v for k, v in p.items() if v is not None}
 
 def card_link(base, key):
