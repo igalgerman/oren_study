@@ -38,6 +38,11 @@ def last_progress(cache, events=()):
     t += [e.get("ts") or 0 for e in events if e.get("event") == "start"]
     return max(t)
 
+def startable_count(issues, prs, runner, max_core, core_held=0):
+    """#3044: ready issues that can really start (the watchdog lanes split, ready_hold.split); work held for the owner merge-OK or the core limit is not ready work."""
+    import ready_hold
+    return len(ready_hold.split(issues, prs, max_core, core_held, runner=runner)["startable"])
+
 def quiet_now(spec, hour):
     """'23-7' = quiet from 23:00 to 07:00 local; '' = never."""
     m = re.fullmatch(r"\s*(\d{1,2})\s*-\s*(\d{1,2})\s*", spec or "")
