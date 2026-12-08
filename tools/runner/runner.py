@@ -4469,7 +4469,14 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def real_checks():
         try: return gate_checks(json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]"), cur_repo())   # #792: GAME gate = `tests`
         except ValueError: return []
-    get_checks = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo()))     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    _cached, _noted = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    def get_checks():
+        c = _cached()
+        try:                                                     # #2856: a PR with no checks says why (GitHub Actions down), at most every 10 min
+            why = __import__("actions_health").wait_reason(ci_verdict(c), time.time(), RUNS)
+            if why and time.time() - _noted[0] > 600: _noted[0] = time.time(); log_to(log, f"[runner] #2856: waiting, no checks reported: {why}")
+        except Exception: pass
+        return c
     stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha, call_rerun=lambda c: owner_run(c, log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
     def refused():
         w = merge_block(pr, log, sha=sha)

@@ -1,0 +1,50 @@
+# #2856: alarm when GitHub Actions makes no check suite / startup_failure; the runner names that reason. python3 tools/runner/test_actions_health.py
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import sys, json
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.argv.append("--dry-run")
+import actions_health as A
+import runner as R
+
+T = 1_800_000_000.0
+pr = lambda n, age, sha="s": {"number": n, "head": {"sha": sha}, "updated_at": None, "_push_at": T - age}
+# 1) head with no actions suite: quiet before 15 min, an alarm after
+assert A.missing_suites([pr(1, 600)], lambda sha: False, T) == []
+assert A.missing_suites([pr(1, 901)], lambda sha: False, T) == [1]
+assert A.missing_suites([pr(1, 901)], lambda sha: True, T) == []                      # has a suite: fine
+# 2) startup_failure run
+runs = [{"id": 1, "conclusion": "success"}, {"id": 2, "conclusion": "startup_failure"}]
+assert A.startup_failures(runs) == [2]
+assert A.startup_failures([]) == []
+# 3) alarm text says nothing can merge; healthy -> no text
+t = A.alarm_text([1, 2], [5])
+assert "nothing can merge" in t and "#1" in t and "startup_failure" in t, t
+assert A.alarm_text([], []) == ""
+# 4) state file + runner reason for a waiting PR (verdict none)
+A.write_state([7], [], T, R.RUNS)
+why = A.wait_reason("none", T + 60, R.RUNS)
+assert "GitHub Actions" in why and "#7" in why, why
+assert A.wait_reason("pending", T + 60, R.RUNS) == ""                                 # only for "no checks"
+A.write_state([], [], T, R.RUNS); assert A.wait_reason("none", T + 60, R.RUNS) == ""
+assert A.wait_reason("none", T + 99999, R.RUNS) == ""                                 # stale state is not used
+# 5) read(): a conflicted PR (mergeable_state dirty) is not reported, a clean one with no suite is
+import datetime
+old = datetime.datetime.fromtimestamp(T - 3600, datetime.timezone.utc).isoformat()
+def fake(path):
+    if path.startswith("pulls?"): return [{"number": 1, "head": {"sha": "a"}}, {"number": 2, "head": {"sha": "b"}}, {"number": 3, "head": {"sha": "c"}}]
+    if path == "pulls/1": return {"mergeable_state": "dirty", "mergeable": False}
+    if path == "pulls/2": return {"mergeable_state": "clean", "mergeable": True}
+    if path == "pulls/3": return {"mergeable_state": "unknown", "mergeable": None}
+    if path.startswith("commits/") and "check-suites" in path: return {"check_suites": []}
+    if path.startswith("commits/"): return {"commit": {"committer": {"date": old}}}
+    if path.startswith("actions/runs"): return {"workflow_runs": []}
+ns, sf = A.read(T, fake); assert ns == [2, 3] and sf == [], (ns, sf)
+# 6) an old commit pushed just now (PR updated_at is recent) is not an alarm yet: push time = the later of commit date and updated_at
+fresh = datetime.datetime.fromtimestamp(T - 60, datetime.timezone.utc).isoformat()
+def fake2(path):
+    if path.startswith("pulls?"): return [{"number": 4, "head": {"sha": "d"}}]
+    if path == "pulls/4": return {"mergeable_state": "clean", "mergeable": True, "updated_at": fresh}
+    return fake(path)
+ns, sf = A.read(T, fake2); assert ns == [], ns
+print("ok")
