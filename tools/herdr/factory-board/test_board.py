@@ -82,6 +82,19 @@ class T(unittest.TestCase):
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [
             {"number": i, "state": "MERGED", "mergedAt": iso(s), "labels": []} for i, s in enumerate((100, 3600, 90000, 100000, 200000))]}}), NOW)
         self.assertEqual((b["merged"]["last24"], b["merged"]["prev24"]), (2, 2)); self.assertEqual(b["gh_pct"], 25)
+    def test_vs_yesterday_is_unknown_when_the_history_is_missing(self):
+        """#2967: a list that does not reach back 48 h cannot say how many were merged / closed yesterday: prev24 is None, never 0."""
+        b = B.build(mk({"gh_cache.json": {"ts": NOW, "prs": [{"number": 1, "state": "MERGED", "mergedAt": iso(100), "labels": []}], "closed": [{"number": 2, "closedAt": iso(100)}]}}), NOW)
+        self.assertEqual((b["merged"]["last24"], b["merged"]["prev24"]), (1, None))
+        self.assertEqual(b["issues_closed"], {"last24": 1, "prev24": None})
+    def test_owner_q_counts_all_open_questions_not_only_the_five_listed(self):
+        """#2967: the Needs-you tile = the open owner cards (modcache owner_q); the file's qs is already cut to 5, so 7 open -> 7, 5 listed."""
+        from modcache import write
+        p = Path(mk({})) / "inspector_mod.json"
+        write(p, NOW, 7, [], [{"text": f"q{i}", "url": "https://x/%d" % i} for i in range(7)])
+        d = json.loads(p.read_text()); self.assertEqual((d["owner_q"], len(d["qs"])), (7, 5), "the real writer's shape")
+        b = B.build(p.parent, NOW)
+        self.assertEqual((b["owner_q"], len(b["owner_qs"])), (7, 5))
     def test_issues_closed_counts_24h_and_the_day_before(self):
         """#2862: the Issues tile: closed in 24 h and in the 24 h before, from the cache's closed list; no cache = None."""
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [], "closed": [{"number": i, "closedAt": iso(s)} for i, s in enumerate((100, 3600, 90000, 200000))]}}), NOW)
@@ -93,7 +106,8 @@ class T(unittest.TestCase):
             d = main_ci_of({"main": {"target": {"oid": "abc", "statusCheckRollup": None if state is None else {"state": state}, "committedDate": "x"}}}, at)
             return B.build(mk({} if drop else {"main_ci.json": d}), NOW)["main_ci"]
         self.assertEqual(ci("SUCCESS"), "pass"); self.assertEqual(ci("FAILURE"), "fail"); self.assertEqual(ci("ERROR"), "fail")
-        for st in ("PENDING", "EXPECTED", None, "weird"): self.assertIsNone(ci(st), st)
+        for st in ("PENDING", "EXPECTED"): self.assertEqual(ci(st), "running", st)   # #2967
+        for st in (None, "weird"): self.assertIsNone(ci(st), st)
         self.assertEqual(main_ci_of({"main": {"target": {"oid": "a"}}}, NOW)["state"], "")   # no checks yet = empty state = unknown
         self.assertIsNone(ci("SUCCESS", at=NOW - 1201)); self.assertIsNone(ci("SUCCESS", drop=True))
     def test_lanes_file_rules(self):

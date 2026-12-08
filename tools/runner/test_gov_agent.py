@@ -19,6 +19,7 @@ assert A.settings({"governor_agent": {"effort": "low"}})["effort"] == "medium"
 assert A.settings({"governor_agent": {"model": "claude-opus-5-5", "effort": "high"}})["effort"] == "high"
 cmd = A.command(c)
 assert cmd[cmd.index("--model") + 1] == "opus" and cmd[cmd.index("--effort") + 1] == "medium" and cmd[cmd.index("--tools") + 1] == "", cmd
+assert "--strict-mcp-config" in cmd, cmd                      # #2966: no MCP server of the machine reaches the headless agent
 assert A.ask("x", c) == (False, "no model call in a test")
 
 rates = {"at": T, "total_h": 0.5, "base_h": 0.25, "lane_h": 0.25, "cost": 0.125, "busy": 2.0, "by_cause": {"control": 0.2, "review": 0.15, "work": 0.1}, "source": "measured"}
@@ -155,3 +156,22 @@ assert '("gov_agent_tick", gov_agent_tick)' in src and '"gov_agent_tick", "owner
 s = A.snapshot(Path(tempfile.mkdtemp()), {}, T)
 assert s["week"] is None and s["view"] is None and A.brief(s, "empty", [])
 print("test_gov_agent: ok")
+
+# #2966: the talk tab starts with a deny list (launch flag): no edit of .claude, any CLAUDE.md, or the runner config files
+import shutil, subprocess
+tcmd = ran[0]
+deny = [x for x in tcmd if x.startswith("--disallowedTools=")]
+assert len(deny) == 1 and tcmd.index(deny[0]) < len(tcmd) - 1, tcmd      # one flag, in one word with its list, before the prompt (a variadic flag would swallow it)
+rules = deny[0].split("=", 1)[1].split(",")
+for tool in ("Edit", "Write", "NotebookEdit"):
+    for pat in ("**/.claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/tools/runner/config.*"):
+        assert f"{tool}({pat})" in rules, (tool, pat, rules)
+assert all(r.split("(")[0] in ("Edit", "Write", "NotebookEdit") for r in rules), rules      # reading the page and running governor.py stay allowed
+assert A.TALK_DENY == rules and not any(r.startswith(("Read", "Bash", "Grep")) for r in rules)
+# the flag names are the real CLI's (where claude is installed; the names are fixed otherwise)
+helptext = ""
+if shutil.which("claude"):
+    try: helptext = subprocess.run(["claude", "--help"], capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError): helptext = ""
+for flag in ("--disallowedTools", "--strict-mcp-config"):
+    assert not helptext or flag in helptext, f"claude --help has no {flag}"

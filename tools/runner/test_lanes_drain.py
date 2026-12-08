@@ -128,3 +128,17 @@ assert calls == ["lanes", "lanes-b"] and "name_taken" in out, (calls, out)      
 R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = _saved
 L.clear_state(R.RUNS, os.getpid())
 print("ok #2878 review fixes")
+
+# ---- 2982. on Windows the liveness check never calls os.kill(pid, 0) (it would terminate the process); it asks tasklist ----
+import subprocess
+class _R:
+    def __init__(s, out): s.stdout = out
+_saved_w = (os.name, os.kill, subprocess.run)
+def _no_kill(*a): raise AssertionError("os.kill must not be used on Windows (#2982)")
+try:
+    os.name, os.kill = "nt", _no_kill
+    subprocess.run = lambda cmd, **kw: _R("python.exe   4242 Console   1   10 K\n" if "4242" in " ".join(cmd) else "INFO: No tasks are running\n")
+    assert L._alive(4242) is True and L._alive(999) is False and L._alive("x") is False
+finally:
+    os.name, os.kill, subprocess.run = _saved_w
+print("ok #2982 windows alive check")

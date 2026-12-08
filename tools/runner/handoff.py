@@ -1,18 +1,16 @@
 """Rolling role handoff (#923): `python tools/runner/handoff.py save|show <role>`.
-Live file: .runs/roles/<role>-state.md (never tracked). Public copy: docs/roles/<role>-state.md on branch state/roles (REST contents API,
-never main, no PR, no CI). Private notes: ~/.oren/roles/<role>-private.md (never pushed). Play data never goes to GitHub (#786)."""
-import base64, hashlib, json, os, re, sys, time
+Live file: .runs/roles/<role>-state.md (never tracked). Local only (#2964): save writes nothing to GitHub (no state/roles branch,
+no public copy), show never reads one. Private notes: ~/.oren/roles/<role>-private.md (never pushed). Play data never goes to GitHub (#786)."""
+import hashlib, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-STATE_BRANCH = "state/roles"
 PLAY_RE = re.compile("|".join(["play" + "log", "diag" + r"\.key", "LOG_READ" + "_KEY", "read" + "_token", "minutes per day", "play log", "session recording"]), re.I)
 
 def _runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 def live_path(role, runs=None): return Path(runs or _runs()) / "roles" / f"{role}-state.md"
 def private_path(role, home=None): return Path(home or Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")) / "roles" / f"{role}-private.md"
 def template_path(root=None): return Path(root or HERE.parent.parent) / "docs" / "roles" / "state.template.md"
-def public_name(role): return f"docs/roles/{role}-state.md"
 
 def playdata_flag(text):
     """#786: -> the first line number that looks like play data, else 0."""
@@ -25,47 +23,6 @@ def _log(runs, msg):
         runs = Path(runs); runs.mkdir(parents=True, exist_ok=True)
         with open(runs / "handoff.log", "a", encoding="utf-8", newline="\n") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
     except OSError: pass
-
-TOKEN_RE = re.compile(r"(gh[pousr]_\w+|github_pat_\w+|(?i:bearer|token)\s+\S+)")
-RETRY_WAITS = (1, 3)       # #1609: a failed gh call is tried 3 times (waits between), then once as the owner login
-
-def _call(gh, args, runs, sleep=None, gh_owner=None):
-    """#1609: one gh call that is retried (transient failure, budget-guard slowdown) and, when it still fails, tried once as the owner login
-    (an App token problem). Every failed call logs the call, its exit code and gh's error text (no token) to handoff.log. A 404 is an answer
-    (the branch or file is not there yet): returned at once, not logged. -> (rc, out)"""
-    shown = " ".join(str(a)[:60] for a in args if not str(a).startswith("content="))[:160]
-    def fail(who, rc, out): _log(runs, f"gh {shown} [{who}] exit {rc}: " + TOKEN_RE.sub("<token>", (out or "").strip().replace("\n", " "))[:200])
-    for i in range(len(RETRY_WAITS) + 1):
-        rc, out = gh(*args)
-        if rc == 0 or "404" in (out or "") or "Not Found" in (out or ""): return rc, out
-        fail("app" if gh_owner else "gh", rc, out)
-        if i < len(RETRY_WAITS): (sleep or time.sleep)(RETRY_WAITS[i])
-    if gh_owner:
-        rc, out = gh_owner(*args)
-        if rc: fail("owner login", rc, out)
-        else: _log(runs, f"gh {shown}: worked with the owner login after the App calls failed")
-    return rc, out
-
-def push(role, text, gh, repo, base, runs, now=None, sleep=None, gh_owner=None):
-    """Write the public copy to state/roles with the contents API. gh(*args) -> (rc, out). -> (ok, msg)"""
-    api = f"repos/{repo}"; path = public_name(role)
-    g = lambda *a: _call(gh, a, runs, sleep, gh_owner)
-    rc, out = g("api", f"{api}/git/ref/heads/{STATE_BRANCH}")
-    if rc:
-        if "404" not in out and "Not Found" not in out: return False, f"cannot read {STATE_BRANCH}"   # #1609: a failed read is not a missing branch
-        rc, out = g("api", f"{api}/git/ref/heads/{base}")
-        if rc: return False, f"no {base} sha"
-        sha = json.loads(out)["object"]["sha"]
-        rc, out = g("api", "-X", "POST", f"{api}/git/refs", "-f", f"ref=refs/heads/{STATE_BRANCH}", "-f", f"sha={sha}")
-        if rc: return False, f"cannot create {STATE_BRANCH}"
-    rc, out = g("api", f"{api}/contents/{path}?ref={STATE_BRANCH}")
-    args = []
-    if rc == 0:
-        try: args = ["-f", f"sha={json.loads(out)['sha']}"]
-        except (ValueError, KeyError): pass
-    rc, out = g("api", "-X", "PUT", f"{api}/contents/{path}", "-f", f"message=Handoff {role} state (#923)",
-                "-f", "content=" + base64.b64encode(text.encode("utf-8")).decode(), "-f", f"branch={STATE_BRANCH}", *args)
-    return (rc == 0), ("pushed" if rc == 0 else "push failed")
 
 def _read_within(stream, secs):
     """#2719: stream.read() in a daemon thread, '' if it does not finish in `secs` (an open pipe that never closes)."""
@@ -90,10 +47,10 @@ def piped_text(stream=None):
     except (OSError, ValueError): return ""
 
 def save(role, d, piped=""):
-    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. A failed push keeps the live file.
-    piped = text that was piped to the command (#1488): save pushes only the live file, so piped text is refused, never dropped."""
+    """d: runs, gh, repo, base, max_lines, scrub (module with require/scrub). -> (rc, line). rc 2 = refused. The state stays on this PC only (#2964).
+    piped = text that was piped to the command (#1488): save only checks the live file, so piped text is refused, never dropped."""
     runs = d["runs"]; p = live_path(role, runs)
-    if (piped or "").strip(): return 2, f"handoff save refused: text was piped to save, which only pushes the live file; write it to {p} first, then run save again (#1488)"
+    if (piped or "").strip(): return 2, f"handoff save refused: text was piped to save, which only checks the live file; write it to {p} first, then run save again (#1488)"
     try: text = p.read_text(encoding="utf-8")
     except OSError: return 2, f"handoff save refused: no live file {p.name}"
     if len(text.splitlines()) > d["max_lines"]:
@@ -102,10 +59,9 @@ def save(role, d, piped=""):
     except RuntimeError: return 2, "handoff save refused: the scrub names list is missing (#876)"
     n = playdata_flag(text)
     if n: return 2, f"handoff save refused: line {n} looks like play data (#786)"
-    clean = d["scrub"].scrub(text)
-    ok, msg = push(role, clean, d["gh"], d["repo"], d["base"], runs, sleep=d.get("sleep"), gh_owner=d.get("gh_owner"))
+    msg = "saved locally"      # #2964: the live file IS the state; nothing goes to GitHub
     _log(runs, f"save {role}: {msg}")
-    return (0 if ok else 1), f"handoff save {role}: {msg}" + ("" if ok else " (live file kept, the next save retries)")
+    return 0, f"handoff save {role}: {msg}"
 
 ADDR_ENV = ("HERDR_TERMINAL_ID", "HERDR_TERMINAL", "HERDR_PANE_ID", "HERDR_PANE")
 
@@ -135,15 +91,11 @@ def tab_check(role, ts, addr):
     return f"MISMATCH: this session is the {role} but runs in the tab named {tr} ({addr}); tell the orchestrator, do not work as the {role} here."
 
 def show(role, d):
-    """live file, else the branch copy, else the template; then the private notes when present."""
+    """live file, else the template; then the private notes when present."""
     parts = []
     try: parts.append(live_path(role, d["runs"]).read_text(encoding="utf-8"))
     except OSError:
         txt = None
-        rc, out = d["gh"]("api", f"repos/{d['repo']}/contents/{public_name(role)}?ref={STATE_BRANCH}")
-        if rc == 0:
-            try: txt = base64.b64decode(json.loads(out)["content"]).decode("utf-8")
-            except (ValueError, KeyError): txt = None
         if txt is None:
             try: txt = Path(d["template"]).read_text(encoding="utf-8")
             except OSError: txt = ""

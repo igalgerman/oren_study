@@ -60,10 +60,19 @@ def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None)
     return sorted(i["number"] for i in issues or [] if "manual" not in i["labels"] and not (canary_slot and "canary" in i["labels"])
                   and (i["number"] in extra or ("in-progress" in i["labels"] and not off(i["number"]) and not fin(i["number"]))))
 
-def split(issues, nums):
-    """#2614: (local, cloud) counts of the working lanes; a cloud worker is an issue labelled `cloud` (remote.py's own marker)."""
-    lab = {i["number"]: i["labels"] for i in issues or []}
-    c = sum("cloud" in lab.get(n, []) for n in nums)
+def cloud_nums(runs, nums, fix=()):
+    """#2961: which of the working lanes `nums` are cloud workers: the run's own record `.runs/<n>/where` == `remote` (runner.where_of / remote.where; the runner never
+    puts a `cloud` label on its runs), or a live cloud fix round (`fix` = fix_rounds). The ONE place the log line, working.json and the journal read."""
+    out = []
+    for n in nums:
+        try: w = (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip()
+        except OSError: w = ""
+        if w == "remote" or n in set(fix or ()): out.append(n)
+    return out
+
+def split(runs, nums, fix=()):
+    """#2614, #2961: (local, cloud) counts of the working lanes, cloud by cloud_nums()."""
+    c = len(cloud_nums(runs, nums, fix))
     return len(nums) - c, c
 
 WORKING_MAX_AGE_S = 300
@@ -162,14 +171,15 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         _journal(runs, now, None, ())
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
     else:
-        nums, rd = working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n)), None
+        fx = fix_rounds(runs, now, heads=heads)
+        nums, rd = working(issues, off_lane, canary_slot, fx, lambda n: finished(runs, n)), None
         try: rsp = ready_split(issues) if ready_split else None
         except Exception: rsp = None
         rd = ready(issues, rsp)
         ex = express_extra(issues, nums, express_limit)
         why = factor(gv, rd, True)
-        loc, cl = split(issues, nums); write_working(runs, now, nums, loc, cl)
-        _journal(runs, now, nums, [i["number"] for i in issues if "cloud" in i["labels"]])
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl)
+        _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:

@@ -88,15 +88,19 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     H, b, b0 = (reset - now) / 3600, gv.get("b") or 0.2, gv.get("b0") or 0.0
     n_hi, need, lanes = gv.get("n_hi") or 0, gv["need"], gv.get("lanes") or 0
     full = W + (b * n_hi + b0) * H
-    if full < cfg["underuse"]:
-        out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
-                                f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
     sl, sname = __import__("pace").slope_projection(hist, W, reset, now)      # #1654: ONE slope of at least 24 h (or week-to-date), never the 6 h fit
     wp = gv.get("week_projected")                          # the governor's own number: the SAME function over the same samples (#1384: one number in the alarm and the line)
     if gv.get("rates") and wp is not None: proj, used = wp, f"measured burn of the last day, base burn {b0:.2f}%/h"      # #2875: the one forecast the lanes use
     elif sl is not None: proj, used = sl, f"{sname}, base burn {b0:.2f}%/h"
     elif wp is not None and gv.get("week_slope"): proj, used = wp, f"{gv['week_slope']}, base burn {b0:.2f}%/h"
     else: proj = None      # #1384: too few samples for a slope (a young week, a gap, an older file with a 6 h number): the prior burn raises NO alarm (the governor line says 'no slope yet')
+    if full < cfg["underuse"] and not (proj is not None and proj >= cfg["overuse"]):      # #2979: never UNDERUSE and OVERUSE in one tick (opposite advice)
+        if n_hi > 0:
+            out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
+                                    f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
+        else:      # no ready issue: 'full speed' would only be the base burn, so say the queue is empty instead
+            out.append(("UNDERUSE", f"The ready queue is empty: with nothing to run the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
+                                    f"Fix: add ready issues{sp}", False))
     if proj is not None and proj >= cfg["overuse"]:
         out.append(("OVERUSE", f"The week is projected to reach {proj:.0f}% before the reset (now {W:.0f}%, {busy} busy lanes, {used}). " +
                                ("Fix: lanes are already at the floor; lanes cannot be lowered further, so lower the base burn (long control sessions, owner chats); never a weaker model or effort"

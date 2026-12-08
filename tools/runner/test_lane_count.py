@@ -70,7 +70,8 @@ logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in
 # 5) #2614: ONE count for the governor log, alarm and panel: tick writes working.json (local + cloud split), governor.tick reads it
 import governor as G
 wc = L.read_working(d, T + 90 * M + 10); assert wc is None, wc            # poller down: unknown, never a stale number
-L.tick(T + 100 * M, [iss(1, "in-progress"), iss(2, "in-progress", "cloud"), iss(3, "in-progress", "cloud", "manual"), iss(4, "ready-for-agent")], d, logs.append, lambda *a: None)
+for n_, w_ in ((1, "local"), (2, "remote"), (3, "remote")): (d / str(n_)).mkdir(exist_ok=True); (d / str(n_) / "where").write_text(w_, encoding="utf-8")      # #2961: the run's record, no label
+L.tick(T + 100 * M, [iss(1, "in-progress"), iss(2, "in-progress"), iss(3, "in-progress", "manual"), iss(4, "ready-for-agent")], d, logs.append, lambda *a: None)
 wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M}, wc
 assert L.read_working(d, T + 100 * M + 1000) is None                      # stale = unknown
 assert "cloud 1" in logs[-1] and "local 1" in logs[-1], logs[-1]
@@ -80,6 +81,18 @@ assert L.running_for_governor(d, T + 999 * M, 7) == {"n": 7, "labels": []}      
 e = G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 2, "review": 3}, "working": 1, "labels": [9]}); assert e["running"] == 1 and e["types"]["review"] == 3, e   # #2614: pipeline runs (5) no longer the running figure
 assert G.entry(gate | {"lanes": 3}, T, {"n": 5, "types": {"new": 5}})["running"] == 5        # unknown working: old figure
 
+# 9) #2961: local / cloud from the run record (and live cloud fix rounds), never the `cloud` label; the journal gets the same split
+r9 = Path(tempfile.mkdtemp()); (r9 / "fixlock").mkdir(); (r9 / "governor.json").write_text(json.dumps({"lanes": 5}), encoding="utf-8")
+for n_, w_ in ((91, "remote"), (92, "local")): (r9 / str(n_)).mkdir(); (r9 / str(n_) / "where").write_text(w_, encoding="utf-8")
+(r9 / "fixlock" / "93-abc123.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")      # live cloud fix round, no run record
+assert L.cloud_nums(r9, [91, 92, 93, 94], {93}) == [91, 93] and L.split(r9, [91, 92, 93, 94], {93}) == (2, 2)
+assert L.cloud_nums(r9, [95]) == [], "no record = local"
+import journal_events as J9; seen9 = []; J9_old = J9.record_workers; J9.record_workers = lambda runs, now, nums, cloud=(), now_known=True: seen9.append((list(nums), list(cloud)))
+logs.clear(); L.tick(T + 1, [iss(91, "in-progress"), iss(92, "in-progress"), iss(93, "ready-for-agent")], r9, logs.append, lambda *a: None)
+J9.record_workers = J9_old
+assert "local 1, cloud 2" in logs[0], logs
+w9 = L.read_working(r9, T + 2); assert (w9["local"], w9["cloud"]) == (1, 2), w9
+assert seen9 and seen9[-1] == ([91, 92, 93], [91, 93]), seen9
 # 7) #2668 review: a stale worker1.out is cleared at run start (runner.process_locked) and a local fix stage keeps the lane
 import inspect, runner as _R
 assert 'glob("worker*.out")' in inspect.getsource(_R.process_locked), "old worker outputs must be removed at run start"
