@@ -74,7 +74,9 @@ for base in (HERE, ROOT / "tools"):
         hits += [f"{p.name}: {b}" for b in BAD if b in t]
 assert not hits, f"factory code must not read or act on the added entries (data only): {sorted(set(hits))}"
 gate = (HERE / "owner_q.py")
-if gate.exists(): assert "journal" not in gate.read_text(encoding="utf-8").lower().replace("factory_journal", ""), "the owner gate must not look at the journal"
+if gate.exists():   # #2895 added emit-only calls (journal_events.on_owner_*): the gate may WRITE those events, it must never read the journal
+    gt = "\n".join(l for l in gate.read_text(encoding="utf-8").lower().splitlines() if "journal_events.on_owner_" not in l and "#2895" not in l)
+    assert "journal" not in gt.replace("factory_journal", ""), "the owner gate must not read the journal"
 
 # ---- 4. the D1 budget: declared per step, and the worker's cap is what the budget is computed from
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
