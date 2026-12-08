@@ -128,3 +128,16 @@ import json, watchdog as W
 W.R.hc_json = lambda *a, **k: {"state": "live"}; W.R.run = lambda *a, **k: (1, "")      # no hc / gh here
 assert W.progress_signals({}, 1, 1)["auto_limit0"] is True
 print("ok #2571 watchdog signal wiring")
+
+# #3044: ready = the startable count of the watchdog lanes split, never held work
+class FR:
+    ready_issues = staticmethod(lambda iss: iss)
+    lane_of = staticmethod(lambda labels: "core" if "core" in labels else "pack")
+    _resume_file = staticmethod(lambda n, name: type("P", (), {"exists": lambda s: False})())
+held = [{"number": n, "labels": ["no-automerge"]} for n in range(1, 10)]
+assert P.startable_count(held, [], FR, 3, 0) == 0                      # 9 held for the owner merge-OK -> 0 ready
+assert P.startable_count(held + [{"number": 20, "labels": ["pack"]}], [], FR, 3, 0) == 1   # one startable still counts
+f = Fake(); at(f, 0)
+assert at(f, 61, ready=P.startable_count(held, [], FR, 3, 0)) is None and not f.tg    # nothing startable: quiet
+assert at(f, 62, ready=P.startable_count([{"number": 20, "labels": ["pack"]}], [], FR, 3, 0)), "one startable alarms"
+print("ok #3044")
