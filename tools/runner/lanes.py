@@ -133,6 +133,14 @@ def restart_asked(runs, pid, alive=None):
     return False
 
 def _alive(pid):
+    """#2982: Windows: tasklist (os.kill(pid, 0) TERMINATES the process there, so the replacement poller killed the retired one and crashed); elsewhere os.kill 0."""
+    if os.name == "nt":
+        import subprocess
+        try: pid = int(pid)
+        except (TypeError, ValueError): return False
+        try: out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20, creationflags=0x08000000).stdout
+        except (OSError, subprocess.SubprocessError): return False
+        return f" {pid} " in out
     try: os.kill(int(pid), 0); return True
     except PermissionError: return True
     except (OSError, ValueError): return False
