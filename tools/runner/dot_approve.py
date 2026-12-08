@@ -64,7 +64,7 @@ class Approvals:
         if text and B.scan(text, self.names): return False                              # a name/secret never leaves
         if action and (B.scan(action, self.names) or '"' in action or len(action) > ACTION_MAX): return False
         if ref and any(r.get("ref") == ref and r["state"] in ("waiting", "confirming") for r in self.s.values()): return False
-        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind}
+        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o]}      # #2918 kept so a plain yes can be refused when several options exist
         if text:
             ch = self.br.dot_channel
             if ch and self.br.post: self.br.post(ch, text)                              # the second route (the console card already exists)
@@ -146,6 +146,10 @@ class Approvals:
             if not plain_yes(quote):      # only a bare yes counts; a condition, a negation or a question does not
                 self._audit("dot", "dot_approve", "refused", "no explicit unconditional yes in the words")
                 self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the answer is not a plain yes (a condition, a question or other words). The owner is asked again.")
+                return True
+            if len(rec.get("options") or ()) > 1:      # #2918 a plain yes names no option: only the code route (one code per option) can count
+                self._audit("dot", "dot_approve", "refused", "several options: a plain yes names none")
+                self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: it has several options and a plain yes names none. Use the code for one option (ROY CODE <code> \"yes, answer ... option N\"). The owner is asked again.")
                 return True
             rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_approve", "done", "counted without a second step"); self._count(key, rec, via="dot chat"); self.br.save(); return True
         if a:
