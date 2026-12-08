@@ -70,7 +70,7 @@ function fakeD1() {
     const audit = () => { try { return D.prepare('SELECT route, ok FROM dot_audit ORDER BY id').all().filter(x => /^test:/.test(x.route)); } catch (e) { return []; } };
     const t0 = audit().length, before = get(TEST);
     const list = await raw({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'test');
-    ok('tools/list on the test profile shows only the Dot route tools (no reads)', list.j.result.tools.map(x => x.name).sort().join() === 'change_plan,grant_time,next_by_topic,pause_today,resume_today,send_message,send_reminder,skip_now,undo_action', JSON.stringify(list.j.result.tools.map(x => x.name)));
+    ok('tools/list on the test profile shows only the Dot route tools (no reads)', list.j.result.tools.map(x => x.name).sort().join() === 'change_plan,grant_time,next_by_topic,pause_timed,pause_today,resume_today,send_message,send_reminder,skip_now,undo_action', JSON.stringify(list.j.result.tools.map(x => x.name)));
     for (const t of ['get_progress', 'get_day_summary', 'get_play_log', 'no_such_tool', 'pay_money', 'show_secret', 'delete_save', 'merge_pr']) {
       const x = await raw({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: t, arguments: { text: 'hi', kind: 'water', op: 'reset' } } }, 'test');
       ok('test profile refuses ' + t, x.j.result && x.j.result.isError && /test profile/.test(x.j.result.content[0].text), JSON.stringify(x.j)); }
@@ -109,8 +109,8 @@ function fakeD1() {
     reset();
     // family route: the four test-only tools do not exist there (not listed, refused), send_message there keeps sending without a yes (unchanged)
     const fl = await (async () => { const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env); return (await r.json()).result.tools.map(x => x.name); })();
-    ok('the family tools/list has none of the four test-only tools', ['next_by_topic', 'skip_now', 'grant_time', 'undo_action'].every(t => !fl.includes(t)) && fl.includes('send_message'), fl.join());
-    for (const t of ['next_by_topic', 'skip_now', 'grant_time', 'undo_action']) { const x = await callA(t, { topic: 'math', minutes: 5, id: 'x' }, null); ok('family route refuses ' + t, x.err && /only on the test profile/.test(x.text), x.text); }
+    ok('the family tools/list has none of the five test-only tools', ['next_by_topic', 'skip_now', 'grant_time', 'pause_timed', 'undo_action'].every(t => !fl.includes(t)) && fl.includes('send_message'), fl.join());
+    for (const t of ['next_by_topic', 'skip_now', 'grant_time', 'pause_timed', 'undo_action']) { const x = await callA(t, { topic: 'math', minutes: 5, id: 'x' }, null); ok('family route refuses ' + t, x.err && /only on the test profile/.test(x.text), x.text); }
     ok('the family save is untouched by those refusals', get(FAM) === REAL);
     const fm = await callA('send_message', { text: 'hello' }, null); ok('family send_message still sends with no yes step (unchanged)', !fm.err && fm.j.ok === true && JSON.parse(get(FAM)).set.rem.x === 'hello'); put(FAM, REAL);
     const a0 = audit().length;
