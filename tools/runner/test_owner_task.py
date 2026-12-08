@@ -246,3 +246,13 @@ sent.clear(); rc, line = O.move(7001, 7002, "hc", lambda c: 1, lambda n, t: said
 assert rc == 2 and "failed" in line       # worker not told = not moved
 assert O.main(["move", "7001"]) == 2
 print("ok move")
+
+# ---- #2978: a cloud owner worker is cloud by its run record (.runs/<n>/where == remote), no `cloud` label needed; no stale/idle alarm for it
+rr = tempfile.mkdtemp(prefix="o2978-")
+os.makedirs(os.path.join(rr, "9101")); open(os.path.join(rr, "9101", "where"), "w").write("remote\n")
+gh78 = {"open": [{"number": 9101, "state": "OPEN", "labels": lbl("owner-worker", "owner-now", "in-progress")},
+                 {"number": 9102, "state": "OPEN", "labels": lbl("owner-worker", "owner-now", "in-progress")}], "prs": []}
+w78 = {w["issue"]: w for w in O.workers_of(gh78, runs=rr)}
+assert w78[9101]["where"] == "cloud" and w78[9102]["where"] == "local", w78
+al78 = O.reconcile(list(w78.values()), {}, NOW)       # herdr knows no tab at all
+assert [a["issue"] for a in al78] == [9102], al78       # only the local one is stale

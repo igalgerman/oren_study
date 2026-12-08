@@ -169,7 +169,12 @@ def _reported(issue):
             if re.match(r"\s*(RESULT|QUESTION):", ln): last = ln.strip()
     return bool(last and re.match(r"RESULT:\s*DONE\b", last))
 
-def workers_of(gh):
+def _remote(runs, n):
+    """#2978: the run's own record .runs/<n>/where == remote (the runner never puts a `cloud` label on it)."""
+    try: return (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip() == "remote"
+    except (OSError, TypeError): return False
+
+def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
     state: running | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
     gh = gh or {}; out = []
@@ -183,7 +188,7 @@ def workers_of(gh):
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
         st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
-        out.append({"issue": n, "where": "cloud" if "cloud" in ls else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
+        out.append({"issue": n, "where": "cloud" if "cloud" in ls or _remote(runs or os.environ.get("RUNNER_RUNS"), n) else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
