@@ -20,6 +20,27 @@ def due_of(body):
     try: return text, time.mktime(time.strptime(text, "%Y-%m-%d %H:%M"))
     except (ValueError, OverflowError): return None
 
+ANY_RE = re.compile(r"(?i)\bDue:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
+WARN_MARK = "Due ignored warning (#2894)"
+
+def warn_text(dates):
+    return f"{WARN_MARK}: reminder time {', '.join(dates)} is not on its own first line of the body, so the watchdog does not read it. Put 'Due: YYYY-MM-DD HH:MM' alone at the start of a body line."
+
+def _epoch(text):
+    try: return time.mktime(time.strptime(" ".join(text.split()), "%Y-%m-%d %H:%M"))
+    except (ValueError, OverflowError): return None
+
+def ignored_due(body, comments, now):
+    """#2894: future Due times written where due_of does not look (comment, mid-line, a second body line)."""
+    used = due_of(body)
+    out = []
+    for text in [body or ""] + [c.get("body") or "" for c in comments or [] if not (c.get("body") or "").startswith(WARN_MARK)]:
+        for m in ANY_RE.finditer(text):
+            t = " ".join(m[1].split())
+            e = _epoch(t)
+            if e and e > now and not (used and text is (body or "") and t == used[0]) and t not in out: out.append(t)
+    return out
+
 def candidates(issues, now):
     """Open issues whose Due time has passed (whether already reminded is checked on their comments)."""
     return [i for i in issues if i.get("state", "OPEN") == "OPEN" and (d := due_of(i.get("body"))) and d[1] <= now]
@@ -40,11 +61,16 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None
     gh, now, st = gh or R.gh, now or time.time(), _st if st is None else st
     if now - st.get("at", 0) < EVERY_S: return None
     st["at"] = now
-    rc, out = gh("issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,state,labels,body")
+    rc, out = gh("issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,state,labels,body,comments")
     if rc: log("due: GitHub unreadable"); return None
     issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out or "[]")]
     if scope: issues = [i for i in issues if ("owner" in i["labels"]) == (scope == "owner")]
     done = []
+    for i in issues:
+        if i.get("state", "OPEN") != "OPEN" or WARN_MARK in "".join(c.get("body") or "" for c in i.get("comments") or []): continue
+        lost = ignored_due(i.get("body"), i.get("comments"), now)
+        if lost and not gh("issue", "comment", str(i["number"]), "--body", warn_text(lost))[0]:
+            tell(f"DUE IGNORED (#2894): #{i['number']} {i.get('title', '')} has a future Due ({', '.join(lost)}) the watchdog does not read. Fix the line.")
     for i in candidates(issues, now):
         n, due = i["number"], due_of(i["body"])[0]
         rc, out = gh("issue", "view", str(n), "--json", "comments")
