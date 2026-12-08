@@ -161,6 +161,21 @@ L.serve(r8, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, c
 assert len(tries) == 3 and tries[1] - tries[0] >= L.RETIRE_RETRY_S, tries      # retried by itself until the replacement took the queue
 assert len(lg8) == 2 and "hc missing" in lg8[0] and "boom" in lg8[1], lg8     # one line per failed start, with the reason
 assert L.queued(r8) == [], L.queued(r8)
+
+# a start that answers (0, "") but leaves no poller: the retry says so, once per retry
+r9 = Path(tempfile.mkdtemp()); c9, p9, lg9, t9 = [T0], [], [], []
+L.queue(r9, {"number": 50})
+def nap9(s):
+    c9[0] += s
+    if c9[0] == T0 + 10: L.request_restart(r9, OLD, now=c9[0]); L.queue(r9, {"number": 51})
+    if c9[0] > T0 + 3600: raise SystemExit("never exited")
+    if len(t9) >= 2 and p9: p9.pop(0)()
+def on_retire9():
+    t9.append(c9[0])
+    if len(t9) >= 2: L.serve(r9, lambda i: "RESULT: DONE", lambda n, r: None, pid=NEW, alive=alive, clock=lambda: c9[0], sleep=lambda s: c9.__setitem__(0, c9[0] + s), idle_s=20, start=lambda fn: fn())
+    return (0, "")
+L.serve(r9, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c9[0], sleep=nap9, start=lambda fn: p9.append(fn), on_retire=on_retire9, log=lg9.append)
+assert len(t9) == 2 and len(lg9) == 1 and "rc 0" in lg9[0] and "no primary poller is live" in lg9[0], (t9, lg9)
 print("ok #3000 retire retry + log")
 
 # ---- #3000. spawn from a retired poller opens lanes-b when `lanes` is taken: the real hc answers (rc 1, text with name_taken in any shape) ----

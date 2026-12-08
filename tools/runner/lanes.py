@@ -162,14 +162,16 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     began = clock()
     lock = threading.Lock()
     retried, retired = set(), [False]
-    last_try = [None]
+    last_try, last_ans = [None], [None]
     def try_retire():
         """#3000: start the replacement poller; a failure (exception or a bad answer) writes ONE line with the reason to log."""
-        last_try[0] = clock()
+        last_try[0], last_ans[0] = clock(), None
         why = ""
         try:
             res = on_retire()
-            if isinstance(res, tuple) and res and res[0] and "name_taken" not in str(res[1:]).lower().replace(" ", "_"): why = f"rc {res[0]}: {str(res[1] if len(res) > 1 else '').strip()[:200]}"
+            rc, out = (res + ("",))[:2] if isinstance(res, tuple) and res else (0, "")
+            if rc and "name_taken" not in str(out).lower().replace(" ", "_"): why = f"rc {rc}: {str(out).strip()[:200]}"
+            else: last_ans[0] = f"rc {rc}: {str(out).strip()[:100]}"      # answered fine: if no poller is live later, the retry says so
         except Exception as e: why = f"{e!r}"[:200]
         if why and log:
             try: log(f"lanes: poller {pid} retired, replacement poller NOT started ({why}); retrying in {RETIRE_RETRY_S} s")
@@ -197,6 +199,9 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
                 retired[0] = True; save()
                 if on_retire: try_retire()
         elif retired[0] and on_retire and queued(runs) and not primary_alive(runs, alive) and last_try[0] is not None and clock() - last_try[0] >= RETIRE_RETRY_S:
+            if last_ans[0] is not None and log:                     # #3000: the start answered ok but no poller came up: one line per retry
+                try: log(f"lanes: poller {pid}: previous replacement start answered {last_ans[0]} but no primary poller is live after {RETIRE_RETRY_S} s; retrying")
+                except Exception: pass
             try_retire()                                            # #3000: nobody took the queue: try the start again
         others = running_of(runs, alive, exclude=pid)               # #2878: an issue another (retired) poller still runs is never started a second time
         for issue in ([] if draining else queued(runs)):
