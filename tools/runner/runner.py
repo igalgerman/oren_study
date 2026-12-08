@@ -851,8 +851,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
-        checks = [{"bucket": "pass" if merge_rules.check_ok(c) else "fail"} for c in p.get("statusCheckRollup") or []]
-        if not checks_green(checks): continue
+        if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
         level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in p.get("files") or []))   # #2709: the one level rule
