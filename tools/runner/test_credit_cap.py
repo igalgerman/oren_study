@@ -104,7 +104,7 @@ import credit_pace as P
 D7 = date(2026, 12, 7); N7 = datetime.combine(D7, dtime(12)).timestamp()
 OLD = {"credit_review": {"credit_monthly_usd": 200, "credit_day": 29, "max_budget_usd": 3.0, "console_balance_usd": 66.35 + 4 * 0.41, "console_note_date": "2026-12-07"}}
 LIVE = __import__("tomllib").loads((Path(__file__).resolve().parent / "config.toml").read_text(encoding="utf-8"))   # the tracked values only (a test, not a settings read)
-NEW = {"credit_review": {**OLD["credit_review"], "credit_lanes_max": 3, "credit_lanes_min": LIVE["credit_review"]["credit_lanes_min"]}, "credit_cap": LIVE["credit_cap"]}
+NEW = {"credit_review": {**OLD["credit_review"], "credit_lanes_max": 3, "credit_lanes_min": LIVE["credit_review"]["credit_lanes_min"]}, "credit_cap": LIVE["credit_cap"], "credit_cap_normal": LIVE["credit_cap_normal"]}
 def day_runs(cfg, pace_state):
     r = runs(); n = 0
     while n < 200:
@@ -117,3 +117,11 @@ n, why = day_runs(NEW, {"level": "behind", "at": N7}); assert n >= 55 and "cap" 
 assert C.daily_cap(NEW, D7, runs(), N7) <= 4.0 * 200 / 30 + 1e-6
 assert P.tick(NEW, runs([(N7 - 60, 50.0, "ok")]), N7, today=D7)["lanes"] == 3                      # ahead of the need: the 3 lanes stay open
 print("credit_cap bigger pace ok")
+
+# #2897: the raised lane floor (credit_lanes_min 3) ends with the current credit period; from the renewal day the normal floor (1) is back by itself.
+D28 = date(2026, 12, 28); D29 = date(2026, 12, 29)
+N28 = datetime.combine(D28, dtime(12)).timestamp(); N29 = datetime.combine(D29, dtime(12)).timestamp()
+assert P.tick(NEW, runs([(N28 - 60, 50.0, "ok")]), N28, today=D28)["lanes"] == 3, "inside the period the raised floor holds"
+assert P.tick(NEW, runs([(N29 - 60, 50.0, "ok")]), N29, today=D29)["lanes"] == 1, "next period: lanes follow the normal rule (floor 1) again"
+assert P.settings(NEW, D28)["credit_lanes_min"] == 3 and P.settings(NEW, D29)["credit_lanes_min"] == 1
+print("credit_pace floor period change ok")

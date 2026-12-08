@@ -303,6 +303,7 @@ from = "2026-12-29"
 daily_mult = 1.5
 pace_to_expiry = true
 plan_first = true
+credit_lanes_min = 1      # #2897: the raised lane floor (credit_review.credit_lanes_min = 3) ends with this period too; raising it again is an owner answer (money)
 
 # #1352 monthly API credit for small background model jobs. OFF by default. The key lives in ~/.oren/anthropic_key (outside the repo; owner step) and is
 # used only in the request header of a listed job's direct API call (never `claude -p`). Spend is logged in .runs/api_credit.json; jobs use the key until the API refuses, then the subscription path again.
