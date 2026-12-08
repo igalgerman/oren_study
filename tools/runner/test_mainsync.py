@@ -314,6 +314,23 @@ assert M.code_tick(NOW + 52 * 60, said.append, logs.append, lambda: restarts.app
 subj.clear()
 diffs.clear()
 assert M.code_tick(NOW + 99999, said.append, logs.append, lambda: restarts.append(1)) is False and M.load()["code"] == {}, "up to date again"
+# #2919: a successful restart (boot head changed) resets the age counter; the same boot head keeps it
+diffs.update({("BOOT", "HEAD"): ["tools/runner/runner.py"], ("BOOT", "origin/main"): ["tools/runner/runner.py"],
+              ("BOOT2", "HEAD"): [], ("BOOT2", "origin/main"): ["tools/runner/runner.py"]})
+M.save({"code": {"since": NOW - 50 * 60, "boot": "BOOT"}, "last_restart": NOW}); said, logs = [], []
+os.environ[M.BOOT_ENV] = "BOOT2"
+M.code_tick(NOW, said.append, logs.append, lambda: False)
+assert not any("CODE OLD" in t for t in said), said        # restarted: old since must not carry over
+assert M.load()["code"]["since"] == NOW, M.load()
+M.code_tick(NOW + 20 * 60, said.append, logs.append, lambda: False)
+assert not any("CODE OLD" in t for t in said), said        # still inside STALE_MIN from the new start
+M.code_tick(NOW + 46 * 60, said.append, logs.append, lambda: False)
+assert any("CODE OLD" in t for t in said), said            # never picked up: alarms after STALE_MIN from the new start
+M.save({"code": {"since": NOW - 50 * 60, "boot": "BOOT"}, "last_restart": NOW}); said = []
+os.environ[M.BOOT_ENV] = "BOOT"
+M.code_tick(NOW, said.append, logs.append, lambda: False)
+assert any("CODE OLD" in t for t in said), said            # same boot head: restart failed, alarm stays
+diffs.clear()
 # restart_self (the real one): the child must not inherit the old BOOT_ENV; a failed spawn takes the lock back
 popens = []
 _popen = subprocess.Popen
