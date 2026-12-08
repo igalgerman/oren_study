@@ -198,12 +198,13 @@ assert R.retire_start() == (1, "no window"); R.spawn_lanes = _sl
 print("ok #3000 lanes-b spawn")
 
 # ---- #3007. the parent window is gone (hc get -> not_found): the poller starts without --parent; a live parent is still passed ----
+_NF = "{'error':{'hint':'see `hc ls --all`','kind':'not_found','message':'no terminal \\'%s\\''}}"   # real hc answer (exit 3), checked on the herdr PC (#3007)
 def _mk(live, run_fail_with_parent=False):
     calls = []
     def _r(cmd, **k):
         calls.append(cmd)
-        if "get" in cmd: return (0, '{"name": "p"}') if live else (1, '{"error": "not_found"}')
-        if "run" in cmd and run_fail_with_parent and "--parent" in cmd: return (1, "error: parent refused")
+        if "get" in cmd: return (0, '{"name": "p"}') if live else (3, _NF % "no-such-window")
+        if "run" in cmd and run_fail_with_parent and "--parent" in cmd: return (3, _NF % "t10mb")
         return (0, "started")
     return calls, _r
 for live in (True, False):
