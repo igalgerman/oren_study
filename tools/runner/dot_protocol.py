@@ -55,7 +55,7 @@ def split_parts(text, cap=POST_CAP, head="", max_parts=MAX_PARTS):
 def head_of(line):
     m = HEAD_RE.match(line or ""); return m.group(0) if m else ""
 
-_LINK_RE = re.compile(r"<([^<>|\s]+)(?:\|([^<>]*))?>")
+_LINK_RE = re.compile(r"<((?:https?|mailto):[^<>|\s]+)(?:\|([^<>]*))?>")
 def _unlink(t):
     """#2974 Slack wraps a bare domain as <http://d.com|d.com> (or <url>): back to the posted text. Run BEFORE html.unescape (a posted literal <x> comes back as &lt;x&gt;)."""
     return _LINK_RE.sub(lambda m: m.group(2) if m.group(2) is not None else m.group(1), t)
