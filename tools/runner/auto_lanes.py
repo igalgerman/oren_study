@@ -43,6 +43,13 @@ def target_of(g):
     """pure: the week % the plan aims at: the goal minus the end-of-week reserve (never below 0)."""
     return max(0.0, float(g.get("target", TARGET)) - float(g.get("reserve", RESERVE_DEFAULT)))
 
+def plan_need(gv, target):
+    """pure (#2995): the core need (week-% per hour) re-based on the target the lanes use: need = (C - W - tail) / H - b0, so only C changes -> + (target - C) / H."""
+    try:
+        need, c, h = gv.get("need"), gv.get("c"), gv.get("hours")
+        return None if None in (need, c, h) or not h else need + (target - c) / max(float(h), 0.05)
+    except (TypeError, ValueError): return None
+
 def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, margin=None):
     """pure: {limit, used, w0, room, hours_left, kept} for today, or None without a week reading. margin(a, b) = the points kept for the owner between a and b."""
     if week_pct is None or week_reset is None or week_reset <= now: return None
@@ -81,6 +88,6 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
         why = (f"auto lanes: today {st['used']:.1f}% of the soft limit {st['limit']:.1f}% (day start {st['w0']:.0f}%, week {gv['week_pct']:.0f}%, target {g.get('target', TARGET):.0f}% minus reserve {float(g.get('reserve', RESERVE_DEFAULT)):g}%), "
                f"{st['hours_left']:.1f} h left" + (f", {st['kept']:.1f}% of today kept for the owner" if st["kept"] >= 0.05 else "") + f", burn {cost:.2f}%/h per agent{(' (' + r['source'] + ', base ' + format(r['base_h'], '.2f') + '%/h)') if r else '' if m['cost'] else ' (prior)'} -> {n} lanes (core plan {core_lanes}, was {prev})")
         # #2995: plan_target / plan_reserve = the one week target the lanes use (goal - reserve)
-        return {**gv, "lanes": n, "rule": "auto lanes", "plan_target": target_of(g), "plan_reserve": float(g.get("reserve", RESERVE_DEFAULT)), "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
+        return {**gv, "lanes": n, "rule": "auto lanes", "plan_target": target_of(g), "plan_need": plan_need(gv, target_of(g)), "plan_reserve": float(g.get("reserve", RESERVE_DEFAULT)), "why": f"{why}; {gv.get('why', '')}", "auto": {**st, "lanes": n, "cost": cost, "core": core_lanes, "reserve": float(g.get("reserve", RESERVE_DEFAULT)), "target": float(g.get("target", TARGET))}}
     except Exception:
         return {**gv, "lanes": core_lanes} if isinstance(gv, dict) else gv

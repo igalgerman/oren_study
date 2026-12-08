@@ -73,7 +73,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     cap, exp = _cap(override, now)
     hours = gv.get("hours")
     wp = gv.get("week_pct")
-    need = gv.get("need")                          # the governor's own figure (includes the reserve), never recomputed
+    need = gv.get("plan_need", gv.get("need"))                          # the governor's own figure (includes the reserve), never recomputed
     formula = gv.get("formula_lanes")              # the count after the core plan / measured-cost step, before any gate, cap or floor
     rule = gv.get("lane_rule") or gv.get("rule") or str(gv.get("why", ""))[:120]
     if why_diff is None:

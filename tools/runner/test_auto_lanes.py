@@ -120,4 +120,11 @@ import governor as _G
 _tk = _G.entry({**_p, "c": 94.0, "reserve": 5.0}, t, {"types": {}})
 assert _tk["target_pct"] == 100.0 and _tk["reserve_pct"] == 0.0, _tk
 assert _G.entry({"lanes": 2, "c": 94.0, "reserve": 5.0}, t, {"types": {}})["target_pct"] == 94.0     # no auto plan: the core figure
+# #2995 review: the need follows the same target; the formula's "minus X for base burn and the tail" is only base burn + tail, not the 94/100 gap
+_c = {"lanes": 3, "stop": False, "n_hi": 6, "n_lo": 1, "c": 94.0, "reserve": 5.0, "need": 0.5, "hours": 48, "week_pct": 70, "week_reset": t + 48 * 3600, "b": 0.3, "b0": 0.1}
+_q = A.apply(_c, 3, h5, t, {**G, "target": 100.0, "reserve": 0}, prev=None)
+assert _q.get("plan_need") is not None and abs(_q["plan_need"] - (0.5 + 6 / 48)) < 1e-9, _q.get("plan_need")
+_e = _G.entry(_q, t, {"types": {}}); assert abs(_e["need_pct_h"] - _q["plan_need"]) < 1e-9, _e
+_f = _G.need_formula({**_e, "week_pct": 70, "hours_left": 48})
+assert "(100 - 70) / 48 h = 0.62%/h in all, minus 0.00 for base burn" in _f, _f      # need 0.625 = all 0.625: no hidden gap
 print("ok #2412 auto lanes: band, burst day slowed, catch-up, override ignored")
