@@ -2758,6 +2758,15 @@ def pr_waits(n, lookup=None, gate=None):
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
 
+def overlap_probe(n):
+    """#2881: another in-progress issue names the same file as n -> why text, else ''. gh unreadable -> ''."""
+    try:
+        rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
+        rc2, mine = gh("issue", "view", str(n), "--json", "body")
+        if rc or rc2: return ""
+        return doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in json.loads(out)])
+    except (OSError, ValueError, KeyError): return ""
+
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
     or a live cloud session (a lock held by a runner process, or a current run with no RESULT line, no refused start and a comment in the last 20 min, #2751).
@@ -2769,6 +2778,8 @@ def fresh_probe(n, now=None):
         b = doublework.fresh_branch(remote.branch_dates(n, run), n, now, remote._epoch)
         if b: return f"branch {b} has a commit in the last {doublework.FRESH_H} h"
         if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
+        why = overlap_probe(n)
+        if why: return why
     except (OSError, ValueError): return ""
     return ""
 
@@ -3933,11 +3944,17 @@ def missing_list_question(line):
     """#1997: a worker QUESTION that is about a missing fix point list: a runner defect for the orchestrator, never an owner card."""
     return bool(MISSING_LIST_RE.search(line or ""))
 
+def fix_text_first(text):
+    """#2832: the points of a fix round, the `VERDICT: FIX ...` line FIRST (a reviewer comment has it last; cap_prompt keeps the head and the tail, so a long
+    comment lost its points in the middle), then the rest of the comment, newest part, to 3000 chars."""
+    v = remote.verdict_from([text])[0]
+    return (v + "\n" + text[-3000:]) if v and len(text) > len(v) + 1 else text[-6000:]
+
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
-            + review_text[-6000:] + "\n---\n"
+            + fix_text_first(review_text) + "\n---\n"
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
@@ -4540,7 +4557,9 @@ def core_held():
 
 def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in lane_issues(issues))     # #910: the canary has its own slot
+    li = lane_issues(issues)     # #910: the canary has its own slot
+    try: return len(__import__("ready_hold").split(li, None, core_limit_now(), core_held(), runner=sys.modules[__name__])["startable"])      # #2752: only startable work is ready (not owner-held, core-full, blocked)
+    except Exception: return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in li)
 
 def ai_ready_list(issues):
     """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""
@@ -4624,8 +4643,23 @@ def fast_files(n):
         return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
     except Exception: return []
 
+def start_waits(issue):
+    """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
+    a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
+    the labels stay ready-for-agent, so the next pass starts it by itself once the blockers close (select(), same rule). An issue that already has its PR resumes.
+    -> '' (start) or the WAITING result text."""
+    n = issue["number"]
+    bl = [b for b in dict.fromkeys(blockers(issue.get("body"))) if b != n and blocker_open(b)]
+    if not bl or find_pr(n): return ""
+    set_labels(n, remove=["in-progress"])
+    txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
+    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
+    return "WAITING: " + txt
+
 def process(issue, where="local"):
     """#2596: process_one + the fast path's end step: DONE = merged, BLOCKED = the check failed -> the live local commits are reverted (fast_path.finish), ONE log line."""
+    wait = start_waits(issue)
+    if wait: return wait
     res = process_one(issue, where)
     if fast_ok(issue.get("labels", [])):
         try:

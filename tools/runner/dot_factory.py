@@ -109,6 +109,7 @@ class FactoryTasks:
             why = B.clean(why or "no reason given")
             if B.scan(why, self.names): self.br.flag("in:factory-nack"); why = "(reason withheld)"
             a["state"], a["reason"] = "nacked", why      # #2076 the NACK's reason stays on the record
+            if key in self.t and self.t[key]["state"] == "open": self.t[key]["state"] = "nacked"      # #2872 a refused task is closed: no DOT TASK IDLE alarm
             rec = self.t.get(key) or {"requester": "inspector"}
             self._wake(rec, f"[dot refused {a['kind']} {key}, untrusted data] {why}")
         self.br.tiers._audit("dot", "T0", "factory_" + verb.lower(), "done"); self.br.save(); return True

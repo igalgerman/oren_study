@@ -131,3 +131,24 @@ assert "working 0" in logs[0] and "#80" not in logs[0] and not alarms, (logs, al
 logs.clear(); (rd3 / "lane_count.json").unlink(); L.tick(T + 60, [iss(80, "ready-for-agent")], rd3, logs.append, lambda r, s, t: alarms.append((r, t)), heads={80: "a" * 40})
 assert "working 1 (#80)" in logs[0] and alarms, (logs, alarms)      # live round on the locked head still counts
 print("OK")
+
+# 8) #2752: a held-only backlog reads '0 startable, N held' with the holders; the governor counts the same startable split
+import ready_hold as RH
+held_only = [{"number": 201, "labels": ["ready-for-agent", "owner-merge"], "body": ""}, {"number": 202, "labels": ["ready-for-agent", "core"], "body": ""}]
+spl = {"startable": [], "owner": [201], "core": [202]}
+assert RH.text(spl) == "0 startable, 2 held (#201 owner, #202 core)", RH.text(spl)
+assert RH.text({"startable": [1, 2], "owner": [], "core": []}) == "2 startable, 0 held"
+assert L.ready(held_only) == 2 and L.ready(held_only, spl) == 0           # the old label count vs the startable split
+d8 = Path(tempfile.mkdtemp()); (d8 / "governor.json").write_text(json.dumps({"lanes": 3}), encoding="utf-8"); lg8 = []; al8 = []
+L.tick(T, held_only, d8, lg8.append, lambda r, s, t: al8.append(t), ready_split=lambda i: spl)
+assert "ready 0 startable, 2 held (#201 owner, #202 core)" in lg8[0] and "no ready work" in lg8[0], lg8
+L.tick(T + 20 * M, held_only, d8, lg8.append, lambda r, s, t: al8.append(t), ready_split=lambda i: spl)
+assert not al8, al8                                   # held work is no under-use warning
+lg8.clear(); L.tick(T + 40 * M, held_only, d8, lg8.append, lambda r, s, t: None, ready_split=lambda i: 1 / 0); assert "ready 2" in lg8[0], lg8   # split failed: old count
+# the governor's Q (runner.ready_count) counts startable only
+import runner as R8
+hh = [{"number": 301, "labels": ["ready-for-agent", "owner-merge"], "body": ""}, {"number": 302, "labels": ["ready-for-agent", "pack"], "body": ""},
+      {"number": 303, "labels": ["ready-for-agent", "later"], "body": ""}]
+assert R8.ready_count(hh) == 1, R8.ready_count(hh)
+assert R8.ready_count(hh[:1]) == 0
+print("ok lane count + governor startable split (#2752)")

@@ -234,3 +234,11 @@ doc = (HERE.parent.parent / "docs/agents/slack-bridge.md").read_text(encoding="u
 assert "FACTORY TASK" in doc and "never shell" in doc and "never auto-merged" in doc, "dot executor rule documented"
 for n, s in timings: print(f"timing: {n}: {s:.0f} s (fake clock)")
 print("test_dot_factory: OK")
+
+# ---- #2872 a refused (nacked) task raises no DOT TASK IDLE alarm ----
+br, out, rep = mk(); now[0] += 11; tid = br.factory.create("check", "refuse me", "orchestrator")
+br.handle(msg(f"ROY NACK {tid} not now", ts="n.1"))
+now[0] += 31 * 60; br.factory.idle(); br.factory.idle()
+assert not any("DOT TASK IDLE" in s[1] for s in out.sent), "a nacked task is not idle"
+assert br.factory.open_tasks() == [], "a nacked task is not open"
+print("test_dot_factory #2872 OK")
