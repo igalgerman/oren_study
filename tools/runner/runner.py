@@ -1040,6 +1040,21 @@ def model_gate_wait(pr, sha, d, issues, log=None):
         raise MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
     raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
 
+MODEL_GATE_REFUSAL = "the review was not an Opus medium+ run on this head"
+
+def carry_main_moves(pr, br, wt, sha, log=None):
+    """#2943: the PR head is not the reviewed `sha` only because main was merged into it (by the worker / resolver, maybe twice): carry the Opus review to the
+    current head and return it. Anything else (new code, unreadable head): `sha` unchanged (the head loop in _ci_integrate re-reviews it, #344)."""
+    cur = pr_field(gh("pr", "view", str(pr), "--json", "headRefOid", log=log)[1], "headRefOid")
+    if not (re.fullmatch(r"[0-9a-f]{40}", cur or "") and cur != sha): return sha
+    git = lambda a: run(["git", *a], cwd=wt)
+    run(["git", "fetch", "-q", REMOTE, BRANCH, br], cwd=wt, log=log)
+    if head_moved(git, sha, cur, f"{REMOTE}/{BRANCH}") != "main": return sha
+    try: import review_log; review_log.carry(pr, sha, cur, RUNS)
+    except Exception: return sha
+    log_to(log, f"[runner] #2943: head {sha[:7]} -> {cur[:7]} is only merges of main: the review carries")
+    return cur
+
 def merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
@@ -4483,6 +4498,7 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
 
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
+    sha = carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
     try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
     except MergeOkUpdated as u:                                  # #1252: main merged in / a conflict BEFORE the question
         if u.rc: return u.rc, u.out                              # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
@@ -4514,6 +4530,10 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def refused():
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
+        if w and MODEL_GATE_REFUSAL in w:                        # #2943: the gate wants an Opus review / approver on this head: start the approver (waits, never BLOCKED) instead of 'gh pr merge failed'
+            merge_ok_wait(pr, sha, log)                          # raises MergeOkWaiting when the approver is asked / running / an owner card
+            w = merge_block(pr, log, sha=sha)
+        if w: why["merge"] = w[:160]; log_to(log, f"[runner] #2943: PR #{pr}: merge refused: {w[:200]}")   # the real reason in the run log and the blocked note
         return w
     actions = merge_rules.where(CFG) == "actions" and cur_repo() == REPO   # #862: the merge workflow (INFRA repo only) merges with the App token; the runner only waits for it. A GAME PR keeps the runner merge
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
