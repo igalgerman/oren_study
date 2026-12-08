@@ -84,4 +84,10 @@ RL.record(8, "f1", "opus", "high", "review", "fix", runs=runs); RL.record(8, "n2
 assert RL.opus_pass(8, "n2", runs), "a narrowed PASS after a full review counts"
 RL.record(7, "f1", "opus", "high", "review", "fix", runs=runs, narrow=True); RL.record(7, "n2", "opus", "high", "review", "pass", runs=runs, narrow=True)
 assert not RL.opus_pass(7, "n2", runs), "a narrowed FIX is no full review"
+# 7. #2950: a remote run has no worktree folder: git runs in a folder that exists (the checkout), never raises NotADirectoryError
+_missing = os.path.join(tempfile.mkdtemp(), "no-such-worktree")
+assert RR.git_cwd(_missing, str(repo)) == str(repo), "missing worktree folder -> the fallback checkout"
+assert RR.git_cwd(str(repo), "/else") == str(repo), "an existing worktree folder is kept"
+assert RR.git_cwd(None, str(repo)) == str(repo)
+assert os.path.isdir(RR.git_cwd(_missing, R.ROOT)), "the runner's checkout exists"
 print("test_rereview OK")

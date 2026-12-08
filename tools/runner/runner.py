@@ -4999,8 +4999,9 @@ def process_locked(issue, where="local"):
             if rred and not (rnd == 1 and step == "fix"):
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
-                    run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=wt, log=log)
-                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=wt)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}"), rred)}
+                    _gc = __import__("rereview").git_cwd(wt, ROOT)      # #2950: a remote run has no worktree folder: git runs in the checkout
+                    run(["git", "fetch", "-q", REMOTE, BRANCH, _br or branch_of(n)], cwd=_gc, log=log)
+                    plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], __import__("rereview").git_delta(lambda a: run(["git", *a], cwd=_gc)[:2], model_sha, reviewed["sha"], f"{REMOTE}/{BRANCH}"), rred)}
                 except Exception as e: log_to(log, f"[runner] #2879 #{pr}: delta not read ({e!r}): full review"); plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], None)}
                 ran = plan
             if rnd == 1 and step == "fix" and not has_points(red0):     # #2682: a fix round needs a VERDICT with points for the CURRENT head; none -> the review starts
