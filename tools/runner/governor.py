@@ -73,7 +73,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     cap, exp = _cap(override, now)
     hours = gv.get("hours")
     wp = gv.get("week_pct")
-    need = gv.get("need")                          # the governor's own figure (includes the reserve), never recomputed
+    need = gv.get("plan_need", gv.get("need"))                          # the governor's own figure (includes the reserve), never recomputed
     formula = gv.get("formula_lanes")              # the count after the core plan / measured-cost step, before any gate, cap or floor
     rule = gv.get("lane_rule") or gv.get("rule") or str(gv.get("why", ""))[:120]
     if why_diff is None:
@@ -83,7 +83,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     nrun = int(running["working"]) if running.get("working") is not None else int(sum(types.values()) or running.get("n", 0))   # #2614: the one working count wins over pipeline runs
     ex = min(types["express"], max(0, nrun - allowed))
     p0 = {"extra": ex, "of": int(express_lanes or 0), "labels": list(running.get("labels") or [])} if ex > 0 and express_lanes else None
-    return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need, "target_pct": gv.get("c"), "reserve_pct": gv.get("reserve"),
+    return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need, "target_pct": gv.get("plan_target", gv.get("c")), "reserve_pct": gv.get("plan_reserve", gv.get("reserve")),    # #2995: auto lanes: the target they aim at (goal - reserve), not the core plan's C
             "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else (gv.get("rates") or {}).get("source") or ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
             "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
