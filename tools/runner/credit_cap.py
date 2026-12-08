@@ -20,13 +20,16 @@ FAILS = ("error", "unread", "incomplete")
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names only, never read
 PACE_MAX_AGE = 15 * 60
 
-def settings(cfg):
-    out = dict(DEFAULTS); out.update((cfg or {}).get("credit_cap") or {}); return out
+def settings(cfg, today=None):
+    out = dict(DEFAULTS); out.update((cfg or {}).get("credit_cap") or {})
+    n = (cfg or {}).get("credit_cap_normal") or {}      # #2875: the fast spend was ordered for ONE cycle: from this date the normal values are back
+    if n.get("from") and (today or date.today()).isoformat() >= str(n["from"]): out.update({k: v for k, v in n.items() if k != "from"})
+    return out
 
 def daily_cap(cfg, today=None, runs=None, now=None):
     """USD per day: daily_mult x the linear pace of the current cycle; with runs and `pace_to_expiry`, also x the pace still needed (balance / days left),
     whichever is lower, so the credit lasts to the credit day. pace_to_expiry = false (#2875, owner: finishing early is fine): the linear pace only."""
-    s = P.settings(cfg); c = settings(cfg); today = today or date.today()
+    s = P.settings(cfg); today = today or date.today(); c = settings(cfg, today)
     start, exp = P.cycle(today, int(s["credit_day"]) or 29)
     lin = float(s["credit_monthly_usd"]) / max(1, (exp - start).days + 1)
     if runs is not None and c["pace_to_expiry"]:

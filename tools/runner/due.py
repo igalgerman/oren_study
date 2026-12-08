@@ -21,6 +21,7 @@ def due_of(body):
     except (ValueError, OverflowError): return None
 
 ANY_RE = re.compile(r"(?i)\bDue:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
+TIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}")
 WARN_MARK = "Due ignored warning (#2894)"
 
 def warn_text(dates):
@@ -34,11 +35,14 @@ def ignored_due(body, comments, now):
     """#2894: future Due times written where due_of does not look (comment, mid-line, a second body line)."""
     used = due_of(body)
     out = []
+    warned = {" ".join(t.split()) for c in comments or [] if (c.get("body") or "").startswith(WARN_MARK)
+              for t in TIME_RE.findall(c.get("body") or "")}      # #2930: a time already warned about is not warned again
     for text in [body or ""] + [c.get("body") or "" for c in comments or [] if not (c.get("body") or "").startswith(WARN_MARK)]:
         for m in ANY_RE.finditer(text):
             t = " ".join(m[1].split())
             e = _epoch(t)
-            if e and e > now and not (used and text is (body or "") and t == used[0]) and t not in out: out.append(t)
+            # #2930: the time due_of(body) reads is fine wherever it is repeated (body or comment)
+            if e and e > now and not (used and t == used[0]) and t not in warned and t not in out: out.append(t)
     return out
 
 def candidates(issues, now):
@@ -67,7 +71,7 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None
     if scope: issues = [i for i in issues if ("owner" in i["labels"]) == (scope == "owner")]
     done = []
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" or WARN_MARK in "".join(c.get("body") or "" for c in i.get("comments") or []): continue
+        if i.get("state", "OPEN") != "OPEN" : continue
         lost = ignored_due(i.get("body"), i.get("comments"), now)
         if lost and not gh("issue", "comment", str(i["number"]), "--body", warn_text(lost))[0]:
             tell(f"DUE IGNORED (#2894): #{i['number']} {i.get('title', '')} has a future Due ({', '.join(lost)}) the watchdog does not read. Fix the line.")

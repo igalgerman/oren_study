@@ -291,6 +291,7 @@ class Bridge:
 
     def _filtered_send(self, role, text):
         self.noise.suffix = ""
+        if role == "inspector" and self.noise.hold_alarm(text): return 0      # #2885: no-ack / no-answer / not-delivered go into the 3 h digest
         if role == "inspector" and not self.noise.admit(text): return 0
         return self._raw_send(role, text + (self.noise.suffix if role == "inspector" else ""))
 
@@ -466,13 +467,13 @@ class Bridge:
         """The inspector's FACTORY OK|NO <id> for a known open request, once. The line is built here (never typed by Slack) and filtered. -> answered|dropped."""
         r = self.roy.get(rid)
         if r and r.get("prescreen") and verdict in ("ok", "no", "eta", "blocked"): self.flag("out:answer-after-prescreen")      # #2231 never silent: the refusal stands, the drop is flagged for the inspector
-        if not r or r.get("prescreen") or verdict not in ("ok", "no", "eta", "blocked"): return "dropped"      # #2044 a hard-stop refusal is final; any other answer may be corrected below
+        if not r or r.get("prescreen") or verdict not in ("ok", "no", "eta", "blocked"): return self._why("unknown-id" if not r else "prescreen" if r.get("prescreen") else "bad-verdict")      # #2801 the reason word; #2044 a hard-stop refusal is final; any other answer may be corrected below
         why = " ".join(_P.tidy(reason).split())[:LONG_MAX]      # #2076 no 140-character cut: a long text goes out in numbered parts
         det = " ".join(_P.tidy(detail or (reason if verdict == "ok" else "")).split())[:LONG_MAX]      # #2074 an OK carries the --reason text in the visible line too
         line = " ".join(x for x in (f"FACTORY {verdict.upper()} {rid}", det if verdict == "ok" else why or ("refused" if verdict == "no" else det or "no reason given")) if x)
         bad = scan(line, self.names, private=self.data_ok(r.get("channel")))      # #2425
         if bad: self.flag("out:" + bad); line = f"FACTORY NO {rid} answer withheld ({bad})"
-        if r.get("answer") == line: return "dropped"                                     # the same answer again: nothing new to post
+        if r.get("answer") == line: return self._why("duplicate")                                     # the same answer again: nothing new to post
         r["answer"], r["answered"], r["posted_n"], r["posted_ts"] = line, False, 0, []
         if verdict == "no" or verdict == "ok" and det: _L.stamp(r, "answered", self.clock())      # #2739 stamped here too: no proto can never mean a false SLOW alarm
         if self.proto is not None: self.proto.answered(rid, verdict, det if verdict == "ok" else why or det)      # #2076 only a text closes the request
@@ -481,12 +482,12 @@ class Bridge:
     def correct(self, rid, text):
         """#2775 after an automatic refusal the inspector adds a visible FACTORY NOTE in the same thread. Recorded in the request; the refusal stands; the secret/name/play filter applies. -> answered|dropped."""
         r = self.roy.get(rid)
-        if not r or not r.get("prescreen") or self.reply is None: return "dropped"
+        if not r or not r.get("prescreen") or self.reply is None: return self._why("unknown-id" if not r else "not-refused" if not r.get("prescreen") else "no-reply")      # #2801
         line = f"FACTORY NOTE {rid} inspector correction: " + " ".join(_P.tidy(text).split())[:LONG_MAX]
         bad = scan(line, self.names, private=self.data_ok(r.get("channel")))
-        if bad: self.flag("out:" + bad); return "dropped"
+        if bad: self._drop(bad); return "dropped"      # #2801 the filter rule word
         try: self.reply(r["channel"], r["ts"], line)
-        except Exception: self.flag("out:post-failed"); return "dropped"
+        except Exception: self._drop("post-failed"); return "dropped"
         r.setdefault("corrections", []).append(int(self.clock()))
         if self.tiers is not None: self.tiers._audit("roy", "T0", "roy_request", "done", "correction " + rid)
         return "answered"
@@ -523,7 +524,7 @@ class Bridge:
         finally: self.post, self.reply = o_post, o_reply
         self.outlog(f"out {op} {topic} {r}" + (f" ts={self._ts}" if self._ts else "") + (f" rule={self._rule}" if r == "dropped" and self._rule else ""))      # #2743 the rule word, never the text
         if rid and r == "dropped" and self._rule:      # #2743 the sender is told which rule dropped it; nothing is resent past the filter
-            self._result_safe(rid, {"status": "DROPPED", "rule": self._rule, "why": f"dropped by the outgoing filter rule '{self._rule}'; the text was NOT posted and is not retried"}); return r
+            self._result_safe(rid, {"status": "DROPPED", "rule": self._rule, "why": f"dropped, rule '{self._rule}'; the text was NOT posted and is not retried"}); return r
         if rid and op == "dot": self._prove_dot(rid, self._dot_rid); return r      # #2626 proof = the read-back of every part
         if rid: self._prove(rid, [] if r == "queued" else rec, f"not posted ({r}: waiting for a rate-limit token, nothing sent yet)" if r == "queued" else f"not posted ({r})")      # a queued item sent nothing: an older waiting post may have gone out, it is not proof for this one
         return r
@@ -552,6 +553,10 @@ class Bridge:
             except Exception as e: d["why"] = str(e)[:120]      # api() errors carry only the method and the Slack error word
         self.outlog(f"proof {rid} {d['status']}" + (f" ts={d.get('ts')}" if d.get("ts") else ""))
         self._result_safe(rid, d)
+
+    def _why(self, word):
+        """#2801 a dropped answer/correction: remember the reason word (never the text) for the log line and the sender's result. -> "dropped"."""
+        self._rule = word; return "dropped"
 
     def _drop(self, why):
         """#2743 a post dropped by the outgoing filter: flag it and remember WHICH rule (a word, never the matched text) for the log line and the sender's result."""
@@ -766,6 +771,8 @@ class Bridge:
         if self.dot is not None:
             try: self.dot.flush(); self.dot.check(); self.save()
             except Exception: self.flag("dot:failed")
+        ad = self.noise.alarm_digest_due()      # #2885 ONE digest of the held dot alarms (a plain send to the inspector, no Slack post needed)
+        if ad: self._raw_send("inspector", ad)
         if not self.post or self.api_topics is None: return
         self._drain()      # #1889 posts that waited for a token
         self.noise.st["last_out"] = self.stats["last_out"]

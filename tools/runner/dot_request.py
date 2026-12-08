@@ -39,7 +39,18 @@ def _save_seen(d):
     try: R.RUNS.mkdir(parents=True, exist_ok=True); SEEN.write_text(json.dumps(dict(list(d.items())[-500:])), encoding="utf-8")
     except OSError: pass
 
+def _journal(key, cls, kind, result):
+    """#2895: the dot request in the factory journal (key, class, kind, result; never the text). Never raises."""
+    try: import journal_events; journal_events.on_dot_request(R.RUNS, key, cls, kind, result)
+    except Exception: pass
+
 def request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None, log=None, action="", kind="", options=()):
+    """#2895: every dot request (ok, refused, blocked) is one `dot_request` event of the factory journal; see _request for the rules."""
+    r = _request(key, cls, text, ref, post, queue, seen, names, log, action, kind, options)
+    _journal(key if re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") else "bad", cls if cls in ("A", "B") else "bad", kind, r)
+    return r
+
+def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=None, log=None, action="", kind="", options=()):
     """-> 'ok' (card + Slack queued), 'refused' (bad key/class/empty text), 'blocked' (#1968: the text has a secret, the name or play data: nothing posted, nothing queued, the log has the kind only). A card that could not be posted now is queued by owner_q (never lost);
     the Slack side still goes, so the owner has one route at least."""
     text = " ".join((text or "").split())

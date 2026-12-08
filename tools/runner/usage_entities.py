@@ -243,31 +243,48 @@ def headless_rows(since):
 
 RESOLVE_CAP_MIN = 40      # #1654: = conflicts.RESOLVE_WAIT_MIN, the most a resolve round counts as running
 
+def run_units(e, model):
+    """Pure (#2875): the REAL tokens a run line carries (#2051, input + output + cache reads at their weight), x the model weight; 0 = not reported."""
+    return usage_tokens({"input_tokens": e.get("input"), "output_tokens": e.get("output"), "cache_read_input_tokens": e.get("cache_read")}) * weight(model)
+
 def cloud_rows(events, since):
-    """Pure: stats.jsonl events -> proxy rows by run-minutes. start->worker_done = worker, worker_done->review_* = reviewer,
-    review_fix->worker_done = fix, review_pass->test_* = tester (Sonnet, Opus at T3), resolve->next event = resolve. A row: {entity '#n worker|reviewer|fix', issue, model, minutes, tokens, proxy, merged}."""
+    """Pure: stats.jsonl events -> rows for the cloud runs. start->worker_done = worker, worker_done->review_* = reviewer,
+    review_fix->fix_done (or worker_done) = fix, review_pass->test_* = tester (Sonnet, Opus at T3), resolve->next event = resolve. A row: {entity '#n worker|reviewer|fix',
+    issue, model, minutes, tokens (units, model weight included), proxy, measured, merged}. #2875: a run that reported its tokens counts them
+    (measured); one that did not counts the median of the measured runs of its role, and by run-minutes only when the role has none. A review that
+    ran on the API credit or was the script pre-check (`via`) used no plan: no row."""
     per, out = {}, []
     for e in sorted((e for e in events if isinstance(e, dict) and "ts" in e and "issue" in e), key=lambda e: e["ts"]):
         n, ev, ts = e["issue"], e.get("event"), e["ts"]
         st = per.setdefault(n, {"at": None, "role": None, "model": "sonnet"})
         mdl = e.get("model") or st["model"]
         def close(role, model=None):
-            if st["at"] is not None and ts >= since and ts > st["at"]:
-                mins = (ts - st["at"]) / 60; m = model or mdl
+            m = model or mdl
+            real = run_units(e, m) if role != "resolve" else 0
+            timed = st["at"] is not None and ts > st["at"]
+            if ts >= since and e.get("via") not in ("credit", "script") and (timed or real):
+                mins = (ts - st["at"]) / 60 if timed else 0.0
                 if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)
                 out.append({"entity": f"#{n} {role}", "issue": n, "model": m, "effort": "", "minutes": round(mins, 2),
-                            "tokens": mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "ts": ts})
+                            "tokens": real or mins * PROXY_TOK_PER_MIN * weight(m), "proxy": True, "measured": bool(real), "role": role, "ts": ts})
             st["at"] = None
         if st["role"] == "resolve" and st["at"] is not None and ev not in ("start", "resolve"): close("resolve")   # #1220: a resolve round ends at its resolve_done (#1654) or the next event
         if ev == "start": st.update(at=ts, role="worker", model=mdl)
         elif ev == "resolve": st.update(at=ts, role="resolve")
         elif ev == "worker_done": close(st["role"] or "worker"); st.update(at=ts, role="reviewer")
+        elif ev == "fix_done": close("fix"); st.update(at=ts, role="reviewer")      # #2875: the fix round was booked as review time before
         elif ev in ("review_pass", "review_fix"):
             close("reviewer", e.get("review_model") or "opus")            # #1220: the reviewer is Opus; #1340: the event names the real model (old rows: Opus)
             st.update(at=ts, role="fix" if ev == "review_fix" else "tester")     # a PASS is followed by the tester (T1+) until test_pass/test_fail
         elif ev in ("test_pass", "test_fail"): close("tester", e.get("tester_model") or ("opus" if e.get("level") == "T3" else "sonnet")); st.update(role=None)   # #1654: the tester's own model, never the worker's
         elif ev in ("merged", "parked", "blocked", "test_skip"): st["at"] = None
         if ev == "merged" and ts >= since: out.append({"entity": f"#{n} merged", "issue": n, "model": mdl, "effort": "", "minutes": 0, "tokens": 0, "proxy": True, "ts": ts, "merged": 1})
+    seen = {}
+    for r in out:
+        if r.get("measured"): seen.setdefault(r["role"], []).append(r["tokens"])
+    for r in out:
+        v = seen.get(r.get("role"))
+        if v and not r.get("measured"): r["tokens"] = sorted(v)[len(v) // 2]
     return out
 
 def week_burn(hist, now, hours=24):
@@ -442,6 +459,9 @@ def tick(tell=print, log=print, now=None, send=None, alarm=None, **kw):
     try:
         import usage_roles; usage_roles.save_day(t["day"], t.get("roles") or {}, RUNS, now)      # #2396: per role and model, 7 days, with cache reads
     except Exception as e: log(f"usage roles not saved: {e!r}")
+    try:
+        import owner_days; owner_days.record(t.get("split"), now, RUNS)      # #2875: the history of the owner's own use per day
+    except Exception as e: log(f"owner day not saved: {e!r}")
     try:
         RUNS.mkdir(exist_ok=True)
         (RUNS / OUT_NAME).write_text(json.dumps(t), encoding="utf-8")

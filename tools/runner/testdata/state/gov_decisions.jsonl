@@ -1,0 +1,1 @@
+{"at": 1700000000, "trigger": "t", "assessment": "a", "results": [], "notes": [], "expect": {"metric": "lanes", "op": ">=", "value": 1}, "check_at": 1700000050, "reset": 1700500000, "outcome": null}

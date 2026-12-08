@@ -21,6 +21,9 @@ DUP_WORDS = re.compile(r"(?i)duplicat|same card|twice|already (handled|done|fixe
 ID_RE = re.compile(r"\b((?:dt|dq|sy|r)-[A-Za-z0-9_-]{3,36})\b")
 STATUS_RE = re.compile(r"^\s*(?:REQ [A-Za-z0-9_-]+:?\s*)?(?:UPDATE|STATUS)\b")
 
+# #2885: the Dot "nothing came back" alarms are read from ONE digest every BATCH_S, not one wake each (the first look at them is the digest, a real answer still goes at once)
+DIGEST_ALARM = re.compile(r"DOT NO ACK|DOT NO ROY ACK|ROY REQUEST UNANSWERED|DOT MESSAGE UNANSWERED|DOT LINK NOT DELIVERED")
+
 IDLE_RE = re.compile(r"\bIDLE\b|\bSTALE\b|NO ANSWER|UNANSWERED")      # #2743 repeating alarms; an SOS or a question is never merged
 def idle_key(text): return re.sub(r"\s+", " ", str(text or "")).strip()[:300]
 def is_status_post(text): return bool(STATUS_RE.match(text or "")) and "?" not in (text or "")
@@ -49,6 +52,20 @@ class Noise:
     def _count(self, key):
         d = self.st["daily"].setdefault(day_of(self.clock()), {"suppressed": 0, "delivered": 0}); d[key] += 1
         for old in sorted(self.st["daily"])[:-KEEP_DAYS]: del self.st["daily"][old]
+    def hold_alarm(self, text):
+        """#2885: True = a Dot no-ack / no-answer / not-delivered alarm was kept for the digest (nothing is sent now)."""
+        if not DIGEST_ALARM.search(str(text or "")): return False
+        h = self.st.setdefault("alarm_hold", {"first": 0, "items": []})
+        if not h["items"]: h["first"] = self.clock()
+        t = str(text)[:300]
+        if t not in h["items"]: h["items"].append(t)
+        self._count("suppressed"); self.log("noise held a dot alarm for the digest"); return True
+    def alarm_digest_due(self):
+        """#2885: -> ONE digest text once BATCH_S passed since the first held alarm, else ''."""
+        h = self.st.get("alarm_hold") or {}
+        if not h.get("items") or self.clock() - h.get("first", 0) < BATCH_S: return ""
+        items, self.st["alarm_hold"] = h["items"], {"first": 0, "items": []}
+        self._count("delivered"); return f"DOT ALARM DIGEST ({len(items)}, #2885):\n- " + "\n- ".join(items)
     def classify(self, text):
         """-> 'real' | 'ack' | 'nack-dup' | 'handled' | 'dup-id' | 'never'. Never suppresses an owner answer, SOS, a question or an alarm."""
         t = str(text or "")

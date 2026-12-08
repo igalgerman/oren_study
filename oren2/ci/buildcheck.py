@@ -13,7 +13,8 @@ def check(root):
     stale = [l[3:].strip() for l in st.splitlines() if l.strip()]
     if not stale: return True, "built files match a fresh build"
     return False, ("stale build: " + ", ".join(stale) + " differ from a fresh build. Fix: run `python3 build_talents.py` "
-                   "in oren2/ (after merging main) and commit both built files.")
+                   "in oren2/ (after merging main) and commit both built files. If main itself is red (a fresh build of main already "
+                   "differs), open a rebuild PR: run the build on main, commit the built files, and PR that.")
 
 if __name__ == "__main__":
     ok, msg = check(sys.argv[1] if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[2])

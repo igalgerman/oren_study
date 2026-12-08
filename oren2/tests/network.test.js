@@ -14,14 +14,13 @@ const FIX = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
 const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await sleep(100); } return !!(await f()); };
 (async () => {
   const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
-  const kv = new Map(); let puts = 0;
-  const KV = { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { if (k.startsWith('fam:') || k === FIX || k.includes(FIX)) puts++; kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix || '')).map(name => ({ name })) }) };
-  const env = { SAVES: KV };
+  const kv = new Map(); 
+  const KV = { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix || '')).map(name => ({ name })) }) };
+  const env = { SAVES: KV, GOOGLE_TTS_KEY: 'test' };   // the real /api/tts/status route needs a key set
   let tts = 0;   // audio requests that reached the server
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const u = new URL(q.url, 'http://x');
     if (u.pathname === '/api/tts' && u.searchParams.get('t')) { tts++; r.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': MP3.length }); return r.end(MP3); }   // stands in for Google
-    if (u.pathname === '/api/tts/status') { r.writeHead(200, { 'content-type': 'application/json' }); return r.end('{"ok":true,"ver":1}'); }
     try { const body = b.length && q.method !== 'GET' && q.method !== 'HEAD' ? Buffer.concat(b) : undefined;
       const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body }), env, { waitUntil() {} });
       const hd = {}; x.headers.forEach((v, k) => { if (k !== 'content-encoding') hd[k] = v; }); r.writeHead(x.status, hd); r.end(Buffer.from(await x.arrayBuffer()));

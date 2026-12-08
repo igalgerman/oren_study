@@ -76,6 +76,7 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
     const a = HELP.explain({ k: 'bin', l: 43, op: '+', r: 5, res: 48, miss: 'res', ans: 48 }); const st = a.example.steps.map(T);
     return { h, type: a.d.type, st }; });
   ok(/30/.test(hx.h) && !/40/.test(hx.h), '40 − 7: the tip says go down to 30, not to 40 (where he already is) ' + hx.h);
+  ok(/תַּעֲלֶה 3/.test(hx.h), '#2793 40 − 7: the tip names the step he reaches (30, then up 3 to 33) ' + hx.h);
   ok(hx.st.some(x => /^קֹדֶם הָאֲחָדוֹת/.test(x)) && !hx.st.some(x => /^אַחַר כָּךְ/.test(x)), '43 + 5: no tens line, so the ones line starts with קֹדֶם ' + hx.type + ' ' + hx.st.join(' / '));
   ok(r.plain >= 14, `${r.plain} dedicated math explainers in use`);
   ok(r.words >= 20, `reading: ${r.words} words with first sound + syllables`);

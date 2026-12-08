@@ -1,0 +1,157 @@
+"""#2875 the governor agent (gov_agent.py): hooks, brakes, the one page, bounded actions, recorded and checked expectations. No model is called.
+python3 tools/runner/test_gov_agent.py"""
+import json, os, tempfile
+from pathlib import Path
+
+os.environ["OREN_TEST"] = "1"
+RUNS = Path(tempfile.mkdtemp()); os.environ["RUNNER_RUNS"] = str(RUNS)
+import gov_agent as A
+import gov_rules as G
+import forecast as F
+
+H = 3600
+T = 1_800_000_000.0
+c = A.settings({})
+
+# quality first: never a weaker model or effort than Opus medium
+assert A.settings({"governor_agent": {"model": "sonnet", "effort": "low"}})["model"] == "opus"
+assert A.settings({"governor_agent": {"effort": "low"}})["effort"] == "medium"
+assert A.settings({"governor_agent": {"model": "claude-opus-5-5", "effort": "high"}})["effort"] == "high"
+cmd = A.command(c)
+assert cmd[cmd.index("--model") + 1] == "opus" and cmd[cmd.index("--effort") + 1] == "medium" and cmd[cmd.index("--tools") + 1] == "", cmd
+assert A.ask("x", c) == (False, "no model call in a test")
+
+rates = {"at": T, "total_h": 0.5, "base_h": 0.25, "lane_h": 0.25, "cost": 0.125, "busy": 2.0, "by_cause": {"control": 0.2, "review": 0.15, "work": 0.1}, "source": "measured"}
+def snap(now=T, week=40.0, reset=T + 80 * H, alarms=(), stalled=False, r=rates):
+    return {"now": now, "gv": {"lanes": 4, "ready": 20, "week_pct": week, "auto": {"limit": 15.0, "used": 5.0, "hours_left": 10.0}}, "hist": [{"at": now - H, "week": week}],
+            "rates": r, "view": F.view(week, reset, now, r, 96.0), "week": week, "reset": reset, "target": 96.0, "alarms": list(alarms), "rules": G.load(RUNS / "none"),
+            "credit": {"reviews": 20, "credit": 1 if stalled else 15, "share": 0.05 if stalled else 0.75, "balance_left": True, "skip": "daily credit cap reached", "stalled": stalled},
+            "rows": [{"entity": "orchestrator", "week_pct": 4.0}, {"entity": "#1 reviewer", "week_pct": 3.0}]}
+
+# hooks: each named event, once per occurrence
+names = lambda s, mem: [n for n, _, _ in A.fired(s, mem, c)]
+assert [n for n, _ in A.HOOKS] == ["schedule", "behind_goal", "owner_day", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled"]
+mem = {"last_run": T - H, "reset": T + 80 * H, "forecast": 80.0, "alarms": []}
+assert names(snap(), mem) == [], names(snap(), mem)
+assert names(snap(), {**mem, "last_run": T - 7 * H}) == ["schedule"]
+assert names(snap(reset=T + 168 * H, week=1.0), {**mem, "forecast": None}) == ["week_started"]
+assert "week_ending" in names(snap(reset=T + 20 * H), {**mem, "reset": T + 20 * H})
+assert names(snap(alarms=["OVERUSE"]), mem) == ["usage_alarm"]
+assert names(snap(week=55.0), mem) == ["forecast_change"]
+assert names(snap(stalled=True), mem) == ["credit_stalled"]
+hits = A.fired(snap(alarms=["OVERUSE"], stalled=True), mem, c)
+after = A.remember(mem, snap(alarms=["OVERUSE"], stalled=True), hits, T)
+assert names(snap(alarms=["OVERUSE"], stalled=True), after) == [], "the same occurrence does not wake it again"
+# the owner's busy day wakes it once, and again when they use more than expected
+day = {"today": "2026-12-11", "busy_today": True, "more": False, "history": "fri 04: 9.0"}
+assert names({**snap(), "owner": day}, mem) == ["owner_day"]
+done = {**mem, "seen": {"owner_day": "2026-12-11"}}
+assert names({**snap(), "owner": day}, done) == [] and names({**snap(), "owner": {**day, "more": True}}, done) == ["owner_day"]
+assert "fri 04: 9.0" in A.brief({**snap(), "owner": day}, "t", [])
+
+# behind the goal near the reset wakes it to speed up (once per 6 h); on course does not
+near = snap(reset=T + 20 * H, week=40.0)
+assert "behind_goal" in names(near, {**mem, "reset": near["reset"]}) and "behind_goal" not in names(snap(reset=T + 20 * H, week=90.0), mem)
+assert "behind_goal" not in names(snap(), mem)
+
+# adding a hook is one function and one line
+A.HOOKS += (("mine", lambda s, m, c: ("k", "my event")),)
+assert "mine" in names(snap(), mem)
+A.HOOKS = A.HOOKS[:-1]
+
+# brakes
+assert A.may_run({}, T, c) == ""
+assert "too soon" in A.may_run({"last_run": T - 600}, T, c)
+assert "daily" in A.may_run({"last_run": T - 2 * H, "runs": [T - k * H for k in range(2, 10)]}, T, c)
+assert "going on" in A.may_run({"running_since": T - 60}, T, c)
+
+# credit watch: stalled only while credit is left and enough reviews were seen
+ev = [{"event": "review_pass", "ts": T - 60 - k} for k in range(8)] + [{"event": "review_pass", "ts": T - 30, "via": "credit"}, {"event": "review_fix", "ts": T - 20, "via": "script"}]
+skips = [{"ts": T - 5, "why": "daily credit cap reached (4.50)"}, {"ts": T - 6, "why": "daily credit cap reached (4.61)"}, {"ts": T - 7, "why": "plan first"}]
+k = A.credit_state(ev, skips, 60.0, 3.0, T, 0.3)
+assert k["reviews"] == 9 and k["credit"] == 1 and k["stalled"] and k["skip"].startswith("daily credit cap reached"), k
+assert A.credit_state(ev, skips, 1.0, 3.0, T, 0.3)["stalled"] is False and A.credit_state(ev, [], None, 3.0, T, 0.3)["stalled"] is False
+
+# the one page: forecast, options, causes with reviews and control sessions, credit, rules, parameters
+page = A.brief(snap(stalled=True), "test", [])
+for want in ("Woken by: test", "target 96%", "TODAY allowance 15.0%", "control 0.20", "review 0.15", "orchestrator 4.00", "STALLED", "OPTIONS", "lanes ->", "orch_notes_minutes"):
+    assert want in page, (want, page)
+assert len(page.splitlines()) <= 45, len(page.splitlines())
+opts = dict(A.options(snap()))
+assert opts[0] < opts[2] < opts[8] and abs(opts[2] - F.project(40, 80, 0.25, 0.125, 2)) < 1e-9, opts
+assert A.options(snap(r=None)) == []
+
+# actions: only these five; bounds hold; there is no action for a model, an effort, settings, parking or stopping
+cfg = {"governor_floor": 1, "governor_ceiling": 24}
+acts = [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}, {"type": "set_model", "model": "haiku"}, {"type": "note", "text": "control sessions burn most"},
+        {"type": "param", "name": "day_max", "value": 99, "hours": 5, "reason": "r"}]
+st, results, notes = A.apply_actions(acts, G.load(RUNS / "none"), T, T + 80 * H, cfg, c)
+assert results[0].startswith("applied") and results[1].startswith("refused") and results[2].startswith("refused"), results
+assert notes == ["control sessions burn most"] and len(st["rules"]) == 1 and not st["params"]
+st, results, _ = A.apply_actions([{"type": "note", "text": "n"}] * 4 + [{"type": "rule", "kind": "cap", "lanes": 1, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, cfg, c)
+assert not st["rules"] and "more than 4" in results[-1], results
+assert A.parse("here: " + json.dumps({"actions": []})) == {"actions": []} and A.parse("no json") is None and A.parse('{"x": 1}') is None
+
+# a whole run: page written, action applied, decision recorded with its expectation, orchestrator told
+told = []
+answer = {"assessment": "burn is over the budget", "actions": [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}],
+          "expect": {"metric": "week_pct", "op": "<=", "value": 43, "in_hours": 6}}
+seen = []
+def asker(text, c): seen.append(text); return True, json.dumps(answer)
+rec = A.run("usage_alarm", RUNS, cfg, T, asker=asker, tell=told.append, snap=snap(alarms=["OVERUSE"]))
+assert rec and rec["results"][0].startswith("applied") and rec["check_at"] == T + 6 * H and (RUNS / A.BRIEF).is_file(), rec
+assert "Never park or stop work" in seen[0] and "GOVERNOR PAGE" in seen[0]
+assert G.load(RUNS)["rules"][0]["lanes"] == 2 and told and "applied: rule 1 cap 2" in told[0], told
+assert A.load_decisions(RUNS)[-1]["outcome"] is None
+# next time the script checks it
+later = snap(now=T + 7 * H, week=47.0)
+later["hist"] = [{"at": T + 6 * H - 60, "week": 46.0}]
+answer = {"assessment": "calibrate", "actions": [], "expect": {"metric": "lanes", "op": ">=", "value": 1}}
+told.clear()
+A.run("schedule", RUNS, cfg, T + 7 * H, asker=asker, tell=told.append, snap=later)
+rows = A.load_decisions(RUNS)
+assert rows[0]["outcome"].startswith("MISSED") and "actual 46" in rows[0]["outcome"], rows[0]
+assert "MISSED" in seen[-1] and told and "missed expectation" in told[0], told
+# a reset in between makes an expectation void, never a false miss
+r2 = [{"at": T, "expect": {"metric": "week_pct", "op": "<=", "value": 50}, "check_at": T + H, "reset": T + 2 * H, "outcome": None}]
+assert A.check(r2, snap(now=T + 5 * H, reset=T + 170 * H), T + 5 * H)[0][0]["outcome"].startswith("void")
+# a useless answer changes nothing and is remembered as a problem
+before = (RUNS / G.NAME).read_text(encoding="utf-8")
+assert A.run("schedule", RUNS, cfg, T + 9 * H, asker=lambda t, c: (True, "I think"), tell=told.append, snap=snap(now=T + 9 * H)) is None
+assert (RUNS / G.NAME).read_text(encoding="utf-8") == before and "JSON" in json.loads((RUNS / A.STATE).read_text(encoding="utf-8"))["last_error"]
+
+# a failed run counts for the brakes and keeps the event for the next try
+m = json.loads((RUNS / A.STATE).read_text(encoding="utf-8"))
+assert m["last_run"] == T + 9 * H and m["running_since"] is None
+assert "too soon" in A.may_run({"last_start": T - 60}, T, c)
+
+# the watchdog tick: starts a run when a hook fired, respects the brakes, off switch, ONE alarm when silent
+for f in (A.STATE,): (RUNS / f).unlink()
+started, alarms = [], []
+alarm = lambda *a: alarms.append(a)
+assert A.tick(T, RUNS, {}, alarm, spawn=started.append, snap=snap(alarms=["OVERUSE"])) == ["schedule", "usage_alarm"] and started
+assert A.tick(T + 60, RUNS, {}, alarm, spawn=started.append, snap=snap(alarms=["OVERUSE"])) == [] and len(started) == 1
+assert A.tick(T, RUNS, {"governor_agent": {"enabled": False}}, alarm, spawn=started.append, snap=snap()) == []
+assert not alarms
+A.tick(T + 25 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 25 * H))
+assert alarms and alarms[0][0] == "GOVERNOR-AGENT-SILENT", alarms
+n = len(alarms)
+assert A.tick(T + 60 * H, RUNS, {}, alarm, spawn=started.append, snap={**snap(), "week": None}) == [] and len(alarms) == n        # no usage reading: no silent alarm
+A.tick(T + 61 * H, RUNS, {}, alarm, spawn=started.append, snap=snap(now=T + 61 * H))
+assert len(alarms) == n, "the silence clock started again when the reading came back"
+A._spawn("x")                                                     # under a test nothing is started
+
+# the owner wakes it to talk: their words are needed; an Opus session with the page
+ran = []
+assert A.talk("", RUNS, cfg, run_cmd=ran.append)[0] is False and not ran
+ok, line = A.talk("let us talk about the week", RUNS, cfg, run_cmd=lambda cmd: (ran.append(cmd), (0, ""))[1], page="PAGE")
+assert ok and ran and "governor" in ran[0] and "opus" in ran[0] and "let us talk about the week" in ran[0][-1] and "never stop running work" in ran[0][-1], ran
+
+# the watchdog really calls it, and not while frozen
+src = (Path(__file__).resolve().parent / "watchdog.py").read_text(encoding="utf-8")
+assert '("gov_agent_tick", gov_agent_tick)' in src and '"gov_agent_tick", "owner_run_tick"' in src
+
+# the snapshot reads local files only and works on an empty folder
+s = A.snapshot(Path(tempfile.mkdtemp()), {}, T)
+assert s["week"] is None and s["view"] is None and A.brief(s, "empty", [])
+print("test_gov_agent: ok")

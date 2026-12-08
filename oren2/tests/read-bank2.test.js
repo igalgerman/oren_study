@@ -129,6 +129,17 @@ for (let L = 1; L <= 6; L++) ok(S.filter(s => s.lv === L).length >= 20, `sentenc
 
 /* ---------- 3. stories ---------- */
 const ST = R.stories;
+/* #2957 story-card pictures must show on older phones: not the emoji 🫥 🪈 🪽 (Unicode 14/15, blank on older phones), in these stories and in the gaps.js stories */
+{
+  const NEWEMO = /[\u{1FAE5}\u{1FA88}\u{1FABD}]/u;   // 🫥 🪈 🪽 (Unicode 14/15, blank on older phones)
+  ST.forEach((s, i) => (s.hw || []).forEach(([w, e]) => chk(!NEWEMO.test(e), `read-bank2 story ${i} card "${w}" emoji ${e}`)));
+  flush('#2957 read-bank2 story cards avoid 🫥 🪈 🪽');
+  const g = fs.readFileSync(path.join(ROOT, 'gaps.js'), 'utf8');
+  const hwRe = /hw:\[((?:\['[^']*','[^']*'\],?)+)\]/g; let m, n = 0;
+  while ((m = hwRe.exec(g))) { n++; chk(!NEWEMO.test(m[1]), 'gaps.js story card emoji: ' + m[1]); }
+  chk(n > 5, 'gaps.js story hw lists found (' + n + ')');
+  flush('#2957 gaps.js story cards avoid 🫥 🪈 🪽');
+}
 ok(ST.length === 40, `40 stories (${ST.length})`);
 const oldTitles = [...tal.matchAll(/\{t:'([^']+)',spr:/g)].map(m => m[1]);
 const gapsSrc = fs.existsSync(path.join(ROOT, 'gaps.js')) ? fs.readFileSync(path.join(ROOT, 'gaps.js'), 'utf8') : '';

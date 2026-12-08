@@ -3,7 +3,7 @@
 - own_lines_same / carry_if_same: after a main merge, conflict resolve, rebuild or pre-check fix, when the PR's OWN changed lines are identical, the
   earlier review is carried over with no model run (review log only; never an owner merge OK, CI still runs on the new head).
 - rereviews_per_issue: the count after merge, from the review log."""
-import re, review_log
+import os, re, review_log
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a diff, nothing is read
 SHOW_STOPPERS = "wrong behaviour, data loss, secrets, privacy, money, a weakened gate, a broken test or a broken build"
@@ -20,6 +20,14 @@ def compare_text(old, new, repo, points=""):
 def narrow(model_sha, red):
     """The round-1 points that narrow a re-review: only when a REAL model review of a recorded head exists. After a pre-check bounce (no model ran) -> '' = the first real review is full."""
     return red if model_sha else ""
+
+def track(model_sha, model_red, ran, sha, points):
+    """#2901: the (head, points) of the last REAL model review. A pre-check bounce (ran = {}) changes nothing, so its text never becomes the points a later review is narrowed to."""
+    return (sha, points) if ran else (model_sha, model_red)
+
+def git_cwd(wt, fallback):
+    """#2950: the folder git runs in. A remote run has no worktree folder (NotADirectoryError), so use the checkout `fallback`."""
+    return str(wt) if wt and os.path.isdir(str(wt)) else str(fallback)
 
 def git_delta(git, old, new, main_ref, cap=60000):
     """The runner reads the delta for EVERY route (the credit lane may not run gh or git): the branch's own commits since `old`, a merge of main only by its

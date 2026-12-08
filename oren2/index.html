@@ -1955,10 +1955,11 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
 /* #401: the server speaks at most 400 chars a request. A longer text is cut at sentence ends (else at a word) into parts
    of at most 400, spoken one after the other. pregen.js uses this same function, so every part's audio exists in advance. */
 /* #266 U+2063 (invisible separator) marks separate clips: an opening and then each choice, every one a fixed text that pregen makes in advance */
+/* #2793 whitespace is collapsed in short texts too: a runtime text with a double space gets a new audio key (0 of 215 static texts have one) */
 function ttsParts(s,max=400){s=String(s);if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
-  for(const sen of s.match(/[^.!?]+(?:[.!?]+|$)/g).map(x=>x.trim()).filter(Boolean)){
+  for(const sen of s.match(/.+?(?:[.!?]+(?=\s|$)|$)/g).map(x=>x.trim()).filter(Boolean)){/* a sentence ends at . ! ? followed by a space or the end: 3.5 stays whole, leading punctuation stays */
     if(sen.length<=max){put(sen);continue;}
     for(const w of sen.split(' ')){for(let i=0;i<w.length;i+=max)put(w.slice(i,i+max));}}
   if(cur)out.push(cur);return out;}
@@ -1983,7 +1984,7 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const url=ttsUrl(parts[part],en,slow,done.it&&done.it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
-    if(navigator.onLine===false){browserSay(t,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
+    if(navigator.onLine===false){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
     if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn},o,sqTag(done.it)));vmMark(rp,lang,slow);
     if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */
@@ -2002,7 +2003,7 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   const tm=setTimeout(()=>{if(!go)fall('timeout');},GV.ms);/* the browser voice only after a retry and a long wait (#36) */
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
   const stale=()=>GV.audio!==a||sqOld(done.it);const drop=()=>{clearTimeout(tm);if(a.__c)track('au',Object.assign({ev:'cut',why:'old',sn},sqTag(done.it)));clipLog(a,1,'old');try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
-  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again&&!part)track('rec',{what:'voice',bid:BUILD});track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
+  a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again&&!part)track('rec',{what:'voice',bid:BUILD});if(!part)track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(done.it)));/* once per say (part 0), as voiceLog: long texts do not inflate the #348 voice share */if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
       CLIP.last={t:rp,sn,v:done.it&&done.it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{clipLog(a);if(GV.audio===a&&!last){track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
@@ -8145,8 +8146,8 @@ const SCRIPT=[
   ['הַמְּבַלְבֵּל הִגִּיעַ לְאִי שֶׁמְּדַבְּרִים בּוֹ אַנְגְּלִית. בּוֹא נִשְׁאַל אֵיפֹה הוּא.','יַלְדָּה אָמְרָה: left! עַכְשָׁו יֵשׁ לָנוּ הֶגֶה לִפְנוֹת.','eng','הֶגֶה'],
   ['הַמְּבַלְבֵּל הֶחְלִיף צְבָעִים עַל הַשְּׁלָטִים. בּוֹא נִמְצָא אֶת red.','הַשֶּׁלֶט הָאָדֹם אָדֹם שׁוּב. מִתַּחְתָּיו מָצָאנוּ מַצְפֵּן!','eng','מַצְפֵּן'],
   ['הַמְּבַלְבֵּל הִשְׁאִיר מִכְתָּב. בּוֹא נִקְרָא מָה הוּא כָּתַב.','הוּא כָּתַב: תִּתְפְּסוּ אוֹתִי אִם תּוּכְלוּ! וְצִיֵּר לָנוּ מַפָּה.','read','מַפָּה'],
-  ['בַּחֲנוּת יֵשׁ קֻפְסָאוֹת, וּבְכָל קֻפְסָה אוֹתוֹ מִסְפָּר עֶפְרוֹנוֹת. בּוֹא נַעֲזֹר לַמּוֹכֵר לִסְפֹּר.','הַמּוֹכֵר שָׂמַח וְנָתַן לָנוּ מִשְׁקֶפֶת.','mul','מִשְׁקֶפֶת'],
-  ['בַּמִּשְׁקֶפֶת רוֹאִים שְׁלוֹשָׁה שְׁבִילִים. בּוֹא נַחְשֹׁב אֵיזֶה נָכוֹן.','בְּסוֹף הַשְּׁבִיל רָאִינוּ אֶת הַכּוֹבַע שֶׁל הַמְּבַלְבֵּל! צִלְצַלְנוּ בַּפַּעֲמוֹן וְהוּא בָּרַח.','think','פַּעֲמוֹן']]},
+  ['בַּחֲנוּת יֵשׁ קֻפְסָאוֹת עִם אוֹתוֹ מִסְפָּר עֶפְרוֹנוֹת. בּוֹא נִסְפֹּר.','הַמּוֹכֵר שָׂמַח וְנָתַן לָנוּ מִשְׁקֶפֶת.','mul','מִשְׁקֶפֶת'],
+  ['בַּמִּשְׁקֶפֶת רוֹאִים שְׁלוֹשָׁה שְׁבִילִים. אֵיזֶה נָכוֹן?','בְּסוֹף הַשְּׁבִיל רָאִינוּ אֶת הַכּוֹבַע שֶׁל הַמְּבַלְבֵּל, וְהוּא בָּרַח!','think','פַּעֲמוֹן']]},
  {n:'מְעָרַת הַחִידוֹת',sc:[
   ['הַמְּבַלְבֵּל נִכְנַס לִמְעָרָה צִבְעוֹנִית שֶׁל חִידוֹת. בּוֹא נִפְתֹּר אַחַת.','הַחִידָה נִפְתְּרָה וְהַדֶּלֶת נִפְתְּחָה. מֵאֲחוֹרֶיהָ חִכָּה עֹגֶן!','think','עֹגֶן'],
   ['עַל הַקִּיר יֵשׁ צוּרוֹת בַּתּוֹר. מָה בָּא אַחַר כָּךְ?','צָדַקְתָּ! הַצּוּרוֹת זָהֲרוּ, וְקִבַּלְנוּ שַׁרְשֶׁרֶת לָעֹגֶן.','think','שַׁרְשֶׁרֶת'],
@@ -8180,7 +8181,7 @@ const SCRIPT=[
  {n:'הָאִי שֶׁל הַמְּבַלְבֵּל',sc:[
   ['בָּאִי שֶׁל הַמְּבַלְבֵּל הַכֹּל הָפוּךְ, גַּם הָעֵצִים! בּוֹא נִמְצָא מָה לֹא בַּמָּקוֹם.','הָפַכְנוּ עֵץ אֶחָד בַּחֲזָרָה. הוּא נָתַן לָנוּ סֶרֶט צִבְעוֹנִי.','think','סֶרֶט צִבְעוֹנִי'],
   ['הַמְּבַלְבֵּל בָּנָה מִגְדָּל מִקֻּבִּיּוֹת. בּוֹא נְחַבֵּר כַּמָּה קֻבִּיּוֹת יֵשׁ.','הַמִּגְדָּל עוֹמֵד יָשָׁר! קִבַּלְנוּ בָּלוֹן.','add','בָּלוֹן'],
-  ['הַמְּבַלְבֵּל אָסַף הַמּוֹן גַּרְבַּיִם! בּוֹא נְחַלֵּק אוֹתָן לְזוּגוֹת.','כָּל גֶּרֶב מָצָא זוּג. קִבַּלְנוּ קִשּׁוּט לַתֹּרֶן.','div','קִשּׁוּט'],
+  ['הַמְּבַלְבֵּל אָסַף הַמּוֹן גַּרְבַּיִם! בּוֹא נְחַלֵּק אוֹתָם לְזוּגוֹת.','כָּל גֶּרֶב מָצָא זוּג. קִבַּלְנוּ קִשּׁוּט לַתֹּרֶן.','div','קִשּׁוּט'],
   ['עַל הַדֶּלֶת שֶׁל הַמְּבַלְבֵּל יֵשׁ שֶׁלֶט. בּוֹא נִקְרָא אוֹתוֹ.','כָּתוּב: נִכְנָסִים רַק עִם צְחוֹק. צָחַקְנוּ וְנִכְנַסְנוּ!','read','שַׁרְשֶׁרֶת דְּגָלִים'],
   ['הַמְּבַלְבֵּל אָמַר: תִּתְפְּסוּ אוֹתִי לִפְנֵי שֶׁהַשָּׁעוֹן מְצַלְצֵל! מָה הַשָּׁעָה עַכְשָׁו?','תָּפַסְנוּ אוֹתוֹ! הוּא צָחַק וְאָמַר: סוֹף סוֹף מִישֶׁהוּ מְשַׂחֵק אִתִּי.','time','כּוֹבַע קַבַּרְנִיט']]},
  {n:'מְסִבָּה עַל הַסְּפִינָה',sc:[
@@ -9740,7 +9741,7 @@ const STORIES=[
   q:[['אֵיךְ קוֹרְאִים לַגּוּר?','בּוּבִּי',['שׁוֹקוֹ','רֶקְס']],['לָמָּה רַעַשׁ שֶׁל מְכוֹנִית מַפְחִיד כְּלָבִים?','כִּי כְּלָבִים שׁוֹמְעִים טוֹב מְאוֹד',['כִּי כְּלָבִים לֹא שׁוֹמְעִים','כִּי כְּלָבִים אוֹהֲבִים מְכוֹנִיּוֹת']],['מָה קָרָה רִאשׁוֹן?','בּוּבִּי בָּרַח',['גִּיל שָׁמַע נְבִיחָה','אִמָּא הִסְבִּירָה עַל כְּלָבִים']]]},
  {t:'הַמִּגְדָּל שֶׁל יוֹנִי',hw:[['מִגְדָּל','🗼'],['מִקֻּבִּיּוֹת','🧱'],['הִתְפַּזְּרוּ','💥']],spr:['tower','puzzle'],gk:'value',goal:'כשמשהו נהרס, נרגעים ומנסים שוב',les:1,s:['יוֹנִי בָּנָה מִגְדָּל גָּבוֹהַּ מִקֻּבִּיּוֹת.','הוּא שָׂם קֻבִּיָּה עַל קֻבִּיָּה, לְאַט לְאַט.','אָחִיו הַקָּטָן רָץ וְנָגַע בַּמִּגְדָּל.','הַמִּגְדָּל נָפַל, וְכָל הַקֻּבִּיּוֹת הִתְפַּזְּרוּ.','יוֹנִי כָּעַס, אֲבָל הוּא נָשַׁם עָמֹק וְנִרְגַּע.','"לֹא נוֹרָא, אֶפְשָׁר לְנַסּוֹת שׁוּב! בּוֹא נִבְנֶה בְּיַחַד," הוּא אָמַר.'],
   q:[['לָמָּה הַמִּגְדָּל נָפַל?','כִּי הָאָח הַקָּטָן נָגַע בּוֹ',['כִּי הָיְתָה רוּחַ','כִּי יוֹנִי קָפַץ']],['מָה לָמַדְנוּ מִיּוֹנִי?','כְּשֶׁמַּשֶּׁהוּ נֶהֱרָס, נִרְגָּעִים וּמְנַסִּים שׁוּב',['כְּשֶׁמַּשֶּׁהוּ נֶהֱרָס, צוֹעֲקִים','לֹא בּוֹנִים אַף פַּעַם']],['מָה קָרָה רִאשׁוֹן?','יוֹנִי בָּנָה מִגְדָּל',['הַמִּגְדָּל נָפַל','יוֹנִי חִיֵּךְ']]]},
- {t:'הַצִּפּוֹר הַקְּטַנָּה',hw:[['בְּקֵן','🪺'],['צִפּוֹר','🐦'],['כְּנָפַיִם','🪽']],spr:['bird','tree'],gk:'value',goal:'גם כשמפחדים, אפשר לנסות',les:0,s:['בְּקֵן עַל הָעֵץ גָּרָה צִפּוֹר קְטַנָּה.','כָּל הַצִּפֳּרִים עָפוּ, אֲבָל הִיא פָּחֲדָה.','אִמָּא שֶׁלָּהּ אָמְרָה: "תְּנַסִּי, אֲנִי כָּאן."','הַצִּפּוֹר פָּתְחָה כְּנָפַיִם וְקָפְצָה.','הִיא עָפָה עַד הָעֵץ הַשֵּׁנִי!','מֵאָז הִיא עָפָה כָּל יוֹם.'],
+ {t:'הַצִּפּוֹר הַקְּטַנָּה',hw:[['בְּקֵן','🪺'],['צִפּוֹר','🐦'],['כְּנָפַיִם','🕊️']],spr:['bird','tree'],gk:'value',goal:'גם כשמפחדים, אפשר לנסות',les:0,s:['בְּקֵן עַל הָעֵץ גָּרָה צִפּוֹר קְטַנָּה.','כָּל הַצִּפֳּרִים עָפוּ, אֲבָל הִיא פָּחֲדָה.','אִמָּא שֶׁלָּהּ אָמְרָה: "תְּנַסִּי, אֲנִי כָּאן."','הַצִּפּוֹר פָּתְחָה כְּנָפַיִם וְקָפְצָה.','הִיא עָפָה עַד הָעֵץ הַשֵּׁנִי!','מֵאָז הִיא עָפָה כָּל יוֹם.'],
   q:[['מָה לָמַדְנוּ מֵהַצִּפּוֹר?','גַּם כְּשֶׁמְּפַחֲדִים, אֶפְשָׁר לְנַסּוֹת',['שֶׁצָּרִיךְ תָּמִיד לְהִשָּׁאֵר בַּקֵּן','שֶׁצִּפֳּרִים לֹא עָפוֹת']],['לָמָּה הַצִּפּוֹר לֹא עָפָה בַּהַתְחָלָה?','כִּי הִיא פָּחֲדָה',['כִּי הִיא הָיְתָה רְעֵבָה','כִּי יָרַד גֶּשֶׁם']],['מָה קָרָה רִאשׁוֹן?','אִמָּא אָמְרָה לָהּ לְנַסּוֹת',['הַצִּפּוֹר עָפָה עַד הָעֵץ הַשֵּׁנִי','הַצִּפּוֹר עָפָה כָּל יוֹם']]]},
  {t:'הַפָּנָס שֶׁל סַבָּא',hw:[['הַחַשְׁמַל','⚡'],['פָּנָס','🔦'],['צֵל','👤']],spr:['lantern','moon'],gk:'sci',goal:'צל נוצר כשמשהו עוצר את האור',les:1,s:['בַּלַּיְלָה הַחַשְׁמַל בַּבַּיִת כָּבָה.','הָיָה חֹשֶׁךְ גָּמוּר, וְתָמָר לֹא רָאֲתָה כְּלוּם.','סַבָּא הוֹצִיא פָּנָס יָשָׁן מֵהָאָרוֹן.','הוּא הִדְלִיק אוֹתוֹ, וְהַחֶדֶר הִתְמַלֵּא בְּאוֹר.','תָּמָר שָׂמָה יָד מוּל הַפָּנָס, וְעַל הַקִּיר הוֹפִיעַ צֵל.','סַבָּא הִסְבִּיר: "הַיָּד עוֹצֶרֶת אֶת הָאוֹר, וְכָכָה נוֹצָר צֵל."'],
   q:[['לָמָּה הָיָה חֹשֶׁךְ בַּבַּיִת?','כִּי הַחַשְׁמַל כָּבָה',['כִּי הָיָה עָנָן','כִּי תָּמָר יָשְׁנָה']],['לָמָּה הוֹפִיעַ צֵל עַל הַקִּיר?','כִּי הַיָּד עָצְרָה אֶת הָאוֹר',['כִּי הַחַשְׁמַל חָזַר','כִּי הַקִּיר הָיָה שָׁחֹר']],['מָה קָרָה רִאשׁוֹן?','הַחַשְׁמַל כָּבָה',['סַבָּא הִדְלִיק פָּנָס','הוֹפִיעַ צֵל עַל הַקִּיר']]]},
@@ -9771,8 +9772,8 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 דְּרָקוֹן|dragon on חַלּוֹן סַבּוֹן
 יַהֲלוֹם|gem on חֲלוֹם שָׁלוֹם
 דָּג|fish ag גַּג חַג
-קֶשֶׁת|rainbow esh רֶשֶׁת
-נֶשֶׁר|eagle esh גֶּשֶׁר קֶשֶׁר
+קֶשֶׁת|rainbow eshet רֶשֶׁת
+נֶשֶׁר|eagle eshar גֶּשֶׁר קֶשֶׁר
 כּוֹכָב|star av זָהָב
 צָב|turtle av חָלָב
 אַרְנָב|rabbit av זָנָב
@@ -9781,12 +9782,12 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 פֶּרַח|flower ach קֶרַח
 תַּפּוּחַ|apple ach לוּחַ רוּחַ
 לֵב|heart ev זְאֵב כְּאֵב
-סִירָה|boat ia שִׁירָה דִּירָה
-מִטְרִיָּה|umbrella ia סִפְרִיָּה
+סִירָה|boat ira שִׁירָה דִּירָה
+מִטְרִיָּה|umbrella iya סִפְרִיָּה
 עֵץ|tree etz קוֹפֵץ נוֹצֵץ
 דֶּגֶל|flag egel רֶגֶל עֵגֶל
-כּוֹבַע|hat va צֶבַע אֶצְבַּע
-לֶהָבָה|flame va אַהֲבָה
+כּוֹבַע|hat ova צֶבַע אֶצְבַּע
+לֶהָבָה|flame ava אַהֲבָה
 כַּדּוּר|ball ur תַּנּוּר צִיּוּר
 צִפּוֹר|bird or כִּנּוֹר אוֹר
 עָנָן|cloud an גַּנָּן
@@ -9809,7 +9810,7 @@ function rhyQ(used){const s=lword('gp-rhy',used?RHY.filter(x=>!used.has(x.w)):RH
   for(const x of shuffle(RHY.filter(x=>x.f!==s.f).flatMap(x=>[x.w,...x.r]))){if(ds.length>=2)break;if(!ds.includes(x))ds.push(x);}
   const os=shuffle([a,...ds]);let card=null;
   return {pr:`<div class="gp-rhy">${pic(s)}<div class="bigw">${s.w}</div></div><div class="qq">מָה מִתְחָרֵז?</div>`,opts:os,ans:os.indexOf(a),cls:'tx',
-    play:()=>{card=document.querySelector('#sTal .tqc');rhySay(s,os,card);},auto:1,playLbl:'שׁוּב',say:plainHe(RHY_ASK+s.w),
+    play:()=>{card=document.querySelector('#sTal .tqc');rhySay(s,os,card);const chs=document.querySelector('#sTal .chs');if(chs)chs.addEventListener('click',()=>{rhyTok++;},true);}/* #2954 an answer cancels the pending choice read-out */,auto:1,playLbl:'שׁוּב',say:plainHe(RHY_ASK+s.w),
     explain:`<span class="bigw">${s.w} · ${a}</span>`,reveal:()=>O.say(s.w+', '+a),bank:'gp-rhy',bkey:s.w,key:s.w,chk:{w:s.w,a,f:s.f}};}
 /* a round of 5 different words (the learning engine alone may offer the same unseen word again) */
 function rhyRound(back){const used=new Set();T.quiz({id:'read-rhyme',title:'מִלִּים מִתְחָרְזוֹת',bg:'city',back,n:5,gen:i=>{if(!i)used.clear();return rhyQ(used);}});}
@@ -10600,16 +10601,16 @@ const HW=[
 [['פְּסַנְתֵּר','🎹'],['וְהַצְּלִיל','🎵'],['נָמוּךְ','⬇️']],
 [['הַגַּג','🏠'],['סֻלָּם','🪜']],
 [['קַרְטוֹן','📦'],['חֲלָלִית','🚀'],['הַמְרָאָה','🛫']],
-[['שְׁלוּלִית','💦'],['חִמְּמָה','☀️'],['נֶעֶלְמָה','🫥']],
+[['שְׁלוּלִית','💦'],['חִמְּמָה','☀️'],['נֶעֶלְמָה','💨']],
 [['אַרְמוֹן','🏰'],['רָטֹב','💧'],['גַּל','🌊']],
 [['לַסַּל','🏀'],['זָרַק','🤾'],['תִּסְתַּכֵּל','👀']],
 [['שְׂחִיָּה','🏊'],['הַמְּאַמֶּנֶת','👩‍🏫'],['קֶרֶשׁ','🏄']],
-[['קֻפְסָאוֹת','📦'],['וּפְקָקִים','🍾'],['רוֹבּוֹט','🤖']],
+[['קֻפְסָאוֹת','📦'],['נְיָר','📄'],['רוֹבּוֹט','🤖']],
 [['אַרְנָב','🐇'],['עֵשֶׂב','🌾'],['שִׁנַּיִם','🦷']],
 [['תִּזְמֹרֶת','🎺'],['סִירִים','🍲'],['תּוֹפֵף','🥁']],
 [['מֵטֵאוֹר','☄️'],['הַכּוֹכָבִים','⭐'],['מֵהֶחָלָל','🌌']],
 [['עַכְבָּר','🐭'],['הָאֱגוֹז','🌰'],['הַחֶדֶק','🐘']],
-[['מִבְצָר','🏰'],['מִכִּסְאוֹת','🪑'],['וּשְׂמִיכוֹת','🛏️']],
+[['מִבְצָר','🏰'],['פָּנָס','🔦'],['סִפּוּרִים','📚']],
 [['בַּהַפְסָקָה','🔔'],['כַּדּוּרֶגֶל','⚽'],['הִבְקִיעַ','🥅']],
 [['אָחוֹת','👧'],['הַפְּסַנְתֵּר','🎹'],['נִרְדְּמָה','😴']],
 [['כַּדּוּרְסַל','🏀'],['הִפְסִידוּ','😞'],['הַמְּאַמֵּן','🧑‍🏫']],
@@ -10619,8 +10620,8 @@ const HW=[
 [['טֶלֶסְקוֹפּ','🔭'],['הַיָּרֵחַ','🌙'],['מַכְתְּשִׁים','🕳️']],
 [['בִּשְׁבִיל','🥾'],['הַפְתָּעָה','🎁'],['מַעְיָן','💧']],
 [['פִּיתוֹת','🫓'],['קֶמַח','🌾'],['הַבָּצֵק','🥣']],
-[['הַמִּגְרָשׁ','🏟️'],['לַבֹּץ','🟤'],['מְלֻכְלָכִים','🧼']],
-[['לִפְסַנְתֵּר','🎹'],['הַשּׁוּרָה','📝'],['שֶׁהִתְאַמַּנְתָּ','💪']],
+[['הַמִּגְרָשׁ','🏟️'],['לַבֹּץ','👣'],['מְלֻכְלָכִים','🧼']],
+[['הַמּוֹרָה','👩‍🏫'],['הַשּׁוּרָה','📝'],['שֶׁהִתְאַמַּנְתָּ','💪']],
 [['אַסְטְרוֹנָאוּט','👨‍🚀'],['חֲלִיפָה','🧥'],['רִחֵף','🎈']],
 [['יוֹנָה','🕊️'],['זְרָדִים','🪵'],['גּוֹזָלִים','🐣']],
 [['הַגָּדֵר','🚧'],['הַשָּׁכֵן','🏡'],['דָּפְקוּ','🚪']],
@@ -10630,10 +10631,10 @@ const HW=[
 [['טוּרְנִיר','🏀'],['בְּפִגּוּר','📉'],['בַּגָּבִיעַ','🏆']],
 [['מְבֻלְגָּן','🧦'],['צַעֲצוּעִים','🧸'],['מְסֻדָּר','✅']],
 [['דּוֹלְפִין','🐬'],['בְּרֶשֶׁת','🕸️'],['לְמַצִּילִים','🛟']],
-[['חָלִיל','🪈'],['גִּיטָרָה','🎸'],['הַקֶּצֶב','🥁']],
+[['חָלִיל','🎶'],['גִּיטָרָה','🎸'],['הַקֶּצֶב','🥁']],
 [['הַיָּרֵחַ','🌙'],['עִגּוּל','⭕'],['בַּמַּחְבֶּרֶת','📓']],
-[['עֲפִיפוֹן','🪁'],['זָנָב','〰️'],['דֶּבֶק','🧴']],
-[['לִשְׁלֹחַ','📤'],['בַּטֶּלֶפוֹן','📱'],['לְצַלֵּם','📷']],
+[['עֲפִיפוֹן','🪁'],['זָנָב','🧵'],['דֶּבֶק','🧴']],
+[['לִשְׁלֹחַ','✉️'],['בַּטֶּלֶפוֹן','📱'],['לְצַלֵּם','📷']],
 [['בְּאֹהֶל','⛺'],['צְרָצָרִים','🦗'],['כְּרִיכִים','🥪']]];
 stories.forEach((s,i)=>{s.id=i;s.hw=HW[i];});
 
@@ -14143,6 +14144,7 @@ function belongs(lv){const [A]=catPair();const ws=shuf(B.CAT[A][1]);const shown=
 function part(lv){const [p,w,g,ds]=lpick('th-rel',B.PART);
   return mk('rel',lv,{kind:'words',html:`<div class="thw">${p}</div>`,text:g==='f'?'הִיא חֵלֶק שֶׁל...':'הוּא חֵלֶק שֶׁל...',ans:{t:'txt',v:w},ds:shuf(ds).slice(0,nOpts(lv)-1).map(v=>({t:'txt',v})),rule:`${p} — חֵלֶק שֶׁל ${w}`,key:'pa'+p});}
 /* "and": וּ before ב/מ/פ or a letter with shva, else וְ */
+/* #2793 only the plain vav (וְ / וּ): a chataf start (וַ) is not handled, no SYN word has one today */
 const vav=w=>/^[במפ]/.test(w)||/ְ/.test((/^.([֑-ׇ]*)/.exec(w)||[])[1]||'')?'וּ':'וְ';
 function syn(lv){const [w,s,ds]=lpick('th-rel',B.SYN);
   return mk('rel',lv,{kind:'words',html:`<div class="thw">${w}</div>`,text:'אֵיזוֹ מִלָּה אוֹמֶרֶת כִּמְעַט אוֹתוֹ דָּבָר?',ans:{t:'txt',v:s},ds:shuf(ds).slice(0,nOpts(lv)-1).map(v=>({t:'txt',v})),rule:`${w} ${vav(s)}${s} — כִּמְעַט אוֹתוֹ דָּבָר`,key:'sy'+w});}
@@ -15656,7 +15658,7 @@ register('sub-2d',binX({topic:()=>'חיסור עשרות ואחדות',tip:()=>'
   teach:()=>['הוֹרַדְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','סָפַרְתִּי אָחוֹרָה','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('sub-cross',binX({topic:()=>'חיסור עם פריטה (מעבר עשרת)',tip:()=>'להוריד קודם את העשרות, אחר כך לרדת עד העשרת העגולה, ומשם את השאר',
-  hint:d=>d.r>=10?'טִיפּ: קֹדֶם תּוֹרִיד אֶת הָעֲשָׂרוֹת':`טִיפּ: קֹדֶם תֵּרֵד עַד ${E(d.l%10===0?d.l-10:tens(d.l))}`,
+  hint:d=>d.r>=10?'טִיפּ: קֹדֶם תּוֹרִיד אֶת הָעֲשָׂרוֹת':d.l%10===0?`טִיפּ: תֵּרֵד עַד ${E(d.l-10)}, וְאָז תַּעֲלֶה ${E(10-d.r)}`:`טִיפּ: קֹדֶם תֵּרֵד עַד ${E(tens(d.l))}`,
   visual:d=>{const tr=tens(d.r),o=d.r%10,m=d.l-tr,hops=[];if(tr)hops.push({a:d.l,b:m,lbl:'−'+tr});const mo=m%10;if(mo){hops.push({a:m,b:tens(m),lbl:'−'+mo});hops.push({a:tens(m),b:d.res,lbl:'−'+(o-mo)});}else hops.push({a:m,b:d.res,lbl:'−'+o});
     return {cap:'קוֹפְצִים אָחוֹרָה בַּחֲלָקִים',svg:vLine(tens(d.res),d.l%10?tens(d.l)+10:d.l,hops,d.res)};},
   similar:d=>differ(()=>{if(d.r<10){let l;do{l=R(21,99);}while(l%10>8);return bin(l,'−',R(l%10+1,9));}const at=R(3,9),a1=R(0,8),b1=R(a1+1,9),bt=R(1,at-2);return bin(at*10+a1,'−',bt*10+b1);},d),

@@ -300,6 +300,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  {const fs=require('fs'),path=require('path');
   const doc=fs.readFileSync(path.join(__dirname,'..','docs','story-mixer.md'),'utf8');
   const script=[...doc.matchAll(/^\| \d+\.\d+ \|.*\| ([^|(]+?) \([^|]*\) \|$/gm)].map(x=>x[1].trim());
+  // #2942: the game text (story.js) and the story script (doc) must not drift apart: every open/close sentence of the doc table is in story.js
+  {const js=fs.readFileSync(path.join(__dirname,'..','story.js'),'utf8');
+   const miss=[...doc.matchAll(/^\| (\d+\.\d+) \| ([^|]+?) \| ([^|]+?) \| \w+ \|/gm)].filter(x=>!js.includes(x[2])||!js.includes(x[3])).map(x=>x[1]);
+   ok('story script = story.js text (no drift)',miss.length===0,'differ: '+miss.join(','));}
   const sp=await p.evaluate(()=>({n:window.SHIP.PIECES.length,names:window.SHIP.PIECES.map(x=>x.n)}));
   ok('ship: 60 pieces in the order of the story script',script.length===60&&sp.n===60&&script.every((x,i)=>x===sp.names[i]),JSON.stringify(sp.names.slice(0,3))+' vs '+JSON.stringify(script.slice(0,3)));
   // old saves: no ship key, or a broken one -> an empty place, no crash

@@ -1075,3 +1075,10 @@ OQ.gate_read, OQ.local_chat = _gr, _lc
 assert _rc == 1 and _out.getvalue().startswith("CLOSED"), _out.getvalue()
 assert "do not answer" not in OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]).lower()
 print("ok owner_q #2838 a no / not-now answer keeps the gate closed")
+
+# #2895: owner questions and answers are events of the factory journal (window + key + a count, never the text)
+import factory_journal as _J
+_q = _J.read(event="owner_question", runs=R.RUNS); _a = _J.read(event="owner_answer", runs=R.RUNS)
+assert _q and all(set(e["detail"]) <= {"window", "key"} for e in _q), _q
+assert _a and all(e["detail"].get("count", 0) >= 1 for e in _a) and "Cloudflare" not in json.dumps(_J.read(runs=R.RUNS)), _a
+print("ok owner_q #2895 journal events")

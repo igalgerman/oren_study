@@ -13,12 +13,17 @@ BOARD_MAX_CHARS = 160
 
 URGENT = re.compile(r"OWNER|(?-i:STUCK)|stuck=[1-9]|\bP0\b|ALARM|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
-def urgent(text): return bool(URGENT.search(text or ""))
+# #2885: a message that asks the owner to do something is never news: it is urgent (pushed at once, as a question) however it is worded
+ASKS_OWNER = re.compile(r"(?i)\bowner (?:must|needs? to|has to|should|please)\b|\b(?:ask|asks|asking|tell|waiting for|needs?) the owner\b|\bfor the owner to\b|\bthe owner (?:to (?:click|run|approve|log|answer|decide|do))\b")
+
+def asks_owner(text): return bool(ASKS_OWNER.search(text or ""))
+
+def urgent(text): return bool(URGENT.search(text or "")) or asks_owner(text)
 
 def info_only(text):
     """True for a message kind in INFO_ONLY that needs no action (never an urgent, QUESTION or TASK line)."""
     t = text or ""
-    return bool(INFO_ONLY.search(t)) and not URGENT.search(t) and not ACTION.search(t)
+    return bool(INFO_ONLY.search(t)) and not URGENT.search(t) and not ACTION.search(t) and not asks_owner(t)
 
 def board_path(path=None):
     if path: return path
@@ -51,7 +56,10 @@ def _cfg(on, every_min):
     if on is None or every_min is None:
         import runner as R
         on = bool(R.CFG.get("orch_notes_batch", True)) if on is None else on
-        every_min = float(R.CFG.get("orch_notes_minutes", 30)) if every_min is None else every_min
+        if every_min is None:      # #2875: the governor may batch the orchestrator's notes longer for a while (fewer wake-ups of a long session)
+            every_min = float(R.CFG.get("orch_notes_minutes", 30))
+            try: import gov_rules; every_min = gov_rules.param("orch_notes_minutes", every_min, runs=R.RUNS)
+            except Exception: pass
     return on, every_min
 
 def _load(path):

@@ -48,6 +48,15 @@ def note_start(runs, ok, error="", now=None):
 def stale(poller, code_mtime):
     return bool(poller and code_mtime and poller[1] < code_mtime)
 
+ERR_STREAK_S = 15 * 60     # #2753: two identical start errors within this long on a stale poller = restart it at once
+
+def err_streak(rows, now):
+    """#2753: True when the last two start attempts both failed with the same error (numbers ignored) within ERR_STREAK_S."""
+    last = list(rows or [])[-2:]
+    if len(last) < 2 or any(r.get("ok") for r in last): return False
+    if any(now - r.get("at", 0) > ERR_STREAK_S for r in last): return False
+    return norm_err(last[0].get("err")) == norm_err(last[1].get("err"))
+
 def drain_holder(runs, alive, now):
     """#2878: -> text naming the poller drain as the holder of queued cloud picks, or None. Holds when a restart was asked of a LIVE poller and a pick
     has waited DRAIN_ALARM_S in the queue (it is shown as waiting, not working, so the stall rule never sees it)."""
@@ -108,15 +117,19 @@ def tick(now, io, state_file):
     acts = []                                          # #2759: what the watchdog did itself, recorded once the incident (if any) is known
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
+        errs = err_streak(io.starts, now)             # #2753: old code + the same start error twice: no waiting for a gap, ask again now
         if busy:                                      # live lane threads: never kill them; the poller exits by itself once they finish
-            if st.get("restart_pid") != pid:
+            if st.get("restart_pid") != pid or (errs and st.get("err_restart_at") != io.starts[-1].get("at")):
+                if errs:
+                    st["err_restart_at"] = io.starts[-1].get("at")
+                    io.log(f"sos: lanes poller (pid {pid}) runs old code and the same start error came twice within 15 min; asking it to restart again (#2753)")
                 st["restart_pid"] = pid
-                acts.append("poller_restart_requested")
+                acts.append("poller_restart_requested"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "asked to exit when its lanes finish")      # #2895
                 io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
                 try: io.restart(pid)
                 except Exception as e: io.log(f"sos: restart request for the poller failed: {e!r}")
-        elif st.get("killed_pid") != pid or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
-            st["killed_pid"], st["killed_at"] = pid, now; acts.append("poller_killed")
+        elif errs or st.get("killed_pid") != pid or now - st.get("killed_at", -1e18) >= KILL_GAP_MIN * 60:
+            st["killed_pid"], st["killed_at"] = pid, now; acts.append("poller_killed"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "killed, idle and older than the code")      # #2895
             io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk and idle; the watchdog restarts it (killed; the next pass starts it on the new code), no owner needed (#2595)")
             try: io.kill(pid)
             except Exception as e: io.log(f"sos: restart of the poller failed: {e!r}")
