@@ -160,12 +160,17 @@ def split_round(question):
     m = ROUND_RE.search(question or "")
     return (ROUND_RE.sub("", question).strip(), m[0].strip()) if m else (question, "")
 
+def _to_translate(question):
+    """The English text that needs a Hebrew version, or '' (empty, Hebrew, or a merge-ok question: Hebrew by design, #904)."""
+    q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
+    return "" if not q or is_hebrew(q) or q.startswith("אישור מיזוג") else q
+
 def hebrew_of(question):
     """#696: the question as Hebrew; a Hebrew text stays; None = a Hebrew text or empty. #699: an English text whose translation
     failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English.
     A failed translation is not retried: the card keeps FALLBACK_HE."""
-    q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
-    if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
+    q = _to_translate(question)
+    if not q: return None
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE
 
 def console_link():
@@ -568,6 +573,7 @@ def post(window, question, tail="", gh=None, gates=()):
         except Exception: pass
     if old and "he" in old: he = old["he"]
     elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
+    elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
     else: he = hebrew_of(question)
     with ghcache.quick(QUICK_S):
         r = _post(window, question, tail, gh, gates, he)
@@ -576,6 +582,14 @@ def post(window, question, tail="", gh=None, gates=()):
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
+
+def _in_comments(key):
+    """#2927: True when a trusted comment of the questions issue already holds this key (a read failure -> False: translate as before)."""
+    try:
+        n = _state().get("issue")                              # read only: never creates or looks up the issue
+        with ghcache.quick(2): cs = n and comments(n, GH)
+        return bool(cs) and any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs))
+    except Exception: return False
 
 def _issue_closed(n, gh=None):
     """#1117: True only when GitHub says issue n is CLOSED; a gh failure, rate limit or unreadable answer -> False (the entry stays)."""

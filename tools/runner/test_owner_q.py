@@ -278,6 +278,11 @@ assert "still english" not in posts(g5)[-1]["body"] and OQ.open_list(g5)[-1]["en
 long_q = "שורה ראשונה.\nשורה שנייה ארוכה.\nשורה שלישית?"
 OQ.post("#696d", "QUESTION: " + long_q)
 assert OQ.open_list(g5)[-1]["text"] == long_q, "whole text, not cut"
+# #2927: a question already in the issue comments (local state lost) is not translated again
+OQ.TRANSLATE = lambda t: (told.append(t), "תרגום")[1]
+OQ.post("#2927a", "QUESTION: translate me once"); n0 = len(told); assert n0 >= 1
+s_ = OQ._state(); s_["posted"] = []; OQ._save(s_)
+OQ.post("#2927a", "QUESTION: translate me once"); assert len(told) == n0, "translated again: %r" % told
 OQ.TRANSLATE = None
 print("ok owner_q #696 Hebrew question, whole text")
 
