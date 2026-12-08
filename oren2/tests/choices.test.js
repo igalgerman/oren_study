@@ -245,10 +245,10 @@ const NIK = /[ְ-ׇּׁׂ]/;
     await leaveMid(ids[0]); await sleep(200);
     ok('#2256 left early: the big play starts the other choice, not the same activity', (await play())[0] === ids[1]);
     let s0 = await st(); ok('#2256 left early: the left mission stays open in the path (not lost, path length same)', s0.t.length === 3 && s0.t.includes(ids[0]) && s0.done.join() === '1,0,0' && s0.t[s0.done.indexOf(0)] !== ids[1], JSON.stringify(s0));
-    // nothing else open: a fresh mission replaces it, the path does not grow
+    // nothing else open: a fresh mission replaces it, the path does not grow (#2899: a finished topic group, e.g. eng-abc, may append its real-world step rw:* by checkRW, that is the existing rule, so rw:* steps are not counted)
     await reset(); await p.evaluate(ids => { const d = window.TAL.dailyEnsure(); d.done = [1, 1, 0]; d.t = ids.slice(0, 3); }, ids); await leaveMid(ids[2]); await sleep(200);
     const r1 = await play(); s0 = await st();
-    ok('#2256 left early, nothing else open: a different mission is offered, the path does not grow', r1.length >= 1 && r1[0] !== ids[2] && s0.t.length === 3, JSON.stringify([r1, s0]));
+    ok('#2256 left early, nothing else open: a different mission is offered, the path does not grow', r1.length >= 1 && r1[0] !== ids[2] && s0.t.filter(x => !/^rw:/.test(x)).length === 3 && s0.t.length <= 4, JSON.stringify([r1, s0]));
     // completed: advances exactly once, also when finished twice and after a reload
     await reset(); await p.evaluate(() => window.TAL_step(0)); await sleep(300);
     await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(), id = d.t[0]; T.record(id, 2); T.record(id, 2); }); await sleep(200);
