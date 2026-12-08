@@ -1056,6 +1056,12 @@ def carry_main_moves(pr, br, wt, sha, log=None):
     return cur
 
 def merge_ok_wait(pr, sha, log=None, update=None):
+    """#2972: any wait for the owner's merge-OK / the approver on the current head first takes an armed auto-merge off (it was armed for an older head), then waits."""
+    try: return _merge_ok_wait(pr, sha, log, update)
+    except MergeOkWaiting:
+        disable_auto(pr, log); raise
+
+def _merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
     so the run waits (no BLOCKED, no nag). Open gate / other PRs: returns."""
@@ -4434,8 +4440,16 @@ def branch_of(n):
     return remote.pr_for(n, run=run)[1] or f"lane/{n}"
 
 def disable_auto(pr, log=None):
-    """#185: take a PR's auto-merge off (a FIX verdict, or the runner gave up on it); harmless when it was never set."""
-    if pr: gh("pr", "merge", str(pr), "--disable-auto", log=log)
+    """#185: take a PR's auto-merge off (a FIX verdict, or the runner gave up on it); harmless when it was never set.
+    #2972: a failed disarm is an alarm to the orchestrator (alerts.py), never silent; -> True when done."""
+    if not pr: return True
+    rc, out = gh("pr", "merge", str(pr), "--disable-auto", log=log)
+    if rc == 0: return True
+    msg = __import__("alerts").disarm_failed_text(pr, out)
+    log_to(log, f"[runner] #2972: {msg}")
+    try: __import__("alerts").raise_alarm("AUTO-MERGE-DISARM", f"#{pr}", msg)
+    except Exception: pass
+    return False
 
 def deploy_text(log):
     if CFG.get("deploy_in_ci", True):                      # #192: .github/workflows/deploy.yml deploys + pregens every green push to main

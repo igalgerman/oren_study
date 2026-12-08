@@ -85,6 +85,9 @@ jobs:
     needs: merged-tools
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write      # #2972: the disarm sweep below uses the job's own token
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,6 +101,12 @@ jobs:
           w=$(python3 -c "import tomllib;print(tomllib.load(open('tools/runner/config.toml','rb')).get('merge_where','pc'))")
           echo "merge_where=$w"
           [ "$w" = actions ] && echo "actions=true" >> "$GITHUB_OUTPUT" || echo "actions=false" >> "$GITHUB_OUTPUT"
+      - name: Disarm armed auto-merge whose head the guard refuses (any merge_where)
+        # #2972: runs in pc mode too (the 'Merge what is ready' step does not): an arming made for an older head must not merge a head that moved. Fails the run when a disarm fails.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNER_RUNS: ${{ runner.temp }}/runs
+        run: python3 tools/runner/merge.py --sweep
       - id: app
         if: steps.where.outputs.actions == 'true'
         uses: actions/create-github-app-token@v1.11.0
