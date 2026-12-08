@@ -44,3 +44,25 @@ assert B.week_stats(st, lines, now) == (1440, 2, 60), B.week_stats(st, lines, no
 assert B.week_line(st, lines, now) == "GitHub week: calls per day 1440, stalls 2, minutes lost 60"
 assert B.week_stats({}, [], now) == (0, 0, 0)
 print("ok #1105 budget watch")
+
+# #3023: refusals in gh_limited.log count as critical (the readings can look healthy); a replay raises ONE stall, a short refusal none
+import os as _os
+def limited(f, mins, wait=300):
+    with open(_os.path.join(f.runs, "gh_limited.log"), "a") as fh: fh.write(f"{T0 + mins * M} app graphql primary wait={wait}s caller=x:y\n")
+r = F()
+r.go(0, 90)
+evs = []
+for m in range(5, 125, 5):
+    limited(r, m - 1); evs += r.go(m, 90, raw="normal")          # readings say normal and healthy, refusals go on
+assert [e[0] for e in evs].count("stall") == 1 and sum(1 for e in evs if e[0] == "level") == 1, evs
+evs = r.go(130, 90, raw="normal") + r.go(135, 90, raw="normal") + r.go(140, 90, raw="normal")
+assert [e[0] for e in evs] == ["stall_end"], evs                   # refusals stopped: back to normal
+s2 = F(); s2.go(0, 90)
+limited(s2, 4, 120)
+for m in (5, 10, 15, 20, 25): s2.go(m, 90, raw="normal")
+assert not any("נמוכה כבר" in x for x in s2.push) and B._load(s2.runs).get("stalls") is None, s2.push   # under 10 min: no stall push
+# a failed send is logged
+logs = []
+fl = F(); B.tick(T0, lambda t: 0, lambda t, b: None, [], log=logs.append, runs=fl.runs, raw="critical", pct_=10)
+assert any("not sent" in l for l in logs), logs
+print("ok #3023 refusals count as stall time")
