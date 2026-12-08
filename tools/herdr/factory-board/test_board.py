@@ -88,10 +88,13 @@ class T(unittest.TestCase):
         self.assertEqual((b["merged"]["last24"], b["merged"]["prev24"]), (1, None))
         self.assertEqual(b["issues_closed"], {"last24": 1, "prev24": None})
     def test_owner_q_counts_all_open_questions_not_only_the_five_listed(self):
-        """#2967: the Needs-you tile = the open owner cards; the fold lists 5, the count stays 6."""
-        qs = [{"text": f"q{i}", "url": "https://x/%d" % i} for i in range(6)]
-        b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 6, "qs": qs}}), NOW)
-        self.assertEqual((b["owner_q"], len(b["owner_qs"])), (6, 5))
+        """#2967: the Needs-you tile = the open owner cards (modcache owner_q); the file's qs is already cut to 5, so 7 open -> 7, 5 listed."""
+        from modcache import write
+        p = Path(mk({})) / "inspector_mod.json"
+        write(p, NOW, 7, [], [{"text": f"q{i}", "url": "https://x/%d" % i} for i in range(7)])
+        d = json.loads(p.read_text()); self.assertEqual((d["owner_q"], len(d["qs"])), (7, 5), "the real writer's shape")
+        b = B.build(p.parent, NOW)
+        self.assertEqual((b["owner_q"], len(b["owner_qs"])), (7, 5))
     def test_issues_closed_counts_24h_and_the_day_before(self):
         """#2862: the Issues tile: closed in 24 h and in the 24 h before, from the cache's closed list; no cache = None."""
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [], "closed": [{"number": i, "closedAt": iso(s)} for i, s in enumerate((100, 3600, 90000, 200000))]}}), NOW)

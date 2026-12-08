@@ -739,7 +739,7 @@ t('2786: walk: no section of a board with no data shows undefined, NaN or null',
       assert.ok(!/undefined|NaN|\bnull\b(?=[^,:\]}]*")/.test(flat(part)), flat(part))
   }
 })
-t('2786: workers running now vs lanes is said in words on the first screen', () => {
+t('2786: the project row says how many workers run now', () => {
   const l = L({ ...full, lanes: { issues: [700, 701] }, running: [item(700, 'running'), item(701, 'ci', 55)], plan: { allowed: 10, busy: 2, express: 0, warn: true, stop: false } }, [])
   assert.deepEqual(l.projects[0].meta[0].text, '2 running')
 })
