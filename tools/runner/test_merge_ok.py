@@ -52,7 +52,7 @@ def fake_gh(*a, **k):
     calls.append(a)
     if a[:2] == ("pr", "view"):
         want = a[a.index("--json") + 1].split(",")
-        return 0, json.dumps({k_: PR[k_] for k_ in want})
+        return 0, json.dumps({k_: PR.get(k_) for k_ in want})
     if a[:2] == ("pr", "checks"): return 0, json.dumps(CHECKS[0])
     if a[:2] == ("pr", "merge"): return 0, ""
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in ISSUE_L.get(int(a[2]), [])]})

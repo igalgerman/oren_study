@@ -42,7 +42,7 @@ FINAL_RE = re.compile(r"<!-- owner-answer-final:([0-9a-f]{12}) -->")            
 UNDO_RE = re.compile(r"<!-- owner-answer-undo:([0-9a-f]{12}) -->")                # #803: an undo from before #1360; read only, so an undone answer stays undone
 CHAT_STATE = R.RUNS / "qwin_chat.json"                                             # #803: chat-answer state (qwin.py)
 GATES_RE = re.compile(r"<!-- gates: ([#\d ,]+) -->")   # #630: the issues this question gates (any window)
-ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:(\S+) -->")   # #912: written by archive() when the owner had reacted to the moved question
+ARCH_REACT_RE = re.compile(r"<!-- archived-reaction:([^\s]+?)(?: at=(\S+))? -->")   # #912: written by archive() when the owner had reacted to the moved question
 ARCH_TITLE = "Questions for the owner (archive "
 OPT_RE = re.compile(r"^\s*[❯>›]?\s*(\d+[.)]\s+\S.*)$")
 
@@ -160,12 +160,17 @@ def split_round(question):
     m = ROUND_RE.search(question or "")
     return (ROUND_RE.sub("", question).strip(), m[0].strip()) if m else (question, "")
 
+def _to_translate(question):
+    """The English text that needs a Hebrew version, or '' (empty, Hebrew, or a merge-ok question: Hebrew by design, #904)."""
+    q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
+    return "" if not q or is_hebrew(q) or q.startswith("אישור מיזוג") else q
+
 def hebrew_of(question):
     """#696: the question as Hebrew; a Hebrew text stays; None = a Hebrew text or empty. #699: an English text whose translation
     failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English.
     A failed translation is not retried: the card keeps FALLBACK_HE."""
-    q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
-    if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
+    q = _to_translate(question)
+    if not q: return None
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE
 
 def console_link():
@@ -223,12 +228,12 @@ def chat_record(body):
     return m[1], a[2].strip(), (a[3] or "").strip()
 
 def chat_states(issue_comments):
-    """Pure (#803): {key: {'answer', 'final', 'undo'}} of the bot-written chat records and final markers on one issue, oldest first.
+    """Pure (#803): {key: {'answer', 'final', 'undo', 'at'}} (#2965: 'at' = time of the last chat record) of the bot-written chat records and final markers on one issue, oldest first.
     #1360: 'undo' = a legacy undo marker after the key's last chat record (a newer record clears it)."""
-    out, blank = {}, lambda: {"answer": "", "quote": "", "final": False, "undo": False}
+    out, blank = {}, lambda: {"answer": "", "quote": "", "final": False, "undo": False, "at": ""}
     for c in trust.bots(issue_comments):
         b = c.get("body") or ""; r = chat_record(b)
-        if r: out.setdefault(r[0], blank()).update(answer=r[1], quote=r[2], undo=False)
+        if r: out.setdefault(r[0], blank()).update(answer=r[1], quote=r[2], undo=False, at=c.get("createdAt") or "")   # #2965: the time the owner answered
         for k in FINAL_RE.findall(b): out.setdefault(k, blank())["final"] = True
         for k in UNDO_RE.findall(b): out.setdefault(k, blank())["undo"] = True
     return {k: v for k, v in out.items() if v["answer"]}
@@ -248,26 +253,46 @@ def local_chat():
     return d if isinstance(d, dict) else {}
 
 def gate(n, issue_comments, question_comments, local=None):
-    """Pure (#608): the owner's answers to the owner questions about issue n, oldest first; [] = the owner gate is closed.
+    """Pure (#608): the owner's answers to the owner questions about issue n, oldest first (#2965: by the time of each answer, across records,
+    chat, local chat and reactions); [] = the owner gate is closed.
     A #n question = asked from #n's window, or one that gates #n (#630, any window).
     Counts only an answer record on issue n with the key of a #n question in the questions issue, or a reaction on that question."""
-    keys, out = {}, []
+    keys, items = {}, []                              # items: (time, answer, is_reaction) in source order
     for c in trust.only(question_comments):
         b = c.get("body") or ""; m = KEY_RE.search(b)
         if m and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): keys[m[1]] = c   # #630: or it gates #n
     for c in issue_comments or []:                   # #800: an answer record counts only from the App bot (or the owner login before trust_since)
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
-        if r and r[0] in keys: out.append(r[1])
-    for k, v in chat_states(issue_comments).items():   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
-        if k in keys and v["final"]: out.append(f"{v['answer']} (inspector chat)")
+        if r and r[0] in keys: items.append((c.get("createdAt"), r[1], False))
+    chat = {k: v for k, v in chat_states(issue_comments).items() if k in keys and v["final"]}   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
+    extra = []
     for k, v in (local or {}).items():                  # #2634: the local chat record opens the gate at once; the GitHub post may wait for the App token
-        if k in keys and isinstance(v, dict) and v.get("final") and not v.get("undo") and v.get("answer") and not any(a.startswith(v["answer"]) for a in out):
-            out.append(f"{v['answer']} (inspector chat, local)")
+        if not (k in keys and isinstance(v, dict) and v.get("final") and not v.get("undo") and v.get("answer")): continue
+        if k in chat and chat[k]["answer"] == v["answer"]:   # #2965: the same answer posted to GitHub: one answer, timed when the owner gave it (the local record), not when the post landed
+            if _iso(v.get("at")): chat[k]["at"] = v["at"]
+        else: extra.append((v.get("at"), f"{v['answer']} (inspector chat, local)", False))
+    items += [(v.get("at"), f"{v['answer']} (inspector chat)", False) for v in chat.values()] + extra
     for c in keys.values():
-        if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): out.append(f"reaction {m[1]}")   # #912: the owner's reaction, copied when the question moved to an archive issue
-        out += [f"reaction {g.get('content', '')}" for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
+        if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): items.append((m[2], f"reaction {m[1]}", True))   # #912: the owner's reaction, copied when the question moved to an archive issue (#2965: with its time)
+        times = reaction_times(c)
+        items += [(times.get(g.get("content")), f"reaction {g.get('content', '')}", True) for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
+    return [a for _, a in sorted(((_answer_order(t, a, i), a) for i, (t, a, _r) in enumerate(items)), key=lambda x: x[0])]
+
+def reaction_times(c):
+    """#2965: {content: time of the owner's latest such reaction} on a question comment, from the `reactions` nodes (owner login only); missing = no time read."""
+    out = {}
+    for r in (c.get("reactions") or {}).get("nodes") or []:
+        if isinstance(r, dict) and (r.get("user") or {}).get("login") == trust.OWNER and r.get("createdAt"):
+            out[r.get("content")] = max(out.get(r.get("content"), ""), r["createdAt"])
     return out
+
+def _answer_order(t, text, i):
+    """#2965: sort key of one answer: by its time. No readable time: a refusal sorts last (an answer with no time never opens a gate over a
+    refusal), any other answer keeps its source place as the oldest (it never overrides a timed answer)."""
+    e = _iso(t)
+    if e: return (1, e, i)
+    return (2 if refusal(text) else 0, 0, i)
 
 YES_RE = re.compile(r"^\s*(1(\W|$)|כן|yes\b)", re.I)
 NO_RE = re.compile(r"^\s*(2(\W|$)|לא|no\b)", re.I)
@@ -394,7 +419,7 @@ def find_issue(gh=None):
 
 _CQ_HEAD = "query($o:String!,$r:String!,$n:Int!,$c:String){repository(owner:$o,name:$r){issue(number:$n){comments(first:100,after:$c){pageInfo{hasNextPage endCursor} nodes{body createdAt url author{login}"
 _CQ_TAIL = "}}}} rateLimit{cost}}"
-_CQ = _CQ_HEAD + " reactionGroups{content users(first:20){totalCount nodes{login}}}" + _CQ_TAIL    # the pinned questions issue: the owner's thumbs-up is read from it (~9 points a page)
+_CQ = _CQ_HEAD + " reactionGroups{content users(first:20){totalCount nodes{login}}} reactions(first:30){nodes{content createdAt user{login}}}" + _CQ_TAIL    # the pinned questions issue: the owner's thumbs-up is read from it (~9 points a page)
 _CQ_PLAIN = _CQ_HEAD + _CQ_TAIL                                                                    # #911: every other issue is read for its answer records only (~1 point a page)
 MAX_PAGES = 30
 
@@ -548,6 +573,7 @@ def post(window, question, tail="", gh=None, gates=()):
         except Exception: pass
     if old and "he" in old: he = old["he"]
     elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
+    elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
     else: he = hebrew_of(question)
     with ghcache.quick(QUICK_S):
         r = _post(window, question, tail, gh, gates, he)
@@ -556,6 +582,14 @@ def post(window, question, tail="", gh=None, gates=()):
                                "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
     if pend != s.get("pending", []): s["pending"] = pend[-50:]; _save(s)
     return r
+
+def _in_comments(key):
+    """#2927: True when a trusted comment of the questions issue already holds this key (a read failure -> False: translate as before)."""
+    try:
+        n = _state().get("issue")                              # read only: never creates or looks up the issue
+        with ghcache.quick(2): cs = n and comments(n, GH)
+        return bool(cs) and any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs))
+    except Exception: return False
 
 def _issue_closed(n, gh=None):
     """#1117: True only when GitHub says issue n is CLOSED; a gh failure, rate limit or unreadable answer -> False (the entry stays)."""
@@ -842,7 +876,9 @@ def archive(apply=False, gh=None, now=None):
             body = c.get("body") or ""
             if c is p["comments"][0]:
                 react = next((g.get("content") for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []}), "")
-                if react: body += f"\n<!-- archived-reaction:{react} -->"
+                if react:
+                    at = reaction_times(c).get(react)
+                    body += f"\n<!-- archived-reaction:{react}{' at=' + at if at else ''} -->"   # #2965: with its time when read
             rc, _ = gh("issue", "comment", str(n), "--body", R.redact(body)); ok = ok and rc == 0
         touch(n)
         if not ok: continue                           # never delete an original whose copy is not there

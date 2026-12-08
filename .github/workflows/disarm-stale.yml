@@ -1,0 +1,25 @@
+# #2972: a PR head that moves (push, main merged in) takes GitHub's auto-merge off at once, before any check can go green on the new head.
+# The runner re-arms only after it reviewed the new head. Runs the base branch's code only: pull_request_target, no checkout of the PR.
+# A failed disarm fails this run (the orchestrator sees the red workflow).
+name: disarm-stale
+on:
+  pull_request_target:
+    types: [synchronize]
+permissions:
+  pull-requests: write
+jobs:
+  disarm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Disarm auto-merge for the moved head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          armed=$(gh pr view "$PR" --repo "$REPO" --json autoMergeRequest --jq '.autoMergeRequest != null')
+          if [ "$armed" = true ]; then
+            gh pr merge "$PR" --repo "$REPO" --disable-auto || { echo "::error::PR #$PR: auto-merge armed for an older head and the disarm FAILED"; exit 1; }
+            echo "PR #$PR: head moved, auto-merge disarmed"
+          else echo "PR #$PR: auto-merge not armed"; fi

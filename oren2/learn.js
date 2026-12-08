@@ -52,7 +52,7 @@ function done(st,sk){st=ensure(st);const k=st.k[sk];if(!k||!k.r||!k.r[0])return 
     const hr=(k.h||'').length>=6?(k.h.split('1').length-1)/k.h.length:a;
     if(a>=thr&&(a===1||hr>BAND[1])){/* a perfect round always rises (#395 flags: back after a weak round); otherwise the recent rate is the real gate (pace 2 thr .84 is just under the band top) */if(pace===0){k.g=(k.g|0)+1;if(k.g>=2){up=1;k.g=0;}}else up=1;
       if(a===1&&quick&&(k.f|0)>=(pace===2?1:pace===0?3:2)){up=2;k.f=0;}}
-    else{k.g=0;if(a<BAND[0]||(a<thr&&hr<BAND[0]))up=-1;}
+    else{k.g=0;if((a<BAND[0]||(a<thr&&hr<BAND[0]))&&!(n===3&&ok===2))up=-1;/* #2927 a 3-item round with one miss is too short to judge */}
     const lv=Math.max(1,Math.min(maxLv(sk),(k.l|0||1)+up));up=lv-(k.l|0||1);k.l=lv;}
   if(a>=.8)k.i=Math.min(IV.length-1,(k.i|0)+(k.u?1:0));else if(a<.6)k.i=0;
   k.u=today()+IV[k.i|0];

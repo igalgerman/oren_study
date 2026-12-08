@@ -282,7 +282,8 @@
    "kind": "owner-only",
    "reason": "gate",
    "gate_reason": "never: a kid-data access switch (privacy); the owner turns it on after a parent device is connected",
-   "added": "2026-12-07T15:40:00Z"
+   "added": "2026-12-07T15:40:00Z",
+   "waits": "a parent device must be connected first"
   },
   {
    "id": "2799",

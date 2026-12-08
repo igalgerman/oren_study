@@ -658,7 +658,8 @@ def _chat_answer(key, text, quote):
     for n in dict.fromkeys([info["issue"], *info["gates"]]):
         if n: _app_post(n, body)
     cs = load_chat(); c = cs[key] = {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
-                                     "gates": info["gates"], "merge_ok": is_merge_ok(info)}   # #1360: in force at once; a new answer replaces an old (undone) entry
+                                     "gates": info["gates"], "merge_ok": is_merge_ok(info),
+                                     "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}   # #2965: when the owner answered (the gate picks the latest answer by time); #1360: in force at once; a new answer replaces an old (undone) entry
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
     log(f"chat answer recorded for {key} (in force at once)")

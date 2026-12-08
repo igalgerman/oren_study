@@ -291,6 +291,11 @@ let rr = seeded(7); C.setRandom(seeded(11));
   const m2 = C.merge(JSON.parse(JSON.stringify(m)), m); ok(JSON.stringify(m2) === JSON.stringify(m), 'merge is idempotent');
   const big = fresh(); for (let i = 0; i < 220; i++) K.record(big, 's' + i, true, true, 1000); ok(Object.keys(big.k).length <= 150 && JSON.stringify(big).length < 25000, 'state is capped (≤150 skills, small JSON)', JSON.stringify(big).length);
   ok(K.done(fresh(), 'nothing') === null, 'done without a round is harmless');
+  { /* #2927: a 3-item round with ONE miss (2 of 3) does not lower the level; 2 misses of 3, or a miss in a 6-item round (5 of 6 is in band) are judged as before */
+    const lvAfter = (n, miss) => { const st = fresh(); K.setLevel(st, 'a:short3', 3); K.start(st, 'a:short3', 3); for (let j = 0; j < n; j++) K.record(st, 'a:short3', j >= miss, true, 3000); K.done(st, 'a:short3'); return st.k['a:short3'].l; };
+    ok(lvAfter(3, 1) === 3, 'one miss in a 3-item round keeps the level', lvAfter(3, 1));
+    ok(lvAfter(3, 2) < 3, 'two misses in a 3-item round still lower the level', lvAfter(3, 2));
+  }
 }
 { // finite banks: no repeats, wrong items back on schedule, recycling oldest first, runway
   C.setRandom(seeded(21)); const st = fresh(); const items = Array.from({ length: 20 }, (_, i) => ({ k: 'story' + i, lv: i < 12 ? 1 : 2 }));
