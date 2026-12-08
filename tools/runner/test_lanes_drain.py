@@ -83,7 +83,7 @@ assert rows["run-3"]["status"] == "working" and rows["run-4"]["status"] == "wait
 assert L.is_queued(r5, 4) and not L.is_queued(r5, 3)
 import runner as R
 L.queue(R.RUNS, {"number": 90001})
-assert R.off_lane(90001) is True and not R.off_lane(90002)                                 # a queued pick holds no lane (lane count, governor, panel)
+assert R.off_lane(90001) is False                                 # #2878 review: a queued pick STILL holds a lane for the lane and core limits (lanes.serve has no cap)
 L.take(R.RUNS, 90001)
 print("ok #2878 waiting not working")
 
@@ -108,3 +108,23 @@ assert S.tick(T0, io, st) == "raised" and len(io.sent) == 1 and "drain" in io.se
 assert S.tick(T0 + 60, io, st) == "held" and len(io.sent) == 1                              # ONE alarm, not one per tick
 io.drain = None
 print("ok #2878 drain alarm")
+
+# ---- 7. review: a queued remote pick still counts as busy and toward the core limit; spawn_lanes never starts a third poller ----
+def _iss(n, lab, ip=False): return {"number": n, "labels": lab + (["in-progress"] if ip else []), "createdAt": "2026-12-01T00:00:00Z", "body": "x", "title": "t"}
+L.queue(R.RUNS, {"number": 90010})
+off = {n for n in (90010,) if R.off_lane(n)}
+assert off == set(), off                                                                    # the `off` set of select() / core_limit_pass / the watchdog lane check holds no queued pick
+q = [_iss(90010, ["core", "ready-for-agent"], ip=True), _iss(90011, ["core", "ready-for-agent"]), _iss(90012, ["pack", "ready-for-agent"])]
+assert R.select(q, 1, 1, off=off) == [], "one lane, held by the queued pick: nothing else starts"
+assert [i["number"] for i in R.select(q, 2, 1, off=off)] == [90012], "max_core 1 held by the queued core pick: only the pack issue starts"
+L.take(R.RUNS, 90010)
+calls = []
+def _fake_run(cmd, **k): calls.append(cmd[cmd.index("--name") + 1]); return (1, "name_taken")
+_saved = (R.USE_HERDR, R.TERM, R.run, R.CFG.get("parent"))
+R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = True, "x", _fake_run, "p"
+L.write_state(R.RUNS, os.getpid(), {7}, T0, T0, retired=True)                               # one retired poller alive
+rc, out = R.spawn_lanes()
+assert calls == ["lanes", "lanes-b"] and "name_taken" in out, (calls, out)                  # lanes-b taken (a poller still starting): stop there, no `lanes-c`
+R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = _saved
+L.clear_state(R.RUNS, os.getpid())
+print("ok #2878 review fixes")

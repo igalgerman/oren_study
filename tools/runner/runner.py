@@ -4546,7 +4546,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive) or __import__("lanes").is_queued(RUNS, n)   # #1465: a review on the API credit burns no plan usage; #2878: a cloud pick still queued for the poller waits, it holds no lane
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage. #2878: a queued cloud pick is NOT off-lane: lanes.serve has no cap, so it keeps counting for the lane and core limits (it is only shown as waiting, lanes.virtual)
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
@@ -5302,12 +5302,14 @@ def spawn_lanes():
     parent = CFG.get("parent") or hc_json("get", TERM, "--json").get("parent", "")
     import lanes
     if lanes.primary_alive(RUNS, pid_alive): return 0, "name_taken (the poller that takes new picks is live)"
-    # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under another one
-    for name in ["lanes"] + (["lanes-b", "lanes-c"] if lanes.retired_alive(RUNS, pid_alive) else []):
+    # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
+    # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
+    names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
+    for i, name in enumerate(names):
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
         rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
-        if not rc or "name_taken" not in (out or ""): return rc, out
+        if not rc or "name_taken" not in (out or "") or i >= 1: return rc, out
     return rc, out
 
 def may_give_back(n, out, terms):
