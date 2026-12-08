@@ -349,9 +349,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), False
-        for it in items:
-            if not it.get("check"): continue
-            r = run_item(it, ctx)
+        todo = [it for it in items if it.get("check")]
+        from concurrent.futures import ThreadPoolExecutor   # #2803: each check can wait on a gh/cf call; run them side by side, handle results in order
+        def _chk(it):
+            try: return run_item(it, ctx)
+            except Exception as e: log(f"check failed: {type(e).__name__}: {e}"); return None
+        with ThreadPoolExecutor(max_workers=8) as ex: results = list(ex.map(_chk, todo))
+        for it, r in zip(todo, results):
             if r is True:
                 if close(c, it, "check"): send("✓ " + it["title_he"]); it["status"] = "done"
                 else: failed = True
