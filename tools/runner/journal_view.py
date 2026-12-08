@@ -59,7 +59,7 @@ def _event(e):
     return o
 
 def _units(t): return sum(2 if ord(ch) > 0xFFFF else 1 for ch in str(t))
-def _incident(e): return str(e.get("event", "")).startswith("incident_")
+def _is_incident(e): return str(e.get("event", "")).startswith("incident_")
 
 def _next_hour(now, hour):
     """epoch of the next local `hour`:00 after now (within 24 h)."""
@@ -125,8 +125,8 @@ def build(runs, now, model, model_at, windows):
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
     allev = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])
-    inc = [e for e in allev if _incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 24 h first, routine events fill the rest
-    rou = [e for e in allev if not _incident(e)][-MAX_EVENTS:]
+    inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 24 h first, routine events fill the rest
+    rou = [e for e in allev if not _is_incident(e)][-MAX_EVENTS:]
     evs = sorted(inc + rou, key=lambda e: e["ts"])
     st["n"] = len(evs)
     st["routine_from"] = rou[0]["ts"] if rou else None                      # routine events are shown from this time on (None: none)
@@ -146,7 +146,7 @@ def payload(repo, state):
     s["store"] = dict(s["store"])
     def drop_routine():
         for i, e in enumerate(s["events"]):
-            if not _incident({"event": e["e"]}): s["events"].pop(i); return True
+            if not _is_incident({"event": e["e"]}): s["events"].pop(i); return True
         return False
     def routine_n(): return sum(1 for e in s["events"] if not e["e"].startswith("incident_"))
     while _size(s) > MAX_BYTES and (routine_n() > 10 or len(fc["items"]) > 3 or s["events"]):
