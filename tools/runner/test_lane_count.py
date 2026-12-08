@@ -165,3 +165,27 @@ hh = [{"number": 301, "labels": ["ready-for-agent", "owner-merge"], "body": ""},
 assert R8.ready_count(hh) == 1, R8.ready_count(hh)
 assert R8.ready_count(hh[:1]) == 0
 print("ok lane count + governor startable split (#2752)")
+
+# 8) #2977: a run that is alive (issue-<n>.lock held by a live pid) and sits between stages (review over, fix round not started: no stage file) keeps its lane;
+# the lane is free once the run has ended (dead pid, or no lock) -- also a RESULT line of a run that waits for nothing
+import subprocess
+bd = Path(tempfile.mkdtemp())
+for n_ in (90, 91, 92): (bd / str(n_)).mkdir(); (bd / str(n_) / "worker1.out").write_text("RESULT: DONE https://x/pr/9\n", encoding="utf-8")
+(bd / "issue-90.lock").write_text(f"{os.getpid()}\nrun\n{T:.0f}", encoding="utf-8")                    # alive run, no stage file: between review and the fix round
+_p = subprocess.Popen([sys.executable, "-c", "pass"]); _p.wait()
+(bd / "issue-91.lock").write_text(f"{_p.pid}\nrun\n{T:.0f}", encoding="utf-8")                          # the run's process is gone: ended
+assert not L.finished(bd, 90), "a live run between stages must keep its lane"
+assert L.finished(bd, 91) and L.finished(bd, 92), "a run that ended (dead pid / no lock) holds no lane"
+bi = [iss(90, "in-progress"), iss(91, "in-progress"), iss(92, "in-progress")]
+assert L.working(bi, None, False, None, lambda n: L.finished(bd, n)) == [90]
+# the sequence of the issue: 1 lane allowed, #90 between review and fix; the minute tick counts it, the fix round needs no extra room, a new issue has none
+(bd / "governor.json").write_text(json.dumps({"lanes": 1}), encoding="utf-8"); logs.clear(); alarms.clear()
+L.tick(T + 5000, [iss(90, "in-progress")], bd, logs.append, lambda r, s, t: alarms.append((r, t)))
+assert "working 1 (#90), allowed 1" in logs[0], logs
+assert L.read_working(bd, T + 5001)["labels"] == [90]
+assert L.fix_room(bd, 90, T + 5001, ["in-progress"], {"lanes": 1})[0]                                   # its own fix round goes
+assert not L.fix_room(bd, 99, T + 5001, [], {"lanes": 1})[0]                                            # another issue waits
+assert L.running_for_governor(bd, T + 5001, 0) == {"n": 1, "labels": [90]}      # the governor / scheduled pass reads running 1: it starts no new issue into that slot
+(bd / "issue-90.lock").unlink(); L.tick(T + 6000, [iss(90, "in-progress")], bd, logs.append, lambda r, s, t: alarms.append((r, t)))
+assert L.read_working(bd, T + 6001)["labels"] == [], "the run ended (lock gone, RESULT out): no lane stays held"
+print("lane_count tests ok")
