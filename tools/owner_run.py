@@ -4,8 +4,8 @@ through tools/runner/script_gate.py after the Opus approver, #2422).
 The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
 named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
-Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for all pending
-scripts that need no secret, in registry order, stop at the first failure. Step 3: each secret script is its own prompted step (y/N, you type the secret).
+Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for the routine pending
+scripts (no secret; delete / privacy / gate-refused / 'waits' scripts are each their own y/N step, #2996), in registry order, stop at the first failure. Step 3: each secret script is its own prompted step (y/N, you type the secret).
 One backup folder (outside the repo, path printed): a copy of every file the scripts can touch, plus the scripts' own backups (OREN_HOME points into it).
 One undo: `--undo <folder>`. Done scripts are marked done (owner_run_state.json next to the backups). Nothing pending = it says so and prints nothing to run.
 Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Dot + orchestrator), see alarm_tick().
@@ -99,13 +99,21 @@ def snapshot(folder, paths):
 def undo_lines(out):
     return [l.strip() for l in out.splitlines() if "undo" in l.lower()]
 
+def own_step(e):
+    """#2996: True for a script that must never ride on the batch yes: reason delete / privacy / gate (the gate refused it), or one that says it waits for a precondition ('waits')."""
+    return e.get("reason") in ("delete", "privacy", GATE) or bool(e.get("waits"))
+
+def own_why(e):
+    w = e.get("waits"); why = e.get("gate_reason") or e.get("note") or {"delete": "it deletes something that cannot be undone.", "privacy": "it changes a privacy setting."}.get(e.get("reason"), "it needs your own decision.")
+    return (f"it waits for: {w}. " if w else "") + f"Why it is separate: {why}"
+
 def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script):
     """-> 0 done / nothing pending / checks ok (dry run), 1 nothing changed (a reason is printed), 2 stopped half-way (what was applied + the undo are printed)."""
     root = Path(root or Path.cwd()); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
     reg = load_registry(registry or (sd / "registry.json"))
     bad = problems(reg, sd)
     if bad: print("The registry is wrong. Nothing changed."); [print("  " + b) for b in bad]; return 1
-    reg = effective(reg, read_state(bak))
+    reg = effective(reg, read_state(bak), read_refused(bak))
     pend = [e for e in reg if e["status"] == "pending"]; blocked = [e for e in reg if e["status"] == "blocked"]
     if blocked: print("Blocked (skipped): " + ", ".join(f"{e['id']} ({e.get('note') or 'no note'})" for e in blocked))
     if not pend: print("Nothing pending. Nothing to run."); return 0
@@ -119,7 +127,9 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
     for i, k, r in rows: print(f"  {i.ljust(6)} {k.ljust(18)} {r}")
     if failed: print("A check failed. Nothing changed."); return 1
     if check: print("All checks ok. Nothing changed."); return 0
-    batch = [e for e in pend if not e.get("secret")]; secret = [e for e in pend if e.get("secret")]
+    secret = [e for e in pend if e.get("secret")]
+    own = [e for e in pend if not e.get("secret") and own_step(e)]                      # #2996: delete, privacy, gate-refused, waits-for-something: never in the batch yes
+    batch = [e for e in pend if not e.get("secret") and not own_step(e)]
     if batch and ask("Step 2: apply " + ", ".join(e["id"] for e in batch) + " in this order. Apply? [y/N] ").strip().lower() != "y": print("Not applied. Nothing changed."); return 1
     folder = bak / f"owner-run-{time.strftime('%Y%m%d-%H%M%S')}"
     items = snapshot(folder, files_to_save(root, home)); (folder / "scripts").mkdir(parents=True, exist_ok=True)
@@ -136,6 +146,9 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
         manifest["applied"].append(e["file"]); manifest.setdefault("undo", {})[e["file"]] = undo_lines(out)
         (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8"); mark_done(bak, e["id"]); return True
     for e in batch:
+        if not apply(e, False): return 2
+    for e in own:           # #2996: each one its own y/N that says in plain words what it does
+        if ask(f"Own step {e['id']} ({e['file']}): {own_why(e)} Run it now? [y/N] ").strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); continue
         if not apply(e, False): return 2
     for e in secret:        # each secret script is its own step: its own question, you type the secret into it, it is never in the batch
         if ask(f"Secret step {e['id']} ({e['file']}): it asks you for a secret. Run it now? [y/N] ").strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); continue
