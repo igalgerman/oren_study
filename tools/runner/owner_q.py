@@ -161,7 +161,8 @@ def split_round(question):
 
 def hebrew_of(question):
     """#696: the question as Hebrew; a Hebrew text stays; None = a Hebrew text or empty. #699: an English text whose translation
-    failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English."""
+    failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English.
+    A failed translation is not retried: the card keeps FALLBACK_HE."""
     q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
     if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE

@@ -9,7 +9,7 @@ chapter 12 he joins the crew. All characters are original.
 ## What grows on the home screen: the ship (owner answer 2)
 
 The one place that grows on the home screen is **the ship — הַסְּפִינָה**. Nothing else grows.
-Every finished step of the daily path (one scene) adds one piece to the ship: one piece per daily-path step, so after 60 scenes the ship is complete.
+Every finished step of the daily path (one scene) adds one piece to the ship, so after 60 scenes the ship is complete.
 
 - One chapter = one part of the ship (5 pieces). One scene = one step of the day's path.
 - The piece the kid earns is the item in the scene's last column; it appears on the ship right
