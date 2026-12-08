@@ -1,6 +1,5 @@
 """#2875 the governor agent: a SHORT-LIVED Opus (medium or higher) step that reads ONE page prepared here, picks from options the script already
-forecast, and answers with a few actions. In `run` it has NO tools (`talk` is a normal interactive session with the owner, bound only by its prompt
-and the permission mode): this script checks every action against its bounds and applies it (gov_rules.py), so the
+forecast, and answers with a few actions. In `run` it has NO tools (`talk` is an interactive session with the owner: its prompt, the permission mode and a deny list of edits, #2966): this script checks every action against its bounds and applies it (gov_rules.py), so the
 agent cannot edit settings or permissions, use a paid API, change a model or an effort, park an issue or stop running work: there is no action for it.
 Woken by HOOKS (a named event each; adding one = one function and one line in HOOKS) from the watchdog's gov_agent_tick, at most once per
 `min_gap_min` and `max_per_day` times a day. Each decision is recorded with the result it expects (.runs/gov_decisions.jsonl) and checked by the
@@ -276,7 +275,7 @@ def apply_actions(actions, st, now, week_reset, cfg, c):
 def command(c):
     import shutil
     return [shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
-            "--output-format", "json"]
+            "--strict-mcp-config", "--output-format", "json"]
 
 def ask(text, c):
     """-> (ok, answer or why). Plan usage only: the API key variables are taken out of the child's environment. Never in a test."""
@@ -370,6 +369,11 @@ TALK = ("You are the usage governor of this factory, woken by the owner to talk 
         "`param reset <name>`. When the owner told you to, add --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
         "an effort, settings or permissions, never use a paid API, never park their orders, never stop running work.")
 
+# #2966: edits the talk tab may never make, as launch flags (not a file on disk): `.claude`, every CLAUDE.md, the runner config and its local override.
+# Only the edit tools: reading the page and running governor.py stay open. A shell command can still change a file (docs/governor.md).
+_DENIED = ("**/.claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/tools/runner/config.*")      # config.* = the runner config and its local override (no file name literal: #1837 reader check)
+TALK_DENY = [f"{t}({p})" for t in ("Edit", "Write", "NotebookEdit") for p in _DENIED]
+
 def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
     """The owner wakes the governor: a Herdr tab `governor` (Opus) with the page. Needs their own words (#608). -> (ok, one line)."""
     runs = Path(runs or RUNS)
@@ -388,7 +392,7 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
         except Exception: space = ""
     cmd = [os.environ.get("HC", "hc"), "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
-           TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
+           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
     rc = run_cmd(cmd)[0]
     return (True, "the governor is open in the Herdr tab `governor`") if rc == 0 else (False, f"could not open the tab (hc run rc={rc}); is one already open?")
 
