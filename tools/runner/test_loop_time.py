@@ -41,4 +41,18 @@ rt = R.RUNS
 S.write_tick(7.5, now=1000, runs=rt, steps=[("b", 90.0)])
 d = json.loads((S.H.hdir(rt) / "tick.json").read_text())
 assert d["s"] == 7.5 and d["steps"] == {"b": 90.0}, d
+# 6. #2803 (reopen): the long tail of steps runs in parallel background groups, so the main loop does not add them up
+assert len(W.TAIL_GROUPS) >= 3 and all(W.TAIL_GROUPS), W.TAIL_GROUPS
+names = [n for g in W.TAIL_GROUPS for n, _ in g]
+assert len(names) == len(set(names)) and {"todo_tick", "sos_tick", "alarm_tick", "usage_tick"} <= set(names), names
+ran = []; W.step = lambda name, fn, *a, **k: fn(*a, **k) if name.startswith('tail_') else ran.append(name)
+t0 = time.time(); W.run_tail(); time.sleep(0.5)
+assert time.time() - t0 < 1.5 and sorted(ran) == sorted(names), (sorted(set(names) - set(ran)))
+
+# 7. #2803: every step has a time budget (step_budget.json, like d1_budget.json); a step over it is named
+b = json.loads((os.path.join(os.path.dirname(os.path.abspath(__file__)), "step_budget.json") and open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "step_budget.json")).read()))
+assert 0 < b["default_s"] <= 30 and isinstance(b.get("steps"), dict)
+assert W.budget_of("no_such_step") == b["default_s"]
+W._times.clear(); W._times.update({"x1": b["default_s"] + 50, "x2": 1.0})
+assert W.over_budget() == [("x1", b["default_s"] + 50)], W.over_budget()
 print("OK")
