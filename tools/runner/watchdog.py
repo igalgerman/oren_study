@@ -1219,6 +1219,10 @@ def bg_step(name, fn, *a, **k):
     _bg[name] = t; t.start()
     return None
 
+def join_bg(timeout=30):
+    """#2803: wait for the background steps (tests)."""
+    for t in list(_bg.values()): t.join(timeout)
+
 def slowest(n=5):
     return sorted(_times.items(), key=lambda kv: -kv[1])[:n]
 
