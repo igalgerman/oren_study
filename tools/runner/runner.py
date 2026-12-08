@@ -493,6 +493,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
     state() -> 'merged' | 'conflict' | 'open'. With auto set, GitHub merges on green; the runner merges directly only if it stays green+open for `grace` polls.
     #344: merge()/mark() -> 'moved' (the head changed after the review) -> ('moved',): the caller checks the new head.
     #911: pending_poll_s = the poll interval while the checks are pending (60 s: the cache refreshes once a minute).
+    #2939: rerun() -> False = the rerun was refused or there was no failed run to rerun: red goes back to the worker at once (None / True = a run was started).
     Returns ('merged',) | ('red', [names]) | ('timeout',) | ('conflict',) | ('merge-failed',) | ('ended',) | ('moved',)."""
     waited, reruns, old, stale = 0, 0, None, 0
     auto = False
@@ -521,11 +522,56 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
             if reruns >= max_reruns:
                 return ("red", failed_checks(checks))
             old = stamp() if stamp else None
-            reruns += 1; rerun(); sleep(poll_s); waited += poll_s; continue
+            reruns += 1
+            if rerun() is False: return ("red", failed_checks(checks))   # #2939: refused / nothing to rerun: no new run will start, so no waiting for one
+            sleep(poll_s); waited += poll_s; continue
         if waited >= timeout_s:
             return ("timeout",)
         w = pending_poll_s or poll_s
         sleep(w); waited += w
+
+FAILED_CONCLUSIONS = ("failure", "timed_out")
+
+def pick_failed_run(runs, sha=""):
+    """Pure (#2939): the run to rerun = the newest finished run that FAILED (of the PR head `sha` when known), never just the newest run of the
+    branch (that can be a green workflow). runs = `gh run list --json databaseId,status,conclusion,headSha,attempt`, newest first. None = nothing to rerun."""
+    for x in runs or []:
+        if x.get("conclusion") in FAILED_CONCLUSIONS and x.get("status", "completed") == "completed" and (not sha or x.get("headSha") == sha):
+            return x
+    return None
+
+def rerun_failed(run_id, repo, log=None):
+    """#2939: rerun the failed jobs of one Actions run, through the scrubbing run(), as the owner's own login (ghauth.OWNER drops the
+    App token). GitHub refuses `gh run rerun` for the App token ('Resource not accessible by integration'); the owner's existing login
+    can do it, so no token or app permission is widened. -> (rc, out) of run()."""
+    return run(["gh", "run", "rerun", str(run_id), "--failed", "--repo", repo], log=log, env={ghauth.OWNER: "1"})
+
+def ci_rerunner(call, say, repo, br, head, rerun_call):
+    """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
+    stamp() = id:status:attempt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
+    rerun_call(run_id) -> (rc, out) = the rerun itself (the runner: rerun_failed).
+    rerun() -> True (rerun started) | False (refused by GitHub, or no failed run): logged as such, never treated as done."""
+    target = {"id": None}
+    def runs():
+        rc, out = call(["gh", "run", "list", "--repo", repo, "--branch", br, "--limit", "30", "--json", "databaseId,status,conclusion,headSha,attempt"])
+        try: d = json.loads(out) if rc == 0 else []
+        except ValueError: d = []
+        return d if isinstance(d, list) else []
+    def stamp():
+        rs = runs()
+        x = next((x for x in rs if x.get("databaseId") == target["id"]), None) if target["id"] else None
+        x = x or pick_failed_run(rs, head())
+        if x is None: return ""
+        target["id"] = x.get("databaseId")
+        return f"{x.get('databaseId')}:{x.get('status')}:{x.get('attempt')}"
+    def rerun():
+        x = pick_failed_run(runs(), head())
+        if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
+        target["id"] = x.get("databaseId")
+        rc, out = rerun_call(x["databaseId"])
+        if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
+        say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
+    return stamp, rerun
 
 def cached_checks(pr, real, rollup, clock=time.time, safety=120):
     """#911: the get_checks() of the CI wait, answered from the cache. rollup(pr) = ghcache.pr_rollup. The real `gh pr checks` runs only when
@@ -4464,11 +4510,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             if why and time.time() - _noted[0] > 600: _noted[0] = time.time(); log_to(log, f"[runner] #2856: waiting, no checks reported: {why}")
         except Exception: pass
         return c
-    def stamp():
-        return run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId,status,attempt", "-q", ".[0]|[.databaseId,.status,.attempt]|join(\":\")"], log=log)[1].strip()
-    def rerun():
-        rid = run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], log=log)[1].strip()
-        if rid.isdigit(): run(["gh", "run", "rerun", rid, "--failed", "--repo", cur_repo()], log=log)
+    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha, lambda rid: rerun_failed(rid, cur_repo(), log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
     def refused():
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
