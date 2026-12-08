@@ -64,7 +64,7 @@ class Approvals:
         if text and B.scan(text, self.names): return False                              # a name/secret never leaves
         if action and (B.scan(action, self.names) or '"' in action or len(action) > ACTION_MAX): return False
         if ref and any(r.get("ref") == ref and r["state"] in ("waiting", "confirming") for r in self.s.values()): return False
-        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o]}      # #2918 kept so a plain yes can be refused when several options exist
+        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o], "action": action}      # #2918 kept so a plain yes can be refused when several options exist; #3018 the action marks a single-action question
         if text:
             ch = self.br.dot_channel
             if ch and self.br.post: self.br.post(ch, text)                              # the second route (the console card already exists)
@@ -129,6 +129,13 @@ class Approvals:
         c["used"] = True; rec.update(dot_ok=True, quote=words)
         self._audit("dot", "dot_code", "done", f"approved {key} kind={rec.get('kind') or 'question'} who={user_id} code#{h[:8]} action={c['action']}")
         rec["answer"] = c["action"]; self._count(key, rec, via="one-time code"); self.br.save(); return True
+    @staticmethod
+    def plain_yes_ok(rec):
+        """#3018 May a plain yes count for this record? Only a single-action question: no key = old record, so several codes or a keep_question (its options are unknown) refuse; a keep_question needs exactly one option or one action (an empty list with no action is a multi-choice question registered without --option)."""
+        opts, codes = rec.get("options"), rec.get("codes") or ()
+        if len(codes) > 1 or (opts is not None and len(opts) > 1): return False
+        if rec.get("kind") == "keep_question": return opts is not None and (len(opts) == 1 or bool(rec.get("action")))
+        return True
     def _dot(self, user_id): return self.br.tiers is not None and self.br.tiers.role(user_id) in ("dot", "roy")
     def message(self, user_id, text):
         """The dot channel line. -> True when it was an approval protocol line (handled or refused), False otherwise."""
@@ -147,7 +154,7 @@ class Approvals:
                 self._audit("dot", "dot_approve", "refused", "no explicit unconditional yes in the words")
                 self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the answer is not a plain yes (a condition, a question or other words). The owner is asked again.")
                 return True
-            if len(rec.get("options") or ()) > 1:      # #2918 a plain yes names no option: only the code route (one code per option) can count
+            if not self.plain_yes_ok(rec):      # #2918 a plain yes names no option: only the code route (one code per option) can count; #3018 also old records without the options key and a keep_question without options
                 self._audit("dot", "dot_approve", "refused", "several options: a plain yes names none")
                 self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: it has several options and a plain yes names none. Use the code for one option (ROY CODE <code> \"yes, answer ... option N\"). The owner is asked again.")
                 return True
