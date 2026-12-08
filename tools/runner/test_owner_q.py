@@ -468,6 +468,7 @@ def mk_q(key, win, text, day, gates=(), react=False):
 KA, KB, KC = OQ.key_of("#70", "QUESTION: old answered?"), OQ.key_of("#71", "QUESTION: old reacted?"), OQ.key_of("#72", "QUESTION: open?")
 qa, qb, qc = mk_q(KA, "#70", "QUESTION: old answered?", "09-01", (70,)), mk_q(KB, "#71", "QUESTION: old reacted?", "09-02", (71,)), mk_q(KC, "#72", "QUESTION: open?", "09-03", (72,))
 qb["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"nodes": [{"login": "igalgerman"}]}}]
+qb["reactions"] = {"nodes": [{"content": "THUMBS_UP", "createdAt": "2026-09-02T10:00:00Z", "user": {"login": "igalgerman"}}]}   # #2965: the time of the reaction
 ans = {"body": f"ANSWERED owner-q:{KA} yes\n{OQ.MARK}", "author": {"login": "oren-study-bot"}, "createdAt": "2026-09-01T11:00:00Z", "url": "https://github.com/x/y/issues/205#issuecomment-9001", "reactionGroups": []}
 free = {"body": "thanks", "author": {"login": "igalgerman"}, "createdAt": "2026-09-05T11:00:00Z", "url": "https://github.com/x/y/issues/205#issuecomment-9002", "reactionGroups": []}
 class Arch(FakeGH):
@@ -495,6 +496,7 @@ OQ.archive(True, ga, now); assert len(ga.issues[arch[0]]["comments"]) == 3, "sec
 # the reacted one moves later with its reaction kept as a marker the gate counts (only from the bot)
 moved_b = [c for c in ga.issues[arch[0]]["comments"] if KB in c["body"]]
 assert len(moved_b) == 1 and "archived-reaction:THUMBS_UP" in moved_b[0]["body"]
+assert "archived-reaction:THUMBS_UP at=2026-09-02T10:00:00Z -->" in moved_b[0]["body"], "#2965: the archived marker keeps the reaction time"
 moved_b[0]["author"] = {"login": "oren-study-bot"}
 assert OQ.gate(71, [], [moved_b[0]]) == ["reaction THUMBS_UP"], "the owner's reaction survives the move"
 # a copy that failed to post is never followed by a delete of the original
@@ -1075,6 +1077,42 @@ OQ.gate_read, OQ.local_chat = _gr, _lc
 assert _rc == 1 and _out.getvalue().startswith("CLOSED"), _out.getvalue()
 assert "do not answer" not in OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]).lower()
 print("ok owner_q #2838 a no / not-now answer keeps the gate closed")
+
+# #2965: the latest owner answer is chosen by its time across every source (records, chat, local chat, reactions), not by source order
+def _rx(content, at=None, who=None):
+    """A question comment's owner reaction as GraphQL returns it: the group (users) plus the reaction node with its time (None = no time read)."""
+    who = who or trust.OWNER
+    node = {"content": content, "user": {"login": who}}
+    if at: node["createdAt"] = at
+    return {"reactionGroups": [{"content": content, "users": {"nodes": [{"login": who}]}}], "reactions": {"nodes": [node]}}
+def _q65(**kw): return {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), **kw}
+def _rec(text, at): return {"body": OQ.answer_body(QK, text), "author": {"login": "oren-study-bot"}, "createdAt": at}
+T1, T2 = "2026-12-08T08:00:00Z", "2026-12-08T09:00:00Z"
+for _name, _first, _second, _want in (("reaction yes, then text no", "THUMBS_UP", "לא", "closed"), ("reaction no, then text yes", "THUMBS_DOWN", "כן", "open")):
+    assert OQ.merge_state(64, [_rec(_second, T2)], [_q65(**_rx(_first, T1))]) == _want, f"#2965: {_name}"
+for _name, _first, _second, _want in (("text yes, then reaction no", "כן", "THUMBS_DOWN", "closed"), ("text no, then reaction yes", "לא", "THUMBS_UP", "open")):
+    assert OQ.merge_state(64, [_rec(_first, T1)], [_q65(**_rx(_second, T2))]) == _want, f"#2965: {_name}"
+assert OQ.gate(64, [_rec("כן", T2)], [_q65(**_rx("THUMBS_DOWN", T1))]) == ["reaction THUMBS_DOWN", "כן"], "#2965: gate lists oldest first by time"
+# the inspector chat record (its comment time) against a reaction, and the local chat record (its own time)
+_chat = lambda a, at: {"body": OQ.chat_answer_body(QK, a, "q") + f"\n<!-- owner-answer-final:{QK} -->", "author": {"login": "oren-study-bot"}, "createdAt": at}
+assert OQ.merge_state(64, [_chat("לא", T2)], [_q65(**_rx("THUMBS_UP", T1))]) == "closed", "#2965: reaction yes, then chat no"
+assert OQ.merge_state(64, [_chat("כן", T2)], [_q65(**_rx("THUMBS_DOWN", T1))]) == "open", "#2965: reaction no, then chat yes"
+assert OQ.merge_state(64, [_chat("כן", T1)], [_q65(**_rx("THUMBS_DOWN", T2))]) == "closed", "#2965: chat yes, then reaction no"
+assert OQ.merge_state(64, [], [_q65(**_rx("THUMBS_UP", T1))], {QK: {"answer": "לא", "final": True, "undo": False, "at": T2}}) == "closed", "#2965: reaction yes, then local chat no"
+assert OQ.merge_state(64, [], [_q65(**_rx("THUMBS_DOWN", T1))], {QK: {"answer": "כן", "final": True, "undo": False, "at": T2}}) == "open", "#2965: reaction no, then local chat yes"
+# an archived reaction marker carries its time; one written before this fix has none
+_arch = lambda c, at="": {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]) + f"\n<!-- archived-reaction:{c}{' at=' + at if at else ''} -->", "author": {"login": "oren-study-bot"}}
+assert OQ.merge_state(64, [_rec("לא", T2)], [_arch("THUMBS_UP", T1)]) == "closed" and OQ.merge_state(64, [_rec("כן", T2)], [_arch("THUMBS_DOWN", T1)]) == "open", "#2965: archived marker with a time"
+# no readable time: never opens a gate over a refusal (a refusal wins), and alone it still answers
+assert OQ.merge_state(64, [_rec("לא", T2)], [_q65(**_rx("THUMBS_UP"))]) == "closed", "#2965: a reaction yes with no time never opens over a text no"
+assert OQ.merge_state(64, [_rec("לא", T2)], [_arch("THUMBS_UP")]) == "closed", "#2965: an archived marker with no time never opens over a text no"
+assert OQ.merge_state(64, [_rec("כן", T1)], [_q65(**_rx("THUMBS_DOWN"))]) == "closed", "#2965: a reaction no with no time still closes the gate"
+assert OQ.merge_state(64, [_rec("כן", T1)], [_arch("THUMBS_DOWN")]) == "closed", "#2965: an archived no with no time still closes the gate"
+assert OQ.merge_state(64, [], [_q65(**_rx("THUMBS_UP"))]) == "open" and OQ.merge_state(64, [], [_arch("THUMBS_UP")]) == "open", "#2965: an untimed yes alone still opens"
+assert OQ.gate(64, [], [_q65(**_rx("THUMBS_UP", T1, who="someone-else"))]) == [], "#2965: another login's reaction never counts"
+# the GraphQL read of the pinned questions issue asks for the time of each reaction; other issues stay cheap
+assert "reactions(" in OQ._CQ and "createdAt" in OQ._CQ.split("reactions(")[1] and "reactions(" not in OQ._CQ_PLAIN
+print("ok owner_q #2965 latest answer by time across all sources")
 
 # #2895: owner questions and answers are events of the factory journal (window + key + a count, never the text)
 import factory_journal as _J
