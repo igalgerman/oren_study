@@ -8,7 +8,7 @@ H10 step change: change point = the best two-level fit of the last 12 h; a step 
 consecutive hourly checks. The infra PRs merged in [t - 1 h, t + 30 min] are ranked by relevance (PATH_MAP), then closeness; ONE relevant PR = the
 suspect, several = no single suspect (all listed, none blamed). Output = ONE neutral issue `Health regression: <id>` (open and closed searched first,
 at most 3 new a day, one per metric per day); `express` only when the metric is red and no A action exists (a red metric with an A goes through the
-ladder of health_act.py). A drift or a step is never an owner alarm. The automatic revert PR of a single suspect is health_revert.py (H12)."""
+ladder of health_act.py); never for C5 (usage alarms have their own path, #710/#3027). A drift or a step is never an owner alarm. The automatic revert PR of a single suspect is health_revert.py (H12)."""
 import statistics, sys, time
 from pathlib import Path
 
@@ -19,6 +19,7 @@ import health as H
 HOUR, DAY = 3600, 86400
 REL, MAD_K = 0.25, 3
 GROUPS = ("FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK")      # the groups judged for drift and steps (design 7.3)
+NO_ISSUE = {"C5"}                                                      # usage alarms (#710) are sent once by their own path; a regression issue would be a second alarm (#3027, as LADDER_SKIP in health_act.py)
 MIN_HOURS = 24                                                         # < 24 h of rollup = no judgement
 STEP_WINDOW_H, AFTER_H = 12, 3
 PR_BEFORE_S, PR_AFTER_S = HOUR, 30 * 60
@@ -278,6 +279,7 @@ def run(d, ms, st, now, rows=None, prs=(), ctx=None, filer=None, dirs=None, acts
     out, filed_ts = {"drift": {}, "steps": {}, "filed": []}, rg.setdefault("filed", {})
     rg["issues"] = [t for t in rg.get("issues") or [] if now - t < DAY]
     def file(id, kind, m, cause=None, step=None, match=None):
+        if id in NO_ISSUE: return
         if m.get("c") == "r" and id in acts: return             # the ladder acts on it
         if now - filed_ts.get(id, 0) < PER_METRIC_S or len(rg["issues"]) >= NEW_PER_DAY or filer is None: return
         express = m.get("c") == "r"
