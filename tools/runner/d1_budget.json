@@ -22,6 +22,7 @@
   "conflicts_tick": 0,
   "console_msgs_tick": 0,
   "console_now_tick": 0,
+  "console_views_tick": 0,
   "console_probe_tick": 0,
   "console_state_tick": 0,
   "console_tick": 0,
