@@ -44,3 +44,16 @@ def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
     held = [(n, k) for k in ("owner", "core") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
+
+def blocked(issues, runner=None):
+    """#3047: ready issues that wait behind another open issue -> {n: 'blocked behind #b (running|not started)'}. Blockers whose PR only waits for the owner
+    do not count (pending_nums: such an issue starts stacked on that PR); so the text names the real holder. Shown by the stall notice (runner.stall_counts)."""
+    R = runner or __import__("runner")
+    pend, by_n = R.pending_nums(issues), {i["number"]: i for i in issues}
+    out = {}
+    for i in sorted(issues, key=lambda i: i["number"]):
+        L = set(i["labels"])
+        if "ready-for-agent" not in L or {"in-progress", "blocked", "manual", "later"} & L: continue
+        bl = [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]
+        if bl: out[i["number"]] = "blocked behind " + ", ".join(f"#{b} ({'running' if 'in-progress' in by_n.get(b, {}).get('labels', ()) else 'not started'})" for b in bl)
+    return out
