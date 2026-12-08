@@ -489,12 +489,12 @@ const conCmdOk=o=>(o.cmd==='mode'&&/^(fast|normal|save)$/.test(o.arg||''))||(/^(
 function conJournalClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=1e12,sx=(x,n,min)=>typeof x==='string'&&x.length>=(min==null?1:min)&&x.length<=n,arr=(x,n)=>Array.isArray(x)&&x.length<=n,ob=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const ST=['ok','stale','unknown'],nul=(x,f)=>x==null||f(x);
- if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nn(o.incidents_open))return null;
+ if(!ob(o)||o.v!==1||!nn(o.at)||!ob(o.store)||!ST.includes(o.store.state)||!nul(o.store.newest_age_s,nn)||!nn(o.store.n)||!nul(o.store.routine_from,nn)||!nn(o.incidents_open))return null;
  const w=o.workers,l=o.lanes,f=o.forecast;
  if(!ob(w)||!ST.includes(w.state)||!nul(w.age_s,nn)||!nn(w.n)||!ob(l)||!ob(f))return null;
- const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
+ const out={v:1,at:o.at,store:{state:o.store.state,newest_age_s:o.store.newest_age_s==null?null:o.store.newest_age_s,n:o.store.n,routine_from:o.store.routine_from==null?null:o.store.routine_from},events:[],workers:{state:w.state,age_s:w.age_s==null?null:w.age_s,n:w.n},lanes:{},incidents_open:o.incidents_open,forecast:null};
  for(const k of ['requested','cap','actual']){const x=l[k];if(!ob(x)||!ST.includes(x.state)||!nul(x.v,v=>Number.isFinite(v)&&v>=0&&v<=1e6)||!nul(x.age_s,nn))return null;out.lanes[k]={v:x.v==null?null:x.v,state:x.state,age_s:x.age_s==null?null:x.age_s};}
- if(!arr(o.events,150))return null;
+ if(!arr(o.events,200))return null;
  for(const e of o.events){
   if(!ob(e)||!Number.isFinite(e.t)||e.t<0||!sx(e.s,64)||!['debug','info','warn','error','critical'].includes(e.v)||!sx(e.e,64)||!sx(e.c,64)||(e.w!=null&&!sx(e.w,64))||(e.k!=null&&!(nn(e.k)||sx(e.k,64)))||(e.d!=null&&!sx(e.d,100,0)))return null;
   const r={t:e.t,s:e.s,v:e.v,e:e.e,c:e.c};if(e.w!=null)r.w=e.w;if(e.k!=null)r.k=e.k;if(e.d)r.d=e.d;out.events.push(r);}

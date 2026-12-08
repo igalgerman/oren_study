@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  events    the last 24 h of the ONE journal (factory_journal.read, #2757-#2759), newest at most MAX_EVENTS, cut to fit; the page filters them (time, source, severity,
+  events    the last 24 h of the ONE journal (factory_journal.read, #2757-#2759), every incident event (incident_*, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
             worker, task, event). Fields are short: t time, s source, v severity, e event, w worker, k task, c correlation id, d detail line.
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
@@ -28,7 +28,7 @@ PUSH_EVERY_S = 600            # pushed when it changed, and at least this often 
 MIN_GAP_S = 300               # a CHANGE is pushed at most this often: at most 12 row writes an hour (a new event every minute must not mean a write every minute)
 WINDOW_S = 86400              # the events shown and the forecast horizon
 MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
-MAX_EVENTS, MAX_FORECAST = 120, 12
+MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
 FORECAST_STALE_S = 1800
 SHOWN = ("running", "ready", "waiting", "blocked", "needs_you")      # the states of the scheduler's list that belong in a forecast
 SOURCE = "dashboard eta_plan (measured merge rate), via the console model"
@@ -52,8 +52,14 @@ def _event(e):
     o = {"t": e["ts"], "s": e.get("source", ""), "v": e.get("severity", ""), "e": e.get("event", ""), "c": e.get("correlation_id", "")}
     if e.get("worker") is not None: o["w"] = e["worker"]
     if e.get("task") is not None: o["k"] = e["task"]
-    if d: o["d"] = _cut(_scrub(" ".join(f"{k}={v}" for k, v in d.items())), 100)
+    if d:
+        items = sorted(d.items(), key=lambda kv: kv[0] != "reason")         # #3004 the reason first, so a cut takes the end of the line, not the reason
+        t = _scrub(" ".join(f"{k}={v}" for k, v in items))
+        o["d"] = t if _units(t) <= 100 else _cut(t, 99) + "\u2026"           # a cut line ends with the ellipsis: the reader sees it was cut
     return o
+
+def _units(t): return sum(2 if ord(ch) > 0xFFFF else 1 for ch in str(t))
+def _incident(e): return str(e.get("event", "")).startswith("incident_")
 
 def _next_hour(now, hour):
     """epoch of the next local `hour`:00 after now (within 24 h)."""
@@ -102,8 +108,12 @@ def build(runs, now, model, model_at, windows):
     else:
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    evs = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])[-MAX_EVENTS:]
+    allev = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])
+    inc = [e for e in allev if _incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 24 h first, routine events fill the rest
+    rou = [e for e in allev if not _incident(e)][-MAX_EVENTS:]
+    evs = sorted(inc + rou, key=lambda e: e["ts"])
     st["n"] = len(evs)
+    st["routine_from"] = rou[0]["ts"] if rou else None                      # routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
@@ -114,12 +124,21 @@ def build(runs, now, model, model_at, windows):
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
 def payload(repo, state):
-    """-> {"project", "repo", "state"}, cut to MAX_BYTES: the OLDEST events go first (down to 10), then the last forecast rows (down to 3), then the rest of the events, then the rest of the forecast."""
+    """-> {"project", "repo", "state"}, cut to MAX_BYTES: the oldest ROUTINE events go first (down to 10), then the last forecast rows (down to 3), then the rest of the routine events,
+    then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones). store.routine_from follows the cut."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
-    while _size(s) > MAX_BYTES and (len(s["events"]) > 10 or len(fc["items"]) > 3 or s["events"]):
-        if len(s["events"]) > 10: s["events"].pop(0)
+    s["store"] = dict(s["store"])
+    def drop_routine():
+        for i, e in enumerate(s["events"]):
+            if not _incident({"event": e["e"]}): s["events"].pop(i); return True
+        return False
+    def routine_n(): return sum(1 for e in s["events"] if not e["e"].startswith("incident_"))
+    while _size(s) > MAX_BYTES and (routine_n() > 10 or len(fc["items"]) > 3 or s["events"]):
+        if routine_n() > 10: drop_routine()
         elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
-        else: s["events"].pop(0)
+        elif not drop_routine(): s["events"].pop(0)
+    r = [e["t"] for e in s["events"] if not e["e"].startswith("incident_")]
+    if "routine_from" in s["store"]: s["store"]["routine_from"] = min(r) if r else None
     while _size(s) > MAX_BYTES and (fc["items"] or fc["windows"]): (fc["items"] or fc["windows"]).pop()      # last resort: the push must never be refused for size (HTTP 413 every tick)
     return {"project": PROJECT, "repo": repo, "state": s}
 
