@@ -95,35 +95,12 @@ The same route (same code, 30 min, one use, verified dot id, audit, only an insp
   - Every other action, card kind, merge decision and hard stop keep their rules; the code route (`dot_run`) is unchanged.
 Test: `tools/runner/test_dot_approve.py` (per kind: valid, reused, wrong code, unverified sender, changed action, no yes, expired, closed question; hard kinds; dry run: `WALK=1 python3 tools/runner/test_dot_approve.py` prints a walkthrough with fakes only, test chat, no real card).
 
-### 5c. Can the Dot chat send the authenticated `POST /api/dot/act`? (#2877, checked 8 Dec 2026 against OpenAI's public docs; no live call was made)
-**Verdict: not from the existing Dot chat; yes from a separate custom GPT with one Action.** The supported route today is the one-time code (below).
-- Blocker for the existing chat: the Dot is a normal ChatGPT chat with the Slack connector and scheduled tasks. It has no plain HTTPS client (#2440: it cannot even do a GET), and a chat has no slot to add an Action. The two things that could carry a call do not fit: (1) an MCP connector (developer mode) offers only OAuth, No authentication or Mixed, no Bearer header, and `/api/dot/act` checks a Bearer key, so the connector cannot send it; `/api/mcp` is the same (and is a different key, `MCP_TOKEN`). (2) Custom Actions exist only inside a custom GPT (the GPT builder), not in an existing chat or project.
-- What can: a custom GPT. Its Action takes an OpenAPI schema and the auth type API key with Bearer; the key is saved in the builder, not in the schema, and the builder shows it only as set. A POST asks the user to confirm each call by default (`x-openai-isConsequential` true), which is the owner's yes per call. The key is the existing `DOT_READ_KEY` (no new secret); `DOT_ACT_ON` must be on first (owner script `2807_dot_act_route.py`). Not verified: that a custom GPT may also use the Slack connector, so the GPT is a separate small chat for these two actions only, the Slack Dot is unchanged. OpenAI has announced it will retire custom GPTs in favour of plugins (later in 2026 and 2027, dates by workspace type); build it only if the owner wants this route.
-- The schema (no key in it; paste it in the GPT's Action box):
-```
-openapi: 3.1.0
-info: {title: Parent actions, version: "1"}
-servers: [{url: "https://oren-game.pages.dev"}]
-paths:
-  /api/dot/act:
-    post:
-      operationId: parentAction
-      x-openai-isConsequential: true
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [action]
-              properties: {action: {type: string, enum: [pause_today, resume_today]}}
-      responses: {"200": {description: "ok, id, state"}}
-```
-- If the owner wants it: one owner to-do (project `oren_study`, key `dot-act-gpt`, at most three short steps, done check = the GPT's one `pause_today` call answers 200 and one `dot:pause_today` row is in `GET /api/log/dot-audit`; not filed by this issue, no card without his yes):
-  1. ChatGPT, Explore GPTs, Create: new GPT, Configure, Create new action, paste the schema.
-  2. Authentication, API key, auth type Bearer, paste the Dot key there (only there); save, private link only.
-  3. Run `python3 tools/owner_run.py` once (its pending list holds `2807_dot_act_route`, which sets `DOT_ACT_ON`; skip if already run), then say "pause today" to the GPT.
-- Supported route now, no setup: the Dot's existing Slack relay and the `parent_action` card with the one-time code (sections 5 and 5b: the factory runs `dot_run`, same two actions, receipt sent, seen, applied); or the TEST-profile entry of #2799/#2806 for the isolated test save. A ready Dot with no way to send the POST keeps using the one-time code.
+### 5c. Can the Dot chat send the authenticated `POST /api/dot/act`? (#2877, checked 8 Dec 2026 against OpenAI's public docs, FAQ help.openai.com article 20001519; no live call was made)
+**Verdict: cannot, from the existing Dot chat or from any new custom GPT.** The supported route is the one-time code (below).
+- Blocker for the existing chat: the Dot is a normal ChatGPT chat with the Slack connector and scheduled tasks. It has no plain HTTPS client (#2440: it cannot even do a GET), and a chat has no slot to add an Action. An MCP connector (developer mode) offers only OAuth, No authentication or Mixed, no Bearer header; `/api/dot/act` checks a Bearer key (`DOT_READ_KEY`), so a connector cannot send it. `/api/mcp` is the same (and a different key, `MCP_TOKEN`).
+- Custom GPT with an Action (the one route that could send a Bearer POST) is closed: per OpenAI's FAQ, creating and publishing new custom GPTs is already off on personal plans, and was planned to end in Enterprise workspaces on 26 Oct 2026; every existing custom GPT stops running on **11 Dec 2026** (Enterprise workspaces with an approved deferral get until Feb 2027). Actions do not carry over to the replacement (plugins): they must be rebuilt as a connector or a custom MCP server, and those take only OAuth or none, so the Bearer key is again not accepted. No GPT schema or owner steps are kept here, they cannot be followed. Not checked: the exact deferral day (sources differ).
+- Supported route now, no setup: the Dot's existing Slack relay and the `parent_action` card with the one-time code (sections 5 and 5b: the factory runs `dot_run`, same two actions, receipt sent, seen, applied); or the TEST-profile entry of #2799/#2806 for the isolated test save. The route `POST /api/dot/act` and the owner script `2807_dot_act_route.py` stay as built, for a client that can send a Bearer POST; no client exists in the Dot's chat today.
+- Changing that would need a new route that accepts OAuth or no key (a different security decision, a KEEP item for the owner); not proposed here.
 
 ## 5a. General rule: the owner's OK in any owner place counts, no second step (#2865)
 **Owner order (7 Dec 2026): "if Dot is doing something on my behalf it needs my OK here or in ChatGPT, but if I approve in any place it is OK".**
