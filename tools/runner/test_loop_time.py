@@ -82,4 +82,33 @@ alerts.raise_alarm = orig_raise
 got = []; W.alarm = lambda rule, subject, text, **k: got.append(text)
 W._times.clear(); W._times["slowpoke"] = 99.0; W.loop_alarm(200)
 assert "over budget: slowpoke 99 s" in got[0], got
+# 11. #2803 (reopen 8 Dec): console_now_tick (34-49 s) + journal_view_tick run in ONE background step, not in the main loop
+import inspect
+assert "console_views_tick" in W.BG_STEPS, W.BG_STEPS
+src = inspect.getsource(W.tick)
+assert 'step("console_now_tick"' not in src and 'step("journal_view_tick"' not in src, "console_now_tick must not run in the main loop"
+assert 'bg_step("console_views_tick"' in src
+
+# 12. #2803 (reopen 8 Dec): todo_tick = owner_todo.tick; its item checks run in parallel (8 items x 0.3 s must take well under 2.4 s)
+import owner_todo as T
+items = [{"key": "k%d" % i, "check": "secret:X", "repo": "a/b", "title_he": "t"} for i in range(8)]
+T.run_item = lambda it, ctx: (time.sleep(0.3), None)[1]
+T.fetch = lambda c, state="open": [dict(i) for i in items]
+T.CM.conf = lambda: {"url": "http://x", "read_key": "k", "push_key": "k"}
+T._st = lambda: {"poll_at": 0, "seed_at": time.time(), "seen": [i["key"] for i in items], "daily": time.time(), "weekly": "x"}
+T._save = lambda st: None; T.merge_ok_batch = lambda *a, **k: None
+t0 = time.time(); T.tick(now=time.time(), send=lambda t: None, ctx=object())
+assert time.time() - t0 < 1.5, f"owner_todo item checks must run in parallel ({time.time()-t0:.1f} s)"
+# 12b. #2803 review: the parallel workers keep the watchdog's tick mode (thread-local cap copied in: one bounded try, no rate-limit sleeps)
+import runner as R
+seen = []
+T.run_item = lambda it, ctx: (seen.append(R.ghcache.tick_cap()), None)[1]
+with R.tick_mode(60): T.tick(now=time.time(), send=lambda t: None, ctx=object())
+assert len(seen) == len(items) and all(x == 60 for x in seen), f"every worker must see the tick cap 60: {seen}"
+assert R.ghcache.tick_cap() is None
+# a gh timeout inside a worker reaches the tick's thread (its later gh calls fail at once)
+T.run_item = lambda it, ctx: (setattr(R.ghcache._TICK, "gh_down", True), None)[1]
+with R.tick_mode(60):
+    T.tick(now=time.time(), send=lambda t: None, ctx=object())
+    assert R.ghcache._TICK.gh_down is True
 print("OK")

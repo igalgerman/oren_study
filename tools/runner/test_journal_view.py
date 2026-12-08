@@ -219,7 +219,9 @@ assert not [w for w in ("subprocess", "urllib", "requests", "gh ", "claude") if 
 default = API(); os.remove(os.path.join(TMP, "journal_view.json"))
 assert JV.tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False and default.calls[-1][3]["state"]["forecast"]["state"] == "ok", "the tick finds the saved model itself"
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
-assert wd.index('step("console_now_tick"') < wd.index('step("journal_view_tick"'), "the view tick runs after console_now (it reads that tick's model)"
+import re as _re
+body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
+assert body.index("console_now_tick()") < body.index("journal_view_tick()"), "the view tick runs after console_now (it reads that tick's model)"
 
 # ---- #2895: 90 days of history in the store; the console still gets a small page (the last 24 h, inside the size limit and the 120-event page)
 reset()
