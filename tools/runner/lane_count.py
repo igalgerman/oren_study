@@ -3,7 +3,7 @@
 The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
 the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
-import json
+import json, os
 from pathlib import Path
 
 UNDER_S = 600                     # N < M with ready work this long = warn
@@ -38,9 +38,25 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     except OSError: pass
     return out
 
+def _nt(): return os.name == "nt"
+
+def run_alive(runs, n):
+    """#2977: True while the runner process of issue n is alive: it holds .runs/issue-<n>.lock (first line = its pid) for the whole run, review and fix rounds included.
+    Never raises; on Windows the pid is checked with tasklist through credit_jobs.pid_alive (never os.kill, never the lock age)."""
+    try:
+        pid = int((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[0].strip())
+    except (OSError, ValueError): return False
+    if _nt():
+        try: import credit_jobs; return bool(credit_jobs.pid_alive(pid))
+        except Exception: return False
+    try: os.kill(pid, 0); return True
+    except PermissionError: return True
+    except OSError: return False
+
 def finished(runs, n):
     """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
-    the lane is over, the label may lag behind (merged PR, runner waiting). Never raises."""
+    the lane is over, the label may lag behind (merged PR, runner waiting). #2977: but never while the run's process is alive (run_alive): between two stages
+    (review over, fix round not yet started) there is no stage file, yet the run still has a stage to run and keeps its lane. Never raises."""
     runs = Path(runs)
     try:
         if (runs / f"stage-{n}").read_text(encoding="utf-8").strip() in ("review", "fix"): return False
@@ -48,7 +64,7 @@ def finished(runs, n):
     try:
         res = [l.strip() for l in (runs / str(n) / "worker1.out").read_text(encoding="utf-8", errors="replace").splitlines() if l.strip().startswith("RESULT:")]
     except OSError: return False
-    return bool(res) and res[-1].startswith(("RESULT: DONE", "RESULT: STUCK"))
+    return bool(res) and res[-1].startswith(("RESULT: DONE", "RESULT: STUCK")) and not run_alive(runs, n)
 
 def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None):
     """-> sorted numbers of the lanes really working, by the runner's own rule (#2597 review): in-progress (local and cloud), not `manual`, not the canary
