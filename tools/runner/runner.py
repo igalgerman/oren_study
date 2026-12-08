@@ -4546,7 +4546,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage. #2878: a queued cloud pick is NOT off-lane: lanes.serve has no cap, so it keeps counting for the lane and core limits (it is only shown as waiting, lanes.virtual)
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
@@ -5203,7 +5203,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done)
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=spawn_lanes)    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5300,9 +5300,17 @@ def spawn_lanes():
     """#289: make sure the ONE poller window `lanes` (runner.py --lanes) is live. -> (rc, out); name_taken = already live."""
     if not (USE_HERDR and TERM): return 0, "no herdr: the pass runs cloud picks itself"
     parent = CFG.get("parent") or hc_json("get", TERM, "--json").get("parent", "")
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--name", "lanes", "--cwd", str(ROOT), "--label", "role=runner"]
-    if parent: cmd += ["--parent", parent]
-    return run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", "--term=lanes"])
+    import lanes
+    if lanes.primary_alive(RUNS, pid_alive): return 0, "name_taken (the poller that takes new picks is live)"
+    # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
+    # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
+    names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
+    for i, name in enumerate(names):
+        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
+        if parent: cmd += ["--parent", parent]
+        rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
+        if not rc or "name_taken" not in (out or "") or i >= 1: return rc, out
+    return rc, out
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""
