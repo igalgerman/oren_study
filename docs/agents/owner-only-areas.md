@@ -42,6 +42,22 @@ CLAUDE.md, `.claude/hooks/`), the rule and settings files (FLOW.md, `.claude/set
 The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-round skill calls it): `python3 tools/runner/owner_cards.py list`. The 7-day audit (old trigger rule vs. now):
 `python3 tools/runner/owner_cards.py audit [days]`. Tests: `tools/runner/test_comment_only.py`.
 
+## Three kinds go to the Opus approver first (#3049)
+Owner decision, 8 Dec 2026: three kinds of PR are no longer owner cards. The separate Opus approver (#1607, effort medium or higher, on the exact head) decides, and the owner gets ONE plain notice
+after the merge that he can override (an override is a new issue; the Sunday round lists it). Code: `approver.relaxed_kinds` / `approver.approver_first`, `merge_rules.approver_first_refusal`. Test: `tools/runner/test_approver_kinds.py`.
+1. **protected-neutral**: a PR that touches the shared console file `tools/console/console_part.js` (the whole file is protected, #3046) but whose patch touches no approval behaviour: no changed line or
+   function context mentions questions, answers, merge, approval, owner, cards, receipts, sign-in, keys, gates, trust, labels, permissions; and no NEW network call or browser storage. Only this file:
+   every other approval-rule file (merge.py, owner_q.py, qwin.py, console_mirror.py, approver.py, runner.py, config.toml, hooks, CLAUDE.md, ...) is still an owner card, whatever the patch.
+2. **slack-notify**: a code change (plain modification) of the Slack and notification tools (`owner_areas.SENDS`) that adds no new kind of outward send: no new URL, network or process call, import, send-like function,
+   channel or recipient, secret-looking text, and no removed redaction, rate limit or guard. A new send file, a rename or a delete is still a card.
+3. **owner-scripts**: a code change of the owner scripts, their registry and their runner (`owner_areas.OWNER_SCRIPTS`; a new script file is allowed): no delete, force push, CLAUDE.md or settings edit, secret, money, privacy,
+   merge call, no registry `"kind": "agent"`, and no removed `--check`, backup, undo, `exit(2)` or registry reason. Only the owner still runs the scripts.
+These stay owner cards (unchanged): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
+or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
+Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure;
+REJECT, no start or no answer = the usual one owner card. The notice names the kind (`approver.notice_text`). The floor is a patch-text check, so a doubtful change falls back to the owner, never the other way.
+This PR (#3049) itself changes the approver and needs the owner merge OK.
+
 ## What the owner sees
 - Every owner merge card says in plain Hebrew why it is his (`אצלך כי: ...`, `merge_ok.card_reason`).
 - Every owner script card says why the script gate could not run it (`script_gate.todo_title`).

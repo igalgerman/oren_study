@@ -924,7 +924,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
             log_to(log, f"[runner] #1607: PR #{pr} stays with the owner: {why}"); return False
         code = secrets.token_hex(8)
         mark.write_text(code, encoding="utf-8")
-        res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE), str(MAIN_CHECKOUT),
+        res = remote.start(n, approver.prompt(n, pr, sha, REPO, code, remote.NO_MERGE, approver.approver_first(files, d.get("labels"), pt)), str(MAIN_CHECKOUT),     # #3049: the kind's own rule
                            name=f"approver-{pr}", model="opus", effort="medium")
         import review_log; review_log.record(pr, sha, "opus", "medium", "approver", "", RUNS) if res.get("ok") else None      # #2644: the approver run logs model + effort
         if not res.get("ok"): log_to(log, f"[runner] #1607: approver start for PR #{pr} failed: {res.get('error', '')[:160]}")
@@ -948,7 +948,9 @@ def _approver_notice(pr, sha, log=None):
         sent = _approver_mark(pr, sha, issues).with_name(f"approver_notice_{sha[:12]}")
         if sent.exists() or MERGE_OK(pr, sha, issues) == "open": return False
         sent.write_text("sent", encoding="utf-8")
-        return bool(owner_push.send(approver.notice_text(pr, approver.approver_comment(code, cs, _trusted)), silent=True))
+        files, pt = _approver_files(pr, log)         # #3049: a PR of a moved kind says which kind in the notice (and that he can override)
+        kind = approver.approver_first(files, d.get("labels"), pt) if files is not None else ""
+        return bool(owner_push.send(approver.notice_text(pr, approver.approver_comment(code, cs, _trusted), kind), silent=True))
     except Exception as e:
         log_to(log, f"[runner] #1607: approver notice for PR #{pr} not sent: {type(e).__name__}: {e}"); return False
 APPROVER_NOTICE = _approver_notice          # tests swap in a fake (#1607)

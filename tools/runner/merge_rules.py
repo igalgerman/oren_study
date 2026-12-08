@@ -95,8 +95,15 @@ def owner_reason(files, labels=(), patches=None, narrow=True):
             if q.startswith(RULE_PATHS): return f"changes rules, permissions or settings ({q})"
     return ""
 
+def approver_first_refusal(files, labels=(), patches=None):
+    """Pure (#3049): '' or why the no-card rule must NOT merge this PR on a review alone: it is one of the three kinds the owner moved from his card to the
+    separate Opus approver (approver.approver_first); the approver's approval of the exact head is what lets it merge (runner._approver_ok)."""
+    import approver
+    kind = approver.approver_first(files, labels, patches)
+    return f"waits for the Opus approver ({kind}, #3049)" if kind else ""
+
 def auto_merge_refusal(p, diff, files, patches=None, today=None):
     """Pure: '' when the PR may merge without the owner's merge-OK: review_refusal is '' (PASS for the head, tests, green CI, not draft) AND
     owner_reason is ''. Else the reason. A failed review or red CI is never '' here."""
     import time
-    return review_refusal(p, diff) or owner_reason(files, p.get("labels"), patches) or standing_refusal(today or time.strftime("%Y-%m-%d"))
+    return review_refusal(p, diff) or owner_reason(files, p.get("labels"), patches) or approver_first_refusal(files, p.get("labels"), patches) or standing_refusal(today or time.strftime("%Y-%m-%d"))

@@ -1,0 +1,120 @@
+"""#3049 fewer owner merge OKs: three kinds of PR go to the separate Opus approver instead of an owner card (owner decision 8 Dec 2026), each with a notice
+the owner can override. 1 a protected file whose patch does not touch approval behaviour, 2 code changes of the Slack / notification tools (no new
+kind of outward send), 3 code changes of the owner scripts and their runner. Everything else stays an owner card. Run: python3 tools/runner/test_approver_kinds.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import sys
+sys.argv.append("--dry-run")
+import approver as A, merge_rules as M, owner_areas as OA, owner_cards as OC
+
+def patch(*lines, head=""): return f"@@ -1,3 +1,3 @@ {head}\n" + "\n".join(lines) + "\n"
+def F(p, st="modified"): return [{"path": p, "status": st}]
+def owner(p, pt, st="modified", labels=()): return A.needs_owner(F(p, st), labels, {p: pt})
+
+CON, SL, OS, RUN = "tools/console/console_part.js", "tools/runner/slack_io.py", "tools/owner_scripts/3000_x.py", "tools/owner_run.py"
+
+# ---- kind 1: console_part.js (a protected file) with a patch that does not touch approval behaviour ----
+journal = patch("-  rows.sort((a, b) => a.t - b.t);", "+  rows.sort((a, b) => b.t - a.t);", head="function renderJournal(rows) {")
+assert owner(CON, journal) == "" and A.relaxed_kinds(F(CON), {CON: journal}) == {CON: "protected-neutral"}
+assert M.owner_reason(F(CON), (), {CON: journal}) == ""                                  # the no-card rule agrees: not an owner card
+# approval behaviour touched -> the owner: a word in a changed line, in the function context, a new network call, no patch, a rename, a delete
+for pt in (patch("-  a = 1", "+  answerQuestion(id)"), patch("-  a = 1", "+  card.merge = true"), patch("-  a = 1", "+  a = 2", head="function sendAnswer(q) {"),
+           patch("-  a = 1", "+  headers.Authorization = x"), patch("-  a = 1", "+  fetch('/api/new').then(r => r)"), patch("-  a = 1", "+  a = receipt"),
+           patch("-  verdict = 1", "+  a = 1"), patch("+  const s = localStorage.getItem('x')"), patch("-  a = 1", "+  a = 2", head="function approve(x) {")):
+    assert "approval rules" in owner(CON, pt), pt
+    assert A.relaxed_kinds(F(CON), {CON: pt}) == {}, pt
+assert "approval rules" in A.needs_owner(F(CON)) and "approval rules" in A.needs_owner(F(CON), (), {CON: None}) and "approval rules" in A.needs_owner(F(CON), (), {CON: ""})
+for st in ("removed", "renamed", "added"):
+    assert A.needs_owner([{"path": CON, "previous": "tools/old.js" if st == "renamed" else "", "status": st}], (), {CON: journal}), st
+# a fetch line that was already there (identical on a removed line) is not a NEW call
+assert owner(CON, patch("-  fetch('/api/journal').then(r => r.json())", "+    fetch('/api/journal').then(r => r.json())")) == ""
+# every other protected file stays owner-only, whatever the patch
+neutral = patch("-  a = 1", "+  a = 2")
+for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/trust.py",
+          "tools/runner/ghauth.py", "tools/runner/console_mirror.py", "tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py", "CLAUDE.md", ".claude/hooks/x.py"):
+    assert "approval rules" in owner(p, neutral), p
+    assert A.relaxed_kinds(F(p), {p: neutral}) == {}, p
+for p in ("FLOW.md", ".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"): assert M.owner_reason(F(p), (), {p: neutral}), p
+# the audit rule (narrow=False) is the old one
+assert "approval rules" in A.needs_owner(F(CON), (), {CON: journal}, narrow=False)
+# a mixed PR: one relaxed file + one real approval file -> owner
+assert "approval rules" in A.needs_owner([{"path": CON, "status": "modified"}, {"path": "tools/runner/merge.py", "status": "modified"}], (), {CON: journal, "tools/runner/merge.py": neutral})
+assert A.needs_owner(F(CON), [{"name": "keep-owner"}], {CON: journal}) == "labelled keep-owner"
+
+# ---- kind 2: code changes of the Slack / notification tools; a new kind of outward send stays an owner card ----
+fix = patch("-    text = text[:3000]", "+    text = text[:3500]", head="def send(text):")
+for p in ("tools/runner/slack_io.py", "tools/runner/slack_bridge.py", "tools/runner/owner_push.py", "tools/runner/roy_push.py", "tools/runner/dot_delivery.py"):
+    assert owner(p, fix) == "", p
+    assert A.relaxed_kinds(F(p), {p: fix}) == {p: "slack-notify"}, p
+    assert M.owner_reason(F(p), (), {p: fix}) == "", p
+for pt in (patch("+    requests.post(URL, json=x)"), patch("+    urllib.request.urlopen(u)"), patch("+import smtplib"), patch("+import json"), patch("+    url = 'https://example.com/hook'"),
+           patch("+def notify_everyone(text):"), patch("+    subprocess.run(['curl', u])"), patch("+    channel = 'C123'"), patch("-    x = 1", "+    token = os.environ['T']"),
+           patch("-    text = redact(text)", "+    text = text"), patch("+    s = 'xoxb-abcdefghij'"), patch("+    post_webhook(x)"),
+           patch("+    os.system('x')"), patch("+    recipient = other"), patch("-    play = scrub(play)", "+    pass")):
+    assert "outward sends" in owner(SL, pt), pt
+    assert A.relaxed_kinds(F(SL), {SL: pt}) == {}, pt
+assert "outward sends" in A.needs_owner(F(SL)) and "outward sends" in A.needs_owner(F(SL), (), {SL: None})
+for st in ("removed", "renamed"): assert A.needs_owner([{"path": SL, "previous": "tools/runner/a.py" if st == "renamed" else "", "status": st}], (), {SL: fix}), st
+# a new send FILE (added) in that area is a new kind of send: owner
+assert "outward sends" in owner("tools/runner/dot_delivery.py", fix, "added")
+# release, hardware and the cutover are never relaxed
+for p in ("tools/release_stable.py", "tools/hardware/x.py", "tools/runner/three_repos.py", "tools/runner/cutover_watch.py", ".claude/skills/three-repos/SKILL.md"):
+    assert owner(p, fix), p
+    assert A.relaxed_kinds(F(p), {p: fix}) == {}, p
+
+# ---- kind 3: owner scripts and their runner ----
+sc = patch("-    print('done')", "+    print('done, backed up first')", head="def main(argv):")
+for p, st in ((OS, "modified"), (OS, "added"), (RUN, "modified"), ("tools/owner_scripts/TEMPLATE.py", "modified")):
+    assert owner(p, sc, st) == "", (p, st)
+    assert A.relaxed_kinds(F(p, st), {p: sc}) == {p: "owner-scripts"}, p
+    assert M.owner_reason(F(p, st), (), {p: sc}) == "", p
+REG = "tools/owner_scripts/registry.json"
+assert owner(REG, patch('+  {"id": "3050", "file": "3050_x.py", "status": "pending", "kind": "owner-only", "reason": "gate"},')) == ""
+for pt in (patch('-   "kind": "owner-only",', '+   "kind": "agent",'), patch('-   "reason": "settings",'), patch('-   "secret": true,')):
+    assert "owner scripts" in owner(REG, pt), pt
+for pt in (patch("+    shutil.rmtree(d)"), patch("+    os.remove(f)"), patch("+    run(['git', 'push', '--force'])"), patch("+    edit('CLAUDE.md')"), patch("+    path = '.claude/settings.json'"),
+           patch("+    token = input()"), patch("+    pay(billing)"), patch("-    if '--check' in argv: return 0", "+    pass"), patch("+    DELETE FROM x"), patch("+    open('playlog.json')"),
+           patch("-    sys.exit(2)", "+    pass"), patch("+    subprocess.run(['rm', '-rf', d])"), patch("+    run(['gh', 'pr', 'merge', '5'])")):
+    assert "owner scripts" in owner(OS, pt), pt
+    assert A.relaxed_kinds(F(OS), {OS: pt}) == {}, pt
+for st in ("removed", "renamed"): assert A.needs_owner([{"path": OS, "previous": "tools/owner_scripts/a.py" if st == "renamed" else "", "status": st}], (), {OS: sc}), st
+assert A.needs_owner(F("tools/owner_scripts/3000_playlog_reset.py"), (), {"tools/owner_scripts/3000_playlog_reset.py": sc}), "keyword name stays owner"
+assert A.needs_owner(F(OS), [{"name": "keep-owner"}], {OS: sc}) == "labelled keep-owner"
+# scripts' gate is not part of kind 3: script_gate.py and the approval rules stay as they were
+assert A.relaxed_kinds(F("tools/runner/script_gate.py"), {"tools/runner/script_gate.py": sc}) == {}
+
+# ---- the approver is REQUIRED for these kinds: the no-card rule (review + green CI) must not merge them alone ----
+assert A.approver_first(F(CON), (), {CON: journal}) == "protected-neutral" and A.approver_first(F(SL), (), {SL: fix}) == "slack-notify"
+assert A.approver_first(F(OS), (), {OS: sc}) == "owner-scripts"
+assert A.approver_first(F("tools/runner/watchdog.py"), (), {"tools/runner/watchdog.py": sc}) == ""        # an ordinary PR: nothing extra
+assert A.approver_first(F(CON), (), {CON: patch("+  answerQuestion(1)")}) == ""                            # owner card anyway, not approver-first
+assert A.approver_first([{"path": SL, "status": "modified"}, {"path": "tools/runner/merge.py", "status": "modified"}], (), {SL: fix}) == ""
+assert M.approver_first_refusal(F(SL), (), {SL: fix}) and "approver" in M.approver_first_refusal(F(SL), (), {SL: fix})
+assert M.approver_first_refusal(F("tools/runner/watchdog.py"), (), {}) == ""
+import inspect; assert "approver_first_refusal" in inspect.getsource(M.auto_merge_refusal)
+
+# ---- the approver's task and the owner's notice name the kind and say it can be overridden ----
+for kind in ("protected-neutral", "slack-notify", "owner-scripts"):
+    t = A.prompt(3049, 7, "a" * 40, "o/r", "0123456789abcdef", "", kind)
+    assert A.KIND_RULES[kind] in t and "REJECT" in t, kind
+assert A.KIND_RULES["slack-notify"] != A.KIND_RULES["owner-scripts"]
+assert "KIND" not in A.prompt(3049, 7, "a" * 40, "o/r", "0123456789abcdef", "")           # an ordinary PR: the old prompt
+c = {"body": "מתקן סדר ביומן.\napprover PR #7 head " + "a" * 40 + " APPROVE 0123456789abcdef"}
+assert A.notice_text(7, c) == "אושר ומוזג בשבילך (PR #7): מתקן סדר ביומן."                 # unchanged without a kind
+n = A.notice_text(7, c, "slack-notify")
+assert "PR #7" in n and A.KIND_HE["slack-notify"] in n and "לבטל" in n, n
+for k in A.KIND_HE: assert A.KIND_HE[k] in A.notice_text(7, c, k) and "לבטל" in A.notice_text(7, c, k)
+
+# ---- owner_cards: the moved kinds are no owner card, the stays-owner kinds still are ----
+rows = [{"number": 1, "title": "journal order", "files": F(CON), "patches": {CON: journal}, "labels": []},
+        {"number": 2, "title": "approval card", "files": F(CON), "patches": {CON: patch("+  answerQuestion(1)")}, "labels": []},
+        {"number": 3, "title": "slack fix", "files": F(SL), "patches": {SL: fix}, "labels": []},
+        {"number": 4, "title": "new slack send", "files": F(SL), "patches": {SL: patch("+    requests.post(u)")}, "labels": []},
+        {"number": 5, "title": "script fix", "files": F(OS), "patches": {OS: sc}, "labels": []},
+        {"number": 6, "title": "script deletes", "files": F(OS), "patches": {OS: patch("+    shutil.rmtree(d)")}, "labels": []},
+        {"number": 7, "title": "cutover", "files": F("tools/runner/three_repos.py"), "patches": {"tools/runner/three_repos.py": fix}, "labels": []},
+        {"number": 8, "title": "claude md", "files": F("CLAUDE.md"), "patches": {"CLAUDE.md": neutral}, "labels": []}]
+assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [2, 4, 6, 7, 8]
+# the doc says the rule
+doc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "agents", "owner-only-areas.md"), encoding="utf-8").read()
+assert "#3049" in doc and "approver-first" in doc and "console_part.js" in doc
+print("ok #3049 approver-first kinds")
