@@ -20,8 +20,12 @@ DAY = 86400
 DEFAULTS = {"credit_grant_usd": 0.0, "credit_grant_date": "", "credit_expires": "", "credit_day": 29, "credit_monthly_usd": 200.0, "credit_lanes_max": 3, "credit_lanes_min": 1, "console_balance_usd": 0.0,
             "console_month_spend_usd": 0.0, "console_note_date": "", "max_budget_usd": 3.0}
 
-def settings(cfg):
-    out = dict(DEFAULTS); out.update((cfg or {}).get("credit_review") or {}); return out
+def settings(cfg, today=None):
+    """#2897: the raised lane floor (credit_lanes_min) is a time limited rule of this credit period: from [credit_cap_normal] from (the renewal day) its normal value is back by itself."""
+    out = dict(DEFAULTS); out.update((cfg or {}).get("credit_review") or {})
+    n = (cfg or {}).get("credit_cap_normal") or {}
+    if n.get("from") and "credit_lanes_min" in n and (today or date.today()).isoformat() >= str(n["from"]): out["credit_lanes_min"] = n["credit_lanes_min"]
+    return out
 
 def _on(y, m, day): return date(y, m, min(day, calendar.monthrange(y, m)[1]))      # day clamped to the month length (30/31 in a short month)
 
@@ -127,7 +131,7 @@ def _rollover(s, st, info, rows, today):
 def tick(cfg, runs, now, today=None, send=None, prs_waiting=None):
     """One governor pass -> compute() + {'lanes': n}. Lane count: +1 per pass while behind (cap credit_lanes_max), -1 per pass otherwise (min 1).
     Alerts (via send, to the orchestrator, never the owner): one per day when behind; one when 3 days (or less) to expiry with >20% unspent."""
-    s = settings(cfg); today = today or date.today(); send = send or (lambda t: None)
+    today = today or date.today(); s = settings(cfg, today); send = send or (lambda t: None)
     info = compute(cfg, runs, now, today); st = _state(runs)
     cap = max(1, int(s["credit_lanes_max"]))
     if info["start"]: _rollover(s, st, info, _rows(runs), today)
