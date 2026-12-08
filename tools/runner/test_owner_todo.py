@@ -294,6 +294,30 @@ assert [u for u in fk.log if "/todos" in u] == ["GET https://x.test/api/console/
 fk.log = []; T.seed(C, x)
 assert len([u for u in fk.log if "/todos" in u]) == 1, ("seed must read the list once, not per entry", fk.log)
 assert T.POLL_MIN_S >= 60
+# ---- #2968: a new item reaches the dot once; baseline first; a failed post is retried; no path, no other project's title ----
+st_d, got = {}, []
+a_, b_ = {"key": "k1", "project": "game", "title_he": "one"}, {"key": "k2", "project": "game", "title_he": "two"}
+ok_post = lambda it: got.append(it["key"]) or True
+T.push_dot([a_], st_d, ok_post); assert got == [] and st_d["dot_sent"] == ["k1"]          # baseline: nothing sent
+T.push_dot([a_, b_], st_d, lambda it: False); assert st_d["dot_sent"] == ["k1"]            # failed: not marked
+def boom(it): raise OSError("down")
+T.push_dot([a_, b_], st_d, boom); assert st_d["dot_sent"] == ["k1"]                        # never raises
+for _ in range(2): T.push_dot([a_, b_], st_d, ok_post)
+assert got == ["k2"], got                                                                  # once
+many, got2 = {"dot_sent": []}, []
+T.push_dot([{"key": str(n)} for n in range(5)], many, lambda it: got2.append(1) or True); assert len(got2) == T.DOT_PER_TICK == 3, got2
+line = T.dot_text({"project": "game", "title_he": r"run C:\Users\x\a.py and ~/.oren/key at https://x.test/p now"}, {"game"})
+assert "Users" not in line and ".oren" not in line and "x.test" not in line and "run" in line and "now" in line, line
+assert "secretproj" not in T.dot_text({"project": "other", "title_he": "secretproj step"}, {"game"})
+assert "Zzname" not in T.dot_text({"project": "game", "title_he": "ask Zzname"}, {"game"}, names=("Zzname",))
+# a tick with a fake sender posts to the dot only through an explicit `dot`; an item added after the baseline is posted once
+CM.http = fk.http; fk.rows.clear(); T._save({}); posted = []
+dot = lambda it: posted.append(it["key"]) or True
+T.tick(now=NOW, send=lambda m: None, ctx=ctx(), c=C, dot=dot)
+base = len(posted)
+T.push(C, T.build("game", "o/game", 1, "later item", "a"))
+for dt in (60, 120): T.tick(now=NOW + dt, send=lambda m: None, ctx=ctx(), c=C, dot=dot)
+assert base == 0 and len(posted) == 1, (base, posted)
 # the SQL: both reads are bounded (read from the worker source)
 js = (Path(T.__file__).resolve().parents[1] / "console" / "console_part.js").read_text(encoding="utf-8")
 assert "WHERE answered_at IS NULL OR answered_at>?" in js and "WHERE status=\\'open\\' OR done_at>?" in js, "conQuestions reads every row"
