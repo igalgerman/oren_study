@@ -73,7 +73,7 @@ def drain_holder(runs, alive, now):
     return (f"the lanes poller drain holds {len(waits)} queued cloud pick(s) ({', '.join(waits)}): poller pid {info[0]} was asked to restart "
             f"{int((now - info[1]) / 60)} min ago and still runs {busy} lane(s); it takes no new pick until they end (#2878)")
 
-def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="", drain=None):
+def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="", drain=None, disk=None):
     """-> the text of the FIRST blocker, or None. st is the state dict (idle_since, killed_pid, killed_at are kept in it).
     poller = (pid, started epoch[, running lanes]) or None. A stale poller is a blocker only when the watchdog's kill did not take
     (the same pid still up KILL_GRACE_MIN after it was killed); before that the watchdog fixes it by itself (tick)."""
@@ -83,6 +83,7 @@ def blocker(now, st, lanes, ready, rows, poller, code_mtime, raw=None, refusal="
     if stale(poller, code_mtime) and st.get("killed_pid") == poller[0] and now - st.get("killed_at", now) >= KILL_GRACE_MIN * 60:
         return f"the lanes poller (pid {poller[0]}) is older than the code it runs and is still up {int((now - st['killed_at']) / 60)} min after the watchdog killed it"
     if drain: return drain
+    if disk: return disk       # #3038: a disk stop is a blocker at once (evidence in disk_stops.jsonl)
     last = rows[-SAME_N:]
     if len(last) == SAME_N and all(not r.get("ok") for r in last) and len({norm_err(r.get("err")) for r in last}) == 1:
         return f"the last {SAME_N} starts all failed with the same error: {last[-1].get('err', '?')[:160]}"
@@ -113,7 +114,7 @@ def tick(now, io, state_file):
     try: st = json.loads(Path(state_file).read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
     raw, refusal = getattr(io, "raw", None), getattr(io, "refusal", "")
-    b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code, raw, refusal, getattr(io, "drain", None))
+    b = blocker(now, st, io.lanes, io.ready, io.starts, io.poller, io.code, raw, refusal, getattr(io, "drain", None), getattr(io, "disk", None))
     acts = []                                          # #2759: what the watchdog did itself, recorded once the incident (if any) is known
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
@@ -280,3 +281,5 @@ class World:
         self.restart = lambda pid: __import__("lanes").request_restart(runs, pid)
         self.runs = runs
         self.drain = drain_holder(runs, alive, time.time())      # #2878
+        try: import diskwatch; self.disk = diskwatch.stop_evidence(runs)      # #3038
+        except Exception: self.disk = None
