@@ -255,7 +255,7 @@ register('sub-2d',binX({topic:()=>'חיסור עשרות ואחדות',tip:()=>'
   teach:()=>['הוֹרַדְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','סָפַרְתִּי אָחוֹרָה','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('sub-cross',binX({topic:()=>'חיסור עם פריטה (מעבר עשרת)',tip:()=>'להוריד קודם את העשרות, אחר כך לרדת עד העשרת העגולה, ומשם את השאר',
-  hint:d=>d.r>=10?'טִיפּ: קֹדֶם תּוֹרִיד אֶת הָעֲשָׂרוֹת':`טִיפּ: קֹדֶם תֵּרֵד עַד ${E(d.l%10===0?d.l-10:tens(d.l))}`,
+  hint:d=>d.r>=10?'טִיפּ: קֹדֶם תּוֹרִיד אֶת הָעֲשָׂרוֹת':d.l%10===0?`טִיפּ: תֵּרֵד עַד ${E(d.l-10)}, וְאָז תַּעֲלֶה ${E(10-d.r)}`:`טִיפּ: קֹדֶם תֵּרֵד עַד ${E(tens(d.l))}`,
   visual:d=>{const tr=tens(d.r),o=d.r%10,m=d.l-tr,hops=[];if(tr)hops.push({a:d.l,b:m,lbl:'−'+tr});const mo=m%10;if(mo){hops.push({a:m,b:tens(m),lbl:'−'+mo});hops.push({a:tens(m),b:d.res,lbl:'−'+(o-mo)});}else hops.push({a:m,b:d.res,lbl:'−'+o});
     return {cap:'קוֹפְצִים אָחוֹרָה בַּחֲלָקִים',svg:vLine(tens(d.res),d.l%10?tens(d.l)+10:d.l,hops,d.res)};},
   similar:d=>differ(()=>{if(d.r<10){let l;do{l=R(21,99);}while(l%10>8);return bin(l,'−',R(l%10+1,9));}const at=R(3,9),a1=R(0,8),b1=R(a1+1,9),bt=R(1,at-2);return bin(at*10+a1,'−',bt*10+b1);},d),
