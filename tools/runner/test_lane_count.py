@@ -129,12 +129,14 @@ assert L.fix_room(rd, 99, T + 9999, [], {"lanes": 2})[0]                     # c
 # 7) #2711: a fix lock for an older head is a finished round; a live one without label still counts
 rd2 = Path(tempfile.mkdtemp()); (rd2 / "fixlock").mkdir()
 for n_, h_ in ((80, "a"), (81, "b"), (82, "c"), (83, "d")): (rd2 / "fixlock" / f"{n_}-{h_ * 12}.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
-hd = {80: "f" * 40, 81: "b" * 12 + "1234567890", 82: "c" * 40}          # 80: head moved on; 81: still the locked head; 83: no PR known
+hd = {80: "f" * 40, 81: "b" * 12 + "1234567890", 82: "c" * 40}          # 80: head moved on; 81: still the locked head; 83: no open PR (#2977: merged / closed = over)
 got = L.fix_rounds(rd2, T + 60, heads=hd)
-assert got == {81, 82, 83}, got
+assert got == {81, 82}, got
 assert L.fix_rounds(rd2, T + 60) == {80, 81, 82, 83}      # no head info: old behaviour
 (rd2 / "fixlock" / "84-nohead.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
-assert 84 in L.fix_rounds(rd2, T + 60, heads={84: "e" * 40})      # a young nohead lock still counts
+assert 84 in L.fix_rounds(rd2, T + 60, heads={84: "e" * 40})      # a young nohead lock still counts while its PR is open
+assert 84 not in L.fix_rounds(rd2, T + 60, heads={})      # #2977: ... and not once no open PR is left
+assert L.pr_heads(None) is None and L.pr_heads([]) == {}      # #2977: no PR list read = unknown (None), an empty open list = no round is live
 assert L.pr_heads([{"state": "OPEN", "headRefOid": "h1", "body": "Fixes x/y#80"}, {"state": "MERGED", "headRefOid": "h2", "body": "Fixes #81"}]) == {80: "h1"}
 # the tick path (the real symptom): moved head = no lane, no over-cap alarm
 rd3 = Path(tempfile.mkdtemp()); (rd3 / "fixlock").mkdir(); (rd3 / "fixlock" / "80-aaaaaaaaaaaa.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")
@@ -200,3 +202,53 @@ try:
     assert not L.run_alive(wd, 96) and L.finished(wd, 96), "windows: dead pid frees the lane"
 finally: L._nt, CJ.pid_alive = _old
 print("lane_count tests ok")
+
+# 9) #2977 (reopened 8 Dec): (a) a fix round whose PR is merged / closed is no lane (phantom lock), (b) the start gate and the alarm use ONE count,
+# (c) the fix round after a review FIX waits for a free lane (mark_pass #2329 frees the lane, clear_pass took it back with no room check)
+fd = Path(tempfile.mkdtemp()); (fd / "fixlock").mkdir(); (fd / "fixlock" / "77-" f"{'a' * 12}.json").write_text(json.dumps({"who": "by hand", "at": T}), encoding="utf-8")
+assert L.fix_rounds(fd, T + 60, heads={}) == set() and L.fix_rounds(fd, T + 60, heads={5: "x" * 40}) == set()      # no open PR for #77: phantom lock is no lane
+assert L.fix_rounds(fd, T + 60, heads={77: "a" * 40}) == {77} and L.fix_rounds(fd, T + 60) == {77}                 # live round on an open PR / PR list unknown: counts
+tl = []; (fd / "governor.json").write_text(json.dumps({"lanes": 1}), encoding="utf-8")
+L.tick(T + 60, [iss(77, "ready-for-agent"), iss(78, "in-progress")], fd, tl.append, lambda r, s, t: None, heads={})
+assert "working 1 (#78), allowed 1" in tl[0], tl                                                                  # the reopened #77 is not counted
+import runner as R9
+gate_issues = [{"number": 77, "labels": ["ready-for-agent"], "body": "## Acceptance\n- [ ] a\n", "createdAt": "2026-12-01T00:00:00Z"},
+               {"number": 78, "labels": ["in-progress", "pack"], "body": "", "createdAt": "2026-12-01T00:00:00Z"},
+               {"number": 79, "labels": ["ready-for-agent", "pack"], "body": "## Acceptance\n- [ ] a\n", "createdAt": "2026-12-02T00:00:00Z"}]
+pc = lambda iss_, **kw: R9.pass_choice(iss_, 0, 2, {"lanes": 2, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False, **kw)
+base = [c["number"] for c, _ in pc(gate_issues)]
+assert base, base                                                  # 78 holds one of 2 lanes: one more issue starts
+# a live fix round of #77 (no in-progress label): one count -> the gate sees both lanes busy and starts nothing
+assert pc(gate_issues, fx={77}) == [], pc(gate_issues, fx={77})
+# a finished-but-in-progress issue holds no lane (the alarm's rule): the gate starts one more
+assert [c["number"] for c, _ in pc(gate_issues, fin=lambda n: n == 78)] != [] and len(pc(gate_issues, fin=lambda n: n == 78)) >= len(pc(gate_issues))
+# an off-lane (post-PASS) issue in a live fix round counts again, as in lane_count.working
+pc1 = lambda iss_, **kw: R9.pass_choice(iss_, 0, 1, {"lanes": 1, "stop": False}, 0, lambda n: False, where=lambda n: "remote", **{"off": lambda n: n == 78, **kw})
+two = [gate_issues[1], gate_issues[2]]
+assert [c["number"] for c, _ in pc1(two)] == [79], "78 sits past PASS: its lane is free"
+assert pc1(two, fx={78}) == [], "78 is in a live fix round: it holds its lane again (the same rule as lane_count.working)"
+cnt = L.working([{"number": i["number"], "labels": i["labels"]} for i in gate_issues], None, False, {77}, None)
+assert cnt == [77, 78], cnt                                         # the alarm's count for the same input = the gate's busy set
+# (c) wait_for_fix_lane: another run holds the only lane -> waits (polls), goes when it frees; P0 / express at once; the claim is seen by the next waiter
+wd9 = Path(tempfile.mkdtemp()); (wd9 / "governor.json").write_text(json.dumps({"lanes": 1}), encoding="utf-8")
+L.write_working(wd9, T, [99], 0, 1)
+clock9 = [T + 1]; sleeps = []
+def sl9(s):
+    sleeps.append(s); clock9[0] += s
+    if len(sleeps) == 2: L.write_working(wd9, clock9[0], [], 0, 0)       # #99 ends
+ok9 = L.wait_for_fix_lane(wd9, 5, ["ready-for-agent"], {"lanes": 1}, lambda: clock9[0], sl9, poll_s=60, max_wait_s=3600, log=lambda m: None)
+assert ok9 and len(sleeps) == 2, sleeps                              # it waited two polls, then went
+assert 5 in L.read_working(wd9, clock9[0])["labels"], L.read_working(wd9, clock9[0])      # claimed: the next waiter sees the lane taken
+assert not L.fix_room(wd9, 6, clock9[0], [], {"lanes": 1})[0]        # a second fix round (issue 6) must wait now
+sleeps.clear(); L.write_working(wd9, T, [99], 0, 1)
+assert L.wait_for_fix_lane(wd9, 7, ["P0"], {"lanes": 1}, lambda: T + 2, sl9, log=lambda m: None) and not sleeps    # P0 goes at once
+clock9[0] = T + 1; sleeps.clear(); stopped = []; L.write_working(wd9, T + 1, [99], 0, 1)
+assert L.wait_for_fix_lane(wd9, 8, [], {"lanes": 1}, lambda: clock9[0], sl9, poll_s=60, max_wait_s=300, log=stopped.append, ended=lambda: len(sleeps) >= 2) is False   # the run ended while waiting: no fix, no claim
+assert 8 not in L.read_working(wd9, clock9[0] + 1).get("labels", [])
+clock9[0] = T + 1; sleeps.clear(); L.write_working(wd9, T + 1, [99], 0, 1)
+sl9b = lambda x: (sleeps.append(x), clock9.__setitem__(0, clock9[0] + x), L.write_working(wd9, clock9[0], [99], 0, 1))      # #99 never ends
+assert L.wait_for_fix_lane(wd9, 9, [], {"lanes": 1}, lambda: clock9[0], sl9b, poll_s=60, max_wait_s=300, log=lambda m: None) is True and sum(sleeps) >= 300   # never waits for ever: after max_wait it goes
+# the runner waits BEFORE it takes the lane back
+src = inspect.getsource(_R.process_locked)
+assert src.index("wait_fix_lane(") < src.index("clear_pass(n)                          # #1219: a fix is worker time again"), "the fix round must wait for a lane before clear_pass"
+print("lane count #2977 reopened ok")
