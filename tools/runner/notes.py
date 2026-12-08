@@ -56,7 +56,10 @@ def _cfg(on, every_min):
     if on is None or every_min is None:
         import runner as R
         on = bool(R.CFG.get("orch_notes_batch", True)) if on is None else on
-        every_min = float(R.CFG.get("orch_notes_minutes", 30)) if every_min is None else every_min
+        if every_min is None:      # #2875: the governor may batch the orchestrator's notes longer for a while (fewer wake-ups of a long session)
+            every_min = float(R.CFG.get("orch_notes_minutes", 30))
+            try: import gov_rules; every_min = gov_rules.param("orch_notes_minutes", every_min, runs=R.RUNS)
+            except Exception: pass
     return on, every_min
 
 def _load(path):

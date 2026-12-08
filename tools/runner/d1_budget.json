@@ -44,6 +44,7 @@
   "garden_tick": 0,
   "ghcache_tick": 0,
   "goal_tick": 0,
+  "gov_agent_tick": 0,
   "handoff_tick": 0,
   "health_tick": 0,
   "inspector_mod_tick": 0,

@@ -13,15 +13,25 @@ def S(at, week, busy=0): return {"at": at, "week": week, "busy": busy, "stages":
 def core(week, now, **kw): return {"lanes": 3, "stop": False, "n_lo": 1, "n_hi": 12, "week_pct": week, "week_reset": RESET, "why": "w", **kw}
 G = {"step": 2, "ceiling": 12, "target": 99}
 
-# soft limit: always inside the band; behind -> the top of it, ahead -> the bottom
-assert A.soft_limit(0, RESET, START) == 16.0                      # 99/7 = 14.1 -> floor of the band
+# soft limit: what is left over the days left; never above the band's top, and no minimum any more (#2875)
+assert abs(A.soft_limit(0, RESET, START) - 99 / 7) < 1e-9          # 99/7 = 14.1: below the old 16 floor
 assert A.soft_limit(95, RESET, START + 6 * D) == 4.0              # the last day: only what is left to the target
 assert abs(A.soft_limit(50, RESET, START + 4 * D) - 16.33) < 0.01  # 49 left over 3 days
 assert A.soft_limit(10, RESET, START + 4 * D) == 18.0             # far behind: capped at 18, never more
-assert A.soft_limit(90, RESET, START + 4 * D) == 9.0 and A.soft_limit(70, RESET, START + 4 * D) == 16.0
+assert A.soft_limit(90, RESET, START + 4 * D) == 3.0              # the week cannot afford 16 a day: 9 left over 3 days
+assert abs(A.soft_limit(70, RESET, START + 4 * D) - 29 / 3) < 1e-9
+# ... and it rises again when the days run lighter than planned
+assert A.soft_limit(72, RESET, START + 5 * D) > A.soft_limit(70, RESET, START + 4 * D)
+# the last 48 h: no upper band, what is left is spread evenly (nothing lost, no burst)
+assert A.soft_limit(40, RESET, START + 5 * D) == 29.5 and A.soft_limit(40, RESET, START + 6 * D) == 59.0
+assert A.soft_limit(40, RESET, START + 4 * D) == 18.0 and A.soft_limit(0, RESET, START, day_max=10) == 10.0
+# measured rates give the lanes of the day: room 12 %/day -> 0.5 %/h, base 0.2, 0.1 per lane -> 3 lanes
+_n = START + 2 * D; _r = {"base_h": 0.2, "cost": 0.1, "source": "measured"}
+_g = A.apply(core(39.0, _n), 3, [S(_n, 39.0)], _n, {**G, "target": 99.0, "rates": _r}, prev=None)
+assert _g["lanes"] == 3 and "measured, base 0.20" in _g["why"], _g
 # status
 now = START + 2 * D + 6 * H; hist = [S(START + 2 * D - 60, 30.0), S(now - H, 33.0)]
-st = A.status(34.0, RESET, hist, now); assert st["w0"] == 30.0 and abs(st["used"] - 4.0) < 1e-9 and st["limit"] >= 16 and st["room"] > 0, st
+st = A.status(34.0, RESET, hist, now); assert st["w0"] == 30.0 and abs(st["used"] - 4.0) < 1e-9 and abs(st["limit"] - 69 / 5) < 1e-9 and st["room"] > 0, st
 assert A.status(None, RESET, hist, now) is None and A.status(34.0, now - 1, hist, now) is None
 # a burst day: used above the limit -> the floor, not 0, not a stop
 g = A.apply(core(30 + 19, now), 3, [S(START + 2 * D - 60, 30.0)], now, G, prev=6)
@@ -59,7 +69,7 @@ def week(burst_day=None, burst=0.0, hours=168):
     return w, days
 w, days = week()
 assert all(d <= 18.6 for d in days[:6]), days                                  # even days stay inside the band (one pass of slack)
-assert min(days[:6]) >= 10.0 and days[6] < days[5] and w < 105, (w, days)    # the last day only gets what is left (the floor lane keeps burning; the week stop #698 is separate)
+assert min(days) >= 10.0 and max(days) <= 18.6 and 93 <= w <= 99.5, (w, days)  # #2875: an even week up to the target: no day starved at the end, no burst before the reset
 wb, db = week(burst_day=2, burst=15.0)
 assert db[2] < 15.0 + 18.0 + 4 and max(db[3:6]) <= 18.6, db                    # the burst day is slowed (lanes at the floor), later days stay inside the band
 assert db[2] - 15.0 <= 18.6, db
@@ -100,4 +110,7 @@ import startup, tempfile, pathlib
 rd = pathlib.Path(tempfile.mkdtemp()); (rd / "governor.json").write_text(json.dumps(g))
 line = [l for l in startup.live_state(cache={}, gh=lambda *a: (1, ""), runs=rd).split("\n") if l.startswith("governor")][0]
 assert "burn" in line and "reserve 3%" in line and "lanes" in line and "\n" not in line and "auto lanes" in line, line
+# #2875: in the last 48 h there is no daily cap (use what is left); before that at most 18
+assert A.soft_limit(40.0, 47 * 3600, 0) > 18 and A.soft_limit(40.0, 24 * 3600, 0) == A.TARGET - 40.0
+assert A.soft_limit(10.0, 73 * 3600, 0) == A.BAND_HI
 print("ok #2412 auto lanes: band, burst day slowed, catch-up, override ignored")
