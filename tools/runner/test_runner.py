@@ -770,6 +770,11 @@ assert r.polish_title("pack") == "Polish backlog (pack)"
 _p = r.review_prompt(7, 9, round1="button crashes")
 assert "button crashes" in _p and "ONLY" in _p
 assert "VERDICT: PASS-NOTES" in r.review_prompt(7, 9) and "VERDICT: PURPLE" in r.review_prompt(7, 9) and "RED" in r.review_prompt(7, 9)
+# #2998: a bare `VERDICT: GREEN` is a PASS; GREEN with text or any other word is not; the prompts say write PASS, never the colour name
+assert r.parse_verdict("VERDICT: GREEN") == ("pass", "", "") and r.parse_verdict("  VERDICT:  GREEN  ") == ("pass", "", "")
+assert r.parse_verdict("VERDICT: GREEN looks fine")[0] == "none" and r.parse_verdict("VERDICT: GREENISH")[0] == "none" and r.parse_verdict("VERDICT: BLUE")[0] == "none"
+for _pp in (r.review_prompt(7, 9), r.review_prompt(7, 9, round1="x"), r.rereview_prompt(7, 9, "a" * 40, "b" * 40)):
+    assert "never the colour name" in _pp, _pp
 assert r.FIX_ROUNDS == 2          # one more fix round before blocking (2 fixes, 3 reviews)
 print("ok #149")
 # #149: no screenshots when no oren2/ file changed
