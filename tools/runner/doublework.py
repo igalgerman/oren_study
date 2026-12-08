@@ -28,7 +28,7 @@ def live_session(comments, now, current_run, state_from, epoch, hours=LIVE_MIN /
     cur = current_run(comments)
     if not cur or not (cur[0].get("body") or "").startswith("Runner: started ("): return False
     if state_from([c.get("body", "") for c in cur], None)["state"] != "working": return False
-    if any((c.get("body") or "").startswith(REFUSED) for c in cur): return False
+    if any((c.get("body") or "").startswith(REFUSED) or ((c.get("body") or "").startswith("Runner:") and "back in the queue" in (c.get("body") or "")) for c in cur): return False   # #2833: a requeue comment ends the run too
     t = max((epoch(c.get("createdAt", "")) for c in cur), default=0)
     return t > 0 and now - t <= hours * 3600
 
