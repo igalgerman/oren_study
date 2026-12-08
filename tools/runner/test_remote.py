@@ -88,6 +88,12 @@ assert r.status(5, run=f, since="2026-11-26T09:00:00Z")["state"] == "working"
 f = Fake(("issue view", 0, json.dumps({"comments": [{"body": "RESULT: DONE new", "createdAt": "2026-11-26T09:30:00Z"}]})), ("pr list", 0, "[]"))
 assert r.status(5, run=f, since="2026-11-26T09:00:00Z")["state"] == "done"
 print("ok since")
+# #2959 (PR #541): a REOPENED rolling issue (the canary): an earlier run's RESULT comment is not read as this run's
+rolling = [{"body": "RESULT: DONE https://github.com/x/y/pull/1", "createdAt": "2026-11-26T08:00:00Z"},
+           {"body": "Canary run 2026-11-26 09:00: append a line", "createdAt": "2026-11-26T09:00:00Z"}]
+f = Fake(("issue view", 0, json.dumps({"comments": rolling})), ("pr list", 0, "[]"))
+assert r.status(401, run=f, since="2026-11-26T09:00:00Z")["state"] == "working", "the earlier run's RESULT must not close this run"
+print("ok reopened rolling issue")
 
 # cloud (#136): one row per open issue labelled cloud; state, last activity, PR, session, STALE after stuck_hours quiet
 assert r.STALE_MIN == int(r.CFG["stuck_hours"] * 60)
