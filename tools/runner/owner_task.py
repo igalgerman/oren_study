@@ -304,6 +304,17 @@ def follow_up_cmd(hc, issue, text):
     """A follow-up message for the running worker (the same hc send the orchestrator uses for lanes)."""
     return [hc, "send", term_name(issue), text]
 
+def move(running, new, hc, run, comment):
+    """#2916: a part of the running worker's task moved to a new issue: tell the worker to drop it, link both issues.
+    run(cmd)->rc, comment(issue, text). The worker must be told first; if hc send fails nothing is linked. -> (rc, one line)"""
+    if running == new: return 2, "refused: the two issues are the same"
+    msg = f"Drop the part that moved to #{new}: do not build it here (#{new} does it). Keep only the rest of #{running}."
+    rc = run(follow_up_cmd(hc, running, msg))
+    if rc != 0: return 2, f"hc send failed rc={rc}: the worker of #{running} was not told, nothing linked"
+    comment(running, f"Moved a part of this task (#{running}) to #{new}; the worker was told to drop it.")
+    comment(new, f"Moved here from the running owner worker of #{running}; that worker was told to drop this part.")
+    return 0, f"#{running} worker told to drop; #{running} and #{new} linked"
+
 def wait_visible(issue, ls, clock=time.time, sleep=time.sleep):
     """True when `ls()` (the text of `hc ls`) lists the worker's tab within TAB_SECONDS."""
     t0 = clock()
@@ -362,6 +373,7 @@ def start(task, quote, where=DEFAULT_WHERE, src=None, owner_id="", make_issue=No
 def main(argv=None):
     """owner_task.py start [--where local|cloud] [--no-tab] --quote Q [--via chat|slack|dot --user U --thread TS --order-thread TS --from-owner --unsure --confirmed] TASK
     owner_task.py follow-up <issue> --same-task <text> [--dry]   (#2881: only a clarification of the SAME task; new work = its own issue)
+    owner_task.py move <running-issue> <new-issue>   (#2916: the running worker drops that part; both issues linked)
     owner_task.py usage [--day|--week]   (no flag = today)"""
     import argparse
     a = list(sys.argv[1:] if argv is None else argv)
@@ -378,6 +390,12 @@ def main(argv=None):
         import runner as R
         rc = R.run(follow_up_cmd(os.environ.get("HC", "hc"), a[1], text), timeout=30)[0]
         print("sent" if rc == 0 else f"hc send failed rc={rc}"); return 0 if rc == 0 else 2
+    if a and a[0] == "move":      # #2916
+        if len(a) != 3 or not all(x.isdigit() for x in a[1:]): print("usage: owner_task.py move <running-issue> <new-issue>"); return 2
+        import runner as R
+        rc, line = move(int(a[1]), int(a[2]), os.environ.get("HC", "hc"), lambda c: R.run(c, timeout=30)[0],
+                        lambda n, t: R.gh("issue", "comment", str(n), "--body", t))
+        print(line); return rc
     if a and a[0] == "start":
         ap = argparse.ArgumentParser(prog="owner_task.py start"); ap.add_argument("task"); ap.add_argument("--where", default=DEFAULT_WHERE)
         for k in ("via", "quote", "user", "thread", "order-thread"): ap.add_argument("--" + k, default="")
