@@ -1136,6 +1136,12 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if AUTO_OK(pr, sha, d) and model_gate_cleared(pr, sha, issues): return   # #2644: and an Opus medium+ review on this head; #1910: PASS + green CI + no owner reason: no card, no approver
     if APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
     APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
+    if _approver_code(pr, sha, issues):                          # #2991: an approver run of ours is live for this head (no owner-only reason): wait for it, no card yet
+        stuck = APPROVER_STUCK(pr, sha, issues)                  # rejected / never started / never answered -> the owner's card below, with that reason
+        if not stuck:
+            raise MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True)
+        MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=APPROVER_WHY_HE[stuck])
+        raise MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
     MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
     raise MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
 
