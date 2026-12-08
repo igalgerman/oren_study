@@ -1148,6 +1148,15 @@ assert OQ.merge_state(64, [_rec("yes", T1), _rec("stop", T2)], [_q64()]) == "clo
 assert OQ.merge_state(64, [_rec("עוד לא", T1)], [_q64(**_rx("THUMBS_UP", T2))]) == "open", "#2980: a thumbs-up after 'עוד לא' opens"
 # yes_gate (irreversible tools) is no looser: a hold word or a stray reaction is never a yes
 assert not OQ.yes_in("OPEN: wait") and not OQ.yes_in("OPEN: reaction EYES")
+# #2980 review: the question card follows the same rule: a lone EYES / CONFUSED reaction is no answer, so the card stays open for the owner; thumbs-up/down marks it answered
+_own = lambda c: {"content": c, "users": {"nodes": [{"login": trust.OWNER}]}}
+_qc = lambda *rs: {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), "author": {"login": trust.OWNER}, "reactionGroups": [_own(r) for r in rs]}
+for _c in ("EYES", "CONFUSED", "HEART", "THUMBS_SIDEWAYS"):
+    assert not OQ.owner_reacted(_qc(_c)) and OQ.answered_keys([_qc(_c)]) == set() and [o["key"] for o in OQ.open_questions([_qc(_c)])] == [QK], f"#2980: a lone {_c} keeps the question open"
+for _c in ("THUMBS_UP", "THUMBS_DOWN"):
+    assert OQ.owner_reacted(_qc(_c)) and OQ.answered_keys([_qc(_c)]) == {QK} and OQ.open_questions([_qc(_c)]) == [], f"#2980: {_c} marks the question answered"
+assert OQ.answered_keys([_qc("EYES", "THUMBS_UP")]) == {QK}, "#2980: EYES next to a thumbs-up: still answered"
+assert not any(OQ.archive_plan([dict(_qc("EYES"), createdAt="2020-01-01T00:00:00Z", url="u")]))   # an unanswered (EYES-only) question never moves to the archive
 print("ok owner_q #2980 hold words and non-approving reactions")
 
 # #2895: owner questions and answers are events of the factory journal (window + key + a count, never the text)

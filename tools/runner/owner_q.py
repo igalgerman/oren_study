@@ -198,8 +198,9 @@ def body(key, window, question, tail="", gates=(), he=None):
             + (f"\n\n{mk[0]}" if mk else "") + "\n\nענה בקונסולה (או לאורקסטרטור). אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
 
 def owner_reacted(c):
-    """#800: a reaction counts only from the owner login: the reaction group must list its users and the owner must be one."""
-    return any(trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []} for g in c.get("reactionGroups") or [])
+    """#800: a reaction counts only from the owner login: the reaction group must list its users and the owner must be one.
+    #2980: and only a thumbs-up / thumbs-down is an answer (ANSWER_REACTIONS): an EYES / CONFUSED leaves the question card open, like the gate."""
+    return any(g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []} for g in c.get("reactionGroups") or [])
 
 def answered_keys(comments):
     done = set()
@@ -877,7 +878,7 @@ def archive(apply=False, gh=None, now=None):
         for c in p["comments"]:
             body = c.get("body") or ""
             if c is p["comments"][0]:
-                react = next((g.get("content") for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []}), "")
+                react = next((g.get("content") for g in c.get("reactionGroups") or [] if g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []}), "")
                 if react:
                     at = reaction_times(c).get(react)
                     body += f"\n<!-- archived-reaction:{react}{' at=' + at if at else ''} -->"   # #2965: with its time when read
