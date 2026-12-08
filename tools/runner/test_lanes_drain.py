@@ -142,3 +142,39 @@ try:
 finally:
     os.name, os.kill, subprocess.run = _saved_w
 print("ok #2982 windows alive check")
+
+# ---- #3000. a failed replacement start is logged once with the reason, and tried again by itself while a pick waits and no primary poller is live ----
+r8 = Path(tempfile.mkdtemp()); c8, p8, lg8, tries = [T0], [], [], []
+L.queue(r8, {"number": 30})
+def nap8(s):
+    c8[0] += s
+    if c8[0] == T0 + 10: L.request_restart(r8, OLD, now=c8[0]); L.queue(r8, {"number": 31})
+    if c8[0] > T0 + 3600: raise SystemExit("never exited")
+    if len(tries) >= 3 and p8: p8.pop(0)()
+def on_retire8():
+    tries.append(c8[0])
+    if len(tries) == 1: raise OSError("hc missing")                      # the first start fails with an exception
+    if len(tries) == 2: return (1, "boom")                               # the second one with a bad answer
+    L.serve(r8, lambda i: "RESULT: DONE", lambda n, r: None, pid=NEW, alive=alive, clock=lambda: c8[0], sleep=lambda s: c8.__setitem__(0, c8[0] + s), idle_s=20, start=lambda fn: fn())
+    return (0, "")
+L.serve(r8, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c8[0], sleep=nap8, start=lambda fn: p8.append(fn), on_retire=on_retire8, log=lg8.append)
+assert len(tries) == 3 and tries[1] - tries[0] >= L.RETIRE_RETRY_S, tries      # retried by itself until the replacement took the queue
+assert len(lg8) == 2 and "hc missing" in lg8[0] and "boom" in lg8[1], lg8     # one line per failed start, with the reason
+assert L.queued(r8) == [], L.queued(r8)
+print("ok #3000 retire retry + log")
+
+# ---- #3000. spawn from a retired poller opens lanes-b when `lanes` is taken: the real hc answers (rc 1, text with name_taken in any shape) ----
+for ans in ("name_taken", 'error: name_taken lanes', '{"ok": false, "error": "name_taken"}', "Error: Name Taken"):
+    calls = []
+    def _fr(cmd, _ans=ans, **k):
+        nm = cmd[cmd.index("--name") + 1]; calls.append(nm); return (1, _ans) if nm == "lanes" else (0, "started")
+    R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = True, "x", _fr, "p"
+    L.write_state(R.RUNS, os.getpid(), {7}, T0, T0, retired=True)
+    rc, out = R.spawn_lanes()
+    assert calls == ["lanes", "lanes-b"] and rc == 0, (ans, calls, rc)
+    L.clear_state(R.RUNS, os.getpid())
+R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = _saved
+# the retire hook hands back spawn_lanes' answer (lanes.serve logs the failure, tested above)
+_sl = R.spawn_lanes; R.spawn_lanes = lambda: (1, "no window")
+assert R.retire_start() == (1, "no window"); R.spawn_lanes = _sl
+print("ok #3000 lanes-b spawn")
