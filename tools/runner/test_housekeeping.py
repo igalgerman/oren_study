@@ -115,4 +115,5 @@ assert "b1" not in json.loads(W.SWEEP_SEEN.read_text(encoding="utf-8")), "remove
 rm.clear()
 assert W.sweep_tick([{**T5("run-6", "finished", "b2"), "finished_ms": (NOW - 400) * 1000}], now=NOW, hc=fake, say=lines.append) == 1
 assert rm == [("rm", "b2")], rm
+assert "b2" not in json.loads(W.SWEEP_SEEN.read_text(encoding="utf-8")), "a terminal with finished_ms is never written to sweep_seen.json"
 print("ok sweep survives reload (#492)")
