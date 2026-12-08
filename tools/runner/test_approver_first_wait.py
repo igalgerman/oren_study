@@ -1,0 +1,74 @@
+"""#3049 (fix round): a PR of the three moved kinds waits for the Opus approver and gets NO owner card, in _merge_ok_wait AND the merge_ok_sweep;
+the card comes only when the approver rejected, never started or never answered. Run: python3 tools/runner/test_approver_first_wait.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json, sys
+sys.argv.append("--dry-run")
+import runner as R, merge_ok as M
+
+H1 = "a" * 40
+PR = {"labels": [{"name": "owner-merge"}], "body": "Fixes #5", "title": "slack fix", "headRefOid": H1, "isDraft": False, "files": [], "headRefName": "lane/5",
+      "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
+def fake_gh(*a, **k):
+    if a[:2] == ("pr", "view"): return 0, json.dumps({k_: PR.get(k_) for k_ in a[a.index("--json") + 1].split(",")})
+    if a[:2] == ("pr", "checks"): return 0, json.dumps([{"name": "tests", "bucket": "pass"}])
+    if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": []})
+    return 0, ""
+R.gh = fake_gh
+R.MERGE_OK = lambda pr, head, issues: "closed"
+R.REVIEW_OK = lambda *a, **k: True
+R.AUTO_OK = lambda *a, **k: False             # the no-card rule refuses these kinds (merge_rules.approver_first_refusal)
+R.APPROVER_OK = lambda *a, **k: False
+asked, posted = [], []
+R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: asked.append(pr) or True
+M.ensure_item = lambda *a, **k: posted.append(a) or "url"
+R.MERGE_OK_POST = lambda pr, sha, issues, title, log=None, why="": posted.append((pr, why)) or "url"
+stuck = [""]
+R.APPROVER_STUCK = lambda pr, sha, issues: stuck[0]
+
+# a moved kind: the approver is asked, the wait is a model wait (no owner card)
+R.APPROVER_FIRST = lambda pr, labels, log=None: "slack-notify"
+try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
+except R.MergeOkWaiting as e: assert e.model and not e.unreadable and "approver" in str(e) and "slack-notify" in str(e), e
+assert asked == [7] and posted == [], (asked, posted)
+# the approver rejected / never started / never answered: ONE owner card with that reason
+for why in ("rejected", "not started", "no answer"):
+    posted.clear(); stuck[0] = why
+    try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
+    except R.MergeOkWaiting as e: assert not e.model, e
+    assert posted == [(7, R.APPROVER_WHY_HE[why])], (why, posted)
+# an ordinary Tier R PR (no moved kind): the owner card at once, as before
+posted.clear(); stuck[0] = ""; R.APPROVER_FIRST = lambda pr, labels, log=None: ""
+try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
+except R.MergeOkWaiting as e: assert not e.model
+assert posted == [(7, "")], posted
+
+# the sweep: no card for a moved kind while the approver works; a card once it is stuck; ordinary PRs unchanged
+def sweep_pr(head):
+    return {"number": 1690, "title": "t", "labels": [{"name": "owner-merge"}], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": head, "body": "Fixes #5",
+            "statusCheckRollup": [{"conclusion": "SUCCESS"}], "files": [{"path": "tools/runner/slack_io.py"}], "commits": [{"committedDate": "2030-01-01T00:00:00Z"}],
+            "comments": [{"body": f"review head {head[:7]}\nTEST: T0\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}]}
+cards = []
+post = lambda pr, sha, issues, title, verdict: cards.append(pr) or "url"
+nolab = lambda n: []
+assert R.merge_ok_sweep([sweep_pr(H1)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and cards == []
+stuck[0] = "rejected"
+assert R.merge_ok_sweep([sweep_pr(H1)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [1690] and cards == [1690]
+stuck[0] = ""; cards.clear()
+assert R.merge_ok_sweep([sweep_pr(H1)], post=post, issue_labels=nolab, first=lambda pr, labels: "") == [1690] and cards == [1690]
+print("ok #3049 approver-first wait: no owner card while the approver works")
+
+# the notice reads labels, and computes the kind BEFORE it writes its marker (a failed read must not lose the notice)
+import approver as A, owner_push
+sent, seen = [], []
+body = "Fixes #5"
+C = [{"body": "שינוי קטן.\napprover PR #7 head " + H1 + " APPROVE " + "0123456789abcdef", "author": {"login": "igalgerman"}}]
+R.trust.only = lambda cs: list(cs); R.MERGE_OK = lambda pr, sha, issues: "closed"
+R.gh = lambda *a, **k: (seen.append(a) or (0, json.dumps({"body": body, "comments": C, "labels": [{"name": "owner-merge"}]})))
+mark = R._approver_mark(7, H1, [5]); mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text("0123456789abcdef", encoding="utf-8")
+owner_push.send = lambda t, silent=False: sent.append(t) or True
+R._approver_files = lambda pr, log=None: (_ for _ in ()).throw(RuntimeError("read failed"))
+assert R._approver_notice(7, H1) is False and sent == [] and not mark.with_name(f"approver_notice_{H1[:12]}").exists()   # failed read: nothing lost, retried next pass
+R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/slack_io.py", "status": "modified"}], {"tools/runner/slack_io.py": "@@ -1 +1 @@\n-    text = text[:3000]\n+    text = text[:3500]\n"})
+assert R._approver_notice(7, H1) is True and len(sent) == 1 and A.KIND_HE["slack-notify"] in sent[0] and "לבטל" in sent[0], sent
+assert any("labels" in a[a.index("--json") + 1] for a in seen if "--json" in a), seen
+print("ok #3049 approver notice")

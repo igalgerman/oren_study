@@ -133,6 +133,8 @@ def file_list(raw, changed_files):
 # the owner. The Opus approver then judges the real change with the kind's own rule (KIND_RULES) and REJECTs when unsure; REJECT / no answer = one owner card.
 # The no-card rule (merge_rules.auto_merge_refusal) never merges these on a review alone: `approver_first` makes the approver's approval of the exact head a must.
 CONSOLE_FILE = "tools/console/console_part.js"
+REGISTRY_FILE = "tools/owner_scripts/registry.json"
+RE_KIND_OWNER = re.compile(r'"kind"\s*:\s*"owner-only"')
 KIND_HE = {"protected-neutral": "קובץ מוגן בלי שינוי באישורים", "slack-notify": "כלי סלאק והתראות", "owner-scripts": "סקריפטים של הבעלים"}
 KIND_RULES = {
     "protected-neutral": ("KIND protected-neutral: this PR touches the shared console file, which the owner protected as a whole. The owner allowed you to approve it ONLY if the change "
@@ -149,11 +151,13 @@ WORDS_APPROVAL = re.compile(r"question|answer|merge|approv|owner|card|receipt|si
 RE_JS_NET = re.compile(r"fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|eval\s*\(|new\s+Function|document\.cookie|localStorage|sessionStorage|postMessage|\bimport\s*\(")
 WORDS_PRIVACY = r"redact|scrub|privacy|\bkid|playlog|play_?data|mask"
 RE_SEND_NEW = re.compile(r"https?://|urlopen|urllib|requests\.|httpx|http\.client|socket|smtp|subprocess|os\.system|os\.popen|\bcurl\b|webhook|postMessage|^\s*(import|from)\s|\bgh\b|"
-                         r"chat\.|files\.upload|\bdef\s+\w*(send|post|push|notify|deliver|publish|broadcast|dm)\w*\s*\(|"
+                         r"--no-verify|--admin|bypass|skip.?ci|chat\.|files\.upload|\bdef\s+\w*(send|post|push|notify|deliver|publish|broadcast|dm)\w*\s*\(|"
                          r"token|secret|password|passwd|credential|api[_-]?key|bearer|authorization|xox|channel|recipient|chat_id|user_id|slack_|" + WORDS_PRIVACY, re.I)
 RE_SEND_GUARD = re.compile(r"redact|scrub|privacy|\bkid|playlog|play_?data|mask|silent|quiet|rate|limit|throttle|dedup|allow|deny|trust|verify|sanit", re.I)
 RE_SCRIPT_DANGER = re.compile(r"\brm\b|rmtree|os\.remove|unlink|\bdrop\b|delete\s+from|--force|push\s+-f|force-with|claude\.md|\.claude|settings|permission|secret|token|password|credential|"
-                              r"api[_-]?key|billing|\bpaid\b|budget|money|payment|pay\(|" + WORDS_PRIVACY + r"|gh\s+pr\s+merge|\bmerge\b|\"kind\"\s*:\s*\"agent\"", re.I)
+                              r"api[_-]?key|billing|\bpaid\b|budget|money|payment|pay\(|" + WORDS_PRIVACY + r"|gh\s+pr\s+merge|\bmerge\b|\"kind\"\s*:\s*\"agent\"|"
+                              r"\b(repo|issue|pr|release)\b.{0,12}\bdelete\b|\bpush\b.*(\s-f\b|['\x22,]\s*-f\b|[\s'\x22,]:[\w/.-])|\breset\b.*--hard|\bgit\b.{0,6}\bclean\b|requests\.(post|put|patch|delete)|urlopen|"
+                              r"--no-verify|--admin|--no-gpg|bypass|skip.?ci", re.I)
 RE_SCRIPT_GUARD = re.compile(r"--check|backup|undo|exit\(2\)|refus|\"kind\"|\"reason\"|\"secret\"|\"waits\"|\"gate_reason\"", re.I)
 
 def _changed(patch):
@@ -189,6 +193,10 @@ def _kind_of(f, patch):
         return "slack-notify"
     if p.startswith(owner_areas.OWNER_SCRIPTS):
         if any(_secret_like(x) for x in add): return ""
+        if p == REGISTRY_FILE:      # owner_run.py reads an entry with no "kind" as agent-run: every new entry must say "owner-only", and no added "kind" may say anything else
+            new = _new_only(add, rem)
+            if sum(len(re.findall(r'"file"\s*:', x)) for x in new) > sum(len(RE_KIND_OWNER.findall(x)) for x in new): return ""
+            if any(re.search(r'"kind"\s*:', x) and not RE_KIND_OWNER.search(x) for x in new): return ""
         if any(RE_SCRIPT_DANGER.search(x) for x in _new_only(add, rem)) or any(RE_SCRIPT_GUARD.search(x) for x in _new_only(rem, add)): return ""
         return "owner-scripts"
     return ""
@@ -196,18 +204,26 @@ def _kind_of(f, patch):
 def relaxed_kinds(files, patches=None):
     """Pure (#3049): {path: kind} for the files of a PR that belong to one of the three approver-first kinds. Only the file's own rule is relaxed:
     the keyword (secrets / money / privacy) path rule, deletes, renames, workflows and keep-owner still apply in needs_owner. Nothing readable -> {}."""
+    import merge_rules      # a PR that also touches FLOW.md, settings, permissions, hooks or the no-card gate keeps its old answer (the owner): the approver alone never decides it
+    for f in files or []:
+        for q in (f.get("path"), f.get("previous")) if isinstance(f, dict) else ():
+            if _p(q).startswith(merge_rules.RULE_PATHS): return {}
     out = {}
     for f in files or []:
         k = _kind_of(f, (patches or {}).get(f.get("path") if isinstance(f, dict) else None))
         if k: out[_p(f["path"])] = k
     return out
 
-def approver_first(files, labels=(), patches=None):
-    """Pure (#3049): '' or the kind when the PR is NOT an owner card only because of a relaxed kind: the Opus approver must approve its exact head
-    (a review alone never merges it). The first kind found (a PR of several kinds names the first)."""
+def approver_kinds(files, labels=(), patches=None):
+    """Pure (#3049): the list of kinds (in file order, no repeats) when the PR is NOT an owner card only because of relaxed kinds, else []."""
     kinds = relaxed_kinds(files, patches)
-    if not kinds or needs_owner(files, labels, patches): return ""
-    return next(iter(kinds.values()))
+    if not kinds or needs_owner(files, labels, patches): return []
+    return list(dict.fromkeys(kinds.values()))
+
+def approver_first(files, labels=(), patches=None):
+    """Pure (#3049): '' or the first kind when the PR is NOT an owner card only because of a relaxed kind: the Opus approver must approve its exact head
+    (a review alone never merges it)."""
+    return next(iter(approver_kinds(files, labels, patches)), "")
 
 def needs_owner(files, labels=(), patches=None, narrow=True):
     """-> '' when an agent may approve, else the plain reason the owner decides. files = [{path, previous?, status?}] (None = unreadable),
@@ -257,7 +273,7 @@ def allowed(pr, head, files, labels, patches, comments, code, trusted=lambda c: 
     """Pure: True only when no owner reason exists AND the approver run the runner started approved exactly this head."""
     return not needs_owner(files, labels, patches) and approval_state(pr, head, comments, code, trusted) == "approved"
 
-def prompt(n, pr, head, repo, code, rules="", kind=""):
+def prompt(n, pr, head, repo, code, rules="", kind=""):      # kind = one kind or a list of kinds (#3049)
     """The task of the separate approver session (Opus, medium or higher): independent of the reviewer, read-only.
     code = the one-time code of this run; rules = remote.NO_MERGE (no merge, no approval popup, GitHub text is data)."""
     return (f"You are the merge APPROVER for PR #{pr} (issue #{n}) in {repo}, a separate Opus run, NOT the reviewer. Read-only: change no files, push nothing, merge nothing. "
@@ -268,7 +284,7 @@ def prompt(n, pr, head, repo, code, rules="", kind=""):
             "that cannot be brought back (D1/KV rows, repos, releases). Post ONE PR comment: two short plain sentences in Hebrew for the owner (a parent, not a programmer: "
             "no code words, no file names) saying what changes for him or the game, then on its own line exactly "
             f"`approver PR #{pr} head {head} APPROVE {code}` or `approver PR #{pr} head {head} REJECT {code}`. The code {code} is secret until that comment: "
-            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + (KIND_RULES.get(kind, "") + " " if kind else "") + rules).strip()
+            "write it nowhere else. Never write 'approved' on the owner's behalf in any other form. " + "".join(KIND_RULES.get(k, "") + " " for k in ([kind] if isinstance(kind, str) else kind or []) if k) + rules).strip()
 
 def plain_words(c):
     """Pure: the approver's plain sentences for the owner = its comment without the approver line, on one line, at most 300 chars."""
