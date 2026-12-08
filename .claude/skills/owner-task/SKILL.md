@@ -9,3 +9,4 @@ Run the ONE command (same code path as the inspector):
 - The quote is required (refused without it, #608). Dot relay: add `--via dot --from-owner --user <verified id> --thread <ts> --order-thread <ts>`; unsure = ask the owner first, then `--unsure --confirmed`.
 - Print its one line (tab name or cloud link) to the owner. No cap on count; the governor only warns.
 - Usage: `python3 tools/runner/owner_task.py usage [--day|--week]`.
+- Follow-up (#2881): `python3 tools/runner/owner_task.py follow-up <issue> --same-task '<text>'`, only to clarify the SAME task. New work, even a small add-on, gets its own issue (`start`). Piling new work on a running worker led to two builds of one change.
