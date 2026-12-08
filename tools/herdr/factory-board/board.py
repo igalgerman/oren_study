@@ -97,10 +97,15 @@ def _lanes(runs, now, alive=None, windows=None):
     if f is None and not locks: return None
     return {"issues": sorted(set((f or {}).get("issues") or []) | locks)}
 
+def _prev(ts, now):
+    """#2967: the count of the 24 h before the last 24 h, or None when the list does not reach back that far (missing history is unknown, never 0)."""
+    if not ts or min(ts) > now - 172800: return None
+    return sum(1 for t in ts if now - 172800 <= t < now - 86400)
+
 def _ci_state(d):
     """#1327: main_ci.json `state` as ghcache.main_ci_of writes it: SUCCESS -> pass, FAILURE / ERROR -> fail; PENDING, "", anything else -> None."""
     st = (d or {}).get("state")
-    return "pass" if st == "SUCCESS" else "fail" if st in ("FAILURE", "ERROR") else None
+    return "pass" if st == "SUCCESS" else "fail" if st in ("FAILURE", "ERROR") else "running" if st in ("PENDING", "EXPECTED") else None   # #2967: checks still running is said, not n/a
 
 def _plabel(issue):
     for l in issue.get("labels") or []:
@@ -673,7 +678,7 @@ def build(runs, now=None, alive=None, windows=None):
     prs = merged = gh_merged = open_prs = issues_closed = None
     if gh is not None:
         cl = [t for t in (_epoch(i.get("closedAt")) for i in gh.get("closed") or [] if isinstance(i, dict)) if t]   # #2862: issues closed in the last 24 h and the 24 h before
-        issues_closed = {"last24": sum(1 for t in cl if now - 86400 <= t <= now), "prev24": sum(1 for t in cl if now - 172800 <= t < now - 86400)}
+        issues_closed = {"last24": sum(1 for t in cl if now - 86400 <= t <= now), "prev24": _prev(cl, now)}
         allp = gh.get("prs") or []
         prs = [{"n": p.get("number"), "why": pr_why(p), "title": str(p.get("title") or ""), "url": _url(p, base, "pull", p.get("number"))} for p in allp if str(p.get("state", "")).upper() == "OPEN"]
         ts = sorted(t for t in (_epoch(p.get("mergedAt")) for p in allp) if t)
@@ -687,7 +692,7 @@ def build(runs, now=None, alive=None, windows=None):
         local = max((e["ts"] for e in _jsonl(Path(runs) / "stats.jsonl") if e.get("event") == "merged" and isinstance(e.get("ts"), (int, float)) and e["ts"] <= now), default=None)
         ages = [a for a in (read - ts[-1] if ts else None, None if local is None else now - local) if a is not None]
         merged = {"last_age_s": max(0, int(min(ages))) if ages else None,
-                  "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": sum(1 for t in ts if now - 172800 <= t < now - 86400)}
+                  "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": _prev(ts, now)}
     usage = _src(runs, "usage.json", now, "at")
     insp = _src(runs, "inspector_mod.json", now, "at", LOOP_STALE_S)
     ci = _src(runs, "main_ci.json", now, "at", LOOP_STALE_S)
@@ -740,7 +745,7 @@ def build(runs, now=None, alive=None, windows=None):
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
-            "owner_q": oq if isinstance(oq, int) else None,
+            "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
             "alarms": alarms, "split_check": split,
             "gh_pct": gh_pct,
