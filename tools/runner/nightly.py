@@ -150,6 +150,20 @@ def replace_section(text, heading, body):
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     return "".join(lines[:start]) + new + ("\n" + "".join(lines[end:]) if end < len(lines) else "")
 
+CUT_MARK = "[cut: over cap]"
+
+def fit_section(text, heading, body, cap):
+    """#2884 pure: replace_section, but when the file would pass `cap` characters, cut only the body: whole sentences + CUT_MARK."""
+    out = replace_section(text, heading, body)
+    if len(out) <= cap: return out
+    body = body.strip()
+    room = cap - len(replace_section(text, heading, "")) - len(CUT_MARK) - 2
+    cut = body[:max(room, 0)]
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", cut)]
+    cut = body[:ends[-1]] if ends else ""
+    out = replace_section(text, heading, (cut + " " + CUT_MARK).strip())
+    return out if len(out) <= cap else replace_section(text, heading, CUT_MARK)
+
 def retro_due(now_struct, hour, last_day):
     """Pure: once per day, at or after retro_hour; hour 0 = off."""
     return hour > 0 and now_struct.tm_hour >= hour and time.strftime("%Y-%m-%d", now_struct) != last_day
@@ -305,13 +319,16 @@ def write_inspector_handoff(text, log):
         p.write_text(replace_section(_read(p), INSPECTOR_HEADING, text), encoding="utf-8", newline="\n"); log(f"handoff: {p} UPDATE refreshed")
     except OSError as e: log(f"handoff: could not write {p}: {e!r}")
 
+def ORCH_CAP():
+    import startup; return dict(startup.CAPS["orchestrator"])["ORCHESTRATOR.md"]      # #2884: the cap lives only in startup.py
+
 def orchestrator_handoff_pr(text, date, log):
     """ORCHESTRATOR.md handoff section through a PR (GitHub REST, no local checkout touched, never a direct push to main)."""
     api, branch = f"repos/{R.REPO}", f"nightly/handoff-{date}"
     rc, out = gh("api", f"{api}/contents/ORCHESTRATOR.md?ref={R.BRANCH}")
     if rc: log(f"handoff: could not read ORCHESTRATOR.md: {out[:120]}"); return None
     f = json.loads(out); old = base64.b64decode(f["content"]).decode("utf-8")
-    new = replace_section(old, ORCH_HEADING, text)
+    new = fit_section(old, ORCH_HEADING, text, ORCH_CAP())
     if new == old: log("handoff: ORCHESTRATOR.md unchanged"); return None
     rc, out = gh("api", f"{api}/git/ref/heads/{R.BRANCH}")
     if rc: log(f"handoff: no {R.BRANCH} sha: {out[:120]}"); return None
