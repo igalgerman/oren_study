@@ -13,6 +13,7 @@ from pathlib import Path
 
 IDLE_S = 300
 STEP_S = 10
+RETIRE_RETRY_S = 60               # #3000: a retired poller with a queued pick and no live primary poller tries the replacement start again this often
 DRAIN_MAX_S = 180                 # #2878: a poller asked to restart takes no new pick for at most this long; then it retires and a poller on the new code takes the queue
 MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a half-reloaded code base throws
 
@@ -149,7 +150,7 @@ def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
     sleep(s - clock() % s or s)
 
-def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None):
+def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None, log=None):
     """The poller loop. process(issue) -> result text (runs the whole cloud lane); done(n, result) logs it and starts a pass.
     start(fn) runs fn in the background (a thread; tests run it inline). -> number of lanes served.
     #2878: asked to restart, it drains (no new pick) for DRAIN_MAX_S; with a pick still queued after that it RETIRES: its state moves to lanes.<pid>.json,
@@ -161,6 +162,20 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     began = clock()
     lock = threading.Lock()
     retried, retired = set(), [False]
+    last_try, last_ans = [None], [None]
+    def try_retire():
+        """#3000: start the replacement poller; a failure (exception or a bad answer) writes ONE line with the reason to log."""
+        last_try[0], last_ans[0] = clock(), None
+        why = ""
+        try:
+            res = on_retire()
+            rc, out = (res + ("",))[:2] if isinstance(res, tuple) and res else (0, "")
+            if rc and "name_taken" not in str(out).lower().replace(" ", "_"): why = f"rc {rc}: {str(out).strip()[:200]}"
+            else: last_ans[0] = f"rc {rc}: {str(out).strip()[:100]}"      # answered fine: if no poller is live later, the retry says so
+        except Exception as e: why = f"{e!r}"[:200]
+        if why and log:
+            try: log(f"lanes: poller {pid} retired, replacement poller NOT started ({why}); retrying in {RETIRE_RETRY_S} s")
+            except Exception: pass
     def save(): write_state(runs, pid, set(running), clock(), began, retired[0])
     def lane(issue):
         n = int(issue["number"])
@@ -182,9 +197,12 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             info = restart_info(runs)
             if info and clock() - info[1] >= DRAIN_MAX_S:
                 retired[0] = True; save()
-                if on_retire:
-                    try: on_retire()
-                    except Exception: pass
+                if on_retire: try_retire()
+        elif retired[0] and on_retire and queued(runs) and not primary_alive(runs, alive) and last_try[0] is not None and clock() - last_try[0] >= RETIRE_RETRY_S:
+            if last_ans[0] is not None and log:                     # #3000: the start answered ok but no poller came up: one line per retry
+                try: log(f"lanes: poller {pid}: previous replacement start answered {last_ans[0]} but no primary poller is live after {RETIRE_RETRY_S} s; retrying")
+                except Exception: pass
+            try_retire()                                            # #3000: nobody took the queue: try the start again
         others = running_of(runs, alive, exclude=pid)               # #2878: an issue another (retired) poller still runs is never started a second time
         for issue in ([] if draining else queued(runs)):
             n = int(issue["number"])

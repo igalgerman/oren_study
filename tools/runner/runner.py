@@ -5386,7 +5386,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=spawn_lanes)    # #2878: a drain over its limit hands the queue to a poller on the new code
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5492,8 +5492,12 @@ def spawn_lanes():
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
         rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
-        if not rc or "name_taken" not in (out or "") or i >= 1: return rc, out
+        if not rc or "name_taken" not in (out or "").lower().replace(" ", "_") or i >= 1: return rc, out    # #3000: any case / spacing of the hc answer
     return rc, out
+
+def retire_start():
+    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason."""
+    return spawn_lanes()
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""
