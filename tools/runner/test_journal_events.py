@@ -180,6 +180,7 @@ check(not bad, "every runner hold passes its reason: %r" % bad)
 import lane_count as L
 issues = [{"number": 7200, "labels": ["in-progress", "cloud"]}, {"number": 7201, "labels": ["in-progress"]}]
 (RUNS / "governor.json").write_text(json.dumps(gov(time.time())), encoding="utf-8")
+(RUNS / "7200").mkdir(exist_ok=True); (RUNS / "7200" / "where").write_text("remote", encoding="utf-8")  # #2961: cloud = the run record, not a label
 (RUNS / "lane_count.json").unlink() if (RUNS / "lane_count.json").exists() else None
 L.tick(time.time(), issues, RUNS, lambda *a: None, lambda *a: None)
 wv = E.workers_view(RUNS, time.time())
