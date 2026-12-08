@@ -21,7 +21,7 @@ W.bg_step("slow_x", lambda: calls.append(2)); time.sleep(0.3)
 assert calls == [1, 2], calls
 
 # 2. the known slow steps are the background ones
-assert {"todo_tick", "sos_tick", "check_lanes"} <= set(W.BG_STEPS), W.BG_STEPS
+assert "check_lanes" in W.BG_STEPS, W.BG_STEPS
 
 # 3. step times are recorded; the slowest come back in order
 W._times.clear(); W._times.update({"a": 5.0, "b": 90.0, "c": 30.0, "d": 1.0})
@@ -50,9 +50,35 @@ t0 = time.time(); W.run_tail(); time.sleep(0.5)
 assert time.time() - t0 < 1.5 and sorted(ran) == sorted(names), (sorted(set(names) - set(ran)))
 
 # 7. #2803: every step has a time budget (step_budget.json, like d1_budget.json); a step over it is named
-b = json.loads((os.path.join(os.path.dirname(os.path.abspath(__file__)), "step_budget.json") and open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "step_budget.json")).read()))
+b = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "step_budget.json")))
 assert 0 < b["default_s"] <= 30 and isinstance(b.get("steps"), dict)
 assert W.budget_of("no_such_step") == b["default_s"]
 W._times.clear(); W._times.update({"x1": b["default_s"] + 50, "x2": 1.0})
 assert W.over_budget() == [("x1", b["default_s"] + 50)], W.over_budget()
+# 8. #2803 review: a group whose TOTAL passes STEP_LIMIT_S is not abandoned (plain thread, only the inner steps are limited)
+import importlib; importlib.reload(W); W.log = logs2 = []; W._bg.clear(); W._abandoned.clear()
+W.STEP_LIMIT_S = 1; W.TAIL_GROUPS = None
+W._tail_steps = lambda: [("s%d" % i, lambda: time.sleep(0.4)) for i in range(5)]   # 5 x 0.4 s = 2 s > the 1 s limit
+t0 = time.time(); W.run_tail(); assert time.time() - t0 < 1
+W.join_bg(); assert not [l for l in logs2 if "abandoned" in l or "hung" in l], logs2
+assert all(("s%d" % i) in W._times for i in range(5)) and not any(k.startswith("tail_") for k in W._times), W._times
+
+# 9. #2803 review: two groups alarm at once, no alert is lost from alerts.json
+import alerts
+seen = []
+orig_raise = alerts.raise_alarm
+def slow_raise(rule, subject, text, info, tell=None, every=None):
+    n = len(seen); time.sleep(0.05); seen.append(rule); assert len(seen) == n + 1, "two alarms ran at the same time"   # the lock serialises them
+    return "ok"
+alerts.raise_alarm = slow_raise
+W.log = lambda m: None
+ths = [threading.Thread(target=W.alarm, args=("r%d" % i, "", "text%d" % i)) for i in range(8)]
+[t.start() for t in ths]; [t.join(10) for t in ths]
+assert sorted(seen) == sorted("r%d" % i for i in range(8)), seen
+alerts.raise_alarm = orig_raise
+
+# 10. over-budget steps are named in the loop-slow alarm
+got = []; W.alarm = lambda rule, subject, text, **k: got.append(text)
+W._times.clear(); W._times["slowpoke"] = 99.0; W.loop_alarm(200)
+assert "over budget: slowpoke 99 s" in got[0], got
 print("OK")

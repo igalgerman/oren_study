@@ -96,7 +96,12 @@ def _send_to(who, text):
     rc = R.hc("send", who, text, timeout=30)[0]
     if rc != 0: raise OSError(f"hc send {who} failed ({rc})")
 
+_alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
+
 def tell(text):
+    with _alarm_lock: return _tell(text)
+
+def _tell(text):
     """#1216: urgent notes go at once, the rest are batched into one message per orch_notes_minutes (notes.py)."""
     import notes
     rc = notes.note(text, _send_orch)
@@ -110,6 +115,9 @@ def tell(text):
 def alarm(rule, subject, text, info=False, every=None):
     """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
     live -> tell, else Hebrew owner push + inspector, see alerts.py)."""
+    with _alarm_lock: return _alarm_send(rule, subject, text, info, every)
+
+def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
     out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
@@ -1136,7 +1144,7 @@ STEP_SLOW_S = 5
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("todo_tick", "sos_tick", "check_lanes"))
+BG_STEPS = frozenset(("check_lanes",))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
@@ -1214,8 +1222,12 @@ def _bg_alive(name):
 
 def bg_step(name, fn, *a, **k):
     """#2803: start step(name, fn) in its own thread and return at once; a run still going is not started again."""
+    return bg_run(name, step, name, fn, *a, **k)
+
+def bg_run(name, fn, *a, **k):
+    """#2803: start fn in a plain daemon thread (no step() wrapper: no step limit, no hung exit) guarded by _bg."""
     if _bg_alive(name): return None
-    t = threading.Thread(target=step, args=(name, fn) + a, kwargs=k, name=f"tick-bg-{name}", daemon=True)
+    t = threading.Thread(target=fn, args=a, kwargs=k, name=f"tick-bg-{name}", daemon=True)
     _bg[name] = t; t.start()
     return None
 
@@ -1230,7 +1242,8 @@ def loop_alarm(seconds):
     """#2803: a main loop over LOOP_LIMIT_S alarms (hourly at most) and names the slowest steps."""
     if seconds <= LOOP_LIMIT_S: return None
     top = ", ".join(f"{n} {v:.0f} s" for n, v in slowest(3))
-    return alarm("loop-slow", "", f"WATCHDOG (#2803): one loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}", info=True, every=60)
+    ob = ", ".join(f"{n} {v:.0f} s (budget {budget_of(n)} s)" for n, v in over_budget()[:3])
+    return alarm("loop-slow", "", f"WATCHDOG (#2803): one loop took {seconds:.0f} s (limit {LOOP_LIMIT_S} s); slowest steps: {top}" + (f"; over budget: {ob}" if ob else ""), info=True, every=60)
 
 def _step_failed(name, e, now):
     """#445: a failed step is logged once per error text per hour. -> None"""
@@ -2431,7 +2444,7 @@ def _run_group(i):
 
 def run_tail():
     """#2803: start each tail group in its own thread (a group still running is not started again); the main loop does not wait."""
-    for i in range(TAIL_N): bg_step(f"tail_{i}", _run_group, i)
+    for i in range(TAIL_N): bg_run(f"tail_{i}", _run_group, i)   # plain threads: only the inner steps have limits
 
 # #2803: per-step time budget (step_budget.json, checked in CI by test_loop_time.py)
 try: _BUDGET = json.loads((Path(__file__).parent / "step_budget.json").read_text(encoding="utf-8"))
