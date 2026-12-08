@@ -15,6 +15,8 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             It uses existing scheduler data ONLY: the order, blockers and ETA of the dashboard model (`plan` of console_now's saved model, the same eta_plan the tabs
             'עכשיו' / 'משימות' use), the nightly retro hour (config.toml), the lanes override and the freeze flag. Each ETA says where it comes from and when it was
             last updated (`source`, `updated_at`); an ETA the scheduler does not have is None with its reason (`why`), never a guess.
+  items     #2782 cached title / state / labels / last-updated of the issues and PRs the events name (journal_items.py, copied once per tick from the existing gh_cache snapshot: no gh call).
+            The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
 from pathlib import Path
@@ -22,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import factory_journal as J
 import journal_events as JE
+import journal_items as JI
 
 PROJECT = "journal"
 PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
@@ -135,7 +138,8 @@ def build(runs, now, model, model_at, windows):
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
-            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows)}
+            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
+            "items": JI.lookup(runs, now)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
@@ -143,12 +147,13 @@ def payload(repo, state):
     """-> {"project", "repo", "state"}, cut to MAX_BYTES: the oldest ROUTINE events go first (down to 10), then the last forecast rows (down to 3), then the rest of the routine events,
     then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones). store.routine_from follows the cut."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
-    s["store"] = dict(s["store"])
+    s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
     def drop_routine():
         for i, e in enumerate(s["events"]):
             if not _is_incident({"event": e["e"]}): s["events"].pop(i); return True
         return False
     def routine_n(): return sum(1 for e in s["events"] if not e["e"].startswith("incident_"))
+    while _size(s) > MAX_BYTES and s["items"]["list"]: s["items"]["list"].pop()          # #2782 cached item info goes first: the events are the journal
     while _size(s) > MAX_BYTES and (routine_n() > 10 or len(fc["items"]) > 3 or s["events"]):
         if routine_n() > 10: drop_routine()
         elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
@@ -162,6 +167,9 @@ def _digest(s):
     """What counts as a change: not the clock or the ages (they move every minute)."""
     d = json.loads(json.dumps(s)); d.pop("at", None); d["store"].pop("newest_age_s", None); d["workers"].pop("age_s", None)
     for v in d["lanes"].values(): v.pop("age_s", None)
+    if isinstance(d.get("items"), dict):                       # #2782 a new refresh time alone is not a change (a changed title, state, label or fresh/stale is)
+        d["items"].pop("at", None)
+        for i in d["items"]["list"]: i.pop("r", None)
     return hashlib.sha1(json.dumps(d, sort_keys=True).encode()).hexdigest()
 
 # ---------- the watchdog tick ----------
@@ -198,6 +206,8 @@ def tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at=None, wi
     try:
         runs = Path(runs or J.runs_dir())
         if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
+        try: JI.refresh(runs, now)                              # #2782 one local copy out of the existing gh_cache snapshot (no gh call)
+        except Exception as e: CM.log(f"journal: items not refreshed: {type(e).__name__}: {e}")
         try:
             import scrub; scrub.require()                       # #876: no names list, nothing leaves
         except RuntimeError as e:

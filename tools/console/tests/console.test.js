@@ -200,6 +200,16 @@ function fakeD1() {
       await sel('writer', ''); await p.evaluate(() => { jf.writer = ''; draw(); });
       ok('#2761 journal tab: still read only after an add (no input or button for adding)', (await p.locator('.ev input, .ev button, #jfc input, #jfc button, #jfc textarea, #app form').count()) === 0); }
     // stale and unknown are shown as such
+    // #2782 cached item info: the row's task shows title, state and labels from the pushed row; stale says when it was refreshed; missing says unknown (never a GitHub request from the page)
+    { const gh = []; p.on('request', r => { if (/github\.com/.test(r.url())) gh.push(r.url()); });
+      await put(FX); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+      const it = p.locator('#app [data-item=stale]').first(), t = await p.locator('#app').textContent();
+      ok('#2782 journal tab: a row of task 77 shows its cached title, state and label', /Pack task seventy seven/.test(t) && /משימה פתוח/.test(t) && await it.count() === 1 && /pack/.test(await it.textContent()));
+      ok('#2782 journal tab: a stale cached item says it is old and when it was refreshed', /ישן: רוענן לפני/.test(await it.textContent()));
+      await put({ ...FX, items: { at: null, list: [{ n: 77, f: 'missing' }] } }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
+      ok('#2782 journal tab: a missing cached item says unknown and that no refresh happened yet, never an invented title', await p.locator('#app [data-item=missing]').count() >= 1 && !/Pack task seventy seven/.test(await p.locator('#app').textContent()) && /עוד לא היה/.test(await p.locator('#app [data-item=missing]').first().textContent()));
+      ok('#2782 journal tab: no request to GitHub for any item', gh.length === 0, gh.join());
+      await put(FX); }
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 45 * 6e4); await open();
     ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
     const RF = Math.floor(nowS) - 5 * 3600;
