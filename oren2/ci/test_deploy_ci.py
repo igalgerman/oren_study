@@ -376,6 +376,19 @@ test_tour_voice_check_waits_for_slow_clips()
 print('ok tour voice-question waits (#1540)')
 
 
+def test_tour_sound_button_waits_for_the_fade():
+    """#3020: the music-off step waits for the fade (slow runner), and music that keeps playing (gain stays high) still fails."""
+    import os
+    src = open(os.path.join(os.path.dirname(__file__), 'tour.js'), encoding='utf-8').read()
+    v = src[src.index("check('sound-button'"):src.index("check('story'")]
+    assert "null, 30000)) return 'music did not stop" in v
+    assert 'gain.value < 0.005, null, 30000)' in v   # the fade has 30 s, not the default 10 s
+
+
+test_tour_sound_button_waits_for_the_fade()
+print('ok tour sound-button waits for the fade (#3020)')
+
+
 # ---- #1682: pr-N branch previews use their OWN database + KV, never the live family save / play log ----
 BR = dict(env, DEPLOY_BRANCH="pr-5", PAGES_PROJECT="oren-game")          # a branch preview of the production Pages project (no PREVIEW=1)
 assert d.branch_mode(BR) and not d.branch_mode(dict(BR, DEPLOY_BRANCH="main")) and not d.branch_mode(dict(BR, DEPLOY_BRANCH="")) \
