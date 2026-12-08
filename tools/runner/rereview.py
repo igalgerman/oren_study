@@ -21,6 +21,10 @@ def narrow(model_sha, red):
     """The round-1 points that narrow a re-review: only when a REAL model review of a recorded head exists. After a pre-check bounce (no model ran) -> '' = the first real review is full."""
     return red if model_sha else ""
 
+def track(model_sha, model_red, ran, sha, points):
+    """#2901: the (head, points) of the last REAL model review. A pre-check bounce (ran = {}) changes nothing, so its text never becomes the points a later review is narrowed to."""
+    return (sha, points) if ran else (model_sha, model_red)
+
 def git_delta(git, old, new, main_ref, cap=60000):
     """The runner reads the delta for EVERY route (the credit lane may not run gh or git): the branch's own commits since `old`, a merge of main only by its
     hand edits (`git log -p --remerge-diff old..new --not main`), without the built files. -> text, or None = not safely readable (history rewritten, error, empty, over cap)."""
