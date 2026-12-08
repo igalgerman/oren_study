@@ -1574,9 +1574,17 @@ def waiting_reviews(prs, now, tier_r=frozenset()):
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
 
+MERGE_OK_SWEEP_GAP_S = 300      # #2959 (PR #545): the open-PR read of the sweep runs at most this often, not every tick
+_sweep_last = [0.0]
+def sweep_due(last, now, gap=MERGE_OK_SWEEP_GAP_S):
+    """Pure: True when the merge-OK sweep may read the open PRs again."""
+    return now - last >= gap
+
 def merge_ok_sweep_tick():
     """#1769: a Tier R PR whose head moved has no lane hold any more: post its merge-OK card from here (once per head, ensure_item de-dups)."""
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
+    if not sweep_due(_sweep_last[0], time.time()): return
+    _sweep_last[0] = time.time()
     rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
     if rc: return
     for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
