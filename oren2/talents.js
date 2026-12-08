@@ -1487,7 +1487,7 @@ function pillSay(left){return left.min===1?'נִשְׁאֲרָה לְךָ דַּ
 function pill(left){const hud=$('#hud');if(!hud)return;if(!pillEl){pillEl=h('button','tpill','');pillEl.onclick=()=>{const l2=T.limLeft();if(l2){sfx.pop(1);O.say(T.spk(pillSay(l2)));}};const g=$('#gemc');if(g)g.before(pillEl);else hud.appendChild(pillEl);}
   const show=left&&(left.min>0||grace)&&!O.isParentPlay&&$('#sPar').hidden;pillEl.hidden=!show;document.body.classList.toggle('haspill',!!show);if(!show)return;const tx=pillText(left);if(pillEl.textContent!==tx)pillEl.textContent=tx;pillEl.classList.toggle('low',left.min<=5);}
 O.on('screen',()=>setTimeout(()=>pill(T.limLeft()),0));O.on('synced',()=>limCheck());
-setInterval(()=>{limCheck();const left=T.limLeft();/* a limit is active or locked: look for the parent's change often (#45) */
+setInterval(()=>{if(O.paResumeNow)O.paResumeNow();/* #2840 a timed pause that is over ends here, on the kid's device */limCheck();const left=T.limLeft();/* a limit is active or locked: look for the parent's change often (#45) */
   if(O.family&&(lockEl||left)&&Date.now()-lastPull>(window.__pullGap!=null?window.__pullGap:lockEl?5000:20000)){lastPull=Date.now();O.famPull&&O.famPull();}},2000);
 T.limCheck=limCheck;
 /* --- voice --- *//* --- voice --- */

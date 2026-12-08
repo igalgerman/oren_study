@@ -195,6 +195,7 @@ STATE_FILES = {
     "gitid_alarm.json": lambda: m("gitid").alarm("remote: GH007 email privacy", RUNS, lambda *a: None, now=NOW),
     "disk.json": lambda: m("diskwatch").stop_lanes_now(RUNS / "disk.json"),
     "act.json": lambda: m("health_act").load_act(RUNS),
+    "actions_health.json": lambda: m("actions_health").wait_reason("none", NOW, RUNS),
     "ai_governor.json": lambda: m("ai_governor")._load("ai_governor.json", None),
     "ai_governor_hist.json": lambda: m("ai_governor")._load("ai_governor_hist.json", []),
     "ai_governor_state.json": lambda: m("ai_governor")._load("ai_governor_state.json", {}),
@@ -266,6 +267,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl")
+_other("config: per-step time budget in seconds (read-only, committed)", "step_budget.json")
 _other("lock or heartbeat file: its content is not read",
        "credit_cap.lock events.lock journal_state.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")
 _other("static config or data shipped in the repo, not runner state",

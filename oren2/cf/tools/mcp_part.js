@@ -8,9 +8,10 @@
    revoke = set the Pages variable MCP_TEST_OFF=1 and redeploy (owner script tools/owner_scripts/2799_mcp_test_access.py): both are then refused. Every TEST call, refused ones too, is one dot_audit row (route test:<tool>|test:other|test:profile, never params).
    #2806 the general route: on the TEST profile the Dot may also run every reversible catalog action with NO code: change_plan (drop/off/know only: the ops with an exact device undo), next_by_topic, skip_now, grant_time,
    and undo_action (exact undo by receipt id). send_message / send_reminder there only SHOW the exact text ({state:'needs_yes',shown}) until the call carries confirm:'yes' (the owner's yes to the shown text; still no code).
-   next_by_topic / skip_now / grant_time / undo_action exist ONLY on the TEST profile (refused on the family route and not in its tools/list). Same switch MCP_TEST_OFF, same audit rows.
+   #2840 pause_timed (1-240 min): like pause_today plus set.lim.resume_at (ms); the kid's device puts the earlier limit back at that time by itself (core.html paResume) and bumps setT.
+   next_by_topic / skip_now / grant_time / pause_timed / undo_action exist ONLY on the TEST profile (refused on the family route and not in its tools/list). Same switch MCP_TEST_OFF, same audit rows.
    Limits per token: MCP_RATE calls/minute (60), MCP_WRITES writes/hour (60); counters live in the worker instance. */
-const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_TEST_FAM='7e577e577e577e577e577e577e577e57',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'],MCP_TOPICS=['math','readg','explore','create','calm'],MCP_TEST_PLAN=['drop','off','know'],MCP_TEST_ONLY=['next_by_topic','skip_now','grant_time','undo_action'],MCP_TEST_TOOLS=['pause_today','resume_today','change_plan','send_message','send_reminder',...MCP_TEST_ONLY];
+const MCP_FAM='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',MCP_TEST_FAM='7e577e577e577e577e577e577e577e57',MCP_MAXMSG=120,MCP_PLAN=['drop','add','up','down','off','know','reset','new'],MCP_REM=['water','toilet','eat'],MCP_TOPICS=['math','readg','explore','create','calm'],MCP_TEST_PLAN=['drop','off','know'],MCP_TEST_ONLY=['next_by_topic','skip_now','grant_time','pause_timed','undo_action'],MCP_TEST_TOOLS=['pause_today','pause_timed','resume_today','change_plan','send_message','send_reminder',...MCP_TEST_ONLY];
 const mcpCnt=new Map();
 function mcpHit(k,lim){const now=Date.now();for(const [a,v] of mcpCnt)if(v.e<now)mcpCnt.delete(a);const v=mcpCnt.get(k)||{n:0,e:0};if(!v.e)v.e=now+(k.startsWith('w')?36e5:6e4);v.n++;mcpCnt.set(k,v);return v.n<=lim;}
 const mcpR=(id,result)=>J({jsonrpc:'2.0',id:id==null?null:id,result});
@@ -72,16 +73,21 @@ async function mcpWrite(name,a,env,tokH,fid=MCP_FAM){if(!mcpHit('w'+tokH,+env.MC
   const id=typeof a.id==='string'?a.id:'',rc=set.rcpt&&typeof set.rcpt==='object'?set.rcpt:{},r=rc[id];if(!r||!/^[\w.:-]{1,40}$/.test(id))return mcpT('no such receipt',1);
   if(r.un)return mcpT('already undone',1);if(r.s==='sent')return mcpT('not applied yet: the device has not taken it',1);if(r.s==='failed')return mcpT('nothing to undo: it did not happen on the device',1);
   const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};let ex={u:id};
-  if(r.a==='pause_today'){const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;if(!pv)return mcpT('nothing to undo: the pause is no longer open',1);l.today=pv.v;delete set.mcpPrev;ex.k='pause';}
+  if(r.a==='pause_today'||r.a==='pause_timed'){const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;if(!pv)return mcpT('nothing to undo: the pause is no longer open',1);l.today=pv.v;delete set.mcpPrev;delete l.resume_at;ex.k='pause';}
   else if(r.a==='grant_time'){const u=set.mcpUndo&&set.mcpUndo[id];if(!u)return mcpT('nothing to put back',1);l.today=u.v;delete set.mcpUndo[id];ex.k='lim';ex.g=r.g;}
   else if(r.a==='change_plan'||r.a==='next_by_topic'||r.a==='skip_now'){const c={i:now.toString(36)+Math.random().toString(36).slice(2,6),k:'undo',a:r.c,d:day,t:now,to:'kid',by:'ai'};mcpPc(set,c);ex.k='pc';ex.c=r.c;ex.cu=c.i;}
   else return mcpT('this action cannot be undone',1);
   r.un=now;note='undo '+r.a;rcptId=mcpRcpt(set,name,now,ex);}
+ else if(name==='pause_timed'){const m=a.minutes,day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
+  if(!Number.isInteger(m)||m<1||m>240)return mcpT('minutes must be a whole number 1-240',1);
+  /* #2840 the earlier limit is kept ONCE in set.mcpPrev (like pause_today: a second pause keeps the value from before the first); resume_at is when the device puts it back */
+  const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;
+  if(!pv)set.mcpPrev={d:day,v:l.today===undefined?null:l.today};l.today={d:day,min:Math.floor((+((s.time||{})[day])||0)/60)};l.resume_at=now+m*6e4;note=m+' min';rcptId=mcpRcpt(set,name,now,{ra:l.resume_at});}
  else if(name==='pause_today'||name==='resume_today'){const day=evDay(now,await mcpTz(env)),l=set.lim=(set.lim&&typeof set.lim==='object')?set.lim:{daily:0,bed:0,today:null};
   /* #2330 resume puts back the EXACT value that was there before the first pause of today (kept in set.mcpPrev), once; no pause of today to undo = an error, nothing changes */
   const pv=set.mcpPrev&&typeof set.mcpPrev==='object'&&set.mcpPrev.d===day?set.mcpPrev:null;
-  if(name==='pause_today'){if(!pv)set.mcpPrev={d:day,v:l.today===undefined?null:l.today};l.today={d:day,min:Math.floor((+((s.time||{})[day])||0)/60)};}
-  else{if(!pv)return mcpT('nothing to resume: no pause_today of today to undo',1);l.today=pv.v;delete set.mcpPrev;}
+  if(name==='pause_today'){if(!pv)set.mcpPrev={d:day,v:l.today===undefined?null:l.today};l.today={d:day,min:Math.floor((+((s.time||{})[day])||0)/60)};delete l.resume_at;}
+  else{if(!pv)return mcpT('nothing to resume: no pause_today of today to undo',1);l.today=pv.v;delete set.mcpPrev;delete l.resume_at;}
   /* #2619 receipt, step 1 of 3: 'sent' (the device later adds seen, applied; core.html paRcpt). The parent sees id and state only */
   const rid=now.toString(36)+Math.random().toString(36).slice(2,6),rc=set.rcpt=(set.rcpt&&typeof set.rcpt==='object')?set.rcpt:{};rc[rid]={id:rid,a:name,s:'sent',t:now};Object.keys(rc).sort((x,y)=>rc[x].t-rc[y].t).slice(0,-20).forEach(k=>delete rc[k]);rcptId=rid;}
  else return null;

@@ -13,6 +13,7 @@ from pathlib import Path
 
 IDLE_S = 300
 STEP_S = 10
+DRAIN_MAX_S = 180                 # #2878: a poller asked to restart takes no new pick for at most this long; then it retires and a poller on the new code takes the queue
 MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a half-reloaded code base throws
 
 def _q(runs): return Path(runs) / "lanes"
@@ -34,28 +35,62 @@ def queued(runs):
 def take(runs, n):
     (_q(runs) / f"{n}.json").unlink(missing_ok=True)
 
-def write_state(runs, pid, nums, now=None, started=None):
-    """started = when this poller process began (#2595: the watchdog compares it with the code on disk)."""
-    try: _state(runs).write_text(json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time()), "started": int(started or time.time())}), encoding="utf-8")
+def _retired(runs, pid): return Path(runs) / f"lanes.{int(pid)}.json"
+
+def write_state(runs, pid, nums, now=None, started=None, retired=False):
+    """started = when this poller process began (#2595: the watchdog compares it with the code on disk).
+    #2878: a retired poller (its drain limit passed, it runs only its old lanes now) writes lanes.<pid>.json and leaves lanes.json to the poller on the new code."""
+    rec = json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time()), "started": int(started or time.time())})
+    try:
+        if retired:
+            _retired(runs, pid).write_text(rec, encoding="utf-8"); clear_state(runs, pid, keep_retired=True)
+        else: _state(runs).write_text(rec, encoding="utf-8")
     except OSError: pass
 
-def clear_state(runs, pid):
+def clear_state(runs, pid, keep_retired=False):
     try:
         if json.loads(_state(runs).read_text(encoding="utf-8")).get("pid") == pid: _state(runs).unlink()
     except (OSError, ValueError): pass
+    if not keep_retired: _retired(runs, pid).unlink(missing_ok=True)
+
+def _states(runs):
+    """-> [(state dict, retired?)] of every poller state file: lanes.json and the retired lanes.<pid>.json."""
+    out = []
+    for p in [_state(runs)] + sorted(Path(runs).glob("lanes.*.json")):
+        try: out.append((json.loads(p.read_text(encoding="utf-8")), p != _state(runs)))
+        except (OSError, ValueError): pass
+    return out
+
+def running_of(runs, alive, exclude=None):
+    """#2878: issues run now by a live poller (retired ones too), except the poller `exclude`."""
+    out = set()
+    for st, _ in _states(runs):
+        if st.get("pid") and int(st["pid"]) != exclude and alive(int(st["pid"])): out |= {int(n) for n in st.get("issues") or []}
+    return out
+
+def primary_alive(runs, alive):
+    """#2878: True when the poller that takes new picks (lanes.json) is live."""
+    try: st = json.loads(_state(runs).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    return bool(st.get("pid") and alive(int(st["pid"])))
+
+def retired_alive(runs, alive):
+    return any(r and st.get("pid") and alive(int(st["pid"])) for st, r in _states(runs))
+
+def is_queued(runs, n):
+    """#2878: the pick is handed to the poller but no lane runs it yet: it waits, it holds no lane."""
+    return (_q(runs) / f"{n}.json").exists()
 
 def held(runs, alive):
     """Issues the poller runs now (its pid alive) plus the queued ones."""
     out = {int(i["number"]) for i in queued(runs) if str(i.get("number", "")).isdigit()}
-    try: st = json.loads(_state(runs).read_text(encoding="utf-8"))
-    except (OSError, ValueError): st = {}
-    if st.get("pid") and alive(int(st["pid"])): out |= {int(n) for n in st.get("issues") or []}
-    return out
+    return out | running_of(runs, alive)
 
 def virtual(runs, alive, names=()):
-    """Terminal-like rows `run-<n>` for the poller's lanes (no address: nothing to kill or read); names already listed are skipped."""
-    have = set(names)
-    return [{"name": f"run-{n}", "state": "live", "status": "working", "virtual": True} for n in sorted(held(runs, alive)) if f"run-{n}" not in have]
+    """Terminal-like rows `run-<n>` for the poller's lanes (no address: nothing to kill or read); names already listed are skipped.
+    #2878: a pick still queued is `waiting`, a running one `working`."""
+    have, ran = set(names), running_of(runs, alive)
+    return [{"name": f"run-{n}", "state": "live", "status": "working" if n in ran else "waiting", "virtual": True} for n in sorted(held(runs, alive)) if f"run-{n}" not in have]
 
 def with_virtual(terms, runs, alive):
     return list(terms) + virtual(runs, alive, [t.get("name") for t in terms if t.get("state") == "live"])
@@ -72,31 +107,53 @@ def clear_stop(runs, n):
 
 def _restart(runs): return Path(runs) / "lanes_restart"
 
-def request_restart(runs, pid):
-    """#2595: the watchdog asks poller `pid` (older than the code on disk) to exit once its running lanes finish; it takes no new pick meanwhile."""
-    try: _restart(runs).write_text(str(int(pid)), encoding="utf-8")
+def request_restart(runs, pid, now=None):
+    """#2595: the watchdog asks poller `pid` (older than the code on disk) to exit once its running lanes finish; it takes no new pick meanwhile.
+    #2878: that holds for DRAIN_MAX_S at most (the request records when it was made)."""
+    try: _restart(runs).write_text(json.dumps({"pid": int(pid), "at": int(now or time.time())}), encoding="utf-8")
     except OSError: pass
 
-def restart_asked(runs, pid):
-    """-> True when a restart was asked for this pid. A request for another (dead) poller is dropped."""
-    try: want = int(_restart(runs).read_text(encoding="utf-8").strip() or 0)
+def restart_info(runs):
+    """-> (pid, asked-at epoch) of the restart request, or None. The old format (a bare pid) counts from the file's age."""
+    try:
+        raw = _restart(runs).read_text(encoding="utf-8").strip()
+        try: d = json.loads(raw)
+        except ValueError: d = None
+        if isinstance(d, dict): return int(d.get("pid") or 0), float(d.get("at") or 0)
+        return int(raw or 0), _restart(runs).stat().st_mtime
+    except (OSError, ValueError): return None
+
+def restart_asked(runs, pid, alive=None):
+    """-> True when a restart was asked for this pid. A request for another poller is dropped when that poller is dead (or `alive` is not given);
+    #2878: a live other poller keeps its request (a retired poller is still draining while the new one runs)."""
+    info = restart_info(runs)
+    if not info: return False
+    if info[0] == pid: return True
+    if alive is None or not alive(info[0]): _restart(runs).unlink(missing_ok=True)
+    return False
+
+def _alive(pid):
+    try: os.kill(int(pid), 0); return True
+    except PermissionError: return True
     except (OSError, ValueError): return False
-    if want == pid: return True
-    _restart(runs).unlink(missing_ok=True); return False
 
 def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
     sleep(s - clock() % s or s)
 
-def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None):
+def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None):
     """The poller loop. process(issue) -> result text (runs the whole cloud lane); done(n, result) logs it and starts a pass.
-    start(fn) runs fn in the background (a thread; tests run it inline). -> number of lanes served."""
+    start(fn) runs fn in the background (a thread; tests run it inline). -> number of lanes served.
+    #2878: asked to restart, it drains (no new pick) for DRAIN_MAX_S; with a pick still queued after that it RETIRES: its state moves to lanes.<pid>.json,
+    on_retire() starts the poller on the new code (which takes the queue), and it only finishes its running lanes. Never two pollers on one issue."""
     pid = pid or os.getpid()
+    alive = alive or _alive
     start = start or (lambda fn: threading.Thread(target=fn, daemon=True).start())
     running, served, idle_since = set(), 0, clock()
     began = clock()
     lock = threading.Lock()
-    retried = set()
+    retried, retired = set(), [False]
+    def save(): write_state(runs, pid, set(running), clock(), began, retired[0])
     def lane(issue):
         n = int(issue["number"])
         try: res = process(issue)
@@ -104,30 +161,41 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             if n not in retried:             # #1195: old and new modules mixed by a reload: not the issue's fault, run it again once
                 retried.add(n)
                 with lock: running.discard(n)
-                write_state(runs, pid, set(running), clock(), began); queue(runs, issue); return
+                save(); queue(runs, issue); return
             res = f"BLOCKED: lanes error {e!r}"
         except Exception as e: res = f"BLOCKED: lanes error {e!r}"
         with lock: running.discard(n)
-        write_state(runs, pid, set(running), clock(), began)
+        save()
         done(n, res)
+    save()                                          # #2878: the state is on disk before the first pick (a second poller start sees this one)
     while True:
-        draining = restart_asked(runs, pid)         # #2595: on old code: no new pick, exit once the running lanes finish
+        draining = retired[0] or restart_asked(runs, pid, alive)    # #2595: on old code: no new pick, exit once the running lanes finish
+        if draining and not retired[0] and queued(runs):            # #2878: ...but not longer than DRAIN_MAX_S for a waiting pick
+            info = restart_info(runs)
+            if info and clock() - info[1] >= DRAIN_MAX_S:
+                retired[0] = True; save()
+                if on_retire:
+                    try: on_retire()
+                    except Exception: pass
+        others = running_of(runs, alive, exclude=pid)               # #2878: an issue another (retired) poller still runs is never started a second time
         for issue in ([] if draining else queued(runs)):
             n = int(issue["number"])
             with lock:
-                if n in running: continue           # its earlier run is still ending (a #364 stop): start it after that
+                if n in running or n in others: continue    # its earlier run is still ending (a #364 stop): start it after that
                 running.add(n)
             take(runs, n)
             clear_stop(runs, n); served += 1
-            write_state(runs, pid, set(running), clock(), began)
+            save()
             start(lambda i=issue: lane(i))
         with lock: busy = bool(running)
-        write_state(runs, pid, set(running), clock(), began)
+        save()
         if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
-            _restart(runs).unlink(missing_ok=True); clear_state(runs, pid); return served
+            info = restart_info(runs)
+            if not info or info[0] == pid: _restart(runs).unlink(missing_ok=True)
+            clear_state(runs, pid); return served
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
             clear_state(runs, pid)
             if not queued(runs): return served      # a pick that arrived while we stopped keeps us going
-            write_state(runs, pid, set(), clock(), began); idle_since = clock()
+            save(); idle_since = clock()
         sleep(step_s)

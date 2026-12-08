@@ -71,4 +71,17 @@ runs = tempfile.mkdtemp()
 RL.record(1, "h1", "opus", "high", "review", "fix", runs=runs); RL.record(1, "h2", "opus", "high", "rereview", "pass", runs=runs)
 RL.record(2, "h3", "opus", "high", "review", "pass", runs=runs); RL.record(2, "h4", "opus", "high", "review", "pass", runs=runs); RL._mark_carried(2, "h4", "h3", runs)
 assert RR.rereviews_per_issue(runs=runs) == (1, 2, 0.5), RR.rereviews_per_issue(runs=runs)
+# 6. #2901: a pre-check bounce after a model FIX must not narrow the next review to the pre-check points; a narrowed PASS needs an earlier FULL model review
+assert RR.track("", "", {}, "A", "pre-check points") == ("", ""), "a pre-check bounce (no model ran) records nothing"
+ms, mr = RR.track("", "", {"model": "opus"}, "A", "model points")
+assert (ms, mr) == ("A", "model points")
+assert RR.track(ms, mr, {}, "B", "pre-check points") == ("A", "model points"), "pre-check text never replaces the model's points"
+assert RR.narrow(*RR.track("", "", {}, "A", "pre-check points")) == "", "only pre-check bounces so far: the first real review is full"
+runs = tempfile.mkdtemp()
+RL.record(9, "n1", "opus", "high", "review", "pass", runs=runs, narrow=True)
+assert not RL.opus_pass(9, "n1", runs), "a narrowed PASS with no earlier full model review does not count"
+RL.record(8, "f1", "opus", "high", "review", "fix", runs=runs); RL.record(8, "n2", "opus", "high", "review", "pass", runs=runs, narrow=True)
+assert RL.opus_pass(8, "n2", runs), "a narrowed PASS after a full review counts"
+RL.record(7, "f1", "opus", "high", "review", "fix", runs=runs, narrow=True); RL.record(7, "n2", "opus", "high", "review", "pass", runs=runs, narrow=True)
+assert not RL.opus_pass(7, "n2", runs), "a narrowed FIX is no full review"
 print("test_rereview OK")

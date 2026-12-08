@@ -47,7 +47,7 @@ function hockey(){const F=P.frame('hockey');const cfg=P.tune('hockey');F.field.c
   T.setKey(e=>{const st={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(st){e.preventDefault();m.tx=Math.max(0,Math.min(W,m.tx+st[0]*W*.12));m.ty=Math.max(Hh/2,Math.min(Hh,m.ty+st[1]*Hh*.12));}});
   function done(){if(!alive)return;alive=false;const st=pg>=GOALS&&ag<=2?3:pg>ag?2:1;P.finish('hockey',pg,st,` · ${pg}:${ag}`);}
   /* test hooks (like the other cabinets): hit = the puck rolls into the computer's goal */
-  P.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)pg=sc;done();},hit:()=>{if(!alive)return;hold=0;puck.x=W/2;puck.y=rp*2;puck.vx=0;puck.vy=-CAPV*.5;},get score(){return pg;},state:()=>({puck,m,c,W,Hh,CAPV,pg,ag}),step,calm:()=>{/* #2206 test hook: the hidden state the live loop leaves behind (serve hold, the computer's late view of the puck, the mallets' last positions = phantom speed) back to a fixed start */hold=0;lagX=W/2;m.px=m.x;m.py=m.y;c.px=c.x;c.py=c.y;}});
+  P.setCur({stop:()=>{alive=false;},finish:sc=>{if(sc!=null)pg=sc;done();},hit:()=>{if(!alive)return;hold=0;puck.x=W/2;puck.y=rp*2;puck.vx=0;puck.vy=-CAPV*.5;},get score(){return pg;},state:()=>({puck,m,c,W,Hh,CAPV,pg,ag}),step,calm:()=>{/* #2206 test hook: the hidden state the live loop leaves behind (serve hold, the computer's late view of the puck, the mallets' last positions = phantom speed) back to a fixed start */hold=0;pg=0;ag=0;lagX=W/2;m.px=m.x;m.py=m.y;c.px=c.x;c.py=c.y;}});
   draw();F.time('0 : 0');
   P.countdown(F,()=>{last=performance.now();end=last+D(ROUND_MS);serve(1);requestAnimationFrame(loop);});}
 P.add({id:'hockey',n:'הוֹקִי אֲוִיר',e:'🏒',c:'#36e0d0',d:'מַבְקִיעִים שַׁעַר'},hockey);

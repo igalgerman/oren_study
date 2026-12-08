@@ -354,7 +354,7 @@ def fast_ok(labels):
     """#2596: a fast-path issue that may use the fast slot: label fast-path / owner-now and no game/core label (runner and tooling work only)."""
     return fast_path.is_fast(labels) and fast_path.in_scope_labels(labels)
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -369,7 +369,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary.
     #2596: fast_lanes = extra slots for the fast path (labels fast-path / owner-now, runner and tooling work only): such an issue starts at once even when
     every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot."""
-    open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done
+    if open_nums is None: open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done; #2839: the caller may give the set from the FULL list (refused issues still block)
     active = [i for i in issues if "in-progress" in i["labels"] and "manual" not in i["labels"] and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     can_free = 0
     if canary_slot > 0:                                                 # #910: the canary has its own slot, it is not an express or a normal lane
@@ -493,6 +493,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
     state() -> 'merged' | 'conflict' | 'open'. With auto set, GitHub merges on green; the runner merges directly only if it stays green+open for `grace` polls.
     #344: merge()/mark() -> 'moved' (the head changed after the review) -> ('moved',): the caller checks the new head.
     #911: pending_poll_s = the poll interval while the checks are pending (60 s: the cache refreshes once a minute).
+    #2939: rerun() -> False = the rerun was refused or there was no failed run to rerun: red goes back to the worker at once (None / True = a run was started).
     Returns ('merged',) | ('red', [names]) | ('timeout',) | ('conflict',) | ('merge-failed',) | ('ended',) | ('moved',)."""
     waited, reruns, old, stale = 0, 0, None, 0
     auto = False
@@ -521,11 +522,56 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
             if reruns >= max_reruns:
                 return ("red", failed_checks(checks))
             old = stamp() if stamp else None
-            reruns += 1; rerun(); sleep(poll_s); waited += poll_s; continue
+            reruns += 1
+            if rerun() is False: return ("red", failed_checks(checks))   # #2939: refused / nothing to rerun: no new run will start, so no waiting for one
+            sleep(poll_s); waited += poll_s; continue
         if waited >= timeout_s:
             return ("timeout",)
         w = pending_poll_s or poll_s
         sleep(w); waited += w
+
+FAILED_CONCLUSIONS = ("failure", "timed_out")
+
+def pick_failed_run(runs, sha=""):
+    """Pure (#2939): the run to rerun = the newest finished run that FAILED (of the PR head `sha` when known), never just the newest run of the
+    branch (that can be a green workflow). runs = `gh run list --json databaseId,status,conclusion,headSha,attempt`, newest first. None = nothing to rerun."""
+    for x in runs or []:
+        if x.get("conclusion") in FAILED_CONCLUSIONS and x.get("status", "completed") == "completed" and (not sha or x.get("headSha") == sha):
+            return x
+    return None
+
+def rerun_failed(run_id, repo, log=None):
+    """#2939: rerun the failed jobs of one Actions run, through the scrubbing run(), as the owner's own login (ghauth.OWNER drops the
+    App token). GitHub refuses `gh run rerun` for the App token ('Resource not accessible by integration'); the owner's existing login
+    can do it, so no token or app permission is widened. -> (rc, out) of run()."""
+    return run(["gh", "run", "rerun", str(run_id), "--failed", "--repo", repo], log=log, env={ghauth.OWNER: "1"})
+
+def ci_rerunner(call, say, repo, br, head, rerun_call):
+    """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
+    stamp() = id:status:attempt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
+    rerun_call(run_id) -> (rc, out) = the rerun itself (the runner: rerun_failed).
+    rerun() -> True (rerun started) | False (refused by GitHub, or no failed run): logged as such, never treated as done."""
+    target = {"id": None}
+    def runs():
+        rc, out = call(["gh", "run", "list", "--repo", repo, "--branch", br, "--limit", "30", "--json", "databaseId,status,conclusion,headSha,attempt"])
+        try: d = json.loads(out) if rc == 0 else []
+        except ValueError: d = []
+        return d if isinstance(d, list) else []
+    def stamp():
+        rs = runs()
+        x = next((x for x in rs if x.get("databaseId") == target["id"]), None) if target["id"] else None
+        x = x or pick_failed_run(rs, head())
+        if x is None: return ""
+        target["id"] = x.get("databaseId")
+        return f"{x.get('databaseId')}:{x.get('status')}:{x.get('attempt')}"
+    def rerun():
+        x = pick_failed_run(runs(), head())
+        if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
+        target["id"] = x.get("databaseId")
+        rc, out = rerun_call(x["databaseId"])
+        if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
+        say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
+    return stamp, rerun
 
 def cached_checks(pr, real, rollup, clock=time.time, safety=120):
     """#911: the get_checks() of the CI wait, answered from the cache. rollup(pr) = ghcache.pr_rollup. The real `gh pr checks` runs only when
@@ -851,8 +897,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None):
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad or not merge_ok.owner_labels(labels): continue
-        checks = [{"bucket": "pass" if merge_rules.check_ok(c) else "fail"} for c in p.get("statusCheckRollup") or []]
-        if not checks_green(checks): continue
+        if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = pr_resume_info(p)
         if resume_of(info)[0] != "merge": continue
         level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in p.get("files") or []))   # #2709: the one level rule
@@ -917,10 +962,10 @@ class MergeOkUpdated(Exception):
     """#1252: a Tier R PR was updated with main (or has a conflict) BEFORE its merge-OK question: rc/out like mech_update, new = the new head ('' = none)."""
     def __init__(self, rc, out, new): super().__init__(out); self.rc, self.out, self.new = rc, out, new
 
-def record_review(pr, head, plan, kind, verdict_kind, n=None):
+def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False):
     """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")))      # #2880: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow)      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -1644,7 +1689,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT, FAST_LANES)
+        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT, FAST_LANES,
+                       open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
@@ -2028,6 +2074,7 @@ def finish_issue(n, text, live=None):
     if ok is None:                           # #1343: 'not checked' no longer closes a game issue
         gh("issue", "comment", str(n), "--body", redact(line + "\nThe issue stays open: the live check did not run after the retries; the orchestrator handles it."))
         set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"])
+        run_log_reason(n, "merged and deployed, but the automatic live check did not run after the retries")   # #2859
         tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")   # game-tree-ok (#1378): text only (a command to run in the GAME checkout)
         return False
     text += "\n" + line
@@ -2758,6 +2805,15 @@ def pr_waits(n, lookup=None, gate=None):
     info = lookup(n)
     return bool(info and info.get("pr") and not resume_of(info)[0])
 
+def overlap_probe(n):
+    """#2881: another in-progress issue names the same file as n -> why text, else ''. gh unreadable -> ''."""
+    try:
+        rc, out = gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "50", "--json", "number,body")
+        rc2, mine = gh("issue", "view", str(n), "--json", "body")
+        if rc or rc2: return ""
+        return doublework.overlap_why(n, json.loads(mine).get("body", ""), [(i["number"], i.get("body", "")) for i in json.loads(out)])
+    except (OSError, ValueError, KeyError): return ""
+
 def fresh_probe(n, now=None):
     """#843: why issue n must not get a new worker ('' = free): a lane/<n> or claude/github-issue-<n>-* branch with a commit in the last 2 h,
     or a live cloud session (a lock held by a runner process, or a current run with no RESULT line, no refused start and a comment in the last 20 min, #2751).
@@ -2769,6 +2825,8 @@ def fresh_probe(n, now=None):
         b = doublework.fresh_branch(remote.branch_dates(n, run), n, now, remote._epoch)
         if b: return f"branch {b} has a commit in the last {doublework.FRESH_H} h"
         if FileLock(f"issue-{n}").held_by_other() or remote.live_session(n, run, now): return "a cloud session works on it"
+        why = overlap_probe(n)
+        if why: return why
     except (OSError, ValueError): return ""
     return ""
 
@@ -3348,11 +3406,13 @@ def park_issue(n, name, tail, since):
     hhmm = time.strftime("%H:%M", time.localtime(since))
     if not pending_question(tail):                   # #264: a permission menu / stuck window is not an owner question
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
+        run_log_reason(n, f"window {name} waited since {hhmm} with no QUESTION (permission menu?)")   # #2859
         gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: window `{name}` has waited since {hhmm} with no QUESTION (permission menu?). It stays open.\n\n"
            f"Its screen ends with:\n```\n{tail[-2000:]}\n```"))
         tell_orchestrator(f"STUCK #{n}: window {name} waits since {hhmm} with no QUESTION (permission menu?) - answer it in {name} or unblock")
         return True
     set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
+    run_log_reason(n, f"parked: window {name} waits for the owner since {hhmm}")   # #2859
     gh("issue", "comment", str(n), "--body", redact(f"Parked: window `{name}` has waited for the owner since {hhmm}. It stays open.\n\nIts screen ends with:\n```\n{tail[-2000:]}\n```\n"
        f"To resume: answer in the window, remove labels `blocked` and `ready-for-human`, run `tools/runner/run.cmd {n}`."))
     tell_orchestrator(f"#{n} parked: waiting for you since {hhmm} (window {name}). Ask the owner; to resume: answer in {name}, remove labels blocked + ready-for-human, run.cmd {n}.")
@@ -3936,11 +3996,17 @@ def missing_list_question(line):
     """#1997: a worker QUESTION that is about a missing fix point list: a runner defect for the orchestrator, never an owner card."""
     return bool(MISSING_LIST_RE.search(line or ""))
 
+def fix_text_first(text):
+    """#2832: the points of a fix round, the `VERDICT: FIX ...` line FIRST (a reviewer comment has it last; cap_prompt keeps the head and the tail, so a long
+    comment lost its points in the middle), then the rest of the comment, newest part, to 3000 chars."""
+    v = remote.verdict_from([text])[0]
+    return (v + "\n" + text[-3000:]) if v and len(text) > len(v) + 1 else text[-6000:]
+
 def remote_fix_prompt(n, review_text, br=None):
     if not has_points(review_text): raise ValueError("#1997: a fix round never carries an empty point list")
     br = br or f"lane/{n}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
-            + review_text[-6000:] + "\n---\n"
+            + fix_text_first(review_text) + "\n---\n"
             f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read CLAUDE.md and FLOW.md. " + REBUILD
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
@@ -4009,10 +4075,12 @@ def park_remote(n, line):
     """#135: the cloud session posted QUESTION: on the issue: park it (lane freed), the question goes to the owner, the orchestrator is told."""
     if missing_list_question(line):                  # #1997: a runner defect (empty fix list): the orchestrator, never an owner card
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
+        run_log_reason(n, "cloud session asked about a missing fix point list (runner defect)")   # #2859
         gh("issue", "comment", str(n), "--body", "Runner: the cloud session asked about a missing fix point list; that is a runner defect, so it goes to the orchestrator, not the owner.")
         tell_orchestrator(f"#{n}: its cloud session asks about a missing fix point list (runner defect, no owner card): {line[:300]}")
         raise Parked(f"cloud session of #{n}: {line[:200]}")
     set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
+    run_log_reason(n, f"parked (cloud): waits for the owner: {line[:200]}")   # #2859
     gh("issue", "comment", str(n), "--body", "Parked (cloud): the cloud session waits for the owner (its question is above). The lane is free.\n\n"
        "Answer here on the issue (or through the question window / the orchestrator): the runner sends the answer to the same session and the issue resumes.")
     try:
@@ -4109,7 +4177,8 @@ def post_polish(n, lane, pr, notes):
 def ask_owner(n, pr, question, flag):
     """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
     gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
-    if flag == "hold": set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
+    if flag == "hold":
+        set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
     try:                                                  # #220: into the questions issue -> a question window asks the owner
         import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question)
     except Exception: pass
@@ -4134,18 +4203,44 @@ def limit_park(n, count, what):
     if mpr:
         stat(n, "-", "ended", cause="already_merged"); return
     set_labels(n, add=["blocked", "manual"], remove=["in-progress", "ready-for-agent"])
+    run_log_reason(n, f"{count} model starts (limit {starts.limit()}); the {what} was not started")   # #2859
     gh("issue", "comment", str(n), "--body", f"Runner: {count} model starts on this issue (limit {starts.limit()}, #1259); "
        f"the {what} was not started and the lane is parked (blocked + manual). No auto-resume.")
     tell_all(f"LIMIT #{n}: {count} model starts (limit {starts.limit()}), parked (blocked + manual). Look first; to go on: "
              f"python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
+def block_reason(why, tail):
+    """Pure (#2859): the reason of a blocked run, never empty: the given one, else 'unknown' + the last command seen failing in the log tail."""
+    if (why or "").strip(): return why.strip()
+    cmds = [l.strip() for l in (tail or "").splitlines() if l.lstrip().startswith("$ ")]
+    return "unknown (no cause recorded); last command: " + (cmds[-1][2:] if cmds else "no command in the log")
+
+def log_giveup(n, log, kind, text):
+    """#2859: the resolve giveup also writes its reason to the run log (the issue comment is posted by the caller)."""
+    log_to(log, f"[runner] BLOCKED #{n}: {kind}: {text}"[:600])
+
+def run_log_reason(n, why):
+    """#2859: the reason of a blocked/parked issue goes to its run log too (.runs/<n>/run.log), whichever path marked it."""
+    try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+    except OSError: return
+    log_to(RUNS / str(n) / "run.log", f"[runner] BLOCKED #{n}: {why}"[:600])
+
+def log_tail(log):
+    try: return "\n".join(Path(log).read_text(encoding="utf-8").splitlines()[-20:])
+    except OSError: return ""
+
+def block_stuck(n, hours):
+    """#2859: the sweep that blocks an in-progress issue with no runner process (reason: run log + issue)."""
+    set_labels(n, add=stuck_labels(), remove=["in-progress"])
+    why = f"in-progress for over {hours}h with no runner process; marked blocked."
+    run_log_reason(n, why)
+    gh("issue", "comment", str(n), "--body", f"Runner: {why}")
+
 def block(n, why, log):
-    tail = ""
-    try:
-        tail = "\n".join(Path(log).read_text(encoding="utf-8").splitlines()[-20:])
-    except OSError:
-        pass
+    tail = log_tail(log)
+    why = block_reason(why, tail)   # #2859
+    log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
     gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_all, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
@@ -4410,12 +4505,15 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def real_checks():
         try: return gate_checks(json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]"), cur_repo())   # #792: GAME gate = `tests`
         except ValueError: return []
-    get_checks = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo()))     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
-    def stamp():
-        return run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId,status,attempt", "-q", ".[0]|[.databaseId,.status,.attempt]|join(\":\")"], log=log)[1].strip()
-    def rerun():
-        rid = run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId", "-q", ".[0].databaseId"], log=log)[1].strip()
-        if rid.isdigit(): run(["gh", "run", "rerun", rid, "--failed", "--repo", cur_repo()], log=log)
+    _cached, _noted = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    def get_checks():
+        c = _cached()
+        try:                                                     # #2856: a PR with no checks says why (GitHub Actions down), at most every 10 min
+            why = __import__("actions_health").wait_reason(ci_verdict(c), time.time(), RUNS)
+            if why and time.time() - _noted[0] > 600: _noted[0] = time.time(); log_to(log, f"[runner] #2856: waiting, no checks reported: {why}")
+        except Exception: pass
+        return c
+    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha, lambda rid: rerun_failed(rid, cur_repo(), log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
     def refused():
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
@@ -4532,7 +4630,7 @@ def clear_pass(n):
 
 def off_lane(n):
     """#1219: True while issue n's run holds no lane: it waits for a core slot (#277) or sits past review PASS (CI, tester, merge, resolve)."""
-    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage
+    return waiting_core(n) or (FREE_AT_PASS and remote.waiting_core(n, RUNS, "post_pass")) or credit_lane.reviewing(n, CFG, RUNS, alive=pid_alive)   # #1465: a review on the API credit burns no plan usage. #2878: a queued cloud pick is NOT off-lane: lanes.serve has no cap, so it keeps counting for the lane and core limits (it is only shown as waiting, lanes.virtual)
 
 def core_held():
     """#277: core runs now = held core slot locks + runs waiting for one."""
@@ -4543,7 +4641,9 @@ def core_held():
 
 def ready_count(issues):
     """#705: Q for the governor: ready issues that are not running or blocked."""
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in lane_issues(issues))     # #910: the canary has its own slot
+    li = lane_issues(issues)     # #910: the canary has its own slot
+    try: return len(__import__("ready_hold").split(li, None, core_limit_now(), core_held(), runner=sys.modules[__name__])["startable"])      # #2752: only startable work is ready (not owner-held, core-full, blocked)
+    except Exception: return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) for i in li)
 
 def ai_ready_list(issues):
     """#1220: the ready issues for the AI governor's context (.runs/ai_ready.json): [{number, labels}]."""
@@ -4627,8 +4727,27 @@ def fast_files(n):
         return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
     except Exception: return []
 
+def start_waits(issue):
+    """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
+    a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
+    the labels stay ready-for-agent, so the next pass starts it by itself once the blockers close (select(), same rule). An issue that already has its PR resumes.
+    -> '' (start) or the WAITING result text."""
+    n = issue["number"]
+    body = issue.get("body")
+    if body is None:                  # #2839: the poller queue carries no body: read it live (unreadable = no blocker known, start as before)
+        try: body = (issue_by_number(n) or {}).get("body")
+        except (Exception, SystemExit): body = None
+    bl = [b for b in dict.fromkeys(blockers(body)) if b != n and blocker_open(b)]
+    if not bl or find_pr(n): return ""
+    set_labels(n, remove=["in-progress"])
+    txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
+    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
+    return "WAITING: " + txt
+
 def process(issue, where="local"):
     """#2596: process_one + the fast path's end step: DONE = merged, BLOCKED = the check failed -> the live local commits are reverted (fast_path.finish), ONE log line."""
+    wait = start_waits(issue)
+    if wait: return wait
     res = process_one(issue, where)
     if fast_ok(issue.get("labels", [])):
         try:
@@ -4813,7 +4932,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; tfail0 = False
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -4859,7 +4978,7 @@ def process_locked(issue, where="local"):
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
             if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             ran = plan if not (rnd == 1 and step == "fix") else {}                               # #2644: the model + effort the review REALLY ran with (the local agent runs rm/reff, a pre-check runs no model)
-            rred = __import__("rereview").narrow(model_sha, red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
+            rred = __import__("rereview").narrow(model_sha, model_red)     # #2879: narrow (round-1 points + delta) only after a REAL model review of a recorded head; a pre-check bounce never narrows the first review
             if rred and not (rnd == 1 and step == "fix"):
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
@@ -4887,7 +5006,7 @@ def process_locked(issue, where="local"):
                                     d / f"review{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)
             if not (rnd == 1 and step == "fix"): (d / f"review{rnd}.out").write_text(redact(rv), encoding="utf-8")
             kind, text, extra = parse_verdict(verdict)
-            if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n))      # #2644: model + effort of every review run
+            if not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred)))      # #2644: model + effort of every review run
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
@@ -4928,7 +5047,7 @@ def process_locked(issue, where="local"):
                 why = f"reviewer still RED after {FIX_ROUNDS} fix rounds; to the orchestrator"
                 block(n, why, log); return f"BLOCKED: {why}"
             red = text or rv[-1500:]
-            if ran and not (rnd == 1 and step == "fix"): model_sha = reviewed["sha"]     # #2879: a model reviewed this head (a pre-check bounce or a stored fix verdict has ran = {})
+            if not (rnd == 1 and step == "fix"): model_sha, model_red = __import__("rereview").track(model_sha, model_red, ran, reviewed["sha"], red)   # #2879/#2901: only a model run sets the head + points; a pre-check bounce never replaces them
             fixed[0] = True                        # #1662: a real fix round: its starts always count
             if where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
@@ -4989,7 +5108,7 @@ def process_locked(issue, where="local"):
                                         ended=over, task=rereview_prompt(n, pr, reviewed["sha"], new, plan), backoff=time.sleep)
             (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
             kind_, text_, extra_ = parse_verdict(verdict)
-            record_review(pr, new, plan, "rereview", kind_, n)          # #2644: re-reviews log model + effort too
+            record_review(pr, new, plan, "rereview", kind_, n, narrow=bool(reviewed["sha"]))          # #2644: re-reviews log model + effort too
             if kind_ == "notes":
                 if not plan["polish"]: post_polish(n, lane, pr, text_)
                 post_decided(n, pr, text_)
@@ -5007,7 +5126,7 @@ def process_locked(issue, where="local"):
             files = outcome[1]
             set_labels(n, add=stuck_labels(), remove=["in-progress"])     # #262: the orchestrator resolves, never the owner
             kind_g, text_g = giveup_text(outcome[3], files)
-            gh("issue", "comment", str(n), "--body", redact(text_g))
+            gh("issue", "comment", str(n), "--body", redact(text_g)); log_giveup(n, log, kind_g, text_g)   # #2859
             return f"BLOCKED: {kind_g} after 2 resolve rounds"
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
@@ -5056,8 +5175,9 @@ def process_locked(issue, where="local"):
             set_labels(n, remove=["in-progress"])
             if gate_wait_first(n, head_): log_to(log, f"[runner] {e}: waiting for the owner (#2105), no STUCK")
             return f"WAITING: {e}"
-        stat(n, lane, "blocked", why=str(e)[:200])
-        block(n, str(e), log); return f"BLOCKED: {e}"
+        why_ = block_reason(str(e), log_tail(log))   # #2859: the stats never get an empty reason
+        stat(n, lane, "blocked", why=why_[:200])
+        block(n, why_, log); return f"BLOCKED: {why_}"
     except Exception as e:                      # any crash: never leave the issue in-progress
         pcload.local_failure(repr(e), RUNS)     # #1144
         if isinstance(e, MergeOkWaiting):
@@ -5093,6 +5213,8 @@ def process_locked(issue, where="local"):
 def close_windows(n):
     """After a successful issue: close its worker/reviewer windows (kept open when BLOCKED, so the owner can look)."""
     if not USE_HERDR: return
+    # #2793: one `hc get` per tab name (8) is a small, accepted cost; `tab.settle --terminal` is unverified on the real herdr-app
+    # (the inspector confirms it once after a DONE); harmless if wrong: kill and rm below still run.
     for t in (f"issue-{n}", f"issue-{n}-fix", f"issue-{n}-resolve1", f"issue-{n}-resolve2", f"review-{n}", f"review-{n}-2", f"review-{n}-3", f"issue-{n}-fix2"):
         addr = hc_json("get", t, "--json").get("address", "")     # #26: settle the tab so it leaves Herdr's active lists
         if addr and Path(HERDR_APP).exists(): run([HERDR_APP, "do", "tab.settle", "--terminal", addr], timeout=30)
@@ -5176,7 +5298,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done)
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=spawn_lanes)    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5273,9 +5395,17 @@ def spawn_lanes():
     """#289: make sure the ONE poller window `lanes` (runner.py --lanes) is live. -> (rc, out); name_taken = already live."""
     if not (USE_HERDR and TERM): return 0, "no herdr: the pass runs cloud picks itself"
     parent = CFG.get("parent") or hc_json("get", TERM, "--json").get("parent", "")
-    cmd = [HC, "run", "--bg", "--outlive-parent", "--name", "lanes", "--cwd", str(ROOT), "--label", "role=runner"]
-    if parent: cmd += ["--parent", parent]
-    return run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", "--term=lanes"])
+    import lanes
+    if lanes.primary_alive(RUNS, pid_alive): return 0, "name_taken (the poller that takes new picks is live)"
+    # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
+    # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
+    names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
+    for i, name in enumerate(names):
+        cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
+        if parent: cmd += ["--parent", parent]
+        rc, out = run(cmd + [sys.executable, str(HERE / "runner.py"), "--lanes", f"--term={name}"])
+        if not rc or "name_taken" not in (out or "") or i >= 1: return rc, out
+    return rc, out
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""
@@ -5388,8 +5518,7 @@ def run_pass():
         return 0
     ensure_labels()
     for s in stuck:
-        set_labels(s["number"], add=stuck_labels(), remove=["in-progress"])
-        gh("issue", "comment", str(s["number"]), "--body", f"Runner: in-progress for over {CFG['stuck_hours']}h with no runner process; marked blocked.")
+        block_stuck(s["number"], CFG["stuck_hours"])
     results = []
     import lanes
     if lanes.queued(RUNS) and not any(wmap.get(c["number"]) == "remote" for c in chosen):
