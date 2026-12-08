@@ -190,14 +190,14 @@ def relay(tell, log, now, gh=None, api=None):
     rc, out = (gh or R.gh)("issue", "list", "--state", "open", "--label", CLOUD_LABEL, "--limit", "5", "--json", "number")
     try: issues = json.loads(out) if rc == 0 else None
     except ValueError: issues = None
-    if issues is None: return None
+    if issues is None: owner_note(now); fallback(now, log); return None     # #2954: a failing gh read must not stop them
     seen = st.get("cloud_seen", "") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 24 * 3600))  # first run: the last day
     comments = []
     for i in issues:
         rc, out = (api or R.run)(["gh", "api", f"repos/{R.REPO}/issues/{i['number']}/comments?since={seen}&per_page=100"])
         try: page = json.loads(out) if rc == 0 else None
         except ValueError: page = None
-        if not isinstance(page, list): return None
+        if not isinstance(page, list): owner_note(now); fallback(now, log); return None   # #2954
         comments += [c for c in page if isinstance(c, dict) and trust.ok(c)]    # #800: REST user.login; only trusted authors
     comments.sort(key=lambda c: c.get("created_at") or "")
     readable = [c for c in comments if parse(c.get("body")) is not None]
