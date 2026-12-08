@@ -345,6 +345,16 @@ const { chromium } = require('playwright');
       const seen = !!O.save.story[W.id + '-out']; O.showWorld(W); return { first, again, seen, after: dlg() }; });
     ok('#1038 outro replays on the next world visit until it was seen, then stays closed', r.first && r.again && r.seen && !r.after, JSON.stringify(r));
     ok('no page errors (outro replay)', !errs.length, errs.join(' | '));
+    // #2854: the final world's outro replay ends like the normal one (champion line, then the final screen)
+    {
+      const r2 = await p.evaluate(async () => { const O = window.OREN, W = O.WORLDS[O.WORLDS.length - 1], dlg = () => !document.querySelector('#dlg').hidden;
+        W.levels.forEach(l => { O.save.s[l.id] = 3; }); O.save.story[W.id + '-in'] = 1; delete O.save.story[W.id + '-out'];
+        O.showWorld(W); let last = ''; for (let i = 0; i < 20 && dlg(); i++) { last = document.querySelector('#dlg').textContent; document.querySelector('#dNext').click(); }
+        return { last, fin: !document.querySelector('#sFinal').hidden }; });
+      ok('#2854 final-world outro replay ends with the champion line and the final screen', r2.last.includes('אַלּוּף') && r2.fin, JSON.stringify(r2));
+      const g = await p.evaluate(() => window.STORYMIX.goalSay());
+      ok('#2854 the goal says the party is on the ship', g === 'בַּסּוֹף יֵשׁ מְסִבָּה עַל הַסְּפִינָה!', g);
+    }
     await ctx.close();
   }
   await b.close();
