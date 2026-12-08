@@ -540,9 +540,15 @@ def pick_failed_run(runs, sha=""):
             return x
     return None
 
-def ci_rerunner(call, say, repo, br, head):
+def owner_run(cmd, log=None):
+    """#2939: one gh call as the owner's own login (ghauth.OWNER drops the App token). `gh run rerun` is refused for the App token
+    ('Resource not accessible by integration'); the owner's login can do it, so no token or app permission is widened."""
+    return run(cmd, log=log, env={ghauth.OWNER: "1"})
+
+def ci_rerunner(call, say, repo, br, head, call_rerun=None):
     """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out); say(text) logs; head() = the PR head sha.
     stamp() = id:status:attempt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
+    call_rerun = the call for the rerun itself (default: call): it needs the owner's login, the App token is refused for `gh run rerun`.
     rerun() -> True (rerun started) | False (refused by GitHub, or no failed run): logged as such, never treated as done."""
     target = {"id": None}
     def runs():
@@ -561,7 +567,7 @@ def ci_rerunner(call, say, repo, br, head):
         x = pick_failed_run(runs(), head())
         if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
         target["id"] = x.get("databaseId")
-        rc, out = call(["gh", "run", "rerun", str(x["databaseId"]), "--failed", "--repo", repo])
+        rc, out = (call_rerun or call)(["gh", "run", "rerun", str(x["databaseId"]), "--failed", "--repo", repo])
         if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
         say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
     return stamp, rerun
@@ -4464,7 +4470,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         try: return gate_checks(json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]"), cur_repo())   # #792: GAME gate = `tests`
         except ValueError: return []
     get_checks = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo()))     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
-    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha)   # #2939: the failed run, a refused rerun is logged and not waited for
+    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha, call_rerun=lambda c: owner_run(c, log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
     def refused():
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass

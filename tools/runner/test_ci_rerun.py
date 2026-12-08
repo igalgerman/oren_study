@@ -59,4 +59,18 @@ stamps = iter(["a"] * 40)
 assert _cm([_ck("fail")] * 40, False, stamp=lambda: next(stamps)) == (("red", ["c0"]), ["rerun"])   # even with a stamp: no stale wait
 assert _cm([_ck("fail"), _ck("pending"), _ck("pass")], True)[0] == ("merged",)      # a real rerun: waits as before
 assert _cm([_ck("fail"), _ck("pending"), _ck("pass")], None)[0] == ("merged",)      # old callers returning None: as before
+
+# --- the rerun call itself runs as the owner login (the App token is what GitHub refuses); the list stays on the normal call
+seen = []
+stamp, rerun = r.ci_rerunner(lambda c: (0, L), lambda t: None, "o/r", "lane/1", lambda: H1, call_rerun=lambda c: seen.append(c) or (0, ""))
+assert rerun() is True and seen == [["gh", "run", "rerun", "8", "--failed", "--repo", "o/r"]], seen
+_orig_run = r.run; _calls = []
+r.run = lambda cmd, **kw: _calls.append((cmd, kw)) or (0, "")
+try: r.owner_run(["gh", "run", "rerun", "8"], log=None)
+finally: r.run = _orig_run
+assert _calls and _calls[0][1].get("env") == {r.ghauth.OWNER: "1"}, _calls          # owner marker set
+e = {"GH_TOKEN": "app-token", r.ghauth.OWNER: "1"}; c = ["gh", "run", "rerun", "8"]
+r.ghauth.apply(c, e, cfg=r.CFG); assert "GH_TOKEN" not in e and r.ghauth.OWNER not in e   # and apply() drops the App token for it
+src = open(r.__file__, encoding="utf-8").read()
+assert "call_rerun=lambda c: owner_run(c, log=log)" in src                              # _ci_integrate wires it
 print("test_ci_rerun: ok")
