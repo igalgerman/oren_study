@@ -722,7 +722,12 @@ def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
     import stuck, cloudwatch
     claim = (lambda n, h, m: cloudwatch.claim_stuck(R.gh, n, h, m)) if cloudwatch.enabled() else None   # #860: one alarm per episode, PC or cloud
-    stuck.tick(tell=tell, log=log, alarm=not cloud_ran(), claim=claim)
+    stuck.tick(tell=_stuck_tell, log=log, alarm=not cloud_ran(), claim=claim)
+
+def _stuck_tell(text):
+    """#2885: the STUCK ISSUES list goes into the 3 h alarm digest (no wake); the other lines of stuck.tick (owner question auto-answer) stay at once."""
+    if text.startswith("STUCK ISSUES"): return alarm("STUCK-LIST", "", text)
+    return tell(text)
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
     whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
@@ -1536,6 +1541,16 @@ def pass_waits_for_owner(p, issue_labels):
     except Exception: return True
     return False
 
+def new_nudge_prs(waiting, prs, seen):
+    """#2885 pure: the PRs in `waiting` not yet nudged at their current head (`seen` = {PR number: head sha}, updated). Once per PR and head."""
+    heads = {p["number"]: p.get("headRefOid") or "" for p in prs}
+    fresh = [n for n in waiting if seen.get(str(n)) != heads.get(n, "")]
+    for n in fresh: seen[str(n)] = heads.get(n, "")
+    for k in [k for k in seen if int(k) not in set(waiting)]: seen.pop(k)       # a PR that no longer waits is forgotten (a new wait nudges again)
+    return fresh
+
+NUDGED_HEADS = R.RUNS / "orch_nudged_heads.json"   # on disk: a watchdog restart must not nudge the same head again
+
 def waiting_reviews(prs, now, tier_r=frozenset()):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
     #1708: a Tier R PR (label, or its number in `tier_r`: Tier R by issue label or path) with a PASS on its current head waits for the owner, not a review."""
@@ -1641,8 +1656,12 @@ def orch_idle_tick(now=None, ts=None):
     if act == "nudge":
         if not _orch["first"]: _orch["first"] = now
         _orch["nudged"] = now
-        alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, waiting)),     # #844: identical nudges merge; routed by presence
-              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, waiting))}. Review them now "
+        seen = read_state(NUDGED_HEADS)
+        fresh = new_nudge_prs(waiting, prs, seen)       # #2885: once per PR and head; a repeat only wakes the orchestrator again for nothing
+        try: NUDGED_HEADS.write_text(json.dumps(seen), encoding="utf-8")
+        except OSError: pass
+        if fresh: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, fresh)),     # #844: identical nudges merge; routed by presence
+              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, fresh))}. Review them now "
               f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
     elif act == "escalate":
         _orch["escalated"] = now
@@ -2073,6 +2092,10 @@ def progress_signals(cache, busy, lanes):
     s["budget_pct"] = min(pcts) if pcts else None
     return s
 
+def _progress_send(m):
+    """#2885: the no-progress alarm wakes the orchestrator only (it can act; the inspector copy only woke a second agent)."""
+    return R.hc("send", "orchestrator", m, timeout=30)
+
 def progress_alarm_tick():
     """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
     if time.time() - _palarm["last"] < 300: return
@@ -2083,7 +2106,7 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
 
 _mission = {"last": 0.0}
 def mission_tick():

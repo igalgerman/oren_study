@@ -51,7 +51,7 @@ print("ok paths count")
 # ---- the limit park: blocked + manual, in-progress and ready-for-agent off, ONE alarm ----
 labels, told, comments = [], [], []
 r.set_labels = lambda n, add=(), remove=(): labels.append((n, tuple(add), tuple(remove)))
-r.tell_all = lambda t: told.append(t)
+r.tell_orchestrator = lambda t: told.append(t)   # #2885: the start-limit line goes to the orchestrator only
 r.gh = lambda *a, **k: (comments.append(a) if a[:2] == ("issue", "comment") else None) or (0, "")
 starts.ON_LIMIT = r.limit_park
 for k in range(LIM - 3): starts.take(903, "review")

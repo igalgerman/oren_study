@@ -3,6 +3,7 @@ Run: python3 tools/runner/test_alerts.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
+import time; os.environ["TZ"] = "UTC"; time.tzset()   # #2885: the usage alarms count per local day
 import alerts as A
 
 T0 = 1_800_000_000; M = 60
@@ -166,7 +167,7 @@ f = Fake(); assert gd(f, "SYNC", "off", T0 + 900 * M, "SYNC: now", digest_h=0) =
 f = Fake(); assert gd(f, "SYNC", "down", T0 + 950 * M, "SYNC: down", orch="gone") == "fallback" and len(f.tg) == 1
 # the orchestrator's own usage alarm is dropped (the handoff/restart of #1087 does not need the message)
 f = Fake(); assert gd(f, "USAGE-ENTITY", "orchestrator", T0 + 960 * M, "ALARM (usage): orchestrator 20% of the day") == "dropped"
-assert gd(f, "USAGE-ENTITY", "inbox", T0 + 960 * M, "ALARM (usage): inbox 12% of the day") == "digested" and f.told == []
+assert gd(f, "USAGE-ENTITY", "inbox", T0 + 300 * M, "ALARM (usage): inbox 12% of the day") == "digested"   # #2885: same day as the first usage alarm (the IDLE notice) and f.told == []
 # #1587: the OVERUSE alarm goes to the inspector only, never to the orchestrator (no digest either), still once per repeat window
 f = Fake(); assert gd(f, "USAGE-OVERUSE", "", T0 + 970 * M, "ALARM (usage): OVERUSE: week projected 150%") == "inspector"
 assert f.told == [] and f.tg == [] and len(f.ins) == 1 and "OVERUSE" in f.ins[0], (f.told, f.tg, f.ins)
