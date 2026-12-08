@@ -42,3 +42,11 @@ class Bad:
     returncode = 1; stdout = ""; stderr = ""
 assert F.add_blocked_by("o/r", "New", "see oren2/talents.js", run=lambda *a, **k: Bad)[1] == []
 print("ok")
+
+# #2916: issues that name no file are compared by their title words
+t_opens = [{"number": 20, "title": "Owner task: make the rocket mission sound louder", "body": "no files"},
+           {"number": 21, "title": "Fix the shop coin counter overflow", "body": ""}]
+assert churn.overlap_blockers("Owner task: rocket mission sound louder", "none", t_opens) == [20]
+assert churn.overlap_blockers("Add dragon sticker album page", "none", t_opens) == []
+assert churn.with_blocked_by("Make rocket mission sound louder please", "x", t_opens)[1] == [20]
+print("ok title overlap")
