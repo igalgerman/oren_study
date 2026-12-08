@@ -65,15 +65,16 @@ assert all(("s%d" % i) in W._times for i in range(5)) and not any(k.startswith("
 
 # 9. #2803 review: two groups alarm at once, no alert is lost from alerts.json
 import alerts
-seen = []
+seen, active, peak = [], [0], [0]   # peak = most alarms inside raise_alarm at the same moment (checked in the main thread)
 orig_raise = alerts.raise_alarm
 def slow_raise(rule, subject, text, info, tell=None, every=None):
-    n = len(seen); time.sleep(0.05); seen.append(rule); assert len(seen) == n + 1, "two alarms ran at the same time"   # the lock serialises them
+    active[0] += 1; peak[0] = max(peak[0], active[0]); time.sleep(0.05); seen.append(rule); active[0] -= 1
     return "ok"
 alerts.raise_alarm = slow_raise
 W.log = lambda m: None
 ths = [threading.Thread(target=W.alarm, args=("r%d" % i, "", "text%d" % i)) for i in range(8)]
 [t.start() for t in ths]; [t.join(10) for t in ths]
+assert peak[0] == 1, f"{peak[0]} alarms ran at the same time (the lock must serialise them)"
 assert sorted(seen) == sorted("r%d" % i for i in range(8)), seen
 alerts.raise_alarm = orig_raise
 
