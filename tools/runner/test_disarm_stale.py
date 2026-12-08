@@ -89,3 +89,15 @@ R.gh = lambda *a, **k: (1, "boom")
 assert R.disable_auto(7) is False and raised == [("AUTO-MERGE-DISARM", "#7")], raised
 R.gh = lambda *a, **k: (0, ""); assert R.disable_auto(7) is True
 print("OK test_disarm_stale runner alarm")
+# 7. the workflows: the disarm runs in pc mode (live config), not only on the 15-minute cron
+from pathlib import Path as _P
+wf = _P(__file__).resolve().parents[2] / ".github" / "workflows"
+m = (wf / "merge.yml").read_text(); d = (wf / "disarm-stale.yml").read_text()
+step = m.split("Disarm armed auto-merge whose head the guard refuses (any merge_where)")[1].split("      - id: app")[0]
+assert "merge.py --sweep" in step and "if:" not in step and "github.token" in step, "the sweep step must not be gated on merge_where=actions"
+assert "pull-requests: write" in m.split("needs: merged-tools")[1].split("steps:")[0]
+assert "pull_request_target" in d and "synchronize" in d and "--disable-auto" in d and "actions/checkout" not in d and "pull-requests: write" in d, "head move disarms at once, base code only"
+MG.merge_where = lambda: "pc"
+PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed" in text and not [a for a in calls if a[:2] == ("pr", "merge") and "--disable-auto" not in a]
+FAIL[0] = True; alarms.clear(); rc, _ = out(["--sweep"]); assert rc == 3 and alarms; FAIL[0] = False
+print("OK test_disarm_stale workflows")

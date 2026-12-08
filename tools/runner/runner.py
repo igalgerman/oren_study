@@ -4443,7 +4443,7 @@ def disable_auto(pr, log=None):
     if not pr: return True
     rc, out = gh("pr", "merge", str(pr), "--disable-auto", log=log)
     if rc == 0: return True
-    msg = f"PR #{pr}: auto-merge is armed and could NOT be disarmed ({(out or '').strip()[:200]}); it may merge a head the guard refused"
+    msg = __import__("alerts").disarm_failed_text(pr, out)
     log_to(log, f"[runner] #2972: {msg}")
     try: __import__("alerts").raise_alarm("AUTO-MERGE-DISARM", f"#{pr}", msg)
     except Exception: pass

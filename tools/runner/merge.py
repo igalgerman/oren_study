@@ -46,21 +46,21 @@ def refuse(pr, line, gh, armed=None):
     if not armed: return 1, line
     err = disarm(pr, gh)
     if not err: return 1, f"{line} (auto-merge was armed: disarmed)"
-    alarm(f"PR #{pr}: auto-merge is armed and could NOT be disarmed ({err[:200]}); it may merge a head the guard refused")
+    import alerts; alarm(alerts.disarm_failed_text(pr, err))
     return 3, f"{line} ALARM: disarm failed: {err[:200]}"
 def merge_where(): return MR.where(R.CFG)
 
-def merge_pr(pr, gh=None, block=None, direct=False, sha=None):
+def merge_pr(pr, gh=None, block=None, direct=False, sha=None, armed=None):
     """#1036: returns (rc, line). Head pinned (--match-head-commit); GitHub refuses --auto for a PR already clean -> merge directly."""
     gh = gh or R.gh
     if block and (why := block(pr)):          # injected guard: refuse before any gh call
-        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
+        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     sha = sha or R.pr_field(gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
         return 1, f"REFUSED: PR #{pr}: cannot read the head commit"
     why = "" if block else R.merge_block(pr, sha=sha)
     if why:
-        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
+        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     pin = ["--match-head-commit", sha]
     if direct:                                # #862: the workflow checked everything just now: merge, no auto-merge arming
         rc, out = gh("pr", "merge", pr, "--squash", *pin)
@@ -97,8 +97,8 @@ def merge_in_actions(pr, gh=None, tests=None):
         tests = lambda n, sha: (res.get(str(n)) or {}).get("why", "") if (res.get(str(n)) or {}).get("sha") == sha else ""
     why = tests(pr, p.get("headRefOid") or "")
     if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
-    rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"))
-    if rc == 1 and line.startswith("REFUSED") and armed and "disarm" not in line: return refuse(pr, line, gh, True)   # #2972: a race refusal of the direct merge
+    rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"), armed=False)    # armed=False: merge_pr does not disarm, this wrapper does it once
+    if rc == 1 and line.startswith("REFUSED"): return refuse(pr, line, gh, armed)   # #2972: also a race refusal of the direct merge
     return (1 if line.startswith("REFUSED") and rc != 3 else rc), line
 
 def sweep_armed(gh=None):
@@ -190,6 +190,10 @@ def main(argv):
         print("result=" + json.dumps(merged_results(prs), separators=(",", ":"))); return 0
     num = lambda x: x.lstrip("#").isdigit()
     sweep_rc = 0
+    if argv == ["--sweep"]:                # #2972: only the disarm sweep, any merge_where (the workflow runs it with the job's own token, no App key needed)
+        rc, sl = sweep_armed()
+        for l in sl: print(l)
+        return rc
     if argv == ["--all"]:                  # #2972: the backstop disarms an armed PR whose current head the guard refuses, in every merge_where mode
         sweep_rc, sl = sweep_armed()
         for l in sl: print(l)
