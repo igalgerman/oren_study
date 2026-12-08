@@ -879,15 +879,9 @@ def record_idle(now, running, allowed, ready, path=None):
     except OSError as e: log(f"idle sample not saved: {e!r}")
 
 def owner_wait_prs(prs, state=None):
-    """#2855: numbers of open PRs that mergegap marked as waiting only for the owner's merge-OK on their CURRENT head (state .runs/mergegap.json)."""
-    st = state if state is not None else read_state(R.RUNS / "mergegap.json", {})
-    return {p["number"] for p in prs if (st.get(str(p["number"])) or {}).get("owner") and st[str(p["number"])]["owner"] == p.get("headRefOid")}
-
-def _pr_issue(p):
-    """#2829: the issue number a PR belongs to (lane/N branch or a Fixes line), else None."""
+    """#2855: see stats.owner_wait_prs (state .runs/mergegap.json)."""
     import stats
-    try: return stats.pr_issue(p)
-    except Exception: return None
+    return stats.owner_wait_prs(prs, state if state is not None else read_state(R.RUNS / "mergegap.json", {}))
 
 def alarms_once(now=None):
     now = now or time.time()
@@ -908,12 +902,11 @@ def alarms_once(now=None):
         log(f"cloud lanes unreadable: {e!r}"); cloud = []
     import stats
     prs = json.loads(out2)
-    ow = owner_wait_prs(prs)
-    gated = {n for p in prs for n in [_pr_issue(p)] if n and p["number"] in ow}   # #2829: waiting only on the owner: not a miss
-    finish = stats.finish_rate(stats.read_events(R.RUNS / "stats.jsonl"), now, gated)    # #148
+    st = read_state(R.RUNS / "mergegap.json", {})
+    fn = stats.finish_numbers(stats.read_events(R.RUNS / "stats.jsonl"), now, prs, st)    # #148, #2829: the dashboard's numbers
+    finish = (fn["finished"], fn["started"])
     _alarm["finish"] = finish                                                     # #376: pick_alarms compares the rate
-    prs = json.loads(out2)
-    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, owner_wait_prs(prs)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st)) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):

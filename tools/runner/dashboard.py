@@ -60,7 +60,7 @@ def forecast(open_n, closed_ts, opened_ts, now, history_h):
             "net": [open_n / x for x in sorted(nets, reverse=True)] if nets else None,
             "gross": [open_n / x for x in sorted(gross, reverse=True)] if gross else None}
 
-def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
+def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), owner_state=None):
     """Pure: everything the page and the text show. issues/prs as gh JSON (labels as names), events from stats.jsonl,
     cloud = rows of remote.cloud() (#136), qnums = issue numbers with an open owner question (#280)."""
     op = [i for i in issues if i["state"] == "OPEN"]
@@ -104,8 +104,8 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
     # how the work really gets done (24 h, the runner's own records)
     ev24 = [e for e in events if e.get("ts", 0) > now - 86400]
     ev_nc = [e for e in events if e.get("issue") not in can]   # #538: canaries apart
-    by_runner, started = S.finish_rate(ev_nc, now)             # #2829: merged by anyone / started (the same numbers as the watchdog alarm)
-    by_alone = S.finish_rate(ev_nc, now, alone=True)[0]        # #2829: merged by the runner alone
+    fn = S.finish_numbers(ev_nc, now, prs, owner_state or {})  # #2829: the same function as the watchdog alarm
+    finished, started, by_alone, waiting_owner = fn["finished"], fn["started"], fn["alone"], fn["waiting_owner"]
     fixes = sum(e.get("event") == "review_fix" for e in ev24); passes = sum(e.get("event") == "review_pass" for e in ev24)
     red_esc = sum(e.get("event") == "red_escalated" for e in ev24)      # #303: still RED after the Opus fix round -> orchestrator
     deploys = [e for e in events if e.get("event") == "deploy"]
@@ -143,8 +143,8 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset()):
         "last_deploy": max(deploys, key=lambda e: e["ts"]) if deploys else None,
         "fc": fc,
         "fc_p0": forecast(by_prio["P0"], p0_closed, [], now, history_h) if by_prio["P0"] else None, "p0_open": by_prio["P0"],
-        "truth": {"started": started, "by_runner": by_runner, "by_alone": by_alone, "merged_by": S.merged_by([e for e in events if e.get("issue") not in can], now),   # #851
-                  "by_runner": by_runner, "fixes": fixes, "passes": passes, "sent": CA.sent_split(ev24), "red_escalated": red_esc,
+        "truth": {"started": started, "finished": finished, "by_alone": by_alone, "waiting_owner": waiting_owner, "merged_by": S.merged_by([e for e in events if e.get("issue") not in can], now),   # #851
+                  "fixes": fixes, "passes": passes, "sent": CA.sent_split(ev24), "red_escalated": red_esc,
                   "canary": sum(within(m, 24) for m in can_merged),
                   "deploys_ok": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok")),
                   "deploys_fail": sum(1 for d in deploys if d["ts"] > now - 86400 and d.get("ok") is False),
@@ -264,8 +264,8 @@ def text(m):
              f"Speed: closing {fc['c6']:.1f}/h (last 6 h), {fc['c24']:.1f}/h (24 h); new issues {fc['o6']:.1f}/h, {fc['o24']:.1f}/h",
              f"Forecast (estimate, {m['history_h']:.0f} h of history): " + fc_text(fc, m["now"], "all open issues"),
              "  " + (fc_text(m["fc_p0"], m["now"], f"the {m['p0_open']} open P0") if m["fc_p0"] else "no open P0"),
-             f"Runner (24 h): started {tr['started']}, finished {tr['by_runner']} ({pct(tr['by_runner'], tr['started'])}; by the runner alone {tr['by_alone']}); "
-             f"PRs not finished by the runner (by hand, or it crashed after merging) ≈ {max(0, m['merged_24h'] - tr['by_runner'])} (recorded: auto-merge {tr['merged_by'].get('auto', 0)}, by hand {tr['merged_by'].get('hand', 0)}); reviews {CA.sent_text(tr['fixes'], tr['fixes'] + tr['passes'], tr['sent'])}; "
+             f"Runner (24 h): started {tr['started']}, merged {tr['finished']} ({pct(tr['finished'], tr['started'])}; by the runner alone {tr['by_alone']}); waiting only on the owner {tr['waiting_owner']} (not counted as misses); "
+             f"(recorded: auto-merge {tr['merged_by'].get('auto', 0)}, by hand {tr['merged_by'].get('hand', 0)}); reviews {CA.sent_text(tr['fixes'], tr['fixes'] + tr['passes'], tr['sent'])}; "
              f"to the orchestrator after 3 RED reviews: {tr.get('red_escalated', 0)}; canary PRs merged {tr.get('canary', 0)} (not counted above)",
              f"Average: build {S.fmt(m['avg_build'])}, review {S.fmt(m['avg_review'])}, start to merge {S.fmt(m['avg_merge'])}",
              f"double work: {m.get('double', 0)} (24 h)",
@@ -457,9 +457,9 @@ def page(m):
              + tile(m["closed_24h"], "closed in 24 hours", f"{m['opened_24h']} new ones came in")
              + tile(len(m["running"]), "being worked on now", f"{len(s['ready'])} more ready to start")
              + tile(len(s["needs_you"]) + len(qs), "need you", "your answer or decision" if s["needs_you"] or qs else "nothing waits for you", "attn" if s["needs_you"] or qs else "")
-             + tile(f'{tr["by_runner"]} of {tr["started"]}', "runner finished on its own (24 h)",            # #148: goal 80%
-                    ("stuck: " + ", ".join(f"{e(k)} ({len(v)})" for k, v in tr["stuck"][:2])) if tr["stuck"] else "no stuck runs in 24 hours",
-                    "attn" if tr["started"] and tr["by_runner"] / tr["started"] < 0.5 else "")
+             + tile(f'{tr["finished"]} of {tr["started"]}', "started issues merged (24 h)",            # #148: goal 80%
+                    (f"runner alone {tr['by_alone']}; waiting on you {tr['waiting_owner']}; " + ("stuck: " + ", ".join(f"{e(k)} ({len(v)})" for k, v in tr["stuck"][:2]) if tr["stuck"] else "no stuck runs")),
+                    "attn" if tr["started"] and tr["finished"] / tr["started"] < 0.5 else "")
              + tile(m.get("double", 0), "double work (24 h)", "second workers or PRs the runner stopped", "attn" if m.get("double") else ""))   # #843
     # 2. needs you (only when something does)
     needs = (f'<section class="card attn"><h2>Needs you <span class="count">{len(s["needs_you"])}</span></h2>'
@@ -507,9 +507,8 @@ def page(m):
                   f'<h3>Opened and closed, per day</h3>{legend}{_bars(m["days"], "Issues opened and closed per day", 1 if len(m["days"]) <= 7 else 2)}')
     stuck = "".join(f"<tr><td>{e(k)}</td><td class='n'>{len(x)} issues</td><td class='sub'>{' '.join('#' + str(n) for n in x[:6])}</td></tr>" for k, x in tr["stuck"])
     truth = fold("How the work really gets done", "last 24 hours: who finished what, reviews, why issues got stuck",
-                 f'<ul class="facts"><li>The runner started <b>{tr["started"]}</b> issues and finished <b>{tr["by_runner"]}</b> by itself ({pct(tr["by_runner"], tr["started"])}). '
-                 f'{m["merged_24h"]} pull requests were merged in total, so about <b>{max(0, m["merged_24h"] - tr["by_runner"])}</b> were not finished by the runner: '
-                 f'merged by hand (orchestrator), or the runner crashed right after merging and never recorded it. '
+                 f'<ul class="facts"><li>The runner started <b>{tr["started"]}</b> issues and <b>{tr["finished"]}</b> of them got merged ({pct(tr["finished"], tr["started"])}); the runner alone merged <b>{tr["by_alone"]}</b>, GitHub auto-merge and hand merges did the rest. '
+                 f'<b>{tr["waiting_owner"]}</b> more wait only on your merge-OK or an owner gate (not counted as misses). '
                  f'<b>{tr.get("canary", 0)}</b> canary pull requests (the automatic flow check) were merged too; they are not in these numbers.</li>'
                  f'<li>Reviews: {tr["passes"]} passed, <b>{tr["fixes"]}</b> sent back for fixes ({pct(tr["fixes"], tr["fixes"] + tr["passes"])}); '
                  f'<b>{tr.get("red_escalated", 0)}</b> still red after 3 reviews went to the orchestrator.</li>'
@@ -594,10 +593,10 @@ def _health_card(m):
     if d: checks.append((bool(d.get("ok")), "OK" if d.get("ok") else "FAILED", "Last deploy", f"at {hhmm(d['ts'])}; deploys in 24 hours: {tr['deploys_ok']} ok, {tr['deploys_fail']} failed"))
     else: checks.append((None, "NO DATA", "Last deploy", "no deploy is recorded yet"))
     if tr["started"]:
-        ok = tr["by_runner"] / tr["started"] >= 0.5
-        checks.append((ok, "OK" if ok else "LOW", "Finished without help", f"{tr['by_runner']} of the {plural(tr['started'], 'issue', 'issues')} the runner started in 24 hours "
-                       f"({pct(tr['by_runner'], tr['started'])}); the rest were finished by hand or not recorded"))
-    else: checks.append((None, "NO DATA", "Finished without help", "the runner started no issue in 24 hours"))
+        ok = tr["finished"] / tr["started"] >= 0.5
+        checks.append((ok, "OK" if ok else "LOW", "Started issues merged", f"{tr['finished']} of the {plural(tr['started'], 'issue', 'issues')} the runner started in 24 hours got merged "
+                       f"({pct(tr['finished'], tr['started'])}; runner alone {tr['by_alone']}; {tr['waiting_owner']} wait only on the owner)"))
+    else: checks.append((None, "NO DATA", "Started issues merged", "the runner started no issue in 24 hours"))
     v = m.get("voice")                                                # #400: shown, never counted as a failure (ok None)
     if v and v["n"]: checks.append((None, "MISSING", "Voice recordings", v["text"] + "; the first 20 are in the deploy log (pregen job)"))
     checks.append((not blocked, "STUCK" if blocked else "OK", "Stuck issues", (f"{len(blocked)} blocked: " + " ".join(f"#{r['n']}" for r in blocked[:8])) if blocked else "no issue is blocked"))
@@ -633,7 +632,7 @@ def _ov_card(m):
 
 def fetch():
     rc, out = R.gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,createdAt,closedAt,body")
-    rc2, out2 = R.gh("pr", "list", "--state", "all", "--limit", "500", "--json", "number,state,mergedAt,headRefName,title,body")
+    rc2, out2 = R.gh("pr", "list", "--state", "all", "--limit", "500", "--json", "number,state,mergedAt,headRefName,headRefOid,title,body")
     if rc or rc2: raise SystemExit("could not read GitHub (gh): " + (out if rc else out2)[:300])
     return [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)], json.loads(out2)
 
@@ -729,7 +728,7 @@ def gather():
     ev = merge_deploys(S.read_events(R.RUNS / "stats.jsonl"), ci_deploys() if ci else [], ci)
     import owner_q
     qs = owner_q.open_list() or []                        # #193
-    m = model(issues, prs, ev, now, runner_log(), RM.cloud(), {int(r[1:]) for r in map(PK.owner_q_ref, qs) if r})
+    m = model(issues, prs, ev, now, runner_log(), RM.cloud(), {int(r[1:]) for r in map(PK.owner_q_ref, qs) if r}, S.mergegap_state())
     w, wmt = _file("watchdog.log"); _, rmt = _file("runner.log"); ol, omt = _file("observer.last")
     _, bmt = _file("watchdog.beat"); wmt = bmt or wmt          # heartbeat every pass; the log is written only on events
     m["ov"] = oversight(w, wmt, rmt, ol, omt, now)

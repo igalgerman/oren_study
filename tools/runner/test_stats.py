@@ -77,6 +77,15 @@ assert S.merged_by(EV + new, NOW2) == {"runner": 1, "auto": 1}
 assert S.report(EV + new, NOW2)
 print("test_stats #851 ok")
 # #2829: the watchdog alarm and the dashboard use the same stats.finish_rate; a PR waiting only on the owner leaves the denominator
-import watchdog as _W
-assert _W._pr_issue({"number": 5, "headRefName": "lane/300", "title": "x"}) == 300
+# the dashboard model and the watchdog alarm give the same (finished, started) for the same events and owner-wait PRs, and the waits are shown apart
+import dashboard as _D, watchdog as _W
+_ev = EV + [ev(300, "start", NOW2 - 5000), ev(301, "start", NOW2 - 4000), ev(301, "merged", NOW2 - 100)]
+_prs = [{"number": 5, "headRefName": "lane/300", "title": "x", "state": "OPEN", "headRefOid": "abc"}]
+_st = {"5": {"owner": "abc"}}
+assert _W.owner_wait_prs(_prs, _st) == {5}
+_fn = S.finish_numbers(_ev, NOW2, _prs, _st)
+assert (_fn["finished"], _fn["started"], _fn["waiting_owner"]) == (2, 2, 1), _fn      # 300 waits on the owner: out of started, shown apart
+assert S.finish_numbers(_ev, NOW2, _prs, {})["started"] == 3                           # head changed / no mark: it counts again
+_m = _D.model([], _prs, _ev, NOW2, owner_state=_st)["truth"]
+assert (_m["finished"], _m["started"], _m["waiting_owner"]) == (_fn["finished"], _fn["started"], _fn["waiting_owner"]), _m   # dashboard = alarm
 print("test_stats #2829 ok")
