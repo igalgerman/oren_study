@@ -28,4 +28,16 @@ assert "GitHub Actions" in why and "#7" in why, why
 assert A.wait_reason("pending", T + 60, R.RUNS) == ""                                 # only for "no checks"
 A.write_state([], [], T, R.RUNS); assert A.wait_reason("none", T + 60, R.RUNS) == ""
 assert A.wait_reason("none", T + 99999, R.RUNS) == ""                                 # stale state is not used
+# 5) read(): a conflicted PR (mergeable_state dirty) is not reported, a clean one with no suite is
+import datetime
+old = datetime.datetime.fromtimestamp(T - 3600, datetime.timezone.utc).isoformat()
+def fake(path):
+    if path.startswith("pulls?"): return [{"number": 1, "head": {"sha": "a"}}, {"number": 2, "head": {"sha": "b"}}, {"number": 3, "head": {"sha": "c"}}]
+    if path == "pulls/1": return {"mergeable_state": "dirty", "mergeable": False}
+    if path == "pulls/2": return {"mergeable_state": "clean", "mergeable": True}
+    if path == "pulls/3": return {"mergeable_state": "unknown", "mergeable": None}
+    if path.startswith("commits/") and "check-suites" in path: return {"check_suites": []}
+    if path.startswith("commits/"): return {"commit": {"committer": {"date": old}}}
+    if path.startswith("actions/runs"): return {"workflow_runs": []}
+ns, sf = A.read(T, fake); assert ns == [2, 3] and sf == [], (ns, sf)
 print("ok")

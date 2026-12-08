@@ -35,6 +35,12 @@ def read(now, get):
     """get(path) -> parsed JSON or None (repo REST API). -> (no_suite PR numbers, startup_failure run ids); unreadable -> ([], [])."""
     try:
         prs = get("pulls?state=open&per_page=30") or []
+        live = []
+        for p in prs:                                   # GitHub starts no pull_request workflows for a PR with merge conflicts: not an Actions fault
+            d = get(f"pulls/{p['number']}") or {}
+            if d.get("mergeable_state") == "dirty" or d.get("mergeable") is False: continue
+            live.append(p)
+        prs = live
         for p in prs:
             c = get(f"commits/{p['head']['sha']}") or {}
             p["_push_at"] = _epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or "")
