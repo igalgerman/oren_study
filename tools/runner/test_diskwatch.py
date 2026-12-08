@@ -27,7 +27,7 @@ assert not r["stop_lanes"]
 # still low: the same alarm is NOT sent again
 r, o, l = go(3.5); assert o == [], o
 r, o, l = go(1.5); assert r["level"] == "stop" and r["stop_lanes"] and o == [], (r, o)     # sinking further inside the same low state: no second alarm
-assert "no new lanes" in D.stop_text(1.5, CFG), D.stop_text(1.5, CFG)
+assert "no new LOCAL work" in D.stop_text(1.5, CFG), D.stop_text(1.5, CFG)
 # recovered in between (above the alarm limit) -> a new drop alarms again
 r, o, l = go(7); assert o == [], o
 r, o, l = go(4); assert len(o) == 1, o

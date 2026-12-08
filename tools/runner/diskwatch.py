@@ -11,6 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # no runner import: the runner imports this file
 STATE = "disk.json"
+STOPS = "disk_stops.jsonl"
 DAY = 86400
 CLEAN_CMD = "python3 tools/runner/diskwatch.py --sweep   (removes wt-* of merged/closed PRs now; then empty the pip/npm caches by hand)"
 
@@ -26,7 +27,7 @@ def level(free_gb, cfg):
     return "ok"
 
 def stop_text(free_gb, cfg):
-    return f"disk free {free_gb:.1f} GB (below {_lim(cfg)[2]:g} GB): no new lanes are started until it recovers"
+    return f"disk free {free_gb:.1f} GB (below {_lim(cfg)[2]:g} GB): no new LOCAL work is started until it recovers (cloud dispatch goes on)"
 
 def free_gb_now(path=None):
     p = path or os.environ.get("DISKWATCH_PATH") or str(HERE)
@@ -70,7 +71,11 @@ def tick(free_gb=None, cfg=None, path=None, notify=None, log=None, consumers=Non
         text = (f"Disk free {free:.1f} GB: the factory stops soon. Top consumers: " + ("; ".join(top) or "unknown")
                 + f". Cleanup: {cmd}")
         (notify or _notify)(text); log("disk alarm sent to the owner: " + text[:200])
-    if lv == "stop" and prev != "stop": log(stop_text(free, cfg))
+    if lv == "stop" and prev != "stop":
+        log(stop_text(free, cfg))
+        try:        # #3038: explicit evidence of each disk stop (one line per stop), read by the SOS
+            with open(path.parent / STOPS, "a", encoding="utf-8") as f: f.write(json.dumps({"at": time.time(), "free_gb": round(free, 2), "stop_gb": _lim(cfg)[2]}) + "\n")
+        except OSError: pass
     out = {"level": lv, "free_gb": round(free, 2), "stop_lanes": lv == "stop", "at": time.time()}
     try: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(out), encoding="utf-8")
     except OSError: pass
@@ -78,8 +83,17 @@ def tick(free_gb=None, cfg=None, path=None, notify=None, log=None, consumers=Non
 
 def stop_lanes_now(path=None, max_age=1800):
     """True when the last tick said stop (a stale file, watchdog off for 30 min, never blocks)."""
-    d = _load(path or RUNS / STATE)
+    p = Path(path or RUNS / STATE)
+    if p.is_dir(): p = p / STATE            # #3038: callers pass the .runs folder; the state file is disk.json in it
+    d = _load(p)
     return bool(d.get("stop_lanes")) and time.time() - d.get("at", 0) < max_age
+
+def stop_evidence(runs=None, max_age=1800):
+    """#3038: the SOS blocker text while a disk stop holds (local work only), else None."""
+    runs = Path(runs or RUNS); d = _load(runs / STATE)
+    if not (d.get("stop_lanes") and time.time() - d.get("at", 0) < max_age): return None
+    return (f"disk stop: free space {d.get('free_gb')} GB is below the stop limit; no new LOCAL work starts (cloud dispatch goes on). "
+            f"Free space (python3 tools/runner/diskwatch.py --sweep); evidence in .runs/{STOPS}")
 
 def _notify(text):
     import owner_push
