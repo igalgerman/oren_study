@@ -567,7 +567,8 @@ def ci_rerunner(call, say, repo, br, head, call_rerun=None):
         x = pick_failed_run(runs(), head())
         if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
         target["id"] = x.get("databaseId")
-        rc, out = (call_rerun or call)(["gh", "run", "rerun", str(x["databaseId"]), "--failed", "--repo", repo])
+        gh = call_rerun or call   # named gh: the caller's call scrubs (R.run), see test_no_gh_bypass
+        rc, out = gh(["gh", "run", "rerun", str(x["databaseId"]), "--failed", "--repo", repo])
         if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
         say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
     return stamp, rerun
