@@ -2597,7 +2597,9 @@ FIX_ROUNDS = 2          # fix rounds before blocking (one more than before): up 
 
 def parse_verdict(line):
     """VERDICT line -> (kind, text, extra); kind pass|notes|purple|fix|none. PURPLE extra = merge-safe|hold (no flag = hold)."""
-    m = re.match(r"VERDICT:\s*(PASS-NOTES|PASS|PURPLE|FIX)\b\s*(.*)$", (line or "").strip(), re.S)
+    line = (line or "").strip()
+    if re.fullmatch(r"VERDICT:\s*GREEN", line): line = "VERDICT: PASS"          # #2998: the bare colour name is a PASS; GREEN + text stays unknown
+    m = re.match(r"VERDICT:\s*(PASS-NOTES|PASS|PURPLE|FIX)\b\s*(.*)$", line, re.S)
     if not m: return ("none", "", "")
     kind, text = m.group(1), m.group(2).strip()
     if kind == "PURPLE":
@@ -3758,7 +3760,7 @@ TEST_LEVELS = ("Test level (#618): just before the VERDICT line, one line `TEST:
                "a missing TEST line counts as T2.")
 
 def review_colours(round1=""):
-    colours = ("Verdict colours (the last line, exactly one): `VERDICT: PASS` (GREEN, nothing to say); "
+    colours = ("Verdict colours (the last line, exactly one): `VERDICT: PASS` (GREEN, nothing to say; write the word PASS, never the colour name GREEN); "
                "`VERDICT: PASS-NOTES <note>; <note>` (BLUE: nothing wrong for the kid or the parent, only polish such as naming, small cleanup, extra test idea, comment wording; one line, notes split by `;`); "
                "`VERDICT: PURPLE <question in one line> merge-safe` or `... hold` (PURPLE only for the owner-only kinds of CLAUDE.md 'Owner load' (#901): money or paid limits, "
                "secrets/keys/logins, the kid's privacy, irreversible deletes, a click only his account can make; merge-safe = merge now and ask, hold = park until he answers; "
