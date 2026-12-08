@@ -17,7 +17,8 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
-     python tools/runner/owner_todo.py list | seed | tick"""
+     python tools/runner/owner_todo.py list | seed | tick
+#2968: each new open item is also posted once to the dot (one line, no link or path), by the watchdog's todo_tick."""
 import argparse, hashlib, json, os, re, sys, time
 from pathlib import Path
 from urllib.parse import quote
@@ -330,15 +331,50 @@ def merge_ok_batch(now, send, st):
     if t: send(t)
     return bool(t)
 
-def tick(now=None, send=None, ctx=None, c=None, notices=None):
+# ---------- #2968: every new item also reaches the dot ----------
+PATH_RE = re.compile(r"\b[A-Za-z]:[/\x5c]\S*|(?<![\w.:/])~?/[\w.-]+/\S*")      # \x5c = a backslash
+
+def our_projects():
+    """The project names whose item titles may be posted: this factory's registry + the console project. Another project's title never goes to Slack."""
+    try:
+        import projects as P
+        return (set(P.load().get("project", {})) | {CM.R.CFG.get("console_project")}) - {None}
+    except Exception: return set()
+
+def dot_text(it, ours, names=()):
+    """Pure: ONE line for a new item: its title without links, paths or amounts; the title is withheld for another project or when the Slack scan would drop it."""
+    import roy_push, slack_bridge as B
+    head = "FACTORY INFO new item waits for the owner (not an approval, steps are in the to-do list)"
+    title = roy_push._safe(PATH_RE.sub("", it.get("title_he") or ""), 300) if it.get("project") in ours else ""
+    return f"{head}: {title}" if title and not B.scan(title, names) else head + "."
+
+def dot_post(it):
+    """The real post, through the bridge outbox (the same path as the owner-card push). -> True when posted."""
+    import dot_digest, dot_request
+    return dot_digest.slack_post(CM.R.run, dot_text(it, our_projects(), dot_request._names()))
+
+DOT_PER_TICK = 3      # each post waits for its read-back: a long list goes out over several ticks
+
+def push_dot(items, st, post):
+    """Each new open item goes to the dot once. The first pass is the baseline (nothing is sent); a failed post is tried again on the next tick."""
+    done = st.get("dot_sent")
+    if done is None: st["dot_sent"] = sorted(i["key"] for i in items); return
+    for it in [i for i in items if i["key"] not in done][:DOT_PER_TICK]:
+        try:
+            if post(it): done.append(it["key"])
+        except Exception as e: log(f"dot push failed: {type(e).__name__}")
+
+def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
-    the daily reminder, the Sunday 20:00 (Israel) weekly round. -> True when something failed. Never raises."""
+    the daily reminder, the Sunday 20:00 (Israel) weekly round,
+    new items to the dot (#2968; only with the real sender or an explicit `dot`). -> True when something failed. Never raises."""
     now = time.time() if now is None else now
     c = c or CM.conf()
     if not c: return False
     try:
         if send is None:
             import owner_push; send = owner_push.send
+            dot = dot or dot_post
         ctx = ctx or Ctx(now=now)
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
@@ -363,6 +399,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None):
         new = [i for i in items if i["key"] not in seen]
         if new and seen: send(f"➕ מחכה לך ({len(items)})")
         st["seen"] = sorted({i["key"] for i in items})
+        if dot: push_dot(items, st, dot)
         if now - st.get("daily", 0) >= DAY:
             t = daily_text(items + merge_ok_items(), now)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
             if t: send(t); st["daily"] = now
