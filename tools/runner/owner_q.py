@@ -16,7 +16,7 @@ Usage:
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
 #2838: only an approving answer opens a gate: the owner's latest answer being a no / not now (or a thumbs-down) keeps it CLOSED, so a question needs no "do not answer" warning.
 """
-import calendar, contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -223,7 +223,7 @@ def chat_record(body):
     return m[1], a[2].strip(), (a[3] or "").strip()
 
 def chat_states(issue_comments):
-    """Pure (#803): {key: {'answer', 'final', 'undo'}} of the bot-written chat records and final markers on one issue, oldest first.
+    """Pure (#803): {key: {'answer', 'final', 'undo', 'at'}} (#2965: 'at' = time of the last chat record) of the bot-written chat records and final markers on one issue, oldest first.
     #1360: 'undo' = a legacy undo marker after the key's last chat record (a newer record clears it)."""
     out, blank = {}, lambda: {"answer": "", "quote": "", "final": False, "undo": False, "at": ""}
     for c in trust.bots(issue_comments):
@@ -248,7 +248,8 @@ def local_chat():
     return d if isinstance(d, dict) else {}
 
 def gate(n, issue_comments, question_comments, local=None):
-    """Pure (#608): the owner's answers to the owner questions about issue n, oldest first; [] = the owner gate is closed.
+    """Pure (#608): the owner's answers to the owner questions about issue n, oldest first (#2965: by the time of each answer, across records,
+    chat, local chat and reactions); [] = the owner gate is closed.
     A #n question = asked from #n's window, or one that gates #n (#630, any window).
     Counts only an answer record on issue n with the key of a #n question in the questions issue, or a reaction on that question."""
     keys, items = {}, []                              # items: (time, answer, is_reaction) in source order
@@ -259,16 +260,19 @@ def gate(n, issue_comments, question_comments, local=None):
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
         if r and r[0] in keys: items.append((c.get("createdAt"), r[1], False))
-    for k, v in chat_states(issue_comments).items():   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
-        if k in keys and v["final"]: items.append((v.get("at"), f"{v['answer']} (inspector chat)", False))
+    chat = {k: v for k, v in chat_states(issue_comments).items() if k in keys and v["final"]}   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
+    extra = []
     for k, v in (local or {}).items():                  # #2634: the local chat record opens the gate at once; the GitHub post may wait for the App token
-        if k in keys and isinstance(v, dict) and v.get("final") and not v.get("undo") and v.get("answer") and not any(a[1].startswith(v["answer"]) for a in items):
-            items.append((v.get("at"), f"{v['answer']} (inspector chat, local)", False))
+        if not (k in keys and isinstance(v, dict) and v.get("final") and not v.get("undo") and v.get("answer")): continue
+        if k in chat and chat[k]["answer"] == v["answer"]:   # #2965: the same answer posted to GitHub: one answer, timed when the owner gave it (the local record), not when the post landed
+            if _iso(v.get("at")): chat[k]["at"] = v["at"]
+        else: extra.append((v.get("at"), f"{v['answer']} (inspector chat, local)", False))
+    items += [(v.get("at"), f"{v['answer']} (inspector chat)", False) for v in chat.values()] + extra
     for c in keys.values():
         if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): items.append((m[2], f"reaction {m[1]}", True))   # #912: the owner's reaction, copied when the question moved to an archive issue (#2965: with its time)
         times = reaction_times(c)
         items += [(times.get(g.get("content")), f"reaction {g.get('content', '')}", True) for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
-    return [a for _, a in sorted(((_answer_order(t, a, react, i), a) for i, (t, a, react) in enumerate(items)), key=lambda x: x[0])]
+    return [a for _, a in sorted(((_answer_order(t, a, i), a) for i, (t, a, _r) in enumerate(items)), key=lambda x: x[0])]
 
 def reaction_times(c):
     """#2965: {content: time of the owner's latest such reaction} on a question comment, from the `reactions` nodes (owner login only); missing = no time read."""
@@ -278,13 +282,12 @@ def reaction_times(c):
             out[r.get("content")] = max(out.get(r.get("content"), ""), r["createdAt"])
     return out
 
-def _answer_order(t, text, is_reaction, i):
-    """#2965: sort key of one answer: by its time. No readable time: it keeps its source place as the oldest (so it never overrides a timed answer),
-    except a refusal reaction, which sorts last: an answer with no time never opens a gate over a refusal."""
-    try: e = calendar.timegm(time.strptime(str(t), "%Y-%m-%dT%H:%M:%SZ"))
-    except (TypeError, ValueError): e = 0                # no time, or one we cannot read
+def _answer_order(t, text, i):
+    """#2965: sort key of one answer: by its time. No readable time: a refusal sorts last (an answer with no time never opens a gate over a
+    refusal), any other answer keeps its source place as the oldest (it never overrides a timed answer)."""
+    e = _iso(t)
     if e: return (1, e, i)
-    return (2 if is_reaction and refusal(text) else 0, 0, i)
+    return (2 if refusal(text) else 0, 0, i)
 
 YES_RE = re.compile(r"^\s*(1(\W|$)|כן|yes\b)", re.I)
 NO_RE = re.compile(r"^\s*(2(\W|$)|לא|no\b)", re.I)
@@ -859,7 +862,9 @@ def archive(apply=False, gh=None, now=None):
             body = c.get("body") or ""
             if c is p["comments"][0]:
                 react = next((g.get("content") for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []}), "")
-                if react: body += f"\n<!-- archived-reaction:{react}{' at=' + reaction_times(c)[react] if reaction_times(c).get(react) else ''} -->"   # #2965: with its time when read
+                if react:
+                    at = reaction_times(c).get(react)
+                    body += f"\n<!-- archived-reaction:{react}{' at=' + at if at else ''} -->"   # #2965: with its time when read
             rc, _ = gh("issue", "comment", str(n), "--body", R.redact(body)); ok = ok and rc == 0
         touch(n)
         if not ok: continue                           # never delete an original whose copy is not there

@@ -1064,8 +1064,9 @@ for _a in ("לא", "לא עכשיו", "לא, לא עכשיו", "no", "No, not no
     assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "closed", f"#2838: the answer {_a!r} keeps the gate closed"
 for _a in ("כן", "yes", "מאשר מיזוג", "approve", "1) כן", "A: simple one", "2) blue"):
     assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "open", f"#2838: the answer {_a!r} opens the gate"
-assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, "no")}, {"body": OQ.answer_body(QK, "yes")}], _gq) == "open", "#2838: a later yes opens it"
-assert OQ.merge_state(64, [{"body": OQ.answer_body(QK, "yes")}, {"body": OQ.answer_body(QK, "no")}], _gq) == "closed", "#2838: a later no closes it again"
+_t = lambda a, at: {"body": OQ.answer_body(QK, a), "createdAt": at}   # #2965: real comments carry a time; an untimed refusal always closes
+assert OQ.merge_state(64, [_t("no", "2026-12-08T08:00:00Z"), _t("yes", "2026-12-08T09:00:00Z")], _gq) == "open", "#2838: a later yes opens it"
+assert OQ.merge_state(64, [_t("yes", "2026-12-08T08:00:00Z"), _t("no", "2026-12-08T09:00:00Z")], _gq) == "closed", "#2838: a later no closes it again"
 _gq2 = [{"body": _gq[0]["body"], "reactionGroups": [{"content": "THUMBS_DOWN", "users": {"nodes": [{"login": trust.OWNER}]}}]}]
 assert OQ.merge_state(64, [], _gq2) == "closed", "#2838: a thumbs-down is a no"
 assert OQ.refusal("לא") and OQ.refusal("Not now (inspector chat)") and OQ.refusal("reaction THUMBS_DOWN") and not OQ.refusal("כן") and not OQ.refusal("reaction THUMBS_UP")
@@ -1085,31 +1086,41 @@ def _rx(content, at=None, who=None):
     node = {"content": content, "user": {"login": who}}
     if at: node["createdAt"] = at
     return {"reactionGroups": [{"content": content, "users": {"nodes": [{"login": who}]}}], "reactions": {"nodes": [node]}}
-def _q65(**kw): return {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), **kw}
-def _rec(text, at): return {"body": OQ.answer_body(QK, text), "author": {"login": "oren-study-bot"}, "createdAt": at}
+def _q64(**kw): return {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), **kw}
+def _rec(text, at=None): return {"body": OQ.answer_body(QK, text), "author": {"login": "oren-study-bot"}, **({"createdAt": at} if at else {})}
 T1, T2 = "2026-12-08T08:00:00Z", "2026-12-08T09:00:00Z"
 for _name, _first, _second, _want in (("reaction yes, then text no", "THUMBS_UP", "לא", "closed"), ("reaction no, then text yes", "THUMBS_DOWN", "כן", "open")):
-    assert OQ.merge_state(64, [_rec(_second, T2)], [_q65(**_rx(_first, T1))]) == _want, f"#2965: {_name}"
+    assert OQ.merge_state(64, [_rec(_second, T2)], [_q64(**_rx(_first, T1))]) == _want, f"#2965: {_name}"
 for _name, _first, _second, _want in (("text yes, then reaction no", "כן", "THUMBS_DOWN", "closed"), ("text no, then reaction yes", "לא", "THUMBS_UP", "open")):
-    assert OQ.merge_state(64, [_rec(_first, T1)], [_q65(**_rx(_second, T2))]) == _want, f"#2965: {_name}"
-assert OQ.gate(64, [_rec("כן", T2)], [_q65(**_rx("THUMBS_DOWN", T1))]) == ["reaction THUMBS_DOWN", "כן"], "#2965: gate lists oldest first by time"
+    assert OQ.merge_state(64, [_rec(_first, T1)], [_q64(**_rx(_second, T2))]) == _want, f"#2965: {_name}"
+assert OQ.gate(64, [_rec("כן", T2)], [_q64(**_rx("THUMBS_DOWN", T1))]) == ["reaction THUMBS_DOWN", "כן"], "#2965: gate lists oldest first by time"
 # the inspector chat record (its comment time) against a reaction, and the local chat record (its own time)
 _chat = lambda a, at: {"body": OQ.chat_answer_body(QK, a, "q") + f"\n<!-- owner-answer-final:{QK} -->", "author": {"login": "oren-study-bot"}, "createdAt": at}
-assert OQ.merge_state(64, [_chat("לא", T2)], [_q65(**_rx("THUMBS_UP", T1))]) == "closed", "#2965: reaction yes, then chat no"
-assert OQ.merge_state(64, [_chat("כן", T2)], [_q65(**_rx("THUMBS_DOWN", T1))]) == "open", "#2965: reaction no, then chat yes"
-assert OQ.merge_state(64, [_chat("כן", T1)], [_q65(**_rx("THUMBS_DOWN", T2))]) == "closed", "#2965: chat yes, then reaction no"
-assert OQ.merge_state(64, [], [_q65(**_rx("THUMBS_UP", T1))], {QK: {"answer": "לא", "final": True, "undo": False, "at": T2}}) == "closed", "#2965: reaction yes, then local chat no"
-assert OQ.merge_state(64, [], [_q65(**_rx("THUMBS_DOWN", T1))], {QK: {"answer": "כן", "final": True, "undo": False, "at": T2}}) == "open", "#2965: reaction no, then local chat yes"
+assert OQ.merge_state(64, [_chat("לא", T2)], [_q64(**_rx("THUMBS_UP", T1))]) == "closed", "#2965: reaction yes, then chat no"
+assert OQ.merge_state(64, [_chat("כן", T2)], [_q64(**_rx("THUMBS_DOWN", T1))]) == "open", "#2965: reaction no, then chat yes"
+assert OQ.merge_state(64, [_chat("כן", T1)], [_q64(**_rx("THUMBS_DOWN", T2))]) == "closed", "#2965: chat yes, then reaction no"
+assert OQ.merge_state(64, [], [_q64(**_rx("THUMBS_UP", T1))], {QK: {"answer": "לא", "final": True, "undo": False, "at": T2}}) == "closed", "#2965: reaction yes, then local chat no"
+assert OQ.merge_state(64, [], [_q64(**_rx("THUMBS_DOWN", T1))], {QK: {"answer": "כן", "final": True, "undo": False, "at": T2}}) == "open", "#2965: reaction no, then local chat yes"
 # an archived reaction marker carries its time; one written before this fix has none
 _arch = lambda c, at="": {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]) + f"\n<!-- archived-reaction:{c}{' at=' + at if at else ''} -->", "author": {"login": "oren-study-bot"}}
 assert OQ.merge_state(64, [_rec("לא", T2)], [_arch("THUMBS_UP", T1)]) == "closed" and OQ.merge_state(64, [_rec("כן", T2)], [_arch("THUMBS_DOWN", T1)]) == "open", "#2965: archived marker with a time"
 # no readable time: never opens a gate over a refusal (a refusal wins), and alone it still answers
-assert OQ.merge_state(64, [_rec("לא", T2)], [_q65(**_rx("THUMBS_UP"))]) == "closed", "#2965: a reaction yes with no time never opens over a text no"
+assert OQ.merge_state(64, [_rec("לא", T2)], [_q64(**_rx("THUMBS_UP"))]) == "closed", "#2965: a reaction yes with no time never opens over a text no"
 assert OQ.merge_state(64, [_rec("לא", T2)], [_arch("THUMBS_UP")]) == "closed", "#2965: an archived marker with no time never opens over a text no"
-assert OQ.merge_state(64, [_rec("כן", T1)], [_q65(**_rx("THUMBS_DOWN"))]) == "closed", "#2965: a reaction no with no time still closes the gate"
+assert OQ.merge_state(64, [_rec("כן", T1)], [_q64(**_rx("THUMBS_DOWN"))]) == "closed", "#2965: a reaction no with no time still closes the gate"
 assert OQ.merge_state(64, [_rec("כן", T1)], [_arch("THUMBS_DOWN")]) == "closed", "#2965: an archived no with no time still closes the gate"
-assert OQ.merge_state(64, [], [_q65(**_rx("THUMBS_UP"))]) == "open" and OQ.merge_state(64, [], [_arch("THUMBS_UP")]) == "open", "#2965: an untimed yes alone still opens"
-assert OQ.gate(64, [], [_q65(**_rx("THUMBS_UP", T1, who="someone-else"))]) == [], "#2965: another login's reaction never counts"
+assert OQ.merge_state(64, [], [_q64(**_rx("THUMBS_UP"))]) == "open" and OQ.merge_state(64, [], [_arch("THUMBS_UP")]) == "open", "#2965: an untimed yes alone still opens"
+assert OQ.gate(64, [], [_q64(**_rx("THUMBS_UP", T1, who="someone-else"))]) == [], "#2965: another login's reaction never counts"
+# #2965 review: a queued chat yes (answered T1, posted T3) against a later thumbs-down (T2); local vs GitHub chat; untimed local refusal
+T3 = "2026-12-08T10:00:00Z"
+_chat_loc = lambda a, at=None: {QK: {"answer": a, "final": True, "undo": False, **({"at": at} if at else {})}}
+assert OQ.merge_state(64, [_chat("כן", T3)], [_q64(**_rx("THUMBS_DOWN", T2))], _chat_loc("כן", T1)) == "closed", "#2965: chat yes answered T1 (posted T3) never opens over a thumbs-down at T2"
+assert OQ.gate(64, [_chat("כן", T3)], [_q64(**_rx("THUMBS_DOWN", T2))], _chat_loc("כן", T1)) == ["כן (inspector chat)", "reaction THUMBS_DOWN"], "#2965: one chat answer, timed by the local record (T1), then the reaction"
+assert OQ.merge_state(64, [_chat("כן", T1), _rec("לא", T2)], [_q64()], _chat_loc("כן", T3)) == "open", "#2965: chat yes T1, text no T2, local yes T3: the latest answer is yes"
+assert OQ.gate(64, [_chat("1) go", T1)], [_q64()], _chat_loc("1", T2)) == ["1) go (inspector chat)", "1 (inspector chat, local)"], "#2965: a different answer text is not deduped across sources"
+assert OQ.merge_state(64, [], [_q64(**_rx("THUMBS_UP", T1))], _chat_loc("לא")) == "closed", "#2965: an untimed local refusal (an old record) closes the gate over a timed yes"
+assert OQ.merge_state(64, [], [_q64(**_rx("THUMBS_UP", T1))], _chat_loc("כן")) == "open", "#2965: an untimed local yes alone still opens"
+assert OQ.merge_state(64, [_rec("לא")], [_q64(**_rx("THUMBS_UP", T1))]) == "closed", "#2965: an untimed text refusal closes the gate over a timed yes"
 # the GraphQL read of the pinned questions issue asks for the time of each reaction; other issues stay cheap
 assert "reactions(" in OQ._CQ and "createdAt" in OQ._CQ.split("reactions(")[1] and "reactions(" not in OQ._CQ_PLAIN
 print("ok owner_q #2965 latest answer by time across all sources")
