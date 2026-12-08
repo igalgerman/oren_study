@@ -192,6 +192,10 @@ def workers_of(gh, runs=None):
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
+def mark_waiting(workers, asked):
+    """#3022: a running worker whose issue (or its PR's issue) has an open owner question (asked = issue numbers) is 'waiting' (for the owner), not idle."""
+    return [{**w, "state": "waiting"} if w["state"] == "running" and w["issue"] in set(asked or ()) else w for w in workers]
+
 def reconcile(workers, terminals, now, idle_s=IDLE_S):
     """Alarms for the workers that are not moving: parked (issue waits), stale (local, the herdr tab is gone), idle (tab idle over idle_s).
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
@@ -203,6 +207,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
         if w.get("where") != "local" or terminals is None: continue
         t = (terminals or {}).get(name)
         if t is None: out.append({"issue": n, "kind": "stale", "text": f"owner worker #{n} is still open but its herdr tab {name} is gone (stale: close the issue or restart the worker)"})
+        elif w["state"] == "waiting": continue      # #3022: an open owner question on its issue/PR: it waits for the owner, not idle (a gone tab above still alarms)
         elif str(t.get("status")) in ("idle", "done") and float(t.get("idle_s") or 0) >= idle_s:
             out.append({"issue": n, "kind": "idle", "text": f"owner worker #{n} has been idle for {int(float(t.get('idle_s') or 0) // 60)} min with its issue open"})
     return out
