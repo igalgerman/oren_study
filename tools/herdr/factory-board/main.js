@@ -107,13 +107,13 @@ export default class FactoryBoard extends View {
         ["child", text(x.label, "mute", { size: 12 })],
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", x.pct != null ? bar(x.pct, 76, 4) : div()],
-        ["child", S(hflex(), ["items_center"], ["gap", 4], ...(x.sub ? [["child", text(x.sub, x.subTone === "mute" ? "mute" : x.subTone, { size: 11.5 })]] : []), ...(x.trend ? [["child", text(x.trend, "mute", { size: 11.5 })]] : []), ...(x.spark ? [["child", spark(x.spark)]] : []))]);
+        ["child", S(vflex(), ["gap", 1], ...(x.sub ? [["child", text(x.sub, x.subTone === "mute" ? "mute" : x.subTone, { size: 11.5 })]] : []), ...(x.trend ? [["child", text(x.trend, "mute", { size: 11.5 })]] : []), ...(x.spark ? [["child", spark(x.spark)]] : []))]);
       if (x.url && Link && typeof Link.new === "function") return S(Link.new("factory-answer"), ["href", x.url], ["child", inner]);
       return x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner;
     };
     const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
-    // #2786: workers vs lanes and the credit pace, in words, under the tiles
+    // #2967: the credit pace end, in words, under the tiles; the tile sub and trend are stacked so neither wraps beside the other
     const lines = (L.lines || []).length ? S(vflex(), ["w_full"], ["gap", 3], ["children", L.lines.map((x) => text(x.text, x.tone, { size: 13 }))]) : null;
 
     // running tasks (first screen): '#n title', state pill, link
