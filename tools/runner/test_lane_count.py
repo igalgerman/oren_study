@@ -188,4 +188,15 @@ assert not L.fix_room(bd, 99, T + 5001, [], {"lanes": 1})[0]                    
 assert L.running_for_governor(bd, T + 5001, 0) == {"n": 1, "labels": [90]}      # the governor / scheduled pass reads running 1: it starts no new issue into that slot
 (bd / "issue-90.lock").unlink(); L.tick(T + 6000, [iss(90, "in-progress")], bd, logs.append, lambda r, s, t: alarms.append((r, t)))
 assert L.read_working(bd, T + 6001)["labels"] == [], "the run ended (lock gone, RESULT out): no lane stays held"
+# #2977 Windows path: pid checked with credit_jobs.pid_alive (tasklist), never the lock age
+import credit_jobs as CJ, time as _t
+wd = Path(tempfile.mkdtemp(prefix="winrun-")); _old = (L._nt, CJ.pid_alive); alive_pids = {4242}
+L._nt = lambda: True; CJ.pid_alive = lambda pid: int(pid) in alive_pids
+try:
+    for n, pid in ((95, 4242), (96, 9999)):
+        (wd / str(n)).mkdir(); (wd / str(n) / "worker1.out").write_text("RESULT: DONE https://x/pull/1\n", encoding="utf-8")
+        lk = wd / f"issue-{n}.lock"; lk.write_text(f"{pid}\n", encoding="utf-8"); os.utime(lk, (_t.time() - L.FIX_LOCK_S - 600,) * 2)   # lock older than FIX_LOCK_S
+    assert L.run_alive(wd, 95) and not L.finished(wd, 95), "windows: live pid, old lock, between stages keeps its lane"
+    assert not L.run_alive(wd, 96) and L.finished(wd, 96), "windows: dead pid frees the lane"
+finally: L._nt, CJ.pid_alive = _old
 print("lane_count tests ok")

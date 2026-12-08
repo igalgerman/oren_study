@@ -38,15 +38,17 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     except OSError: pass
     return out
 
+def _nt(): return os.name == "nt"
+
 def run_alive(runs, n):
     """#2977: True while the runner process of issue n is alive: it holds .runs/issue-<n>.lock (first line = its pid) for the whole run, review and fix rounds included.
-    Never raises; where a pid cannot be checked (Windows) the lock counts as alive only when it is younger than FIX_LOCK_S."""
+    Never raises; on Windows the pid is checked with tasklist through credit_jobs.pid_alive (never os.kill, never the lock age)."""
     try:
         pid = int((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[0].strip())
     except (OSError, ValueError): return False
-    if os.name == "nt":
-        try: return (os.path.getmtime(Path(runs) / f"issue-{n}.lock") > __import__("time").time() - FIX_LOCK_S)
-        except OSError: return False
+    if _nt():
+        try: import credit_jobs; return bool(credit_jobs.pid_alive(pid))
+        except Exception: return False
     try: os.kill(pid, 0); return True
     except PermissionError: return True
     except OSError: return False
