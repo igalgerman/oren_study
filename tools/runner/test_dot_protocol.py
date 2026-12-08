@@ -116,6 +116,9 @@ assert len([t for t in lines(slack) if t == "FACTORY ACK rq-7"]) == 1, "a failed
 assert any("NOT VERIFIED" in l for l in log), "NOT VERIFIED is in the log line too"
 
 assert P.verify(type("B", (), {"readback": staticmethod(lambda c, ts, th: "a &amp; b &lt;c&gt;")})(), "C", ["1.1"], ["a & b <c>"]) == "FOUND 1 of 1", "Slack's HTML escapes are undone before the compare"
+_rb = lambda t: type("B", (), {"readback": staticmethod(lambda c, ts, th: t)})()
+assert P.verify(_rb("see <http://example.com|example.com> and <https://a.org/x>"), "C", ["1.1"], ["see example.com and https://a.org/x"]) == "FOUND 1 of 1", "#2974 Slack's link form of a bare domain reads back as the posted text"
+assert P.verify(_rb("see <http://example.com|example.com>"), "C", ["1.1"], ["see other.com"]).startswith("NOT VERIFIED"), "#2974 a really different text is still not verified"
 assert "ok --text" in B.ROY_HEADER and "eta --reason" in B.ROY_HEADER and "blocked --reason" in B.ROY_HEADER and "no --reason" in B.ROY_HEADER, "the inspector's instruction teaches --text, eta, blocked"
 assert "ETA" in IO_REFUSAL if (IO_REFUSAL := open(HERE / "slack_io.py", encoding="utf-8").read()) else False, "the reply refusal text names ETA and BLOCKED"
 
