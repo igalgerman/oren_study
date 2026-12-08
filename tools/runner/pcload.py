@@ -84,9 +84,9 @@ def top3(procs, terms):
         out.append(f"{gb} ({owner(p['pid'], [q for q in procs if q is p or kind(q.get('name')) != 'claude' or q.get('pid') == p['pid']], terms)})")
     return out
 
-def causes(sample, st, now, control):
+def causes(sample, st, now, control, c=None):
     """Pure but for st['cpu_since'] (first time CPU was seen > CPU_MAX). -> [(cause, text)]."""
-    out, c = [], counts(sample.get("procs") or [])
+    out, c = [], c or counts(sample.get("procs") or [])
     cpu, free = float(sample.get("cpu") or 0), float(100 if sample.get("ram_free") is None else sample["ram_free"])
     if cpu > CPU_MAX:
         since = st.setdefault("cpu_since", now)
@@ -197,7 +197,8 @@ def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=
     st["at"] = now
     s = sample if sample is not None else collect()
     if not s: return False
-    found = causes(s, st, now, control_count(ts))
+    cnt = counts(s.get("procs") or [])
+    found = causes(s, st, now, control_count(ts), cnt)
     record_mem(s, now, runs)      # #2762: same tick, no extra read
     keys = [k for k, _ in found]
     old, since = load(runs), None
@@ -208,7 +209,7 @@ def tick(ts, log, notify, now=None, sample=None, runs=None, collect=collect, st=
     alarm = since is not None and now - since > RAM_LOW_S and at >= since and now - at <= RAM_LOW_S
     runs.mkdir(parents=True, exist_ok=True)
     (runs / "pc.json").write_text(json.dumps({"text": line(s), "busy": bool(found), "causes": keys, "alarm": alarm, "ram_since": since,
-                                              "at": now, "counts": counts(s.get("procs") or []), "cpu": s.get("cpu"), "ram_free": s.get("ram_free")}), encoding="utf-8")   # #1222: cpu + ram_free are read by health I4
+                                              "at": now, "counts": cnt, "cpu": s.get("cpu"), "ram_free": s.get("ram_free")}), encoding="utf-8")   # #1222: cpu + ram_free are read by health I4
     if not alarm or now - float(_read(runs / "pc_alarm.json").get("at", -ALARM_EVERY_S)) < ALARM_EVERY_S: return False
     try: (runs / "pc_alarm.json").write_text(json.dumps({"at": now}), encoding="utf-8")
     except OSError: pass

@@ -273,4 +273,12 @@ try: P.collect()
 finally: _sp.run, _b.__import__, P.os = _real_run, _real_imp, _real_os
 assert _seen.get("timeout") and _seen["timeout"] <= 15, _seen
 
+# one tick counts the processes once (not again for pc.json)
+_n, _c0, _d = [0], P.counts, tempfile.mkdtemp(prefix="pc-once-")
+def _cnt(procs): _n[0] += 1; return _c0(procs)
+P.counts = _cnt
+try: P.tick([], lambda *a, **k: None, lambda *a, **k: None, now=1e9, sample={"cpu": 5, "ram_free": 50, "procs": [proc(1, 0, "node")]}, runs=_d, st={})
+finally: P.counts = _c0
+assert _n[0] == 1, "tick counts() once, got %d" % _n[0]
+
 print("pcload tests OK")
