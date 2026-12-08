@@ -775,6 +775,10 @@ assert r.parse_verdict("VERDICT: GREEN") == ("pass", "", "") and r.parse_verdict
 assert r.parse_verdict("VERDICT: GREEN looks fine")[0] == "none" and r.parse_verdict("VERDICT: GREENISH")[0] == "none" and r.parse_verdict("VERDICT: BLUE")[0] == "none"
 for _pp in (r.review_prompt(7, 9), r.review_prompt(7, 9, round1="x"), r.rereview_prompt(7, 9, "a" * 40, "b" * 40)):
     assert "never the colour name" in _pp, _pp
+# #2998 (8 Dec, issue 3027): the cloud prompts say the last line starts with one of the four words and never with a colour name
+_four = "starts with VERDICT: PASS, PASS-NOTES, PURPLE or FIX and never with a colour name"
+for _pp in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9), r.api_review_prompt(7, 9), r.remote_review_prompt(7, 9, round1="x"), r.rereview_prompt(7, 9, "a" * 40, "b" * 40)):
+    assert _four in _pp, _pp[-600:]
 assert r.FIX_ROUNDS == 2          # one more fix round before blocking (2 fixes, 3 reviews)
 print("ok #149")
 # #149: no screenshots when no oren2/ file changed
