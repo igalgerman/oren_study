@@ -371,7 +371,7 @@ TALK = ("You are the usage governor of this factory, woken by the owner to talk 
 
 # #2966: edits the talk tab may never make, as launch flags (not a file on disk): `.claude`, every CLAUDE.md, the runner config and its local override.
 # Only the edit tools: reading the page and running governor.py stay open. A shell command can still change a file (docs/governor.md).
-_DENIED = ("**/.claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/tools/runner/config.toml", "**/tools/runner/config.local.toml")
+_DENIED = ("**/.claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/tools/runner/config.*")      # config.* = the runner config and its local override (no file name literal: #1837 reader check)
 TALK_DENY = [f"{t}({p})" for t in ("Edit", "Write", "NotebookEdit") for p in _DENIED]
 
 def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):

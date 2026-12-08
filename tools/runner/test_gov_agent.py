@@ -164,7 +164,7 @@ deny = [x for x in tcmd if x.startswith("--disallowedTools=")]
 assert len(deny) == 1 and tcmd.index(deny[0]) < len(tcmd) - 1, tcmd      # one flag, in one word with its list, before the prompt (a variadic flag would swallow it)
 rules = deny[0].split("=", 1)[1].split(",")
 for tool in ("Edit", "Write", "NotebookEdit"):
-    for pat in ("**/.claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/tools/runner/config.toml", "**/tools/runner/config.local.toml"):
+    for pat in ("**/.claude/**", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/tools/runner/config.*"):
         assert f"{tool}({pat})" in rules, (tool, pat, rules)
 assert all(r.split("(")[0] in ("Edit", "Write", "NotebookEdit") for r in rules), rules      # reading the page and running governor.py stay allowed
 assert A.TALK_DENY == rules and not any(r.startswith(("Read", "Bash", "Grep")) for r in rules)
