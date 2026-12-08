@@ -226,8 +226,8 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 דְּרָקוֹן|dragon on חַלּוֹן סַבּוֹן
 יַהֲלוֹם|gem on חֲלוֹם שָׁלוֹם
 דָּג|fish ag גַּג חַג
-קֶשֶׁת|rainbow esh רֶשֶׁת
-נֶשֶׁר|eagle esh גֶּשֶׁר קֶשֶׁר
+קֶשֶׁת|rainbow eshet רֶשֶׁת
+נֶשֶׁר|eagle eshar גֶּשֶׁר קֶשֶׁר
 כּוֹכָב|star av זָהָב
 צָב|turtle av חָלָב
 אַרְנָב|rabbit av זָנָב
@@ -236,12 +236,12 @@ const RHY_RAW=`עִפָּרוֹן|pencil on בַּלּוֹן לִימוֹן
 פֶּרַח|flower ach קֶרַח
 תַּפּוּחַ|apple ach לוּחַ רוּחַ
 לֵב|heart ev זְאֵב כְּאֵב
-סִירָה|boat ia שִׁירָה דִּירָה
-מִטְרִיָּה|umbrella ia סִפְרִיָּה
+סִירָה|boat ira שִׁירָה דִּירָה
+מִטְרִיָּה|umbrella iya סִפְרִיָּה
 עֵץ|tree etz קוֹפֵץ נוֹצֵץ
 דֶּגֶל|flag egel רֶגֶל עֵגֶל
-כּוֹבַע|hat va צֶבַע אֶצְבַּע
-לֶהָבָה|flame va אַהֲבָה
+כּוֹבַע|hat ova צֶבַע אֶצְבַּע
+לֶהָבָה|flame ava אַהֲבָה
 כַּדּוּר|ball ur תַּנּוּר צִיּוּר
 צִפּוֹר|bird or כִּנּוֹר אוֹר
 עָנָן|cloud an גַּנָּן
@@ -264,7 +264,7 @@ function rhyQ(used){const s=lword('gp-rhy',used?RHY.filter(x=>!used.has(x.w)):RH
   for(const x of shuffle(RHY.filter(x=>x.f!==s.f).flatMap(x=>[x.w,...x.r]))){if(ds.length>=2)break;if(!ds.includes(x))ds.push(x);}
   const os=shuffle([a,...ds]);let card=null;
   return {pr:`<div class="gp-rhy">${pic(s)}<div class="bigw">${s.w}</div></div><div class="qq">מָה מִתְחָרֵז?</div>`,opts:os,ans:os.indexOf(a),cls:'tx',
-    play:()=>{card=document.querySelector('#sTal .tqc');rhySay(s,os,card);},auto:1,playLbl:'שׁוּב',say:plainHe(RHY_ASK+s.w),
+    play:()=>{card=document.querySelector('#sTal .tqc');rhySay(s,os,card);const chs=document.querySelector('#sTal .chs');if(chs)chs.addEventListener('click',()=>{rhyTok++;},true);}/* #2954 an answer cancels the pending choice read-out */,auto:1,playLbl:'שׁוּב',say:plainHe(RHY_ASK+s.w),
     explain:`<span class="bigw">${s.w} · ${a}</span>`,reveal:()=>O.say(s.w+', '+a),bank:'gp-rhy',bkey:s.w,key:s.w,chk:{w:s.w,a,f:s.f}};}
 /* a round of 5 different words (the learning engine alone may offer the same unseen word again) */
 function rhyRound(back){const used=new Set();T.quiz({id:'read-rhyme',title:'מִלִּים מִתְחָרְזוֹת',bg:'city',back,n:5,gen:i=>{if(!i)used.clear();return rhyQ(used);}});}

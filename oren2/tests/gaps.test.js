@@ -178,6 +178,11 @@ const EMIT=await p.evaluate(()=>/tlDone/.test(String(window.TAL.record)));   /* 
  await p.evaluate(()=>{const q=window.__quiz;q.wrap.querySelector('.hintbtn').click();});await sleep(5200);await shot('rhyme');
  const rv=await p.evaluate(()=>{const fl=window.FRIEND?window.FRIEND.voiceList():[],said=window.__rsaid.filter(x=>!fl.includes(x)),o=[...document.querySelectorAll('#sTal .chs .chb')].map(b=>b.textContent);return {said,o,pic:!!document.querySelector('#sTal .gp-rhy svg')};});
  ok('rhymes: the voice reads the word and then each choice; the picture shows',rv.pic&&/^מָה מִתְחָרֵז עִם /.test(rv.said[0]||'')&&rv.o.every(x=>rv.said.includes(x)),JSON.stringify(rv));
+ /* #2954 an answer cancels the pending choice read-out */
+ await p.evaluate(()=>{window.__rsaid=[];window.TAL.ACT['read-rhyme'].run(()=>window.OREN.showMap());});await sleep(400);
+ const o=await p.evaluate(()=>{const q=window.__quiz,bs=[...document.querySelectorAll('#sTal .chs .chb')],o=bs.map(b=>b.textContent);bs[q.ans===0?1:0].click();return o;});await sleep(5200);   // a WRONG choice, so the quiz stays on this question; options saved before the click
+ const rc=await p.evaluate(o=>({o,said:window.__rsaid}),o);
+ ok('rhymes: tapping an answer cancels the pending choice read-out (#2954)',rc.said.length>0&&!rc.said.some(x=>rc.o.includes(x)),JSON.stringify(rc));
  await p.evaluate(()=>{window.OREN.say=window.__rsayOld;window.__fast=true;});
  let qmax=0;done=await quizLoop(80,async()=>{const v=await p.evaluate(()=>window.__quiz?window.__quiz.i:-1);qmax=Math.max(qmax,v);});const rr=await tl('read-rhyme');ok('rhymes: a round of 5 finishes and records read-rhyme',done&&qmax===4&&rr&&rr.s===3,JSON.stringify([qmax,rr]));await closeOv();
 

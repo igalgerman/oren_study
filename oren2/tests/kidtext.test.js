@@ -32,9 +32,9 @@ function check(raw, opts = {}) {
   const t = text(raw), out = [], ws = words(t);
   /* kid text = most of its Hebrew words carry nikud (a parent line with one example like "ניקוד: קמץ (אַ)" is not); the voice text is plain on purpose */
   const long = ws.filter(w => (w.match(HEB) || []).length >= 2), bare = long.filter(w => !NIK.test(w));
-  if (!opts.voice && bare.length && bare.length < long.length - bare.length) for (const w of bare) out.push({ rule: 'nonikud', word: w });
+  if (!opts.voice && bare.length && bare.length <= long.length - bare.length) for (const w of bare) out.push({ rule: 'nonikud', word: w });
   for (const m of t.matchAll(/(?:^|[^\d.,:/])1\s+([א-ת][א-ת֑-ׇ]*)/g)) { const w = m[1], s = strip(w);
-    if (s.length >= 4 && (/ִים$|ִיּ?ִ?ים$/.test(w) || /וֹת$/.test(w) || (!NIK.test(w) && /(ים|ות)$/.test(s)))) out.push({ rule: 'one', word: '1 ' + w }); }
+    if (s.length >= 4 && (/ִּ?ים$|ִיּ?ִ?ים$/.test(w) || /וֹת$/.test(w) || (!NIK.test(w) && /(ים|ות)$/.test(s)))) out.push({ rule: 'one', word: '1 ' + w }); }
   for (const w of ws) { const m = w.match(/^\u05D5\u05B0[א-ת]([\u05B0\u05BC\u05C1\u05C2]*)/); if (m && m[1].includes('\u05B0')) out.push({ rule: 'vav', word: w }); }   // marks in either order
   if (!opts.voice && NIK.test(t)) { const pl = strip(t); for (const [w, re] of BANRE) if (re.test(pl)) out.push({ rule: 'tone', word: w }); }   // parent text has no nikud: not checked
   for (let i = 0; i < ws.length; i++) { const w = ws[i], s = strip(w);
@@ -108,7 +108,9 @@ function sources() {
   /* 1. the rules themselves */
   const has = (t, rule, o) => check(t, o).some(f => f.rule === rule);
   ok(has('לַחֲצוּ עַל הכפתור', 'nonikud') && !has('לַחֲצוּ עַל הַכַּפְתּוֹר', 'nonikud') && !has('להורה: בלי ניקוד', 'nonikud') && !has('ניקוד: קמץ ופתח (אַ)', 'nonikud') && !has('באיזו אות מתחילה הַמִּלָּה', 'nonikud', { voice: true }), 'rule nonikud: a bare word in kid text, parent text skipped');
+  ok(has('בּוֹא נשחק', 'nonikud') && !has('בּוֹא נִשְׂחַק', 'nonikud') && !has('בּוֹא נִשְׂחַק עַכְשָׁיו וְנִרְאֶה', 'nonikud'), 'rule nonikud: a 1-vs-1 tie is flagged (#2954)');
   ok(has('יֵשׁ 1 תַּפּוּחִים', 'one') && has('1 עֲשָׂרוֹת', 'one') && !has('יֵשׁ 1 תַּפּוּחַ', 'one') && !has('יֵשׁ 11 תַּפּוּחִים', 'one') && !has('1 חֲנוּת', 'one'), 'rule one: 1 + plural, not 11 / singular');
+  ok(has('יֵשׁ 1 בָּתִּים', 'one') && !has('יֵשׁ 1 בַּיִת', 'one'), 'rule one: dagesh after hiriq in the plural ending (#2954)');
   ok(has('אֶחָד וְשְׁנַיִם', 'vav') && has('וְכְּלָבִים', 'vav') && has('וְכְ\u05BCלָבִים', 'vav') && !has('אֶחָד וּשְׁנַיִם', 'vav') && !has('וְעַכְשָׁו', 'vav'), 'rule vav: וְ before shva');
   ok(has('לֹא נָכוֹן, נַסֵּה שׁוּב', 'tone') && has('אוֹי, טָעִיתָ', 'tone') && has('הַזְּמַן שֶׁל הַיּוֹם נִגְמַר', 'tone') && !has('כִּמְעַט! בּוֹא נְנַסֶּה שׁוּב', 'tone') && !has('אֲנִי טָעִיתִי 😄', 'tone') && !has('לא נכון', 'tone'), 'rule tone: banned negative words in kid text (not the friend\'s own "טָעִיתִי", not a nikud-less parent line)');
   const EN = new Set(['cat', 'dog']);   // #1226 latin: a seeded `undefined`, a leaked placeholder and stray Latin fail; the English-learning words pass
