@@ -4424,7 +4424,14 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def real_checks():
         try: return gate_checks(json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]"), cur_repo())   # #792: GAME gate = `tests`
         except ValueError: return []
-    get_checks = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo()))     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    _cached, _noted = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    def get_checks():
+        c = _cached()
+        try:                                                     # #2856: a PR with no checks says why (GitHub Actions down), at most every 10 min
+            why = __import__("actions_health").wait_reason(ci_verdict(c), time.time(), RUNS)
+            if why and time.time() - _noted[0] > 600: _noted[0] = time.time(); log_to(log, f"[runner] #2856: waiting, no checks reported: {why}")
+        except Exception: pass
+        return c
     def stamp():
         return run(["gh", "run", "list", "--repo", cur_repo(), "--branch", br, "--limit", "1", "--json", "databaseId,status,attempt", "-q", ".[0]|[.databaseId,.status,.attempt]|join(\":\")"], log=log)[1].strip()
     def rerun():
