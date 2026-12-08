@@ -4512,8 +4512,6 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
     if new:
-        try: import review_log; review_log.carry(pr, sha, new, RUNS)   # #2943: sha -> new is a runner merge of main: the review of the reviewed head carries (a no-op when mech_update did it)
-        except Exception: pass
         sha = new                                                # #185: the runner's own merge-main commit is the new head to match
         time.sleep(20)                                           # let GitHub start the new run
     why = {"merge": ""}
