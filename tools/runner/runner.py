@@ -1759,12 +1759,16 @@ def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or where_of
     off = off or off_lane
     issues, _ = gate(issues)
+    if fx or fin:        # #2977: ONE count with the watchdog's alarm (lane_count.working): a live fix round (`fx`, no in-progress label) holds a lane even when its run sits past PASS; a run whose worker is finished (`fin(n)`) holds none
+        fx, fin0, off0 = set(fx or ()), fin or (lambda n: False), off
+        issues = [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in fx and "in-progress" not in i["labels"] else i for i in issues]
+        off = lambda n: (off0(n) or fin0(n)) and n not in fx
     busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: a running canary in its own slot is no busy lane
     rbusy = remote_count(busy, where, off)
     out, dropped = [], set()
@@ -1799,8 +1803,27 @@ def pass_now(issues, gv=None, refuse=None):
     """#279: pass_choice with this PC's live inputs (governor, cloud refusal pause, PC load, core slots, issue locks)."""
     gv = gv or governor_now()
     low = diskwatch.stop_lanes_now(RUNS)         # #1863/#3038: disk free below disk_stop_gb: no new LOCAL work; cloud dispatch has its own admission (run_pass says why)
+    fx, fin = lane_fix_state()
     return pass_choice(issues, 0 if low else local_lanes_now(pcload.busy(RUNS)), lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state()), gv,
-                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low))
+                       core_held(), lambda n: FileLock(f"issue-{n}").held_by_other(), refuse=refuse, tester=tester_waits, fast_local_ok=not (pcload.busy(RUNS) or low), fx=fx, fin=fin)
+
+def lane_fix_state():
+    """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
+    start gate and the over-cap alarm count the same lanes. A read that fails = nothing extra (the gate stays as it was)."""
+    try:
+        import lane_count, ghcache
+        c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
+        heads = lane_count.pr_heads((c or {}).get("prs")) if c else None
+        return lane_count.fix_rounds(RUNS, time.time(), heads=heads), (lambda n: lane_count.finished(RUNS, n))
+    except Exception: return (), None
+
+def wait_fix_lane(n, labels, log=None, ended=None):
+    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 / express go at once, a stale count never blocks."""
+    try:
+        import lane_count
+        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        return lane_count.wait_for_fix_lane(RUNS, n, labels, gv, time.time, time.sleep, log=(lambda m: log_to(log, "[runner] " + m)) if log else None, ended=ended)
+    except Exception: return True
 
 def tester_waits(n):
     """#1624: True when issue n's reviewed PR is stored to resume at merge (review PASS, the tester gate runs there): read-only and short, so it needs no plan lane."""
@@ -5187,6 +5210,7 @@ def process_locked(issue, where="local"):
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
                 raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
+            if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
             clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
