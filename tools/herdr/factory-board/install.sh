@@ -21,7 +21,7 @@ for c in "${BOARD_PYTHON:-}" python3 python "py -3"; do
   if $c -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then PY="$c"; break; fi
   [ -n "$BOARD_PYTHON" ] && break   # an explicit override that does not run is an error, not a hint to guess
 done
-if [ -z "$PY" ]; then echo "no working Python found (tried ${BOARD_PYTHON:-python3, python, py -3}); nothing was changed. Set BOARD_PYTHON to a python that runs, e.g. BOARD_PYTHON=\"py -3\" sh $0 $*" >&2; exit 1; fi
+if [ -z "$PY" ]; then echo "no working Python found (tried ${BOARD_PYTHON:-python3, python, py -3}); nothing was changed. Set BOARD_PYTHON to a python that runs, e.g. BOARD_PYTHON=\"py -3\" sh $0 $* (a path with a space does not work as BOARD_PYTHON: use py -3 or a short path)" >&2; exit 1; fi
 rm -rf "$OLD"
 if [ "$1" = "remove" ]; then
   rm -rf "$DEST"

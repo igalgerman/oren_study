@@ -270,6 +270,17 @@ def run_once(prompt, cwd, model, effort, key, s, query_fn=None, env=None):
         msg = str(e).replace(key, "***") if key else str(e)
         return {"status": "limit" if is_limit_error(msg) else "credit" if is_credit_error(msg) else "key" if is_key_error(msg) else "error", "text": "", "cost": None, "turns": None, "note": err_note(e, tail, key)}
 
+def note_skip(runs, now, why):
+    """#2875: why a review did not go on the credit, for the governor's page (.runs/credit_skips.jsonl). One appended line, so two reviews at once
+    lose nothing; cut back to the last 500 when the file grows. Never raises."""
+    try:
+        p = Path(runs) / "credit_skips.jsonl"
+        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": int(now), "why": str(why)[:120]}) + "\n")
+        if p.stat().st_size > 200_000:
+            tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
+            tmp.write_text("\n".join(p.read_text(encoding="utf-8").splitlines()[-500:]) + "\n", encoding="utf-8"); os.replace(tmp, p)
+    except Exception: pass
+
 def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None):
     """Try the API credit lane for one review round. -> (comment, VERDICT line) for a complete review, else None = run the normal way on the plan."""
     why = off_reason(cfg, env)
@@ -287,7 +298,7 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
     if cooling(cfg, t, runs): return None
     s = settings(cfg)
     why, tok = credit_cap.reserve(cfg, runs or RUNS, t, pace.load(runs or RUNS), today, s["max_budget_usd"])       # #2478: hard daily cap (reserves this run's full budget), plan first while under pace, pause after repeated errors
-    if why: log(f"[credit_review] #{n}: {why}; this review runs the normal way on the plan"); return None
+    if why: note_skip(runs or RUNS, t, why); log(f"[credit_review] #{n}: {why}; this review runs the normal way on the plan"); return None
     key = read_key(key_file(env))
     try: r = run_once(prompt, cwd, model, effort, key, s, query_fn, env)
     except BaseException: credit_cap.release(runs or RUNS, tok); raise

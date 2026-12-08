@@ -161,7 +161,8 @@ def split_round(question):
 
 def hebrew_of(question):
     """#696: the question as Hebrew; a Hebrew text stays; None = a Hebrew text or empty. #699: an English text whose translation
-    failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English."""
+    failed or timed out -> the fixed Hebrew fallback line (the caller adds the issue link), never the English.
+    A failed translation is not retried: the card keeps FALLBACK_HE."""
     q = re.sub(r"^QUESTION:\s*", "", split_round(question)[0] or "").strip()
     if not q or is_hebrew(q) or q.startswith("אישור מיזוג"): return None   # #904: a merge-ok question is Hebrew by design
     return _bounded(TRANSLATE or _claude_hebrew, q, TR_TIMEOUT_S) or FALLBACK_HE
@@ -531,6 +532,9 @@ def post(window, question, tail="", gh=None, gates=()):
     s = _state()
     old = next((p for p in s.get("pending", []) if (p["window"], p["question"]) == (window, question)), None)
     key = key_of(window, question or tail[-600:])
+    if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
+        try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
+        except Exception: pass
     if old and "he" in old: he = old["he"]
     elif key in s.get("posted", []) or key in queued_keys(): he = None      # already posted: nothing to translate
     else: he = hebrew_of(question)
@@ -890,6 +894,8 @@ def answers_tick(tell, gh=None):
     s = _state(); seen = s.get("seen", len(cs))
     new = new_answers(cs, seen)
     if new:
+        try: import journal_events; journal_events.on_owner_answers(R.RUNS, len(new))      # #2895: how many answers, never their text
+        except Exception: pass
         try: import health_score; [health_score.event("answer", "orchestrator") for _ in new]   # #1224 H13: one event line per owner answer (counts only); never raises
         except Exception: pass
         tx = _state().get("texts", {})                    # #877: the text is in the private local store, not on GitHub

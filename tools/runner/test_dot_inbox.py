@@ -16,6 +16,7 @@ def wired():
     def send(role, text): hc.append((role, text)); return 0
     conf = B.Conf("xoxb-fake", "xapp-fake", E.OWNER, "CMAIN", E.ROY, E.ROY, E.BOT, TO, FROM)
     br = IO.make_bridge(conf, send=send, msgs=slack, topics=E.FakeTopics(), st={}, names=E.NAMES, home=tempfile.mkdtemp(prefix="dotinbox-"), clock=lambda: now[0])
+    br.noise.hold_alarm = lambda t: False   # #2885: this test covers the alarm logic; the 3 h digest hold is tested in test_wake_rule_2885.py
     br.flag = flags.append; flags.clear(); slack.clock = lambda: now[0]
     return br, hc, slack, flags
 def dot(text, ts, ch=FROM, **kw): return E.EV(E.ROY, text, channel=ch, ts=ts, bot_id="B0ROY", subtype="bot_message", **kw)

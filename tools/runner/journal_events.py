@@ -30,6 +30,13 @@ INCIDENTS (#2759, part 3/5): incident_open(key, ...) / incident_action / inciden
 Hooks: sos.tick (source "sos", owner orchestrator; actions task_sent / poller_killed / poller_restart_requested; resolved when SOS clears) and alerts.raise_alarm (source "alerts",
 one action per REAL send; closed only as "quiet_24h" after a day without a repeat, swept on every incident_open, since alarms carry no clear signal; an open one shows no resolution, never an invented one).
 
+MORE EVENTS (#2895, every one through `note`, never raises, neutral text only: ids, counts, short words, never a message text, a question text or an answer):
+  review_done (review_log.record: every review, re-review and approver run: pr, head, kind, verdict, model, effort), test_result (stat test_pass / test_fail / test_skip),
+  ci_result (the CI of a PR at the merge step: green / red / timeout / failed + the round), owner_question (owner_q.post: window, key), owner_answer (owner_q.answers_tick:
+  how many new answers), restarted (a control session, the watchdog or the poller restarted: what, name, rc), dot_request (dot_request.request: key, class, kind, result),
+  message_sent / message_failed (runner.hc `send`: target + ok; failed = the message did not reach a live session, so it woke nothing), pr_merged (journal_merges.py: every
+  PR GitHub merged, from GitHub itself) and work_merged also when GitHub or the owner merged it (runner `Ended` path, `on_merged`).
+
 Nothing is ever filled in backwards: an unknown stays unknown until a real reading replaces it. Privacy (#786): ids, counts and a short reason only; the journal writer refuses
 anything that looks like a prompt, credential or personal data, and a refused reason is stored as `withheld`.
   python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)"""
@@ -108,6 +115,10 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
             if event == "wait_save" and why: reason = f"waits for {why}"[:60]
             att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
             return _emit(runs, "runner", "work_held", sev, task=n, ts=ts, detail={"attempt": att, "reason": reason, "step": event, "lane": _short(lane or "")})
+        if event in ("test_pass", "test_fail", "test_skip"):
+            att = _update(runs, lambda st: (st.get("attempts") or {}).get(str(n), "unknown"))
+            return _emit(runs, "runner", "test_result", "warn" if event == "test_fail" else "info", task=n, ts=ts,
+                         detail={"attempt": att, "result": event[5:], **({"level": _short(extra["level"], 8)} if extra.get("level") else {})})
         if event not in LIFE: return None
         if event == "start":
             def bump(st):
@@ -122,6 +133,45 @@ def on_stat(runs, n, lane, event, extra=None, now=None):
             if extra.get(k) is not None: d[k] = _short(extra[k])
         return _emit(runs, "runner", LIFE[event], "info", task=n, ts=ts, detail=d)
     except Exception: return None
+
+def note(runs, source, event, severity="info", task=None, worker=None, detail=None, ts=None):
+    """ONE neutral event through the one writer (never raises; a refused detail is stored with ids only). task -> correlation id `task-<n>`. -> the event or None."""
+    try:
+        d = {k: _short(v, 100) for k, v in (detail or {}).items() if v is not None}
+        return _emit(runs, source, event, severity, worker=worker, task=int(task) if isinstance(task, int) and not isinstance(task, bool) else None, detail=d or None,
+                     ts=time.time() if ts is None else ts)
+    except Exception: return None
+
+def on_review(runs, pr, head, model, effort, kind, verdict, now=None):
+    """review_log.record -> a review (or re-review, or approver run) finished. verdict pass|notes|purple|fix|approve|reject|''."""
+    sev = "warn" if verdict in ("fix", "reject") else "info"
+    return note(runs, "review", "review_done", sev, detail={"pr": pr, "head": (head or "")[:12], "kind": kind, "verdict": verdict or "none", "model": model, "effort": effort}, ts=now)
+
+def on_ci(runs, n, rc, rnd=None, now=None):
+    """The CI of the PR of task n at the merge step: rc 0 green (merged), 6 red, 5 timeout / push rejected, 2 conflict, anything else failed."""
+    res = {0: "green", 6: "red", 5: "timeout", 2: "conflict"}.get(rc, "failed")
+    return note(runs, "runner", "ci_result", "info" if res == "green" else "warn", task=n, detail={"result": res, "rc": rc, "round": rnd}, ts=now)
+
+def on_merged(runs, n, by="github", now=None):
+    """A task whose PR was merged by GitHub itself (auto-merge) or by someone else: the runner never ran its own merge step (the `Ended` path)."""
+    return on_stat(runs, n, "", "merged", {"by": by}, now=now)
+
+def on_owner_question(runs, window, key=None, now=None):
+    return note(runs, "owner_q", "owner_question", detail={"window": window, "key": key}, ts=now)
+
+def on_owner_answers(runs, count, now=None):
+    return note(runs, "owner_q", "owner_answer", detail={"count": count}, ts=now)
+
+def on_restart(runs, what, name=None, rc=None, why=None, now=None):
+    """A control session, the watchdog or the poller was restarted (rc != 0 = the start failed: error)."""
+    return note(runs, "watchdog", "restarted", "error" if rc not in (None, 0) else "info", detail={"what": what, "name": name, "rc": rc, "why": why}, ts=now)
+
+def on_dot_request(runs, key, cls, kind, result, now=None):
+    return note(runs, "dot", "dot_request", "warn" if result in ("blocked", "refused") else "info", detail={"key": key, "cls": cls, "kind": kind or "decision", "result": result}, ts=now)
+
+def on_message(runs, target, rc, now=None):
+    """runner.hc('send', target, ...): rc 0 = delivered to a live session; else the wake did not happen (the session is stopped or herdr did not answer)."""
+    return note(runs, "messages", "message_sent" if rc == 0 else "message_failed", "info" if rc == 0 else "warn", detail={"target": target, "rc": rc}, ts=now)
 
 def intake(runs, issue, request_id=None, label=None, now=None):
     """A request became an issue (intake_trace.record). Attempt 0 = nothing started yet. Never raises."""

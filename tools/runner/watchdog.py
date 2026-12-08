@@ -491,6 +491,8 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
         rc = recover.start_control(R, name)
         word = "had finished" if why == "finished" else "was closed (no tab)"
         log(f"{name} {word}: restarted (rc {rc})")
+        try: import journal_events; journal_events.on_restart(R.RUNS, "control", name, rc, "finished" if why == "finished" else "closed")      # #2895: a control session restart in the factory journal
+        except Exception: pass
         if rc != 0:                                   # #1206: a failed start reaches the owner channel, not only the log
             alarm("CONTROL-START-FAILED", name, f"WATCHDOG: could not start {name} (rc {rc}): {getattr(recover.start_control, 'last_out', '') or 'no output'}"
                   + (f"; old tab {', '.join(stuck)} could not be removed" if stuck else ""))
@@ -658,6 +660,11 @@ def journal_view_tick():
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
+def journal_merges_tick():
+    """#2895: every merge GitHub made becomes an event of the factory journal (one cached read of the merged PRs every 10 min, local write only); the first run also backfills."""
+    import journal_merges; importlib.reload(journal_merges)
+    journal_merges.tick()
+
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
@@ -722,7 +729,12 @@ def issues_stuck_tick():
     """#280: no issue sits without a live state; owner questions re-pushed at 4 h, the 24 h rule."""
     import stuck, cloudwatch
     claim = (lambda n, h, m: cloudwatch.claim_stuck(R.gh, n, h, m)) if cloudwatch.enabled() else None   # #860: one alarm per episode, PC or cloud
-    stuck.tick(tell=tell, log=log, alarm=not cloud_ran(), claim=claim)
+    stuck.tick(tell=_stuck_tell, log=log, alarm=not cloud_ran(), claim=claim)
+
+def _stuck_tell(text):
+    """#2885: the STUCK ISSUES list goes into the 3 h alarm digest (no wake); the other lines of stuck.tick (owner question auto-answer) stay at once."""
+    if text.startswith("STUCK ISSUES"): return alarm("STUCK-LIST", "", text)
+    return tell(text)
 def privacy_tick(now=None, cache=None, gh=None):
     """#783, every 10 min: no names file -> ONE warning a day; else issues/PRs touched in the last 30 min (ghcache read, no extra calls)
     whose title, body or new/edited comment holds the kid's name are rewritten through the scrub (cloud sessions write with their own gh)."""
@@ -788,6 +800,8 @@ def restart_self():
         except OSError: pass
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
         subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window())
+        try: import journal_events; journal_events.on_restart(R.RUNS, "watchdog", "watchdog", 0, "new code on main")      # #2895
+        except Exception: pass
         return True
     except Exception as e:
         log(f"restart (#1877) failed: {e!r}")
@@ -1133,7 +1147,7 @@ _step_err = {}     # (step name, error text) -> last time logged (#445)
 # #1268: while .runs/frozen exists these steps start no model run (review, conflict fix, intake, desk keep-alive, canary, observers, resume)
 # and send no stopped / idle / underuse alarm (the freeze stopped the work on purpose). `runner.py --unfreeze` removes the flag = the switch back.
 FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary_tick", "review_gap_tick", "resume_tick", "observer_tick",
-                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "owner_run_tick", "ramp_check_tick", "findwork_tick", "stuck_tick", "net_due_tick", "orch_idle_tick", "mergegap_tick"))
+                         "ai_observer_tick", "nightly_tick", "alarm_tick", "usage_alarm_tick", "gov_agent_tick", "owner_run_tick", "ramp_check_tick", "findwork_tick", "stuck_tick", "net_due_tick", "orch_idle_tick", "mergegap_tick"))
 
 # #1871: the watchdog hung 4 times with no log line (beat stale 6-10 min). Every step now runs in a worker thread with a HARD time limit:
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
@@ -1288,6 +1302,7 @@ def tick():
         step("console_state_tick", console_state_tick)  # #888
         step("console_now_tick", console_now_tick)  # #880
         step("journal_view_tick", journal_view_tick)  # #2760 (after console_now: it reads that tick's saved model)
+        step("journal_merges_tick", journal_merges_tick)  # #2895
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
@@ -1536,6 +1551,16 @@ def pass_waits_for_owner(p, issue_labels):
     except Exception: return True
     return False
 
+def new_nudge_prs(waiting, prs, seen):
+    """#2885 pure: the PRs in `waiting` not yet nudged at their current head (`seen` = {PR number: head sha}, updated). Once per PR and head."""
+    heads = {p["number"]: p.get("headRefOid") or "" for p in prs}
+    fresh = [n for n in waiting if seen.get(str(n)) != heads.get(n, "")]
+    for n in fresh: seen[str(n)] = heads.get(n, "")
+    for k in [k for k in seen if int(k) not in set(waiting)]: seen.pop(k)       # a PR that no longer waits is forgotten (a new wait nudges again)
+    return fresh
+
+NUDGED_HEADS = R.RUNS / "orch_nudged_heads.json"   # on disk: a watchdog restart must not nudge the same head again
+
 def waiting_reviews(prs, now, tier_r=frozenset()):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
     #1708: a Tier R PR (label, or its number in `tier_r`: Tier R by issue label or path) with a PASS on its current head waits for the owner, not a review."""
@@ -1641,8 +1666,12 @@ def orch_idle_tick(now=None, ts=None):
     if act == "nudge":
         if not _orch["first"]: _orch["first"] = now
         _orch["nudged"] = now
-        alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, waiting)),     # #844: identical nudges merge; routed by presence
-              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, waiting))}. Review them now "
+        seen = read_state(NUDGED_HEADS)
+        fresh = new_nudge_prs(waiting, prs, seen)       # #2885: once per PR and head; a repeat only wakes the orchestrator again for nothing
+        try: NUDGED_HEADS.write_text(json.dumps(seen), encoding="utf-8")
+        except OSError: pass
+        if fresh: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, fresh)),     # #844: identical nudges merge; routed by presence
+              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, fresh))}. Review them now "
               f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
     elif act == "escalate":
         _orch["escalated"] = now
@@ -1852,6 +1881,14 @@ def ai_governor_refresh_tick():
     import ai_governor as AG
     gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8")) if (R.RUNS / "governor.json").exists() else {}
     if gv.get("n_hi") is not None and not gv.get("stop") and R.CFG.get("ai_governor", False): AG.refresh_stale(gv, time.time())
+
+_gova = {"last": 0.0}
+def gov_agent_tick():
+    """#2875: every 5 min: a governor-agent hook fired (gov_agent.HOOKS) -> start its short run in its own process; ONE alarm when it stays silent."""
+    if time.time() - _gova["last"] < 300: return
+    _gova["last"] = time.time()
+    import gov_agent; importlib.reload(gov_agent)
+    gov_agent.tick(time.time(), cfg=R.CFG, alarm=alarm, log=log)
 
 _usage = {"last": 0.0}
 def usage_tick():
@@ -2073,6 +2110,10 @@ def progress_signals(cache, busy, lanes):
     s["budget_pct"] = min(pcts) if pcts else None
     return s
 
+def _progress_send(m):
+    """#2885: the no-progress alarm wakes the orchestrator only (it can act; the inspector copy only woke a second agent)."""
+    return R.hc("send", "orchestrator", m, timeout=30)
+
 def progress_alarm_tick():
     """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
     if time.time() - _palarm["last"] < 300: return
@@ -2083,7 +2124,7 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = len(R.select(issues, 99, max_core=99)), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            owner_push.send, lambda m: [R.hc("send", w, m, timeout=30) for w in ("inspector", "orchestrator")], log, frozen=freeze.is_frozen(R.RUNS))   # #1278
+            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
 
 _mission = {"last": 0.0}
 def mission_tick():
@@ -2440,7 +2481,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("digest_tick", digest_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("ai_governor_refresh_tick", ai_governor_refresh_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("lane_count_tick", lane_count_tick), ("findwork_tick", findwork_tick), ("ticket_groom_tick", ticket_groom_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("board_tick", board_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("credit_watch_tick", credit_watch_tick), ("health_tick", health_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("pass_lock_tick", pass_lock_tick), ("review_gap_tick", review_gap_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick)))
 

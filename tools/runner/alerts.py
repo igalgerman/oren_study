@@ -53,6 +53,25 @@ def digest_hours():
 INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ")      # a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
+DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
+NO_INSPECTOR = ("RESTARTED",)       # #2885: restart news is never copied to the inspector (the watchdog log has it)
+
+def usage_first_today(rule, st, now):
+    """#2885: the first USAGE-* alarm of the local day stays instant; the later ones wait for the digest. Marks the day in st['usage_day']."""
+    if not str(rule).startswith("USAGE-"): return None
+    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    first = st.get("usage_day") != day
+    st["usage_day"] = day
+    return first
+
+def held(rule, text, st, now, dh):
+    """#1334/#2885: True = the orchestrator copy waits for the digest."""
+    if dh <= 0: return False
+    if rule in DIGEST_RULES: return True
+    u = usage_first_today(rule, st, now)
+    if u is not None: return not u
+    return not instant(rule, text)
+
 def instant(rule, text):
     """#2748: the no-start (STARVE) and under-use (LANES-COUNT, IDLE-FREE) stall rules are named instant, not found by a word match; a 'CLEARED' line of them is not a stall."""
     if rule in INSTANT_RULES: return not (rule == "LANES-COUNT" and "CLEARED" in (text or ""))
@@ -137,13 +156,14 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
             except Exception: pass
         dh = digest_hours() if digest_h is None else digest_h
         if orch_reachable(orch_state, health):
+            usage_first_today(rule, st, now)       # #2885: the console/phone notice IS the first usage alarm of the day: mark the day
             if dh > 0 and not instant(rule, text):     # #1334: the orchestrator copy waits for the digest too (the console/phone notice stays at once)
                 dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
             else: tell(text + suffix)
         _save(st, path); return out
     out = "told"
     dh = digest_hours() if digest_h is None else digest_h
-    if dh > 0 and not instant(rule, text) and orch_reachable(orch_state, health):     # #1334: held for the digest; an unreachable orchestrator keeps the fallback route
+    if held(rule, text, st, now, dh) and orch_reachable(orch_state, health):     # #1334; #2885: held for the digest; an unreachable orchestrator keeps the fallback route
         dg = st.setdefault("digest", {}); dg.setdefault("first", now); dg.setdefault("items", []).append(text + suffix)
         _save(st, path); return "digested"
     if orch_reachable(orch_state, health):
@@ -151,7 +171,7 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     else: out = "fallback"
     if out == "fallback":
         items[key]["attention"] = rule
-        ins_ok = (inspector_state if inspector_state is not None else state_of("inspector")) == "live"
+        ins_ok = rule not in NO_INSPECTOR and (inspector_state if inspector_state is not None else state_of("inspector")) == "live"
         if ins_ok:
             try: inspector(text + suffix)
             except Exception: pass
@@ -189,3 +209,29 @@ def night_line(path=None, reset=True):
     st = load(path); c = st.get("counts") or {}
     if reset and c: st["counts"] = {}; _save(st, path)
     return "ALARMS (since last report): " + (" · ".join(f"{r} {n}" for r, n in sorted(c.items())) if c else "none")
+
+# ---------- #2885: how many alarms of which rule, from the watchdog log ----------
+def alarm_report(lines, now, hours=48):
+    """pure: watchdog log lines (`YYYY-MM-DD HH:MM:SS alarm RULE SUBJECT: OUTCOME: text`) -> {rule: {outcome: count}} for the last `hours` h."""
+    out = {}
+    for l in lines:
+        m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) alarm (\S+) [^:]*: (\w+):", l)
+        if not m: continue
+        try: t = time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S"))
+        except ValueError: continue
+        if now - hours * 3600 <= t <= now: d = out.setdefault(m[2], {}); d[m[3]] = d.get(m[3], 0) + 1
+    return out
+
+def report_text(rep, hours=48):
+    """-> the report: a head line (total, rules, the most frequent rule) and one line per rule with its outcome counts."""
+    tot = {r: sum(v.values()) for r, v in rep.items()}
+    top = max(tot, key=lambda r: (tot[r], r)) if tot else ""
+    head = f"ALARMS last {hours} h: {sum(tot.values())} in {len(tot)} rules" + (f"; most frequent: {top} {tot[top]}" if top else "")
+    return "\n".join([head] + [f"- {r} {tot[r]} (" + ", ".join(f"{k} {n}" for k, n in sorted(rep[r].items())) + ")" for r in sorted(tot, key=lambda r: -tot[r])])
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["report"]:
+        h = int(sys.argv[2]) if len(sys.argv) > 2 else 48
+        try: ls = (R.RUNS / "watchdog.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError: ls = []
+        print(report_text(alarm_report(ls, time.time(), h), h))

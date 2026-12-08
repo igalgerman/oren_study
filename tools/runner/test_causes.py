@@ -39,7 +39,7 @@ import runner as r
 seen = []
 r.remote.pr_for = lambda n, **k: (55, "lane/%d" % n) if k.get("state") == "merged" else (None, None)
 r.set_labels = lambda *a, **k: seen.append(("labels", a))
-r.tell_all = lambda *a, **k: seen.append(("tell", a))
+r.tell_orchestrator = lambda *a, **k: seen.append(("tell", a))   # #2885: the start-limit line goes to the orchestrator only
 r.stat = lambda n, lane, event, **x: seen.append((event, x))
 r.limit_park(77, 10, "worker")
 assert not [s for s in seen if s[0] in ("labels", "tell")], seen

@@ -66,7 +66,8 @@ rid = next(iter(br.dot.deliv)); assert br.dot.deliv[rid]["status"] == "NOT VERIF
 now[0] += DD.RETRY_S + 1; br.flush()
 alarm = [t for ch, t, _ in slack.posts if ch == "CTODOT01" and "NOT DELIVERED" in t and rid in t]
 assert len(alarm) == 1, f"the alarm text is posted into the dot channel by the real wiring, once: {slack.posts}"
-assert [1 for r, t in hc if r == "inspector" and "NOT DELIVERED" in t], "and to the inspector pane"
+assert not [1 for r, t in hc if r == "inspector" and "NOT DELIVERED" in t], "#2885: not a wake of the inspector pane ..."
+assert [1 for t in br.noise.st["alarm_hold"]["items"] if "NOT DELIVERED" in t], "... it waits for the 3 h digest"
 print("test_dot_delivery wiring OK")
 
 # 7 #2872 a Dot ACK/NACK on a request whose read-back failed = delivered: no retry post, no NOT DELIVERED alarm, no pending left to raise NO ROY ACK

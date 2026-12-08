@@ -49,6 +49,12 @@ def _journal_state():
     E = m("journal_events"); assert E.workers_view(RUNS, NOW)["workers"][0]["task"] == 7001 and E.lanes_view(RUNS, NOW)["cap"]["value"] == 3      # #2758: the old shape still reads
     assert E.incidents_view(RUNS, NOW)["open"][0]["correlation_id"] == "inc-sos-1ac3f2a00-ab12"; E.incident_open(RUNS, "sos", "sos", "sos", "orchestrator", NOW)      # #2759
     E.record_workers(RUNS, NOW, [7001], {7001}); E.record_lanes(RUNS, NOW, [7001]); E.on_stat(RUNS, 7001, "pack", "start", {})                      # and the writers keep it
+def _journal_newest():
+    _sub("newest.json", "journal"); J = m("factory_journal"); assert J.newest_ts(RUNS) == 1800000000.5; J.append(source="runner", event="x", ts=1800000001, runs=RUNS)      # #2895: the newest-event time
+def _journal_trim():
+    _sub("trim.json", "journal"); J = m("factory_journal"); assert J.info(RUNS)["last_trim"]["files"] == 2; J.append(source="runner", event="x", runs=RUNS)      # #2895: the last trim note
+def _journal_merges():
+    M = m("journal_merges"); assert M.tick(RUNS, NOW + 1, lambda *a: (1, "no network")) == 0      # #2895: the old shape (at + backfilled) is read: within 10 min no GitHub read happens
 def _read_json(name): return lambda: m("runner")._read_json(name)
 
 def _sub(name, sub):
@@ -100,6 +106,12 @@ STATE_FILES = {
     "gh_limited.json": _limited,
     "governor.json": _gov_hold,
     "override.json": _override,
+    "gov_rates.json": lambda: m("forecast").rates([], NOW, RUNS),          # #2875
+    "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
+    "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
+    "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
+    "owner_days.json": lambda: m("owner_days").extras(m("owner_days").load(RUNS), {}),
+    "credit_skips.jsonl": lambda: m("credit_review").note_skip(RUNS, NOW, "plan first"),
     "pace.json": _pace,
     "pc.json": _pc,
     "lanes.json": _lanes,
@@ -236,6 +248,7 @@ STATE_FILES = {
     "orphans_seen.json": _wd("orphans_seen.json"),
     "report_registry.json": _wd("report_registry.json"),
     "review_gap.json": _wd("review_gap.json"),
+    "orch_nudged_heads.json": _wd("orch_nudged_heads.json"),   # #2885
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "skill_usage_state.json": lambda: m("skill_usage").load_state(RUNS / "skill_usage_state.json"),
     "slack_bridge_watch.json": _wd("slack_bridge_watch.json"),
@@ -250,6 +263,7 @@ STATE_FILES = {
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
     "journal_state.json": _journal_state,
+    "journal_merges.json": _journal_merges, "newest.json": _journal_newest, "trim.json": _journal_trim,
     "pc_mem.jsonl": _pc_mem,
 }
 
