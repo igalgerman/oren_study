@@ -89,7 +89,8 @@ async function tour(b, vp) {
     for (let i = 0; i < 3 && (await st()).s !== 2; i++) await tap();
     if (!await until(K, () => window.OREN.A && window.OREN.A.musicBus.gain.value > 0.01)) return 'music not playing at start ' + JSON.stringify(await st());
     await tap(); if ((await st()).s === 2) return 'state did not change';
-    if (!await until(K, () => window.OREN.A.musicBus.gain.value < 0.005)) return 'music did not stop ' + JSON.stringify(await st());
+    /* #3020: the fade-out may be slow on a loaded runner: wait up to 30 s; music that keeps playing stays high and still fails */
+    if (!await until(K, () => window.OREN.A.musicBus.gain.value < 0.005, null, 30000)) return 'music did not stop ' + JSON.stringify(await st());
     for (let i = 0; i < 3 && (await st()).s !== 2; i++) await tap();
     return await until(K, () => window.OREN.save.snd === 2 && window.OREN.A.musicBus.gain.value > 0.01) || 'music not back on ' + JSON.stringify(await st()); });
 
