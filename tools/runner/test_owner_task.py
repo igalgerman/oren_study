@@ -235,3 +235,14 @@ _two = O.usage_text(O.usage([]), True) + " (today); " + O.usage_text(O.usage([])
 assert _two.count("owner workers") == 1, _two
 _run = O.usage([{"start": "2026-12-07 10:00", "end": "2026-12-07 11:30", "task": "1"}]); assert "1.5 h" in O.usage_text(_run), O.usage_text(_run)
 _open = O.usage([{"start": "2026-12-07 10:00", "end": "-", "task": "1"}]); assert "no hours data" in O.usage_text(_open), "a run still going has no hours yet"
+
+# #2916: move <running> <new>: the running worker is told to drop the part, both issues are linked
+sent, said = [], []
+rc, line = O.move(7001, 7002, hc="hc", run=lambda c: sent.append(c) or 0, comment=lambda n, t: said.append((n, t)))
+assert rc == 0 and sent == [["hc", "send", "owner-task-7001", sent[0][3]]] and "#7002" in sent[0][3] and "drop" in sent[0][3].lower(), sent
+assert {n for n, _ in said} == {7001, 7002} and all("#7001" in t and "#7002" in t for _, t in said), said
+rc, line = O.move(7001, 7001, "hc", lambda c: 0, lambda n, t: None); assert rc == 2        # same issue refused
+sent.clear(); rc, line = O.move(7001, 7002, "hc", lambda c: 1, lambda n, t: said.append((n, t)))
+assert rc == 2 and "failed" in line       # worker not told = not moved
+assert O.main(["move", "7001"]) == 2
+print("ok move")
