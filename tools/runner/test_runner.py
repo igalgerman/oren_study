@@ -2480,7 +2480,7 @@ _g, _c = _fake(1, "some other error")
 assert _M.merge_pr("893", gh=_g, block=lambda p: "")[0] == 1 and len(_c) == 2
 _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
-assert _rc == 1 and "REFUSED" in _line and not _c        # same guard first
+assert _rc == 1 and "REFUSED" in _line and not [a for a in _c if a[:2] == ("pr", "merge") and "--disable-auto" not in a]        # same guard first (#2972: no merge call but the disarm)
 print("ok #1036 merge.py clean-status direct merge")
 
 # #1057: silent cloud worker: ONE nudge at nudge_minutes, restart NUDGE_GRACE min later, second silence -> owner push; an answer to the nudge resets it

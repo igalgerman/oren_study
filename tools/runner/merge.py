@@ -19,20 +19,48 @@ import runner as R
 import merge_rules as MR
 import trust
 
-PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup"
+PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup,autoMergeRequest"
+
+def alarm(text):
+    """#2972: a failed disarm is an alarm to the orchestrator (alerts.py); in the workflow it is also printed. Never raises."""
+    print(f"ALARM: {text}")
+    try:
+        import alerts; alerts.raise_alarm("AUTO-MERGE-DISARM", "", text)
+    except Exception: pass
+
+def is_armed(p): return bool((p or {}).get("autoMergeRequest"))
+
+def disarm(pr, gh):
+    """#2972: take GitHub's auto-merge off. -> '' (done) | the error text."""
+    rc, out = gh("pr", "merge", str(pr), "--disable-auto")
+    return "" if rc == 0 else (out or "").strip() or f"gh pr merge --disable-auto failed (exit {rc})"
+
+def refuse(pr, line, gh, armed=None):
+    """#2972: a guard refused PR `pr`: if its auto-merge is armed (armed=None: read it) take it off, so GitHub cannot merge a head the guard refused on an old arming.
+    -> (rc, line): 1 + the line (with ', auto-merge disarmed' when it was armed); 3 + an ALARM when the disarm failed."""
+    if "the tests are not green" in line: return 1, line               # pending / red checks are GitHub's own wait for an armed PR, not a guard refusal
+    if armed is None:
+        rc, out = gh("pr", "view", str(pr), "--json", "autoMergeRequest")
+        try: armed = is_armed(json.loads(out)) if rc == 0 else True      # unreadable: try the disarm anyway (harmless when not armed)
+        except (ValueError, TypeError): armed = True
+    if not armed: return 1, line
+    err = disarm(pr, gh)
+    if not err: return 1, f"{line} (auto-merge was armed: disarmed)"
+    alarm(f"PR #{pr}: auto-merge is armed and could NOT be disarmed ({err[:200]}); it may merge a head the guard refused")
+    return 3, f"{line} ALARM: disarm failed: {err[:200]}"
 def merge_where(): return MR.where(R.CFG)
 
 def merge_pr(pr, gh=None, block=None, direct=False, sha=None):
     """#1036: returns (rc, line). Head pinned (--match-head-commit); GitHub refuses --auto for a PR already clean -> merge directly."""
     gh = gh or R.gh
     if block and (why := block(pr)):          # injected guard: refuse before any gh call
-        return 1, f"REFUSED: PR #{pr}: {why}"
+        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
     sha = sha or R.pr_field(gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
         return 1, f"REFUSED: PR #{pr}: cannot read the head commit"
     why = "" if block else R.merge_block(pr, sha=sha)
     if why:
-        return 1, f"REFUSED: PR #{pr}: {why}"
+        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
     pin = ["--match-head-commit", sha]
     if direct:                                # #862: the workflow checked everything just now: merge, no auto-merge arming
         rc, out = gh("pr", "merge", pr, "--squash", *pin)
@@ -59,17 +87,45 @@ def merge_in_actions(pr, gh=None, tests=None):
     try: p = json.loads(out)
     except (ValueError, TypeError): return 1, f"REFUSED: PR #{pr}: cannot read the PR"
     if rc or not isinstance(p, dict): return 1, f"REFUSED: PR #{pr}: cannot read the PR"
+    armed = is_armed(p)
     if (p.get("state") or "OPEN").upper() != "OPEN": return 0, f"PR #{pr}: already {p['state'].lower()}; nothing to do"
     drc, diff = gh("pr", "diff", pr)
     why = MR.review_refusal(p, diff if drc == 0 else "")
-    if why: return 1, f"REFUSED: PR #{pr}: {why}"
+    if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     if tests is None:
         res = merged_results_env()
         tests = lambda n, sha: (res.get(str(n)) or {}).get("why", "") if (res.get(str(n)) or {}).get("sha") == sha else ""
     why = tests(pr, p.get("headRefOid") or "")
-    if why: return 1, f"REFUSED: PR #{pr}: {why}"
+    if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"))
-    return (1 if line.startswith("REFUSED") else rc), line
+    if rc == 1 and line.startswith("REFUSED") and armed and "disarm" not in line: return refuse(pr, line, gh, True)   # #2972: a race refusal of the direct merge
+    return (1 if line.startswith("REFUSED") and rc != 3 else rc), line
+
+def sweep_armed(gh=None):
+    """#2972, the mechanism that needs no live runner pass: the 15-minute `--all` backstop (any merge_where) looks at every OPEN PR whose auto-merge is armed and applies the guard to its
+    CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate: merge_rules.review_refusal + runner.merge_block). A refused head is disarmed, so
+    an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
+    -> (rc, [lines]); rc 3 when a disarm failed (alarm raised)."""
+    gh = gh or R.gh
+    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number")
+    try: rows = json.loads(out) if rc == 0 else []
+    except ValueError: rows = []
+    lines, worst = [], 0
+    for r in rows:
+        pr = str(r.get("number"))
+        rc, o = gh("pr", "view", pr, "--json", PR_FIELDS + ",labels,body,headRefName")
+        try: p = json.loads(o) if rc == 0 else {}
+        except ValueError: p = {}
+        if not isinstance(p, dict) or not is_armed(p) or (p.get("state") or "OPEN").upper() != "OPEN": continue
+        sha = p.get("headRefOid") or ""
+        drc, diff = gh("pr", "diff", pr)
+        why = MR.review_refusal(p, diff if drc == 0 else "")
+        if why.startswith("the tests are not green"): why = ""      # pending / red checks: GitHub's own wait
+        why = why or R.merge_block(pr, sha=sha)
+        if not why: continue
+        rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
+        lines.append(line); worst = max(worst, rc2 if rc2 == 3 else 0)
+    return worst, lines
 
 def merged_results_env(env=None):
     """The merged-tools job's result from env MERGED_TESTS: {pr: {sha, why}} (failures only); anything unreadable = {} (nothing refused)."""
@@ -133,15 +189,19 @@ def main(argv):
         if prs is None: print(__doc__); return 2
         print("result=" + json.dumps(merged_results(prs), separators=(",", ":"))); return 0
     num = lambda x: x.lstrip("#").isdigit()
+    sweep_rc = 0
+    if argv == ["--all"]:                  # #2972: the backstop disarms an armed PR whose current head the guard refuses, in every merge_where mode
+        sweep_rc, sl = sweep_armed()
+        for l in sl: print(l)
     if argv == ["--all"] or (len(argv) == 2 and argv[0] in ("--pr", "--issue") and num(argv[1])):
         if argv[0] == "--all": prs = open_prs() if merge_where() == "actions" else []
         elif argv[0] == "--pr": prs = [argv[1].lstrip("#")]
         else: prs = issue_prs(int(argv[1].lstrip("#"))) if merge_where() == "actions" else []
-        if not prs: print(f"no open PR to merge ({' '.join(argv)}, merge_where={merge_where()})"); return 0
+        if not prs: print(f"no open PR to merge ({' '.join(argv)}, merge_where={merge_where()})"); return sweep_rc
         rcs = []
         for pr in prs:
             rc, line = merge_in_actions(pr); print(line); rcs.append(rc)
-        return max(rcs)
+        return max(rcs + [sweep_rc])
     if len(argv) != 1 or not num(argv[0]):
         print(__doc__); return 2
     rc, line = merge_pr(argv[0].lstrip("#"))

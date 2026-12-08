@@ -1,0 +1,91 @@
+"""#2972 auto-merge armed for an old head must not merge a new head: merge.py disarms on every refusal (and says so), the 15-minute sweep disarms an armed PR
+whose current head fails the guard even with no runner pass alive, a failed disarm is an alarm, the runner disarms before it waits for the owner's merge-OK.
+Run: python3 tools/runner/test_disarm_stale.py"""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import json, sys
+import trust
+_login = trust.login
+trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
+sys.argv.append("--dry-run")
+import runner as R, merge as MG, merge_rules as MR
+import fakegh
+fakegh.install()
+
+H, H2 = "a" * 40, "b" * 40
+ok_check = [{"name": "tests", "workflowName": "tests", "conclusion": "SUCCESS", "status": "COMPLETED"}]
+def iso(h): return f"2030-01-01T{h:02d}:00:00Z"
+def pj(head=H, verdict=True, armed=True, labels=(), draft=False, checks=None):
+    cs = [{"body": "ok\nTEST: T0\nVERDICT: PASS", "createdAt": iso(10), "author": {"login": "igalgerman"}}] if verdict else []
+    return {"number": 7, "state": "OPEN", "isDraft": draft, "labels": [{"name": l} for l in labels], "headRefOid": head, "headRefName": "lane/5", "body": "Fixes #5",
+            "mergeable": "MERGEABLE", "commits": [{"committedDate": iso(1)}], "comments": cs, "files": [{"path": "tools/x.py"}],
+            "statusCheckRollup": ok_check if checks is None else checks, "autoMergeRequest": {"enabledAt": iso(2)} if armed else None}
+
+calls, PR, FAIL = [], {}, [False]
+def fake_gh(*a, **k):
+    calls.append(a)
+    if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
+    if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n"
+    if a[:2] == ("pr", "list"): return 0, json.dumps([{"number": 7, "isDraft": PR.get("isDraft", False)}])
+    if a[:2] == ("pr", "merge") and "--disable-auto" in a: return (1, "boom") if FAIL[0] else (0, "")
+    if a[:2] == ("pr", "merge"): return 0, ""
+    return 0, ""
+R.gh = fake_gh
+R.ISSUE_LABELS = lambda n, log=None: []
+R.GATE = lambda n: "none"
+R.MERGE_OK = lambda *a: "closed"
+R.APPROVER_OK = lambda *a, **k: False
+R.REVIEW_OK = lambda *a, **k: True
+R.AUTO_OK = lambda *a, **k: False
+MG.merge_where = lambda: "actions"
+alarms = []
+MG.alarm = lambda text: alarms.append(text)
+disarms = lambda: [a for a in calls if "--disable-auto" in a]
+def go(p, argv):
+    PR.clear(); PR.update(p); calls.clear(); alarms.clear(); return MG.main(list(argv))
+
+# 1. merge.py (direct, by hand) refuses an armed PR -> disarms it and says so; unarmed -> no disarm call
+rc = go(pj(labels=("owner-merge",)), ["7"]); assert rc == 1 and len(disarms()) == 1, (rc, calls)
+rc = go(pj(labels=("owner-merge",), armed=False), ["7"]); assert rc == 1 and not disarms()
+# 2. same in the Actions path (review refusal: no VERDICT for the head)
+import io, contextlib
+def out(argv):
+    b = io.StringIO()
+    with contextlib.redirect_stdout(b): rc = MG.main(argv)
+    return rc, b.getvalue()
+PR.clear(); PR.update(pj(verdict=False)); calls.clear()
+rc, text = out(["--pr", "7"]); assert rc == 1 and len(disarms()) == 1 and "disarmed" in text, text
+# 3. a failed disarm is an alarm to the orchestrator, never silent, and exit 3
+FAIL[0] = True; PR.clear(); PR.update(pj(verdict=False)); calls.clear(); alarms.clear()
+rc, text = out(["--pr", "7"]); assert rc == 3 and alarms and "7" in alarms[0] and "ALARM" in text, (rc, text, alarms)
+FAIL[0] = False
+# 4. the head moved after arming and no runner pass is alive: the 15-minute sweep (merge.py --all) finds the armed PR whose current head has no review PASS
+for mode in ("actions", "pc"):
+    MG.merge_where = lambda m=mode: m
+    PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear()
+    rc, text = out(["--all"]); assert disarms() and "disarmed" in text, (mode, text, calls)
+MG.merge_where = lambda: "actions"
+# sweep leaves an armed PR alone whose head is fine (review PASS, checks pending: GitHub waits for green)
+pend = [{"name": "tests", "workflowName": "tests", "conclusion": "", "status": "IN_PROGRESS"}]
+PR.clear(); PR.update(pj(checks=pend)); calls.clear(); out(["--all"]); assert not disarms()
+# sweep: Tier R label on the armed PR -> disarmed
+PR.clear(); PR.update(pj(labels=("owner-merge",))); calls.clear(); out(["--all"]); assert disarms()
+# sweep: a failed disarm is an alarm
+FAIL[0] = True; PR.clear(); PR.update(pj(verdict=False)); alarms.clear(); rc, _ = out(["--all"]); assert rc == 3 and alarms; FAIL[0] = False
+
+# 5. the runner: merge_ok_wait disarms before it waits (owner's merge-OK on the new head)
+rc_calls = []
+R.gh = lambda *a, **k: (rc_calls.append(a) or (0, json.dumps({"labels": [{"name": "owner-merge"}], "body": "Fixes #5", "title": "t", "files": [], "autoMergeRequest": {"x": 1}}))) if a[:2] == ("pr", "view") else (rc_calls.append(a) or (0, ""))
+R.with_patches = lambda pr, d, log=None: d.get("labels")
+R.effective_labels = lambda labels, f, log=None: (labels, "")
+R.AUTO_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: True; R.MERGE_OK_POST = lambda *a, **k: None
+try: R.merge_ok_wait(7, H2); raise SystemExit("must wait")
+except R.MergeOkWaiting: pass
+assert [a for a in rc_calls if "--disable-auto" in a], rc_calls
+print("OK test_disarm_stale")
+# 6. the runner's own disarm: a failure raises the alarm, never silent
+import alerts
+raised = []; alerts.raise_alarm = lambda rule, subject, text, **k: raised.append((rule, subject))
+R.gh = lambda *a, **k: (1, "boom")
+assert R.disable_auto(7) is False and raised == [("AUTO-MERGE-DISARM", "#7")], raised
+R.gh = lambda *a, **k: (0, ""); assert R.disable_auto(7) is True
+print("OK test_disarm_stale runner alarm")
