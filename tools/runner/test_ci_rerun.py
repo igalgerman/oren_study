@@ -21,29 +21,27 @@ assert r.pick_failed_run(runs, "")["databaseId"] == 8                      # no 
 
 # --- a refused rerun is logged as refused and reported False
 def _mk(list_out, rerun_rc=0, rerun_out=""):
-    cmds, say = [], []
-    def call(cmd):
-        cmds.append(cmd)
-        return (rerun_rc, rerun_out) if "rerun" in cmd else (0, list_out)
-    stamp, rerun = r.ci_rerunner(call, lambda t: say.append(t), "o/r", "lane/1", lambda: H1)
-    return stamp, rerun, cmds, say
+    cmds, reran, say = [], [], []
+    def call(cmd): cmds.append(cmd); return 0, list_out                    # the run list (normal call)
+    def rerun_call(rid): reran.append(rid); return rerun_rc, rerun_out      # the rerun itself (rerun_failed in the runner)
+    stamp, rerun = r.ci_rerunner(call, lambda t: say.append(t), "o/r", "lane/1", lambda: H1, rerun_call)
+    return stamp, rerun, reran, say
 import json
 L = json.dumps(runs)
-stamp, rerun, cmds, say = _mk(L)
-assert rerun() is True
-assert ["gh", "run", "rerun", "8", "--failed", "--repo", "o/r"] in cmds, cmds
+stamp, rerun, reran, say = _mk(L)
+assert rerun() is True and reran == [8], reran                             # the FAILED run 8, not the newest run 9
 assert any("reran" in s and "run 8" in s for s in say)
-stamp, rerun, cmds, say = _mk(L, 1, "run 8 cannot be rerun; Resource not accessible by integration")
+stamp, rerun, reran, say = _mk(L, 1, "run 8 cannot be rerun; Resource not accessible by integration")
 assert rerun() is False                                                    # refused: not silently done
 assert any("refused" in s.lower() and "Resource not accessible" in s for s in say), say
-stamp, rerun, cmds, say = _mk(json.dumps([run_(9, "success")]))
-assert rerun() is False and not any("rerun" in c for c in cmds) and any("no failed run" in s for s in say)   # nothing to rerun is not 'done' either
-stamp, rerun, cmds, say = _mk("not json")
-assert rerun() is False                                                    # an unreadable list is not 'done'
+stamp, rerun, reran, say = _mk(json.dumps([run_(9, "success")]))
+assert rerun() is False and reran == [] and any("no failed run" in s for s in say)   # nothing to rerun is not 'done' either
+stamp, rerun, reran, say = _mk("not json")
+assert rerun() is False and reran == []                                    # an unreadable list is not 'done'
 
 # --- stamp follows the failed run that was picked (a green workflow finishing does not change it)
 st = {"runs": json.dumps([run_(9, "success", "in_progress"), run_(8, "failure")])}
-stamp = r.ci_rerunner(lambda c: (0, st["runs"]), lambda t: None, "o/r", "lane/1", lambda: H1)[0]
+stamp = r.ci_rerunner(lambda c: (0, st["runs"]), lambda t: None, "o/r", "lane/1", lambda: H1, lambda rid: (0, ""))[0]
 a = stamp(); st["runs"] = json.dumps([run_(9, "success"), run_(8, "failure")]); assert stamp() == a
 st["runs"] = json.dumps([run_(9, "success"), run_(8, None, "in_progress", attempt=2)]); assert stamp() != a   # the rerun started
 
@@ -60,17 +58,21 @@ assert _cm([_ck("fail")] * 40, False, stamp=lambda: next(stamps)) == (("red", ["
 assert _cm([_ck("fail"), _ck("pending"), _ck("pass")], True)[0] == ("merged",)      # a real rerun: waits as before
 assert _cm([_ck("fail"), _ck("pending"), _ck("pass")], None)[0] == ("merged",)      # old callers returning None: as before
 
-# --- the rerun call itself runs as the owner login (the App token is what GitHub refuses); the list stays on the normal call
-seen = []
-stamp, rerun = r.ci_rerunner(lambda c: (0, L), lambda t: None, "o/r", "lane/1", lambda: H1, call_rerun=lambda c: seen.append(c) or (0, ""))
-assert rerun() is True and seen == [["gh", "run", "rerun", "8", "--failed", "--repo", "o/r"]], seen
+# --- the rerun call itself: straight through the scrubbing run(), as the owner login (the App token is what GitHub refuses)
 _orig_run = r.run; _calls = []
-r.run = lambda cmd, **kw: _calls.append((cmd, kw)) or (0, "")
-try: r.owner_run(["gh", "run", "rerun", "8"], log=None)
+r.run = lambda cmd, **kw: _calls.append((cmd, kw)) or (1, "refused")
+try: out = r.rerun_failed(8, "o/r", log="L")
 finally: r.run = _orig_run
-assert _calls and _calls[0][1].get("env") == {r.ghauth.OWNER: "1"}, _calls          # owner marker set
+assert out == (1, "refused"), out                                                    # run()'s answer is passed back as it is
+assert _calls == [(["gh", "run", "rerun", "8", "--failed", "--repo", "o/r"], {"log": "L", "env": {r.ghauth.OWNER: "1"}})], _calls
 e = {"GH_TOKEN": "app-token", r.ghauth.OWNER: "1"}; c = ["gh", "run", "rerun", "8"]
 r.ghauth.apply(c, e, cfg=r.CFG); assert "GH_TOKEN" not in e and r.ghauth.OWNER not in e   # and apply() drops the App token for it
-src = open(r.__file__, encoding="utf-8").read()
-assert "call_rerun=lambda c: owner_run(c, log=log)" in src                              # _ci_integrate wires it
+# _ci_integrate wires rerun_failed as the rerun call (the list stays on the normal call)
+import inspect
+src = inspect.getsource(r._ci_integrate)
+assert "ci_rerunner(" in src and "rerun_failed(rid, cur_repo(), log=log)" in src, "_ci_integrate must rerun through rerun_failed"
+# the rerun command is a literal argument of run() itself: test_no_gh_bypass passes in substance, not by a variable's name
+sys.path.insert(0, str(r.ROOT / "tools")); import test_no_gh_bypass as B
+assert B.scan("runner.py", inspect.getsource(r.ci_rerunner)) == [] and "\"gh\", \"run\", \"rerun\"" not in inspect.getsource(r.ci_rerunner)
+assert B.scan("runner.py", inspect.getsource(r.rerun_failed)) == []
 print("test_ci_rerun: ok")

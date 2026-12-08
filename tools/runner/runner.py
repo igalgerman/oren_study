@@ -540,15 +540,16 @@ def pick_failed_run(runs, sha=""):
             return x
     return None
 
-def owner_run(cmd, log=None):
-    """#2939: one gh call as the owner's own login (ghauth.OWNER drops the App token). `gh run rerun` is refused for the App token
-    ('Resource not accessible by integration'); the owner's login can do it, so no token or app permission is widened."""
-    return run(cmd, log=log, env={ghauth.OWNER: "1"})
+def rerun_failed(run_id, repo, log=None):
+    """#2939: rerun the failed jobs of one Actions run, through the scrubbing run(), as the owner's own login (ghauth.OWNER drops the
+    App token). GitHub refuses `gh run rerun` for the App token ('Resource not accessible by integration'); the owner's existing login
+    can do it, so no token or app permission is widened. -> (rc, out) of run()."""
+    return run(["gh", "run", "rerun", str(run_id), "--failed", "--repo", repo], log=log, env={ghauth.OWNER: "1"})
 
-def ci_rerunner(call, say, repo, br, head, call_rerun=None):
-    """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out); say(text) logs; head() = the PR head sha.
+def ci_rerunner(call, say, repo, br, head, rerun_call):
+    """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
     stamp() = id:status:attempt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
-    call_rerun = the call for the rerun itself (default: call): it needs the owner's login, the App token is refused for `gh run rerun`.
+    rerun_call(run_id) -> (rc, out) = the rerun itself (the runner: rerun_failed).
     rerun() -> True (rerun started) | False (refused by GitHub, or no failed run): logged as such, never treated as done."""
     target = {"id": None}
     def runs():
@@ -567,8 +568,7 @@ def ci_rerunner(call, say, repo, br, head, call_rerun=None):
         x = pick_failed_run(runs(), head())
         if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
         target["id"] = x.get("databaseId")
-        gh = call_rerun or call   # named gh: the caller's call scrubs (R.run), see test_no_gh_bypass
-        rc, out = gh(["gh", "run", "rerun", str(x["databaseId"]), "--failed", "--repo", repo])
+        rc, out = rerun_call(x["databaseId"])
         if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
         say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
     return stamp, rerun
@@ -4510,7 +4510,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             if why and time.time() - _noted[0] > 600: _noted[0] = time.time(); log_to(log, f"[runner] #2856: waiting, no checks reported: {why}")
         except Exception: pass
         return c
-    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha, call_rerun=lambda c: owner_run(c, log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
+    stamp, rerun = ci_rerunner(lambda c: run(c, log=log), lambda t: log_to(log, t), cur_repo(), br, lambda: sha, lambda rid: rerun_failed(rid, cur_repo(), log=log))   # #2939: the failed run; the rerun as the owner login; a refused rerun is logged and not waited for
     def refused():
         w = merge_block(pr, log, sha=sha)
         if unreadable_gate(w): raise GateUnreadable(w)           # #908: no merge now, no BLOCKED; the issue is retried next pass
