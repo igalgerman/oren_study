@@ -113,4 +113,11 @@ assert "burn" in line and "reserve 3%" in line and "lanes" in line and "\n" not 
 # #2875: in the last 48 h there is no daily cap (use what is left); before that at most 18
 assert A.soft_limit(40.0, 47 * 3600, 0) > 18 and A.soft_limit(40.0, 24 * 3600, 0) == A.TARGET - 40.0
 assert A.soft_limit(10.0, 73 * 3600, 0) == A.BAND_HI
+# #2995: the decision carries the ONE week target the lanes use (goal - reserve), and the governor tick logs that, not the core plan's 94
+_p = A.apply(core(88.0, t), 3, h5, t, {**G, "target": 100.0, "reserve": 0}, prev=None)
+assert _p["plan_target"] == 100.0 and _p["plan_reserve"] == 0.0, _p
+import governor as _G
+_tk = _G.entry({**_p, "c": 94.0, "reserve": 5.0}, t, {"types": {}})
+assert _tk["target_pct"] == 100.0 and _tk["reserve_pct"] == 0.0, _tk
+assert _G.entry({"lanes": 2, "c": 94.0, "reserve": 5.0}, t, {"types": {}})["target_pct"] == 94.0     # no auto plan: the core figure
 print("ok #2412 auto lanes: band, burst day slowed, catch-up, override ignored")
