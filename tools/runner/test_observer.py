@@ -150,6 +150,35 @@ def test_every_start_path_refuses_open_blocker():   # #2839
         assert R.process(iss, "remote") == "DONE" and len(ran) == 2
     finally: R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok = o
 
+def test_poller_queue_path_refuses_open_blocker():   # #2839 (2nd cause): the queued pick has no body
+    """start_chosen queues number/labels/title/createdAt only; process() must read the body live, so the poller path holds too."""
+    import tempfile, lanes
+    labels, ran = [], []
+    o = (R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok, R.issue_by_number)
+    try:
+        R.process_one = lambda *a: ran.append(a) or "DONE"
+        R.find_pr = lambda n: None; R.fast_ok = lambda l: False
+        R.set_labels = lambda *a, **k: labels.append((a, k)); R.log_line = lambda *a: None
+        R.issue_by_number = lambda n: {"number": n, "labels": ["ready-for-agent"], "title": "t", "body": "Blocked by: #2895"}
+        R.blocker_open = lambda m: m == 2895
+        with tempfile.TemporaryDirectory() as d:
+            lanes.queue(Path(d), {"number": 2910, "labels": ["ready-for-agent", "in-progress"], "title": "t", "createdAt": "x"})
+            picked = lanes.queued(Path(d))[0]
+            assert "body" not in picked
+            res = R.process(picked, "remote")
+        assert ran == [] and res.startswith("WAITING") and "#2895" in res
+        R.blocker_open = lambda m: False
+        assert R.process(picked, "remote") == "DONE" and len(ran) == 1
+    finally: R.process_one, R.blocker_open, R.find_pr, R.set_labels, R.log_line, R.fast_ok, R.issue_by_number = o
+
+def test_refused_blocker_still_blocks_dependent():   # #2839 (2nd cause): pass_choice drops refused issues from the pool
+    mk = lambda n, *l, body="": {"number": n, "labels": list(l), "title": "t", "createdAt": f"2026-12-0{n % 9 + 1}", "body": body}
+    blocker = mk(2895, "ready-for-agent", "P2"); dep = mk(2910, "ready-for-agent", "P2", body="Blocked by: #2895\n## Acceptance\n- x")
+    blocker["body"] = "## Acceptance\n- x"
+    gv = {"stop": False, "lanes": 3, "week_pct": 10}
+    out = R.pass_choice([blocker, dep], 0, 3, gv, 0, lambda n: False, refuse=lambda n: n == 2895)   # blocker refused (PR waits for the merge-OK)
+    assert [c["number"] for c, _ in out] == [], out
+
 if __name__ == "__main__":
     for k, v in list(globals().items()):
         if k.startswith("test_"): v(); print("ok", k)
