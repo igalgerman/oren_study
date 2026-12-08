@@ -45,8 +45,8 @@ function fakeD1() {
   const tl = (await (await rpc('tools/list', {})).json()).result.tools; const names = tl.map(t => t.name);
   ok('read tools listed', ['get_day_summary', 'get_play_log', 'get_progress'].every(x => names.includes(x)), names.join());
   ok('write tools listed (message, reminder, plan, pause)', ['send_message', 'send_reminder', 'change_plan', 'pause_today', 'resume_today'].every(x => names.includes(x)));
-  { const cat = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'parent_actions.json'), 'utf8')).actions; const want = Object.keys(cat).filter(k => cat[k].mcp && !['next_by_topic', 'skip_now', 'grant_time', 'undo_action'].includes(k));   // #2806: those four exist on the TEST profile only
-    ok('#2397 tools/list is exactly the catalog entries that have an mcp part (less the four TEST-only ones), in order', JSON.stringify(names) === JSON.stringify(want), names.join() + ' vs ' + want.join());
+  { const cat = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '..', 'parent_actions.json'), 'utf8')).actions; const want = Object.keys(cat).filter(k => cat[k].mcp && !['next_by_topic', 'skip_now', 'grant_time', 'pause_timed', 'undo_action'].includes(k));   // #2806: those five exist (#2840 pause_timed) on the TEST profile only
+    ok('#2397 tools/list is exactly the catalog entries that have an mcp part (less the five TEST-only ones), in order', JSON.stringify(names) === JSON.stringify(want), names.join() + ' vs ' + want.join());
     ok('#2397 required params come from the catalog', JSON.stringify(tl.find(t => t.name === 'send_reminder').inputSchema.required) === '["kind"]' && JSON.stringify(tl.find(t => t.name === 'change_plan').inputSchema.required) === '["op"]'); }
   ok('NO delete / secret / settings tool', !names.some(x => /delete|remove|secret|key|password|token|reset_all|wipe/i.test(x)), names.join());
   ok('every tool has a description and an object input schema', tl.every(t => t.description && t.inputSchema && t.inputSchema.type === 'object'));
