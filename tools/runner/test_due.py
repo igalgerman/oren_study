@@ -94,4 +94,14 @@ wissues[0]["comments"].append({"body": D.warn_text([F])})                       
 calls.clear(); told.clear()
 D.tick(gh2, told.append, lambda s: None, now=now, st={})
 assert not any(a[2] == "1" for a in calls if a[:2] == ("issue", "comment")), calls
+# #2930: a comment repeating the body's time -> no warning; a different time -> one; a new lost time warns once, the old one not again
+assert D.ignored_due("Due: 2026-12-20 10:00", [{"body": "again Due: 2026-12-20 10:00"}], now) == []
+assert D.ignored_due("Due: 2026-12-20 10:00", [{"body": "Due: 2026-12-25 10:00"}], now) == ["2026-12-25 10:00"]
+assert D.ignored_due("x", [{"body": "Due: 2026-12-20 10:00"}, {"body": "Due: 2026-12-25 10:00"}, {"body": D.warn_text([F])}], now) == ["2026-12-25 10:00"]
+wissues[:] = [W(5, "Due: 2026-12-20 10:00", [{"body": "Due: 2026-12-20 10:00"}]), W(6, "Due: 2026-12-20 10:00", [{"body": "Due: 2026-12-25 10:00"}]),
+              W(7, "x", [{"body": "Due: 2026-12-20 10:00"}, {"body": D.warn_text([F])}, {"body": "Due: 2026-12-25 10:00"}])]
+calls.clear(); told.clear()
+D.tick(gh2, told.append, lambda s: None, now=now, st={})
+wc = [a for a in calls if a[:2] == ("issue", "comment")]
+assert sorted(a[2] for a in wc) == ["6", "7"] and "2026-12-25 10:00" in wc[-1][4] and F not in wc[-1][4], wc
 print("test_due #2894 ok")
