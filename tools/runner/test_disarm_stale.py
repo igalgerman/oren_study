@@ -90,6 +90,7 @@ assert R.disable_auto(7) is False and raised == [("AUTO-MERGE-DISARM", "#7")], r
 R.gh = lambda *a, **k: (0, ""); assert R.disable_auto(7) is True
 print("OK test_disarm_stale runner alarm")
 # 7. the workflows: the disarm runs in pc mode (live config), not only on the 15-minute cron
+R.gh = fake_gh
 from pathlib import Path as _P
 wf = _P(__file__).resolve().parents[2] / ".github" / "workflows"
 m = (wf / "merge.yml").read_text(); d = (wf / "disarm-stale.yml").read_text()
