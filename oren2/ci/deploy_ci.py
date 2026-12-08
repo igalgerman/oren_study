@@ -264,6 +264,11 @@ def _d1_count(env, tok, db, sid):
     r = _cf("/d1/database/%s/query" % db, tok, "POST", {"sql": "SELECT count(*) AS n FROM evlog WHERE sid=?", "params": [sid]}, env)
     return int(((r.get("result") or [{}])[0].get("results") or [{}])[0].get("n", 0))
 
+def _save_took(url, mark):
+    """The save written at `url` reads back with this run's mark (a named helper, like `_retry`) -> True or None."""
+    s, t = _req("GET", url)
+    return s == 200 and json.loads(t).get("smoke") == mark or None
+
 def isolation(preview, live, env=None, budget=90, step=5):
     """#1682: the check after a preview deploy -> (ok, lines). `preview` is the deployment's own URL (deploy.log's 'ok <url>', not the pr-<n> alias,
     which can still point at the old deployment for a while). A save (random id, marked smoke) and a one-event log batch (a random session, an automated
@@ -277,7 +282,7 @@ def isolation(preview, live, env=None, budget=90, step=5):
     def took_save():
         try:
             if _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))[0] != 200: return None
-            s, t = _req("GET", preview + u); return s == 200 and json.loads(t).get("smoke") == mark or None
+            return _save_took(preview + u, mark)
         except Exception: return None
     try:
         if not _retry(took_save, budget, step): ok = False; lines.append("FAIL save: the preview did not take its own test save (tried %d s)" % budget)
