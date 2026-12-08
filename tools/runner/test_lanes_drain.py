@@ -119,7 +119,9 @@ assert R.select(q, 1, 1, off=off) == [], "one lane, held by the queued pick: not
 assert [i["number"] for i in R.select(q, 2, 1, off=off)] == [90012], "max_core 1 held by the queued core pick: only the pack issue starts"
 L.take(R.RUNS, 90010)
 calls = []
-def _fake_run(cmd, **k): calls.append(cmd[cmd.index("--name") + 1]); return (1, "name_taken")
+def _fake_run(cmd, **k):
+    if "get" in cmd: return 0, "{}"
+    calls.append(cmd[cmd.index("--name") + 1]); return (1, "name_taken")
 _saved = (R.USE_HERDR, R.TERM, R.run, R.CFG.get("parent"))
 R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = True, "x", _fake_run, "p"
 L.write_state(R.RUNS, os.getpid(), {7}, T0, T0, retired=True)                               # one retired poller alive
@@ -182,6 +184,7 @@ print("ok #3000 retire retry + log")
 for ans in ("name_taken", 'error: name_taken lanes', '{"ok": false, "error": "name_taken"}', "Error: Name Taken"):
     calls = []
     def _fr(cmd, _ans=ans, **k):
+        if "get" in cmd: return 0, "{}"
         nm = cmd[cmd.index("--name") + 1]; calls.append(nm); return (1, _ans) if nm == "lanes" else (0, "started")
     R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = True, "x", _fr, "p"
     L.write_state(R.RUNS, os.getpid(), {7}, T0, T0, retired=True)
@@ -193,3 +196,24 @@ R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = _saved
 _sl = R.spawn_lanes; R.spawn_lanes = lambda: (1, "no window")
 assert R.retire_start() == (1, "no window"); R.spawn_lanes = _sl
 print("ok #3000 lanes-b spawn")
+
+# ---- #3007. the parent window is gone (hc get -> not_found): the poller starts without --parent; a live parent is still passed ----
+def _mk(live, run_fail_with_parent=False):
+    calls = []
+    def _r(cmd, **k):
+        calls.append(cmd)
+        if "get" in cmd: return (0, '{"name": "p"}') if live else (1, '{"error": "not_found"}')
+        if "run" in cmd and run_fail_with_parent and "--parent" in cmd: return (1, "error: parent refused")
+        return (0, "started")
+    return calls, _r
+for live in (True, False):
+    calls, _r = _mk(live)
+    R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = True, "x", _r, "gone-or-live"
+    rc, out = R.spawn_lanes()
+    runs_ = [c for c in calls if "run" in c]
+    assert rc == 0 and len(runs_) == 1 and ("--parent" in runs_[0]) == live, (live, calls)
+calls, _r = _mk(True, run_fail_with_parent=True)       # an unknown refusal with a parent: retried once without it
+R.run = _r; rc, out = R.spawn_lanes()
+assert rc == 0 and "--parent" not in [c for c in calls if "run" in c][-1], calls
+R.USE_HERDR, R.TERM, R.run, R.CFG["parent"] = _saved
+print("ok #3007 gone parent")
