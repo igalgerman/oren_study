@@ -4154,12 +4154,24 @@ def limit_park(n, count, what):
              f"python3 tools/runner/starts.py reset {n} and remove blocked + manual")
 starts.ON_LIMIT = limit_park
 
+def block_reason(why, tail):
+    """Pure (#2859): the reason of a blocked run, never empty: the given one, else 'unknown' + the last command seen failing in the log tail."""
+    if (why or "").strip(): return why.strip()
+    cmds = [l.strip() for l in (tail or "").splitlines() if l.lstrip().startswith("$ ")]
+    return "unknown (no cause recorded); last command: " + (cmds[-1][2:] if cmds else "no command in the log")
+
+def log_giveup(n, log, kind, text):
+    """#2859: the resolve giveup also writes its reason to the run log (the issue comment is posted by the caller)."""
+    log_to(log, f"[runner] BLOCKED #{n}: {kind}: {text}"[:600])
+
 def block(n, why, log):
     tail = ""
     try:
         tail = "\n".join(Path(log).read_text(encoding="utf-8").splitlines()[-20:])
     except OSError:
         pass
+    why = block_reason(why, tail)   # #2859
+    log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
     gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_all, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
@@ -5040,7 +5052,7 @@ def process_locked(issue, where="local"):
             files = outcome[1]
             set_labels(n, add=stuck_labels(), remove=["in-progress"])     # #262: the orchestrator resolves, never the owner
             kind_g, text_g = giveup_text(outcome[3], files)
-            gh("issue", "comment", str(n), "--body", redact(text_g))
+            gh("issue", "comment", str(n), "--body", redact(text_g)); log_giveup(n, log, kind_g, text_g)   # #2859
             return f"BLOCKED: {kind_g} after 2 resolve rounds"
         if outcome[0] == "failed":
             raise Blocked(integrate_failure(outcome[1], outcome[2]))
