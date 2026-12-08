@@ -2,7 +2,7 @@
 """#2027 pre-push rules: the repo-rule tests that fail most often in a PR's OWN CI run here first, before the push (GIT_PUSH in runner.py),
 so a worker fixes them in the same session instead of after a red CI run, a review send-back and a new worker run.
 In the last 24 h of PR runs (counts): test_state_formats 35 (a new .runs state file with no old-format fixture), test_infra_no_game_tree 7,
-test_watchdog_guard 4, test_utf8run 3, test_quiet 3 (the no_window lint, #1861), test_projects 1.
+test_watchdog_guard 4, test_utf8run 3, test_d1_budget / test_console_path / test_journal_view (8 Dec, one run each), test_quiet 3 (the no_window lint, #1861), test_projects 1.
 Runs only when the diff touches tools/ (a game-only PR is not slowed); a game-only checkout (no tools/runner/runner.py) skips it.
 Usage: python3 tools/pre_push_rules.py [--check] [--files a b ...] [RANGE]    RANGE default origin/main..HEAD
 --check: print what would run, run nothing. --files: use this list instead of the diff (tests). Exit 0 clean or nothing to run, 1 a rule test failed, 2 unknown flag."""
@@ -17,6 +17,9 @@ RULE_TESTS = [
     "tools/test_utf8run.py",
     "tools/test_projects.py",                   # no hard-coded repo names (#956)
     "tools/runner/test_watchdog_guard.py",
+    "tools/runner/test_d1_budget.py",            # a new watchdog step needs a rows-read budget in d1_budget.json (8 Dec CI)
+    "tools/test_console_path.py",               # a migration must be idempotent: ALTER TABLE ADD COLUMN twice fails (#869, 8 Dec CI)
+    "tools/runner/test_journal_view.py",        # watchdog step order assertions (8 Dec CI)
 ]
 
 def no_window():
