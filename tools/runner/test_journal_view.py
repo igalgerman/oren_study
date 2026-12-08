@@ -163,6 +163,17 @@ JV.tick(now=T6 + 4060, c=CONF, http=api.http, runs=TMP, model=model(), model_at=
 assert api.calls[-1][3]["state"]["events"][-1]["k"] == 12, "retried next tick with the data it missed"
 assert JV.tick(now=NOW, c=None, http=api.http, runs=TMP) is False, "no console config = nothing to do"
 
+# ---- #2910 a refused push logs the server's reason (short error text), never the payload or the key; text of 2-unit characters is cut like the console counts
+import console_mirror as CM
+logged = []; _lg = CM.log; CM.log = logged.append
+try:
+    reset(); ev(400, task=12)
+    refuse = lambda method, url, key, body=None: (400, {"error": "bad request", "echo": "SECRETPAYLOAD"})
+    assert JV.tick(now=NOW + 9000, c=CONF, http=refuse, runs=TMP, model=model(), model_at=NOW, windows={}) is True
+finally: CM.log = _lg
+assert any("HTTP 400: bad request" in l for l in logged) and not any("SECRETPAYLOAD" in l or "pk" == l for l in logged), logged
+assert len(JV._cut("\U0001F512" * 80, 80)) == 40 and JV._cut("abc", 80) == "abc", "cut counts UTF-16 units"
+
 # ---- 7. END TO END: one real stall (the REAL sos.tick) is in the pushed view: open, owner, action, resolution under ONE correlation id
 reset()
 from pathlib import Path
