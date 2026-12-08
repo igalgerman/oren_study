@@ -106,7 +106,10 @@ def code_tick(now, say, log, restart):
     if not boot: return False
     st = load()
     disk = restart_files(_diff(boot, "HEAD"))
+    if (st.get("code") or {}).get("boot") != boot:     # #2919: a new boot head = the restart worked: the age starts again
+        st["code"] = {"boot": boot}
     st["code"], alarm = code_age(st.get("code") or {}, restart_files(_diff(boot, f"{R.REMOTE}/{R.BRANCH}")), now)
+    if st["code"]: st["code"]["boot"] = boot
     if alarm: say(alarm); log(alarm)
     fix = False                  # #2270: bug-fix commits wait the 30 min too (bugfix arg of restart_due is kept for callers/tests, ignored)
     go = restart_due(st["code"], disk, now, st.get("last_restart"), fix)
