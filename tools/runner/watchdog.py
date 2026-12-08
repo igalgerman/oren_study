@@ -650,6 +650,10 @@ def console_now_tick():
     import console_now; importlib.reload(console_now)
     (BO.failed if console_now.tick() else BO.ok)("console_now", alert=tell)
 
+def console_views_tick():
+    """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step."""
+    console_now_tick(); journal_view_tick()
+
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
     import console_state; importlib.reload(console_state)
@@ -1177,7 +1181,7 @@ STEP_SLOW_S = 5
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("check_lanes",))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
+BG_STEPS = frozenset(("check_lanes", "console_views_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
@@ -1317,8 +1321,7 @@ def tick():
         step("console_msgs_tick", console_msgs_tick)  # #887
         step("topics_tick", topics_tick)  # #949
         step("console_state_tick", console_state_tick)  # #888
-        step("console_now_tick", console_now_tick)  # #880
-        step("journal_view_tick", journal_view_tick)  # #2760 (after console_now: it reads that tick's saved model)
+        bg_step("console_views_tick", console_views_tick)  # #880 + #2760 off the main loop (console_now took 34-49 s)
         step("journal_merges_tick", journal_merges_tick)  # #2895
         step("resume_tick", resume_tick)
         step("disk_tick", disk_tick)            # #1863

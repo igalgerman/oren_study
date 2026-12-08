@@ -95,6 +95,22 @@ def _forecast(now, model, model_at, windows):
     f["more"] = max(0, len(rows) - MAX_FORECAST)
     return f
 
+def _incident(every):
+    """#2761 ONE historical incident for the shared API: the newest `incident_resolved` of the whole store (not only the last 24 h), with its open time, owner and how it ended.
+    Only recorded facts; an open incident is not historical, and an empty or trimmed store says unknown. The open time comes from the recorded `incident_open` event, else from the
+    recorded minutes open (never guessed)."""
+    done = [e for e in every if e.get("event") == "incident_resolved"]
+    if not done: return {"state": "unknown"}
+    r = max(done, key=lambda e: e["ts"]); cid = r.get("correlation_id"); d = r.get("detail") or {}
+    mine = [e for e in every if e.get("correlation_id") == cid]
+    opened = next((e["ts"] for e in mine if e.get("event") == "incident_open"), None)
+    owner = next(((e.get("detail") or {}).get("owner") for e in mine if e.get("event") == "incident_owner"), None)
+    mins = d.get("open_min") if isinstance(d.get("open_min"), int) else None
+    if opened is None and mins is not None: opened = r["ts"] - mins * 60
+    if opened is None or mins is None or not isinstance(d.get("repeats"), int): return {"state": "unknown"}
+    return {"state": "ok", "cid": str(cid)[:64], "kind": str(d.get("kind") or "unknown")[:40], "owner": str(owner or "unknown")[:40], "source": str(r.get("source", ""))[:64],
+            "opened": int(opened), "resolved": int(r["ts"]), "resolution": _scrub(str(d.get("resolution") or "unknown"))[:60], "open_min": mins, "repeats": d["repeats"]}
+
 def build(runs, now, model, model_at, windows):
     """-> the state dict pushed as project `journal`. Pure over the files at `runs` (the journal store, journal_state.json); never writes the journal."""
     newest = J.newest_ts(runs)                          # #2895: the store holds 90 days in rotated files; the console gets ONLY the last 24 h (one small page) and the newest event time
@@ -109,7 +125,7 @@ def build(runs, now, model, model_at, windows):
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
-            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "forecast": _forecast(now, model, model_at, windows)}
+            "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows)}
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 

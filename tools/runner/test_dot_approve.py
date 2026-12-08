@@ -194,7 +194,8 @@ for kind, (kw2, act) in KINDS.items():
     now[0] += 31 * 60; br.handle(line(code, Y, ts="9.6")); assert not counted(out) and refused(H, "expired"), f"{kind}: expired"
     br, out, H, code = fresh(); br.approvals.close(key); br.handle(line(code, Y)); assert not counted(out) and refused(H, "closed"), f"{kind}: closed question"
     br, out, H, code = fresh(); br.handle(msg(Y, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"yes\"", ts="9.9"))
-    assert len(counted(out)) == 1 and not any(p[1].startswith("FACTORY CONFIRM") for p in out.posted), f"{kind}: #2865 one verified relay yes counts, no second step"
+    if kind == "keep_question": assert not counted(out), f"{kind}: #2918 a plain yes to several options does not count (only the code route does)"
+    else: assert len(counted(out)) == 1 and not any(p[1].startswith("FACTORY CONFIRM") for p in out.posted), f"{kind}: #2865 one verified relay yes counts, no second step"
     br, out, H, code = fresh(); br.handle(msg(Y, user=OTHER, ts="9.8")); br.handle(msg(f"ROY APPROVE {key} \"{Y}\"", user=OTHER, ts="9.9"))
     assert not counted(out), f"{kind}: a relay from any other sender never counts"
 # ---- #2330 parent_action: a code only for pause_today / resume_today; the counted code lets parent_actions.dot_run run exactly that action, once ----
@@ -232,6 +233,13 @@ br.handle(line(c2, "yes, answer q-keep-2 option 2: big", ts="9.2")); assert len(
 br.handle(line(c1, "yes, answer q-keep-2 option 1: small", ts="9.3")); assert len(counted(out)) == 1 and refused(H, "closed"), "a second option never counts"
 assert not br.approvals.expect("q-keep-3", "A", kind="keep_question", options=["a"] * 5) and not br.approvals.expect("q-keep-4", "A", kind="keep_question", options=['say "hi"', "b"]) and not br.approvals.expect("q-keep-5", "A", kind="keep_question", options=["token xoxb-123456789012-abcdefghijkl", "b"]), "bad options refused"
 assert not br.approvals.expect("q-keep-6", "A", kind="merge_ok", ref="r6", options=["a", "b"]), "options only for a keep_question"
+# #2918 a plain relayed yes to a question with several options names no option: refused, ONE line to the inspector; the code route still works; one option still counts
+br, out, H = mkc(); assert br.approvals.expect("q-multi-1", "A", kind="keep_question", options=["small", "big"]); n0 = len(out.sent)
+br.handle(msg('ROY APPROVE q-multi-1 "yes"', ts="9.1")); assert not counted(out), "#2918 a plain yes to several options does not count"
+lines = [x for x in out.sent[n0:] if "DOT APPROVAL DOES NOT COUNT" in x[1]]; assert len(lines) == 1 and lines[0][0] == "inspector" and "q-multi-1" in lines[0][1] and "code" in lines[0][1] and "one option" in lines[0][1], "#2918 the inspector gets one line: use the code for one option"
+assert any(e["action"] == "dot_approve" and e["result"] == "refused" and "several options" in e["why"] for e in audit(H)) and br.approvals.s["q-multi-1"]["state"] == "waiting", "#2918 audited, the question stays open"
+br.handle(line(code_for(out, "answer q-multi-1 option 2: big"), "yes, answer q-multi-1 option 2: big", ts="9.2")); assert len(counted(out)) == 1, "#2918 the code route still counts"
+br, out, H = mkc(); assert br.approvals.expect("q-one-1", "A", kind="keep_question", action="start the small button"); br.handle(msg('ROY APPROVE q-one-1 "yes"')); assert len(counted(out)) == 1, "#2918 a one-option question still counts from a plain yes"
 # hard-stop kinds (and unknown kinds): refused from the dot with ONE line to the dot channel, no code, no card, audited
 for hk in ("secret", "key", "login", "money", "delete", "permission", "settings"):
     for cls in ("A", "B"):

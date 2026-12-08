@@ -374,6 +374,64 @@ const path = require('path');
         ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
+      // ----- #2761 the shared journal API (/api/console/journal): READ and ADD only. Own keys (JOURNAL_READ_KEY, JOURNAL_ADD_KEY), deny by default; no key is created here -----
+      { const jenv = { ...senv, JOURNAL_READ_KEY: 'jr', JOURNAL_ADD_KEY: 'ja' };
+        const J = (k, m, o, e) => w('/api/console/journal', { method: m || (o ? 'POST' : 'GET'), headers: k == null ? {} : { 'x-console-key': k }, ...(o ? { body: JSON.stringify(o) } : {}) }, e || jenv);
+        const add = (o, k = 'ja', e) => J(k, 'POST', o, e);
+        const rows = () => sq.prepare('SELECT * FROM journal_adds ORDER BY id').all();
+        const jrow = JV(); jrow.incident = { state: 'ok', cid: 'inc-sos-1', kind: 'sos', owner: 'owner', source: 'sos', opened: 1799990000, resolved: 1799999000, resolution: 'owner answered', open_min: 16, repeats: 1 };
+        await jp(jrow);
+        // deny by default: no key configured, no key sent, a wrong key, another key: nothing is read and nothing is stored
+        const noKeys = { ...senv };
+        ok('journal api #2761: deny by default: no key set = 403 for read and add, whatever is sent', (await J('jr', 'GET', null, noKeys)).status === 403 && (await add({ text: 'hi', kind: 'note' }, 'ja', noKeys)).status === 403 && (await add({ text: 'hi', kind: 'note' }, '', noKeys)).status === 403 && rows().length === 0);
+        ok('journal api #2761: no key / a wrong key / the console push key cannot read or add', (await J(null)).status === 403 && (await J('nope')).status === 403 && (await J('pk')).status === 403 && (await add({ text: 'hi', kind: 'note' }, 'pk')).status === 403 && (await add({ text: 'hi', kind: 'note' }, null)).status === 403 && rows().length === 0);
+        ok('journal api #2761: least privilege: the read key cannot add, the add key cannot read', (await add({ text: 'hi', kind: 'note' }, 'jr')).status === 403 && (await J('ja')).status === 403 && rows().length === 0);
+        ok('journal api #2761: revocable: with the old key replaced or removed, the old key is refused at once', (await J('jr', 'GET', null, { ...jenv, JOURNAL_READ_KEY: 'jr2' })).status === 403 && (await J('jr2', 'GET', null, { ...jenv, JOURNAL_READ_KEY: 'jr2' })).status === 200 && (await J('jr', 'GET', null, { ...jenv, JOURNAL_READ_KEY: undefined })).status === 403);
+        // the owner's console read key also reads (the page's journal tab uses this API), but it never adds
+        ok('journal api #2761: the owner console read key reads (the view uses this one API) but cannot add', (await J('rk')).status === 200 && (await add({ text: 'hi', kind: 'note' }, 'rk')).status === 403);
+        // read: the SAME forecast as the view row + the actual worker count + one historical incident; unknown stays unknown
+        const tabs = () => ['questions', 'console_cmds', 'pending_answers', 'notices', 'console_msgs', 'todos'].map(t => sq.prepare('SELECT COUNT(*) n FROM ' + t).get().n).join();
+        const tabs0 = tabs(), tabs1 = tabs;
+        const rd = await (await J('jr')).json();
+        ok('journal api #2761: read returns the timestamped forecast of the 2760 view (order, blockers, source, unknown ETA as unknown)', rd.forecast.updated_at === 1799999900 && rd.forecast.source === 'eta_plan' && rd.forecast.items.map(i => i.n).join() === '5,6' && rd.forecast.items[0].blockers[0] === 4 && rd.forecast.items[1].eta === null && rd.forecast.items[1].why === 'blocked' && rd.forecast.windows.length === 2);
+        ok('journal api #2761: read returns the actual worker count (with its state) and one historical incident', rd.workers.n === 0 && rd.workers.state === 'unknown' && rd.lanes.actual.v === 1 && rd.lanes.actual.state === 'stale' && rd.incident.cid === 'inc-sos-1' && rd.incident.resolved === 1799999000 && rd.incident.resolution === 'owner answered' && Array.isArray(rd.events) && rd.events[0].e === 'incident_open');
+        sq.exec("DELETE FROM console_state WHERE project='journal'");
+        const empty = await (await J('jr')).json();
+        ok('journal api #2761: no journal row yet = unknown, never 0 or an empty "all quiet"', empty.state === 'unknown' && empty.forecast == null && empty.workers == null && empty.events.length === 0 && empty.added.length === 0);
+        await jp(jrow);
+        // add: server sets source and time
+        const t0 = Date.now(); const r1 = await add({ text: 'the stall at 14:00 was the cloud queue', kind: 'note', task: 2761 }); const b1 = await r1.json();
+        ok('journal api #2761: add stores one entry; source and time are set by the server (the sender cannot set them)', r1.status === 200 && b1.ok === true && b1.source === 'dot-api' && b1.at >= t0 && b1.at <= Date.now() && rows().length === 1 && rows()[0].source === 'dot-api' && rows()[0].at === b1.at && rows()[0].task === 2761);
+        ok('journal api #2761: a sender who names source, at, id, by or any unknown field is refused (400) and nothing is stored', (await add({ text: 'x ok', kind: 'note', source: 'runner' })).status === 400 && (await add({ text: 'x ok', kind: 'note', at: 5 })).status === 400 && (await add({ text: 'x ok', kind: 'note', id: 1 })).status === 400 && (await add({ text: 'x ok', kind: 'note', approved: true })).status === 400 && rows().length === 1);
+        const rd2 = await (await J('jr')).json();
+        ok('journal api #2761: read returns the added entries marked with source and time, apart from the pushed events', rd2.added.length === 1 && rd2.added[0].source === 'dot-api' && rd2.added[0].at === b1.at && rd2.added[0].text.startsWith('the stall') && rd2.added[0].task === 2761 && rd2.events.length === 1 && rd2.events.every(e => e.s !== 'dot-api'));
+        // append only: edit and delete of any entry, and every other method, are refused; the database refuses too
+        const before = JSON.stringify(rows());
+        const meths = []; for (const m of ['PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']) meths.push((await J('ja', m, m === 'HEAD' || m === 'OPTIONS' ? null : { id: b1.id, text: 'changed ok', kind: 'note' })).status);
+        ok('journal api #2761: edit, delete and every other write method are refused (405) with either key, nothing changes', meths.every(x => x === 405) && (await J('jr', 'DELETE', { id: b1.id })).status === 405 && JSON.stringify(rows()) === before);
+        ok('journal api #2761: an add that names an existing id to change is refused (a correction is a NEW entry)', (await add({ id: b1.id, text: 'changed text', kind: 'note' })).status === 400 && JSON.stringify(rows()) === before);
+        let upd = 'no', del = 'no'; try { sq.exec("UPDATE journal_adds SET text='x'"); upd = 'yes'; } catch (e) { } try { sq.exec('DELETE FROM journal_adds'); del = 'yes'; } catch (e) { }
+        ok('journal api #2761: the table itself refuses UPDATE and DELETE (triggers)', upd === 'no' && del === 'no' && JSON.stringify(rows()) === before);
+        const r2 = await add({ text: 'correction: it was the local queue', kind: 'correction', corrects: b1.id }); const b2 = await r2.json();
+        ok('journal api #2761: a correction is a new entry that points at the old one; the old one stays as written', r2.status === 200 && b2.id !== b1.id && rows().length === 2 && rows()[0].text.startsWith('the stall') && rows()[1].corrects === b1.id && (await add({ text: 'correction: no such entry', kind: 'correction', corrects: 99999 })).status === 400);
+        // the same filters as the journal writers
+        const bad = async t => (await add({ text: t, kind: 'note' })).status;
+        const refused = ['key sk-abcdefghijkl1234', 'ghp_abcdefghijklmnopqrstuv', 'github_pat_abcdefghij12', 'AKIAABCDEFGHIJKLMNOP', 'bearer abcdefgh12345', 'mail me at a.b@example.com', 'call +972 54 123 4567', 'call 054-123-4567', '0541234567', '-----BEGIN PRIVATE KEY-----', 'password: hunter2', 'token=abc', 'api_key = z', 'x'.repeat(101), 'two\nlines', 'שם בעברית'];
+        const stat = []; for (const t of refused) stat.push(await bad(t));
+        ok('journal api #2761: text with a secret, an email, a phone, a long free text, a second line or non-ASCII (a possible private name) is refused (400) and not stored: ' + stat.join(','), stat.every(x => x === 400) && rows().length === 2);
+        { const c = JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', '..', 'runner', 'testdata', 'journal_add_corpus.json'), 'utf8')); const rs = []; for (const t of c.refuse) rs.push(await bad(t)); const as = []; for (const t of c.accept) as.push(await bad(t));
+          ok('journal api #2761: every text of the shared corpus: refused ones 400, accepted ones 200 (' + rs.join('') + ' / ' + as.join('') + ')', rs.every(x => x === 400) && as.every(x => x === 200));
+        }
+        ok('journal api #2761: shapes: kind must be note or correction, text 3-100 characters, task an integer', (await add({ text: 'fine text', kind: 'approve' })).status === 400 && (await add({ text: 'ok', kind: 'note' })).status === 400 && (await add({ text: 'fine text', kind: 'note', task: 'x' })).status === 400 && (await add({ text: 'fine text' })).status === 400 && (await add([1])).status === 400 && (await w('/api/console/journal', { method: 'POST', headers: { 'x-console-key': 'ja' }, body: 'nope' }, jenv)).status === 400);
+        // the D1 budget: a write per add, capped per hour; a read is one row + one bounded list
+        const cap = Number(/CON_JOURNAL_ADDS_PER_HOUR=(\d+)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[1]);
+        const have = rows().length; let last = 200; for (let i = 0; i < cap - have + 1 && last === 200; i++) last = (await add({ text: 'note number ' + i, kind: 'note' })).status;
+        ok('journal api #2761: at most CON_JOURNAL_ADDS_PER_HOUR adds an hour (D1 budget), the next one is 429 and nothing is stored', last === 429 && rows().length === cap);
+        const reads = JSON.stringify(sq.prepare('SELECT COUNT(*) n FROM journal_adds').get());
+        const big = await (await J('jr')).json();
+        ok('journal api #2761: a read lists at most 50 added entries, newest first', big.added.length <= 50 && big.added.length === Math.min(50, cap) && big.added[0].at >= big.added[big.added.length - 1].at && big.added[0].id > big.added[big.added.length - 1].id && reads.length > 0);
+        ok('journal api #2761: the list of all console projects still has no journal row; an added entry never reaches the console_state or the questions (data only: no approval, no command)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal') && tabs0 === tabs1() && !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('note number')); }
+      sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
       const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },
         running: [{ n: 7, t: 'רץ', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'חסום' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2' }, { n: 10, t: 'שלך', s: 'needs_you', p: '-' }],

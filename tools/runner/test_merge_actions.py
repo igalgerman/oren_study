@@ -133,7 +133,7 @@ def two(*a, **k):
     return fake_gh(*a, **k)
 R.gh = two; MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); DIFF[0] = T0DIFF; calls.clear()
 assert MG.main(["--all"]) == 0 and len(merges()) == 2, "7 and 9 tried (the draft 8 is not)"
-MG.merge_where = lambda: "pc"; calls.clear(); assert MG.main(["--all"]) == 0 and not calls
+MG.merge_where = lambda: "pc"; calls.clear(); assert MG.main(["--all"]) == 0 and not merges(), "pc mode merges nothing (#2972: the sweep only disarms)"
 R.gh = fake_gh; MG.merge_where = lambda: "actions"
 
 # ---- runner side: merge_where = actions -> the runner arms nothing and waits for the workflow's merge; mergegap does nothing ----

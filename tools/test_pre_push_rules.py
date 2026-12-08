@@ -13,6 +13,9 @@ assert P.touches_tools([]) is False
 
 # the rules are real files, and the top cause of the last 24 h (a new state file with no fixture) is among them
 assert "tools/runner/test_state_formats.py" in P.RULE_TESTS
+# the 8 Dec CI failures found only after the push (new watchdog step without a D1 budget, non-idempotent migration, step-order assertion)
+for t in ("tools/runner/test_d1_budget.py", "tools/test_console_path.py", "tools/runner/test_journal_view.py"):
+    assert t in P.RULE_TESTS, f"{t}: failed in a PR's own CI, must run before the push"
 for t in P.RULE_TESTS: assert (ROOT / t).is_file(), f"{t}: listed in RULE_TESTS but missing"
 
 # a failing rule test stops the push (exit 1) and the failure names the file and shows its message; a passing one does not
