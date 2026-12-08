@@ -72,6 +72,35 @@ skips = [{"ts": T - 5, "why": "daily credit cap reached (4.50)"}, {"ts": T - 6, 
 k = A.credit_state(ev, skips, 60.0, 3.0, T, 0.3)
 assert k["reviews"] == 9 and k["credit"] == 1 and k["stalled"] and k["skip"].startswith("daily credit cap reached"), k
 assert A.credit_state(ev, skips, 1.0, 3.0, T, 0.3)["stalled"] is False and A.credit_state(ev, [], None, 3.0, T, 0.3)["stalled"] is False
+# #3024: the daily cap simply reached (money really spent that day) is the design, not a stall
+spent = [(T - 3 * H, 1.2)]                                                           # a credit run earlier the same day
+k = A.credit_state(ev, skips, 60.0, 3.0, T, 0.3, ledger=spent)
+assert not k["stalled"] and k["cap_reached"] and k["skip"].startswith("daily credit cap reached"), k
+# just after the cap's day rolled over: the window still holds skips of the old day, which had spent money; the new day has spent nothing yet
+import time as _t
+day0 = _t.mktime(_t.localtime(T)[:3] + (0, 0, 0, 0, 0, -1))                          # local midnight of T's day
+now2 = day0 + 90 * 60                                                                # 01:30, the window reaches back before midnight
+ev2 = [{"event": "review_pass", "ts": now2 - 600 - k} for k in range(8)]
+sk2 = [{"ts": day0 - 600 - k, "why": "daily credit cap reached (4.50)"} for k in range(3)]
+k = A.credit_state(ev2, sk2, 60.0, 3.0, now2, 0.3, ledger=[(day0 - 2 * H, 1.2)])
+assert not k["stalled"] and k["cap_reached"], k
+# held for another reason, or for no recorded reason, while credit is left: still a stall
+k = A.credit_state(ev, [{"ts": T - 5, "why": "paused after repeated errors"}] * 3, 60.0, 3.0, T, 0.3, ledger=spent)
+assert k["stalled"] and not k["cap_reached"], k
+k = A.credit_state(ev, [], 60.0, 3.0, T, 0.3, ledger=spent)
+assert k["stalled"] and not k["cap_reached"], k
+# "cap reached" with nothing spent that day (a cap too small for one run): still a stall
+k = A.credit_state(ev, skips, 60.0, 3.0, T, 0.3, ledger=[])
+assert k["stalled"] and not k["cap_reached"], k
+k = A.credit_state(ev, skips, 60.0, 3.0, T, 0.3, ledger=[(T - 3 * H, 0.0)])
+assert k["stalled"], k
+# the hook stays quiet for the used-up cap and fires for the rest; the governor page says the cap is reached, not STALLED
+ok_s = {**snap(), "credit": A.credit_state(ev, skips, 60.0, 3.0, T, 0.3, ledger=spent)}
+bad_s = {**snap(), "credit": A.credit_state(ev, skips, 60.0, 3.0, T, 0.3, ledger=[])}
+assert names(ok_s, mem) == [] and names(bad_s, mem) == ["credit_stalled"]
+pg = A.brief(ok_s, "test", [])
+assert "daily cap reached" in pg and "STALLED" not in pg, pg
+assert "STALLED" in A.brief(bad_s, "test", [])
 
 # the one page: forecast, options, causes with reviews and control sessions, credit, rules, parameters
 page = A.brief(snap(stalled=True), "test", [])
