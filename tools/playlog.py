@@ -30,7 +30,14 @@ LABEL_FROM = "2026-12-02"   # #1677 rows before this date keep their old stored 
 def spoofed(ss):
     """#2173 a session start whose user agent says Windows or Mac while navigator.platform says Linux: a scripted browser with a made-up user agent
     (no auto flag), never a family device. Android and a real Linux PC (os Linux) are not matched; an old row with no platform is not matched."""
-    return bool(ss) and ss.get("os") in ("Windows", "Mac") and str(ss.get("plat") or "").startswith("Linux")
+    if not ss: return False
+    plat, os_ = str(ss.get("plat") or ""), ss.get("os")
+    if os_ in ("Windows", "Mac") and plat.startswith("Linux"): return True
+    if os_ in ("Android", "iOS") and "x86" in plat: return True   # #3130 a monitoring probe: a phone user agent on an x86 platform (a real phone is arm, an iPhone says iPhone)
+    if os_ in ("Windows", "Linux", "ChromeOS", "Mac"):   # #3130 a scripted browser: the viewport is larger than the screen (a real window never is)
+        n = lambda k: ss.get(k) if isinstance(ss.get(k), (int, float)) else 0
+        if (n("scw") and n("vw") > n("scw")) or (n("sch") and n("vh") > n("sch")): return True
+    return False
 
 def device_class(ss):
     """#1677 one rule for the device kind of a session-start row: automated | PC | phone | tablet | unknown."""
@@ -143,6 +150,16 @@ def sessions(ev):
     return S
 
 
+def parent_only(L):
+    """#3130 a session that only showed the parent screen: it has a scr to sPar and no mission, question or answer."""
+    return any(e.get("k") == "scr" and e.get("s") == "sPar" for e in L) and not any(e.get("k") in ("mis", "q", "ans") for e in L)
+
+
+def has_end(L):
+    """#3130 a session shows an end when it has a hidden event (vis v 0) or a day end (pathend, timeup); none = the PC may be closed or asleep."""
+    return any((e.get("k") == "vis" and not e.get("v")) or e.get("k") in ("pathend", "timeup") for e in L)
+
+
 def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
     silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
@@ -150,12 +167,16 @@ def summary(ev, include_auto=False):
     n_skip = len(skip)
     if skip: ev = [e for e in ev if e.get("sid", "?") not in skip]
     S = sessions(ev)
-    lines = [f"{len(ev)} events, {len(S)} sessions" + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")]
+    n_par = sum(1 for L in S.values() if parent_only(L))
+    lines = [f"{len(ev)} events, {len(S)} sessions" + (f" ({len(S) - n_par} play, {n_par} parent only)" if n_par else "")
+             + (f" ({n_skip} automated skipped, --all shows them)" if n_skip else "")]
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
         ss = next((e for e in L if e.get("k") == "ss"), None)
         dev = (f"{device_class(ss)} {ss.get('os', '?')} {ss.get('br', '?')} screen {ss.get('scw', '?')}x{ss.get('sch', '?')} "
                f"view {ss.get('vw', '?')}x{ss.get('vh', '?')}") if ss else "no device event"
+        if parent_only(L): dev += " parent only (not play)"   # #3130
+        if not has_end(L): dev += " no end seen"   # #3130
         lines.append(f"session {sid} {hm(L[0]['t'])}-{hm(L[-1]['t'])}, {len(L)} events, {dev}")
         mis = [x for x, e in enumerate(L) if e.get("k") == "mis"]
         seen, qs = {}, {}
