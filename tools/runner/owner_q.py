@@ -729,6 +729,7 @@ def _busy_text(why=None):
     kind = "GitHub is busy (rate limit)" if re.search(r"rate limit|secondary|abuse", why, re.I) else "GitHub refused it"
     return f"{kind} ({why}): queued, the watchdog posts it within a minute or two"
 
+MERGE_MARK_RE = re.compile(r"merge-ok PR #\d+ head [0-9a-f]{40}")      # the machine marker of a merge card (merge_ok.MARK_RE)
 def _bare(q): return re.sub(r"^\s*QUESTION:\s*", "", q or "").strip()
 
 def replace(key, question, tail="", gh=None, gates=()):
@@ -736,7 +737,8 @@ def replace(key, question, tail="", gh=None, gates=()):
     -> (new url or '' / Refused / None, error text). The new text is checked FIRST: a refused text leaves the old card alone."""
     q = next((x for x in (open_list(gh) or []) if x["key"] == key), None)
     if not q: return None, f"no open card with key {key}"
-    window = q["window"]; question = "QUESTION: " + _bare(question)
+    window = q["window"]
+    question = _bare(question) if MERGE_MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
     if non_decision(question, window) or not _bare(question):
         return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
@@ -912,7 +914,8 @@ def retire_merge_ok(gh=None):
     for repo in all_repos():
         try:
             with in_repo(repo):
-                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh))
+                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected,
+                                     escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
     return out
 
