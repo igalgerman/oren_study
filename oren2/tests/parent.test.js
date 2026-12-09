@@ -102,6 +102,9 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    rows[0]?.querySelector('.pbn')?.click();const sec2=[...document.querySelectorAll('#sPar .psec')].find(x=>x.querySelector('h3').textContent==='בניינים ופעילויות');
    const after=[...sec2.querySelectorAll('.pacts .pchip')].filter(x=>x.checkVisibility()).length;return {n:rows.length,b:T.BUILD.length,togs,chipsVis,after,first:T.BUILD[0].acts.length};});
  ok('P2 parts: one toggle per building, activity chips only after tapping the building',s3.n===s3.b&&s3.togs.every(x=>x===1)&&s3.chipsVis===0&&s3.after===s3.first,JSON.stringify(s3));
+ const s3m=await p.evaluate(()=>{window.TAL.parentPanel('parts');const rows=[...document.querySelectorAll('#sPar .pbld')],i=window.TAL.BUILD.findIndex(b=>b.id==='music');const nt=rows[i]?[...rows[i].querySelectorAll('.pacts .pnote')].map(x=>x.textContent):[];
+   return {i,nt,others:rows.filter((r,k)=>k!==i).reduce((n,r)=>n+r.querySelectorAll('.pacts .pnote').length,0)};});
+ ok('#3054 parts: the music building says the theory opens after 3 good play rounds (and no other building has this note)',s3m.i>=0&&s3m.nt.length===1&&/3/.test(s3m.nt[0])&&s3m.others===0,JSON.stringify(s3m));
  const s4=await p.evaluate(()=>{window.TAL.parentPanel('prog');const rows=[...document.querySelectorAll('#sPar .psec .prow')].filter(r=>r.querySelector('.pmore'));const vis=rows.map(r=>[...r.querySelectorAll('button')].filter(x=>x.checkVisibility()).length);
    const resets=[...document.querySelectorAll('#sPar button')].filter(x=>x.checkVisibility()&&/איפוס/.test(x.textContent));const all=[...document.querySelectorAll('#sPar .pbody button')].filter(x=>x.checkVisibility());
    rows[0]?.querySelector('.pmore')?.click();const r0=[...document.querySelectorAll('#sPar .psec .prow')].filter(r=>r.querySelector('.pmore'))[0];

@@ -1809,8 +1809,10 @@ try:
     (r.RUNS / "8").mkdir(parents=True, exist_ok=True); (r.RUNS / "8" / "where").write_text("remote")
     (r.RUNS / "9").mkdir(parents=True, exist_ok=True); (r.RUNS / "9" / "where").write_text("remote")
     _lab.clear()
+    _list_wrong = [{"number": 8, "comments": [{"body": "QUESTION: a or b?"}, {"body": _oq.answer_body("abcdef012345", "b")}]}]   # #3054: a record of another question resumes nothing
+    assert r.remote.answer_after_question(_list_wrong[0]["comments"], 8) == ""
     (r.RUNS / "11").mkdir(parents=True, exist_ok=True); (r.RUNS / "11" / "where").write_text("remote")
-    _list = [{"number": 8, "comments": [{"body": "QUESTION: a or b?"}, {"body": "Parked (cloud): x"}, {"body": _oq.answer_body("abcdef012345", "b")}]},
+    _list = [{"number": 8, "comments": [{"body": "QUESTION: a or b?"}, {"body": "Parked (cloud): x"}, {"body": _oq.answer_body(_oq.key_of("remote-8", "QUESTION: a or b?"), "b")}]},   # #3054: the record carries the key of this question
              {"number": 11, "comments": [{"body": "QUESTION: a or b?"}, {"body": "HOLD (owner-merge) on PR #557; re-parked."}]},   # #608: the orchestrator's note is no owner answer
              {"number": 9, "comments": [{"body": "QUESTION: a or b?"}]},                           # no answer yet
              {"number": 10, "comments": [{"body": "QUESTION: a or b?"}, {"body": "b"}]}]           # not a cloud run: the old local flow

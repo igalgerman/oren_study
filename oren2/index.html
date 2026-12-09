@@ -6516,7 +6516,7 @@ function partsTab(box){const st=SET();const g=st.grad;
   const bs=sec(box,'בניינים ופעילויות','<div class="pnote">דברים כבויים לא מופיעים לנועם. לחיצה על שם הבניין: הפעילויות שלו.</div>');
   BUILD.forEach(b=>{const on=!st.hide[b.id];const row=h('div','pbld'+(partsOpen===b.id?' open':''));const nb=h('button','pbn',(on?'◂ ':'')+b.name);nb.disabled=!on;
     row.appendChild(nb);row.appendChild(toggle(on,on?'פועל':'כבוי',()=>{if(on)st.hide[b.id]=1;else delete st.hide[b.id];}));
-    if(on){const acts=h('div','pacts');b.acts.forEach(a=>{const aon=!st.offA[a.id];acts.appendChild(toggle(aon,plain(a.name),()=>{if(aon)st.offA[a.id]=1;else delete st.offA[a.id];}));});row.appendChild(acts);
+    if(on){const acts=h('div','pacts');b.acts.forEach(a=>{const aon=!st.offA[a.id];acts.appendChild(toggle(aon,plain(a.name),()=>{if(aon)st.offA[a.id]=1;else delete st.offA[a.id];}));});if(b.id==='music')acts.appendChild(h('div','pnote','משחקי התאוריה (קריאת תווים, שמיעה, קצב ומנגינה) נפתחים אחרי 3 סבבי משחק טובים. גם אלה שנפתחו כבר נעולים עד אז.'));row.appendChild(acts);
       nb.onclick=()=>{partsOpen=partsOpen===b.id?null:b.id;bs.querySelectorAll('.pbld.open').forEach(x=>{if(x!==row)x.classList.remove('open');});row.classList.toggle('open',partsOpen===b.id);};}bs.appendChild(row);});
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
@@ -11138,7 +11138,7 @@ const KIND={
   /* #615 copy the rhythm: the friend claps (the drum lights up), then the kid taps the same rhythm on the big drum; no count-in, he starts when he wants */
   copy(q,wrap,done){const beat=600,on=q.on;let tries=0,taps=[],phase='demo',idle=null;
     const card=h('div','prq tqc',`<div class="m2ear">👏</div><div class="qq">הַקְשֵׁב לַקֶּצֶב, וְתוֹפֵף אוֹתוֹ בְּדִיּוּק כָּךְ.</div>`);
-    const again=h('button','hintbtn',ICON.say+'<span>שׁוּב</span>');card.appendChild(again);
+    const again=h('button','hintbtn',ICON.redo+'<span>שׁוּב</span>');card.appendChild(again);
     const dots=h('div','m2dots',on.map(()=>'<i></i>').join(''));const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum m2big','🥁');
     wrap.append(card,dots,msg,dr);O.sayNow='הקשב לקצב, ותופף אותו בדיוק כך.';
     const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */

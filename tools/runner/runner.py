@@ -4304,7 +4304,7 @@ def resume_answered():
     for i in issues:
         if "manual" in [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]: continue   # #1259: parked by hand stays parked
         if where_of(i["number"]) != "remote": continue
-        a = remote.answer_after_question(i.get("comments") or [])
+        a = remote.answer_after_question(i.get("comments") or [], i["number"])
         if a:
             resume_remote(i["number"], a); done.append(i["number"])
     return done
