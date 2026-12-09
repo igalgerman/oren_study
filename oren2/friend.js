@@ -158,9 +158,12 @@ FR.goal=t=>{if(!t)return;goalT=t;lead=(lead?lead+' '+GSEP:'')+t+GSEP;setTimeout(
    the first time in a kind of task: what to do (once, save.frk), in the friend's voice, instead of the mission's goal (#414);
    else the story / goal line the screen already says, or, with none, one short line of the friend's own. The question is read
    after it (the speech line, #397, keeps them apart). */
-const seen=()=>{const s=O.save;if(!s.frk||typeof s.frk!=='object')s.frk={};return s.frk;};
+/* #3191 ONE memory of the families he has met (save.met, merged by union on every device): the Mixer ('mix') and every kind of task (KINDS); an old save's frk / mixIntro still count */
+const metMap=()=>{const s=O.save;if(!s.met||typeof s.met!=='object')s.met={};return s.met;};
+FR.met=k=>{const s=O.save;return !!(s&&(((s.met||{})[k])||(k==='mix'?FR.introSeen(s):(s.frk||{})[k])));};
+FR.markMet=k=>{if(FR.met(k)&&(O.save.met||{})[k])return false;metMap()[k]=1;return true;};
 function missionStart(card,hasLead,q){const k=task;let line='',ev=null;
-  if(k&&!seen()[k.k]){seen()[k.k]=1;O.persist();line=k.intro;ev='newtype';if(goalT)O.sayNow=FR.noGoal(O.sayNow);}
+  if(k&&!FR.met(k.k)){FR.markMet(k.k);O.persist();line=k.intro;ev='newtype';if(goalT)O.sayNow=FR.noGoal(O.sayNow);}
   else if(!hasLead&&ownOk())line=START;
   if(!line)return;
   window.__autoSaid=Date.now()+2000;   /* #767 claim the screen's auto-read now: on a slow machine its 300 ms check could run before the timer below and say the question first, then again after him */
@@ -296,7 +299,11 @@ FR.inStep=()=>!!cur;FR.lead=t=>{lead=t;};FR._lead=t=>{const x=lead;if(t!=null)le
 const MIXI=['זֶה הַמְּבַלְבֵּל! הוּא קָטָן וְצוֹחֵק, וְהוּא מְבַלְבֵּל אֶת הַכֹּל.','הוּא בָּרַח לַיָּם, וַאֲנַחְנוּ בּוֹנִים סְפִינָה כְּדֵי לְהַגִּיעַ אֵלָיו.','כָּל מִשִּׂימָה שֶׁתִּפְתֹּר מְקָרֶבֶת אוֹתָנוּ אֵלָיו.'];
 const MIXGO='יוֹצְאִים!',CH_ICON=['⚓','🕰️','🔤','🍎','💬','💡','🥖','🌙','📚','🌫️','🏝️','🎉'];
 const CHT='הַמַּסָּע',CHW='מָה הָיָה:',CHN='עַכְשָׁו:',CHX='הַמְשֵׁךְ';
+const CHM='הַמְּשִׂימוֹת שֶׁהִכַּרְתָּ';
 const chaseSays=()=>[...MIXI,MIXI.join(' '),MIXGO,CHT,CHW,CHN];
+/* #3191 the story map: one small picture per family (the Mixer, then the kinds of task); lit = met, grey = not yet */
+const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🇬🇧',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
+FR.families=()=>['mix',...KINDS.map(k=>k.k)].map(k=>({k,ic:FAMIC[k]||'⭐',met:FR.met(k)}));
 const overlayEl=(cls,html)=>{const e=h('div',cls,html);document.body.appendChild(e);return e;};
 function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySelector('button');let done=0;
   const end=()=>{if(done)return;done=1;if(e.isConnected)e.remove();if(btn)btn();};b.onclick=ev=>{ev.stopPropagation();O.sfx.pop&&O.sfx.pop(2);end();};
@@ -306,7 +313,7 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
 let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
 const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
-FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
+FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;FR.markMet('mix');O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
 addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
@@ -319,7 +326,7 @@ FR.openChase=()=>{if($('.frcc'))return null;const c=FR.chase();if(!c)return null
   const pic=SH&&SH.el?SH.el('big',Math.max(0,k)):'';
   const say=chaseSay(c);
   const e=chaseCard(say,`<div class="frcard"><h3>${CH_ICON[c.c-1]} ${c.n} · ${c.s}/5</h3><div class="frcp">${pic}</div>`+
-    (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><button class="bigbtn">${CHX}</button></div>`);
+    (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><div class="frmap" aria-label="${CHM}">`+FR.families().map(x=>`<i class="${x.met?'on':''}">${x.ic}</i>`).join('')+`</div><button class="bigbtn">${CHX}</button></div>`);
   e.classList.add('frchase');return e;};
 
 const PATHBAR={render(){let b=$('#frPath');const d=cur&&daily();
