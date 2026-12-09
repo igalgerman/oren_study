@@ -167,6 +167,54 @@ def test_tick_hands_the_site_and_the_walk_to_the_engine():
         finally: GH.analyze = orig
         assert r["ok"] and seen["s5_failed"] == ["sQuiz"] and seen["site"] == {"probes": [], "metrics": {}}
 
+DAYMS = 86400_000
+
+def probe_events(days_ago):
+    t = NOW - days_ago * DAYMS
+    return [{"sid": f"p{days_ago}", "i": 1, "t": t, "k": "ss", "auto": 1, "os": "Linux"}, {"sid": f"p{days_ago}", "i": 2, "t": t + 1000, "k": "scr", "s": "sHome"}]
+
+def real_events(days_ago):
+    t = NOW - days_ago * DAYMS
+    return [{"sid": f"r{days_ago}", "i": 1, "t": t, "k": "ss", "dev": "phone", "os": "Android", "scw": 390, "sch": 844, "dpr": 3}, {"sid": f"r{days_ago}", "i": 2, "t": t + 1000, "k": "scr", "s": "sHome"}]
+
+def get_of(ev): return lambda q: {"ev": ev, "next": None}
+
+def p1(h):
+    st = json.loads((Path(h) / "game_health" / "state.json").read_text())
+    return st["checks"].get("P1"), [r["id"] for r in st["reds"]]
+
+def test_p1_green_with_a_real_session_today():
+    with tempfile.TemporaryDirectory() as h:
+        assert T.tick(now=NOW / 1000, home=h, get=get_of(events() + probe_events(0)), uni=UNI, put=lambda *a, **k: 200)["ok"]
+        assert p1(h) == ("g", [])
+
+def test_p1_red_after_two_days_only_bots_and_the_date_is_kept_across_ticks():
+    """The tick window is 24 h: the last real day comes from the private presence.json, so a later tick with only probes still sees it."""
+    with tempfile.TemporaryDirectory() as h:
+        T.tick(now=(NOW - 2 * DAYMS) / 1000, home=h, get=get_of(real_events(2)), uni=UNI, put=lambda *a, **k: 200)
+        assert p1(h)[0] == "g"
+        T.tick(now=(NOW - DAYMS) / 1000, home=h, get=get_of(probe_events(1)), uni=UNI, put=lambda *a, **k: 200)   # a later tick: its window holds only probes; 1 day since
+        assert p1(h) == ("g", [])
+        T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
+        assert p1(h) == ("r", ["P1"])
+        pres = json.loads((Path(h) / "game_health" / "presence.json").read_text())
+        assert set(pres) == {"first_seen", "last_real_day", "last_probe_day"} and all(len(str(v)) == 10 for v in pres.values())   # dates only
+
+def test_p1_grey_not_red_on_a_young_store_with_no_real_session():
+    with tempfile.TemporaryDirectory() as h:
+        T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
+        assert p1(h) == ("n", [])   # first tick ever: too early to call it, never a false alarm
+
+def test_p1_reaches_the_alarm_ladder():
+    import game_health_act as ACT
+    with tempfile.TemporaryDirectory() as h:
+        d = Path(h) / "game_health"; d.mkdir(parents=True, exist_ok=True)
+        (d / "presence.json").write_text(json.dumps({"first_seen": "2020-01-01", "last_real_day": "2020-01-02", "last_probe_day": None}))
+        T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
+        got = []
+        ACT.run(now=NOW / 1000, home=h, alarm=lambda rule, subject, text, **kw: got.append(text), filer=lambda c: ("created", None), actions={})
+        assert got == ["game health P1 red; no automatic action and nothing to file"], got
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()

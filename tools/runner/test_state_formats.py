@@ -279,6 +279,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
+_other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
 _other("set of finding keys; an unreadable file means an empty set (the finding is reported once more) (#3068)", "models_seen.json")
 _other("config: per-step time budget in seconds (read-only, committed)", "step_budget.json")
 _other("lock or heartbeat file: its content is not read",
@@ -297,7 +298,7 @@ GAP = {}         # #2566: every state file has a reader call; a new file with no
 GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
-       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json")
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 

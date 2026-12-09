@@ -197,6 +197,93 @@ _sl = R.spawn_lanes; R.spawn_lanes = lambda: (1, "no window")
 assert R.retire_start() == (1, "no window"); R.spawn_lanes = _sl
 print("ok #3000 lanes-b spawn")
 
+# ---- #3144. three retired pollers hold lanes, lanes-b, lanes-c: the replacement starts under the next free name; all names taken = a failed start naming the cause ----
+import shutil
+def _held(taken):
+    calls = []
+    def _f(cmd, **k):
+        if "get" in cmd: return 0, "{}"
+        nm = cmd[cmd.index("--name") + 1]; calls.append(nm); return (1, "name_taken") if nm in taken else (0, "started")
+    return calls, _f
+R.USE_HERDR, R.TERM, R.CFG["parent"] = True, "x", "p"
+_pids = [91001, 91002, 91003]                                   # fake pids (CI's parent pid can be 1 or equal: not three distinct live ones)
+for k, pid in enumerate(_pids): L.write_state(R.RUNS, pid, {7 + k}, T0, T0, retired=True)
+calls, R.run = _held({"lanes", "lanes-b", "lanes-c"})
+_al = R.pid_alive; R.pid_alive = lambda p: True
+rc, out = R.spawn_lanes(); R.pid_alive = _al
+assert rc == 0 and calls == ["lanes", "lanes-b", "lanes-c", "lanes-d"], (rc, calls)
+calls, R.run = _held(set(R.POLLER_NAMES))                       # every allowed name held: a failure (not name_taken) that names the cause
+for pid in (2, 3, 4):
+    L.write_state(R.RUNS, pid, {50 + pid}, T0, T0, retired=True)
+_al = R.pid_alive; R.pid_alive = lambda p: True
+rc, out = R.spawn_lanes(); R.pid_alive = _al
+assert rc == 1 and "name_taken" not in out and "all lanes poller names taken" in out, (rc, out)
+for pid in _pids + [2, 3, 4]: (R.RUNS / f"lanes.{pid}.json").unlink(missing_ok=True)
+R.run = _saved[2]; R.USE_HERDR, R.TERM, R.CFG["parent"] = _saved[0], _saved[1], _saved[3]
+import sos as _S
+_rs = Path(tempfile.mkdtemp())                                   # the failed start reaches the SOS with its cause (start_chosen path and retire path)
+for _ in range(3): _S.note_start(_rs, False, "not started (hc run failed): " + out)
+_b = _S.blocker(T0, {}, 0, 0, _S.starts(_rs), None, 0)
+assert _b and "all lanes poller names taken" in _b, _b
+_sv = {k: getattr(R, k) for k in ("set_labels", "set_where", "RUNS")}
+R.set_labels = lambda *a, **k: None; R.set_where = lambda *a: None; R.RUNS = Path(tempfile.mkdtemp())
+for _n in (1, 2, 3): R.start_chosen([{"number": _n}], {_n: "remote"}, spawn_=lambda a: (0, ""), terms_=lambda: [], lanes_=lambda: (rc, out))
+_b = _S.blocker(T0, {}, 0, 0, _S.starts(R.RUNS), None, 0)
+assert _b and "all lanes poller names taken" in _b, _b            # start_chosen keeps the hc answer for the SOS
+for k, v in _sv.items(): setattr(R, k, v)
+print("ok #3144 next free name")
+
+# ---- #3144. a retired poller that only runs post-PASS runs (no lane held) ends, so it frees its window name ----
+runs3 = Path(tempfile.mkdtemp(prefix="lanes-pass-")); c3, log3 = [T0], []
+L.queue(runs3, {"number": 21})
+def nap3(s):
+    c3[0] += s
+    if c3[0] == T0 + 10: L.request_restart(runs3, OLD, now=c3[0]); L.queue(runs3, {"number": 22})
+    if c3[0] > T0 + 3600: raise SystemExit("retired poller never ended")
+pend3, handed = [], []
+L.serve(runs3, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c3[0], sleep=nap3, start=lambda fn: pend3.append(fn),
+        on_retire=lambda: (0, "started"), log=log3.append, post_pass=lambda n: True,
+        hand_over=lambda iss: handed.extend(i["number"] for i in iss) or True)
+assert c3[0] - T0 <= 10 + L.DRAIN_MAX_S + L.PASS_END_S + 2 * L.STEP_S, c3[0] - T0     # not 30 min
+assert not list(runs3.glob("lanes*.json")) and any("handed over" in t for t in log3), (list(runs3.iterdir()), log3)
+assert handed == [21] and [i["number"] for i in L.queued(runs3)] == [21, 22], (handed, L.queued(runs3))     # the post-PASS run is re-queued (resume step stored first), no thread just dies
+# a run that cannot be resumed (hand_over False) keeps the poller up
+runs4 = Path(tempfile.mkdtemp(prefix="lanes-pass2-")); c4 = [T0]; L.queue(runs4, {"number": 31})
+def nap4(s):
+    c4[0] += s
+    if c4[0] == T0 + 10: L.request_restart(runs4, OLD, now=c4[0]); L.queue(runs4, {"number": 32})
+    if c4[0] > T0 + 600: raise SystemExit("stop")
+try:
+    L.serve(runs4, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c4[0], sleep=nap4, start=lambda fn: None,
+            on_retire=lambda: (0, "started"), post_pass=lambda n: True, hand_over=lambda iss: False)
+    assert False, "must not end"
+except SystemExit as e: assert str(e) == "stop"
+print("ok #3144 retired post-PASS ends")
+
+# ---- #3144 A2. hand_over_run hands over only runs whose head has PASS and TEST: PASS (step merge); a review or tester still running keeps the run; all checked before any resume file ----
+import trust as _T
+_sv = {k: getattr(R, k) for k in ("find_pr", "gh", "RUNS")}; _tl = _T.login
+_T.login = lambda c: "igalgerman" if isinstance(c, dict) else ""
+R.RUNS = Path(tempfile.mkdtemp(prefix="handover-"))
+_HEAD = "2026-12-09T10:00:00Z"
+def _pj(*bodies):
+    return json.dumps({"number": 900, "mergeable": "MERGEABLE", "headRefOid": "a" * 40, "commits": [{"committedDate": _HEAD}],
+                       "comments": [{"body": b, "createdAt": f"2026-12-09T10:0{k + 1}:00Z"} for k, b in enumerate(bodies)]})
+_prs = {}
+R.find_pr = lambda n: 900 + n; R.gh = lambda *a, **k: (0, _prs[int(a[2]) - 900])
+_prs[61] = _pj()                                                   # review still running: no VERDICT yet
+assert R.hand_over_run([{"number": 61}]) is False and not (R.RUNS / "61" / "resume").exists()
+_prs[62] = _pj("TEST: T1\nVERDICT: PASS")                         # PASS, tester still running: kept
+assert R.hand_over_run([{"number": 62}]) is False and not (R.RUNS / "62" / "resume").exists()
+_prs[63] = _pj("TEST: T1\nVERDICT: PASS", "TEST: PASS all good")  # PASS + TEST: PASS: only the merge wait left
+assert R.hand_over_run([{"number": 63}, {"number": 61}]) is False and not (R.RUNS / "63" / "resume").exists()   # one not ready: nothing written
+assert R.hand_over_run([{"number": 63}]) is True and (R.RUNS / "63" / "resume").read_text() == "merge"
+_prs[64] = _pj("VERDICT: FIX A1: do x")                            # a fix round is a worker stage: kept
+assert R.hand_over_run([{"number": 64}]) is False
+for k, v in _sv.items(): setattr(R, k, v)
+_T.login = _tl
+print("ok #3144 hand_over_run only PASS + TEST: PASS")
+
 # ---- #3007. the parent window is gone (hc get -> not_found): the poller starts without --parent; a live parent is still passed ----
 _NF = "{'error':{'hint':'see `hc ls --all`','kind':'not_found','message':'no terminal \\'%s\\''}}"   # real hc answer (exit 3), checked on the herdr PC (#3007)
 def _mk(live, run_fail_with_parent=False):

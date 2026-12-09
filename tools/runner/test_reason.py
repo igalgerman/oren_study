@@ -74,7 +74,7 @@ sv = (R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.lo
 seen = {}
 try:
     R.RUNS = runs; W._sos["last"] = 0; lane_count.read_working = lambda *a: {"n": 0, "labels": []}     # #2750: lanes known (0), so the tick gets to the world
-    W._gh_read = lambda *a: (0, "[]"); R.stall_refuse = lambda: None
+    W._gh_read = lambda *a: (0, "[]"); R.stall_refuse = lambda: None; W._bulk_refuse = lambda issues: None
     R.stall_counts = lambda issues, refuse=None: {"raw": 3, "ready": 0, "refusal": "other"}
     sos.log_tick = lambda *a: None; sos.tick = lambda now, world, sf: seen.update(world=world) or None
     W.sos_tick([], now=1000.0)
@@ -82,3 +82,24 @@ try:
 finally:
     R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.log_tick, sos.tick, lane_count.read_working = sv; W.importlib = sv_imp
 print("ok #2747 sos_tick reads the saved code")
+
+# #3136: age of the saved reason, no pass, cloud-only lanes, one running count
+import time as _t
+runs = Path(tempfile.mkdtemp()); S.write_pass(runs, 4, 0, "t", now=1000, code="PC-LOAD", issues=[])
+assert X.saved(runs, now=1000 + 14 * 60)[0] == "PC-LOAD"
+m = X.alarm_why(runs, "fb", now=1000 + 6 * 60); assert "PC-LOAD" in m and "6 min ago" in m, m      # names its age
+assert X.saved(runs, now=1000 + 16 * 60) == ("", []), "older than the starved window: not used"
+m = X.alarm_why(runs, "fb", now=1000 + 27 * 60); assert m == "no runner pass for 27 min" and "PC-LOAD" not in m, m      # no pass: say that
+assert X.alarm_why(Path(tempfile.mkdtemp()), "fb") == "fb", "no pass file: fallback"
+assert X.pc_blocks(True, 1, 0) is True, "local start wanted, no cloud lane"
+assert X.pc_blocks(True, 1, 3) is False and X.pc_blocks(True, 0, 0) is False and X.pc_blocks(False, 1, 0) is False, "cloud lanes allowed / no local lanes: not the PC"
+assert code(pc_busy=X.pc_blocks(True, 1, 3)) == "GOV-LANES"
+import lane_count
+runs = Path(tempfile.mkdtemp())
+iss = [{"number": n, "labels": l} for n, l in ((1, ["in-progress"]), (2, ["in-progress", "manual"]), (3, ["in-progress"]), (4, ["ready-for-agent"]))]
+off = lambda n: n == 3
+nums = lane_count.running(iss, runs, 5000, off)
+logs = []; lane_count.tick(5000, iss, runs, logs.append, lambda *a: None, off_lane=off)
+assert nums == [1] and f"working {len(nums)}" in logs[0], (nums, logs)      # the lane line and the starve alarm count the same
+assert lane_count.read_working(runs, 5001)["n"] == len(nums)
+print("ok #3136 starve reason age, no pass, pc-load, one count")

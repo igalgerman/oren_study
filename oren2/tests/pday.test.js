@@ -188,7 +188,10 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     await A.evaluate(() => { window.OREN.timeTick && window.OREN.timeTick(); return window.OREN.famNow(); });
     const cur = await A.evaluate(() => window.DAYLOG.cur().id); await A.route('**/api/save/**', r => r.abort());
     await B.evaluate(() => window.TAL.parentPanel('day')); await until(B, () => !!document.querySelector('#sPar .pnow .pdskipnow'), null, 6000);
-    await B.locator('#sPar .pnow .pdskipnow').click(); await sleep(300); await B.locator('#sPar .pnow .pdskipwait').click(); await sleep(500);
+    await B.locator('#sPar .pnow .pdskipnow').click(); await sleep(300);
+    await B.evaluate(() => window.PDAY.refresh && window.PDAY.refresh()); await until(B, () => [...document.querySelectorAll('#sPar .dllog .pdpend')].some(r => /מה שהוא משחק עכשיו/.test(r.textContent)), null, 3000);
+    ok('#3157 a waiting skip has ONE "בטל" for the playing activity (the chip in the now row), not a second one on the log row', await B.evaluate(() => !!document.querySelector('#sPar .pnow .pdskipwait') && [...document.querySelectorAll('#sPar .dllog .pdpend')].some(r => /מה שהוא משחק עכשיו/.test(r.textContent)) && [...document.querySelectorAll('#sPar .dllog .pdpend')].filter(r => /מה שהוא משחק עכשיו/.test(r.textContent) && r.querySelector('button')).length === 0), await B.evaluate(() => [...document.querySelectorAll('#sPar .dllog .dl-p')].map(r => r.textContent + (r.querySelector('button') ? '[btn]' : '')).join(' // ')));
+    await B.locator('#sPar .pnow .pdskipwait').click(); await sleep(500);
     await A.unroute('**/api/save/**'); await pull(); await sleep(1500);
     ok('#614 "בטל" before his device took it: he stays in the activity', !(await A.evaluate(() => !!window.PDAY.pending())) && await inAct(cur), await A.evaluate(() => JSON.stringify(window.DAYLOG.cur())));
     /* undo after his device took it (it waits for his answer) */

@@ -1534,7 +1534,13 @@ function evPost(o){let ab=0,tm=0;const st=EV.st;try{const body=JSON.stringify(o)
 const evStat=()=>Object.assign({},EV.st);
 /* #1073 save sync leaves one short row per result: op pull|up, r ok|nf|fail, st = HTTP status (0 = no answer), pre:1 = the read made before an upload, rev:1 = the upload after the crossed-upload check (#1433), pc:1 = the page was closing or hidden (not a real outage) */
 const evHid=()=>{try{return document.visibilityState==='hidden';}catch(e){return false;}};
-function fsLog(op,r,st,pre){track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
+/* #3124 quiet tab: after FAM_QUIET ms with no tap or key the family pull slows to FAM_SLOW and a good pull is not logged; the first tap pulls at once */
+const FAM_QUIET=30*60000,FAM_SLOW=10*60000;let famAct=Date.now(),famLastPull=0;
+const famQuiet=()=>Date.now()-famAct>(window.__famQuiet!=null?window.__famQuiet:FAM_QUIET);
+function famActive(){const was=famQuiet();famAct=Date.now();if(was)famPull();}
+addEventListener('pointerdown',famActive,true);addEventListener('keydown',famActive,true);
+function famTick(){if(famQuiet()&&Date.now()-famLastPull<(window.__famSlow!=null?window.__famSlow:FAM_SLOW))return;famPull();}
+function fsLog(op,r,st,pre){if(op==='pull'&&r==='ok'&&famQuiet())return;track('fs',Object.assign({op,r,st:st|0},pre?{pre:1}:{},FAM.rev&&op==='up'?{rev:1}:{},evHid()?{pc:1}:{}));}
 function evMarks(){let n=0;if(EV.drop>EV.dm){EV.buf.unshift(Object.assign({i:++EV.n/* #2774 the marker takes one EV.cap slot (harmless: the cap is only a runaway guard) */,t:Date.now(),k:'drp',n:EV.drop-EV.dm,tot:EV.drop},isAuto()?{bot:1}:{}));/* #1736 markers carry bot:1 too (#1604) */EV.dm=EV.drop;n++;}
   if(EV.stV!==EV.stS){EV.stS=EV.stV;EV.buf.unshift(Object.assign({i:++EV.n,t:Date.now(),k:'snd'},evStat(),isAuto()?{bot:1}:{}));n++;}return n;}
 function evStart(){try{if(EV.ssOk||EV.ssB||FAM.need)return;/* #1614 not taken: started again when the page is shown again */const e=EV.ssE;if(!e||EV.buf.indexOf(e)<0){EV.ssOk=1;return;}
@@ -1628,7 +1634,9 @@ function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=docum
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
-const FAMILY='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
+/* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
+   The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */
+const FAMILY=(()=>{try{const h=location.hostname,t=localStorage.getItem('oren4-testsave');if(/^[a-f0-9]{32}$/.test(t||'')&&(h==='localhost'||h==='127.0.0.1'||/^pr-\d+\.oren-game\.pages\.dev$/.test(h)))return t;}catch(e){}return 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';})();
 /* #1614 family devices: the site says whether this device is connected (x-fam-dev) and refuses the family save to a device that is not
    connected once the parent switched that on (401). Then this device keeps playing from its own copy, quietly: no retries, no problem
    record, nothing on the kid's screens; the parent panel says so (OREN.famNeed). Sync starts again when the page is shown again. */
@@ -1641,7 +1649,7 @@ function famNeed(){FAM.need=1;if(famNeed.on)return;famNeed.on=1;document.addEven
 const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
-function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {
   get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
@@ -1658,6 +1666,7 @@ function famRef(id){const url='/api/save/'+id;return {
    uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
+/* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
 function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k)))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
@@ -1686,7 +1695,7 @@ async function famNow(){if(!FAM.on||kidSave)return;cloud.dirty=true;cloud.next=0
 /* #683: a merge from the family copy (a pull, or the merge before an upload) changed memory only; the browser copy is written too, so a delete
    on another device (the words from his life) leaves nothing behind here. Not in the parent's sandbox (save is the sandbox copy then). */
 function famKeep(){if(kidSave)return;lsPut(KEY,JSON.stringify(save));}
-async function famPull(){if(!FAM.on||kidSave||FAM.need)return;try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time])){famKeep();emit('synced');}}}catch(e){}}
+async function famPull(){if(!FAM.on||kidSave||FAM.need)return;famLastPull=Date.now();try{const snap=await cloud.ref.get();if(snap.exists){FAM.sf=snap.sf||0;FAM.upT=+snap.data().upT||0;const before=JSON.stringify([save.set,save.gems,save.time]);mergeIn(snap.data());updateGems();if(before!==JSON.stringify([save.set,save.gems,save.time])){famKeep();emit('synced');}}}catch(e){}}
 async function cloudInit(){
   if(cloudInit.busy)return;cloudInit.busy=1;/* #1608: one run at a time (the 'online' event can fire while a retry timer waits) */
   try{for(let i=0;i<40&&!window.__site&&!(window.claude&&window.claude.use);i++)await new Promise(r=>setTimeout(r,100));
@@ -1695,7 +1704,7 @@ async function cloudInit(){
       if(cloudInit.n&&!cloudInit.lg){cloudInit.lg=1;evSyncOut('famread',cloudInit.n+1,1);track('famretry',{n:cloudInit.n,ok:1});}/* #1927 the first read that worked after failed ones */const old=oldFamId();let moved=!old;if(old)try{const os=await famRef(old).get();if(os.exists)mergeIn(os.data());moved=true;}catch(e){}
       cloud.ref=ref;FAM.on=true;try{localStorage.setItem(KEY,JSON.stringify(save));if(!old)localStorage.setItem('oren4-family',FAMILY);/* #1614 merged with the family copy: synced from now on */}catch(e){}cloud.dirty=true;FAM.force=true;await cloudFlush();FAM.force=false;
       if(moved&&!cloud.dirty)try{localStorage.setItem('oren4-family',FAMILY);}catch(e){}
-      setInterval(famPull,60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
+      setInterval(famTick,window.__famTick||60000);addEventListener('online',()=>{cloud.next=0;cloud.dirty=true;cloudSave();});addEventListener('pagehide',()=>{ftStamp();famKeep();if(cloud.dirty){FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});/* #1613 closing the tab: the last change is in the browser copy (famKeep). The upload here is a GET then a PUT and rarely finishes once the page unloads; the real guarantee is the next visit, which pulls first and then uploads the kept change (its field stamp is newer, so an older value never wins) */
       document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')famPull();else if(cloud.dirty){/* #1038: hiding the tab during a backoff must not wait for it: cloud.next is reset and a flush is forced now (the data is also safe in localStorage) */FAM.force=true;FAM.hide=true;cloud.next=0;cloudFlush().finally(()=>{FAM.force=false;FAM.hide=false;});}});
       updateGems();emit('synced');return;}const db=await window.claude.use('db');const user=await window.claude.use('user');if(!db||!user)return;
     const id=await user.id();if(!id)return;const base='data/users/'+id+'/';const ref=db.doc(base+'progress4');
@@ -2277,7 +2286,7 @@ function showWorld(Wd){
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
   /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
   const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
+  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showJourney()));
   tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
   if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
   tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
@@ -2845,7 +2854,7 @@ function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true
 
 /* ---------- KINGDOM (the kid builds) ---------- */
 /* the kingdom = the building world (#64, build.js): the scene is drawn by BW.render, then the screen's extras (my hero, badges, picture) */
-function kingdom(){setScreen('sKing','meadow',showMap);$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל נוֹעַם</div>`;
+function kingdom(back){setScreen('sKing','meadow',typeof back==='function'?back:showMap);/* #3135 from the journey screen back returns there (the arrow, like the screen it came from) */$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל נוֹעַם</div>`;
   const s=$('#sKing');s.innerHTML='';const wrap=h('div','kwrap');const scene=h('div','kscene');wrap.appendChild(scene);s.appendChild(wrap);
   if(window.BW)window.BW.render(scene);emit('kingdomScene',scene);}
 
@@ -3430,6 +3439,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .dmore{font-size:18px;font-weight:800;padding:8px 18px;background:rgba(255,255,255,.85);box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .dall{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;width:min(960px,100%)}
 .dall .dcard{width:auto;min-height:150px}
+@media (min-width:761px){.dall{grid-template-columns:repeat(3,1fr)}}/* #3113 desktop 1366: six tiles are 3x2, not 5+1 */
 @media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
   .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
 /* ---- #678 #1019 two big pictures ---- */
@@ -4804,6 +4814,7 @@ svg.tl{width:60px;height:60px;display:block}
 .pizza .pzpizza{width:100%;height:auto;display:block}
 .pizza .pzw{transition:opacity .25s}
 .pizza .pzw.gone{opacity:.08}
+.pizza .pzpizzabox.empty .pzbase{opacity:.12}
 .pizza .pzfriends{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .pizza .pzfriend{display:flex;flex-direction:column;align-items:center;width:58px}
 .pizza .pzface{width:36px;height:36px;display:block}
@@ -6079,10 +6090,10 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     /* which part of the letter is still empty: top, bottom, right or left half */
     const gap=()=>{const m={t:0,b:0,r:0,l:0};for(let k=0;k<1e4;k++)if(guide[k]&&!ink[k]){const x=k%100,y=(k/100)|0;if(y<50)m.t++;else m.b++;if(x<50)m.l++;else m.r++;}const q=Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0];return {t:'הָעֶלְיוֹן',b:'הַתַּחְתּוֹן',r:'הַיְמָנִי',l:'הַשְּׂמָאלִי'}[q];};
     clr.onclick=()=>{strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
-    ok.onclick=()=>{let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
+    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';setTimeout(()=>{if(!box.isConnected)return;qi++;if(qi>=queue.length){T.finishAct('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue));}else run();},D(1100));}
       else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');}};
-    window.__wr={guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
+    window.__wr={mask:()=>guide.slice(),guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
   {id:'write-trace',name:'כּוֹתְבִים אוֹתִיּוֹת',icon:()=>X.pen,run:menu}]});
@@ -6405,7 +6416,7 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
 let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
 function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
-function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
+function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
   const row=h('div','btnrow');const pb=h('button','bigbtn plain sm tpb','🔒 <span>להורים</span>');/* #8: a small parent button, not a kid button */pb.onclick=()=>login(()=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=kind==='done'||kind==='ask'?'<div class="card"><h2>להמשיך לשחק היום?</h2></div>':'<div class="card"><h2>כמה להוסיף להיום?</h2></div>';const r=h('div','btnrow');
@@ -6746,7 +6757,7 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
-    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
+    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(()=>other()),'arcade');}/* #3135 back from the hall shows the 6 tiles again, not home */
   s.appendChild(g);
   /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
   if(!gr){const t3=h('button','dmore','⏱️ <span>שָׁלוֹשׁ דַּקּוֹת</span>');t3.dataset.act='o:three';t3.onclick=()=>{sfx.pop(2);T.three();};s.appendChild(h('div','dpick')).appendChild(t3);}/* #2387 the 3-minute choice: not a tile (the tile limit), one short mission, no timer */
@@ -7010,7 +7021,15 @@ const later=f=>setTimeout(f,D(700));
 /* ---------- shared game frame ---------- */
 let cur=null;
 let AT=null;/* #1728 when the round on screen began: finish() reports the seconds */
-function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
+/* #3122 a round left before its end writes one mleft with the seconds played and why (back; another screen, a hidden tab or the time limit are told apart by O.leaveWhy) */
+function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.track('mleft',{m:'arc-'+a.id,sec:Math.min(7200,Math.max(0,Math.round((Date.now()-a.t)/1000))),why});if(keep)a.left=1;else AT=null;}
+const roundGone=()=>{if(AT)leaveRound(O.leaveWhy?O.leaveWhy.take():'other');};
+/* the round is gone when another screen replaced it (checked right after the screen change) */
+const roundCheck=()=>setTimeout(()=>{const sc=document.getElementById('sTal');if(AT&&(!sc||sc.hidden||!sc.querySelector('.arc.game')))roundGone();},0);
+['screen','hub','group','map'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))roundCheck();}));
+/* a hidden tab or the time limit is written at once (the round may go on later: it keeps one clock, a new start time when the tab comes back) */
+let subbed=0;const subRound=()=>{if(subbed||!O.leaveWhy)return;subbed=1;O.leaveWhy.sub(w=>{if(!AT)return;if(w==='visible'){if(AT.left){AT.left=0;AT.t=Date.now();}}else leaveRound(w,1);});};
+function frame(id,title){const gm=G(id);subRound();AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
   const s=$('#sTal');s.innerHTML='';const box=h('div','arc game');box.style.setProperty('--nc',gm.c);
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
@@ -11471,7 +11490,9 @@ const FAIL_MAX=3;
 const easedOn=(pf,id,day)=>!!(pf.sk&&pf.sk[id]===day);
 function tryNote(pf,id,st,day){const fl=pf.fl||(pf.fl={}),sk=pf.sk||(pf.sk={});if(sk[id]&&sk[id]!==day){delete sk[id];fl[id]=0;}
   if(st>=2){fl[id]=0;return;}if(sk[id]===day)return;fl[id]=(fl[id]|0)+1;if(fl[id]>=FAIL_MAX){sk[id]=day;fl[id]=0;}}
-const ENG={FAIL_MAX,easedOn,tryNote,ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
+/* #3128 two weak finishes of the rook mate lead to the small step before it */
+const leadsTo=pf=>((pf.fl||{})['chess-rmate']|0)>=2?'chess-rstep':null;
+const ENG={FAIL_MAX,easedOn,tryNote,leadsTo,ENDG_IDS,PRACTICE,practicePick,toSave,loadSave,fromFEN,toFEN,attacked,inCheck,pseudo,legal,make,status,perft,mates,sqName,sqOf,START,PUZ,solvePath,minMoves,moveScore,suggest,botPick,goodKind,mat,tactGood,wins,winMoves,winIn,defend,BOT_MAX,levelAfter,gameReview,threatened,safeMoves,safeHint,diffSquares,COMPARE,teachOf};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.CHESS={ENG};
@@ -11573,7 +11594,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 let HAUTO=0;/* #2464 the help ladder of every chess lesson, 3 taps: 1 what to look at, 2 the idea, 3 the exact move (last, once). Each tap is recorded by id only (l, i, a/u) */
 const LOOK_Q='קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט, וְהַבֵּט הֵיטֵב בַּמָּסָךְ.';/* a screen with no board (the reviewer, #2464) */
 const LOOK_BOARD='תִּסְתַּכֵּל עַל כָּל הַלּוּחַ לְאַט. אֵילוּ כֵּלִים קְרוֹבִים זֶה לָזֶה?';
-const chessStep=(n,auto)=>ev('chint',{k:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});
+const chessStep=(n,auto)=>ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});
 const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
@@ -11692,13 +11713,16 @@ function runCapture(back){lesson('chess-capture','מָה אֶפְשָׁר לֶא
 
 /* ---------- move input shared by check / mate / game: tap a piece, then a square ---------- */
 /* #2268 play events (ids and numbers only, never kid text): cshow = a position shown (po), cmove = a tap that makes (or tries) a move: ok legal or not, by k kid / a adult / f friend, pc piece, fr/to squares, po position;
-   cwrong = a wrong answer for a question (q, n); chint = a hint asked (k, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
+   cwrong = a wrong answer for a question (q, n); chint = a hint asked (hk = l|i|a|u|g, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, of/ch/st = start offered/chosen/kind, dr = draw reason st|fp|ml, mt = material white minus black, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
 const EVM={md:'lesson',ls:'',po:'',t0:0};
 const ev=(k,d)=>{try{if(O.track)O.track(k,Object.assign({md:EVM.md,ls:EVM.ls},d));}catch(e){}};
 const evSec=()=>Math.max(0,Math.round((Date.now()-(EVM.t0||Date.now()))/1000));
 const evShow=po=>{EVM.po=po;EVM.t0=Date.now();ev('cshow',{po});};
 /* a game screen left before its end: one 'leave' event (the screen is gone or hidden) */
-function evLeave(el,over,d){const t=setInterval(()=>{if(over()){clearInterval(t);return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){clearInterval(t);ev('cgame',Object.assign({a:'leave'},d()));}},500);}
+function evLeave(el,over,d){if(O.leaveWhy)O.leaveWhy.reset();let told=0,un=null;const send=why=>{told=1;ev('cgame',Object.assign({a:'leave',why},d()));};const stop=()=>{clearInterval(t);if(un)un();};
+  /* #3122 a hidden tab or the time limit is written at once (no screen change may follow); when the game goes on after it, a later real leave is written once more */
+  const t=setInterval(()=>{if(over()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
+  un=O.leaveWhy?O.leaveWhy.sub(w=>{if(over()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;}
 function mover(el,getPos,o){let sel=null;const draw=extra=>paint(el,getPos().b,Object.assign({sel,dots:sel!=null&&o.dots?new Set(legal(getPos(),sel).map(m=>m.t)):null,chk:inCheck(getPos())?kingSq(getPos().b,getPos().t):null,last:o.last&&o.last(),hint:o.hint&&o.hint()},extra||{}));
   el.onclick=e=>{const c=e.target.closest('.cq');if(!c||o.locked())return;const s=+c.dataset.s,p=getPos();
     if(side(p.b[s])===p.t){sel=s;sfx.pop(1);draw();return;}
@@ -11810,20 +11834,20 @@ const TIP={mate:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּ
   cap:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּשׂ כְּלִי שֶׁאֶפְשָׁר לֶאֱכֹל בְּחִנָּם.',dev:'בַּפַּעַם הַבָּאָה נַסֵּה לְהוֹצִיא אֶת הַפָּרָשִׁים וְהָרָצִים, וְלַעֲשׂוֹת צְרִיחָה.'};
 function runGame(back,o={}){const cz0=ST(),sv=!o.fen&&!o.fresh?loadSave(cz0.rs):null;if(!o.fen&&!o.fresh&&cz0.rs&&!sv)delete cz0.rs;if(sv&&!o.resume)return resumeOffer(back);if(!o.fen&&!o.resume&&!o.go)return gameStart(back,o);O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים!');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
   const cz=ST(),lvl=Math.max(1,Math.min(BOT_MAX,cz.gl|0||1));coach(COACH.game);
-  const prac=!!o.fen,std=!prac&&!o.resume;let p=o.resume?loadSave(cz.rs):fromFEN(o.fen||START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];EVM.md='game';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'game',lv:lvl,mv:rec.length,hn:hints,sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',lv:lvl});const msg=h('div','lcap czmsg',prac?PRACTICE_TXT[0]:o.resume?PRACTICE_TXT[1]:'הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
+  const prac=!!o.fen,std=!prac&&!o.resume;let p=o.resume?loadSave(cz.rs):fromFEN(o.fen||START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];EVM.md='game';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'game',lv:lvl,mv:rec.length,hn:hints,mt:mat(p.b),sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',lv:lvl,of:'w',ch:'w',st:prac?'p':o.resume?'r':'n'});const msg=h('div','lcap czmsg',prac?PRACTICE_TXT[0]:o.resume?PRACTICE_TXT[1]:'הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
   const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);const arrow=std?hintArrow(el,sqOf('e2'),sqOf('e4')):{remove(){}};if(std)litShow(el,[sqOf('e2'),sqOf('e4')]);
-  const end=res=>{if(over)return;over=true;lock=true;CUR=null;ev('cgame',Object.assign({a:'end',res},gd()));const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record(prac?'chess-practice':'chess-play',st);
+  const end=(res,why)=>{if(over)return;over=true;lock=true;CUR=null;ev('cgame',Object.assign({a:'end',res},gd(),res==='draw'&&why?{dr:why}:{}));const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record(prac?'chess-practice':'chess-play',st);
     if(!prac){Object.assign(cz,levelAfter(cz,res));countGame(cz,res);clearSave(cz);}O.persist();   /* #2382 finished: the save is gone (on every device); a practice game never moves the level */
     const lv=cz.gl>lvl?LVL_UP:cz.gl<lvl?LVL_DOWN:'';
     const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הֶחָבֵר נִצֵּחַ הַפַּעַם.',sub:lv||(res==='lose'?'נְשַׂחֵק שׁוּב?':''),stars:st,gems:g,back,again:()=>prac?runPractice(back):runGame(back,{fresh:1,go:1})});
     const rv=gameReview(rec);const tp=teachOf(rv);if(tp){cz.tp=tp;O.persist();}setTimeout(()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
-  const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=(prac?200:GAME_MAX_PLY)||onlyKings(p.b))return end('draw'),true;return false;};
+  const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=(prac?200:GAME_MAX_PLY)||onlyKings(p.b))return end('draw',st==='stale'?'st':onlyKings(p.b)?'fp':'ml'),true;return false;};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock||p.t!=='w',last:()=>last,hint:()=>hs,onMove:(m)=>{if(!m){sfx.no();mv.draw();return;}
     const p0=p,kind=goodKind(p0,m);rec.push({p:p0,m});hs=null;
     p=make(p,m);last=[m.f,m.t];arrow.remove();sfx.pop(m.cap?4:2);mv.draw();if(kind)coachSay(PRAISE[kind]);if(after())return;lock=true;msg.textContent='הֶחָבֵר חוֹשֵׁב…';
     setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;ev('cmove',{ok:1,by:'f',pc:b.pc.toLowerCase(),fr:sqName(b.f),to:sqName(b.t),po:''});EVM.t0=Date.now();mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';if(!prac){cz.rs=toSave(p);O.persist();}},D(700));}});   /* #2382 saved after every full move: FEN + move count only */
   /* the hint: the friend points at ONE of the kid's pieces ("maybe look at your knight?"); it never plays the move */
-  const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{k:'g',sec:evSec(),n:hints});hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
+  const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{hk:'g',sec:evSec(),n:hints});hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
   hb.onclick=()=>{sfx.pop(1);giveHint();};
   evLeave(el,()=>over,gd);mv.draw();
   CUR={get pos(){return p;},get lvl(){return lvl;},get hints(){return hints;},get rec(){return rec;},hint:giveHint,play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();},end};}
@@ -11999,13 +12023,13 @@ const ENDG=[
   puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/2K5/8/8/8/8/1Q6','b1b7'],['8/8/8/8/8/2K5/3Q4/k7','d2b2'],['8/8/2K5/8/k7/3Q4/8/8','c6c5'],['8/8/k1K5/6Q1/8/8/8/8','g5b5']]}];
 ENDG.forEach(t=>{COACH[t.id]=t.story;t.puz=(t.puz[0]&&t.puz[0].fen?t.puz:EP(t.puz));t.demo.fen+=' w - -';});
 /* one practice position against the defending bot: the kid moves white; only a move that still forces the goal in the moves left is accepted (so the technique is needed); a stalemate is shown and explained gently, then the move is taken back */
-function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.fen),goal=ch.goal||'mate',K=winIn(p0,6,goal);let p=p0,moves=0,errs=0,lock=false,hs=null,lastM=null,nst=0;
+function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.fen),goal=ch.goal||'mate',K=winIn(p0,6,goal);let p=p0,moves=0,errs=0,tried=0,lock=false,hs=null,lastM=null,nst=0;
   const left=()=>Math.max(1,K-moves),good=()=>winMoves(p,left(),goal);
   const hintM=()=>{const g=good();return (moves===0&&g.find(x=>sqPair(x)===pz.sol))||g[0];};
   prompt(wrap,ch.ask);const msg=note(wrap);const el=boardEl(null);
   const end=()=>{if(lock)return;lock=true;hs=null;const g=hintM();paint(el,p.b,{sel:g.f,good:new Set([g.t])});msg.textContent='הִנֵּה מַהֲלָךְ טוֹב.';done(2,null);};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,last:()=>lastM,dead:ch.id==='chess-qmate'||ch.id==='chess-qstep'?()=>{sfx.no();msg.textContent=DEAD_MSG;}:null,onMove:m=>{
-    if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
+    tried++;if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
     const a=make(p,m);
     if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;ev('cstale',{po:EVM.po,n:nst});if(!ch.once)coachSay(STALE_MSG);else if(!STALE_SAID){STALE_SAID=1;coach(STALE_MSG);}
       setTimeout(()=>{if(!el.isConnected)return;lock=false;mv.draw();helpAfter(hb,errs,4,end);},D(2200));return;}
@@ -12015,7 +12039,7 @@ function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.
     lock=true;mv.draw();msg.textContent='הַמֶּלֶךְ הַשָּׁחֹר חוֹשֵׁב…';
     setTimeout(()=>{if(!el.isConnected)return;const b=defend(p,goal,left());if(!b)return;p=make(p,b);lastM=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();msg.textContent=inCheck(p)?'שַׁח! הַמֶּלֶךְ שֶׁלְּךָ בְּסַכָּנָה, הַצֵּל אוֹתוֹ.':'תּוֹרְךָ.';},D(600));}});
   mv.draw();wrap.appendChild(el);msg.textContent='תּוֹרְךָ.';
-  const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){errs++;msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
+  const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){if(ch.id!=='chess-rmate'||tried)errs++;/* #3128 no automatic exact move before a try of his own */msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
   return {el,pz,hb,K,goal,lit:[],get pos(){return p;},get hs(){return hs;},get moves(){return moves;},get stales(){return nst;},
     solve:()=>{if(lock)return;const g=hintM();el.querySelector(`[data-s="${g.f}"]`).click();el.querySelector(`[data-s="${g.t}"]`).click();}};};}
 let STALE_SAID=0;
@@ -12028,6 +12052,13 @@ const QSTEP={id:'chess-qstep',name:'מַלְכָּה וּמֶלֶךְ: צַעַ�
   ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט.`,
   demo:{fen:'k7/8/2K5/8/8/8/8/1Q6',sol:'b1b7',lit:['b1','b7','c6','a8']},
   puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/1K6/8/8/8/8/7Q','h1h8'],['7k/5K2/8/8/8/8/8/6Q1','g1g7']]};
+const RSTEP={id:'chess-rstep',name:'הַקֻּפְסָה: צַעַד קָטָן',icon:'K',done:'מוּכָן לַקֻּפְסָה הַמִּתְכַּוֶּצֶת!',
+  story:'הַצְּרִיחַ וְהַמֶּלֶךְ שֶׁלִּי עוֹבְדִים יַחַד. הַמֶּלֶךְ סוֹגֵר לַמֶּלֶךְ הַשָּׁחֹר אֶת הַדֶּרֶךְ, וְהַצְּרִיחַ נִכְנָס לַשּׁוּרָה הָאַחֲרוֹנָה וְנוֹתֵן מָט. הַצַּעַד הַקָּטָן: מַהֲלָךְ אֶחָד לַמָּט.',
+  ask:'תֵּן מָט בְּמַהֲלָךְ אֶחָד עִם הַצְּרִיחַ!',right:'מָט! הַצְּרִיחַ וְהַמֶּלֶךְ עָבְדוּ יַחַד!',
+  clue:(d,f)=>`סִמַּנְתִּי אֶת ${d}. ${G2(f,'הִיא יְכוֹלָה','הוּא יָכוֹל')} לָלֶכֶת לַשּׁוּרָה הָאַחֲרוֹנָה, וְהַמֶּלֶךְ שֶׁלָּנוּ סוֹגֵר אֶת שְׁאָר הַדְּרָכִים.`,
+  ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט.`,
+  demo:{fen:'k7/8/1K6/8/8/8/8/7R',sol:'h1h8',lit:['b6','a8','h1','h8']},
+  puz:[['k7/8/1K6/8/8/8/8/3R4','d1d8'],['7k/8/6K1/8/8/8/8/R7','a1a8'],['7k/8/6K1/8/8/8/8/3R4','d1d8']]};
 const STALETRAP={id:'chess-staletrap',name:'הַמַּלְכָּה וְהַפָּט',icon:'N',once:1,done:'מַכִּיר אֶת מַלְכֹּדֶת הַפָּט!',
   story:'שִׂימוּ לֵב: כְּשֶׁלַּמֶּלֶךְ הַשָּׁחֹר אֵין שׁוּם מַהֲלָךְ, אֲבָל אֵין שַׁח, זֶה פָּט, וְהַמִּשְׂחָק נִגְמָר בְּתֵיקוּ. תֵּן מָט, וְלֹא פָּט!',
   ask:'תֵּן מָט, וְאַל תַּשְׁאִיר לַמֶּלֶךְ הַשָּׁחֹר אֶת הָאֶפְשָׁרוּת הָאַחֲרוֹנָה!',right:'מָט! נִצַּחְתָּ, וְלֹא הָיָה פָּט!',
@@ -12035,8 +12066,9 @@ const STALETRAP={id:'chess-staletrap',name:'הַמַּלְכָּה וְהַפָ�
   ans:(d,f)=>`${d} ${G2(f,'הוֹלֶכֶת','הוֹלֵךְ')} לַמִּשְׁבֶּצֶת הַיְּרֻקָּה, וְזֶה מָט, לֹא פָּט.`,
   demo:{fen:'7k/8/5K2/8/8/8/8/6Q1',sol:'g1g6',lit:['g1','g6','h8'],stale:1},
   puz:[['7k/8/5K2/8/8/8/8/6Q1','g1g7'],['k7/8/2K5/8/8/8/8/1Q6','b1b7']]};
-[QSTEP,STALETRAP].forEach(t=>{COACH[t.id]=t.story;t.puz=EP(t.puz);t.demo.fen+=' w - -';});
+[QSTEP,RSTEP,STALETRAP].forEach(t=>{COACH[t.id]=t.story;t.puz=EP(t.puz);t.demo.fen+=' w - -';});
 const QSTEPACT={id:QSTEP.id,name:QSTEP.name,icon:()=>piece('Q'),noMenu:1,run:b=>runEnd(QSTEP,b),avail:()=>ok2('chess-backrank')};
+const RSTEPACT={id:RSTEP.id,name:RSTEP.name,icon:()=>piece('K'),noMenu:1,run:b=>runEnd(RSTEP,b),avail:()=>ok2('chess-ladder')};
 const TRAPACT={id:STALETRAP.id,name:STALETRAP.name,icon:()=>piece('N'),noMenu:1,run:b=>runEnd(STALETRAP,b),avail:()=>ok2('chess-qmate')};
 const ENDG_ACTS=ENDG.map((t,i)=>({id:t.id,name:t.name,icon:()=>piece(t.icon),run:b=>runEnd(t,b),avail:()=>ok2(i?ENDG[i-1].id:TACT[TACT.length-1].id)}));
 
@@ -12070,23 +12102,23 @@ const DUO_HI='מְשַׂחֲקִים בִּשְׁנַיִם! אַתָּה הַל
 /* a shorter game: after 30 moves each it ends in a friendly draw (children gave up on long games) */
 const DUO_MAX_PLY=60;
 function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים בִּשְׁנַיִם');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
-  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start'});
+  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,mt:mat(p.b),sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',of:'w',ch:'w'});
   const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
   const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
-  const end=res=>{if(over)return;over=true;ev('cgame',Object.assign({a:'end',res},gd()));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
+  const end=(res,why)=>{if(over)return;over=true;ev('cgame',Object.assign({a:'end',res},gd(),res==='draw'&&why?{dr:why}:{}));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
     setTimeout(()=>{CUR=null;T.result({title:res==='w'?'מָט! נִצַּחְתָּ!':res==='b'?'מָט! הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});},D(900));};
   const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
     if(p.t==='w')kmv++;p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
-    if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=DUO_MAX_PLY||onlyKings(p.b))return end('draw');turn();}});
-  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{k:'g',sec:evSec(),n:hints});hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
+    if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=DUO_MAX_PLY||onlyKings(p.b))return end('draw',st==='stale'?'st':onlyKings(p.b)?'fp':'ml');turn();}});
+  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{hk:'g',sec:evSec(),n:hints});hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
   hb.onclick=()=>{sfx.pop(1);giveHint();};evLeave(el,()=>over,gd);mv.draw();turn();
   CUR={duo:true,get pos(){return p;},get hints(){return hints;},get over(){return over;},hint:giveHint,tap:sq=>el.querySelector(`[data-s="${sq}"]`).click(),
     play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();}};}
 /* ---- the chess world: the course as a path of islands; each stone = a step with its stars and sticker; the next step glows ---- */
 const ISL=[{n:'אִי הַיְּסוֹדוֹת',e:'🏝️',ids:['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open']},
-  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id).flatMap(id=>id==='chess-qmate'?['chess-qstep',id,'chess-staletrap']:[id])},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-practice','chess-duo','chess-safe','chess-compare','chess-replay']}];
+  {n:'אִי הַתַּכְסִיסִים',e:'🌋',ids:TACT.map(t=>t.id)},{n:'אִי הַסִּיּוּמִים',e:'🏔️',ids:ENDG.map(t=>t.id).flatMap(id=>id==='chess-qmate'?['chess-qstep',id,'chess-staletrap']:id==='chess-rmate'?['chess-rstep',id]:[id])},{n:'אִי הַמִּשְׂחָקִים',e:'🏰',ids:['chess-play','chess-practice','chess-duo','chess-safe','chess-compare','chess-replay']}];
 const LOCKED='הַשָּׁלָב הַזֶּה עוֹד סָגוּר. קֹדֶם נְסַיֵּם אֶת הַשְּׁלַבִּים שֶׁלְּפָנָיו.';
-const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:id==='chess-safe'?SAFEACT:id==='chess-practice'?PRACT:id==='chess-compare'?CMPACT:id==='chess-replay'?RPLACT:id==='chess-qstep'?QSTEPACT:id==='chess-staletrap'?TRAPACT:null);
+const actOf=id=>ACTS.find(a=>a.id===id)||(id==='chess-duo'?DUO:id==='chess-safe'?SAFEACT:id==='chess-practice'?PRACT:id==='chess-compare'?CMPACT:id==='chess-replay'?RPLACT:id==='chess-qstep'?QSTEPACT:id==='chess-rstep'?RSTEPACT:id==='chess-staletrap'?TRAPACT:null);
 const isOpen=id=>{const a=actOf(id);return !!a&&(!a.avail||a.avail());};
 function runMap(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם הַשַּׁחְמָט');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz czmap');s.appendChild(wrap);
   const me=()=>runMap(back);const nx=dayStep()||'chess-play';let nb=null;
@@ -12189,18 +12221,20 @@ const DAILY={id:'chess-daily',name:'הַחִידָה הַיּוֹמִית',icon:
 const WORLD={id:'chess-world',name:'עוֹלַם הַשַּׁחְמָט',icon:()=>piece('N'),noDaily:1,run:runMap};
 const SKILLS={'שחמט':ACTS.map(a=>a.id)};
 let reg=false;
-function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,PRACT,DUO,DAILY,SAFEACT,CMPACT,RPLACT,QSTEPACT,TRAPACT]});
+function register(building){if(reg)return;reg=true;(building||T.building)({id:'chess',name:'מוֹעֲדוֹן הַשַּׁחְמָט',color:'#6b4f3a',bg:'valley',icon:()=>piece('N'),blurb:'לוֹמְדִים לְשַׂחֵק שַׁחְמָט, צַעַד אַחַר צַעַד.',acts:[WORLD,...ACTS,PRACT,DUO,DAILY,SAFEACT,CMPACT,RPLACT,QSTEPACT,RSTEPACT,TRAPACT]});
   const g=(T.GROUPS||[]).find(x=>x.id==='explore');if(g&&!g.ids.includes('chess'))g.ids.push('chess');}
 function skills(){const tl=T.S().tl;return Object.entries(SKILLS).map(([name,ids])=>({name,ids,stars:ids.reduce((a,id)=>a+((tl[id]||{}).s|0),0),max:ids.length*3,plays:ids.reduce((a,id)=>a+((tl[id]||{}).n|0),0),level:ST().mv}));}
 /* the course step the kid reached (the parent day view), and the one chess lesson the day's path offers while the course is not finished */
 function progress(){const ids=ACTS.map(a=>a.id);let k=0;while(k<ids.length&&fin0(ids[k]))k++;const a=ACTS[Math.min(k,ids.length-1)];
   return {step:Math.min(k+1,ids.length),done:k,total:ids.length,name:a.name,played:ids.some(id=>stars(id)>0),finished:k>=ids.length};}
-function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?a.id:null;}
+function dayStep(){const a=ACTS.find(x=>!x.long&&!fin(x.id)&&(!x.avail||x.avail()));return a?lead(a.id):null;}
+/* #3128 the rook mate step is offered first after two weak runs of the rook mate */
+function lead(id){const l=id==='chess-rmate'?leadsTo(ST()):null;return l&&!fin0(l)&&isOpen(l)?l:id;}
 /* #1750 the day's chess steps: the next course lesson (while the course is not finished) and the daily puzzle (once a chapter with puzzles is done, until solved today) */
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{GAME_MAX_PLY,START_TXT,speakList:()=>[START_TXT],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{GAME_MAX_PLY,START_TXT,speakList:()=>[START_TXT],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
@@ -12273,10 +12307,17 @@ function paint(el,b,mk={}){el.querySelectorAll('.cq').forEach(q=>{const s=+q.dat
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
 const ST=()=>{const s=T.S();s.ck=s.ck||{};return s.ck;};
 /* ---------- one screen: a sentence, a board, at most one button ---------- */
+/* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
+const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
+function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.now()-t0)/1000);let told=0,un=null,t=null;gev(md,{a:'start'});if(O.leaveWhy)O.leaveWhy.reset();
+  const send=why=>{told=1;gev(md,{a:'leave',why,mv:mv(),sec:sec()});},stop=()=>{clearInterval(t);if(un)un();};
+  t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
+  un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
+  return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
 let CUR=null;
 function run(back,screen){
   const id=screen||'demo';const s=$('#sTal');O.setScreen('sTal','valley',back);T.hudT('מִשְׂחַק הַדָּמָה');s.innerHTML='';
-  const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0;const guided=id==='cap1'||id==='cap2';
+  const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0,glog=null;const guided=id==='cap1'||id==='cap2';
   const setText=t=>{sent.textContent=t;say(t);};
   const bd=boardEl(tap);wrap.append(sent,bd);s.appendChild(wrap);
   const st={screen:id,tapSq:tap,turn:()=>p.t,errs:()=>err,jumper:null,landing:null,decoy:null};CUR=st;
@@ -12299,13 +12340,13 @@ function run(back,screen){
     if(status(p)==='stuck'||kidMoves>=24)return finish(status(p)==='stuck'&&p.t==='b');
     if(p.t==='b'){setText(TEXT.wait);st.busy=true;setTimeout(()=>{st.busy=false;if(!bd.isConnected)return;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
     else{setText(mustSet().size?TEXT.must:TEXT.game);}}
-  function finish(won){if(over)return;over=true;ST().done=1;sfx.build&&sfx.build();
+  function finish(won){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
     setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
     const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
     setTimeout(()=>{if(!bd.isConnected)return;const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
-  else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);}
+  else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
 }
 /* ---------- test hook: plays the right next move ---------- */
 function solve(){const c=CUR;if(!c)return;
@@ -12441,20 +12482,27 @@ function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
 /* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
 const roll=()=>{const q=window.__bgmDice;if(q&&q.length)return q.shift();return [1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)];};
+/* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
+const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
+function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.now()-t0)/1000);let told=0,un=null,t=null;gev(md,{a:'start'});if(O.leaveWhy)O.leaveWhy.reset();
+  const send=why=>{told=1;gev(md,{a:'leave',why,mv:mv(),sec:sec()});},stop=()=>{clearInterval(t);if(un)un();};
+  t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
+  un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
+  return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
 function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
-  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false;
+  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
   const alive=()=>ui.wrap.isConnected&&!over;
-  function finish(w){over=true;kid=false;const g=ST();if(w==='w'){g.w++;O.persist();}
+  function finish(w){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
     setTimeout(()=>ui.wrap.isConnected&&(w==='w'?T.finishAct('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.finishAct('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!')),D(700));}
   function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
     kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      st=endTurn(s2);const w=won(s2);if(w)return finish(w);setTimeout(botTurn,D(600));}});}
+      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w);setTimeout(botTurn,D(600));}});}
   function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);setTimeout(step,D(450));return;}
       const w=won(s2);st=endTurn(s2);if(w)return finish(w);setTimeout(kidTurn,D(500));};
     setTimeout(step,D(500));}
-  paint(ui.el,st,{});kidTurn();
+  paint(ui.el,st,{});const glog=gameLog('backgammon',ui.wrap,()=>over,()=>kmv);kidTurn();
   setCur({id:'play',get tries(){return 0;},get seq(){return C?C.seq:[];},tap:x=>C&&C.tap(x),get kidTurn(){return kid;},auto:()=>C?C.auto():0,restart:()=>play(back)});}
 /* ---------- entry: the hub tile opens the next lesson straight away; after the four lessons, the short play ---------- */
 function runMap(back){const n=ST().n|0;if(n<STEPS.length)lesson(n,back);else play(back);}
@@ -15212,7 +15260,8 @@ const INTRO='הַמְּבַלְבֵּל לָקַח חֲלָקִים מֵהַסְ
 const PAY='שַׁלֵּם בְּמַטְבְּעוֹת, וְאַחַר כָּךְ בְּדֹק.';
 const LESS='עוֹד לֹא מַסְפִּיק. נְנַסֶּה שׁוּב!',MORE='זֶה יוֹתֵר מִדַּי. נְנַסֶּה שׁוּב!';
 const DONE='הַסְּפִינָה שְׁלֵמָה שׁוּב! קָנִינוּ אֶת הַכֹּל.',TITLE='הַחֲנוּת בַּנָּמָל',BTN='בְּדֹק';
-const HELP='עֶזְרָה',HELPSAY='הִנֵּה הַמַּטְבְּעוֹת. עַכְשָׁו בְּדֹק.';
+const HC='חַשֵּׁב אֵילוּ מַטְבְּעוֹת מַסְפִּיקִים לַמְּחִיר. הַתְחֵל מֵהַגָּדוֹל.',HN='שִׂים מַטְבֵּעַ גָּדוֹל, וְאָז קְטַנִּים, עַד שֶׁהַסְּכוּם שָׁוֶה לַמְּחִיר.',HELPSAY='הִנֵּה הַמַּטְבְּעוֹת. עַכְשָׁו בְּדֹק.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const priceSay=p=>p===2?'הַמְּחִיר שְׁנֵי שְׁקָלִים.':'הַמְּחִיר '+p+' שְׁקָלִים.';/* #2969 the voice says "שְׁנֵי", not "2 שְׁקָלִים" */
 const lo=RANGE[0][0],hi=RANGE[RANGE.length-1][1];
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
@@ -15233,20 +15282,21 @@ function run(back){const LN=window.LEARN;let lv=1;
   const prices=pricesFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now();
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','shop');s.appendChild(wrap);
-  wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button><button class="bigbtn sm shhelp" hidden>${HELP}</button>`;
-  const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck'),hlp=wrap.querySelector('.shhelp');
+  wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button>`;
+  const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck');
   const inPath=!!(window.FRIEND&&window.FRIEND.inStep&&window.FRIEND.inStep());/* #2969 the day path told its own opening line: no second Mixer story */
-  let misses=0;
+  let misses=0,HB=null;
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
     if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */
-    if(sum!==p){misses++;if(misses>=2)hlp.hidden=false;if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
+    if(sum!==p){misses++;if(misses>=2&&HB&&HB.offer)HB.offer();if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=sum<p?LESS:MORE;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;coins.dataset.lock=1;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
@@ -15258,12 +15308,11 @@ function run(back){const LN=window.LEARN;let lv=1;
     if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}res=T.settleAct(ID,err,N);O.persist();}/* #2969 the mission counts at the last right answer, even if he leaves before the card */
     say.textContent=it.ok;O.say(T.spk(it.ok));
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2200));};
-  hlp.onclick=()=>{if(lock||!wrap.isConnected)return;O.coinPut(coins,O.COIN.make(prices[i]));say.textContent=HELPSAY;O.say(T.spk(HELPSAY));hlp.hidden=true;};/* #2969 after 2 misses: the right coins on the tray */
   show(true);}
 const act={id:ID,name:'הַחֲנוּת בַּנָּמָל',icon:()=>'<span style="font-size:34px">⚓</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,PAY,HELP,HELPSAY,LESS,MORE,DONE,TITLE,BTN,...ITEMS.flatMap(it=>[it.say,it.ok]),...Array.from({length:hi-lo+1},(_,k)=>priceSay(lo+k))];
+const says=()=>[INTRO,PAY,HC,HN,HELPSAY,LESS,MORE,DONE,TITLE,BTN,...ITEMS.flatMap(it=>[it.say,it.ok]),...Array.from({length:hi-lo+1},(_,k)=>priceSay(lo+k))];
 T.addSay&&T.addSay(says());
 window.SHOP={says,range,ITEMS,RANGE};
 })();
@@ -15287,6 +15336,8 @@ const ORD=[
 const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל רֶוַח וְנִבְנֶה גֶּשֶׁר.';
 const HOW='סְפֹר אֶת הַמִּשְׁבְּצוֹת, בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const SHORT='הַגֶּשֶׁר קָצָר מִדַּי. נְנַסֶּה שׁוּב!',LONG='הַגֶּשֶׁר אָרֹךְ מִדַּי. נְנַסֶּה שׁוּב!';
+const HC='סְפֹר אֶת הָרִבּוּעִים בָּרֶוַח, אֶחָד אֶחָד.',HN='כָּל רִבּוּעַ חֲמִישִׁי מְסֻמָּן. סְפֹר בַּחֲמִישִׁיּוֹת.';/* #3157 the help ladder */
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const OK='בָּנִינוּ גֶּשֶׁר! עָבַרְנוּ לַצַּד הַשֵּׁנִי.';
 const DONE='כָּל הַגְּשָׁרִים בְּנוּיִים! הִגַּעְנוּ לַמִּגְדָּל.',TITLE='הַגְּשָׁרִים הַשְּׁבוּרִים',BTN='בְּדֹק';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
@@ -15297,7 +15348,7 @@ const HERO='<svg class="brhero" viewBox="0 0 40 56" aria-hidden="true"><circle c
 const markSVG=f=>`<svg class="brmark${f?' full':''}" viewBox="0 0 40 24" aria-hidden="true"><path d="M2 18H38" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/><path d="M6 18C10 4 30 4 34 18" fill="none" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round" class="bra"/><path d="M8 18V22M16 18V22M24 18V22M32 18V22" stroke="#8a5a2b" stroke-width="2" class="brp"/></svg>`;
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
-  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0;
+  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,HB=null;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','bridge');s.appendChild(wrap);
   wrap.innerHTML=`<div class="brroad">${[0,1,2].map(()=>markSVG(0)).join('')}</div>`+
@@ -15309,14 +15360,15 @@ function run(back){const LN=window.LEARN;let lv=1;
   const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
-    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
     if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
-      O.sfx.no();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
+      O.sfx.no();if(HB&&HB.offer&&++misses>=2)HB.offer();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
@@ -15329,7 +15381,7 @@ function run(back){const LN=window.LEARN;let lv=1;
 const act={id:ID,name:'הַגְּשָׁרִים הַשְּׁבוּרִים',icon:()=>'<span style="font-size:34px">🌉</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
+const says=()=>[HC,HN,INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.BRIDGE={says,range,RANGE};
 })();
@@ -15348,10 +15400,12 @@ window.BRIDGE={says,range,RANGE};
 const ID='pizza-share',SK='a:'+ID,N=3,SEP='⁣';
 const RANGE=[{f:[2,2],e:[1,3]},{f:[2,3],e:[2,4]},{f:[3,4],e:[2,5]},{f:[4,5],e:[3,4]},{f:[4,6],e:[3,4]}];
 const INTRO='הַמְּבַלְבֵּל לָקַח אֶת הַפִּקְנִיק! נִשְׁאֲרָה פִּיצָה, בּוֹא נְחַלֵּק אוֹתָהּ בְּשָׁוֶה בֵּין הַחֲבֵרִים.';
-const ASK='כַּמָּה פְּרוּסוֹת מַגִּיעַ לְכָל חָבֵר?',HOW='בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
+const ASK='כַּמָּה פְּרוּסוֹת מַגִּיעוֹת לְכָל חָבֵר?',HOW='בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const LEFT='נִשְׁאֲרוּ פְּרוּסוֹת. נְנַסֶּה שׁוּב!',SHORT='אֵין מַסְפִּיק פְּרוּסוֹת. נְנַסֶּה שׁוּב!';
 const OK='כֻּלָּם קִבְּלוּ בְּשָׁוֶה וּשְׂמֵחִים!';
 const DONE='כָּל הַחֲבֵרִים אָכְלוּ וּשְׂמֵחִים! הַמְּסִבָּה הִתְחִילָה.',TITLE='מְסִבַּת פִּיצָה',BTN='בְּדֹק';
+const HC='תֵּן פְּרוּסָה אַחַת לְכָל חָבֵר, וְעוֹד פַּעַם, וְעוֹד פַּעַם.',HN='סְפֹר כַּמָּה פְּרוּסוֹת יֵשׁ בַּפִּיצָה, וְחַלֵּק לַחֲבֵרִים בְּשָׁוֶה.';/* #3157 the help ladder: clue, narrow, answer */
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const sayT=t=>'בַּפִּיצָה יֵשׁ '+t+' פְּרוּסוֹת.',sayF=f=>'וְיֵשׁ '+f+' חֲבֵרִים.';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
 const FMAX=Math.max(...RANGE.map(r=>r.f[1])),EMAX=Math.max(...RANGE.map(r=>r.e[1]));
@@ -15365,13 +15419,13 @@ const pairsFor=lv=>{const r=range(lv),out=[],key=p=>p.f+'x'+p.e;
 const wedge=(k,t)=>{const a0=-Math.PI/2+k*2*Math.PI/t,a1=-Math.PI/2+(k+1)*2*Math.PI/t,R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Math.sin(a)).toFixed(1),am=(a0+a1)/2;
   const px=(50+R*.62*Math.cos(am)).toFixed(1),py=(50+R*.62*Math.sin(am)).toFixed(1);
   return `<g class="pzw" data-k="${k}"><path d="M50 50L${P(a0)}A${R} ${R} 0 ${t===1?1:0} 1 ${P(a1)}Z" fill="#f5c451" stroke="#c0702a" stroke-width="${t>12?1.2:2}" stroke-linejoin="round"/><circle cx="${px}" cy="${py}" r="${t>12?2.6:4}" fill="#d9443a"/></g>`;};
-const pizzaSVG=t=>`<svg class="pzpizza" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" fill="#d98a3a"/>${Array.from({length:t},(_,k)=>wedge(k,t)).join('')}</svg>`;
+const pizzaSVG=t=>`<svg class="pzpizza" viewBox="0 0 100 100" aria-hidden="true"><circle class="pzbase" cx="50" cy="50" r="49" fill="#d98a3a"/>${Array.from({length:t},(_,k)=>wedge(k,t)).join('')}</svg>`;
 const HUES=['#ffd9b0','#f6c79a','#ffe0c2','#e8b98a','#f9d5b4','#edc096'];
 const faceSVG=i=>`<svg class="pzface" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="${HUES[i%HUES.length]}" stroke="#a8743c" stroke-width="2"/><circle cx="14" cy="17" r="2" fill="#333"/><circle cx="26" cy="17" r="2" fill="#333"/><path class="m1" d="M14 27H26" stroke="#7a4a2a" stroke-width="2.4" stroke-linecap="round"/><path class="m2" d="M12 24C15 33 25 33 28 24Z" fill="#fff" stroke="#7a4a2a" stroke-width="2" stroke-linejoin="round"/></svg>`;
 const miniSVG='<svg class="pzmini" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18L2 4C7 1 13 1 18 4Z" fill="#f5c451" stroke="#c0702a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="8" r="2" fill="#d9443a"/></svg>';
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
-  const pairs=pairsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0,joined=0;
+  let HB=null;const pairs=pairsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,joined=0;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','pizza');s.appendChild(wrap);
   wrap.innerHTML=`<div class="pzparty"></div><div class="pztable"><div class="pzpizzabox"></div><div class="pzfriends"></div></div>`+
@@ -15381,20 +15435,22 @@ function run(back){const LN=window.LEARN;let lv=1;
   /* the plates show what each friend has been given; the pizza loses exactly that many slices */
   const paint=()=>{const {f}=cur(),t=total(),taken=Math.min(t,val*f);
     pbox.querySelectorAll('.pzw').forEach((w,k)=>w.classList.toggle('gone',k<taken));
+    pbox.classList.toggle('empty',taken>=t);/* #3157: nothing left = an empty tray, not a whole pizza */
     fr.querySelectorAll('.pzplate').forEach(p=>{p.innerHTML=miniSVG.repeat(Math.min(val,MAXV));});};
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;paint();};
   const hook=()=>{window.__pizza={friends:cur().f,each:cur().e,total:total(),round:i,level:lv,pairs:pairs.map(p=>({f:p.f,e:p.e}))};};
-  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
+  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
     pbox.innerHTML=pizzaSVG(t);
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
-    setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
     if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
-      O.sfx.no();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
+      O.sfx.no();if(HB&&HB.offer&&++misses>=2)HB.offer();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(x){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
@@ -15408,7 +15464,7 @@ function run(back){const LN=window.LEARN;let lv=1;
 const act={id:ID,name:'מְסִבַּת פִּיצָה',icon:()=>'<span style="font-size:34px">🍕</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,ASK,HOW,LEFT,SHORT,OK,DONE,TITLE,BTN,...Array.from({length:THI-TLO+1},(_,k)=>sayT(TLO+k)),...Array.from({length:FMAX-1},(_,k)=>sayF(2+k))];
+const says=()=>[HC,HN,INTRO,ASK,HOW,LEFT,SHORT,OK,DONE,TITLE,BTN,...Array.from({length:THI-TLO+1},(_,k)=>sayT(TLO+k)),...Array.from({length:FMAX-1},(_,k)=>sayF(2+k))];
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.PIZZA={says,range,RANGE};
 })();
@@ -16083,7 +16139,7 @@ const G={T:{
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',
- 'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-qstep':'לְקָרֵב אֶת הַמַּלְכָּה צַעַד קָטָן לִפְנֵי הַמָּט','chess-staletrap':'לֹא לָתֵת פָּט עִם הַמַּלְכָּה','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
+ 'chess-backrank':'לָתֵת מָט עַל הַשּׁוּרָה הָאַחֲרוֹנָה','chess-qmate':'לָתֵת מָט עִם מַלְכָּה וּמֶלֶךְ','chess-qstep':'לְקָרֵב אֶת הַמַּלְכָּה צַעַד קָטָן לִפְנֵי הַמָּט','chess-rstep':'לְקָרֵב אֶת הַצְּרִיחַ צַעַד קָטָן לִפְנֵי הַמָּט','chess-staletrap':'לֹא לָתֵת פָּט עִם הַמַּלְכָּה','chess-ladder':'לָתֵת מָט עִם שְׁנֵי צְרִיחִים','chess-rmate':'לָתֵת מָט עִם צְרִיחַ וּמֶלֶךְ','chess-pawn':'מִי מַגִּיעַ רִאשׁוֹן לַסּוֹף עִם רַגְלִי','chess-stale':'מָה זֶה פָּט וְאֵיךְ לֹא לָתֵת אוֹתוֹ',
  'chess-world':'לָלֶכֶת בַּדֶּרֶךְ שֶׁל עוֹלַם הַשַּׁחְמָט','chess-daily':'לִפְתֹּר חִידַת שַׁחְמָט מִפֶּרֶק שֶׁכְּבָר לָמַדְנוּ','chess-practice':'לְתַרְגֵּל מַצָּב קָטָן בַּשַּׁחְמָט','chess-duo':'לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא, תּוֹר אַחַר תּוֹר','chess-safe':'לִבְדֹּק שֶׁהַכְּלִי שֶׁלִּי בָּטוּחַ','chess-compare':'לִמְצֹא מָה הִשְׁתַּנָּה בֵּין שְׁנֵי לוּחוֹת','chess-replay':'לְנַסּוֹת שׁוּב מַצָּב מֵהַמִּשְׂחָק',
  /* building */
  'blk-plan':'לִבְנוֹת לְפִי תָּכְנִית','blk-count':'לִסְפֹּר קֻבִּיּוֹת, גַּם כָּאֵלֶּה שֶׁלֹּא רוֹאִים','blk-mirror':'לִבְנוֹת כְּמוֹ בְּמַרְאָה',
@@ -16165,10 +16221,10 @@ const now=()=>mark(cur?cur.id:null);
 /* the heartbeat: every active play tick (talents.js timeTick, which saves anyway) — never from the parent panel */
 DL.beat=()=>{const par=document.querySelector('#sPar');if(par&&!par.hidden)return;mark(cur&&!cur.end?cur.id:null);};
 const lvOf=id=>{const k=((O.save.lrn||{}).k||{})['a:'+id];return k&&k.n?k.l|0:0;};
-function begin(id){if(O.isParentPlay)return;if(O.hereBegin)O.hereBegin(id);/* #44 the place the kid is in */if(cur&&!cur.end)end(cur.brk?'b':'q',0,'next');cur={id,t:Date.now(),d:day(),ok:0,n:0,help:0,ra:0,lv:lvOf(id)};now();O.emit('dlBegin',id);}
+function begin(id){if(O.isParentPlay)return;if(O.hereBegin)O.hereBegin(id);/* #44 the place the kid is in */if(cur&&!cur.end)end(cur.brk?'b':'q',0,cur.id===id?'same':'next');cur={id,t:Date.now(),d:day(),ok:0,n:0,help:0,ra:0,lv:lvOf(id)};now();O.emit('dlBegin',id);}
 function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&(c.n||Date.now()-c.t>=15000);evEnd(c.id,o,c.t,null,why||(o==='c'?'done':o==='k'?'skip':'screen'));if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
   const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;{const sc=Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000);/* #1528 not the time the tab was hidden */if(sc>=30)x.sc=Math.min(sc,7200);}/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
-  add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();if(q&&why!=='next')O.emit('dlLeft',c.id,why||'screen');}
+  add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();if(q&&why!=='next'&&why!=='same')O.emit('dlLeft',c.id,why||'screen');}
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */
 /* #1077 why = how it ended: done · skip · back (the ‹ button) · next (another began) · hub (the city doors) · screen (any other screen) */
@@ -16198,6 +16254,12 @@ const ACTIVE=new Set(['sTal','sPlay','sLearn']);
 O.on('screen',id=>{if(id==='sPlay')setTimeout(()=>{const p=window.__oren4&&window.__oren4.play;if(p&&p.lv&&p.lv.type!=='train'&&(!cur||cur.id!=='lv:'+p.lv.id||cur.end))begin('lv:'+p.lv.id);},0);
   else if(!ACTIVE.has(id)&&cur&&!cur.end)end(cur.brk?'b':'q',0,O.navBack?'back':'screen');});
 ['hub','group','map'].forEach(e=>O.on(e,()=>{if(cur&&!cur.end)end(cur.brk?'b':'q',0,O.navBack?'back':'hub');}));
+/* #3122 why a game or round was left, for the play log: the last thing that happened before the screen went (O.leaveWhy.take(): back · other · hidden · timeout); chess and arcade ask it when they notice the leave */
+/* hidden / timeout are written right away by whoever is subscribed (LW.sub(fn): fn('hidden'|'timeout'|'visible')), because a hidden tab or the time limit may never be followed by a screen change */
+{const LW={why:'',subs:[],take(){const w=this.why||'other';this.why='';return w;},reset(){this.why='';},sub(f){this.subs.push(f);return()=>{const i=this.subs.indexOf(f);if(i>=0)this.subs.splice(i,1);};},tell(w){this.subs.slice().forEach(f=>{try{f(w);}catch(e){}});}};O.leaveWhy=LW;
+O.on('screen',()=>{LW.why=O.navBack?'back':'other';});['hub','group','map'].forEach(e=>O.on(e,()=>{LW.why=O.navBack?'back':'other';}));
+O.on('timeup',()=>{LW.why='timeout';LW.tell('timeout');});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){LW.why='hidden';LW.tell('hidden');}else LW.tell('visible');});}
 /* a health break while playing */
 try{new MutationObserver(()=>{if(cur&&!cur.end&&document.body.classList.contains('hlocked'))cur.brk=1;}).observe(document.body,{attributes:true,attributeFilter:['class']});}catch(e){}
 /* every activity's run() opens a log line */
@@ -16453,7 +16515,7 @@ function didSec(box,d,sec){const rows=DL.rows(d);const sty=d===today()&&window.S
   rows.forEach(e=>{const w=h('div','',DL.rowHTML(e));const r=w.firstChild;L.appendChild(r);const x=e[7]||{};
     if(d===today()&&e[6]==='p'&&x.pc&&(x.k==='now'||e[1]==='newday'))r.querySelector('.pc').insertAdjacentHTML('beforeend',' · <b class="pdheard">נועם שמע ✓</b>');   /* #617 */
     if(d===today()&&e[6]==='p'&&x.pc&&x.k!=='now'&&x.k!=='new'&&e[0]>=lastReal&&!cmds().some(c=>c.k==='undo'&&c.a===x.pc)){const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(x.pc);P.refresh();};r.appendChild(b);}});
-  pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);L.appendChild(r);});}
+  pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));if(c.k!=='now'){/* #3157: a waiting skip keeps only the chip in the now row */const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);}L.appendChild(r);});}
 /* #1729 the typing level he played that day and its accuracy (no play numbers beyond the level and the accuracy shown to the parent) */
 function typSec(box,d,sec){const ty=(T.S().typ||{}).days||{},x=ty[d];if(!x)return;sec(box,'הקלדה',`<div class="prow"><span class="pn">שלב ${x.l} מתוך ${T.TYPE.COURSE.length}</span><span class="pc">דיוק ${x.a}%</span></div>`);}
 /* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */

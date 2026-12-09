@@ -130,6 +130,11 @@ def test_retention_400_days():
         GS.update_store(h, [], T0)
         assert [json.loads(l)["sid"] for l in (folder / "sessions.jsonl").read_text().splitlines()] == ["new"]
 
+def test_arcade_leave_is_not_a_mission_left():   # #3122
+    d = Day("arc").add("scr", s="sHome").add("mis", m="m1").add("mleft", m="arc-mole", sec=9, why="back").add("mleft", m="m1", why="back").end(200)
+    x = rows_of(d)["sessions"][0]
+    assert x["mis_left"] == 1, x["mis_left"]
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()

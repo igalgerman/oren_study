@@ -45,6 +45,7 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
   await p.goto(L.URL); await L.noCoach(p);
   await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; });
+  await p.evaluate(() => { window.__evs = []; const O = window.OREN, t0 = O.track; O.track = function (k, d) { if (k === 'cgame') window.__evs.push(Object.assign({}, d)); return t0 && t0.apply(this, arguments); }; }); // #3131
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);
 
   // ---- B1. the hub shows the checkers tile and it starts the tutorial ----
@@ -103,10 +104,18 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   const blk = await p.evaluate(() => { const c = window.CHECKERS.cur; c.tapSq(5 * 6); return { t: document.querySelector('#sTal .cksay').textContent, T: window.CHECKERS.TEXT }; });
   ok('game: tapping a blocked man on the first turn does not say a jump is a must', blk.t !== blk.T.must && blk.t === blk.T.blocked, blk.t);
   ok('game: that tap counts no error', await p.evaluate(() => window.CHECKERS.cur.errs() === 0));
+  // #3131 the game opened above and was left for the tutorial: one start and one leave, no end; the done mark is not written
+  await L.sleep(800);
+  const ev1 = await p.evaluate(() => window.__evs.slice());
+  ok('a checkers game left before its end logs a start and a leave per game left (the open one has none), no end', ev1.filter(e => e.md === 'checkers' && e.a === 'start').length >= 1 && ev1.filter(e => e.a === 'leave').length >= 1 && ev1.filter(e => e.a === 'leave').length === ev1.filter(e => e.a === 'start').length - 1 && ev1.every(e => e.a !== 'end'), JSON.stringify(ev1));
+  ok('leaving a game early does not write the done mark', await p.evaluate(() => !(window.TAL.S().ck && window.TAL.S().ck.done)));
+  await p.evaluate(() => { window.__evs.length = 0; });
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, 'demo'); window.CHECKERS.run(() => {}, 'cap2'); window.CHECKERS.cur.tapSq(window.CHECKERS.cur.jumper); window.CHECKERS.cur.tapSq(window.CHECKERS.cur.landing); }); await L.sleep(700);
   // ---- B5. the game: play to the end with legal moves; the result card shows ----
   let guard = 0; while (guard++ < 150 && !(await ovOpen())) { await p.evaluate(() => window.CHECKERS.solve()); await L.sleep(60); }
   ok('the small game ends with the result card (win, loss or the move limit)', await ovOpen(), 'moves tried ' + guard);
+  const ev2 = await p.evaluate(() => window.__evs.slice()), g2 = ev2.filter(e => e.md === 'checkers');
+  ok('a played checkers game logs one start and one end (result, moves, seconds), ids and numbers only', g2.filter(e => e.a === 'start').length === 1 && g2.filter(e => e.a === 'end').length === 1 && /^(win|lose)$/.test((g2.find(e => e.a === 'end') || {}).res) && (g2.find(e => e.a === 'end') || {}).mv > 0 && typeof (g2.find(e => e.a === 'end') || {}).sec === 'number' && !/[֐-׿]/.test(JSON.stringify(ev2)), JSON.stringify(ev2));
   ok('after the game the tutorial is marked done in the save', await p.evaluate(() => !!(window.TAL.S().ck && window.TAL.S().ck.done)));
   ok('no page errors', errs.length === 0, errs.join('|'));
   await b.close();

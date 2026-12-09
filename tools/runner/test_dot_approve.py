@@ -159,7 +159,6 @@ ops2 = []; assert DR2.request("q-dr101", "A", "Merge PR 123?", "pr-123-abc", pos
 import dot_request as DR3
 PR_ACT = "merge PR 2197 head abc1234"
 KINDS = {      # kind -> (expect kwargs, the exact action a code is for, the words the owner types)
-    "merge_ok": (dict(ref="pr-2197-abc1234", action=PR_ACT), PR_ACT),
     "keep_question": (dict(options=["use the small button", "keep the big button"]), "answer q-kind-keep_question option 2: keep the big button"),
     "design_override": (dict(action="override notice d-12: use option B, opens a new issue"), "override notice d-12: use option B, opens a new issue"),
     "parent_action": (dict(action="pause_today"), "pause_today"),      # #2330
@@ -219,10 +218,9 @@ rc = PA.dot_run(req2("q-pa-002", "resume_today"), st, "2000-01-01", now[0], br.a
 br, out, H = mkc(); st = pa_state(); assert br.approvals.expect("q-pa-003", "A", kind="parent_action", action="pause_today"); now[0] += 31 * 60
 rc = PA.dot_run(req2("q-pa-003", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["status"] == "expired" and st["set"]["lim"]["today"]["min"] == 30, rc
 # the console card + queued op carry the kind; a plain kind must be class A and a merge-OK needs its PR head
-ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "ok" and not ops3 and cards3 == ["dot-pr-2197-abc1234"], "#3114 merge card: console card only, nothing queued to the Dot"
+ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "refused" and not ops3 and not cards3, "#3125 the dead merge_ok route is gone: refused like any unknown kind, no card"
 assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[0]["options"] == ["a", "b"]
 assert DR3.request("q-dr302", "B", "x", kind="merge_ok") == "refused" and DR3.request("q-dr303", "A", "x", kind="nonsense") == "refused", "plain kind is class A; unknown kind refused"
-br, out, H = mkc(); assert not br.approvals.expect("q-nohead", "A", action=PR_ACT, kind="merge_ok") and code_of(out) is None and refused(H, "no PR head"), "merge_ok without its PR head: no code"
 br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-kind", "cls": "A", "kind": "keep_question", "options": ["yes please", "no thanks"], "text": "t"}) == "queued"
 assert code_for(out, "answer q-op-kind option 1: yes please") and code_for(out, "answer q-op-kind option 2: no thanks"), "the inspector's op carries kind and options"
 # KEEP question: one code per option; the first used counts, the other options' codes die with the question
@@ -232,7 +230,7 @@ br.handle(line(c1, "yes, answer q-keep-2 option 2: big")); assert not counted(ou
 br.handle(line(c2, "yes, answer q-keep-2 option 2: big", ts="9.2")); assert len(counted(out)) == 1 and "Approved action: answer q-keep-2 option 2: big" in counted(out)[0][1]
 br.handle(line(c1, "yes, answer q-keep-2 option 1: small", ts="9.3")); assert len(counted(out)) == 1 and refused(H, "closed"), "a second option never counts"
 assert not br.approvals.expect("q-keep-3", "A", kind="keep_question", options=["a"] * 5) and not br.approvals.expect("q-keep-4", "A", kind="keep_question", options=['say "hi"', "b"]) and not br.approvals.expect("q-keep-5", "A", kind="keep_question", options=["token xoxb-123456789012-abcdefghijkl", "b"]), "bad options refused"
-assert not br.approvals.expect("q-keep-6", "A", kind="merge_ok", ref="r6", options=["a", "b"]), "options only for a keep_question"
+assert not br.approvals.expect("q-keep-6", "A", kind="design_override", ref="r6", options=["a", "b"]), "options only for a keep_question"
 # #2918 a plain relayed yes to a question with several options names no option: refused, ONE line to the inspector; the code route still works; one option still counts
 br, out, H = mkc(); assert br.approvals.expect("q-multi-1", "A", kind="keep_question", options=["small", "big"]); n0 = len(out.sent)
 br.handle(msg('ROY APPROVE q-multi-1 "yes"', ts="9.1")); assert not counted(out), "#2918 a plain yes to several options does not count"
@@ -251,7 +249,7 @@ for n in (2, 3):      # no options key and several codes
     assert not counted(out) and br.approvals.s["q-old-multi"]["state"] == "waiting", f"#3018 no options key and {n} codes: a plain yes does not count"
     assert any(e["action"] == "dot_approve" and e["result"] == "refused" for e in audit(H)) and any("DOES NOT COUNT" in x[1] and "q-old-multi" in x[1] for x in out.sent), "#3018 audited, the inspector is told"
 br, out, H = mkc(); old_rec(br, "q-old-multi", "", codes=2); plain(br, "q-old-multi"); assert not counted(out), "#3018 no options key and 2 codes, any kind: refused"
-br, out, H = mkc(); old_rec(br, "q-old-one", "merge_ok", codes=1); plain(br, "q-old-one"); assert len(counted(out)) == 1, "#3018 an old single-action record (no key, one code) still counts"
+br, out, H = mkc(); old_rec(br, "q-old-one", "design_override", codes=1); plain(br, "q-old-one"); assert len(counted(out)) == 1, "#3018 an old single-action record (no key, one code) still counts"
 br, out, H = mkc(); old_rec(br, "q-old-none"); plain(br, "q-old-none"); assert len(counted(out)) == 1, "#3018 an old plain question (no key, no codes, not keep_question) still counts as today"
 br, out, H = mkc(); old_rec(br, "q-old-keep0", "keep_question"); plain(br, "q-old-keep0"); assert not counted(out), "#3018 a keep_question with no options key never counts a plain yes, codes never issued"
 br, out, H = mkc(); old_rec(br, "q-old-keep1", "keep_question", codes=1); plain(br, "q-old-keep1"); assert not counted(out), "#3018 a keep_question with no options key never counts a plain yes, even with one code"
@@ -278,7 +276,7 @@ src2 = (HERE / "dot_approve.py").read_text(encoding="utf-8"); assert "import own
 def walk():
     br, out, H = mkc(); L = []
     def say(who, t): L.append(f"{who}: {t}")
-    br.approvals.expect("q-walk-merge", "A", text="Merge PR 2197 (owner-merge)? Recommended: yes. It only changes a test.", ref="pr-2197-abc1234", action=PR_ACT, kind="merge_ok")
+    br.approvals.expect("q-walk-merge", "A", text="Override notice? Recommended: yes. It only changes a test.", ref="pr-2197-abc1234", action=PR_ACT, kind="design_override")
     say("FACTORY -> private owner channel", owner_posts(out)[-1].replace("\n", " | "))
     cm = code_for(out, PR_ACT); say("OWNER -> dot chat", f"{cm} yes, {PR_ACT}"); br.handle(line(cm, f"yes, {PR_ACT}"))
     say("BRIDGE -> inspector", counted(out)[-1][1].split("\n")[-1][:230])

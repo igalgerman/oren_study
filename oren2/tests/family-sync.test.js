@@ -1,10 +1,10 @@
 // Website mode: every device shares one fixed family save (no codes or links) through a fake /api/save server; an old per-device family id is merged in once.
 const L = require('./lib');
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let XC=false,puts=0,oks=0,FAILN=0,FAILST=500,FAILB='{}';const DIAGS=[];
+const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let HOLD=0,HQ=[],XC=false,puts=0,oks=0,FAILN=0,FAILST=500,FAILB='{}';const DIAGS=[];
 const srv=http.createServer(async(q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
   if(m){if(q.method==='GET'){const v=KV.get(m[1]);const go=()=>{r.writeHead(v?200:404,{'content-type':'application/json'});r.end(v||'{}');};if(XC)setTimeout(go,300);else go();return;}
-    if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{const land=()=>{puts++;if(FAILN>0){FAILN--;r.writeHead(FAILST,{'content-type':'application/json'});return r.end(FAILB);}oks++;KV.set(m[1],b);r.end('{"ok":true}');};if(XC&&b.includes('"xk":"late"'))setTimeout(land,1200);else land();});return;}}
+    if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{const land=()=>{if(HOLD){HQ.push(()=>land2());return;}land2();};const land2=()=>{puts++;if(FAILN>0){FAILN--;r.writeHead(FAILST,{'content-type':'application/json'});return r.end(FAILB);}oks++;KV.set(m[1],b);r.end('{"ok":true}');};if(XC&&b.includes('"daily":61'))setTimeout(land,1200);else land();});return;}}
   if(q.url==='/api/diag'&&q.method==='POST'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{DIAGS.push(JSON.parse(b));r.end('{"ok":true}');});return;}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);const BASE=()=>'http://localhost:'+srv.address().port;
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
@@ -17,7 +17,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  const fid=await A.evaluate(()=>window.OREN.family);ok('device A uses the one fixed family save',fid===FIX,fid);ok('saved to server',KV.has(fid));
  await A.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.mixIntro=1;O.save.mix={c:3,s:2};O.save.gems=33;O.save.s['add-0-0']=3;T.S().prof={an:'owl',col:'#4fae4f',love:'music'};O.persist();});await sleep(2500);
  // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins; the page's own re-check famVerify is off in tests)
- const quiet=async()=>{let p=puts,t=Date.now();for(let i=0;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}};
+ const quiet=async()=>{let p=puts,t=Date.now();let i=0;for(;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}if(i>=200)console.log('quiet(): gave up after the 20 s cap, uploads still running (puts='+puts+')');};
  // device B (parent's phone, empty storage) just opens the site
  const B=await (await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage();await B.addInitScript(init);B.on('pageerror',e=>errs.push('B '+e.message));
  await B.goto(BASE()+'/');await B.waitForFunction(()=>window.OREN&&window.OREN.family&&window.OREN.save.gems===33,null,{timeout:20000}).catch(()=>{});await sleep(300);
@@ -30,7 +30,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  await B.evaluate(()=>{window.TAL.parentPanel('time');});await sleep(200);await B.evaluate(()=>document.querySelectorAll('#sPar details').forEach(d=>d.open=true));await B.locator('#sPar .psec',{hasText:'הגבלה קבועה'}).locator('.pchip',{hasText:/^45$/}).click();await sleep(2500);await quiet();
  // meanwhile A keeps playing (newer saves)
  await A.evaluate(()=>{const O=window.OREN;O.save.gems=40;O.persist();});await sleep(2500);
- await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+ await A.evaluate(()=>window.OREN.famPull());await sleep(800);for(let i=0;i<5&&!(await A.evaluate(()=>(window.TAL.S().set.lim||{}).daily===45));i++){/* #3113 under parallel load the pull can land late: pull again */await A.evaluate(()=>window.OREN.famPull());await sleep(800);}
  const ra=await A.evaluate(()=>({lim:(window.TAL.S().set.lim||{}).daily,pw:!!window.TAL.S().set.pw,g:window.OREN.save.gems}));
  ok('parent change on B reaches A and is not overwritten by A playing',ra.lim===45&&ra.pw&&ra.g===40,JSON.stringify(ra));
  await B.evaluate(()=>window.OREN.famPull());await sleep(800);ok('B sees A latest gems',await B.evaluate(()=>window.OREN.save.gems)===40);
@@ -170,7 +170,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [A,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});}
   for(const pg of [A,B])await pg.evaluate(()=>{window.__famVerify=1500;});// only this check needs the re-check after an upload (the others reset setT by hand)
   XC=true;
-  await A.evaluate(()=>{window.OREN.save.xk='late';window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:61});window.OREN.persist();window.OREN.save.setT=9e12+1;});
+  await A.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:61});window.OREN.persist();window.OREN.save.setT=9e12+1;});
   await sleep(30);
   await B.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:62});window.OREN.persist();window.OREN.save.setT=9e12+2;});
   await quiet();XC=false;
@@ -186,4 +186,17 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   await A.evaluate(()=>window.OREN.famPull());await B.evaluate(()=>window.OREN.famPull());await sleep(800);
   const fin=[kv().mix,await A.evaluate(()=>window.OREN.save.mix),await B.evaluate(()=>window.OREN.save.mix)].map(x=>JSON.stringify(x));
   ok('#1325 A/B: a stale upload from B does not pull the story back (family copy, A and B stay at the further position)',fin.every(x=>x==='{"c":6,"s":3}'),fin.join(' | '));}
+ // #3141 two devices upload at the same moment, no quiet() and the page's own re-check (famVerify) ON: the older upload lands last, the newer change per field still wins
+ {const kv=()=>JSON.parse(KV.get(fid)||'{}');await quiet();
+  const on=pg=>pg.evaluate(()=>{window.__famVerify=300;});await on(A);await on(B);
+  await A.evaluate(()=>window.OREN.famPull());await B.evaluate(()=>window.OREN.famPull());await sleep(800);await quiet();
+  {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [A,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});}// the #1433 block above left a far-future setT
+  HOLD=2;HQ=[];
+  await Promise.all([A.evaluate(()=>{window.OREN.save.gems=(window.OREN.save.gems|0)+101;window.OREN.persist();}),B.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:73});window.OREN.persist();})]);
+  for(let i=0;i<100&&HQ.length<2;i++)await sleep(100);
+  const two=HQ.length>=2;const q=HQ.splice(0);HOLD=0;for(const f of q.reverse())f();// the upload that arrived first lands last
+  for(let i=0;i<60;i++){await sleep(250);const o=kv();if(o.set&&o.set.lim&&o.set.lim.daily===73&&o.gems>=134)break;}
+  const o=kv(),gA=await A.evaluate(()=>window.OREN.save.gems);
+  ok('#3141 two uploads started together: both were held, then landed in crossed order',two);
+  ok('#3141 crossing uploads: the newer change of each field survives in the family copy (gems and parent limit)',o.gems===gA&&gA>=134&&o.set.lim.daily===73,JSON.stringify([o.gems,gA,o.set&&o.set.lim]));}
  await b.close();srv.close();L.finish('family-sync',res);})();
