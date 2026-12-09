@@ -52,7 +52,7 @@ class DotInbox:
         thr = f", in thread {B._ts(ev['thread_ts'])}" if ev.get("thread_ts") and ev.get("thread_ts") != ts else ""
         where = f"channel {B._id(ch)}, ts {B._ts(ts)}{thr}"
         msg = header_for(text) + f"> (from the dot, {where}{'; a secret in the text was redacted' if red else ''})\n" + B.quote(body)
-        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text or red, "alarmed": False, "idea": header_for(text) is HEADER and "?" not in text and not red, "filed": None, "idea_alarmed": False, "msg": msg}
+        rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text or red, "alarmed": False, "idea": header_for(text) is HEADER and not red, "filed": None, "idea_alarmed": False, "msg": msg}
         for k in list(self.items)[:-KEEP]: del self.items[k]
         self._send(rec); br.note_thread(ch, ts); return True
     def _send(self, rec):
@@ -62,11 +62,25 @@ class DotInbox:
         r = self.items.get(f"{B._id(channel)}:{B._ts(thread)}")
         if not r: return False
         if r.get("idea") and not r.get("filed") and text:           # #3203 the reply files the idea: an issue ID or a one-line reason
-            m, w = ISSUE_RE.findall(text), REASON_RE.search(text)
-            if m: r["filed"] = "#" + m[-1]      # the last #n: an earlier rule citation does not count
+            m, w = [n for n in ISSUE_RE.findall(text) if self._linked(r, int(n))], REASON_RE.search(text)
+            if m: r["filed"] = "#" + m[-1]      # only an issue filed for THIS idea counts: an unrelated cited #n never clears the alarm
             elif w: r["filed"] = "no issue: " + w.group(1).strip().splitlines()[0][:200]
         if r["closed"]: return False
         r["closed"] = True; self.br.save(); return True
+    def _linked(self, r, n):
+        """#3203 issue n was filed for THIS idea: the request id it was made from is in the idea's message (intake_trace), or its body names the idea's channel and ts."""
+        try:
+            import intake_trace as IT
+            for rid, t in IT.load(getattr(self.br, "intake_home", None)).items():
+                if t.get("issue") == n and rid and rid in r["msg"]: return True
+        except Exception: pass
+        try:
+            import ghcache
+            c = ghcache.load()
+            for i in (c.get("open") or []) + (c.get("closed") or []):
+                if i.get("number") == n and r["ts"] in (i.get("body") or "") and r["channel"] in (i.get("body") or ""): return True
+        except Exception: pass
+        return False
     def report(self):
         """#3203 the inbox report: one line per relayed idea, issue ID or reason (or open); channel and ts only, never the text."""
         return [f"idea {r['channel']} {r['ts']}: {r.get('filed') or 'NOT FILED yet'}" for r in self.items.values() if r.get("idea")]
