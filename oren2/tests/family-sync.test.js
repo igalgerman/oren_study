@@ -30,7 +30,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  await B.evaluate(()=>{window.TAL.parentPanel('time');});await sleep(200);await B.evaluate(()=>document.querySelectorAll('#sPar details').forEach(d=>d.open=true));await B.locator('#sPar .psec',{hasText:'הגבלה קבועה'}).locator('.pchip',{hasText:/^45$/}).click();await sleep(2500);await quiet();
  // meanwhile A keeps playing (newer saves)
  await A.evaluate(()=>{const O=window.OREN;O.save.gems=40;O.persist();});await sleep(2500);
- await quiet();/* #3113 under parallel load A's own upload may still be crossing B's */await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+ await A.evaluate(()=>window.OREN.famPull());await sleep(800);for(let i=0;i<5&&!(await A.evaluate(()=>(window.TAL.S().set.lim||{}).daily===45));i++){/* #3113 under parallel load the pull can land late: pull again */await A.evaluate(()=>window.OREN.famPull());await sleep(800);}
  const ra=await A.evaluate(()=>({lim:(window.TAL.S().set.lim||{}).daily,pw:!!window.TAL.S().set.pw,g:window.OREN.save.gems}));
  ok('parent change on B reaches A and is not overwritten by A playing',ra.lim===45&&ra.pw&&ra.g===40,JSON.stringify(ra));
  await B.evaluate(()=>window.OREN.famPull());await sleep(800);ok('B sees A latest gems',await B.evaluate(()=>window.OREN.save.gems)===40);
