@@ -31,11 +31,13 @@ if ODD:
     J.append(source="runner", event="odd_big_task", task=10**13, ts=NOW - 400, runs=TMP)
     JE.incident_open(TMP, "odd-1", "\U0001F512" * 30, "alerts", "\U0001F512" * 30, NOW - 3000)
     JE.incident_resolve(TMP, "odd-1", "\U0001F512" * 60, NOW - 1000)
+FLOAT = len(sys.argv) > 2 and sys.argv[2] == "float"        # #2910: the real journal stamps float seconds (time.time()); the oldest routine event becomes store.routine_from
+if FLOAT: J.append(source="runner", event="float_ts", ts=NOW - 20000.123456, runs=TMP)
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},
         {"n": 14, "title": "No speed yet", "state": "ready", "prio": "P3", "blockers": []}]
 if ASTRAL: rows[0]["title"] = "\U0001F512" * 80
 model = {"rows": rows, "plan": {"10": [NOW + 1800, NOW + 2700], "11": [NOW + 7200, NOW + 9000], "12": [NOW + 14400, NOW + 18000], "14": "no speed measured yet"}}
-s = JV.build(TMP, NOW, model, NOW - 120, {"retro_hour": 23, "override": None, "frozen": False})
+s = JV.build(TMP, NOW + (0.5 if FLOAT else 0), model, NOW - 120, {"retro_hour": 23, "override": None, "frozen": False})
 print(json.dumps(JV.payload("o/r", s)["state"], ensure_ascii=False))

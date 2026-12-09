@@ -32,7 +32,7 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
       tap(); tap(); tap(); tap(); tap();                         // five taps: only three steps exist
       out.noBoard = !document.querySelector('#sTal .czb'); out.look1 = (window.__said[0] || '');
       out.said = window.__said.length; out.dup = window.__said.length !== new Set(window.__said).size;
-      out.ev = window.__evs.map(e => e.k + e.n).join(','); out.evKeys = window.__evs.every(e => Object.keys(e).every(k => /^(k|n|sec|po|md|ls)$/.test(k)));
+      out.ev = window.__evs.map(e => e.hk + e.n).join(','); out.evKeys = window.__evs.every(e => Object.keys(e).every(k => /^(hk|n|sec|po|md|ls)$/.test(k)));
       return out; });
     if (r.steps.join() !== '1,2,3,3,3') return 'help has ' + r.steps.join('/') + ' taps instead of 3 steps';
     if (r.lit[0] || r.lit[1]) return 'step 1 or 2 already shows the answer';
