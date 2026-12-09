@@ -717,8 +717,8 @@ def merge_ok_labels(labels):
     import merge_ok; return merge_ok.owner_labels(labels)
 
 def pr_issues(body):
-    """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs #n (a batch PR names several), in order."""
-    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
+    """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs/Part of #n (#3060) (a batch PR names several), in order."""
+    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
 def gate_refusal(body, check):
     """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). An owner-gated issue whose gate is CLOSED, or an
