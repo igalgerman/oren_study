@@ -86,7 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write           # #3116: disablePullRequestAutoMerge (the sweep below) needs contents: write AND pull-requests: write on the job's own token; this job checks out main only and runs main's code, no PR code
       pull-requests: write      # #2972: the disarm sweep below uses the job's own token
     steps:
       - uses: actions/checkout@v4
@@ -101,20 +101,18 @@ jobs:
           w=$(python3 -c "import tomllib;print(tomllib.load(open('tools/runner/config.toml','rb')).get('merge_where','pc'))")
           echo "merge_where=$w"
           [ "$w" = actions ] && echo "actions=true" >> "$GITHUB_OUTPUT" || echo "actions=false" >> "$GITHUB_OUTPUT"
+      - name: Disarm armed auto-merge whose head the guard refuses (any merge_where)
+        # #2972: runs in pc mode too (the 'Merge what is ready' step does not): an arming made for an older head must not merge a head that moved. #3093: a failed disarm raises the orchestrator alarm and prints ::warning::; the run stays green (a red run made the watchdog open a main-red P0 with no broken code). #3116: the job's own token (contents + pull-requests: write), no secret.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNNER_RUNS: ${{ runner.temp }}/runs
+        run: python3 tools/runner/merge.py --sweep
       - id: app
-        continue-on-error: true      # #3093: no secrets (pc mode) = no App token; the sweep then uses the job token
+        if: steps.where.outputs.actions == 'true'
         uses: actions/create-github-app-token@v1.11.0
         with:
           app-id: ${{ secrets.MERGE_APP_ID }}
           private-key: ${{ secrets.MERGE_APP_KEY }}
-      - name: Disarm armed auto-merge whose head the guard refuses (any merge_where)
-        # #2972: runs in pc mode too (the 'Merge what is ready' step does not): an arming made for an older head must not merge a head that moved. #3093: a failed disarm raises the orchestrator alarm and prints ::warning::; the run stays green (a red run made the watchdog open a main-red P0 with no broken code).
-        env:
-          # #3093 cause (run log 13:11 UTC, runs 48309429260 / 48308145047, step `merge.py --sweep` with GITHUB_TOKEN `PullRequests: write`): `GraphQL: Resource not accessible by integration (disablePullRequestAutoMerge)`.
-          # The job token has the permission but GitHub refuses that mutation for it on a PR whose auto-merge another actor armed (here the owner login / ccr route). The App token (the one that merges) is used first.
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          RUNNER_RUNS: ${{ runner.temp }}/runs
-        run: python3 tools/runner/merge.py --sweep
       - name: Merge what is ready
         if: steps.where.outputs.actions == 'true'
         env:

@@ -118,6 +118,8 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   const cp = await p.evaluate(() => { const d = document.querySelector('#sTal .m2drum'); const r = d.getBoundingClientRect(); return { drum: !!d, w: r.width, said: window.OREN.sayNow, n: window.MUSIC2.cur.on.length }; });
   ok('#615 copy the rhythm: a big drum, 2-3 claps at level 1, one instruction', cp.drum && cp.w >= 110 && cp.n >= 2 && cp.n <= 3 && !!cp.said, JSON.stringify(cp));
   await shot('play-copy');
+  const cpBtn = await p.evaluate(() => { const b = document.querySelector('#sTal .tqc .hintbtn'); const svg = x => ((x.match(/<path d="[^"]*"/) || [''])[0]); const i = b ? svg(b.innerHTML) : null; return { redo: !!b && i === svg(window.OREN.ICON.redo), say: !!b && i === svg(window.OREN.ICON.say), n: document.querySelectorAll('#sTal .tqc .hintbtn').length }; });
+  ok('#3054 copy the rhythm: the replay button is a redo button, so the card has one speaker (the read-aloud) only', cpBtn.redo && !cpBtn.say, JSON.stringify(cpBtn));
   const waitTap = () => p.waitForFunction(() => window.MUSIC2.cur && window.MUSIC2.cur.phase === 'tap', null, { timeout: 5000 });
   await waitTap();
   // tapped right (relative timing, any start) -> excellent; taps sent with their own times through the drum's hook
