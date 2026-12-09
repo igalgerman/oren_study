@@ -70,6 +70,14 @@ const { chromium } = require('playwright');
     return /מְצֻיָּן/.test(fb) ? true : 'a clean trace did not pass first time: ' + fb;
   });
   res.push(W.walkLine('#3132 each letter traced along its own path passes first time', w6));
+  // #3132 Acceptance 2b: a lifted pen after one short stroke is not judged at once (feedback stays empty, the stroke stays)
+  const w7 = await W.walkScreens(idx, i => open(i), async () => {
+    const g = await p.evaluate(() => window.__wr.guide());
+    await p.evaluate(g => window.__wr.stroke(g.slice(0, 2)), g);
+    const r = await p.evaluate(() => ({ fb: window.__wr.fb(), s: window.__wr.strokes() }));
+    return r.fb === '' && r.s === 1 ? true : 'short stroke judged at once: ' + r.fb;
+  });
+  res.push(W.walkLine('#3132 one short stroke is not judged at once', w7));
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('trace', res);
