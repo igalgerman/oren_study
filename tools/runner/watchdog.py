@@ -865,7 +865,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
     done, started = finish
     if started and done / started < 0.5:
         out.append(("finish", f"runner finished on its own only {done} of {started} issues in 24 h ({100 * done / started:.0f}%, goal 80%)"))
-    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)   # #2329: a run past its PR open holds no lane
+    import lane_count; running = len(lane_count.working(issues, lambda n: n in off))   # #2329: a run past its PR open holds no lane; #3062: the one lane definition
     if free_since is not None and now - free_since >= FREE_MIN * 60:
         out.append(("free", f"{max_parallel - running} lane(s) free for {int((now - free_since) / 60)} min while work is ready"))
     for p in prs:
@@ -923,8 +923,8 @@ def alarms_once(now=None):
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
-    off = {i["number"] for i in issues if "in-progress" in i["labels"] and R.off_lane(i["number"])}   # #2329: lanes count runs, not PRs waiting
-    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)
+    import lane_count; off = {n for n in lane_count.working(issues) if R.off_lane(n)}   # #2329: lanes count runs, not PRs waiting
+    running = len(lane_count.working(issues, lambda n: n in off))      # #3062: the one lane definition
     free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes(), off=off))
     record_idle(now, running, R.total_lanes(), R.ready_count(issues))
     if not free: _alarm["free_since"] = None
@@ -1975,7 +1975,7 @@ def live_idle_full():
         c = ghcache.load()
         if not c: return None
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
-        busy = sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+        import lane_count; busy = len(lane_count.working(issues))      # #3062: the one lane definition
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
         return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"])}
@@ -2183,7 +2183,7 @@ def progress_alarm_tick():
     c = ghcache.load()
     if not c: return
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
-    ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+    ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
             owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
 
