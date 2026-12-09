@@ -5,7 +5,7 @@ Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA a
   C  repo code: label `owner-order` + pack/core; goes to the FRONT of the runner queue (runner.queue_key), takes the next free lane, no batch.
      The normal Opus review and tester stay; no merge without them.
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
-Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h -> orchestrator + inspector, once per order.
+Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
 Pure functions; the watchdog tick (watchdog.owner_order_tick) reads the gh cache and sends. Never goes to the owner (CLAUDE.md 'Owner load')."""
 import calendar, json, re, time
 
@@ -124,20 +124,78 @@ def save_state(st, path):
     try: open(path, "w", encoding="utf-8", newline="\n").write(json.dumps(st))
     except OSError: pass
 
-def alarm_text(n, minutes):
-    return f"OWNER ORDER #{n} has been open {minutes} min (over 2 h): check where it is stuck and unblock it. Not for the owner."
+# ---------- #3237: the real state of an open order ----------
+def _blockers(body):
+    out = []
+    for line in (body or "").splitlines():
+        if line.lstrip(" \t-*>").lower().startswith("blocked by"): out += [int(x) for x in re.findall(r"#(\d+)", line)]
+    return out
 
-def alarm_tick(os_, now, st, send):
-    """send(who, text) -> tells orchestrator and inspector ONCE per order (st['sent'] = {issue: [who, ...]} is the proof; a failed send is retried only for the one that failed).
-    Returns the issue numbers for which at least one new message went out. `st` is changed in place (the caller saves it)."""
+def _prs_of(cache, n):
+    return [p for p in (cache.get("prs") or []) + ((cache.get("game") or {}).get("prs") or []) if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)(fixes|closes|resolves)\s+\S*#{n}\b", p.get("body") or "")]
+
+def _fresh(iso_s, now, after_s): return bool(_iso(iso_s)) and now - _iso(iso_s) <= after_s
+
+def _moving(cache, i, now, after_s):
+    """A live run (in-progress and touched lately) or a PR moved within 2 h."""
+    n = i.get("number")
+    if "in-progress" in _names(i) and _fresh(i.get("updatedAt"), now, after_s): return True
+    return any(p.get("state") == "OPEN" and _fresh(p.get("updatedAt"), now, after_s) for p in _prs_of(cache, n))
+
+OWNER_WAIT = {"ready-for-human", "owner-merge"}     # same set as mission.OWNER_WAIT
+_TRACKER = re.compile(r"\b(tracker|epic)\b", re.I)
+
+def is_tracker(i):
+    """An issue that stays open by design: 'tracker' / 'epic' as a whole word anywhere in the title (e.g. #3175 'Quest mapping tracker: ...'), or a label `tracker` / `epic`."""
+    return bool(_TRACKER.search(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
+
+def _state(cache, i, now, after_s):
+    """-> (state word, quiet): quiet = a normal wait, no alarm."""
+    n, L = i["number"], _names(i)
+    if is_tracker(i): return "tracker", True
+    prs = _prs_of(cache, n)
+    if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs): return "merged", True
+    if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
+    byn = {x["number"]: x for x in cache.get("open") or []}
+    ch = [b for b in _blockers(i.get("body")) if b in byn]
+    if ch: return f"chained behind #{ch[0]}", any(_moving(cache, byn[b], now, after_s) for b in ch)
+    if _moving(cache, i, now, after_s): return ("running" if "in-progress" in L else "in review"), True
+    if any(p.get("state") == "OPEN" for p in prs): return "in review", False
+    return "stuck", False
+
+def _open(cache):
+    return [i for i in cache.get("open") or [] if is_order(_names(i)) and i.get("number") is not None and _iso(i.get("createdAt"))]
+
+def states(cache, now, after_s=ALARM_S):
+    """{issue: state word} of the open orders: running, in review, owner card, chained behind #n, tracker, merged, stuck."""
+    return {i["number"]: _state(cache, i, now, after_s)[0] for i in _open(cache)}
+
+def reportable(cache, now, after_s=ALARM_S):
+    """{issue: state word} of the open orders older than 2 h that are NOT in a normal wait."""
+    out = {}
+    for i in sorted(_open(cache), key=lambda i: _iso(i["createdAt"])):
+        if now - _iso(i["createdAt"]) <= after_s: continue
+        w, quiet = _state(cache, i, now, after_s)
+        if not quiet: out[i["number"]] = w
+    return out
+
+def alarm_batch(items):
+    """ONE line for a sweep: items = [(issue, state)]."""
+    lst = ", ".join(f"#{n} {w}" if w else f"#{n}" for n, w in items)
+    return f"OWNER ORDERS open over 2 h and not in a normal wait: {lst}. Check where each is stuck and unblock it. Not for the owner."
+
+def alarm_tick(os_, now, st, send, states=None):
+    """send(who, text) -> ONE batched line per sweep to the orchestrator, once per order (st['sent'] = {issue: [who, ...]} is the proof; a failed send is retried).
+    `states` = reportable() {issue: state}: only those issues are named (the others wait normally and are not marked sent); None = every overdue order.
+    Returns the issue numbers for which a new message went out. `st` is changed in place (the caller saves it)."""
     sent = st.setdefault("sent", {}); out = []
     by = {o["number"]: o for o in os_}
-    for n in overdue(os_, now):
-        got = sent.setdefault(str(n), [])
-        new = False
-        for who in RECIPIENTS:
-            if who in got: continue
-            try: send(who, alarm_text(n, round((now - by[n]["opened"]) / 60))); got.append(who); new = True
-            except Exception: continue
-        if new: out.append(n)
-    return out
+    due = [n for n in overdue(os_, now) if states is None or n in states]
+    for who in RECIPIENTS:
+        new = [n for n in due if who not in sent.get(str(n), [])]
+        if not new: continue
+        try: send(who, alarm_batch([(n, (states or {}).get(n)) for n in new]))
+        except Exception: continue
+        for n in new: sent.setdefault(str(n), []).append(who)
+        out += [n for n in new if n not in out]
+    return sorted(out)
