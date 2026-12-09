@@ -93,4 +93,17 @@ now[0] += 11; n0 = len(slack.posts); br.flush()
 old = [p for p in slack.posts[n0:] if p[1].startswith("FACTORY NOTED")]
 assert len(old) == 1 and "old-nack1" in old[0][1] and "old-nack2" in old[0][1], "the older nacks get one combined reply"
 now[0] += 11; n0 = len(slack.posts); br.flush(); assert not [p for p in slack.posts[n0:] if p[1].startswith("FACTORY NOTED")], "and not again"
+
+# 8 #3203 a relayed idea with no issue after 60 min alarms ONCE (inspector + dot channel in Slack); a reply naming #issue or NO ISSUE: files it; the report lists each
+br, hc, slack, flags = wired()
+br.handle(dot("idea from the owner: map every quest on one page", "400.1")); br.handle(dot("idea: make the lanes explain why they stuck", "400.2")); br.handle(dot("idea: a third thing nobody files", "400.3"))
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.1", "text": "FACTORY OK filed as #3300"}) in ("posted", "not-verified")
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.2", "text": "FACTORY NO NO ISSUE: duplicate of an open one"}) in ("posted", "not-verified")
+now[0] += 59 * 60; br.flush(); assert not to_inspector(hc, "RELAYED IDEA UNFILED"), "no alarm before 60 min"
+n0 = len(slack.posts); now[0] += 2 * 60; br.flush()
+al = to_inspector(hc, "RELAYED IDEA UNFILED")
+assert len(al) == 1 and "400.3" in al[0] and "400.1" not in al[0] and "400.2" not in al[0] and "third thing" not in al[0], f"one alarm names only the unfiled idea (got {al})"
+assert [p for p in slack.posts[n0:] if "RELAYED IDEA UNFILED" in p[1]], "the alarm is also posted in Slack"
+now[0] += 3600; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1, "never a second alarm"
+rep = br.inbox.report(); assert any("400.1: #3300" in l for l in rep) and any("400.2: no issue: duplicate" in l for l in rep) and any("400.3: NOT FILED" in l for l in rep), rep
 print("ok test_dot_inbox")
