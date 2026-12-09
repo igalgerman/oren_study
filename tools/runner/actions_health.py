@@ -18,13 +18,27 @@ def missing_suites(prs, has_suite, now):
     return out
 
 def startup_failures(runs):
-    return [r.get("id") for r in runs or [] if r.get("conclusion") == "startup_failure"]
+    """-> [[run id, workflow name]] of the runs that ended in startup_failure (#3177: the name says which workflow)."""
+    return [[r.get("id"), r.get("name") or "?"] for r in runs or [] if r.get("conclusion") == "startup_failure"]
 
-def alarm_text(no_suite, startup):
+def others_ran_ok(runs):
+    """#3177: True when a run of a workflow that did not fail to start succeeded in the same window (Actions itself works)."""
+    return any(r.get("conclusion") == "success" for r in runs or [])
+
+def _names(startup):
+    out = {}
+    for x in startup or []:
+        n = x[1] if isinstance(x, (list, tuple)) and len(x) > 1 else "?"
+        out[n] = out.get(n, 0) + 1
+    return ", ".join(f"{n} x{c}" for n, c in sorted(out.items()))
+
+def alarm_text(no_suite, startup, others_ok=False):
     if not no_suite and not startup: return ""
     parts = []
     if no_suite: parts.append("PR heads with no GitHub Actions check suite after 15 min: " + ", ".join(f"#{n}" for n in no_suite))
-    if startup: parts.append(f"{len(startup)} workflow run(s) ended in startup_failure")
+    if startup: parts.append(f"workflow(s) ended in startup_failure: {_names(startup)}")
+    if not no_suite and others_ok:                       # #3177: other workflows ran green: one workflow is broken, merging is not blocked
+        return "One workflow fails to start, other workflows run fine. " + "; ".join(parts) + ". Check that workflow's file and the Actions settings."
     return "GitHub Actions is not running checks, nothing can merge. " + "; ".join(parts) + ". Check GitHub status, billing and the Actions settings."
 
 def _epoch(s):
@@ -32,7 +46,7 @@ def _epoch(s):
     except Exception: return None
 
 def read(now, get):
-    """get(path) -> parsed JSON or None (repo REST API). -> (no_suite PR numbers, startup_failure run ids); unreadable -> ([], [])."""
+    """get(path) -> parsed JSON or None (repo REST API). -> (no_suite PR numbers, [[run id, workflow]] of startup_failure runs, others_ok); unreadable -> ([], [], False)."""
     try:
         prs = get("pulls?state=open&per_page=30") or []
         live = []
@@ -50,11 +64,11 @@ def read(now, get):
             return any((x.get("app") or {}).get("slug") == "github-actions" for x in s)
         runs = (get("actions/runs?per_page=20") or {}).get("workflow_runs") or []
         runs = [r for r in runs if (_epoch(r.get("created_at") or "") or 0) > now - 3600]
-        return missing_suites(prs, has_suite, now), startup_failures(runs)
-    except Exception: return [], []
+        return missing_suites(prs, has_suite, now), startup_failures(runs), others_ran_ok(runs)
+    except Exception: return [], [], False
 
-def write_state(no_suite, startup, now, runs_dir):
-    try: (runs_dir / "actions_health.json").write_text(json.dumps({"no_suite": no_suite, "startup": startup, "at": now}), encoding="utf-8")
+def write_state(no_suite, startup, now, runs_dir, others_ok=False):
+    try: (runs_dir / "actions_health.json").write_text(json.dumps({"no_suite": no_suite, "startup": startup, "others_ok": others_ok, "at": now}), encoding="utf-8")
     except OSError: pass
 
 def wait_reason(verdict, now, runs_dir):
@@ -63,5 +77,5 @@ def wait_reason(verdict, now, runs_dir):
         if verdict != "none": return ""
         d = json.loads((runs_dir / "actions_health.json").read_text(encoding="utf-8"))
         if now - d.get("at", 0) > STALE_S: return ""
-        return alarm_text(d.get("no_suite") or [], d.get("startup") or [])
+        return alarm_text(d.get("no_suite") or [], d.get("startup") or [], bool(d.get("others_ok")))
     except (OSError, ValueError): return ""
