@@ -120,6 +120,27 @@ assert O.alarm_tick(open_, T0 + 125 * M, st3, bad_send) == [] and got3 == []
 fail[0] = False
 assert O.alarm_tick(open_, T0 + 127 * M, st3, bad_send) == [1] and got3 == ["orchestrator"], "the retry reaches the orchestrator once (#2356: never the inspector)"
 assert O.alarm_tick(open_, T0 + 128 * M, st3, bad_send) == [] and got3 == ["orchestrator"]
+
+# --- #3237 states: the alarm names the real state and stays silent for a normal wait; ONE batched line per sweep ---
+H = 3600; NOW = T0 + 1000 * M
+def oi(n, labels=(OO, "pack"), body="", upd=0, closed=None):
+    d = issue(n, 0, closed, labels); d["body"] = body; d["updatedAt"] = iso(NOW - upd); return d
+def pr(n, upd, merged=False, num=None):
+    return {"number": num or 900 + n, "headRefName": f"lane/{n}", "state": "MERGED" if merged else "OPEN", "body": "", "updatedAt": iso(NOW - upd), "mergedAt": iso(NOW - upd) if merged else None}
+c3 = {"open": [oi(1, (OO, "pack", "in-progress"), upd=H // 2), oi(2, upd=5 * H), oi(3, (OO, "pack", "tracker")), oi(4, (OO, "pack", "ready-for-human")),
+               oi(5, body="Blocked by: #1"), oi(6, body="Blocked by: #2"), oi(7, upd=5 * H), oi(8, upd=5 * H), oi(9, (OO, "pack", "in-progress"), upd=5 * H)],
+      "closed": [], "prs": [pr(2, H // 2), pr(7, 5 * H), pr(8, 5 * H, merged=True)]}
+S = O.states(c3, NOW)
+assert S == {1: "running", 2: "in review", 3: "tracker", 4: "owner card", 5: "chained behind #1", 6: "chained behind #2", 7: "in review", 8: "merged", 9: "stuck"}, S
+assert O.reportable(c3, NOW) == {7: "in review", 9: "stuck"}, "only a stale PR and a dead run are reported; 6 waits behind #2 whose PR is moving"
+assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {6: "chained behind #2", 2: "stuck"}, "an idle blocker is reported"
+# one batched line per sweep, with the states; silent issues are not marked sent (they alarm later if they get stuck)
+sent3 = []; st4 = {}
+os3 = O.orders(c3)
+assert O.alarm_tick(os3, NOW, st4, lambda w, t: sent3.append(t), states=O.reportable(c3, NOW)) == [7, 9] and len(sent3) == 1, sent3
+assert "#7 in review" in sent3[0] and "#9 stuck" in sent3[0] and "#1 " not in sent3[0] and "2 h" in sent3[0], sent3
+assert O.alarm_tick(os3, NOW + M, st4, lambda w, t: sent3.append(t), states=O.reportable(c3, NOW)) == [] and len(sent3) == 1, "once"
+assert O.alarm_tick(os3, NOW, {}, lambda w, t: sent3.append(t), states={}) == [], "nothing to report = no line"
 # the watchdog runs the tick
 import watchdog
 assert callable(watchdog.owner_order_tick) and '("owner_order_tick", owner_order_tick)' in open(os.path.join(os.path.dirname(__file__), "watchdog.py"), encoding="utf-8").read(), "the watchdog runs the tick as its own step"

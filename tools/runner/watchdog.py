@@ -2271,12 +2271,13 @@ def goal_tick():
     GL.save_state(st, f)
 
 def owner_order_tick():
-    """#1860: an owner order (label owner-order) open over 2 h -> ONE message each to the orchestrator and the inspector (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
+    """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
     c = ghcache.load()
     if not c: return
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
-    done = OO.alarm_tick(OO.orders(c), time.time(), st, lambda w, t: _send_to(w, t))
+    now = time.time()
+    done = OO.alarm_tick(OO.orders(c), now, st, lambda w, t: _send_to(w, t), states=OO.reportable(c, now))
     if done: OO.save_state(st, f); log(f"owner_order_tick: alarm for {', '.join('#' + str(n) for n in done)}")
 
 def ask_ledger_tick():
