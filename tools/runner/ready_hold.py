@@ -26,9 +26,11 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None):
     R = runner or __import__("runner")
     held = owner_held(prs)
     waits = waits or (lambda n: hasattr(R, "_resume_file") and R._resume_file(n, "merge_ok_hold").exists())      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
-    out, core = {"startable": [], "owner": [], "core": []}, core_held
+    out, core = {"startable": [], "owner": [], "core": [], "guard": []}, core_held
+    refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
-        if i["number"] in held or waits(i["number"]) or OWNER_LABELS & set(i["labels"]): out["owner"].append(i["number"])
+        if refused(i["number"]): out["guard"].append(i["number"])
+        elif i["number"] in held or waits(i["number"]) or OWNER_LABELS & set(i["labels"]): out["owner"].append(i["number"])
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])

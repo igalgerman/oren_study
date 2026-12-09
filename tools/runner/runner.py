@@ -4925,6 +4925,12 @@ def guard_refused(n, now=None):
     except (OSError, ValueError): return False
     return (time.time() if now is None else now) - at < GUARD_MEMORY_S
 
+def open_uncovered_blockers(n, body):
+    """#3109: the ONE rule for 'blocked by an open issue' at every start (select's pending_nums, start_waits, run_issue): a blocker whose PR waits for the owner
+    (owner_waiting) or that the issue is already stacked on (stacked_on) does not block; the rest must be open."""
+    covered = set(owner_waiting()) | set(stacked_on(n))
+    return [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
+
 def start_waits(issue):
     """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
     a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
@@ -4935,10 +4941,10 @@ def start_waits(issue):
     if body is None:                  # #2839: the poller queue carries no body: read it live (unreadable = no blocker known, start as before)
         try: body = (issue_by_number(n) or {}).get("body")
         except (Exception, SystemExit): body = None
-    covered = set(owner_waiting()) | set(stacked_on(n))      # #3109: the same rule as select() (pending_nums): a blocker whose PR waits for the owner does not block, the issue starts stacked (#3047)
-    bl = [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
+    bl = open_uncovered_blockers(n, body)
     if not bl or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
+        if not bl and not find_pr(n): note_stack({**issue, "body": body})      # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
         return ""
     set_labels(n, remove=["in-progress"])
     txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
@@ -5542,10 +5548,10 @@ def run_issue(n):
         if not ghcache.rate_limited(str(e)): raise
         set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
         log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
-    covered = set(owner_waiting()) | set(stacked_on(n))                  # #3109: same rule as start_waits / select
-    bl = [b for b in blockers(issue.get("body")) if b not in covered and blocker_open(b)]    # #2225: the single-issue start checks Blocked by like the pass
+    bl = open_uncovered_blockers(n, issue.get("body"))    # #2225: the single-issue start checks Blocked by like the pass; #3109: same rule as start_waits
     if bl:
         log_line(f"{now()} #{n} waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker): not started, labels unchanged"); return 0
+    if not DRY and not find_pr(n): note_stack(issue)        # #3109: a hand start behind an owner-waiting blocker is stacked too (stacked_on: worker prompt + merge guard)
     if DRY:
         print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
               + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
