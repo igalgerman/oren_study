@@ -6731,12 +6731,12 @@ function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);i
   const mine=id=>dm==='math'?id==='math':dm==='tog'?/^tog:/.test(id):ACT[id]&&(String(dm).startsWith('b:')?ACT[id].b.id===dm.slice(2):domOf(id)===dm);
   let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
-  O.persist();sfx.yes(2);runStep(k);}
+  O.persist();sfx.yes(2);runStep(k,1);}
 /* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
 function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
   let at=d.done.findIndex((x,i)=>!x&&i>=(d.bs|0));if(at<0)at=d.t.length;
   const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){d.t.splice(k,1);d.done.splice(k,1);if(k<at)at--;}
-  d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at);}
+  d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at,1);}
 T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
@@ -6795,7 +6795,9 @@ function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i
   const box=h('div','tspec'+(isT?' tog':''),`<div class="tse bob">${a.e}</div><h1>${isT?a.n:'מְשִׂימָה בַּבַּיִת'}</h1><div class="lsent">${kid}</div>${isT?`<div class="tpar">להורה: ${par}</div>`:''}`);
   const row=h('div','btnrow');const b=h('button','bigbtn huge',`<span>${isT?'סִיַּמְנוּ':'סִיַּמְתִּי'} ✓</span>`);b.onclick=()=>{fin();O.celebrate();O.showMap();};row.appendChild(b);box.appendChild(row);s.appendChild(box);
   O.sayNow=T.spk(kid);O.later(D(400),()=>{if(box.isConnected)O.say(T.spk(kid));},'q');}
-function runStep(i){const d=T.dailyEnsure();const id=d.t[i];if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id);}
+/* #3127 (a step he picked himself, chosen=1, is never a refusal) math and ask:/tog:/rw: steps have no mission runner: leaving them for home within QUICK_BACK_MS counts as a quick back, too */
+let PG=null;function pathLeft(){const g=PG;PG=null;if(g&&T.quickBack(g.id,Date.now()-g.t0))O.persist();}
+function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];PG=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id);}
 function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
@@ -6934,7 +6936,7 @@ function doorsEl(){const doors=h('div','doors2');
   if(window.TAL_jump)DOORS.push(['jump','עוֹלָם הַקְּפִיצוֹת','<span style="font-size:46px;line-height:1">🌳</span>','#4fae4f',()=>window.TAL_jump(O.showMap)]);   /* #669 */
   DOORS.forEach(([k,n,ic,c,fn])=>{const b=h('button','door '+k,`<span class="dico">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.dataset.act='d:'+k;b.onclick=()=>{sfx.pop(2);fn();};doors.appendChild(b);});
   return doors;}
-window.TAL_home=function(g){const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
+window.TAL_home=function(g){pathLeft();const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
 function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */

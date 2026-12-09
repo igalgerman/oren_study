@@ -615,6 +615,15 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   await p.evaluate(()=>{window.__off=0;window.TAL_step(1);});await p.evaluate(()=>window.__bk[window.__bk.length-1]());
   const q3=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily,id=window.__ids[0];return {hidden:T.kindHidden(id),t:d.t.includes(id),pool:T.dailyPool().includes(id)};});
   ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and pool',q3.hidden&&!q3.t&&!q3.pool,JSON.stringify(q3)); }
+ { // #3127 the math step and an ask: step (no mission runner): a quick leave to home moves them to the end too (fake clock)
+  for(const first of ['math','ask:square']){
+   const r=await p.evaluate(f=>{const T=window.TAL,O=window.OREN;window.__off=0;T.S().daily={d:O.today(),t:[f,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+    window.TAL_step(0);window.__off=1000;O.showMap();return T.S().daily.t.slice();},first);
+   ok('#3127 a quick leave of the '+first+' step moves it to the end of the path',r[2]===first&&r[0]!==first,JSON.stringify(r));
+   const r2=await p.evaluate(f=>{const T=window.TAL,O=window.OREN;window.__off=0;T.S().daily={d:O.today(),t:[f,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+    window.TAL_step(0);window.__off=20000;O.showMap();return T.S().daily.t.slice();},first);
+   ok('#3127 a leave of the '+first+' step after 5+ s keeps it first',r2[0]===first,JSON.stringify(r2));
+  } }
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id=window.__ids[1];T.S().daily={d:O.today(),t:[id],done:[0],claimed:0,ch:'plan',cr:[]};window.__bk.length=0;window.TAL_step(0);window.__off=20000;});
  await p.evaluate(()=>window.__bk[0]());
  ok('#3127 a mission left after 5+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
