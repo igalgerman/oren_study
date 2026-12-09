@@ -11588,7 +11588,7 @@ function choiceTask(pr,opts,ans,after,hp={}){return (wrap,done)=>{let tries=0,lo
 let HAUTO=0;/* #2464 the help ladder of every chess lesson, 3 taps: 1 what to look at, 2 the idea, 3 the exact move (last, once). Each tap is recorded by id only (l, i, a/u) */
 const LOOK_Q='קְרָא שׁוּב אֶת הַשְּׁאֵלָה לְאַט, וְהַבֵּט הֵיטֵב בַּמָּסָךְ.';/* a screen with no board (the reviewer, #2464) */
 const LOOK_BOARD='תִּסְתַּכֵּל עַל כָּל הַלּוּחַ לְאַט. אֵילוּ כֵּלִים קְרוֹבִים זֶה לָזֶה?';
-const chessStep=(n,auto)=>ev('chint',{k:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});
+const chessStep=(n,auto)=>ev('chint',{hk:n===1?'l':n===2?'i':(auto&&HAUTO?'u':'a'),n,sec:evSec(),po:EVM.po});
 const boardHelp=(wrap,o)=>{const a=window.HELP&&HELP.button?HELP.button(wrap,{topic:'know',steps:3,head2:o.sim?HELP.BT.same:HELP.BT.idea,clue:()=>o.look||LOOK_BOARD,narrow:o.clue,answer:o.answer,onStep:chessStep}):null;if(a)a.wrong=o.wrong;return a;};
 /* the same piece on ANOTHER square of a small empty board, with every square it reaches */
 function moveSim(u,s){const b=empty();let s2=sqOf(u==='P'?'d2':'d4');if(s2===s)s2=sqOf(u==='P'?'e2':'e5');b[s2]=u;
@@ -11707,7 +11707,7 @@ function runCapture(back){lesson('chess-capture','מָה אֶפְשָׁר לֶא
 
 /* ---------- move input shared by check / mate / game: tap a piece, then a square ---------- */
 /* #2268 play events (ids and numbers only, never kid text): cshow = a position shown (po), cmove = a tap that makes (or tries) a move: ok legal or not, by k kid / a adult / f friend, pc piece, fr/to squares, po position;
-   cwrong = a wrong answer for a question (q, n); chint = a hint asked (k, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
+   cwrong = a wrong answer for a question (q, n); chint = a hint asked (hk = l|i|a|u|g, sec since the position or last move); cgame = a=start|end|leave of a game (lv level, of/ch/st = start offered/chosen/kind, dr = draw reason st|fp|ml, mt = material white minus black, res, mv kid moves, hn hints, sec). md = lesson|game|duo, ls = lesson id. */
 const EVM={md:'lesson',ls:'',po:'',t0:0};
 const ev=(k,d)=>{try{if(O.track)O.track(k,Object.assign({md:EVM.md,ls:EVM.ls},d));}catch(e){}};
 const evSec=()=>Math.max(0,Math.round((Date.now()-(EVM.t0||Date.now()))/1000));
@@ -11828,20 +11828,20 @@ const TIP={mate:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּ
   cap:'בַּפַּעַם הַבָּאָה נַסֵּה לְחַפֵּשׂ כְּלִי שֶׁאֶפְשָׁר לֶאֱכֹל בְּחִנָּם.',dev:'בַּפַּעַם הַבָּאָה נַסֵּה לְהוֹצִיא אֶת הַפָּרָשִׁים וְהָרָצִים, וְלַעֲשׂוֹת צְרִיחָה.'};
 function runGame(back,o={}){const cz0=ST(),sv=!o.fen&&!o.fresh?loadSave(cz0.rs):null;if(!o.fen&&!o.fresh&&cz0.rs&&!sv)delete cz0.rs;if(sv&&!o.resume)return resumeOffer(back);if(!o.fen&&!o.resume&&!o.go)return gameStart(back,o);O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים!');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
   const cz=ST(),lvl=Math.max(1,Math.min(BOT_MAX,cz.gl|0||1));coach(COACH.game);
-  const prac=!!o.fen,std=!prac&&!o.resume;let p=o.resume?loadSave(cz.rs):fromFEN(o.fen||START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];EVM.md='game';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'game',lv:lvl,mv:rec.length,hn:hints,sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',lv:lvl});const msg=h('div','lcap czmsg',prac?PRACTICE_TXT[0]:o.resume?PRACTICE_TXT[1]:'הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
+  const prac=!!o.fen,std=!prac&&!o.resume;let p=o.resume?loadSave(cz.rs):fromFEN(o.fen||START),last=null,lock=false,over=false,hs=null,hints=0;const rec=[];EVM.md='game';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'game',lv:lvl,mv:rec.length,hn:hints,mt:mat(p.b),sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',lv:lvl,of:'w',ch:'w',st:prac?'p':o.resume?'r':'n'});const msg=h('div','lcap czmsg',prac?PRACTICE_TXT[0]:o.resume?PRACTICE_TXT[1]:'הָזֵז כְּלִי, כְּמוֹ הַחֵץ!');say(msg.textContent);O.say(T.spk?T.spk(msg.textContent):msg.textContent);
   const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);const arrow=std?hintArrow(el,sqOf('e2'),sqOf('e4')):{remove(){}};if(std)litShow(el,[sqOf('e2'),sqOf('e4')]);
-  const end=res=>{if(over)return;over=true;lock=true;CUR=null;ev('cgame',Object.assign({a:'end',res},gd()));const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record(prac?'chess-practice':'chess-play',st);
+  const end=(res,why)=>{if(over)return;over=true;lock=true;CUR=null;ev('cgame',Object.assign({a:'end',res},gd(),res==='draw'&&why?{dr:why}:{}));const st=res==='win'?3:res==='draw'?2:1;const g=res==='win'?10:3;O.addGems(g);T.record(prac?'chess-practice':'chess-play',st);
     if(!prac){Object.assign(cz,levelAfter(cz,res));countGame(cz,res);clearSave(cz);}O.persist();   /* #2382 finished: the save is gone (on every device); a practice game never moves the level */
     const lv=cz.gl>lvl?LVL_UP:cz.gl<lvl?LVL_DOWN:'';
     const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הֶחָבֵר נִצֵּחַ הַפַּעַם.',sub:lv||(res==='lose'?'נְשַׂחֵק שׁוּב?':''),stars:st,gems:g,back,again:()=>prac?runPractice(back):runGame(back,{fresh:1,go:1})});
     const rv=gameReview(rec);const tp=teachOf(rv);if(tp){cz.tp=tp;O.persist();}setTimeout(()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
-  const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=(prac?200:GAME_MAX_PLY)||onlyKings(p.b))return end('draw'),true;return false;};
+  const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=(prac?200:GAME_MAX_PLY)||onlyKings(p.b))return end('draw',st==='stale'?'st':onlyKings(p.b)?'fp':'ml'),true;return false;};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock||p.t!=='w',last:()=>last,hint:()=>hs,onMove:(m)=>{if(!m){sfx.no();mv.draw();return;}
     const p0=p,kind=goodKind(p0,m);rec.push({p:p0,m});hs=null;
     p=make(p,m);last=[m.f,m.t];arrow.remove();sfx.pop(m.cap?4:2);mv.draw();if(kind)coachSay(PRAISE[kind]);if(after())return;lock=true;msg.textContent='הֶחָבֵר חוֹשֵׁב…';
     setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;ev('cmove',{ok:1,by:'f',pc:b.pc.toLowerCase(),fr:sqName(b.f),to:sqName(b.t),po:''});EVM.t0=Date.now();mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';if(!prac){cz.rs=toSave(p);O.persist();}},D(700));}});   /* #2382 saved after every full move: FEN + move count only */
   /* the hint: the friend points at ONE of the kid's pieces ("maybe look at your knight?"); it never plays the move */
-  const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{k:'g',sec:evSec(),n:hints});hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
+  const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{hk:'g',sec:evSec(),n:hints});hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
   hb.onclick=()=>{sfx.pop(1);giveHint();};
   evLeave(el,()=>over,gd);mv.draw();
   CUR={get pos(){return p;},get lvl(){return lvl;},get hints(){return hints;},get rec(){return rec;},hint:giveHint,play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();},end};}
@@ -12088,15 +12088,15 @@ const DUO_HI='מְשַׂחֲקִים בִּשְׁנַיִם! אַתָּה הַל
 /* a shorter game: after 30 moves each it ends in a friendly draw (children gave up on long games) */
 const DUO_MAX_PLY=60;
 function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲקִים בִּשְׁנַיִם');const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);
-  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start'});
+  coach(DUO_HI);let p=fromFEN(START),last=null,over=false,hs=null,hints=0,kmv=0;EVM.md='duo';EVM.ls='';EVM.po='';EVM.t0=Date.now();const gT=Date.now(),gd=()=>({md:'duo',mv:kmv,hn:hints,mt:mat(p.b),sec:Math.round((Date.now()-gT)/1000)});ev('cgame',{a:'start',of:'w',ch:'w'});
   const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
   const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
-  const end=res=>{if(over)return;over=true;ev('cgame',Object.assign({a:'end',res},gd()));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
+  const end=(res,why)=>{if(over)return;over=true;ev('cgame',Object.assign({a:'end',res},gd(),res==='draw'&&why?{dr:why}:{}));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
     setTimeout(()=>{CUR=null;T.result({title:res==='w'?'מָט! נִצַּחְתָּ!':res==='b'?'מָט! הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});},D(900));};
   const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
     if(p.t==='w')kmv++;p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
-    if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=DUO_MAX_PLY||onlyKings(p.b))return end('draw');turn();}});
-  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{k:'g',sec:evSec(),n:hints});hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
+    if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=DUO_MAX_PLY||onlyKings(p.b))return end('draw',st==='stale'?'st':onlyKings(p.b)?'fp':'ml');turn();}});
+  const giveHint=()=>{if(over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{hk:'g',sec:evSec(),n:hints});hs=m.f;mv.draw();coachSay(hintLine(m.pc));return m;};
   hb.onclick=()=>{sfx.pop(1);giveHint();};evLeave(el,()=>over,gd);mv.draw();turn();
   CUR={duo:true,get pos(){return p;},get hints(){return hints;},get over(){return over;},hint:giveHint,tap:sq=>el.querySelector(`[data-s="${sq}"]`).click(),
     play:m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();}};}
