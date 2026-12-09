@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """#2027 two PRs that were each green merged cleanly into one module with the same top-level function name (journal_view `_incident`, 8 Dec):
 the later def silently replaced the earlier one and 4 PR CI runs went red. A module-level def or class name may appear only once per file."""
+import os; os.environ["OREN_TEST"] = "1"
 import ast, sys
 from pathlib import Path
 
