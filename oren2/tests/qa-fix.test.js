@@ -53,13 +53,13 @@ let b = null;
     await p.evaluate(() => document.querySelector('#sLearn .mbh .one.b10').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(60);
     const cb1 = await board();
     ok('#20 carry: tapping the 10 cubes bundles them into one stick', cb1.newRod === 1 && cb1.ones < 10 && cb1.glow === 0, JSON.stringify(cb1));
-    for (let k = 0; k <= cb1.ghosts && await tapNext(); k++) await sleep(30);
+    for (let k = 0; k < cb1.ghosts && await tapNext(); k++) await sleep(30);
     const cb2 = await board();
     ok('#20 carry: board done → the answers appear to count and answer', cb2.done && !cb2.rowHidden && cb2.ghosts === 0, JSON.stringify(cb2));
   }
   const sb = await pick('sub-10', s => s.borrow && s.ones > 0);
   ok('#20 borrow lesson: waits for the kid, answers hidden', sb && sb.borrow && sb.took === 0 && sb.rowHidden, JSON.stringify(sb));
-  if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false);
+  if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false, JSON.stringify(sb));
   else {
     const o0 = sb.ones; await p.evaluate(() => document.querySelector('#sLearn .mbh .mbo .one').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(60);
     const sb1 = await board();
@@ -68,7 +68,7 @@ let b = null;
     const sb2 = await board();
     ok('#20 borrow: tapping a stick breaks it into 10 cubes', sb2.rods === sb.rods - 1 && sb2.ones === o0 + 10, JSON.stringify(sb2));
     const r = await p.evaluate(() => +document.querySelector('#sLearn .mbh').dataset.r);
-    for (let k = 0; k <= r % 10 + Math.floor(r / 10) && await tapNext(); k++) await sleep(30);
+    for (let k = 0; k < r % 10 + Math.floor(r / 10) && await tapNext(); k++) await sleep(30);
     const sb3 = await board();
     ok('#20 borrow: the kid takes the cubes and sticks away himself, then the answers appear', sb3.done && sb3.took > 0 && !sb3.rowHidden, JSON.stringify(sb3));
   }

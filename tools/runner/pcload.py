@@ -2,7 +2,7 @@
 chrome-headless-shell / node / claude / python / gh / conhost processes run (psutil when installed, else ONE powershell call with
 Get-CimInstance Win32_Process; no console window).
 .runs/pc.json {text 'PC: CPU x% · RAM y% free', busy, causes, alarm, ram_since, at, counts} is the ONE quiet line of the panel and the dashboard.
-busy (CPU > 85% for 4 min, free RAM < 15%, chrome-headless-shell > 5, claude > live control sessions + 1, #688): the runner starts no
+busy (CPU > 85% for 4 min, free RAM < 15%, chrome-headless-shell > 5, claude > live control sessions + 1, #688; a claude started by another claude is never counted, #567): the runner starts no
 new LOCAL work and a cloud start that failed with no output sets no cloud pause (pc_not_cloud). Nothing is said about it.
 alarm (red): free RAM < 15% for more than 30 min AND local work failed in that time and in the last 30 min (local_failure,
 .runs/pc_fail.json). Then, at most once per 60 min: one watchdog.log line with the top 3 processes by RAM and their owner, and one
