@@ -41,6 +41,11 @@ async function finishLevel(p,maxMs=60000){const t0=Date.now();while(Date.now()-t
     O.mergeIn({t:T0-1e6,gems:5,s:{'add-0-0':1,'add-0-1':3},k:{},m:{'2x2':1}});const a={g:s.gems,s0:s.s['add-0-0'],s1:s.s['add-0-1'],k:Object.keys(s.k).length,m:s.m['2x2']};
     O.mergeIn({t:T0+1e6,gems:7,k:{'2,2':'flower','3,3':'tree'}});a.g2=s.gems;a.k2=Object.keys(s.k).length;return a;});
   ok('merge: older cloud copy does not overwrite gems/kingdom',r.g===100&&r.k===1);ok('merge: stars take max, table OR',r.s0===2&&r.s1===3&&r.m===1);ok('merge: newer copy wins for gems/kingdom',r.g2===7&&r.k2===2);await p.context().close();}
+ // 4b. #3053 the parent deleted the words, then a stale device pushes its old settings: the delete still wins
+ {const p=await page(b,{},()=>{try{localStorage.clear()}catch(e){}});const r=await p.evaluate(()=>{const O=window.__oren4,s=O.save;s.set=s.set||{};s.set.words={p:'old'};window.OREN.persist();
+    delete s.set.words;window.OREN.persist();const T1=+s.setT||0;
+    O.mergeIn({t:Date.now()-1e6,set:{words:{p:'old'}},setT:T1-1e6});return {words:!!s.set.words,T1:T1>0};});
+  ok('#3053 merge: a stale device pushing deleted words does not bring them back',r.T1&&!r.words,JSON.stringify(r));await p.context().close();}
  // 5. double submit / spam + leaving mid-delay + speed timer stop
  {const p=await page(b,{},()=>{try{localStorage.clear()}catch(e){}});await p.evaluate(()=>{const O=window.__oren4;O.save.story.intro=1;O.save.story['add-in']=1;O.save.seen['add-0']=1;});
   await p.click('#btnStart');await sleep(900);await p.evaluate(()=>window.OREN.showWorld(window.OREN.WORLDS[1]));/* #1003: no world tiles on a journey screen any more: open the 2nd world directly */await sleep(900);await p.locator('.pnode').nth(0).click();await sleep(900);

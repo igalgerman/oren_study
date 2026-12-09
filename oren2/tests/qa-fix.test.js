@@ -220,6 +220,8 @@ let b = null;
   await L.shot(p, { path: L.SHOTDIR + '/shop-' + L.variant + '.png' });
   for (let k = 0; k < 1; k++) { await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2400); }
   const end = await p.evaluate(() => ({ ov: !document.querySelector('#ov').hidden, stars: (window.TAL.S().tl['shop-coins'] || {}).s | 0, h: window.LEARN.state().k['a:shop-coins'].h, r: window.LEARN.state().k['a:shop-coins'].r }));
+  const tagGone = await p.evaluate(() => document.querySelectorAll('#sTal .shop .shstall .shtag, #sTal .shop .shstall .shitem').length);
+  ok('#3053 shop: after the last item the stall is empty, no price tag is left', tagGone === 0, String(tagGone));
   ok('#682 shop: after the 3rd item the ship is full and the result card opens; the round is closed in the skill model', end.ov && end.stars > 0 && end.r == null && end.h === '001', JSON.stringify(end));
   const lv4 = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:shop-coins', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['shop-coins'].run(() => {}); out.push(window.__shop.price); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#682 shop: at level 4 the prices are 8 to 20 shekels', lv4.every(x => x >= 8 && x <= 20) && new Set(lv4).size > 2, JSON.stringify(lv4));
