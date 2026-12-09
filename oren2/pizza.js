@@ -16,6 +16,7 @@ const ASK='כַּמָּה פְּרוּסוֹת מַגִּיעוֹת לְכָל �
 const LEFT='נִשְׁאֲרוּ פְּרוּסוֹת. נְנַסֶּה שׁוּב!',SHORT='אֵין מַסְפִּיק פְּרוּסוֹת. נְנַסֶּה שׁוּב!';
 const OK='כֻּלָּם קִבְּלוּ בְּשָׁוֶה וּשְׂמֵחִים!';
 const DONE='כָּל הַחֲבֵרִים אָכְלוּ וּשְׂמֵחִים! הַמְּסִבָּה הִתְחִילָה.',TITLE='מְסִבַּת פִּיצָה',BTN='בְּדֹק';
+const HC='תֵּן פְּרוּסָה אַחַת לְכָל חָבֵר, וְעוֹד פַּעַם, וְעוֹד פַּעַם.',HN='סְפֹר כַּמָּה פְּרוּסוֹת יֵשׁ בַּפִּיצָה, וְחַלֵּק לַחֲבֵרִים בְּשָׁוֶה.';/* #3157 the help ladder: clue, narrow, answer */
 const sayT=t=>'בַּפִּיצָה יֵשׁ '+t+' פְּרוּסוֹת.',sayF=f=>'וְיֵשׁ '+f+' חֲבֵרִים.';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
 const FMAX=Math.max(...RANGE.map(r=>r.f[1])),EMAX=Math.max(...RANGE.map(r=>r.e[1]));
@@ -35,7 +36,7 @@ const faceSVG=i=>`<svg class="pzface" viewBox="0 0 40 40" aria-hidden="true"><ci
 const miniSVG='<svg class="pzmini" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18L2 4C7 1 13 1 18 4Z" fill="#f5c451" stroke="#c0702a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="8" r="2" fill="#d9443a"/></svg>';
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
-  const pairs=pairsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0,joined=0;
+  let HB=null;const pairs=pairsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,joined=0;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','pizza');s.appendChild(wrap);
   wrap.innerHTML=`<div class="pzparty"></div><div class="pztable"><div class="pzpizzabox"></div><div class="pzfriends"></div></div>`+
@@ -49,17 +50,18 @@ function run(back){const LN=window.LEARN;let lv=1;
     fr.querySelectorAll('.pzplate').forEach(p=>{p.innerHTML=miniSVG.repeat(Math.min(val,MAXV));});};
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;paint();};
   const hook=()=>{window.__pizza={friends:cur().f,each:cur().e,total:total(),round:i,level:lv,pairs:pairs.map(p=>({f:p.f,e:p.e}))};};
-  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
+  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
     pbox.innerHTML=pizzaSVG(t);
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
-    setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:HC,narrow:HN,answer:()=>{if(!lock){missed=true;setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
     if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
-      O.sfx.no();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
+      O.sfx.no();if(HB&&HB.offer&&++misses>=2)HB.offer();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(x){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
@@ -73,7 +75,7 @@ function run(back){const LN=window.LEARN;let lv=1;
 const act={id:ID,name:'מְסִבַּת פִּיצָה',icon:()=>'<span style="font-size:34px">🍕</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,ASK,HOW,LEFT,SHORT,OK,DONE,TITLE,BTN,...Array.from({length:THI-TLO+1},(_,k)=>sayT(TLO+k)),...Array.from({length:FMAX-1},(_,k)=>sayF(2+k))];
+const says=()=>[HC,HN,INTRO,ASK,HOW,LEFT,SHORT,OK,DONE,TITLE,BTN,...Array.from({length:THI-TLO+1},(_,k)=>sayT(TLO+k)),...Array.from({length:FMAX-1},(_,k)=>sayF(2+k))];
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.PIZZA={says,range,RANGE};
 })();

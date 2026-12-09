@@ -17,6 +17,7 @@ const ORD=[
 const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל רֶוַח וְנִבְנֶה גֶּשֶׁר.';
 const HOW='סְפֹר אֶת הַמִּשְׁבְּצוֹת, בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const SHORT='הַגֶּשֶׁר קָצָר מִדַּי. נְנַסֶּה שׁוּב!',LONG='הַגֶּשֶׁר אָרֹךְ מִדַּי. נְנַסֶּה שׁוּב!';
+const HC='סְפֹר אֶת הָרִבּוּעִים בָּרֶוַח, אֶחָד אֶחָד.',HN='כָּל רִבּוּעַ חֲמִישִׁי מְסֻמָּן. סְפֹר בַּחֲמִישִׁיּוֹת.';/* #3157 the help ladder */
 const OK='בָּנִינוּ גֶּשֶׁר! עָבַרְנוּ לַצַּד הַשֵּׁנִי.';
 const DONE='כָּל הַגְּשָׁרִים בְּנוּיִים! הִגַּעְנוּ לַמִּגְדָּל.',TITLE='הַגְּשָׁרִים הַשְּׁבוּרִים',BTN='בְּדֹק';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
@@ -27,7 +28,7 @@ const HERO='<svg class="brhero" viewBox="0 0 40 56" aria-hidden="true"><circle c
 const markSVG=f=>`<svg class="brmark${f?' full':''}" viewBox="0 0 40 24" aria-hidden="true"><path d="M2 18H38" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/><path d="M6 18C10 4 30 4 34 18" fill="none" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round" class="bra"/><path d="M8 18V22M16 18V22M24 18V22M32 18V22" stroke="#8a5a2b" stroke-width="2" class="brp"/></svg>`;
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
-  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0;
+  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,HB=null;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','bridge');s.appendChild(wrap);
   wrap.innerHTML=`<div class="brroad">${[0,1,2].map(()=>markSVG(0)).join('')}</div>`+
@@ -39,14 +40,15 @@ function run(back){const LN=window.LEARN;let lv=1;
   const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
-    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:HC,narrow:HN,answer:()=>{if(!lock){missed=true;setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
     if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
-      O.sfx.no();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
+      O.sfx.no();if(HB&&HB.offer&&++misses>=2)HB.offer();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
@@ -59,7 +61,7 @@ function run(back){const LN=window.LEARN;let lv=1;
 const act={id:ID,name:'הַגְּשָׁרִים הַשְּׁבוּרִים',icon:()=>'<span style="font-size:34px">🌉</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
+const says=()=>[HC,HN,INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.BRIDGE={says,range,RANGE};
 })();

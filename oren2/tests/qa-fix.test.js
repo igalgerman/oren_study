@@ -195,7 +195,7 @@ let b = null;
   const tray = () => p.evaluate(() => document.querySelector('#sTal .shop .coins .csum').textContent.replace(/\D/g, ''));
   // #2969 an empty tray is not a miss
   await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(100);
-  const emp = await p.evaluate(() => ({ h: window.LEARN.state().k['a:shop-coins'].h, help: !document.querySelector('#sTal .shop .shhelp').hidden }));
+  const emp = await p.evaluate(() => ({ h: window.LEARN.state().k['a:shop-coins'].h, help: !!document.querySelector('#sTal .shop .helpq.offer') }));
   ok('#2969 shop: checking an empty tray is not a miss', emp.h === '' || emp.h == null, JSON.stringify(emp));
   // a mistake: one coin too many → the check says no, nothing moves, the tray stays, and he can fix it and try again
   const want1 = await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .coins .cbank .coinb[data-v="1"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -212,10 +212,11 @@ let b = null;
   const shr2 = await p.evaluate(() => ({ stall: document.querySelectorAll('#sTal .shop .shstall .shitem').length, full: document.querySelectorAll('#sTal .shop .sslot.full').length, tray: document.querySelectorAll('#sTal .shop .coins .ctray .tc').length, round: window.__shop.round }));
   ok('#682 shop: the next item is on the stall, the ship keeps the first one, the tray is empty', shr2.stall === 1 && shr2.full === 1 && shr2.tray === 0 && shr2.round === 1, JSON.stringify(shr2));
   // #2969 help after 2 misses: the right coins appear on the tray
-  const hp0 = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'), put = v => s.querySelector(`.coins .cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true })); const was = !s.querySelector('.shhelp').hidden;
-    const chk = () => s.querySelector('.shcheck').click(); put(10); chk(); const one = !s.querySelector('.shhelp').hidden; chk(); const two = !s.querySelector('.shhelp').hidden;
-    s.querySelector('.shhelp').click(); return { was, one, two, sum: s.querySelector('.coins .csum').textContent.replace(/\D/g, ''), price: String(window.__shop.price) }; });
-  ok('#2969 shop: a help button shows after the 2nd miss and puts the right coins on the tray', !hp0.was && !hp0.one && hp0.two && hp0.sum === hp0.price, JSON.stringify(hp0));
+  const hp0 = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'), put = v => s.querySelector(`.coins .cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true })); const was = !!s.querySelector('.helpq.offer');
+    const chk = () => s.querySelector('.shcheck').click(); put(10); chk(); const one = !!s.querySelector('.helpq.offer'); chk(); const two = !!s.querySelector('.helpq.offer'); const has = !!s.querySelector('.helpq .helpbtn');
+    for (let k = 0; k < 3; k++) { const hb = s.querySelector('.helpq .helpbtn'); if (hb && !hb.disabled) hb.click(); }
+    return { was, one, two, has, sum: s.querySelector('.coins .csum').textContent.replace(/\D/g, ''), price: String(window.__shop.price) }; });
+  ok('#2969 shop: #3157 the one HELP.button is there, pulses after the 2nd miss and its last tap puts the right coins on the tray', hp0.has && !hp0.was && !hp0.one && hp0.two && hp0.sum === hp0.price, JSON.stringify(hp0));
   await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2300);
   await L.shot(p, { path: L.SHOTDIR + '/shop-' + L.variant + '.png' });
   for (let k = 0; k < 1; k++) { await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2400); }
@@ -245,6 +246,8 @@ let b = null;
   const bbad = await p.evaluate(() => ({ planks: document.querySelectorAll('#sTal .bridge .brcell.plank').length, built: document.querySelectorAll('#sTal .bridge .brmark.full').length, ov: !document.querySelector('#ov').hidden,
     h: window.LEARN.state().k['a:bridge-measure'].h, msg: document.querySelector('#sTal .bridge .brsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .bridge .brnum').textContent }));
   ok('#998 bridge: a wrong number builds nothing, says "too long, try again", keeps the number and is noted as a miss', bbad.planks === 0 && bbad.built === 0 && !bbad.ov && /0$/.test(bbad.h) && /ארך מדי/.test(bbad.msg) && /ננסה שוב/.test(bbad.msg) && bbad.n === String(br0.w + 1), JSON.stringify(bbad));
+  { const hb = await p.evaluate(() => { const s = document.querySelector('#sTal .bridge'), q = !!s.querySelector('.helpq .helpbtn'); const taps = []; for (let k = 0; k < 3; k++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); taps.push(s.querySelector('.brnum').textContent); } return { q, taps, w: window.__bridge.width }; });
+    ok('#3157 bridge-measure: one HELP.button; the last tap sets the right number', hb.q && hb.taps[2] === String(hb.w), JSON.stringify(hb)); }
   await setN(br0.w - 1); await chkb(); await sleep(100);
   const bshort = await p.evaluate(() => document.querySelector('#sTal .bridge .brsay').textContent.replace(/[֑-ׇ]/g, ''));
   ok('#998 bridge: too few planks says "too short"', /קצר מדי/.test(bshort), bshort);
@@ -283,6 +286,8 @@ let b = null;
   const pzBad = await p.evaluate(() => ({ happy: document.querySelectorAll('#sTal .pizza .pzfriend.happy').length, party: document.querySelectorAll('#sTal .pizza .pzguest').length, ov: !document.querySelector('#ov').hidden,
     h: window.LEARN.state().k['a:pizza-share'].h, msg: document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .pizza .pznum').textContent }));
   ok('#999 pizza: too few slices builds nothing, says "slices are left, try again", keeps the number and is noted as a miss', pzBad.happy === 0 && pzBad.party === 0 && !pzBad.ov && /0$/.test(pzBad.h) && /נשארו פרוסות/.test(pzBad.msg) && /ננסה שוב/.test(pzBad.msg) && pzBad.n === String(pz0.e - 1), JSON.stringify(pzBad));
+  { const hp = await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'), q = !!s.querySelector('.helpq .helpbtn'); const taps = []; for (let k = 0; k < 3; k++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); taps.push(s.querySelector('.pznum').textContent); } return { q, taps, e: window.__pizza.each }; });
+    ok('#3157 pizza-share: one HELP.button; the last tap sets the right number', hp.q && hp.taps[2] === String(hp.e), JSON.stringify(hp)); }
   await setP(pz0.e + 1); await chkp(); await sleep(100);
   const pzMore = await p.evaluate(() => document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''));
   ok('#999 pizza: too many slices says "not enough slices"', /אין מספיק פרוסות/.test(pzMore), pzMore);
