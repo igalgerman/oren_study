@@ -94,13 +94,13 @@ R.gh = fake_gh
 from pathlib import Path as _P
 wf = _P(__file__).resolve().parents[2] / ".github" / "workflows"
 m = (wf / "merge.yml").read_text(); d = (wf / "disarm-stale.yml").read_text()
-step = m.split("Disarm armed auto-merge whose head the guard refuses (any merge_where)")[1].split("      - name: Merge what is ready")[0]
-assert "merge.py --sweep" in step and "steps.app.outputs.token" in step and "if: steps" not in step.split("run:")[0].split("env:")[0], "the sweep step must not be gated on merge_where=actions"
-# #3116: the job's own token cannot call disablePullRequestAutoMerge ("Resource not accessible by integration"): the sweep uses the App token, minted before it in every mode
-appstep = m.split("      - id: app")[1].split("      - name:")[0]
-assert "if:" not in appstep and "continue-on-error: true" in appstep, "the App token is minted in every merge_where mode (no gate), a missing key must not stop the run"
-assert m.index("      - id: app") < m.index("merge.py --sweep"), "the App token comes before the sweep"
-assert "pull-requests: write" in m.split("needs: merged-tools")[1].split("steps:")[0]
+step = m.split("Disarm armed auto-merge whose head the guard refuses (any merge_where)")[1].split("      - id: app")[0]
+assert "merge.py --sweep" in step and "if:" not in step and "github.token" in step, "the sweep step must not be gated on merge_where=actions"
+perms = m.split("needs: merged-tools")[1].split("steps:")[0]
+assert "pull-requests: write" in perms
+# #3116: GitHub refuses disablePullRequestAutoMerge ("Resource not accessible by integration") to a token without BOTH; the App secrets are an owner to-do, so the sweep must work on the job's own token
+assert "contents: write" in perms, "the merge job's own token needs contents: write to disarm auto-merge"
+assert "steps.app.outputs.token" not in step and "github.token" in step, "the sweep uses the job's own token, no secret"
 assert "pull_request_target" in d and "synchronize" in d and "--disable-auto" in d and "actions/checkout" not in d and "pull-requests: write" in d, "head move disarms at once, base code only"
 MG.merge_where = lambda: "pc"
 PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed" in text and not [a for a in calls if a[:2] == ("pr", "merge") and "--disable-auto" not in a]
