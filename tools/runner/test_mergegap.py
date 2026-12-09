@@ -96,6 +96,7 @@ src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
 # ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----
 MERGE_RES = [(0, "merged")]
+MG._default_rejected = lambda r: False; MG._default_card_open = lambda r: True   # #3060: test PRs now name an issue, so the default would read the real gh
 def tr_tick(prs, gate, state_keep=False):
     cards, calls, alarms = [], [], []
     path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
