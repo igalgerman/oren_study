@@ -44,11 +44,11 @@ function run(back){const LN=window.LEARN;let lv=1;
   const inPath=!!(window.FRIEND&&window.FRIEND.inStep&&window.FRIEND.inStep());/* #2969 the day path told its own opening line: no second Mixer story */
   let misses=0;
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
-  let res=null;const finish=()=>{say.textContent=DONE;O.say(T.spk(DONE));
+  let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
     if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */
