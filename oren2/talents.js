@@ -1778,7 +1778,7 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
-    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
+    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(()=>other()),'arcade');}/* #3135 back from the hall shows the 6 tiles again, not home */
   s.appendChild(g);
   /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
   if(!gr){const t3=h('button','dmore','⏱️ <span>שָׁלוֹשׁ דַּקּוֹת</span>');t3.dataset.act='o:three';t3.onclick=()=>{sfx.pop(2);T.three();};s.appendChild(h('div','dpick')).appendChild(t3);}/* #2387 the 3-minute choice: not a tile (the tile limit), one short mission, no timer */
