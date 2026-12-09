@@ -321,3 +321,26 @@ assert g(101) is True
 both_ = R.stall_refuse_bulk(ISSUES, {RM.REPO: [{**OPEN, "number": 5, "headRefName": "lane/101"}], "game/repo": [{**OPEN, "number": 6, "headRefName": "lane/101"}]}, [], _date, now=NOW)
 assert both_(101) is False                                                             # lane/<n> in both repos = ambiguous: find_pr gives None
 print("ok #3153 bulk = per-issue")
+
+# --- #3153 (review RED): _bulk_refuse reads EACH repo with exactly one --repo (R.gh would add a second, cur_repo = both lists INFRA); gh/git calls do not grow with the ready count
+import watchdog as W, json as _j
+def _bulk_world(n_ready):
+    argv, gits = [], []
+    def fake_run(cmd, **kw):
+        argv.append(list(cmd))
+        if "pulls" in " ".join(cmd) and "/commits" not in " ".join(cmd): return 0, _j.dumps([])
+        return 0, "[]"
+    sv = (R.run, RM.git_run)
+    R.run = fake_run; RM.git_run = lambda a: (gits.append(list(a)), (0, ""))[1]
+    try:
+        iss = [{"number": 300 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(n_ready)]
+        W._bulk_refuse(iss)
+    finally: R.run, RM.git_run = sv
+    return argv, gits
+a1, g1 = _bulk_world(1); a9, g9 = _bulk_world(9)
+repos_ = RP.both(RM.REPO)
+pr_reads = [c for c in a1 if c[:3] == ["gh", "pr", "list"]]
+assert [c[c.index("--repo") + 1] for c in pr_reads] == list(repos_), pr_reads      # one read per repo, each with its OWN single --repo
+assert all(c.count("--repo") <= 1 for c in a1)                                                                       # never two --repo in one call
+assert len(a9) == len(a1) and len(g9) == len(g1), (len(a1), len(a9), len(g1), len(g9))                                                    # calls do not grow with the ready count
+print("ok #3153 bulk reads one --repo per repo")

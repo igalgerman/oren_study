@@ -2284,11 +2284,13 @@ def main_idle_tick():
 
 _sos = {"last": 0}
 def _bulk_refuse(issues):
-    """#3153: stall_refuse from bulk reads (open PRs of each repo via the gh cache, one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
+    """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
     import repos
     prs = {}
     for rp in repos.both(R.remote.REPO):
-        rc, out = _gh_read("pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt")
+        a = ["pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt"]
+        rc, out = R.remote.rest1(R.run, *a)
+        if rc != 0: rc, out = R.run(["gh", *a])      # these fields (commits, comments) are not REST-listable: one plain gh call, still exactly one --repo
         try: prs[rp] = json.loads(out) if rc == 0 else []
         except ValueError: prs[rp] = []
     try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("")]
