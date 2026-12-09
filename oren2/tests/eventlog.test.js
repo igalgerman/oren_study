@@ -267,6 +267,27 @@ function fakeD1() {
       return { ids, ev: O.evBuf().slice(n0).filter(e => /^m(done|skip|left)$/.test(e.k)).map(e => [e.k, e.m, typeof e.sec]) }; });
     ok('#730 mdone, mskip, mleft: one event per mission end, with mission id and seconds; parent skip and break write none',
       JSON.stringify(r.ev) === JSON.stringify([['mdone', r.ids[0], 'number'], ['mskip', r.ids[1], 'number'], ['mleft', r.ids[2], 'number'], ['mleft', r.ids[3], 'number']]), JSON.stringify(r)); }
+  // #3122 why a mission or an arcade round was left: next / same for a restart; back, other for an arcade round left before its end
+  { const r = await p.evaluate(async () => { const O = window.OREN, DL = window.DAYLOG, sl = ms => new Promise(r => setTimeout(r, ms)); const ids = window.TAL.dailyPool().slice(0, 2);
+      if (DL.cur()) DL.end('b'); const n0 = O.evBuf().length; const mk = () => O.evBuf().slice(n0).filter(e => e.k === 'mleft').map(e => [e.m, e.why]);
+      DL.begin(ids[0]); DL.cur().n = 2; DL.begin(ids[0]); DL.cur().n = 2; DL.begin(ids[1]); DL.cur().n = 2; DL.end('c', 3);
+      const miss = mk(); 
+      window.__arc.start('mole'); await sl(300); document.querySelector('#btnBack').click(); await sl(200);
+      window.__arc.start('mole'); await sl(300); O.showMap(); await sl(200);
+      const arc = O.evBuf().filter(e => /^arc-/.test(e.m || '') && e.k === 'mleft').map(e => [e.m, e.why, typeof e.sec]);
+      return { ids, miss, arc }; });
+    ok('#3122 a mission left because another began says next; the same mission again says same', JSON.stringify(r.miss) === JSON.stringify([[r.ids[0], 'same'], [r.ids[0], 'next']]), JSON.stringify(r.miss));
+    ok('#3122 an arcade round left by back writes one mleft (reason back, seconds); left by another screen says other', JSON.stringify(r.arc) === JSON.stringify([['arc-mole', 'back', 'number'], ['arc-mole', 'other', 'number']]), JSON.stringify(r.arc)); }
+  // #3122 a hidden tab and the time limit during an arcade round are written at once, with their own reason (no screen change follows); the round then goes on and its end keeps its seconds
+  { const r = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)); const mk = () => O.evBuf().filter(e => /^arc-/.test(e.m || '') && e.k === 'mleft').map(e => [e.m, e.why]);
+      const vis = v => { Object.defineProperty(document, 'visibilityState', { get: () => v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
+      const base = mk().length; window.__arc.start('mole'); await sl(300); vis('hidden'); await sl(100); vis('visible'); await sl(100);
+      const hid = mk().slice(base); window.TAL.askStop(); await sl(200); const tim = mk().slice(base);
+      const o = Date.now; Date.now = () => o.call(Date) + 60000; try { window.__arc.finish(5); } finally { Date.now = o; } await sl(200);
+      const end = O.evBuf().filter(e => e.k === 'mdone' && e.m === 'arc-mole').pop();
+      return { hid, tim, dur: end && end.sec }; });
+    ok('#3122 a hidden tab in an arcade round writes one mleft with reason hidden; the time limit writes timeout; the end still has its seconds',
+      JSON.stringify(r.hid) === JSON.stringify([['arc-mole', 'hidden']]) && JSON.stringify(r.tim) === JSON.stringify([['arc-mole', 'hidden'], ['arc-mole', 'timeout']]) && r.dur >= 59, JSON.stringify(r)); }
   // #1528 x.sc is the time the tab was visible: 600 s in the mission, 500 s of it hidden -> about 100 s (not 600)
   { const r = await p.evaluate(() => { const DL = window.DAYLOG, id = window.TAL.dailyPool()[0]; if (DL.cur()) DL.end('b');
       const vis = v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };

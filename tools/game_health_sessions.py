@@ -78,6 +78,7 @@ def analyze_session(sid, L, dead_ends=()):
             if idle_run[q] >= 2: stuck = True
             for kd, id in targets: bucket(B, kd, id)["idle"] += 1
         elif k == "mis" and m: bucket(B, "mis", m)["n"] += 1
+        elif k == "mleft" and m.startswith("arc-"): pass   # #3122 an arcade round left early is no mission left
         elif k in ("mdone", "mskip", "mleft") and m: bucket(B, "mis", m)[{"mdone": "done", "mskip": "skip", "mleft": "left"}[k]] += 1
         elif k == "scr" and s: bucket(B, "scr", s)["n"] += 1
     taps = [e for e in L if e.get("k") == "tap"]
@@ -121,7 +122,7 @@ def analyze_session(sid, L, dead_ends=()):
             sum(1 for e in L if e.get("k") == "au" and e.get("ev") == "http" and isinstance(e.get("st"), (int, float)) and e["st"] >= 400)
     perf = next((e for e in L if e.get("k") == "perf"), {})
     row = {"sid": sid, "day": day_of(t0), "ts": t0, "dev": playlog.device_class(ss), "os": (ss or {}).get("os", "?"), "br": (ss or {}).get("br", "?"), "net": (ss or {}).get("net", ""),
-           "dur_s": dur, "screens": len(scrs), "mis_started": count("mis"), "mis_done": count("mdone"), "mis_skip": count("mskip"), "mis_left": count("mleft"),
+           "dur_s": dur, "screens": len(scrs), "mis_started": count("mis"), "mis_done": count("mdone"), "mis_skip": count("mskip"), "mis_left": sum(1 for e in L if e.get("k") == "mleft" and not str(e.get("m", "")).startswith("arc-")),
            "q": count("q"), "ans_ok": sum(1 for e in ans if e.get("ok")), "ans_wrong": sum(1 for e in ans if not e.get("ok")), "help": count("help"), "idle": count("idle"),
            "silent_waits": len(wait_ids), "errs": errs, "retries": count("retry"), "played": plays, "fails": fails,
            "save_fail": max([e.get("n", 0) for e in L if e.get("k") == "retry" and e.get("what") == "save"] or [0]),

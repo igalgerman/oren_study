@@ -263,3 +263,10 @@ L.write_working(fl, T, [99], 0, 1)
 assert not L.fix_room(fl, 35, T + 1, [], {"lanes": 0})[0]                                                 # 1 working, 0 allowed: cap as today
 assert not L.fix_room(fl, 35, T + 1, [], {"lanes": 1})[0]
 print("ok fix floor (#3037)")
+
+# 10) #3137: a fixlock whose cloud session never started (started: false) is never a lane
+pf = Path(tempfile.mkdtemp()); (pf / "fixlock").mkdir()
+(pf / "fixlock" / "50-aaaaaaaaaaaa.json").write_text(json.dumps({"who": "by hand", "at": T, "started": False}), encoding="utf-8")
+(pf / "fixlock" / "51-bbbbbbbbbbbb.json").write_text(json.dumps({"who": "by hand", "at": T, "started": True}), encoding="utf-8")
+assert L.fix_rounds(pf, T + 60) == {51}, L.fix_rounds(pf, T + 60)
+print("lane_count #3137 ok")

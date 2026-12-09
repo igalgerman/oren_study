@@ -31,8 +31,9 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     try:
         for f in (Path(runs) / "fixlock").glob("*.json"):
             try:
-                at = float(json.loads(f.read_text(encoding="utf-8")).get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
+                d = json.loads(f.read_text(encoding="utf-8")); at = float(d.get("at", 0) or 0); n = int(f.name.split("-", 1)[0])
             except (OSError, ValueError): continue
+            if d.get("started") is False: continue                                    # #3137: a lock whose cloud session never started is no lane
             if now - at > limit_s: continue
             h = (heads or {}).get(n)
             key = f.stem.split("-", 1)[1]
