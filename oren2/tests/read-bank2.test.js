@@ -240,6 +240,16 @@ async function browser() {
       ok(after.dn === 1 && after.up === 0, '#3186 rung ' + r + ': a first-try miss is counted');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
     }
+    /* #3186 fix: at rung 3 the picture answers ('@dog') are pictures, never the raw '@' text */
+    { let raw = [], pics = 0;
+      for (let k = 0; k < 12; k++) {
+        await p.evaluate(() => { const T = window.TAL; T.S().rl = { r: 3, up: 0, dn: 0 }; T.ACT['read-ladder'].run(() => { }); });
+        await sleep(150);
+        const g = await p.evaluate(() => { const w = window.__quiz && window.__quiz.wrap; const bs = w ? [...w.querySelectorAll('.chs button')] : []; return { t: bs.map(x => x.textContent), pic: bs.filter(x => x.querySelector('.pic')).length }; });
+        raw = raw.concat(g.t.filter(t => t.includes('@'))); pics += g.pic;
+        await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+      }
+      ok(!raw.length && pics > 0, '#3186 rung 3: picture answers show pictures, no option reads "@" (' + (raw.slice(0, 3).join(' | ') || pics + ' picture cards') + ')'); }
     /* #3186 without __fast (core auto-read ON): rungs 0-2 say only the instruction, never an option or the sentence */
     { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { try { localStorage.clear(); } catch (e) { } window.__noFamily = true; window.__spoken = []; try { const ss = window.speechSynthesis, o = ss.speak.bind(ss); ss.speak = u => { window.__spoken.push(u.text); return o(u); }; } catch (e) { } });
       const p2 = await c2.newPage(); await p2.goto(L.URL); await L.noCoach(p2);
@@ -248,7 +258,10 @@ async function browser() {
         await p2.evaluate(r => { window.TAL.S().rl = { r, up: 0, dn: 0 }; window.__spoken.length = 0; window.TAL.ACT['read-ladder'].run(() => { }); }, r);
         await sleep(1500);
         const g = await p2.evaluate(() => { const q = window.__quiz, w = q.wrap, opts = [...w.querySelectorAll('.chs button')].map(x => x.textContent.replace(/🔊/g, '').trim()), sent = (w.querySelector('.sent') || {}).textContent || '';
-          const said = (window.OREN.sayNow || '') + ' ' + window.__spoken.join(' '); return { said, opts, sent: sent.replace(/🔊/g, '').trim() }; });
+          let said = (window.OREN.sayNow || '') + ' ' + window.__spoken.join(' ');
+          /* the instruction itself is allowed; take it out first (a decode option such as 'מַ' is a piece of 'מַתְחִילָה', a false hit) */
+          const R2 = window.READBANK2, T2 = window.TAL; for (const u of [R2.UI.ladDec, R2.UI.pw, R2.UI.ladSent]) for (const v of [u, T2.spk ? T2.spk(u) : u, R2.strip(u)]) said = said.split(v).join(' ');
+          return { said, opts, sent: sent.replace(/🔊/g, '').trim() }; });
         const hasOpt = g.opts.some(o => o && g.said.includes(o)), hasSent = r < 3 && g.sent && g.said.includes(g.sent.replace(/___.*/, '').trim().split(' ')[0] || '@@');
         ok(!hasOpt && (r === 3 || !hasSent), '#3186 rung ' + r + ': no option and no text read by itself (said: ' + g.said.trim().slice(0, 60) + ')');
         await p2.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
@@ -366,6 +379,11 @@ async function browser() {
   { const shin = R.words.filter(w => w.pic && /^[\u05E9][\u05B0-\u05C7]*[\u05C1\u05C2]/.test(w.w)); let n = 0;
     for (let k = 0; k < 400 && shin.length; k++) { const it = L.item(0, 7, 3, () => (k * 0.0173 + n++ * 0.071) % 1); if (/^\u05E9/.test(it.opts[it.ans])) chk(it.opts.every(o => /[\u05C1\u05C2]/.test(o)), 'shin options keep the dot ' + it.opts.join(',')); }
     flush('#3186 rung 0: a shin / sin option always has its dot'); }
+  { const fx = { ans: a => a[0] === '@' ? '<span class="pic">' + a.slice(1) + '</span>' : a, nk: t => t, spk: t => t }; let seen = 0;
+    for (let k = 0; k < 120; k++) { const it = L.item(3, 7, 1 + k % 3, () => (k * 0.0617) % 1, fx); if (it.cls === 'picb') seen++;
+      chk(it.opts.every(o => !o.includes('@')), 'rung 3 option has no raw "@": ' + it.opts.join(',')); chk(it.opts[it.ans] !== undefined, 'rung 3 answer index'); }
+    chk(seen > 0, 'some rung 3 items have picture answers');
+    flush('#3186 rung 3: picture answers go through the page formatter (no option text contains "@")'); }
   const d = L.item(0, 7, 3, () => 0.3);
   ok(L.item(1, 7, 3, () => 0.3).opts.every(o => /[א-ת]/.test(o)), '#3186 word rung options are written words');
   ok(d.opts.indexOf(d.opts[d.ans]) === d.ans, '#3186 decode answer index points at an option');

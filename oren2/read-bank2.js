@@ -930,7 +930,9 @@ R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DN
   const shuf=(a,rnd)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
   const first=w=>{const x=R.letters(w.w)[0];if(!x||x.c==='ו')return null;const vs=[...x.m].filter(c=>kind(c));if(vs.length!==1)return null;return {c:x.c,dag:(x.m.includes('ּ')?'ּ':'')+(x.m.match(/[\u05C1\u05C2]/)||[''])[0],k:kind(vs[0]),v:vs[0]};};
   const wordsAt=(L,f)=>R.words.filter(w=>w.pic&&w.lv<=Math.max(1,L)&&(!f||f(w)));
-  function item(rung,wl,sl,rnd){rnd=rnd||Math.random;rung=fix({r:rung}).r;
+  /* fx = the page's formatters {ans, nk, spk} (#3186 fix: '@x' picture answers become pictures, as in the sentence quiz); without a page = plain text */
+  const FX0={ans:a=>a,nk:t=>t,spk:t=>t};
+  function item(rung,wl,sl,rnd,fx){rnd=rnd||Math.random;rung=fix({r:rung}).r;fx=Object.assign({},FX0,fx||{});
     if(rung===0){const pool=wordsAt(wl,w=>first(w));const w=pool.length?pk(pool,rnd):R.words.find(x=>first(x)),f=first(w);
       const ds=shuf(Object.keys(VK).filter(k=>k!==f.k),rnd).slice(0,2);const mk=v=>f.c+f.dag+v;const opts=shuf([mk(f.v),...ds.map(k=>mk(VK[k]))],rnd);
       return {rung,pr:`<div class="pic">${w.pic}</div><div class="qq">${R.UI.ladDec}</div>`,pic:w.pic,opts,ans:opts.indexOf(mk(f.v)),cls:'tx big2',say:R.UI.ladDec,key:'ld:'+w.w};}
@@ -938,7 +940,7 @@ R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DN
       const opts=shuf([w.w,...ds.map(x=>x.w)],rnd);return {rung,pr:`<div class="pic">${w.pic}</div><div class="qq">${R.UI.pw}</div>`,pic:w.pic,opts,ans:opts.indexOf(w.w),cls:'tx',say:R.UI.pw,key:'lw:'+w.w};}
     const sents=R.sentences.filter(x=>x.lv<=Math.max(1,sl));
     if(rung===3){const q=pk(sents.filter(x=>x.lv===Math.max(1,sl)).length?sents.filter(x=>x.lv===Math.max(1,sl)):sents,rnd);const opts=shuf([q.a,...q.ds],rnd);
-      return {rung,pr:`<div class="sent">${q.t}</div><div class="qq">${q.q}</div>`,q:q.q,opts,ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:q.q,key:'lc:'+q.t};}
+      return {rung,pr:`<div class="sent">${fx.nk(q.t,q.p)}</div><div class="qq">${fx.nk(q.q,q.qp,1)}</div>`,q:q.q,opts:opts.map(fx.ans),ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:fx.spk(q.q),key:'lc:'+q.t};}
     const cl=sents.map(x=>{const ws=x.t.split(/\s+/);const i=ws.length-1;const m=/^(.*?)([.!?,]*)$/.exec(ws[i]);return m[1].length>2&&R.bare(m[1]).length>2?{x,ws,i,w:m[1],e:m[2]}:null;}).filter(Boolean);
     const c=pk(cl,rnd);const ds=shuf(R.words.filter(x=>R.bare(x.w)!==R.bare(c.w)&&Math.abs(x.plain.length-R.bare(c.w).length)<=1&&!c.x.t.includes(x.w)),rnd).slice(0,2);
     const opts=shuf([c.w,...ds.map(x=>x.w)],rnd);const txt=c.ws.slice(0,c.i).concat(['___'+c.e]).join(' ');
@@ -1104,7 +1106,7 @@ const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])re
 const LAD=()=>{const s=T.S();s.rl=R.ladder.fix(s.rl);return s.rl;};
 O.on('tq',(id,ok)=>{if(!/^rl-\d$/.test(id))return;const s=T.S();s.rl=R.ladder.next(LAD(),!!ok);O.persist();});
 function ladder(back){const r=LAD().r,wl=level('word'),sl=level('sent');
-  T.quiz({id:'rl-'+r,readAns:false,title:UI.ladName,bg:'city',back,n:5,gen:()=>R.ladder.item(r,wl,sl),again:()=>ladder(back)});}
+  T.quiz({id:'rl-'+r,readAns:false,title:UI.ladName,bg:'city',back,n:5,gen:()=>R.ladder.item(r,wl,sl,null,{ans:ansHTML,nk,spk:T.spk}),again:()=>ladder(back)});}
 addAct('read',{id:'read-ladder',name:UI.ladName,icon:()=>pic('bookS'),run:ladder});
 addAct('stories',{id:'story-new',name:'סִפּוּר חָדָשׁ',icon:()=>pic('bookS'),run:back=>story(back)});
 addAct('write',{id:'write-mix',name:'כּוֹתְבִים מִלִּים וּמִשְׁפָּטִים',icon:()=>T.X.pencil,run:mix});
