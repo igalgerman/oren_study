@@ -46,7 +46,12 @@ assert gv["lanes"] == 8 and "2328" in gv.get("cap_note", ""), gv
 gv = R.override_step({**g(lanes=3), "n_hi": 12, "n_lo": 1, "week_reset": T + 9999}, T)
 assert gv["lanes"] == 3 and "override" not in gv                                             # cap no longer applied
 # alarms: cap older than 6 h; lanes far below allowed while ready work exists (for 15 min)
-assert [r for r, _ in C.alarms({"set": T - 7 * 3600}, 1, 1, 0, None, T)] == ["lane-cap-old"]
+_old = {"mode": "lanes", "n": 2, "set": T - 7 * 3600, "until": T + 3600}
+assert [r for r, _ in C.alarms(_old, 1, 1, 0, None, T)] == ["lane-cap-old"]
+assert [r for r, _ in C.alarms({"mode": "lanes", "n": 2, "set": T - 7 * 3600, "until": None, "until_merged": [5]}, 1, 1, 0, None, T)] == ["lane-cap-old"]   # #3003: ends on merge = still in force
+assert not C.alarms({**_old, "mode": "normal"}, 1, 1, 0, None, T)                          # #3003: normal = no cap
+assert not C.alarms({**_old, "until": T - 60}, 1, 1, 0, None, T)                           # #3003: end time passed, file still there
+assert not C.alarms(_old, 1, 1, 0, None, T, obeyed=False)                                  # #3003: governor ignores it
 assert not C.alarms({"set": T - 3600}, 1, 1, 0, None, T)
 assert [r for r, _ in C.alarms(None, 2, 8, 5, T - 1000, T)] == ["lanes-below-allowed"]
 assert not C.alarms(None, 2, 8, 5, T - 100, T) and not C.alarms(None, 2, 8, 0, T - 1000, T)

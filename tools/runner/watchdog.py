@@ -2062,7 +2062,7 @@ def ci_gate_tick():
     running, allowed = __import__("lane_count").running_for_governor(R.RUNS, now, live[1] if live else 0)["n"], int(gv.get("lanes") or 0)   # #2614
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
     _cig["idle"] = (_cig["idle"] or now) if far else None
-    for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now):
+    for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now, GL.obeyed(ov, gv=gv)):
         alarm(rule, "governor", "ALARM (governor): " + text)
     if now // 3600 != _cig["hour"]:
         _cig["hour"] = now // 3600
