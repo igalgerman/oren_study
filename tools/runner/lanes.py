@@ -166,6 +166,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     def try_retire():
         """#3000: start the replacement poller; a failure (exception or a bad answer) writes ONE line with the reason to log."""
         last_try[0], last_ans[0] = clock(), None
+        jr("replaced", "drain limit: a queued pick waited, replacement poller on the new code started")
         why = ""
         try:
             res = on_retire()
@@ -190,6 +191,10 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
         with lock: running.discard(n)
         save()
         done(n, res)
+    def jr(what, reason):                           # #3082: one journal event (never raises, never blocks the poller)
+        try:
+            import journal_events; journal_events.on_poller(runs, what, pid, reason, clock())
+        except Exception: pass
     save()                                          # #2878: the state is on disk before the first pick (a second poller start sees this one)
     while True:
         draining = retired[0] or restart_asked(runs, pid, alive)    # #2595: on old code: no new pick, exit once the running lanes finish
@@ -218,10 +223,10 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
         if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
             info = restart_info(runs)
             if not info or info[0] == pid: _restart(runs).unlink(missing_ok=True)
-            clear_state(runs, pid); return served
+            jr("exit", "restart: asked to exit on old code, lanes finished"); clear_state(runs, pid); return served
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
-            clear_state(runs, pid)
+            jr("exit", "idle: nothing to do"); clear_state(runs, pid)
             if not queued(runs): return served      # a pick that arrived while we stopped keeps us going
             save(); idle_since = clock()
         sleep(step_s)

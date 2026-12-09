@@ -55,6 +55,8 @@ def _event(e):
     if d:
         items = sorted(d.items(), key=lambda kv: kv[0] != "reason")         # #3004 the reason first, so a cut takes the end of the line, not the reason
         t = _scrub(" ".join(f"{k}={v}" for k, v in items))
+        if _is_incident(e) and "reason" in d and _units(t) > 100:           # #3082 the reason keeps its room: the other keys (kind, rule: the event name says the same) go first
+            t = _scrub(f"reason={d['reason']}")
         o["d"] = t if _units(t) <= 100 else _cut(t, 99) + "\u2026"           # a cut line ends with the ellipsis: the reader sees it was cut
     return o
 
