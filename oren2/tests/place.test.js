@@ -56,5 +56,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  // (f) every kid sentence has nikud, no page errors
  const S=await p.evaluate(()=>window.PLACE.says().filter(x=>/[א-ת]/.test(x)&&!/[֑-ׇ]/.test(x)));
  ok('every Hebrew sentence carries nikud',S.length===0,S.join('|'));
+ const SA=await p.evaluate(()=>window.PLACE.says().join('|'));
+ ok('no old wrong nikud (נִנַּסֶּה) in the sentences, the LOOK line says נְנַסֶּה',!SA.includes('נִנַּסֶּה')&&SA.includes('נְנַסֶּה')&&!SA.includes('הַסִּכּוּמִים'),'');
  ok('no page errors',errs.length===0,errs.join('|'));
  await b.close();L.finish('place',out);})();
