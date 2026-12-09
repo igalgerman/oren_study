@@ -1,4 +1,5 @@
 """#3200: idle lanes with nothing independent to start -> one alarm with cause and counts."""
+import os; os.environ["OREN_TEST"] = "1"
 import nowork as N
 st = {}
 assert N.check(st, 0, 3, 0, 4, 0) is None                       # just started
