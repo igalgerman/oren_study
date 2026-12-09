@@ -4944,7 +4944,9 @@ def start_waits(issue):
     bl = open_uncovered_blockers(n, body)
     if not bl or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
-        if not bl and not find_pr(n): note_stack({**issue, "body": body})      # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
+        if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
+            waiting = owner_waiting()
+            if any(b in waiting for b in blockers(body)) and not find_pr(n): note_stack({**issue, "body": body}, waiting)   # PR lookup only when there is something to stack
         return ""
     set_labels(n, remove=["in-progress"])
     txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
