@@ -1557,6 +1557,12 @@ def reviewed_pass(p):
     head = (commits[-1].get("committedDate") or "") if commits else ""
     return any("VERDICT: PASS" in (c.get("body") or "") and (c.get("createdAt") or "") >= head for c in p.get("comments") or [])
 
+def reviewed_fix(p):
+    """Pure (#3065): the PR has a `VERDICT: FIX...` comment newer than its head commit: nothing to review until a new head comes."""
+    commits = p.get("commits") or []
+    head = (commits[-1].get("committedDate") or "") if commits else ""
+    return any("VERDICT: FIX" in (c.get("body") or "") and (c.get("createdAt") or "") >= head for c in p.get("comments") or [])
+
 def pass_waits_for_owner(p, issue_labels):
     """Pure (#2002): a PR with a PASS on its current head that only the owner can merge (Tier R by label, issue label or path).
     Cause of the x14 alarm: runner.effective_labels returns BEFORE its path check when one issue label read fails (None), and the
@@ -1581,18 +1587,37 @@ def new_nudge_prs(waiting, prs, seen):
 
 NUDGED_HEADS = R.RUNS / "orch_nudged_heads.json"   # on disk: a watchdog restart must not nudge the same head again
 
-def waiting_reviews(prs, now, tier_r=frozenset()):
+def waiting_reviews(prs, now, tier_r=frozenset(), queued_fix=frozenset()):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
     #1708: a Tier R PR (label, or its number in `tier_r`: Tier R by issue label or path) with a PASS on its current head waits for the owner, not a review."""
     out = []
     for p in prs:
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY): continue
         if p["number"] in tier_r and reviewed_pass(p): continue
+        if reviewed_fix(p): continue                    # #3065: a FIX verdict on the current head: it waits for a fix (waiting_fixes), not a review
         checks = p.get("statusCheckRollup") or []
         if not checks or not merge_rules.rollup_green(checks): continue
         t = _age_min(p.get("updatedAt") or p.get("createdAt"), now)
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
+
+def waiting_fixes(prs, now, queued_fix=frozenset()):
+    """Pure (#3065): open non-draft green PRs with a FIX verdict on the current head and NO queued fix (no resume record) -> [numbers]."""
+    out = []
+    for p in prs:
+        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or not reviewed_fix(p) or p["number"] in queued_fix: continue
+        checks = p.get("statusCheckRollup") or []
+        if not checks or not merge_rules.rollup_green(checks): continue
+        if _age_min(p.get("updatedAt") or p.get("createdAt"), now) >= ORCH_WAIT_MIN: out.append(p["number"])
+    return sorted(out)
+
+def queued_fix_prs(prs):
+    """#3065: PR numbers whose issue has a stored resume step (the runner queued the fix)."""
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and (R.RUNS / str(n) / "resume").exists(): out.add(p["number"])
+    return out
 
 MERGE_OK_SWEEP_GAP_S = 300      # #2959 (PR #545): the open-PR read of the sweep runs at most this often, not every tick
 _sweep_last = [0.0]
@@ -1688,6 +1713,9 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: carded = set()
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
     waiting = [n for n in waiting_reviews(prs, now, tier_r) if n not in owned and n not in held and n not in carded]
+    qf = queued_fix_prs(prs)
+    fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
+    waiting += [n for n in fixing if n not in waiting]; waiting.sort()
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
@@ -1698,8 +1726,11 @@ def orch_idle_tick(now=None, ts=None):
         fresh = new_nudge_prs(waiting, prs, seen)       # #2885: once per PR and head; a repeat only wakes the orchestrator again for nothing
         try: NUDGED_HEADS.write_text(json.dumps(seen), encoding="utf-8")
         except OSError: pass
-        if fresh: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, fresh)),     # #844: identical nudges merge; routed by presence
-              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, fresh))}. Review them now "
+        fx = [n for n in fresh if n in fixing]; rv = [n for n in fresh if n not in fixing]
+        if fx: alarm("WAITING-FIX", "prs-" + "-".join(map(str, fx)),           # #3065: FIX verdict on the head, no queued fix: waits for a fix, not a review
+              f"WATCHDOG (#225): you are idle while PRs wait for a fix (FIX verdict on the current head, no fix queued): #{', #'.join(map(str, fx))}. Start or queue the fix; nothing to review.")
+        if rv: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, rv)),     # #844: identical nudges merge; routed by presence
+              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, rv))}. Review them now "
               f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
     elif act == "escalate":
         _orch["escalated"] = now
