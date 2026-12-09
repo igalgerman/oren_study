@@ -60,14 +60,22 @@ class DotInbox:
         r = self.items.get(f"{B._id(channel)}:{B._ts(thread)}")
         if not r: return False
         if r.get("idea") and not r.get("filed") and text:           # #3203 the reply files the idea: an issue ID or a one-line reason
-            m, w = ISSUE_RE.search(text), REASON_RE.search(text)
-            if m: r["filed"] = "#" + m.group(1)
+            m, w = ISSUE_RE.findall(text), REASON_RE.search(text)
+            if m: r["filed"] = "#" + m[-1]      # the last #n: an earlier rule citation does not count
             elif w: r["filed"] = "no issue: " + w.group(1).strip().splitlines()[0][:200]
         if r["closed"]: return False
         r["closed"] = True; self.br.save(); return True
     def report(self):
         """#3203 the inbox report: one line per relayed idea, issue ID or reason (or open); channel and ts only, never the text."""
         return [f"idea {r['channel']} {r['ts']}: {r.get('filed') or 'NOT FILED yet'}" for r in self.items.values() if r.get("idea")]
+    def report_text(self):
+        """#3203 the inbox report text sent to the inspector: header + report() lines (None when no idea)."""
+        lines = self.report()
+        return ("INBOX IDEAS (#3203, per relayed idea: issue ID or reason):\n" + "\n".join(lines)) if lines else None
+    def _report_tick(self):
+        txt = self.report_text()
+        if txt and self.br.state.get("idea_report") != txt and self.br.send("inspector", txt) == 0:      # sent whenever a line changes (new idea, filed), once per change
+            self.br.state["idea_report"] = txt; self.br.save()
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return
@@ -87,7 +95,7 @@ class DotInbox:
             if r["closed"]: continue
             if not r["sent"]: self._send(r)                                  # nothing lost: retried every loop
             if r.get("question") and not r["alarmed"] and now - r["at"] > WAIT_S: late.append(r)      # only a question needs a reply (a note is still forwarded)
-        self._idea_tick(now)
+        self._idea_tick(now); self._report_tick()
         if not late: return []
         names = ", ".join(f"channel {r['channel']} ts {r['ts']}" for r in late[:8])
         if self.br.send("inspector", f"DOT MESSAGE UNANSWERED (#2588): {len(late)} message{'s' if len(late) != 1 else ''} from the dot ha{'ve' if len(late) != 1 else 's'} no reply after {WAIT_S // 60} min: {names}. "

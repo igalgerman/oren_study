@@ -106,4 +106,7 @@ assert len(al) == 1 and "400.3" in al[0] and "400.1" not in al[0] and "400.2" no
 assert [p for p in slack.posts[n0:] if "RELAYED IDEA UNFILED" in p[1]], "the alarm is also posted in Slack"
 now[0] += 3600; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1, "never a second alarm"
 rep = br.inbox.report(); assert any("400.1: #3300" in l for l in rep) and any("400.2: no issue: duplicate" in l for l in rep) and any("400.3: NOT FILED" in l for l in rep), rep
+n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); rt = [t for t in to_inspector(hc, "INBOX IDEAS")]
+assert rt and "400.1: #3300" in rt[-1] and "400.2: no issue: duplicate" in rt[-1] and "400.3: NOT FILED" in rt[-1] and "third thing" not in rt[-1], f"the inbox report text reaches the inspector (got {rt})"
+br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "unchanged report is not resent"
 print("ok test_dot_inbox")
