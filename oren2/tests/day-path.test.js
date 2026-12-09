@@ -597,8 +597,8 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await start833();await p.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));await sleep(400);
  const b4=await st833();
  ok('#833 back before the mission is finished goes home (phone gesture too), step not done',b4.home&&b4.n===1&&b4.d[0]===0,JSON.stringify(b4));
- { const q4=await p.evaluate(()=>{const d=window.TAL.S().daily;return {q:(d.q||[]).includes(window.__a833),t:d.t.includes(window.__a833)};});/* #732: the early leave lists the mission as skipped today and swaps it out of the path */
-  ok('#833 #732 back in under 10 s lists the mission as skipped today and swaps it out of the path',q4.q&&!q4.t,JSON.stringify(q4)); }
+ { const q4=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t.includes(window.__a833),n:d.t.length};});/* #3127: the early leave moves the mission to the end of the path, it is not swapped out */
+  ok('#833 #3127 back in under 5 s keeps the mission, moved to the end',q4.t,JSON.stringify(q4)); }
  // the daily time limit still stops him: time is up -> continue does not start the next mission, the time-up screen comes
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,s=T.S();s.time=s.time||{};s.time[O.today()]=40*60;s.set.lim={daily:30,bed:0,today:null};});
  await p.locator('#sHome .bigbtn.huge').click({force:true});await sleep(300);const n0=await p.evaluate(()=>window.__started.length);
@@ -609,14 +609,15 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,ids=T.dailyPool().slice(0,2);window.__ids=ids;window.__bk=[];const r=Date.now;window.__off=0;Date.now=()=>r()+window.__off;
   ids.forEach(id=>{T.ACT[id].run=back=>{window.__bk.push(back);};});T.S().daily={d:O.today(),t:ids.slice(),done:[0,0],claimed:0,ch:'plan',cr:[]};});
  await p.evaluate(()=>window.TAL_step(0));await p.evaluate(()=>window.__bk[0]());
- const q1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,q:d.q,id:window.__ids[0],done:d.done};});
- ok('#732 a mission left in under 10 s is swapped out and listed as skipped today',q1.q&&q1.q.includes(q1.id)&&!q1.t.includes(q1.id)&&q1.done[0]===0,JSON.stringify(q1));
- await p.evaluate(()=>{const d=window.TAL.S().daily;d.done=d.done.map(()=>2);window.TAL.chooseDay('math',null,1);});
- const q2=await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t.slice(d.bs).includes(window.__ids[0]);});
- ok('#732 the next path of the day does not offer the quickly left mission',q2===false);
+ const q1=await p.evaluate(()=>{const d=window.TAL.S().daily;return {t:d.t,q:d.q,id:window.__ids[0],id1:window.__ids[1],done:d.done};});
+ ok('#3127 a mission left in under 5 s moves to the end of the path, not skipped, not done',q1.t[1]===q1.id&&q1.t[0]===q1.id1&&q1.done.every(x=>x===0)&&!(q1.q||[]).length,JSON.stringify(q1));
+ { // fake clock: the first leave moved it, the second quick leave of the same kind hides the kind for the day
+  await p.evaluate(()=>{window.__off=0;window.TAL_step(1);});await p.evaluate(()=>window.__bk[window.__bk.length-1]());
+  const q3=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily,id=window.__ids[0];return {hidden:T.kindHidden(id),t:d.t.includes(id),pool:T.dailyPool().includes(id)};});
+  ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and pool',q3.hidden&&!q3.t&&!q3.pool,JSON.stringify(q3)); }
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id=window.__ids[1];T.S().daily={d:O.today(),t:[id],done:[0],claimed:0,ch:'plan',cr:[]};window.__bk.length=0;window.TAL_step(0);window.__off=20000;});
  await p.evaluate(()=>window.__bk[0]());
- ok('#732 a mission left after 10+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
+ ok('#3127 a mission left after 5+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
  await p.evaluate(()=>{const T=window.TAL,L=window.LEARN;window.__off=0;const keys=['a','b','c'];L.pickItem=(bk,c)=>({item:c.slice().sort((x,y)=>x.k<y.k?-1:1)[0]});
   const mk=()=>{const k=keys[Math.floor(Math.random()*3)];return {pr:'q'+k,opts:['1','2'],ans:0,key:k};};
   const show=()=>{T.quiz({id:'t732',title:'t',n:2,pool:1,gen:mk,back(){}});return document.querySelector('#sTal .tqc').textContent;};
