@@ -20,7 +20,7 @@ def test_two_distinct_notices(tmp_path=None):
     PA.run(NO_PLAY, True, st, box)
     PA.run(BROKEN, True, st, box)
     kinds = [k for k, _ in box.mail]
-    assert kinds == ["inactive", "inactive_recovered", "telemetry"]
+    assert kinds == ["inactive", "telemetry"]   # no false "play is back" when logging breaks
     assert box.mail[0][1] != [t for k, t in box.mail if k == "telemetry"][0]
 
 def test_incomplete_telemetry_flag_alerts():
@@ -48,7 +48,15 @@ def test_failed_send_is_retried_not_marked():
 
 def test_no_sender_means_no_send_and_no_state():
     import tempfile; st = Path(tempfile.mkdtemp()) / "s.json"
-    assert PA.run(NO_PLAY, True, st, None) == []               # external-send hard stop: no approved target
+    assert PA.run(NO_PLAY, True, st, None) == [] and not st.exists()               # external-send hard stop: no approved target
+
+def test_inactive_recovered_only_on_green():
+    import tempfile; st = Path(tempfile.mkdtemp()) / "s.json"; box = Inbox()
+    PA.run(NO_PLAY, True, st, box); PA.run(BROKEN, True, st, box)
+    PA.run({"c": "n", "verdict": "ok"}, True, st, box)
+    assert "inactive_recovered" not in [k for k, _ in box.mail]
+    PA.run(OK, True, st, box)
+    assert [k for k, _ in box.mail] == ["inactive", "telemetry", "telemetry_recovered", "inactive_recovered"]
 
 def test_text_is_neutral():
     import tempfile; st = Path(tempfile.mkdtemp()) / "s.json"; box = Inbox()

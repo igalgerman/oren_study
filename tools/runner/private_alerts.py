@@ -30,6 +30,7 @@ def run(pres, telemetry_ok, state_path, send):
     for name, on in conditions(pres, telemetry_ok).items():
         active = bool(st.get(name))
         if on == active: continue
+        if name == "inactive" and not on and (pres or {}).get("c") != "g": continue   # recovered only when real play is seen again
         kind = name if on else name + "_recovered"
         try: send(kind, TEXT[kind])
         except Exception: continue
