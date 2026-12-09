@@ -115,3 +115,4 @@ checkers-desktop 60        # #2392 checkers: engine on synthetic positions (node
 checkers-phone 60          # same file on the phone viewport
 flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
 flow-phone 60              # same file on the phone viewport
+famquiet 30                # #3124 quiet tab: slow family pull, no ok-pull log, tap pulls at once
