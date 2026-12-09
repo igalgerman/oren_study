@@ -13,6 +13,7 @@ from pathlib import Path
 
 IDLE_S = 300
 STEP_S = 10
+PASS_END_S = 60                   # #3144: a retired poller whose every run is past review PASS (holds no lane) ends after this long, so it frees its window name
 RETIRE_RETRY_S = 60               # #3000: a retired poller with a queued pick and no live primary poller tries the replacement start again this often
 DRAIN_MAX_S = 180                 # #2878: a poller asked to restart takes no new pick for at most this long; then it retires and a poller on the new code takes the queue
 MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a half-reloaded code base throws
@@ -77,6 +78,10 @@ def primary_alive(runs, alive):
 
 def retired_alive(runs, alive):
     return any(r and st.get("pid") and alive(int(st["pid"])) for st, r in _states(runs))
+
+def retired_count(runs, alive):
+    """#3144: how many retired pollers are alive (each may hold a window name)."""
+    return sum(1 for st, r in _states(runs) if r and st.get("pid") and alive(int(st["pid"])))
 
 def is_queued(runs, n):
     """#2878: the pick is handed to the poller but no lane runs it yet: it waits, it holds no lane."""
@@ -150,7 +155,7 @@ def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
     sleep(s - clock() % s or s)
 
-def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None, log=None):
+def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None, log=None, post_pass=None):
     """The poller loop. process(issue) -> result text (runs the whole cloud lane); done(n, result) logs it and starts a pass.
     start(fn) runs fn in the background (a thread; tests run it inline). -> number of lanes served.
     #2878: asked to restart, it drains (no new pick) for DRAIN_MAX_S; with a pick still queued after that it RETIRES: its state moves to lanes.<pid>.json,
@@ -162,6 +167,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     began = clock()
     lock = threading.Lock()
     retried, retired = set(), [False]
+    only_pass_since = [None]
     last_try, last_ans = [None], [None]
     def try_retire():
         """#3000: start the replacement poller; a failure (exception or a bad answer) writes ONE line with the reason to log."""
@@ -220,6 +226,15 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             start(lambda i=issue: lane(i))
         with lock: busy = bool(running)
         save()
+        if retired[0] and busy and post_pass:                       # #3144: only post-PASS runs left (no lane held): end instead of keeping the window name for 30 min
+            with lock: only_pass = all(post_pass(n) for n in running)
+            if not only_pass: only_pass_since[0] = None
+            elif only_pass_since[0] is None: only_pass_since[0] = clock()
+            elif clock() - only_pass_since[0] >= PASS_END_S:
+                if log:
+                    try: log(f"lanes: retired poller {pid} ends: its {len(running)} run(s) are past review PASS and hold no lane; the runner pass merges them (#3144)")
+                    except Exception: pass
+                jr("exit", "retired: only post-PASS runs left"); clear_state(runs, pid); return served
         if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
             info = restart_info(runs)
             if not info or info[0] == pid: _restart(runs).unlink(missing_ok=True)

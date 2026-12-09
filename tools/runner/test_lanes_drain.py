@@ -197,6 +197,44 @@ _sl = R.spawn_lanes; R.spawn_lanes = lambda: (1, "no window")
 assert R.retire_start() == (1, "no window"); R.spawn_lanes = _sl
 print("ok #3000 lanes-b spawn")
 
+# ---- #3144. three retired pollers hold lanes, lanes-b, lanes-c: the replacement starts under the next free name; all names taken = a failed start naming the cause ----
+import shutil
+def _held(taken):
+    calls = []
+    def _f(cmd, **k):
+        if "get" in cmd: return 0, "{}"
+        nm = cmd[cmd.index("--name") + 1]; calls.append(nm); return (1, "name_taken") if nm in taken else (0, "started")
+    return calls, _f
+R.USE_HERDR, R.TERM, R.CFG["parent"] = True, "x", "p"
+_pids = [os.getpid(), os.getppid(), 1]
+for k, pid in enumerate(_pids): L.write_state(R.RUNS, pid, {7 + k}, T0, T0, retired=True)
+calls, R.run = _held({"lanes", "lanes-b", "lanes-c"})
+rc, out = R.spawn_lanes()
+assert rc == 0 and calls == ["lanes", "lanes-b", "lanes-c", "lanes-d"], (rc, calls)
+calls, R.run = _held(set(R.POLLER_NAMES))                       # every allowed name held: a failure (not name_taken) that names the cause
+for pid in (2, 3, 4):
+    L.write_state(R.RUNS, pid, {50 + pid}, T0, T0, retired=True)
+_al = R.pid_alive; R.pid_alive = lambda p: True
+rc, out = R.spawn_lanes(); R.pid_alive = _al
+assert rc == 1 and "name_taken" not in out and "all lanes poller names taken" in out, (rc, out)
+for pid in _pids + [2, 3, 4]: (R.RUNS / f"lanes.{pid}.json").unlink(missing_ok=True)
+R.run = _saved[2]; R.USE_HERDR, R.TERM, R.CFG["parent"] = _saved[0], _saved[1], _saved[3]
+print("ok #3144 next free name")
+
+# ---- #3144. a retired poller that only runs post-PASS runs (no lane held) ends, so it frees its window name ----
+runs3 = Path(tempfile.mkdtemp(prefix="lanes-pass-")); c3, log3 = [T0], []
+L.queue(runs3, {"number": 21})
+def nap3(s):
+    c3[0] += s
+    if c3[0] == T0 + 10: L.request_restart(runs3, OLD, now=c3[0]); L.queue(runs3, {"number": 22})
+    if c3[0] > T0 + 3600: raise SystemExit("retired poller never ended")
+pend3 = []
+L.serve(runs3, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c3[0], sleep=nap3, start=lambda fn: pend3.append(fn),
+        on_retire=lambda: (0, "started"), log=log3.append, post_pass=lambda n: True)
+assert c3[0] - T0 <= 10 + L.DRAIN_MAX_S + L.PASS_END_S + 2 * L.STEP_S, c3[0] - T0     # not 30 min
+assert not list(runs3.glob("lanes*.json")) and any("past review PASS" in t for t in log3), (list(runs3.iterdir()), log3)
+print("ok #3144 retired post-PASS ends")
+
 # ---- #3007. the parent window is gone (hc get -> not_found): the poller starts without --parent; a live parent is still passed ----
 _NF = "{'error':{'hint':'see `hc ls --all`','kind':'not_found','message':'no terminal \\'%s\\''}}"   # real hc answer (exit 3), checked on the herdr PC (#3007)
 def _mk(live, run_fail_with_parent=False):
