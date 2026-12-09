@@ -198,8 +198,9 @@ def body(key, window, question, tail="", gates=(), he=None):
             + (f"\n\n{mk[0]}" if mk else "") + "\n\nענה בקונסולה או בדף השאלה, או בתגובת אמוג׳י על ההודעה הזו: אלה נחשבות מיד. תשובה כתובה מועברת על ידי האורקסטרטור. אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
 
 def owner_reacted(c):
-    """#800: a reaction counts only from the owner login: the reaction group must list its users and the owner must be one."""
-    return any(trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []} for g in c.get("reactionGroups") or [])
+    """#800: a reaction counts only from the owner login: the reaction group must list its users and the owner must be one.
+    #2980: and only a thumbs-up / thumbs-down is an answer (ANSWER_REACTIONS): an EYES / CONFUSED leaves the question card open, like the gate."""
+    return any(g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []} for g in c.get("reactionGroups") or [])
 
 def answered_keys(comments):
     done = set()
@@ -252,6 +253,8 @@ def local_chat():
     except Exception: return {}
     return d if isinstance(d, dict) else {}
 
+ANSWER_REACTIONS = ("THUMBS_UP", "THUMBS_DOWN")     # #2980: any other reaction (EYES, CONFUSED, ...) is not an answer: it neither opens the gate nor changes an earlier yes or no
+
 def gate(n, issue_comments, question_comments, local=None):
     """Pure (#608): the owner's answers to the owner questions about issue n, oldest first (#2965: by the time of each answer, across records,
     chat, local chat and reactions); [] = the owner gate is closed.
@@ -274,9 +277,9 @@ def gate(n, issue_comments, question_comments, local=None):
         else: extra.append((v.get("at"), f"{v['answer']} (inspector chat, local)", False))
     items += [(v.get("at"), f"{v['answer']} (inspector chat)", False) for v in chat.values()] + extra
     for c in keys.values():
-        if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")): items.append((m[2], f"reaction {m[1]}", True))   # #912: the owner's reaction, copied when the question moved to an archive issue (#2965: with its time)
+        if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")) and m[1] in ANSWER_REACTIONS: items.append((m[2], f"reaction {m[1]}", True))   # #912: the owner's reaction, copied when the question moved to an archive issue (#2965: with its time)
         times = reaction_times(c)
-        items += [(times.get(g.get("content")), f"reaction {g.get('content', '')}", True) for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only
+        items += [(times.get(g.get("content")), f"reaction {g.get('content', '')}", True) for g in c.get("reactionGroups") or [] if g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only; #2980: only thumbs-up / thumbs-down are answers
     return [a for _, a in sorted(((_answer_order(t, a, i), a) for i, (t, a, _r) in enumerate(items)), key=lambda x: x[0])]
 
 def reaction_times(c):
@@ -303,10 +306,10 @@ def yes_in(out):
     ans = [a.strip() for a in out[6:].splitlines()[0].split(" | ")]
     return any(YES_RE.match(a) for a in ans) and not any(NO_RE.match(a) for a in ans)
 
-REFUSAL_RE = re.compile(r"^\s*(?:\d\)\s*)?(לא\b|no\b|not now\b|later\b|אחר כך|reaction (?:THUMBS_DOWN|-1)\b)", re.I)
+REFUSAL_RE = re.compile(r"^\s*(?:\d\)\s*)?(לא\b|עוד לא|no\b|nope\b|not now\b|not yet\b|wait\b|stop\b|hold\b|later\b|אחר כך|reaction (?:THUMBS_DOWN|-1)\b)", re.I)
 
 def refusal(a):
-    """Pure (#2838): True for a 'no' / 'not now' answer (also a chat answer with its read-back suffix, a thumbs-down reaction). A bare '2)' is not one: it may be a design option."""
+    """Pure (#2838, #2980): True for a 'no' / 'not now' / hold-word ('wait', 'stop', 'nope', 'עוד לא') answer (also a chat answer with its read-back suffix, a thumbs-down reaction). A bare '2)' is not one: it may be a design option."""
     return bool(REFUSAL_RE.match(a or ""))
 
 def approved(answers):
@@ -875,7 +878,7 @@ def archive(apply=False, gh=None, now=None):
         for c in p["comments"]:
             body = c.get("body") or ""
             if c is p["comments"][0]:
-                react = next((g.get("content") for g in c.get("reactionGroups") or [] if trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []}), "")
+                react = next((g.get("content") for g in c.get("reactionGroups") or [] if g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []}), "")
                 if react:
                     at = reaction_times(c).get(react)
                     body += f"\n<!-- archived-reaction:{react}{' at=' + at if at else ''} -->"   # #2965: with its time when read

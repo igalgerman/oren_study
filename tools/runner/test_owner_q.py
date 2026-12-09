@@ -1131,6 +1131,35 @@ assert OQ.merge_state(64, [_rec("לא")], [_q64(**_rx("THUMBS_UP", T1))]) == "cl
 assert "reactions(" in OQ._CQ and "createdAt" in OQ._CQ.split("reactions(")[1] and "reactions(" not in OQ._CQ_PLAIN
 print("ok owner_q #2965 latest answer by time across all sources")
 
+# #2980: hold words keep the gate closed; of the reactions only thumbs-up opens and thumbs-down refuses, any other reaction is no answer
+for _a in ("wait", "Wait, not yet", "stop", "Stop", "nope", "Nope.", "עוד לא", "עוד לא, חכה", "hold", "2) wait"):
+    assert OQ.refusal(_a) and OQ.merge_state(64, [{"body": OQ.answer_body(QK, _a)}], _gq) == "closed", f"#2980: the hold word {_a!r} keeps the gate closed"
+for _a in ("כן", "yes", "go on", "1) כן", "A: simple one", "2) blue", "stopwatch is fine", "nothing to add, approve"):
+    assert not OQ.refusal(_a), f"#2980: {_a!r} is no refusal"
+for _c in ("EYES", "CONFUSED", "HEART", "LAUGH", "HOORAY", "ROCKET", "THUMBS_SIDEWAYS"):
+    assert OQ.gate(64, [], [_q64(**_rx(_c, T1))]) == [] and OQ.merge_state(64, [], [_q64(**_rx(_c, T1))]) == "closed", f"#2980: a lone {_c} reaction leaves the gate closed"
+    assert OQ.merge_state(64, [_rec("כן", T1)], [_q64(**_rx(_c, T2))]) == "open", f"#2980: {_c} after a yes does not close it"
+    assert OQ.merge_state(64, [_rec("לא", T1)], [_q64(**_rx(_c, T2))]) == "closed", f"#2980: {_c} after a no does not open it"
+    assert OQ.merge_state(64, [], [_arch(_c, T1)]) == "closed", f"#2980: an archived {_c} marker is no answer"
+assert OQ.gate(64, [], [_q64(**_rx("THUMBS_UP", T1))]) == ["reaction THUMBS_UP"] and OQ.merge_state(64, [], [_q64(**_rx("THUMBS_UP", T1))]) == "open", "#2980: thumbs-up opens"
+assert OQ.merge_state(64, [], [_q64(**_rx("THUMBS_DOWN", T1))]) == "closed", "#2980: thumbs-down stays a refusal"
+# a later approving answer opens a gate a hold word closed
+assert OQ.merge_state(64, [_rec("wait", T1), _rec("yes", T2)], [_q64()]) == "open", "#2980: a yes after 'wait' opens"
+assert OQ.merge_state(64, [_rec("yes", T1), _rec("stop", T2)], [_q64()]) == "closed", "#2980: 'stop' after a yes closes"
+assert OQ.merge_state(64, [_rec("עוד לא", T1)], [_q64(**_rx("THUMBS_UP", T2))]) == "open", "#2980: a thumbs-up after 'עוד לא' opens"
+# yes_gate (irreversible tools) is no looser: a hold word or a stray reaction is never a yes
+assert not OQ.yes_in("OPEN: wait") and not OQ.yes_in("OPEN: reaction EYES")
+# #2980 review: the question card follows the same rule: a lone EYES / CONFUSED reaction is no answer, so the card stays open for the owner; thumbs-up/down marks it answered
+_own = lambda c: {"content": c, "users": {"nodes": [{"login": trust.OWNER}]}}
+_qc = lambda *rs: {"body": OQ.body(QK, "remote-64", "QUESTION: go on?", gates=[64]), "author": {"login": trust.OWNER}, "reactionGroups": [_own(r) for r in rs]}
+for _c in ("EYES", "CONFUSED", "HEART", "THUMBS_SIDEWAYS"):
+    assert not OQ.owner_reacted(_qc(_c)) and OQ.answered_keys([_qc(_c)]) == set() and [o["key"] for o in OQ.open_questions([_qc(_c)])] == [QK], f"#2980: a lone {_c} keeps the question open"
+for _c in ("THUMBS_UP", "THUMBS_DOWN"):
+    assert OQ.owner_reacted(_qc(_c)) and OQ.answered_keys([_qc(_c)]) == {QK} and OQ.open_questions([_qc(_c)]) == [], f"#2980: {_c} marks the question answered"
+assert OQ.answered_keys([_qc("EYES", "THUMBS_UP")]) == {QK}, "#2980: EYES next to a thumbs-up: still answered"
+assert not any(OQ.archive_plan([dict(_qc("EYES"), createdAt="2020-01-01T00:00:00Z", url="u")]))   # an unanswered (EYES-only) question never moves to the archive
+print("ok owner_q #2980 hold words and non-approving reactions")
+
 # #2895: owner questions and answers are events of the factory journal (window + key + a count, never the text)
 import factory_journal as _J
 _q = _J.read(event="owner_question", runs=R.RUNS); _a = _J.read(event="owner_answer", runs=R.RUNS)

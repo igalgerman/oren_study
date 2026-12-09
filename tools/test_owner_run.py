@@ -138,3 +138,44 @@ assert set(R.read_state(t / "bak")) == {"1"}, "an n on an own step must leave it
 t, sd, root, home = setup5(); rc, asked, ran = go(t, sd, root, home, answers=("y", "y", "n", "n", "y"))
 assert set(R.read_state(t / "bak")) == {"1", "2", "5"}
 print("#2996 ok")
+
+# #3021: a script can name the script it needs first ("needs": id). The runner runs them in that order, or leaves the dependent pending and says why.
+E6 = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "owner-only", "reason": "settings", "added": "2026-12-06T00:00:00Z"}, **k)
+def setup6(reg):
+    t, sd, root, home = setup(reg=reg)
+    for f in sd.glob("*_x.py"):
+        if f.name not in {e["file"] for e in reg}: f.unlink()      # only the fake scripts of this registry
+    return t, sd, root, home
+SEC = lambda i: E6(i, reason="secret", secret=True)
+# the dependent (2, privacy, listed BEFORE its secret need 4) runs after it, never before
+reg6 = [E6("2", reason="privacy", needs="4"), SEC("4")]
+t, sd, root, home = setup6(reg6); rc, asked, ran = go(t, sd, root, home, answers=("y", "y"))
+applied = [n for n, f, _ in ran if f == ()]; assert rc == 0 and applied == ["4_x.py", "2_x.py"], applied
+assert "Secret step 4" in asked[0] and "Own step 2" in asked[1] and "needs 4" in asked[1], asked
+# the need is skipped (n): the dependent is NOT asked, stays pending, and the reason is printed
+import io, contextlib
+t, sd, root, home = setup6(reg6); buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc, asked, ran = go(t, sd, root, home, answers=("n", "y"))
+assert rc == 0 and len(asked) == 1 and not [1 for n, f, _ in ran if f == ()] and set(R.read_state(t / "bak")) == set(), (asked, ran)
+assert "2" in buf.getvalue() and "needs 4" in buf.getvalue() and "still pending" in buf.getvalue(), buf.getvalue()
+# the need already done earlier: the dependent runs on its own prompt
+t, sd, root, home = setup6(reg6); R.mark_done(t / "bak", "4"); rc, asked, ran = go(t, sd, root, home, answers=("y",))
+assert [n for n, f, _ in ran if f == ()] == ["2_x.py"] and len(asked) == 1 and "Own step 2" in asked[0], (asked, ran)
+# the need fails: stop (exit 2), dependent never runs
+t, sd, root, home = setup6(reg6); (sd / "4_x.py").write_text("import sys\nsys.exit(0 if '--check' in sys.argv else 1)\n")
+rc, asked, ran = go(t, sd, root, home, answers=("y", "y")); assert rc == 2 and not [1 for n, f, _ in ran if n == "2_x.py" and f == ()]
+# a non-secret dependent of a batch script is not in the batch yes; it is its own step after it
+reg6 = [E6("1", kind="agent", reason=None), E6("2", kind="agent", reason=None, needs="1")]; [e.pop("reason") for e in reg6]
+t, sd, root, home = setup6(reg6); rc, asked, ran = go(t, sd, root, home, answers=("y", "y"))
+assert rc == 0 and "apply 1 in" in asked[0] and "Own step 2" in asked[1] and [n for n, f, _ in ran if f == ()] == ["1_x.py", "2_x.py"], (asked, ran)
+# registry rules: needs must name another registered id, no cycles
+t, sd, root, home = setup(); reg = R.load_registry(sd / "registry.json")
+assert any("needs" in b and "9" in b for b in R.problems([dict(reg[0], needs="9")] + reg[1:], sd))
+assert any("needs" in b for b in R.problems([dict(reg[0], needs="1")] + reg[1:], sd))
+assert any("cycle" in b for b in R.problems([dict(reg[0], needs="2"), dict(reg[1], needs="1")] + reg[2:], sd))
+assert R.problems([dict(reg[1], needs="1")] + [reg[0]] + reg[2:], sd) == []
+# the real registry: 2807 needs the key made by 2091 (a secret step), and the file ends with a newline
+by = {e["id"]: e for e in R.load_registry()}
+assert by["2807"].get("needs") == "2091" and by["2091"].get("secret"), by["2807"]
+assert R.REGISTRY.read_text(encoding="utf-8").endswith("}\n"), "registry.json must end with a newline"
+print("#3021 ok")
