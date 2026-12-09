@@ -75,6 +75,23 @@ op = Path(__file__).resolve().parents[1] / "owner_scripts" / "2422_script_gate_r
 assert op.exists() and G.eligible(op).startswith("never:"), G.eligible(op)
 print("ok #2422 script gate")
 
+# #3220: a script the registry marks owner-only is never auto-run, whatever the approver says; the card reads "needs you"
+import shutil as _sh
+REG = Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json"
+for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"]:
+    sp = REG.parent / e["file"]
+    if e.get("kind") == "owner-only":
+        assert G.eligible(sp).startswith("never:"), (e["file"], G.eligible(sp))
+        assert G.todo_label(sp) == "needs you", e["file"]
+# a clean copy named like an owner-only registry entry is still refused (the rule is the registry kind, not the source text)
+_ro = [e for e in json.loads(REG.read_text(encoding="utf-8"))["scripts"] if e.get("kind") == "owner-only" and e.get("reason") == "settings"][0]
+_fake = T / "fake_scripts"; _fake.mkdir(); (_fake / _ro["file"]).write_text(GOOD, encoding="utf-8")
+(_fake / "registry.json").write_text(json.dumps({"scripts": [_ro]}), encoding="utf-8")
+assert G.eligible(_fake / _ro["file"]) .startswith("never: owner-only"), G.eligible(_fake / _ro["file"])
+calls.clear(); cards.clear(); r = G.request(_fake / _ro["file"], [], "w", approver=approve, **kw)
+assert r["status"] == "owner_card" and not calls and len(cards) == 1, r
+print("ok #3220 owner-only is never auto-run")
+
 # #2422 review: the card after a DENY / unsure / crash says "needs you" (never "auto-run if approved"); a failed card is recorded
 import subprocess, os
 os.environ["OREN_HOME"] = str(T / "ohome0")      # #2648: refusals are recorded in this home, never the real one
