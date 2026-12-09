@@ -14,7 +14,7 @@ const ORD=[
  {say:'הַגֶּשֶׁר הָרִאשׁוֹן שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'},
  {say:'הַגֶּשֶׁר הַשֵּׁנִי שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'},
  {say:'הַגֶּשֶׁר הָאַחֲרוֹן שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'}];
-const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל פֶּרֶץ וְנִבְנֶה גֶּשֶׁר.';
+const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל רֶוַח וְנִבְנֶה גֶּשֶׁר.';
 const HOW='סְפֹר אֶת הַמִּשְׁבְּצוֹת, בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const SHORT='הַגֶּשֶׁר קָצָר מִדַּי. נְנַסֶּה שׁוּב!',LONG='הַגֶּשֶׁר אָרֹךְ מִדַּי. נְנַסֶּה שׁוּב!';
 const OK='בָּנִינוּ גֶּשֶׁר! עָבַרְנוּ לַצַּד הַשֵּׁנִי.';
@@ -37,7 +37,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;};
   const hook=()=>{window.__bridge={width:widths[i],round:i,level:lv,widths:widths.slice()};};
   const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
-    gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;
+    gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
