@@ -1079,11 +1079,8 @@ function menu(back){O.setScreen('sTal','meadow',back);T.hudT('בֵּית הַכ�
   const pickL=h('button','dmore','🔤 <span>לִבְחֹר אוֹת</span>');s.appendChild(h('div','dpick')).appendChild(pickL);
   const g=h('div','abg');g.hidden=true;pickL.onclick=()=>{g.hidden=false;pickL.parentNode.remove();O.sfx.pop(2);};AB.forEach(([l],i)=>{const st=w[l]|0;const b=h('button','abb'+(st?' got':''),`<b>${l}</b><span>${[0,1,2].map(k=>k<st?SPR.star:SPR.starOff).join('')}</span>`);b.onclick=()=>trace(i,back,[i,...[1,2,3].map(k=>(i+k)%AB.length)]);g.appendChild(b);});
   s.appendChild(g);}
-/* #3132: the guide letter is measured from the canvas font; a font still loading made the first letter's guide differ from the later ones */
-const fontsReady=()=>{try{return !document.fonts||document.fonts.check('bold 230px "Noto Sans Hebrew"','א');}catch(e){return true;}};
 function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O.setScreen('sTal','meadow',mback);const s=$('#sTal');
-  const run=()=>{if(!fontsReady()&&!run.w){run.w=1;const go=()=>{run.w=0;run();};Promise.race([document.fonts.load('bold 230px "Noto Sans Hebrew"','א'),new Promise(r=>setTimeout(r,1500))]).then(go,go);return;}
-    const [l,name]=AB[queue[qi]];T.evq('write-trace','l'+queue[qi],0);T.hudT('כּוֹתְבִים: '+l,T.progressBar(qi,queue.length));O.sayNow='האות '+T.plainHe(name);s.innerHTML='';let tries=0;
+  const run=()=>{const [l,name]=AB[queue[qi]];T.evq('write-trace','l'+queue[qi],0);T.hudT('כּוֹתְבִים: '+l,T.progressBar(qi,queue.length));O.sayNow='האות '+T.plainHe(name);s.innerHTML='';let tries=0;
     const wd=wordFor(l);s.appendChild(h('div','wrhead',`<span class="wrl">${l}</span><span class="wrn">${name}</span>${wd?`<span class="wrw"><span class="pic sm">${ALLSPR(wd.spr)}</span><b>${wd.w}</b></span>`:''}`));
     const box=h('div','wrbox');const cv=document.createElement('canvas');cv.className='wrc';box.appendChild(cv);s.appendChild(box);
     const row=h('div','btnrow');const clr=h('button','bigbtn plain sm','🧽 <span>מְחַק</span>');const ok=h('button','bigbtn',SPR.star+'<span>סִיַּמְתִּי</span>');row.append(clr,ok);s.appendChild(row);
@@ -1114,10 +1111,10 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     /* which part of the letter is still empty: top, bottom, right or left half */
     const gap=()=>{const m={t:0,b:0,r:0,l:0};for(let k=0;k<1e4;k++)if(guide[k]&&!ink[k]){const x=k%100,y=(k/100)|0;if(y<50)m.t++;else m.b++;if(x<50)m.l++;else m.r++;}const q=Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0];return {t:'הָעֶלְיוֹן',b:'הַתַּחְתּוֹן',r:'הַיְמָנִי',l:'הַשְּׂמָאלִי'}[q];};
     clr.onclick=()=>{strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
-    ok.onclick=()=>{let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
+    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';setTimeout(()=>{if(!box.isConnected)return;qi++;if(qi>=queue.length){T.finishAct('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue));}else run();},D(1100));}
       else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');}};
-    window.__wr={fontReady:fontsReady,guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
+    window.__wr={mask:()=>guide.slice(),guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
   {id:'write-trace',name:'כּוֹתְבִים אוֹתִיּוֹת',icon:()=>X.pen,run:menu}]});
