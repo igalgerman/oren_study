@@ -32,6 +32,13 @@ const { chromium } = require('playwright'); const sleep = L.sleep;
       await p.locator('#sHome [data-act="finale"]').click({ force: true }); await sleep(250);
       const two = await p.evaluate(() => ({ b: document.querySelectorAll('#ov .qwin .mybuild').length, s: document.querySelectorAll('#ov .qwin .shipuse').length }));
       res.push((two.b === 1 && two.s === 1 ? 'PASS ' : 'FAIL ') + tag + ': the reward card shows two uses (build, ship) — ' + JSON.stringify(two));
+      { // the build use is its own way: with the ship button on the card, 'my build' opens the build at once (no ship picker first)
+        await p.locator('#ov .qwin .mybuild').first().click({ force: true }); await sleep(300);
+        const mbGo = { build: await inBuild(), picker: await p.locator('#ov:not([hidden]) .shpick').count(), g: await gems() };
+        res.push((mbGo.build && !mbGo.picker && mbGo.g === G0 ? 'PASS ' : 'FAIL ') + tag + ": with gems for the ship, 'my build' on the reward card opens the build (not the ship picker) — " + JSON.stringify(mbGo));
+        await p.evaluate(() => { const d = window.TAL.S().daily; d.claimed = 0; document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); await sleep(200);
+        await p.locator('#sHome [data-act="finale"]').click({ force: true }); await sleep(250);
+      }
       if (two.s) {
         await p.locator('#ov .qwin .shipuse').first().click({ force: true }); await sleep(250);
         const cost = await p.evaluate(() => window.SHIP.COST);
