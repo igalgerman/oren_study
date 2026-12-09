@@ -122,6 +122,8 @@ assert val("F2", {**base, "events": runs(5, 95, 10)})[1] == "r"
 assert val("F3", {**base, "events": e5}) == (30.0, "g")
 assert val("F3", {**base, "events": runs(5, 10, 100)})[1] == "r"
 assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i * 600 - 60 * M for i in range(5)}}) == (140.0, "g")   # 60 wait + 50 build + 30 review
+# #3161: brake / full-lane time before the start is not wait: F4 uses the free-lane clock when there is one
+assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i * 600 - 600 * M for i in range(5)}, "ready_free_seen": {100 + i: T0 - 20 * HR + i * 600 - 60 * M for i in range(5)}}) == (140.0, "g")
 assert val("F4", {**base, "events": runs(5, 200, 200)})[1] == "r"      # 400 min >= 6 h
 # F5 / S4: oldest blocked issue without ready-for-human; the per-state counts ride along
 lab = lambda *n: [{"name": x} for x in n]

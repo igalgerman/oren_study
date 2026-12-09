@@ -176,7 +176,7 @@ def f3(c):
 
 @metric("F4", "FLOW", "issue to merge, median 24 h (min)", th=(180, 360))
 def f4(c):
-    seen, xs = c.get("ready_seen") or {}, []
+    seen, xs = c["ready_free_seen"] if "ready_free_seen" in c else (c.get("ready_seen") or {}), []   # #3161: same free-lane rule as F1 (brake / full-lane time is not a wait)
     for p in run_table(c.get("events") or [], c["now"]):
         if "merged" in p and c["now"] - DAY < p["merged"] <= c["now"]:
             wait = max(0, p["start"] - seen[p["issue"]]) if p["issue"] in seen else 0
@@ -735,6 +735,10 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
             else: rf.pop(n, None)
         st["ready_free"] = {str(k): v for k, v in rf.items() if k in rdy}
         ctx["ready_free"] = {k: v for k, v in rf.items() if k in rdy}
+        rfs = {int(k): v for k, v in (st.get("ready_free_seen") or {}).items()}      # #3161: kept 3 days so F4 still knows it after the issue starts
+        for n in ctx["ready_free"]: rfs.setdefault(n, rf[n])
+        st["ready_free_seen"] = {str(k): v for k, v in rfs.items() if now - v < 3 * DAY}
+        ctx["ready_free_seen"] = {k: v for k, v in rfs.items() if now - v < 3 * DAY}
         blk = {i["number"] for i in (ctx.get("cache") or {}).get("open") or [] if "blocked" in labels(i) and "ready-for-human" not in labels(i)}
         bf = {int(k): v for k, v in (st.get("blocked_free") or {}).items()}
         for n in blk:
