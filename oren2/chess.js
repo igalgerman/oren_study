@@ -886,13 +886,14 @@ const RESCUE_TXT={name:'הַצָּלָה בַּלּוּחַ',story:'הַכֵּל
   retry:'עֲדַיִן הַכְּלִי בְּסַכָּנָה. אֵין בְּעָיָה, נַסֵּה שׁוּב!',clue:'סִמַּנְתִּי אֶת הַכְּלִי שֶׁבְּסַכָּנָה. אֶפְשָׁר לְהַזִּיז אוֹתוֹ לְמָקוֹם בָּטוּחַ, אוֹ לֶאֱכֹל אֶת מִי שֶׁמְּאַיֵּם עָלָיו.',
   ans:'הִנֵּה מַהֲלָךְ שֶׁמַּצִּיל אֶת הַכְּלִי: הַמִּשְׁבֶּצֶת הַיְּרֻקָּה.',done:'מַצִּיל הַכֵּלִים!'};
 function rescueTask(fen){return (wrap,done)=>{evShow(fen);let p=fromFEN(fen);const danger=threatened(p,'w'),saves=legal(p).filter(m=>!threatened(make(p,m),'w').length);
-  const same=(x,y)=>x.f===y.f&&x.t===y.t,isSave=m=>saves.some(x=>same(x,m));const best=safeMoves(p).find(isSave)||saves[0];let lock=false,hs=danger[0];
+  const same=(x,y)=>x.f===y.f&&x.t===y.t,isSave=m=>saves.some(x=>same(x,m));const best=safeMoves(p).find(isSave)||saves[0];let lock=false,hs=danger[0],errs=0;
+  const miss=()=>{errs++;sfx.no();msg.textContent=RESCUE_TXT.retry;mv.draw();if(errs===2&&hb)hb.offer();};
   prompt(wrap,RESCUE_TXT.ask);const msg=note(wrap);
   const el=boardEl(null);const mv=mover(el,()=>p,{dots:true,locked:()=>lock,hint:()=>hs,onMove:(m,pseudoOk)=>{
     if(m&&isSave(m)){lock=true;p=make(p,m);paint(el,p.b,{last:[m.f,m.t]});msg.textContent=RESCUE_TXT.right;sfx.ok(0);done(0,el);return;}
-    sfx.no();msg.textContent=RESCUE_TXT.retry;mv.draw();}});
+    miss();}});
   mv.draw();wrap.appendChild(el);
-  boardHelp(wrap,{clue:()=>{hs=danger[0];mv.draw();return RESCUE_TXT.clue;},answer:()=>{paint(el,p.b,{sel:best.f,good:new Set([best.t])});return RESCUE_TXT.ans;}});
+  const hb=boardHelp(wrap,{clue:()=>{hs=danger[0];mv.draw();return RESCUE_TXT.clue;},answer:()=>{paint(el,p.b,{sel:best.f,good:new Set([best.t])});return RESCUE_TXT.ans;},wrong:()=>{if(!lock)miss();}});
   const click=m=>{el.querySelector(`[data-s="${m.f}"]`).click();el.querySelector(`[data-s="${m.t}"]`).click();};
   return {el,lit:danger,fen:()=>toFEN(p),bad:()=>{const m=legal(p).find(x=>!isSave(x));if(m)click(m);},solve:()=>click(best)};};}
 function runRescue(back){lesson('chess-rescue',RESCUE_TXT.name,RESCUE.map(rescueTask),back,{done:RESCUE_TXT.done,again:()=>runRescue(back),coach:RESCUE_TXT.story});}
