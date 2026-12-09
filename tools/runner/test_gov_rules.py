@@ -133,3 +133,9 @@ import notes
 G.save(G.set_param(fresh(), "orch_notes_minutes", 60, 2, "long session burns much", G.GOVERNOR, __import__("time").time())[0], R.RUNS)
 assert notes._cfg(None, None)[1] == 60
 print("test_gov_rules: ok")
+
+# #3118: a boost never makes lanes for empty work (n_hi = running + startable queue): with 1 running and nothing startable, boost 8 stays at 1
+_st, _r, _ = G.add_rule(fresh(), "boost", 8, 3, "use the week", G.GOVERNOR, T)
+assert G.apply({"lanes": 1, "n_hi": 1, "stop": False}, _st, T + 60)["lanes"] == 1
+assert G.apply({"lanes": 1, "n_hi": 4, "stop": False}, _st, T + 60)["lanes"] == 4      # with 3 startable issues behind it the boost works
+print("ok #3118")
