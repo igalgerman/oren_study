@@ -317,6 +317,22 @@
    "kind": "owner-only",
    "reason": "delete",
    "added": "2026-12-08T20:22:00Z"
+  },
+  {
+   "id": "reviews_to_plan",
+   "file": "reviews_to_plan.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-09T22:00:00Z"
+  },
+  {
+   "id": "talk_rule",
+   "file": "talk_rule.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-09T22:30:00Z"
   }
  ]
 }
