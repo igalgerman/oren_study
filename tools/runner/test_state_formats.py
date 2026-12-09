@@ -279,7 +279,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
-_other("one date a day; an unreadable file means the canary is sent once more (#3151)", "canary_day.json")
+_other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
 _other("set of finding keys; an unreadable file means an empty set (the finding is reported once more) (#3068)", "models_seen.json")
 _other("config: per-step time budget in seconds (read-only, committed)", "step_budget.json")
 _other("lock or heartbeat file: its content is not read",

@@ -2383,7 +2383,7 @@ def d1_meter_tick():
 
 def game_health_canary_tick():
     """#3151: one automated canary session a day from the fixed test device (the probes-arriving signal of the P1 check). Once a day inside; no cookie = a quiet log line."""
-    import canary as CA; importlib.reload(CA)
+    import game_canary as CA; importlib.reload(CA)
     if CA.run(out=lambda m: None) != 0 and os.environ.get("CANARY_FAM_COOKIE"): log("game_health_canary: send failed")
 
 def game_health_tick():

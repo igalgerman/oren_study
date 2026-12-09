@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """#3151 test: the daily canary session (flagged automated) reaches the log once a day, and the P1 presence check reads it as probes-arriving:
-a day WITH the canary = red + no_play, a day WITHOUT it = red + logging_broken. Fake opener, synthetic data only. Run: python3 tools/runner/test_canary.py"""
+a day WITH the canary = red + no_play, a day WITHOUT it = red + logging_broken. Fake opener, synthetic data only. Run: python3 tools/runner/test_game_canary.py"""
 import json, os, sys, tempfile, time
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import canary as C, game_health_presence as GP, playlog
+import game_canary as C, game_health_presence as GP, playlog
 
 NOW = int(time.mktime((2026, 12, 9, 12, 0, 0, 0, 0, -1)) * 1000)
 COOKIE = "__Host-fam=v1." + "a" * 32 + "." + "b" * 64
