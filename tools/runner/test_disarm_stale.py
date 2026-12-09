@@ -100,5 +100,8 @@ assert "pull-requests: write" in m.split("needs: merged-tools")[1].split("steps:
 assert "pull_request_target" in d and "synchronize" in d and "--disable-auto" in d and "actions/checkout" not in d and "pull-requests: write" in d, "head move disarms at once, base code only"
 MG.merge_where = lambda: "pc"
 PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed" in text and not [a for a in calls if a[:2] == ("pr", "merge") and "--disable-auto" not in a]
-FAIL[0] = True; alarms.clear(); rc, _ = out(["--sweep"]); assert rc == 3 and alarms; FAIL[0] = False
+# #3093: in the workflow a failed disarm is an alarm to the orchestrator (+ ::warning::), never a red merge run (the watchdog would open a main-red P0 with no broken code)
+FAIL[0] = True; alarms.clear(); rc, text = out(["--sweep"]); assert rc == 0 and alarms and "::warning::" in text and "ALARM" in text, (rc, text); FAIL[0] = False
+FAIL[0] = True; alarms.clear(); PR.clear(); PR.update(pj(head=H2, verdict=False)); rc, text = out(["--all"]); assert rc == 0 and alarms, (rc, text); FAIL[0] = False
+assert '"$rc" = 3' in m and "::warning::disarm failed" in m, "#3093: rc 3 (failed disarm) is a warning in the merge step, not a red run"
 print("OK test_disarm_stale workflows")
