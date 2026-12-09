@@ -1,5 +1,5 @@
 # #3060: an owner-merge PR that says only "Part of #n" still gets its merge card; no readable issue = one alarm, never silent.
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 import fakegh; fakegh.install()
 import runner as R, mergegap as MG
 assert R.pr_issues("Part of #3052") == [3052]
