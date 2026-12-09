@@ -35,6 +35,12 @@ assert G.apply({**gv, "stop": True}, boost, T)["lanes"] == 6
 assert G.apply({**gv, "lanes": 0, "pace_brake": True}, boost, T)["lanes"] == 0
 assert G.apply({**gv, "n_hi": 7}, boost, T)["lanes"] == 7
 assert G.apply({**gv, "override": {"mode": "lanes"}}, boost, T)["lanes"] == 6
+# #3206: a boost the owner set wins over the pace-based count (n_hi): boost 3 while the week pace says 1
+own3 = G.add_rule(fresh(), "boost", 3, 3, "owner wants 3", G.OWNER, T, quote="3 lanes")[0]
+ahead = {"lanes": 1, "n_hi": 1, "why": "ahead of pace"}
+assert G.apply(ahead, own3, T)["lanes"] == 3
+assert G.apply({**ahead, "stop": True}, own3, T)["lanes"] == 1 and G.apply({**ahead, "lanes": 0, "pace_brake": True}, own3, T)["lanes"] == 0
+assert G.apply({**ahead, "override": {"mode": "lanes"}}, own3, T)["lanes"] == 3
 # the owner's rule beats the governor's opposite one
 both = G.add_rule(G.add_rule(fresh(), "cap", 2, 3, "r", G.GOVERNOR, T)[0], "boost", 9, 3, "r", G.OWNER, T, quote="faster")[0]
 assert G.apply(gv, both, T)["lanes"] == 9

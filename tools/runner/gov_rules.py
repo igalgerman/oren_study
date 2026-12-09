@@ -130,7 +130,8 @@ def apply(gv, st, now, floor=1, ceiling=24):
     if boosts and not gv.get("pace_brake"):
         b = max(boosts, key=lambda r: (r.get("by") == OWNER, r["lanes"]))
         if not (held_by_owner_cap and b.get("by") != OWNER):
-            want = min(b["lanes"], ceiling, int(gv["n_hi"]) if gv.get("n_hi") is not None else ceiling)
+            hi = int(gv["n_hi"]) if gv.get("n_hi") is not None and b.get("by") != OWNER else ceiling      # #3206: the owner's boost wins over the pace-based n_hi
+            want = min(b["lanes"], ceiling, hi)
             if want > n: n = want; used.append(b)
     caps = [r for r in rs if r["kind"] == "cap"]
     if caps:
