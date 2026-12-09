@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#2281 Every new open owner question (merge-OK or KEEP card) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
+"""#2281 Every new open owner question (a KEEP card; #3114: never a merge-OK card, those stay in the owner console and chat) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
 with a decision brief (scope + revision, background, options incl. defer, trade-offs, recommendation, answer route). Slack-safe: no link, no dollar amount, no secret.
 - Works on the older route (the public-to-dot channel post); when the private owner channel exists the #2087/#2197 code route is queued too (`route`).
 - Once per card; again only when the PR head changes; two cards for the same PR head push once; a test card is never pushed.
@@ -39,6 +39,11 @@ def plain(c):
     first, _, rest = t.partition(". ")
     return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
 
+def is_merge_card(c):
+    """#3114: a merge-OK card (Tier R / owner-merge PR head, or the merge-OK words) is answered only in the owner console and the owner chat, never pushed to the Dot."""
+    txt = f"{c.get('en') or ''} {c.get('text') or ''}".lstrip()
+    return bool(ident(c)[2]) or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
+
 def brief(c, rev, pr, private):
     raw = c.get("en") or c.get("text") or ""
     name, sent = plain(c)
@@ -60,6 +65,7 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
     for c in cards:
         key = c["key"]
         if str(key).startswith("7e57") or str(c.get("window", "")).startswith("test-"): continue      # a test card never reaches Roy
+        if is_merge_card(c): continue                                      # #3114: a merge card never reaches the Dot (no push, no code route, no alarm)
         k = known.setdefault(key, {"seen": now})
         dedupe, rev, pr = ident(c); k.update(dedupe=dedupe, rev=rev); k.pop("closed", None)
         if sent.get(dedupe) == rev:
