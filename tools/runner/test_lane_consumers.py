@@ -5,6 +5,8 @@ import ast, sys
 from pathlib import Path
 D = Path(__file__).resolve().parent
 # consumer name -> (file, function)
+# select() (runner.py) is left out on purpose: it is the lane-cap READER that takes the `off` set the consumers above build from lane_count.working, and it must keep
+# the canary-slot arithmetic (in-progress canaries minus off runs) itself; it never produces a lane count of its own for display or alarms.
 CONSUMERS = {
     "lane cap (core limit)":     ("runner.py", "core_limit_pass"),
     "lane cap (pass choice)":    ("runner.py", "pass_choice"),
