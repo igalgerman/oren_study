@@ -19,6 +19,7 @@ const PAY='שַׁלֵּם בְּמַטְבְּעוֹת, וְאַחַר כָּך�
 const LESS='עוֹד לֹא מַסְפִּיק. נְנַסֶּה שׁוּב!',MORE='זֶה יוֹתֵר מִדַּי. נְנַסֶּה שׁוּב!';
 const DONE='הַסְּפִינָה שְׁלֵמָה שׁוּב! קָנִינוּ אֶת הַכֹּל.',TITLE='הַחֲנוּת בַּנָּמָל',BTN='בְּדֹק';
 const HC='חַשֵּׁב אֵילוּ מַטְבְּעוֹת מַסְפִּיקִים לַמְּחִיר. הַתְחֵל מֵהַגָּדוֹל.',HN='שִׂים מַטְבֵּעַ גָּדוֹל, וְאָז קְטַנִּים, עַד שֶׁהַסְּכוּם שָׁוֶה לַמְּחִיר.',HELPSAY='הִנֵּה הַמַּטְבְּעוֹת. עַכְשָׁו בְּדֹק.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const priceSay=p=>p===2?'הַמְּחִיר שְׁנֵי שְׁקָלִים.':'הַמְּחִיר '+p+' שְׁקָלִים.';/* #2969 the voice says "שְׁנֵי", not "2 שְׁקָלִים" */
 const lo=RANGE[0][0],hi=RANGE[RANGE.length-1][1];
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
@@ -47,7 +48,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:HC,narrow:HN,answer:()=>{if(!lock){missed=true;O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:HC,narrow:HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};

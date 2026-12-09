@@ -17,6 +17,7 @@ const LEFT='נִשְׁאֲרוּ פְּרוּסוֹת. נְנַסֶּה שׁוּ
 const OK='כֻּלָּם קִבְּלוּ בְּשָׁוֶה וּשְׂמֵחִים!';
 const DONE='כָּל הַחֲבֵרִים אָכְלוּ וּשְׂמֵחִים! הַמְּסִבָּה הִתְחִילָה.',TITLE='מְסִבַּת פִּיצָה',BTN='בְּדֹק';
 const HC='תֵּן פְּרוּסָה אַחַת לְכָל חָבֵר, וְעוֹד פַּעַם, וְעוֹד פַּעַם.',HN='סְפֹר כַּמָּה פְּרוּסוֹת יֵשׁ בַּפִּיצָה, וְחַלֵּק לַחֲבֵרִים בְּשָׁוֶה.';/* #3157 the help ladder: clue, narrow, answer */
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const sayT=t=>'בַּפִּיצָה יֵשׁ '+t+' פְּרוּסוֹת.',sayF=f=>'וְיֵשׁ '+f+' חֲבֵרִים.';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
 const FMAX=Math.max(...RANGE.map(r=>r.f[1])),EMAX=Math.max(...RANGE.map(r=>r.e[1]));
@@ -55,7 +56,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:HC,narrow:HN,answer:()=>{if(!lock){missed=true;setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:HC,narrow:HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};

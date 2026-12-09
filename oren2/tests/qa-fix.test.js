@@ -226,6 +226,11 @@ let b = null;
   ok('#682 shop: after the 3rd item the ship is full and the result card opens; the round is closed in the skill model', end.ov && end.stars > 0 && end.r == null && end.h === '001', JSON.stringify(end));
   const lv4 = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:shop-coins', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['shop-coins'].run(() => {}); out.push(window.__shop.price); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#682 shop: at level 4 the prices are 8 to 20 shekels', lv4.every(x => x >= 8 && x <= 20) && new Set(lv4).size > 2, JSON.stringify(lv4));
+  { const hf = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'), k = window.LEARN.state().k['a:shop-coins'], h0 = (k && k.h) || ''; for (let n = 0; n < 3; n++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); }
+      const h1 = window.LEARN.state().k['a:shop-coins'].h || '', v = window.FRIEND && window.FRIEND.voiceList ? window.FRIEND.voiceList() : [], BT = window.HELP.BT, txt = window.HELP_TEXTS || [];
+      return { h0, h1, voice: txt.length > 0 && [window.SHOP.says()[2], window.SHOP.says()[3]].every(t => txt.includes(t) && v.includes(BT.clue + ': ' + t) && v.includes(BT.offer + ': ' + t)) }; });
+    ok('#3157 shop-coins: help tapped 3 times on a fresh question, before any wrong check, is noted as a miss', hf.h1 === hf.h0 + '0', JSON.stringify(hf));
+    ok('#3157 shop-coins: the hint lines are in HELP_TEXTS, so pregen makes them in the friend\'s voice with their heading', hf.voice, JSON.stringify(hf)); }
   const kt = await p.evaluate(() => ({ say: window.SHOP.says(), ch: window.TAL.choiceList() })); const NIKUD = /[ְ-ׇ]/;
   ok('#682 shop: every kid sentence is Hebrew with nikud and is in the pregen list', kt.say.length > 20 && kt.say.every(t => NIKUD.test(t)) && kt.say.every(t => kt.ch.includes(t)), kt.say.filter(t => !NIKUD.test(t) || !kt.ch.includes(t)).join(' | '));
   ok('#2969 shop: the price 2 is spoken "שְׁנֵי שְׁקָלִים", never the digit 2 before שְׁקָלִים', kt.say.some(t => /שְׁנֵי שְׁקָלִים/.test(t)) && !kt.say.some(t => /(^|\D)2 שְׁקָלִים/.test(t)), kt.say.filter(t => /2/.test(t)).join('|'));
@@ -263,6 +268,11 @@ let b = null;
   ok('#998 bridge: after the 3rd bridge the result card opens; the round is closed in the skill model', bend.ov && bend.stars > 0 && bend.r == null && bend.h === '011', JSON.stringify(bend));
   const blv = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:bridge-measure', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['bridge-measure'].run(() => {}); out.push(window.__bridge.width); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#998 bridge: at level 4 the gaps are 8 to 16 squares', blv.every(x => x >= 8 && x <= 16) && new Set(blv).size > 2, JSON.stringify(blv));
+  { const hf = await p.evaluate(() => { const s = document.querySelector('#sTal .bridge'), k = window.LEARN.state().k['a:bridge-measure'], h0 = (k && k.h) || ''; for (let n = 0; n < 3; n++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); }
+      const h1 = window.LEARN.state().k['a:bridge-measure'].h || '', v = window.FRIEND && window.FRIEND.voiceList ? window.FRIEND.voiceList() : [], BT = window.HELP.BT, txt = window.HELP_TEXTS || [];
+      return { h0, h1, voice: txt.length > 0 && [window.BRIDGE.says()[0], window.BRIDGE.says()[1]].every(t => txt.includes(t) && v.includes(BT.clue + ': ' + t) && v.includes(BT.offer + ': ' + t)) }; });
+    ok('#3157 bridge-measure: help tapped 3 times on a fresh question, before any wrong check, is noted as a miss', hf.h1 === hf.h0 + '0', JSON.stringify(hf));
+    ok('#3157 bridge-measure: the hint lines are in HELP_TEXTS, so pregen makes them in the friend\'s voice with their heading', hf.voice, JSON.stringify(hf)); }
   const bkt = await p.evaluate(() => ({ say: window.BRIDGE.says(), ch: window.TAL.choiceList() })); const NIKUD2 = /[ְ-ׇ]/;
   ok('#998 bridge: every kid sentence is Hebrew with nikud and is in the pregen list', bkt.say.length >= 11 && bkt.say.every(t => NIKUD2.test(t)) && bkt.say.every(t => bkt.ch.includes(t)), bkt.say.filter(t => !NIKUD2.test(t) || !bkt.ch.includes(t)).join(' | '));
   const binb = await p.evaluate(() => ({ b: window.TAL.ACT['bridge-measure'].b.id, pool: window.TAL.dailyPool().includes('bridge-measure') }));
@@ -303,6 +313,11 @@ let b = null;
   ok('#999 pizza: after the 3rd pizza the result card opens; the round is closed in the skill model', pzEnd.ov && pzEnd.stars > 0 && pzEnd.r == null && pzEnd.h === '011', JSON.stringify(pzEnd));
   const pzLv = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:pizza-share', 5); document.querySelector('#ov').hidden = true; window.TAL.ACT['pizza-share'].run(() => {}); out.push(window.__pizza.pairs); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#999 pizza: at level 5 there are 4 to 6 friends and 3 to 4 slices each, three different pairs per round', pzLv.every(r => r.length === 3 && new Set(r.map(x => x.f + 'x' + x.e)).size === 3 && r.every(x => x.f >= 4 && x.f <= 6 && x.e >= 3 && x.e <= 4)), JSON.stringify(pzLv[0]));
+  { const hf = await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'), k = window.LEARN.state().k['a:pizza-share'], h0 = (k && k.h) || ''; for (let n = 0; n < 3; n++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); }
+      const h1 = window.LEARN.state().k['a:pizza-share'].h || '', v = window.FRIEND && window.FRIEND.voiceList ? window.FRIEND.voiceList() : [], BT = window.HELP.BT, txt = window.HELP_TEXTS || [];
+      return { h0, h1, voice: txt.length > 0 && [window.PIZZA.says()[0], window.PIZZA.says()[1]].every(t => txt.includes(t) && v.includes(BT.clue + ': ' + t) && v.includes(BT.offer + ': ' + t)) }; });
+    ok('#3157 pizza-share: help tapped 3 times on a fresh question, before any wrong check, is noted as a miss', hf.h1 === hf.h0 + '0', JSON.stringify(hf));
+    ok('#3157 pizza-share: the hint lines are in HELP_TEXTS, so pregen makes them in the friend\'s voice with their heading', hf.voice, JSON.stringify(hf)); }
   const pzSay = await p.evaluate(() => ({ say: window.PIZZA.says(), ch: window.TAL.choiceList() })); const NIKUD3 = /[ְ-ׇ]/;
   ok('#999 pizza: every kid sentence (also with each possible number) is Hebrew with nikud and is in the pregen list', pzSay.say.length >= 20 && pzSay.say.every(t => NIKUD3.test(t)) && pzSay.say.every(t => pzSay.ch.includes(t)) && pzSay.ch.includes('בַּפִּיצָה יֵשׁ 24 פְּרוּסוֹת.') && pzSay.ch.includes('וְיֵשׁ 6 חֲבֵרִים.'), pzSay.say.filter(t => !NIKUD3.test(t) || !pzSay.ch.includes(t)).join(' | '));
   const pzInb = await p.evaluate(() => ({ b: window.TAL.ACT['pizza-share'].b.id, pool: window.TAL.dailyPool().includes('pizza-share') }));
