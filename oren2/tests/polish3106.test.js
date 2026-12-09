@@ -1,4 +1,4 @@
-// #3106 polish: solo day-done card, jump label padding, bridge word + countable squares, kingdom/table/teacher back path.
+// #3106 polish: solo day-done card, jump label padding, bridge word + countable squares, kingdom/table/teacher back path; #3166 all three return to the world screen.
 const L = require('./lib'); const fs = require('fs'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 (async () => { const b = await chromium.launch();
@@ -23,12 +23,14 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
       const g = document.querySelector('.brgap'); if (!g) return null; await w(100);
       const cells = [...g.children].map(c => c.getBoundingClientRect().width); return { min: Math.min(...cells), n: cells.length }; });
     ok('a 24-square gap has squares >= 14 px wide' + tag, cw && cw.min >= 14, JSON.stringify(cw));
-    // 4: kingdom / teacher / times table from the world screen: back goes to the world, back again leaves it
+    // #3166 the training-end button goes home (showMap), so its word is "home", not "map"
+    { const core = fs.readFileSync(__dirname + '/../core.html', 'utf8'); ok('training end button says הַבַּיְתָה, no "map" word' + tag, /ICON\.homeW\+'<span>הַבַּיְתָה<\/span>'\);m\.onclick=\(\)=>showMap\(\)/.test(core) && !core.includes('<span>לַמַּפָּה</span>')); }
+    // 4: kingdom / teacher / times table from the world screen (this test opens the world with OREN.showWorld; the kid's own click route to the world, math tile -> world screen, is covered by simplicity.test.js, #1002 case): back goes to the world, back again leaves it
     for (const [nm, idx] of [['kingdom', 0], ['teacher', 1], ['table', -1]]) {
       const r = await p.evaluate(async ([nm, idx]) => { const O = window.OREN, w = ms => new Promise(r => setTimeout(r, ms)); O.showMap(); await w(300); const W = window.__oren4.WORLDS[0]; O.save.story[W.id + '-in'] = 1; O.showWorld(W); await w(400);
         const vis = () => [...document.querySelectorAll('.screen')].filter(e => !e.hidden).map(e => e.id).join();
         const tools = [...document.querySelectorAll('#sWorld .topbar .tool')]; const t = idx >= 0 ? tools[idx] : tools.find(x => /כֶּפֶל/.test(x.textContent)); if (!t) return { none: 1, n: tools.length };
         t.click(); await w(500); const a = vis(); document.getElementById('btnBack').click(); await w(500); const b1 = vis(); document.getElementById('btnBack').click(); await w(500); const c = vis(); return { a, b1, c }; }, [nm, idx]);
-      ok(nm + ': back leaves the screen (teacher/table: to the world, then out)' + tag, r && !r.none && (nm === 'kingdom' ? r.b1 !== 'sKing' : r.b1 === 'sWorld' && r.c !== 'sWorld'), JSON.stringify(r)); }
+      ok(nm + ': back leaves the screen (kingdom, teacher, table: to the world, then out)' + tag, r && !r.none && (r.b1 === 'sWorld' && r.c !== 'sWorld'), JSON.stringify(r)); }
     ok('no page errors' + tag, errs.length === 0, errs.join(';')); await ctx.close(); }
   await b.close(); L.finish('polish3106', res); })();

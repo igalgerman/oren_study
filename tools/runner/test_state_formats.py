@@ -135,6 +135,7 @@ STATE_FILES = {
     "desks_state.json": call("desks", "_load"),
     "gh_webhook.json": call("ghwebhook", "_load"),
     "main_red.json": lambda: m("main_red")._load(RUNS / "main_red.json"),
+    "stall_alarm.json": lambda: m("stall_alarm").tick(1700001000, {"ts": 1700001000, "prs": [], "open": []}, lambda t: None, log=lambda t: None, runs=RUNS),     # #3226
     "mainsync.json": call("mainsync", "load"),
     "nightly.state.json": call("nightly", "load_state"),
     "orch_notes.json": lambda: m("notes")._load(RUNS / "orch_notes.json"),
