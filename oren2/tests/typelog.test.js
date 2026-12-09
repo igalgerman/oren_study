@@ -82,6 +82,19 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   const logTxt = JSON.stringify(y); const typed = await p.evaluate(() => (window.__type ? window.__type.seq : []).filter(c => /[א-ת]/.test(c)));
   ok('#3176 the logged records hold only kind, time and run id: no typed letter', y.every(e => Object.keys(e).every(k => ['s', 'm', 'i', 't', 'k', 'gv', 'rid', 'sec', 'why', 'att', 'bot'].includes(k))) && !typed.some(c => logTxt.includes(c)), logTxt);
 
+  // ---- 6b. #3176 reload mid-run: the old run adds no second start and no finish; the next full play is one open + one start + one finish under a new run id ----
+  await fresh(); await openMenuAndStart(); await sleep(300);
+  await p.evaluate(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true })); window.OREN.persist(); }); await sleep(200);
+  const pre = await ty(); const oldRid = (pre.filter(e => e.k === 'tyopen').pop() || {}).rid;
+  ok('#3176 reload setup: the run had one open and one start before the reload', !!oldRid && pre.filter(e => e.rid === oldRid && e.k === 'tystart').length === 1, JSON.stringify(pre));
+  await p.reload(); await boot(); await sleep(400);
+  const post = await ty(), oldAll = pre.concat(post.filter(e => !pre.some(q => q.i === e.i && q.t === e.t)));
+  ok('#3176 reload mid-run: the old run id has no finish and still at most one start', !oldAll.some(e => e.rid === oldRid && e.k === 'tyfin') && oldAll.filter(e => e.rid === oldRid && e.k === 'tystart').length <= 1, JSON.stringify(oldAll));
+  await p.evaluate(() => { const T = window.TAL; T.S().typ.c = {}; delete T.S().typ.lv; });
+  const before = (await ty()).length; await openMenuAndStart(); await sleep(1300); await typeAll(); const fresh2 = (await ty()).slice(before);
+  const nr = new Set(fresh2.map(e => e.rid));
+  ok('#3176 after the reload: the next full play is one open, one start, one finish under a new run id', nr.size === 1 && !nr.has(oldRid) && uniq(fresh2, 'tyopen') === 1 && uniq(fresh2, 'tystart') === 1 && uniq(fresh2, 'tyfin') === 1 && fresh2.length === 3, JSON.stringify(fresh2));
+
   // ---- the rule over the whole run: never more finishes than starts, and a finish never comes before its start ----
   const all = await snap(); let open = 0, bad = 0;
   all.ev.forEach(e => { if (e.k === 'mis') open++; else if (e.k === 'mdone' || e.k === 'mleft') { if (open <= 0) bad++; else open--; } });

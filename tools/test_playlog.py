@@ -263,6 +263,8 @@ TY = [ty("tyopen", "a", 1), ty("tyopen", "a", 2),                               
 cnt = P.typing_counts(TY)
 ok("#3176 unique opens/starts/finishes per run id", cnt == {"open": 4, "start": 3, "finish": 1}, str(cnt))
 ok("#3176 the summary says the typing counts", "typing lesson: opens 4, starts 3, finishes 1" in "\n".join(P.summary(TY)), "\n".join(P.summary(TY)))
+RL = [ty("tyopen", "r", 1), ty("tystart", "r", 2), ty("tystart", "r", 3), ty("tyopen", "s", 4), ty("tystart", "s", 5), ty("tyfin", "s", 6)]   # run r: start logged before and after a reload, never finished
+ok("#3176 a reload mid-run: the same run id counts one start, no finish; the next run adds one of each", P.typing_counts(RL) == {"open": 2, "start": 2, "finish": 1}, str(P.typing_counts(RL)))
 ok("#3176 a day with no typing events has no typing line", "typing lesson" not in "\n".join(P.summary(sess("zz", {"k": "tap"}))))
 ok("#3176 events carry only kind, time and run id (no typed text)", all(set(e) <= {"sid", "i", "t", "k", "m", "rid", "sec", "why", "gv"} for e in TY))
 
