@@ -20,3 +20,4 @@
 .bridge .brcheck{min-width:140px;min-height:48px}
 @media (max-width:480px){.bridge .brscene{height:130px}.bridge .brsay{font-size:18px}}
 @media (prefers-reduced-motion:reduce){.bridge .brcell,.bridge .brhero{transition:none}}
+.bridge .brgap.two{flex-wrap:wrap;height:88px}.bridge .brgap.two .brcell{flex:0 0 calc(100%/12);height:44px}.bridge .brgap.two .brcell:nth-child(12n+1){border-left:0}/* #3106 */

@@ -102,3 +102,9 @@ The owner tells the inspector ANY task; a worker (not the inspector) does it in 
 - Fixes are reversible only: a label change plus ONE short comment ending `(#2783)` (the same issue + kind at most once per 7 days), or a filed ticket. Nothing is merged, closed, deleted or granted. Decisions (close a duplicate, a stale or overdue ticket) are only listed.
 - ONE report line a day to the orchestrator: `TICKET CLEANUP (#2783): fixed N (...), filed N, left N (#..)`. Never an owner question.
 - Alarm `TICKET-GROOM-MISSED`: the state file `.runs/ticket_groom.json` has no run for today 2 h after the hour. Test: `tools/runner/test_ticket_groom.py` (synthetic tickets).
+
+## Use the whole week: the system supplies itself (#3121)
+`tools/runner/week_fill.py`, watchdog step `week_fill_tick` every 5 min, no model. Forecast = `forecast.view` (`recent` against `target`, the same one `governor.py status` prints); startable = `progress_alarm.startable_count` (the one count, #3044; #3118 makes governor, startup state and alarm read the same function).
+- FILL: forecast under target AND startable < allowed lanes for 30 min -> ONE `WEEK FILL` request to the orchestrator (repeated every 60 min while it holds): create startable work from the owner's preferences, the intake windows and the backlog. Quality gates unchanged (Acceptance, Opus reviewers); the owner only for a KEEP item or a real option.
+- ALARM: forecast under target in 2 checks in a row (check = 15 min) -> ONE alarm (orchestrator + Slack/Dot) naming the reason (no startable work / the governor's hold / lanes busy), repeated every 6 h, then one "forecast back" line.
+- Reported line, everywhere the same: `forecast 91% (target 100%), startable 0 of 3 allowed lanes, work created 0` (created = startable now minus startable at the request). State `.runs/week_fill.json`; test `tools/runner/test_week_fill.py`.

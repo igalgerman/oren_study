@@ -3749,6 +3749,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .jw-pad .bigbtn{min-width:90px;min-height:72px;font-size:30px}
 .jw-pad .jw-j{min-width:150px}
 @media (max-width:760px){.jw-rule{font-size:19px}.jw-pad .bigbtn{flex:1;min-width:0;min-height:84px}.jw-pad .jw-j{flex:1.6}}
+@media (max-width:760px){.jw-pad .jw-j{padding-inline:12px;font-size:26px;gap:6px}}/* #3106 the label keeps a gap from the edge */
 
 /* ===== invention machine (#1020): own art (inline SVG) + CSS motion ===== */
 .iv{display:flex;flex-direction:column;gap:10px;padding:8px 12px;max-width:760px;margin:0 auto;align-items:center}
@@ -4792,6 +4793,7 @@ svg.tl{width:60px;height:60px;display:block}
 .bridge .brcheck{min-width:140px;min-height:48px}
 @media (max-width:480px){.bridge .brscene{height:130px}.bridge .brsay{font-size:18px}}
 @media (prefers-reduced-motion:reduce){.bridge .brcell,.bridge .brhero{transition:none}}
+.bridge .brgap.two{flex-wrap:wrap;height:88px}.bridge .brgap.two .brcell{flex:0 0 calc(100%/12);height:44px}.bridge .brgap.two .brcell:nth-child(12n+1){border-left:0}/* #3106 */
 
 /* #999 the pizza party: a pizza cut in slices, the hungry friends with plates, a - / + counter and one check button */
 .pizza{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
@@ -6516,7 +6518,7 @@ function partsTab(box){const st=SET();const g=st.grad;
   const bs=sec(box,'בניינים ופעילויות','<div class="pnote">דברים כבויים לא מופיעים לנועם. לחיצה על שם הבניין: הפעילויות שלו.</div>');
   BUILD.forEach(b=>{const on=!st.hide[b.id];const row=h('div','pbld'+(partsOpen===b.id?' open':''));const nb=h('button','pbn',(on?'◂ ':'')+b.name);nb.disabled=!on;
     row.appendChild(nb);row.appendChild(toggle(on,on?'פועל':'כבוי',()=>{if(on)st.hide[b.id]=1;else delete st.hide[b.id];}));
-    if(on){const acts=h('div','pacts');b.acts.forEach(a=>{const aon=!st.offA[a.id];acts.appendChild(toggle(aon,plain(a.name),()=>{if(aon)st.offA[a.id]=1;else delete st.offA[a.id];}));});row.appendChild(acts);
+    if(on){const acts=h('div','pacts');b.acts.forEach(a=>{const aon=!st.offA[a.id];acts.appendChild(toggle(aon,plain(a.name),()=>{if(aon)st.offA[a.id]=1;else delete st.offA[a.id];}));});if(b.id==='music')acts.appendChild(h('div','pnote','משחקי התאוריה (קריאת תווים, שמיעה, קצב ומנגינה) נפתחים אחרי 3 סבבי משחק טובים. גם אלה שנפתחו כבר נעולים עד אז.'));row.appendChild(acts);
       nb.onclick=()=>{partsOpen=partsOpen===b.id?null:b.id;bs.querySelectorAll('.pbld.open').forEach(x=>{if(x!==row)x.classList.remove('open');});row.classList.toggle('open',partsOpen===b.id);};}bs.appendChild(row);});
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
@@ -6816,11 +6818,12 @@ T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבו�
   if(k==='tog')return '🤝 יחד: '+P((TOG.find(x=>x.k===v)||{n:''}).n);if(k==='rw')return '🏠 משימה בבית: '+P((RW[v]||{t:''}).t);if(k==='ask')return '🏠 הפסקה מהמסך: '+((ASK.find(x=>x.k===v)||{p:''}).p);
   return ACT[id]?P(ACT[id].b.name)+' — '+P(ACT[id].name):id;};
 /* end of the path: the day's story ends with a hint for tomorrow (no prize), then sometimes the friend suggests time together */
-function finale(d,q,solo){/* #997 solo = the Jump World's three gold doors: the same screen, but it neither claims the path's ending nor gives the day's pieces */if(!solo)d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */!solo&&O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=solo?null:window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */const GD=solo?null:window.GARDEN,sk=GD&&GD.award?GD.award():null;/* #1024 the day's sticker (the day-end reward, no diamonds) */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}${sk!=null?GD.cardHTML(sk):''}</div>`;
+const SOLO_Z='כׇּל הַכָּבוֹד! עָשִׂיתָ הַיּוֹם הַרְבֵּה דְּבָרִים טוֹבִים!';T.addSay([SOLO_Z]);/* #3106 the meadow's day-done card: only 'today we did', no ship or new-journey claim */
+function finale(d,q,solo){/* #997 solo = the Jump World's three gold doors: the same screen, but it neither claims the path's ending nor gives the day's pieces */if(!solo)d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */!solo&&O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=solo?null:window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */const GD=solo?null:window.GARDEN,sk=GD&&GD.award?GD.award():null;/* #1024 the day's sticker (the day-end reward, no diamonds) */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${solo?SOLO_Z:q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}${sk!=null?GD.cardHTML(sk):''}</div>`;
   const after=()=>{if(solo){O.showMap();return;}if(!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog();}else home();};
   const r=h('div','btnrow');const ok=h('button','bigbtn',ICON.play+'<span>יֶשׁ!</span>');ok.onclick=()=>{ov.hidden=true;if(SH)SH.offer(after);else after();};
   const mb=h('button','mybuild','🧱 <span>הַבִּנְיָן שֶׁלִּי</span>');const kg=()=>{if(!solo&&!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog(()=>O.kingdom());}else O.kingdom();};mb.onclick=()=>{ov.hidden=true;if(SH)SH.offer(kg);else kg();};/* the ship offer and the day's one-time 'play with Dad or Mom' suggestion (d.sg, per day) still come first, as after 'yes!' *//* #2372 a clear way into my build from the reward card */
-  r.append(mb,ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(q.z)+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):'')+(sk!=null?'\u2063'+T.spk(GD.newSay(sk)):''));}
+  r.append(mb,ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(solo?SOLO_Z:q.z)+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):'')+(sk!=null?'\u2063'+T.spk(GD.newSay(sk)):''));}
 function suggestTog(next){next=next||home;/* #2372 next: where both buttons go (home, or my build) */const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card"><div class="callp bob">${T.friend()}</div><h2>רוֹצֶה לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא?</h2><div class="sub">לֵךְ לִשְׁאֹל אִם יֵשׁ לָהֶם זְמַן!</div></div>`;
   const r=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>אַחַר כָּךְ</span>');no.onclick=()=>{ov.hidden=true;next();};
@@ -11138,7 +11141,7 @@ const KIND={
   /* #615 copy the rhythm: the friend claps (the drum lights up), then the kid taps the same rhythm on the big drum; no count-in, he starts when he wants */
   copy(q,wrap,done){const beat=600,on=q.on;let tries=0,taps=[],phase='demo',idle=null;
     const card=h('div','prq tqc',`<div class="m2ear">👏</div><div class="qq">הַקְשֵׁב לַקֶּצֶב, וְתוֹפֵף אוֹתוֹ בְּדִיּוּק כָּךְ.</div>`);
-    const again=h('button','hintbtn',ICON.say+'<span>שׁוּב</span>');card.appendChild(again);
+    const again=h('button','hintbtn',ICON.redo+'<span>שׁוּב</span>');card.appendChild(again);
     const dots=h('div','m2dots',on.map(()=>'<i></i>').join(''));const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum m2big','🥁');
     wrap.append(card,dots,msg,dr);O.sayNow='הקשב לקצב, ותופף אותו בדיוק כך.';
     const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
@@ -15281,7 +15284,7 @@ const ORD=[
  {say:'הַגֶּשֶׁר הָרִאשׁוֹן שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'},
  {say:'הַגֶּשֶׁר הַשֵּׁנִי שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'},
  {say:'הַגֶּשֶׁר הָאַחֲרוֹן שָׁבוּר. כַּמָּה קְרָשִׁים צָרִיךְ?'}];
-const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל פֶּרֶץ וְנִבְנֶה גֶּשֶׁר.';
+const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל רֶוַח וְנִבְנֶה גֶּשֶׁר.';
 const HOW='סְפֹר אֶת הַמִּשְׁבְּצוֹת, בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const SHORT='הַגֶּשֶׁר קָצָר מִדַּי. נְנַסֶּה שׁוּב!',LONG='הַגֶּשֶׁר אָרֹךְ מִדַּי. נְנַסֶּה שׁוּב!';
 const OK='בָּנִינוּ גֶּשֶׁר! עָבַרְנוּ לַצַּד הַשֵּׁנִי.';
@@ -15304,7 +15307,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;};
   const hook=()=>{window.__bridge={width:widths[i],round:i,level:lv,widths:widths.slice()};};
   const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
-    gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;
+    gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
@@ -16075,7 +16078,7 @@ const G={T:{
  'games-hub':'לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ','think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
- 'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד פֶּרֶץ וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
+ 'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד רֶוַח וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
  'games-hub':'לְבַחֵר מִשְׂחָק שֶׁל חֲשִׁיבָה וְלִשְׂחֹק בּוֹ',
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
