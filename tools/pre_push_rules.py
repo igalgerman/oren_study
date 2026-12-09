@@ -19,6 +19,7 @@ RULE_TESTS = [
     "tools/runner/test_watchdog_guard.py",
     "tools/runner/test_d1_budget.py",            # a new watchdog step needs a rows-read budget in d1_budget.json (8 Dec CI)
     "tools/test_console_path.py",               # a migration must be idempotent: ALTER TABLE ADD COLUMN twice fails (#869, 8 Dec CI)
+    "tools/runner/test_no_duplicate_defs.py",   # a def name twice in one module after two PRs merged (journal_view _incident, 9 Dec CI)
     "tools/runner/test_journal_view.py",        # watchdog step order assertions (8 Dec CI)
 ]
 

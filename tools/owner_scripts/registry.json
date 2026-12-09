@@ -299,7 +299,8 @@
    "status": "pending",
    "kind": "owner-only",
    "reason": "privacy",
-   "added": "2026-12-07T17:23:00Z"
+   "added": "2026-12-07T17:23:00Z",
+   "needs": "2091"
   },
   {
    "id": "2885",
@@ -308,6 +309,14 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-07T23:05:00Z"
+  },
+  {
+   "id": "2886",
+   "file": "2886_disk_caches.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-08T20:22:00Z"
   }
  ]
 }

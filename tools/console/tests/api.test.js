@@ -127,6 +127,14 @@ const path = require('path');
       const td = (u, o, k, m) => w('/api/console/' + u, { method: m || 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
       const row = (k, o) => ({ key: k, project: 'infra', repo: 'igalgerman/a', issue: 895, kind: 'step', title_he: 'סוד ' + k, steps_he: ['א', 'ב'], check: '', ...o });
       const n0 = (await call('show_questions', {})).structuredContent.count;
+      // #3035 the merge card carries its console link as its OWN field; the chat card draws it as a tappable open-link (ui/open-link), plain questions have none
+      { const H = 'f'.repeat(40), LK = 'https://c.test/console#lk9', mq = (k, link) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'אישור מיזוג: PR #9', options: ['מאשר מיזוג', 'לא עכשיו'], merge: { pr: 9, head: H, ...(link ? { link } : {}) } });
+        await td('question', mq('lk9', LK)); await td('question', mq('lkbad1', 'http://c.test/console#x')); await td('question', mq('lkbad2', 'https://c.test/console?key=abc#x')); await td('question', { repo: 'igalgerman/a', project: 'infra', key: 'lkplain', text_he: 'שאלה רגילה', options: ['כן', 'לא'] });
+        const qs = (await call('show_questions', {})).structuredContent.questions, by = k => qs.find(q => q.key === k);
+        ok('#3035 the merge card has its link in its own field, the text is unchanged', by('lk9').merge.link === LK && !/console#/.test(by('lk9').text_he));
+        ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
+        sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
+        ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
       ok('todo api: push creates, a second push updates the text and does not duplicate', (await (await td('todo', row('t1'))).json()).created === true && (await (await td('todo', row('t1', { title_he: 'חדש' }))).json()).created === false && sq.prepare("SELECT COUNT(*) n FROM todos WHERE key='t1'").get().n === 1 && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
@@ -347,6 +355,7 @@ const path = require('path');
       const JV = () => ({ v: 1, at: 1800000000, store: { state: 'ok', newest_age_s: 12, n: 1 }, workers: { state: 'unknown', age_s: null, n: 0 },
         lanes: { requested: { v: null, state: 'unknown', age_s: null }, cap: { v: 2, state: 'ok', age_s: 5 }, actual: { v: 1, state: 'stale', age_s: 400 } }, incidents_open: 1,
         events: [{ t: 1799999990, s: 'sos', v: 'error', e: 'incident_open', c: 'inc-sos-1', k: 12, w: 'cloud-12', d: 'kind=sos' }],
+        items: { at: 1799999950, list: [{ n: 12, k: 'issue', t: 'Make mission X easier', st: 'open', lb: ['pack', 'P1'], u: 1799999000, r: 1799999950, f: 'ok' }, { n: 20, k: 'pr', t: 'Fixes #12', st: 'merged', lb: [], u: 1799980000, r: 1799990000, f: 'stale' }, { n: 99, f: 'missing' }] },
         forecast: { state: 'ok', source: 'eta_plan', updated_at: 1799999900, more: 0, windows: [{ what: 'retro', state: 'ok', at: 1800003600 }, { what: 'mode', state: 'ok', name: 'fast', until: 1800007200 }],
           items: [{ n: 5, t: 'x', p: 'P1', st: 'ready', blockers: [4], eta: { lo: 1800001000, hi: 1800002000 }, in24: true }, { n: 6, t: 'y', p: 'P2', st: 'blocked', blockers: [], eta: null, in24: false, why: 'blocked' }] } });
       const jp = (st, k = 'pk') => api({ project: 'journal', repo: 'o/r', state: st }, k);
@@ -357,6 +366,7 @@ const path = require('path');
         && (await jb(x => { x.lanes.cap.v = -1; })) === 400 && (await jb(x => { x.forecast.items[0].eta = { lo: 'a', hi: 2 }; })) === 400 && (await jb(x => { x.forecast.windows[0].what = 'deploy'; })) === 400 && (await jb(x => { x.events[0].d = 'x'.repeat(101); })) === 400
         && (await jb(x => { x.events = new Array(201).fill(x.events[0]); })) === 400 && (await jb(x => { x.forecast.items = new Array(13).fill(x.forecast.items[0]); })) === 400 && (await jb(x => { delete x.forecast; })) === 400);
       ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
+      ok('journal api #2782: bad item shapes are refused (a body, a long title, an unknown state) and extra item fields are dropped', (await jb(x => { x.items.list[0].t = 'x'.repeat(81); })) === 400 && (await jb(x => { x.items.list[0].st = 'weird'; })) === 400 && (await jb(x => { x.items.list[0].f = 'fresh'; })) === 400 && (await jb(x => { x.items.list[0].lb = ['a', 'b', 'c', 'd', 'e', 'f']; })) === 400 && (await jb(x => { x.items.list[0].body = 'SECRET BODY'; })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('SECRET BODY') && (await jb(x => { delete x.items; })) === 200);
       ok('journal api: store.routine_from is kept (a number or null), a string is refused', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === 1799990000 && (await jb(x => { x.store.routine_from = 'a'; })) === 400);
       const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
       ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
@@ -365,6 +375,13 @@ const path = require('path');
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
         const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
         ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
+      { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
+        const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
+        const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();
+        ok('journal api: a payload with numeric ids, a huge task number and a 2-unit incident is accepted (no HTTP 400): ' + rt, OD.events.some(e => e.e === 'odd_numbers') && ro.status === 200);
+        const bad = JV(); bad.events[0].c = ''; const rb = await jp(bad); const tb = await rb.text(); bad.events[0].d = 'SECRET-PAYLOAD';
+        ok('journal api: a refusal says which rule (event.c) and nothing of the payload', rb.status === 400 && tb.includes('event.c') && !tb.includes('SECRET'));
+        const b2 = await (await jp({ ...JV(), v: 2 })).text(); ok('journal api: a refusal at the top says top', b2.includes('top')); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #2761 the shared journal API (/api/console/journal): READ and ADD only. Own keys (JOURNAL_READ_KEY, JOURNAL_ADD_KEY), deny by default; no key is created here -----
@@ -387,6 +404,8 @@ const path = require('path');
         const tabs0 = tabs(), tabs1 = tabs;
         const rd = await (await J('jr')).json();
         ok('journal api #2761: read returns the timestamped forecast of the 2760 view (order, blockers, source, unknown ETA as unknown)', rd.forecast.updated_at === 1799999900 && rd.forecast.source === 'eta_plan' && rd.forecast.items.map(i => i.n).join() === '5,6' && rd.forecast.items[0].blockers[0] === 4 && rd.forecast.items[1].eta === null && rd.forecast.items[1].why === 'blocked' && rd.forecast.windows.length === 2);
+        // #2782 cached item info: the read answers from the pushed row (no GitHub request per item); stale and missing are marked, with the refresh time
+        ok('journal api #2782: read returns the cached title, state, labels, updated and refresh time per item, and marks stale and missing ones', rd.items.at === 1799999950 && rd.items.list.length === 3 && rd.items.list[0].t === 'Make mission X easier' && rd.items.list[0].st === 'open' && rd.items.list[0].lb.join() === 'pack,P1' && rd.items.list[0].u === 1799999000 && rd.items.list[0].r === 1799999950 && rd.items.list[0].f === 'ok' && rd.items.list[1].f === 'stale' && rd.items.list[1].r === 1799990000 && rd.items.list[2].f === 'missing' && rd.items.list[2].t === undefined);
         ok('journal api #2761: read returns the actual worker count (with its state) and one historical incident', rd.workers.n === 0 && rd.workers.state === 'unknown' && rd.lanes.actual.v === 1 && rd.lanes.actual.state === 'stale' && rd.incident.cid === 'inc-sos-1' && rd.incident.resolved === 1799999000 && rd.incident.resolution === 'owner answered' && Array.isArray(rd.events) && rd.events[0].e === 'incident_open');
         sq.exec("DELETE FROM console_state WHERE project='journal'");
         const empty = await (await J('jr')).json();

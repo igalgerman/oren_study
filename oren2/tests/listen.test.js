@@ -253,6 +253,14 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
   const hintLog = await q3.evaluate(() => window.FRIEND.react.log.join());
   ok('#1400 a question cut by hush does not open the resting answers early', lk && lk2, JSON.stringify({ lk, lk2 }));
   ok('#1400 hush, then silence: the hint comes once, after QUIET (not before)', early === '' && hintLog === 'hint', JSON.stringify({ early, hintLog }));
+  // #3053 the same with a sentence cut after its first part (the last part never plays): no early open, the hint comes once
+  await q3.reload(); await L.noCoach(q3); await q3.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.frk = Object.fromEntries(window.FRIEND.KINDS.map(k => [k.k, 1])); O.showMap(); });   /* a fresh friend: its 30 s line gap is free again */
+  await sleep(300); await rst(); await q3.evaluate(() => { window.FRIEND.react.QUIET = 900; window.FRIEND.react.log.length = 0; const O = window.OREN; O.save.frt = Date.now(); delete O.save.frh; window.TAL.ACT['sci-animals'].run(() => {}); });
+  await q3.waitForFunction(() => window.__fa.length, null, { timeout: 4000 }).catch(() => {}); await sleep(100);
+  await q3.evaluate(() => { const O = window.OREN; O.emit('voice', false, true); O.emit('voice', true); O.emit('voice', false); O.emit('voice', true); O.hush(); });   /* part 1 ends, part 2 starts and is cut: the last part never ends */
+  const cutEarly = await q3.evaluate(() => window.FRIEND.react.log.join()); await sleep(5200);
+  const cutLog = await q3.evaluate(() => window.FRIEND.react.log.join());
+  ok('#3053 a sentence cut before its last part: no hint early, then the hint comes once', cutEarly === '' && cutLog === 'hint', JSON.stringify({ cutEarly, cutLog }));
   await c3.close();
 
   // --- #1559 the gentle stop on content screens (friend.js FRIEND.hold): lesson card, early tap, after the voice, result card, line limit, setting ---

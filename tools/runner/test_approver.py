@@ -150,4 +150,31 @@ assert R._approver_notice(7, "c" * 40) is False and len(sent) == 1              
 R.MERGE_OK = lambda pr, head, issues: "closed"
 m3 = R._approver_mark(7, "d" * 40, [5]); m3.write_text(K, encoding="utf-8"); COMMENTS[:] = [ap(7, "d" * 40, "REJECT")]
 assert R._approver_notice(7, "d" * 40) is False and len(sent) == 1               # rejected: nothing to tell
+# #2991: an owner-labelled PR with no owner-only reason: the approver run is started, then NO owner card while it works (the card used to go out at once);
+# a stuck approver (rejected / never started / silent) still gives the card with that reason; an approver-only area still gets its card at once
+posted, waits = [], []
+R.gh = lambda *a, **k: (0, json.dumps({"labels": [{"name": "owner-merge"}], "body": "Fixes #5", "title": "t", "files": []}))
+R.with_patches = lambda pr, d, log=None: d
+R.effective_labels = lambda d, f, log=None: (d.get("labels"), "")
+R.MERGE_OK = lambda pr, head, issues: "closed"
+R.AUTO_OK = lambda *a, **k: False; R.APPROVER_OK = lambda *a, **k: False
+R.MERGE_OK_POST = lambda pr, sha, issues, title="", log=None, why=None: posted.append(why) or "x"
+R.pr_issues = lambda body: [5]
+def _ask_started(pr, sha, issues, d, log=None):
+    m = R._approver_mark(pr, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text(K, encoding="utf-8"); return True
+R.APPROVER_ASK = _ask_started
+R.APPROVER_STUCK = lambda pr, sha, issues, now=None: ""
+H5 = "e" * 40
+try: R._merge_ok_wait(21, H5); raise AssertionError("no wait")
+except R.MergeOkWaiting as e: assert e.model is True
+assert posted == [], posted                                              # approver working: no owner card
+R.APPROVER_STUCK = lambda pr, sha, issues, now=None: "rejected"
+try: R._merge_ok_wait(21, H5); raise AssertionError("no wait")
+except R.MergeOkWaiting as e: pass
+assert len(posted) == 1 and posted[0] == R.APPROVER_WHY_HE["rejected"], posted   # stuck: the card, with the reason
+R.APPROVER_ASK = lambda *a, **k: False                                   # owner-only area: no approver code -> card at once
+posted.clear()
+try: R._merge_ok_wait(22, "f" * 40); raise AssertionError("no wait")
+except R.MergeOkWaiting as e: pass
+assert posted == [None], posted
 print("ok #1607 agent merge approval")
