@@ -229,6 +229,8 @@ STATE_FILES = {
     "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
+    "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])),
+                                 m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
     "qwin_flags.json": lambda: m("qwin").st_flag("x"),
     "qwin_nopush.json": lambda: m("qwin").nopush(),
