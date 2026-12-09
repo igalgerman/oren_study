@@ -6684,18 +6684,20 @@ const poolOf=bids=>T.dailyPool().filter(id=>bids.includes(ACT[id].b.id));
 const grpOf=bid=>T.GROUPS.find(g=>g.ids.includes(bid))||{};
 const gid=dm=>String(dm).startsWith('b:')?grpOf(dm.slice(2)).id:dm;
 const domOf=id=>id==='math'?'math':ACT[id]?grpOf(ACT[id].b.id).id:null;
-function doms(){const out=[];if(nextLevel())out.push(MATH);T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
+function doms(){const out=[];if(nextLevel()&&!T.kindHidden('math'))out.push(MATH);/* #3127 math quick-backed twice today: the path does not pick it (a pick in something else still opens it via choose) */T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
 /* "what next?": the learning engine (learn.js) picks the steps of a domain by his level, due reviews and what he has not seen; the old random pick fills what it leaves */
 /* #839 PSRC: which rule gave each pick (engine = the learning engine, random = the old random fill), read by choose() for the path event */
 let PSRC={};
-function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used,{noReview:!!noRev})||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
+/* #3127 a kind he quick-backed twice today is not offered by a new path, unless he picked that building himself */
+const pickedB=(dm,x)=>String(dm).startsWith('b:')&&!!ACT[x]&&dm==='b:'+ACT[x].b.id;
+function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used,{noReview:!!noRev})||[]).filter(x=>x&&(ACT[x]||x==='math')&&(!T.kindHidden(x)||pickedB(dm,x))).slice(0,n);}catch(e){out=[];}}
   out.forEach(x=>{PSRC[x]='engine';});
   if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
   /* #1601 the random fill too: a mission never played goes before one finished on an earlier day (stable: the shuffle order holds inside each part) */
   const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(a.filter(pl));
-  let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x))));
-  if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)))));return pool.slice(0,n);}
+  const okK=x=>!T.kindHidden(x)||pickedB(dm,x);let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x)&&okK(x))));
+  if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)&&okK(x)))));return pool.slice(0,n);}
 T.stepsOf=stepsOf;T.stepsOfRnd=stepsOfRnd;
 /* #1601 a mission whose questions are a fixed set (a story's questions; tl fx = its last round could draw no other question): a review would repeat it word for word */
 T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);

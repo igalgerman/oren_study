@@ -632,6 +632,13 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
     window.TAL_step(0);window.__off=20000;O.showMap();return T.S().daily.t.slice();},first);
    ok('#3127 a leave of the '+first+' step after 5+ s keeps it first',r2[0]===first,JSON.stringify(r2));
   } }
+ { // #3127 a kind quick-backed twice stays out of every NEW path of the day (newDay x30, every group via chooseDay, math too)
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN;const fresh=()=>{T.S().daily={d:O.today(),t:[],done:[],claimed:0,ch:'plan',cr:[],quickKinds:['story','math'],quickN:{story:2,math:2}};};
+   const sanity=T.dailyPool().some(x=>/^story-/.test(x));let bad=0,badM=0;
+   for(let i=0;i<30;i++){fresh();T.newDay();const d=T.S().daily;bad+=d.t.filter(x=>/^story-/.test(x)).length;badM+=d.t.filter(x=>x==='math').length;}
+   (T.GROUPS||[]).forEach(g=>{for(let i=0;i<6;i++){fresh();T.chooseDay(g.id,null,1);const d=T.S().daily;bad+=d.t.filter(x=>/^story-/.test(x)).length;badM+=d.t.filter(x=>x==='math').length;}});
+   return {sanity,bad,badM};});
+  ok('#3127 after two quick backs of story (and math) no new path of the day holds that kind (newDay x30 + every group)',r.sanity&&r.bad===0&&r.badM===0,JSON.stringify(r)); }
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id=window.__ids[1];T.S().daily={d:O.today(),t:[id],done:[0],claimed:0,ch:'plan',cr:[]};window.__bk.length=0;window.TAL_step(0);window.__off=20000;});
  await p.evaluate(()=>window.__bk[0]());
  ok('#3127 a mission left after 5+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
