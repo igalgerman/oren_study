@@ -923,7 +923,7 @@ return R;})();
    makes one question. No item speaks by itself; the 🔊 on the text is the only audio. */
 R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DNN=2;
   const fix=s=>{s=s&&typeof s==='object'?s:{};const n=(v,m)=>Number.isFinite(+v)?Math.max(0,Math.min(m,Math.floor(+v))):0;return {r:n(s.r,3),up:n(s.up,UPN),dn:n(s.dn,DNN)};};
-  const next=(s,ok)=>{s=fix(s);if(ok){s.dn=0;if(++s.up>=UPN){s.up=0;s.r=Math.min(3,s.r+1);}}else{s.up=0;if(++s.dn>=DNN){s.dn=0;s.r=Math.max(0,s.r-1);}}return s;};
+  const next=(x,ok)=>{x=fix(x);if(ok){x.dn=0;if(++x.up>=UPN){x.up=0;x.r=Math.min(3,x.r+1);}}else{x.up=0;if(++x.dn>=DNN){x.dn=0;x.r=Math.max(0,x.r-1);}}return x;};
   const VK={a:'ַ',i:'ִ',o:'ֹ',u:'ֻ',e:'ֵ'};
   const kind=c=>({'ָ':'a','ַ':'a','ִ':'i','ֹ':'o','ֻ':'u','ֵ':'e','ֶ':'e'})[c]||'';
   const pk=(a,rnd)=>a[Math.min(a.length-1,Math.floor(rnd()*a.length))];
@@ -979,6 +979,7 @@ const wk=x=>x.w;
 /* the activity card keeps its own record (stars, daily mission) */
 const MAIN={first:'read-first',pw:'read-pw',wp:'read-wp',build:'read-build',sent:'read-sent',mix:'write-mix'};
 O.on('tlDone',id=>{let m=/^rb2-(first|pw|wp|build|sent|mix)-\d$/.exec(id);if(m){T.record(MAIN[m[1]],st(id));return;}
+  if(/^rl-\d$/.test(id)){T.record('read-ladder',st(id));return;}/* #3186 the ladder's round counts as the read-ladder mission */
   if(/^rb2-st-\d+$/.test(id)){T.record('story-new',st(id));return;}if(/^rb2-pp-\d+$/.test(id))T.record('write-paper',st(id));});
 const W=R.words,withPic=W.filter(w=>w.pic);
 /* #420: words he tapped while reading a story (T.S().askw, newest last). Each tap = a "helped" item of the bank 'rb-asked',

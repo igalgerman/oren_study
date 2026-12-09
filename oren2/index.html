@@ -1347,7 +1347,7 @@ const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',
   s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
-  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */};
+  frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */};
 /* #1594 ROOT CAUSE: save.daily (the day path d.t/d.done and the not-again list d.q) is replaced as a whole by the newer device, so what the other device finished or quit today was forgotten and offered again. Same day: every finished mission (done mark or d.q) of either copy is marked done on the winner, and unknown ones go to d.q. */
 function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: really finished; the rest only left fast */for(const d of [a,b])if(d&&d.d&&Array.isArray(d.t)&&Array.isArray(d.done)&&a&&b&&a.d===b.d){d.t.forEach((x,i)=>{if(d.done[i]){ids.add(x);ids.fin.add(x);}});(d.q||[]).forEach(x=>ids.add(x));}return ids;}
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
@@ -10789,7 +10789,7 @@ return R;})();
    makes one question. No item speaks by itself; the 🔊 on the text is the only audio. */
 R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DNN=2;
   const fix=s=>{s=s&&typeof s==='object'?s:{};const n=(v,m)=>Number.isFinite(+v)?Math.max(0,Math.min(m,Math.floor(+v))):0;return {r:n(s.r,3),up:n(s.up,UPN),dn:n(s.dn,DNN)};};
-  const next=(s,ok)=>{s=fix(s);if(ok){s.dn=0;if(++s.up>=UPN){s.up=0;s.r=Math.min(3,s.r+1);}}else{s.up=0;if(++s.dn>=DNN){s.dn=0;s.r=Math.max(0,s.r-1);}}return s;};
+  const next=(x,ok)=>{x=fix(x);if(ok){x.dn=0;if(++x.up>=UPN){x.up=0;x.r=Math.min(3,x.r+1);}}else{x.up=0;if(++x.dn>=DNN){x.dn=0;x.r=Math.max(0,x.r-1);}}return x;};
   const VK={a:'ַ',i:'ִ',o:'ֹ',u:'ֻ',e:'ֵ'};
   const kind=c=>({'ָ':'a','ַ':'a','ִ':'i','ֹ':'o','ֻ':'u','ֵ':'e','ֶ':'e'})[c]||'';
   const pk=(a,rnd)=>a[Math.min(a.length-1,Math.floor(rnd()*a.length))];
@@ -10845,6 +10845,7 @@ const wk=x=>x.w;
 /* the activity card keeps its own record (stars, daily mission) */
 const MAIN={first:'read-first',pw:'read-pw',wp:'read-wp',build:'read-build',sent:'read-sent',mix:'write-mix'};
 O.on('tlDone',id=>{let m=/^rb2-(first|pw|wp|build|sent|mix)-\d$/.exec(id);if(m){T.record(MAIN[m[1]],st(id));return;}
+  if(/^rl-\d$/.test(id)){T.record('read-ladder',st(id));return;}/* #3186 the ladder's round counts as the read-ladder mission */
   if(/^rb2-st-\d+$/.test(id)){T.record('story-new',st(id));return;}if(/^rb2-pp-\d+$/.test(id))T.record('write-paper',st(id));});
 const W=R.words,withPic=W.filter(w=>w.pic);
 /* #420: words he tapped while reading a story (T.S().askw, newest last). Each tap = a "helped" item of the bank 'rb-asked',
@@ -16135,7 +16136,7 @@ const G={T:{
  'w:div':'לְחַלֵּק שָׁוֶה בְּשָׁוֶה','w:word':'לִפְתֹּר סִפּוּרֵי חֶשְׁבּוֹן','w:time':'עַל שָׁעוֹן, צוּרוֹת וּמְדִידָה','w:fin':'לְהִשְׁתַּמֵּשׁ בְּכָל מַה שֶּׁלָּמַדְנוּ',
  /* reading and writing */
  'read-first':'לִמְצֹא אֶת הָאוֹת הָרִאשׁוֹנָה בַּמִּלָּה','read-pw':'לִקְרֹא מִלָּה וְלִמְצֹא אֶת הַתְּמוּנָה שֶׁלָּהּ',
- 'read-wp':'לִרְאוֹת תְּמוּנָה וְלִמְצֹא אֶת הַמִּלָּה שֶׁלָּהּ','read-build':'לִבְנוֹת מִלָּה מֵאוֹתִיּוֹת','read-sent':'לִקְרֹא מִשְׁפָּט שָׁלֵם',
+ 'read-wp':'לִרְאוֹת תְּמוּנָה וְלִמְצֹא אֶת הַמִּלָּה שֶׁלָּהּ','read-build':'לִבְנוֹת מִלָּה מֵאוֹתִיּוֹת','read-ladder':'לְטַפֵּס בְּסֻלַּם הַקְּרִיאָה','read-sent':'לִקְרֹא מִשְׁפָּט שָׁלֵם',
  'read-voice':'לִקְרֹא מִלִּים בְּקוֹל רָם','read-rc':'לִקְרֹא וּלְהָבִין מָה קָרָה','read-nik':'לִקְרֹא אוֹתִיּוֹת עִם נִקּוּד','nik-mix':'לַחֲזֹר עַל כָּל הַנִּקּוּד שֶׁלָּמַדְנוּ',
  'read-sound':'לִשְׁמֹעַ אֶת הַצְּלִיל הָרִאשׁוֹן בַּמִּלָּה','read-flu':'לִקְרֹא מִלִּים מַהֵר וְנָכוֹן','read-rhyme':'אֵילוּ מִלִּים מִתְחָרְזוֹת',
  'write-trace':'לִכְתֹּב אוֹתִיּוֹת בַּדֶּרֶךְ הַנְּכוֹנָה','write-mix':'לִכְתֹּב מִלִּים וּמִשְׁפָּטִים','write-paper':'לִכְתֹּב עַל דַּף אֲמִתִּי',
