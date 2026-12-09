@@ -55,6 +55,12 @@ def conflict_merge(extra_top):
     return commit("resolved")
 assert r.head_moved(git, A2, conflict_merge(False), MAIN) == "main"
 assert r.head_moved(git, A2, conflict_merge(True), MAIN) == "code"
+# #3009: a commit that only rebuilds the two built files (after a merge of main) is no new code; with any other file it is
+g("checkout", "-q", "-B", "rb", B); (repo / "oren2" / "cf" / "public").mkdir(parents=True)
+write("oren2/index.html", "built\n"); write("oren2/cf/public/index.html", "built\n"); RB = commit("rebuild")
+assert r.head_moved(git, A, RB, MAIN) == "main"
+write("oren2/index.html", "built 2\n"); write("lane.txt", "sneaky 2\n"); RC = commit("rebuild + code")
+assert r.head_moved(git, A, RC, MAIN) == "code"
 print("ok head_moved")
 
 # ci_merge: `gh pr merge` says 'Head branch was modified' -> ('moved',), not merge-failed
