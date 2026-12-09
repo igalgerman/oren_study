@@ -122,6 +122,7 @@ def prompt(core, ctx, history):
     return ("You are the AI governor of the Oren study runner. Decide usage for the next hour. QUALITY BEFORE USAGE: the reviewer is always Opus "
             "(effort medium+, high for design/UI/UX/security/save/sync); effort floor medium everywhere; never Haiku for code or review; a tight "
             "budget means fewer lanes, never cheaper review. You may lower C, never raise it. Stay inside lanes in [n_lo, n_hi].\n"
+            "FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents (docs/agents/free-to-talk.md).\n"
             "Answer with ONE JSON object only: {\"lanes\": int, \"order\": [issue numbers], \"raise\": [{\"issue\": n, \"model\": \"opus\", \"effort\": \"high\"}], "
             "\"mode\": \"sprint\"|\"normal\"|\"hold\", \"actions\": [{\"kind\": \"orchestrator_idle\"|\"stop_run\"|\"role_model\", ...}], \"reason\": str, \"valid_min\": <=90}\n\n"
             "--- core forecast ---\n" + json.dumps({k: core.get(k) for k in ("lanes", "n_lo", "n_hi", "n_week", "need", "week_pct", "pct", "c", "mode", "ready", "why")}, default=str)

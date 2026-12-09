@@ -10,7 +10,15 @@ assert S.RULE_MARK in C.ORCH_PROMPT + Path(S.ROOT, "ORCHESTRATOR.md").read_text(
 assert S.free_missing() == [], S.free_missing()
 d = Path(T.mkdtemp()); (d / "docs/roles").mkdir(parents=True)
 for f in ("ORCHESTRATOR.md", "docs/roles/EXECUTOR.md", "docs/roles/INSPECTOR_HANDOFF.template.md", "docs/agents/free-to-talk.md"): (d / f).parent.mkdir(parents=True, exist_ok=True); (d / f).write_text("x")
-assert len(S.free_missing(d)) >= 3, "a role whose file lacks the rule must be reported"
+miss = S.free_missing(d)
+assert sorted(m.split(":")[0] for m in miss) == ["docs", "executor", "inspector", "orchestrator"], miss
+assert S.free_missing(d, prompts={}) == miss
+# every real prompt must fail the check when it loses the rule
+for name, text in S.rule_prompts().items():
+    assert S.RULE_MARK in text, name
+    bad = S.free_missing(prompts={**S.rule_prompts(), name: text.replace(S.RULE_MARK, "")})
+    assert bad == [f"{name}: prompt lacks '{S.RULE_MARK}'"], (name, bad)
+assert set(S.rule_prompts()) == {"inbox prompt", "orchestrator prompt", "inspector prompt", "governor TALK", "governor PROMPT", "governor hourly"}
 assert S.main(["free"]) == 0
 
 # 2. first answer within 2 min, alarm at 5 min without any answer

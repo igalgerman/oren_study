@@ -58,15 +58,23 @@ def over(root=None, runs=None, cfg=None):
 # #3205: the standing rule "every role stays free to talk" must be in each role's start-up instructions.
 RULE_MARK = "FREE TO TALK"
 RULE_FILES = {"orchestrator": "ORCHESTRATOR.md", "executor": "docs/roles/EXECUTOR.md", "inspector": "docs/roles/INSPECTOR_HANDOFF.template.md",
-              "docs": "docs/agents/free-to-talk.md", "inbox": "docs/agents/free-to-talk.md"}
+              "docs": "docs/agents/free-to-talk.md"}
 
-def free_missing(root=None):
-    """-> list of 'role: file lacks the rule' (the inbox and governor read the doc via their prompts, see recover.py)."""
+def rule_prompts():
+    """-> {role: prompt text} of the start-up prompts the code really sends (inbox, orchestrator, inspector, governor talk + decide + hourly)."""
+    import recover, gov_agent, ai_governor
+    return {"inbox prompt": recover.INBOX_PROMPT, "orchestrator prompt": recover.ORCH_PROMPT, "inspector prompt": recover.INSPECTOR_PROMPT,
+            "governor TALK": gov_agent.TALK, "governor PROMPT": gov_agent.PROMPT, "governor hourly": ai_governor.prompt({}, {}, [])}
+
+def free_missing(root=None, prompts=None):
+    """-> list of 'role: where lacks the rule' for every role file and every real start-up prompt without the words FREE TO TALK."""
     root = Path(root or ROOT); out = []
     for role, f in RULE_FILES.items():
         try: ok = RULE_MARK in (root / f).read_text(encoding="utf-8")
         except OSError: ok = False
         if not ok: out.append(f"{role}: {f} lacks '{RULE_MARK}'")
+    for role, text in (rule_prompts() if prompts is None else prompts).items():
+        if RULE_MARK not in text: out.append(f"{role}: prompt lacks '{RULE_MARK}'")
     return out
 
 def report(root=None, runs=None, cfg=None):
