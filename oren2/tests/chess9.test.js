@@ -12,7 +12,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('a few rescue positions (3)', Array.isArray(R) && R.length === 3, String(R && R.length));
   const bad = [];
   (R || []).forEach((f, i) => { const p = E.fromFEN(f); const ms = E.legal(p), saves = ms.filter(m => !E.threatened(E.make(p, m), 'w').length);
-    if (!E.threatened(p, 'w').length) bad.push(i + ':nothing in danger'); if (E.inCheck(p)) bad.push(i + ':in check'); if (!saves.length) bad.push(i + ':no rescue'); if (saves.length === ms.length) bad.push(i + ':every move rescues'); });
+    if (!E.threatened(p, 'w').length) bad.push(i + ':nothing in danger'); if (E.inCheck(p)) bad.push(i + ':in check'); if (E.inCheck(Object.assign({}, p, { t: 'b' }))) bad.push(i + ':black (not to move) is in check'); if (ms.some(m => m.cap && m.cap.toLowerCase() === 'k')) bad.push(i + ':a move takes a king'); if (!saves.length) bad.push(i + ':no rescue'); if (saves.length === ms.length) bad.push(i + ':every move rescues'); });
   ok('each position: a piece is in danger, a rescue exists, and not every move is one', (R || []).length > 0 && !bad.length, bad.join(',')); }
 
 (async () => {

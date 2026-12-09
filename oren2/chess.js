@@ -149,7 +149,7 @@ const START='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
 const PUZ=['6k1/5ppp/8/8/8/8/8/R5K1 w - -','6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - -','3k4/8/3K4/8/8/8/8/7R w - -','k7/7R/8/8/8/8/8/6RK w - -',
   '4k3/8/4K3/8/8/8/8/7Q w - -','k7/8/1K6/8/8/8/7Q/8 w - -','6rk/6pp/8/6N1/8/8/8/6K1 w - -','7k/8/6K1/8/8/8/8/1Q6 w - -'];
 /* #3195 rescue: white to move, one white piece can be taken (a pawn, a bishop, a knight); every position has several rescues and several moves that do not rescue */
-const RESCUE=['4k3/8/8/8/4p3/3N4/8/4K3 w - -','4k3/8/8/2b5/8/8/5Q2/4K3 w - -','4k3/8/8/8/8/2n5/4R3/4K3 w - -'];
+const RESCUE=['4k3/8/8/8/4p3/3N4/8/4K3 w - -','4k3/8/8/2b5/8/8/5Q2/4K3 w - -','7k/8/8/8/8/2n5/4R3/4K3 w - -'];
 /* #2382 small practice positions (white to move), by endgame chapter: king+pawn vs king, rook vs pawn, an extra queen. A test loads every one. */
 const ENDG_IDS=['chess-backrank','chess-qmate','chess-ladder','chess-rmate','chess-pawn','chess-stale'];
 const PRACTICE=[
@@ -883,7 +883,7 @@ function runSafe(back){SAFE_TRACE.length=0;SAFE_TRACE.push('demo');
 const SAFEACT={id:SAFE.id,name:SAFE.name,icon:()=>piece('N'),long:1,noMenu:1,run:runSafe,avail:()=>ok2('chess-guard')};
 /* ---------- #3195 rescue: three "save your piece" boards. Hints are optional and never change the reward; a wrong move is a retry (nothing is lost, no timer, no speed) ---------- */
 const RESCUE_TXT={name:'הַצָּלָה בַּלּוּחַ',story:'הַכֵּלִים שֶׁלְּךָ בְּסַכָּנָה! נַצִּיל אוֹתָם, בְּלִי לְמַהֵר.',ask:'הַכְּלִי הַמְסֻמָּן בְּסַכָּנָה! הַצֵּל אוֹתוֹ.',right:'הִצַּלְתָּ אֶת הַכְּלִי! כָּל הַכָּבוֹד!',
-  retry:'עֲדַיִן הַכְּלִי בְּסַכָּנָה. אֵין בְּעָיָה, נַסֵּה שׁוּב!',clue:'סִמַּנְתִּי אֶת הַכְּלִי שֶׁבְּסַכָּנָה. אֶפְשָׁר לְהַזִּיז אוֹתוֹ אוֹ לִשְׁמֹר עָלָיו.',
+  retry:'עֲדַיִן הַכְּלִי בְּסַכָּנָה. אֵין בְּעָיָה, נַסֵּה שׁוּב!',clue:'סִמַּנְתִּי אֶת הַכְּלִי שֶׁבְּסַכָּנָה. אֶפְשָׁר לְהַזִּיז אוֹתוֹ לְמָקוֹם בָּטוּחַ, אוֹ לֶאֱכֹל אֶת מִי שֶׁמְּאַיֵּם עָלָיו.',
   ans:'הִנֵּה מַהֲלָךְ שֶׁמַּצִּיל אֶת הַכְּלִי: הַמִּשְׁבֶּצֶת הַיְּרֻקָּה.',done:'מַצִּיל הַכֵּלִים!'};
 function rescueTask(fen){return (wrap,done)=>{evShow(fen);let p=fromFEN(fen);const danger=threatened(p,'w'),saves=legal(p).filter(m=>!threatened(make(p,m),'w').length);
   const same=(x,y)=>x.f===y.f&&x.t===y.t,isSave=m=>saves.some(x=>same(x,m));const best=safeMoves(p).find(isSave)||saves[0];let lock=false,hs=danger[0];
