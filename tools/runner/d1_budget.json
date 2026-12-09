@@ -41,6 +41,7 @@
   "findwork_tick": 0,
   "frozen_sample_tick": 0,
   "game_health_tick": 50000,
+  "game_health_canary_tick": 0,
   "game_health_weekly_tick": 0,
   "game_retro_tick": 0,
   "garden_tick": 0,
