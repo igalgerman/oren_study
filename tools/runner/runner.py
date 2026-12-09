@@ -2996,6 +2996,32 @@ def stall_refuse(waits=None, probe=None):
     waits, probe = waits or pr_waits, probe or fresh_probe
     return lambda n: bool(guard_refused(n) or waits(n) or probe(n))      # #3109: + an issue the start guard just refused
 
+def stall_refuse_bulk(issues, prs, heads, branch_date=None, now=None):
+    """#3153: the same refusal as stall_refuse for the stall alarm, answered from data read ONCE per tick (never per ready issue):
+    issues = the open-issue list with comments (gh issue list), prs = the open PR list (gh pr list, with commits/comments/headRefName),
+    heads = [(branch name, sha)] of every remote branch (one ls-remote), branch_date(sha) = ISO commit date from the local repo ('' = unknown = not fresh).
+    Pure apart from local files (guard / resume markers): no GitHub or session call, so sos_tick's time does not grow with the ready count."""
+    now = time.time() if now is None else now
+    by = {i["number"]: i for i in issues}
+    def pr_of(n):
+        for p in prs:
+            h = p.get("headRefName") or ""
+            if doublework.is_issue_branch(h, n): return p
+    def lookup(n):
+        pj = pr_of(n)
+        if not pj or pj.get("isDraft") or pj.get("state", "OPEN") != "OPEN": return None
+        return pr_resume_info(pj)
+    waits = lambda n, look=lookup: pr_waits(n, lookup=look)
+    def probe(n):
+        if _resume_file(n, "resume").exists() or pending_answer(n) or lookup(n): return ""
+        dated = [(h, branch_date(sha) if branch_date else "") for h, sha in heads if doublework.is_issue_branch(h, n)]
+        if doublework.fresh_branch(dated, n, now, remote._epoch): return "fresh branch"
+        i = by.get(n) or {}
+        if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
+        busy = [(m["number"], m.get("body", "")) for m in issues if m["number"] != n and "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]]
+        return doublework.overlap_why(n, i.get("body", ""), busy)
+    return stall_refuse(waits=waits, probe=probe)
+
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
     (untrusted author #800, no Acceptance section #186) and then pass_now with the post-filters in `refuse` (see stall_refuse)."""

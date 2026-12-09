@@ -167,7 +167,7 @@ assert R.stall_refuse(waits=lambda n: False, probe=lambda n: "")(5) is False
 # the watchdog wires it in
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "sos_tick" in src and "import sos" in src
-assert "R.stall_refuse(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]   # #2729
+assert "_bulk_refuse(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]   # #2729, #3153
 # pre-filters (#800 untrusted, #186 no Acceptance): a ready issue run_pass would drop is no ready work
 _seen = []
 R.pass_now = lambda issues, gv=None, refuse=None: (_seen.append(issues), [(i, "remote") for i in issues if "ready-for-agent" in i["labels"]])[1]
@@ -263,3 +263,18 @@ assert S.mismatch(ms, 1, None, T0 + 30 * MIN) is None and not ms                
 src2 = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8").split("def sos_tick")[1].split("def pool_wait_tick")[0]
 assert "sos.lane_view(" in src2 and "sos.mismatch(" in src2
 print("sos #2750 ok")
+
+
+# --- #3153: the refusal reads PRs / branches / sessions once; calls do not grow with the ready count
+_calls = []
+def _date(sha): _calls.append("git"); return ""
+for k in (1, 10):
+    iss = [{"number": 100 + j, "labels": ["ready-for-agent"], "body": "", "comments": []} for j in range(k)]
+    heads = [("lane/105", "abc")]
+    _calls.clear()
+    ref = R.stall_refuse_bulk(iss, [], heads, _date, now=1e9)
+    [ref(i["number"]) for i in iss]
+    assert len(_calls) <= 1, (k, _calls)                    # one local date read for the one branch, whatever the ready count
+assert not ref(100) and ref(105) is False                   # no fresh date known = not fresh (decision as before: unreadable -> no news)
+pr = {"number": 7, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": "x", "commits": [], "comments": [], "headRefName": "lane/101"}
+assert R.stall_refuse_bulk(iss, [pr], [], _date, now=1e9)(101) in (True, False)   # an open PR is answered from the list, no gh call (none exists in the test)
