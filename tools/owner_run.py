@@ -2,7 +2,7 @@
 """Owner runner (#2547, #1486, #1673): the PERMANENT way the owner applies owner scripts. Agents never run THIS file (an agent runs an agent-kind script
 through tools/runner/script_gate.py after the Opus approver, #2422).
 The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
-named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), added (UTC).
+named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), needs (id of a script that must be applied first, #3021: it runs after that one as its own step, or stays pending with the reason printed), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
 Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for the routine pending
 scripts (no secret; delete / privacy / gate-refused / 'waits' scripts are each their own y/N step, #2996), in registry order, stop at the first failure. Step 3: each secret script is its own prompted step (y/N, you type the secret).
@@ -41,6 +41,13 @@ def problems(reg, scripts_dir=None):
         if e.get("kind", "agent") == "owner-only" and e.get("reason") not in KEEP + (GATE,): bad.append(f"{i}: owner-only needs a KEEP reason {KEEP} or '{GATE}'")
         if e.get("secret") and e.get("kind") != "owner-only": bad.append(f"{i}: a secret script is owner-only (reason secret)")
         if e.get("status") == "pending" and not e.get("added"): bad.append(f"{i}: pending needs 'added' (the 2 h alarm clock)")
+    ids = {e.get("id") for e in reg}; need = {e.get("id"): e["needs"] for e in reg if e.get("needs")}
+    for i, n in need.items():     # #3021: "needs" names another registered script that must be applied first
+        if n == i or n not in ids: bad.append(f"{i}: needs {n} must be another script id of the registry")
+    for i in need:     # a chain that comes back to its start is a cycle (a self-need is reported above)
+        n, hops = need[i], 0
+        while n in need and n != i and hops <= len(need): n, hops = need[n], hops + 1
+        if n == i and need[i] != i: bad.append(f"{i}: needs chain is a cycle")
     for p in sorted(sd.glob("*.py")):
         if p.name.startswith("_") or p.name in SKIP_FILES: continue
         if p.name not in files: bad.append(f"{p.name}: not in the registry (add one entry to registry.json)")
@@ -107,6 +114,17 @@ def own_why(e):
     w = e.get("waits"); why = e.get("gate_reason") or e.get("note") or {"delete": "it deletes something that cannot be undone.", "privacy": "it changes a privacy setting."}.get(e.get("reason"), "it needs your own decision.")
     return (f"it waits for: {w}. " if w else "") + f"Why it is separate: {why}"
 
+def order_after_needs(items):
+    """#3021: keep the order, but a script comes after the script it 'needs' (when that one is in the list too). Cycles are refused by problems()."""
+    by = {e["id"]: e for e in items}; out, seen = [], set()
+    def add(e):
+        if e["id"] in seen: return
+        seen.add(e["id"])
+        if e.get("needs") in by: add(by[e["needs"]])
+        out.append(e)
+    for e in items: add(e)
+    return out
+
 def main(check=False, root=None, scripts_dir=None, registry=None, home=None, backup_root=None, ask=input, run=run_script):
     """-> 0 done / nothing pending / checks ok (dry run), 1 nothing changed (a reason is printed), 2 stopped half-way (what was applied + the undo are printed)."""
     root = Path(root or Path.cwd()); sd = Path(scripts_dir or SCRIPTS); home = Path(home or Path.home()); bak = home_dir(home, backup_root)
@@ -127,13 +145,16 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
     for i, k, r in rows: print(f"  {i.ljust(6)} {k.ljust(18)} {r}")
     if failed: print("A check failed. Nothing changed."); return 1
     if check: print("All checks ok. Nothing changed."); return 0
+    pend_ids = {e["id"] for e in pend}
+    dep = lambda e: e.get("needs") in pend_ids                                          # #3021: its need is still pending, so it cannot ride on the batch yes
     secret = [e for e in pend if e.get("secret")]
-    own = [e for e in pend if not e.get("secret") and own_step(e)]                      # #2996: delete, privacy, gate-refused, waits-for-something: never in the batch yes
-    batch = [e for e in pend if not e.get("secret") and not own_step(e)]
+    own = [e for e in pend if not e.get("secret") and (own_step(e) or dep(e))]          # #2996: delete, privacy, gate-refused, waits-for-something: never in the batch yes
+    batch = [e for e in pend if not e.get("secret") and not own_step(e) and not dep(e)]
+    rest = order_after_needs(own + secret)                                              # #3021: own steps, then secret ones, but a script always after the one it needs
     if batch and ask("Step 2: apply " + ", ".join(e["id"] for e in batch) + " in this order. Apply? [y/N] ").strip().lower() != "y": print("Not applied. Nothing changed."); return 1
     folder = bak / f"owner-run-{time.strftime('%Y%m%d-%H%M%S')}"
     items = snapshot(folder, files_to_save(root, home)); (folder / "scripts").mkdir(parents=True, exist_ok=True)
-    manifest = {"files": items, "applied": []}
+    manifest = {"files": items, "applied": []}; manifest_ids = set(); done_before = {e["id"] for e in reg if e["status"] == "done"}
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     print(f"Backup folder (all backups are in it): {folder}")
     undo = _py.cmd(f"tools/owner_run.py --undo {folder}")
@@ -143,16 +164,20 @@ def main(check=False, root=None, scripts_dir=None, registry=None, home=None, bac
         print(f"--- {e['file']} (exit {rc})" + (f"\n{out.rstrip()}" if out else ""))
         if rc != 0:
             print(f"STOPPED at {e['file']}. Applied before it: {', '.join(manifest['applied']) or 'nothing'}. Undo all: {undo}"); return False
-        manifest["applied"].append(e["file"]); manifest.setdefault("undo", {})[e["file"]] = undo_lines(out)
+        manifest["applied"].append(e["file"]); manifest_ids.add(e["id"]); manifest.setdefault("undo", {})[e["file"]] = undo_lines(out)
         (folder / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8"); mark_done(bak, e["id"]); return True
     for e in batch:
         if not apply(e, False): return 2
-    for e in own:           # #2996: each one its own y/N that says in plain words what it does
-        if ask(f"Own step {e['id']} ({e['file']}): {own_why(e)} Run it now? [y/N] ").strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); continue
-        if not apply(e, False): return 2
-    for e in secret:        # each secret script is its own step: its own question, you type the secret into it, it is never in the batch
-        if ask(f"Secret step {e['id']} ({e['file']}): it asks you for a secret. Run it now? [y/N] ").strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); continue
-        if not apply(e, True): return 2
+    for e in rest:
+        n = e.get("needs")
+        if n and n not in manifest_ids and n not in done_before:    # #3021: the script it needs was not applied: do not even ask, say why
+            print(f"Skipped {e['id']} (still pending): it needs {n} first, and {n} was not applied in this run."); continue
+        if e.get("secret"):     # each secret script is its own step: its own question, you type the secret into it, it is never in the batch
+            q = f"Secret step {e['id']} ({e['file']}): it asks you for a secret. Run it now? [y/N] "
+        else:                   # #2996: each one its own y/N that says in plain words what it does
+            q = f"Own step {e['id']} ({e['file']}): " + (f"it needs {n} first (done). " if n else "") + f"{own_why(e)} Run it now? [y/N] "
+        if ask(q).strip().lower() != "y": print(f"Skipped {e['id']} (still pending)."); continue
+        if not apply(e, bool(e.get("secret"))): return 2
     print(f"Done: {len(manifest['applied'])} scripts applied. Undo all: {undo}"); return 0
 
 def undo(folder):

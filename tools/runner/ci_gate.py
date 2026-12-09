@@ -68,11 +68,20 @@ def cap_text(ov, now):
 
 def expired_text(ov): return "manual cap ended by itself: " + ", ".join("#%s" % n for n in (ov or {}).get("until_merged") or []) + " merged"
 
-def alarms(ov, running, allowed, ready, idle_since, now):
-    """-> list of (rule, text). idle_since = when running first fell far below allowed (None = not now)."""
+def cap_in_force(ov, now, obeyed=True):
+    """#3003 pure: is this override.json a manual cap that holds now? Not for mode normal/none, not after its end time, not when the governor ignores it
+    (`obeyed` = governor.obeyed). A cap that ends when issues are merged (`until_merged`) is in force until merged_done says otherwise."""
+    try:
+        if not isinstance(ov, dict) or ov.get("mode") in (None, "", "normal") or not obeyed: return False
+        if ov.get("until") and now > float(ov["until"]): return False
+        return True
+    except Exception: return False
+
+def alarms(ov, running, allowed, ready, idle_since, now, obeyed=True):
+    """-> list of (rule, text). idle_since = when running first fell far below allowed (None = not now). `obeyed`: the governor acts on the record (#3003)."""
     out = []
     try:
-        if ov and ov.get("set") is not None and now - ov["set"] > CAP_ALARM_S:
+        if cap_in_force(ov, now, obeyed) and ov.get("set") is not None and now - ov["set"] > CAP_ALARM_S:
             out.append(("lane-cap-old", f"manual lane cap is {(now - ov['set']) / 3600:.0f} h old"))
         if ready and allowed - running >= FAR_BELOW and idle_since is not None and now - idle_since >= IDLE_S:
             out.append(("lanes-below-allowed", f"{running} lanes running, {allowed} allowed, {ready} ready"))

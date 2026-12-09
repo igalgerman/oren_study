@@ -865,7 +865,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
     done, started = finish
     if started and done / started < 0.5:
         out.append(("finish", f"runner finished on its own only {done} of {started} issues in 24 h ({100 * done / started:.0f}%, goal 80%)"))
-    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)   # #2329: a run past its PR open holds no lane
+    import lane_count; running = len(lane_count.working(issues, lambda n: n in off))   # #2329: a run past its PR open holds no lane; #3062: the one lane definition
     if free_since is not None and now - free_since >= FREE_MIN * 60:
         out.append(("free", f"{max_parallel - running} lane(s) free for {int((now - free_since) / 60)} min while work is ready"))
     for p in prs:
@@ -923,8 +923,8 @@ def alarms_once(now=None):
     if rc or rc2: return None
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
-    off = {i["number"] for i in issues if "in-progress" in i["labels"] and R.off_lane(i["number"])}   # #2329: lanes count runs, not PRs waiting
-    running = sum("in-progress" in i["labels"] and i["number"] not in off for i in issues)
+    import lane_count; off = {n for n in lane_count.working(issues) if R.off_lane(n)}   # #2329: lanes count runs, not PRs waiting
+    running = len(lane_count.working(issues, lambda n: n in off))      # #3062: the one lane definition
     free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes(), off=off))
     record_idle(now, running, R.total_lanes(), R.ready_count(issues))
     if not free: _alarm["free_since"] = None
@@ -1557,6 +1557,12 @@ def reviewed_pass(p):
     head = (commits[-1].get("committedDate") or "") if commits else ""
     return any("VERDICT: PASS" in (c.get("body") or "") and (c.get("createdAt") or "") >= head for c in p.get("comments") or [])
 
+def reviewed_fix(p):
+    """Pure (#3065): the PR has a `VERDICT: FIX...` comment newer than its head commit: nothing to review until a new head comes."""
+    commits = p.get("commits") or []
+    head = (commits[-1].get("committedDate") or "") if commits else ""
+    return any("VERDICT: FIX" in (c.get("body") or "") and (c.get("createdAt") or "") >= head for c in p.get("comments") or [])
+
 def pass_waits_for_owner(p, issue_labels):
     """Pure (#2002): a PR with a PASS on its current head that only the owner can merge (Tier R by label, issue label or path).
     Cause of the x14 alarm: runner.effective_labels returns BEFORE its path check when one issue label read fails (None), and the
@@ -1581,18 +1587,37 @@ def new_nudge_prs(waiting, prs, seen):
 
 NUDGED_HEADS = R.RUNS / "orch_nudged_heads.json"   # on disk: a watchdog restart must not nudge the same head again
 
-def waiting_reviews(prs, now, tier_r=frozenset()):
+def waiting_reviews(prs, now, tier_r=frozenset(), queued_fix=frozenset()):
     """Pure: open non-draft PRs, all checks green, no auto-merge yet, open >= ORCH_WAIT_MIN -> [numbers] (they wait for a review).
     #1708: a Tier R PR (label, or its number in `tier_r`: Tier R by issue label or path) with a PASS on its current head waits for the owner, not a review."""
     out = []
     for p in prs:
         if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY): continue
         if p["number"] in tier_r and reviewed_pass(p): continue
+        if reviewed_fix(p): continue                    # #3065: a FIX verdict on the current head: it waits for a fix (waiting_fixes), not a review
         checks = p.get("statusCheckRollup") or []
         if not checks or not merge_rules.rollup_green(checks): continue
         t = _age_min(p.get("updatedAt") or p.get("createdAt"), now)
         if t >= ORCH_WAIT_MIN: out.append(p["number"])
     return sorted(out)
+
+def waiting_fixes(prs, now, queued_fix=frozenset()):
+    """Pure (#3065): open non-draft green PRs with a FIX verdict on the current head and NO queued fix (no resume record) -> [numbers]."""
+    out = []
+    for p in prs:
+        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or not reviewed_fix(p) or p["number"] in queued_fix: continue
+        checks = p.get("statusCheckRollup") or []
+        if not checks or not merge_rules.rollup_green(checks): continue
+        if _age_min(p.get("updatedAt") or p.get("createdAt"), now) >= ORCH_WAIT_MIN: out.append(p["number"])
+    return sorted(out)
+
+def queued_fix_prs(prs):
+    """#3065: PR numbers whose issue has a stored resume step (the runner queued the fix)."""
+    out = set()
+    for p in prs:
+        n = _gap_issue(p)
+        if n is not None and (R.RUNS / str(n) / "resume").exists(): out.add(p["number"])
+    return out
 
 MERGE_OK_SWEEP_GAP_S = 300      # #2959 (PR #545): the open-PR read of the sweep runs at most this often, not every tick
 _sweep_last = [0.0]
@@ -1688,6 +1713,9 @@ def orch_idle_tick(now=None, ts=None):
     except Exception: carded = set()
     tier_r = {p["number"] for p in prs if reviewed_pass(p) and pass_waits_for_owner(p, lambda n: R.ISSUE_LABELS(n, log))}   # #1708, #2002
     waiting = [n for n in waiting_reviews(prs, now, tier_r) if n not in owned and n not in held and n not in carded]
+    qf = queued_fix_prs(prs)
+    fixing = [n for n in waiting_fixes(prs, now, qf) if n not in owned and n not in held and n not in carded]
+    waiting += [n for n in fixing if n not in waiting]; waiting.sort()
     act = orch_decision(state, waiting, _orch, now)
     if act == "reset":
         _orch.update(nudged=0.0, first=0.0); return
@@ -1698,8 +1726,11 @@ def orch_idle_tick(now=None, ts=None):
         fresh = new_nudge_prs(waiting, prs, seen)       # #2885: once per PR and head; a repeat only wakes the orchestrator again for nothing
         try: NUDGED_HEADS.write_text(json.dumps(seen), encoding="utf-8")
         except OSError: pass
-        if fresh: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, fresh)),     # #844: identical nudges merge; routed by presence
-              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, fresh))}. Review them now "
+        fx = [n for n in fresh if n in fixing]; rv = [n for n in fresh if n not in fixing]
+        if fx: alarm("WAITING-FIX", "prs-" + "-".join(map(str, fx)),           # #3065: FIX verdict on the head, no queued fix: waits for a fix, not a review
+              f"WATCHDOG (#225): you are idle while PRs wait for a fix (FIX verdict on the current head, no fix queued): #{', #'.join(map(str, fx))}. Start or queue the fix; nothing to review.")
+        if rv: alarm("WAITING-REVIEW", "prs-" + "-".join(map(str, rv)),     # #844: identical nudges merge; routed by presence
+              f"WATCHDOG (#225): you are idle while PRs wait for review: #{', #'.join(map(str, rv))}. Review them now "
               f"(python tools/runner/merge.py N after a PASS, never gh pr merge, #636). Owner questions never stop your work.")
     elif act == "escalate":
         _orch["escalated"] = now
@@ -1944,7 +1975,7 @@ def live_idle_full():
         c = ghcache.load()
         if not c: return None
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
-        busy = sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+        import lane_count; busy = len(lane_count.working(issues))      # #3062: the one lane definition
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
         return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"])}
@@ -1958,7 +1989,7 @@ def lane_count_tick():
         import ghcache; c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
         issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []] if c else None
     except Exception: issues = None
-    heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else {}      # #2711: a fix lock for an older PR head is a finished round
+    heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
                     off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R))      # the runner's own lane rule (#910, #1219, #2461)
 
@@ -2031,7 +2062,7 @@ def ci_gate_tick():
     running, allowed = __import__("lane_count").running_for_governor(R.RUNS, now, live[1] if live else 0)["n"], int(gv.get("lanes") or 0)   # #2614
     far = bool(live) and live[0] and allowed - running >= ci_gate.FAR_BELOW
     _cig["idle"] = (_cig["idle"] or now) if far else None
-    for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now):
+    for rule, text in ci_gate.alarms(ov, running, allowed, live[0] if live else 0, _cig["idle"], now, GL.obeyed(ov, gv=gv)):
         alarm(rule, "governor", "ALARM (governor): " + text)
     if now // 3600 != _cig["hour"]:
         _cig["hour"] = now // 3600
@@ -2152,7 +2183,7 @@ def progress_alarm_tick():
     c = ghcache.load()
     if not c: return
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
-    ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), sum("in-progress" in i["labels"] and "manual" not in i["labels"] for i in issues)
+    ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
             owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
 
@@ -2316,10 +2347,11 @@ def game_health_weekly_tick():
     if not _ghw:
         _ghw.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # the headless run takes minutes, never on the watchdog thread
-    r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log)
-    if r != "gate":
+    def save():                                  # #3076: also from the run thread (start and end), so a restart starts no repeat run
         try: f.write_text(json.dumps(_ghw), encoding="utf-8")
         except OSError: pass
+    r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log, save=save)
+    if r != "gate": save()
 
 _gr = {}
 def game_retro_tick():
@@ -2329,10 +2361,11 @@ def game_retro_tick():
     if not _gr:
         _gr.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # #2434: the headless run takes minutes, never on the watchdog thread
-    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log)
-    if r != "gate":
+    def save():                                  # #3076: also from the run thread (start and end), so a restart starts no repeat run
         try: f.write_text(json.dumps(_gr), encoding="utf-8")
         except OSError: pass
+    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log, save=save)
+    if r != "gate": save()
 
 _rr = {}
 def report_registry_tick():

@@ -16,6 +16,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#1002 the cabinet opens the meadow; back goes to the arcade hall',await p.evaluate(()=>!!document.querySelector('.jw-cv'))&&await p.evaluate(()=>{window.OREN.navBack?window.OREN.navBack():document.querySelector('#btnBack').click();return new Promise(r=>setTimeout(()=>r(!!document.querySelector('#sTal .cabs')),400));}));
  await p.evaluate(()=>window.OREN.showMap());await sleep(300);
  await p.locator('#sHome .door.jump').click();await sleep(400);
+ await p.waitForFunction(()=>document.querySelector('#wipe').hidden,null,{timeout:5000}).catch(()=>{});
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-start.png`});
  ok('the meadow: a canvas, a rule line with nikud, no timer / score / lives',await p.evaluate(()=>/[ְ-ׇ]/.test(document.querySelector('.jw-rule').textContent)&&!!document.querySelector('.jw-cv')&&!document.querySelector('.jw .tm,.jw .sc,.jw .lives')&&!!window.__jump));
  ok('phone controls: two walk buttons and one jump button',await p.evaluate(()=>document.querySelectorAll('.jw-pad button').length===3&&!!document.querySelector('.jw-l')&&!!document.querySelector('.jw-r')&&!!document.querySelector('.jw-j')));
@@ -93,7 +94,6 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await home();
  const ids=await p.evaluate(()=>window.__jump.save.ids.slice());
  ok('three doors = three different existing missions',ids.length===3&&new Set(ids).size===3&&await p.evaluate(()=>window.__jump.save.ids.every(id=>window.TAL.ACT[id]&&window.TAL.ACT[id].run)&&window.__jump.DOORS.length===3),JSON.stringify(ids));
- await p.evaluate(()=>{const T=window.TAL;T.health.domOf=T.health.domOf;});
  await stub();await walkTo(1);await sleep(500);
  ok('door 2 opens its mission, finishing turns it gold: the meadow is back, no day-done screen yet',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')),await p.evaluate(()=>JSON.stringify(window.__jump.save.done)));
  /* reload: the gold doors are still gold (saved per door), the same missions are behind the doors */
@@ -103,13 +103,18 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await home();
  const rl=await p.evaluate(()=>({done:window.__jump.save.done,ids:window.__jump.save.ids.slice(),jw:!!document.querySelector('.jw')}));
  ok('after a reload the saved doors are still gold and the missions are the same',rl.jw&&JSON.stringify(rl.done)==='[1,1,0]'&&JSON.stringify(rl.ids)===JSON.stringify(ids),JSON.stringify(rl));
- await p.evaluate(()=>{window.__jump.put(window.__jump.DOORS[1]-100);window.__jump.draw();});await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-saved.png`});
+ await p.evaluate(()=>{window.__jump.put(window.__jump.DOORS[1]-100);window.__jump.draw();});await p.waitForFunction(()=>document.querySelector('#wipe').hidden,null,{timeout:5000}).catch(()=>{});await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-saved.png`});
  /* a gold door opens nothing again; the third one is the last */
- await stub();await p.evaluate(()=>{window.__ran=0;});await walkTo(1);await sleep(200);
- ok('walking into a gold door opens nothing',await p.evaluate(()=>!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')));
+ await stub();await p.evaluate(()=>{window.__ran=0;const T=window.TAL,id=window.__jump.save.ids[1],r=T.ACT[id].run;T.ACT[id].run=function(){window.__ran++;return r.apply(this,arguments);};});await walkTo(1);await sleep(200);
+ ok('walking into a gold door opens nothing',await p.evaluate(()=>window.__ran===0&&!!document.querySelector('.jw')&&JSON.stringify(window.__jump.save.done)==='[1,1,0]'&&!document.querySelector('#ov .qwin')));
  await walkTo(2);await sleep(600);
  ok('all three gold show the existing day-done screen',await p.evaluate(()=>{const o=document.querySelector('#ov');return !o.hidden&&!!o.querySelector('.qwin')&&window.TAL.S().jw.fin===1&&window.TAL.S().jw.done.every(Boolean);}));
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-dayend.png`});
  await p.locator('#ov .qwin .bigbtn').click({timeout:4000}).catch(()=>{});await sleep(400);
  ok('the day-done screen leads home',await p.evaluate(()=>document.querySelector('#ov').hidden&&!document.querySelector('#sHome').hidden));
+ /* a door with no mission (the pool has under 3 missions) sends the kid home, it is not skipped and not stuck in the meadow */
+ await p.evaluate(()=>{const T=window.TAL,O=window.OREN;window.__dp=T.dailyPool;T.dailyPool=()=>[];T.S().jw={d:O.today(),ids:[],done:[0,0,0],fin:0};O.showMap();});await sleep(300);
+ await p.locator('#sHome .door.jump').click();await sleep(400);
+ await walkTo(0);await sleep(500);
+ ok('a door with no mission sends the kid home',await p.evaluate(()=>{window.TAL.dailyPool=window.__dp;return !window.__jump.alive&&!document.querySelector('#sHome').hidden&&document.querySelector('#sTal').hidden;}),await p.evaluate(()=>JSON.stringify({jw:!!document.querySelector('.jw'),home:!document.querySelector('#sHome').hidden,ov:!document.querySelector('#ov').hidden,al:window.__jump&&window.__jump.alive,ids:window.__jump&&window.__jump.save.ids})));
  ok('no JS errors',!errs.length,errs.slice(0,5).join(' | '));await b.close();L.finish('jump-'+L.variant,res);})();

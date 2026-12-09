@@ -81,7 +81,9 @@ const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!docum
 H.blocking=()=>!!document.querySelector('.hlock');
 /* an activity has ended once its result window was closed, the screen changed, or (no result window) after a moment */
 const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.ov=1;else if(pend.ov||performance.now()-pend.at>2500)pend.ready=1;};
-H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
+H.dropMsg=()=>{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}};/* #1366: the old-style set.msg is dropped, and its key goes from the save: at load and on a screen change, no longer every second */
+H.dropMsg();O.on('screen',H.dropMsg);
+H.check=()=>{endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');

@@ -118,4 +118,25 @@ import remote as RM
 seen = []; R.note_skills = lambda task, bodies, session: seen.append((S.role_of(task), bodies, session))
 R.remote_review(1, 2, "", lambda *a, **k: {"ok": True, "url": "u"}, lambda: {"state": "done", "line": "VERDICT: PASS", "body": "SKILLS-USED: code-review\nVERDICT: PASS"}, lambda s_: None, lambda: 0)
 assert seen and seen[0][0] == "reviewer" and "SKILLS-USED" in seen[0][1][0], seen
+
+# #2830: every required skill is asked for by the prompts of its role (cloud and local), and has a project copy
+PROMPTS = {"worker": [R.remote_worker_prompt(1, "pack"), R.worker_prompt(1, "pack")],
+           "worker-bug": [R.remote_worker_prompt(1, "pack", bug=True), R.worker_prompt(1, "pack", bug=True)],
+           "reviewer": [R.remote_review_prompt(1, 2), R.review_prompt(1, 2)]}
+for role, ps in PROMPTS.items():
+    for sk in S.REQUIRED[role]:
+        assert (ROOT / ".claude" / "skills" / f"mp-{sk}" / "SKILL.md").exists(), f"no project copy mp-{sk}"
+        for p_ in ps: assert f"mattpocock-skills:{sk}" in p_, f"{role} prompt does not ask for the {sk} skill: {p_[:80]}"
+# no prompt offers 'by hand' before the project copy was tried
+for p_ in [x for ps in PROMPTS.values() for x in ps]:
+    assert "if it cannot load, write the failing test first anyway" not in p_
+    assert "do the step by hand" in p_ and p_.index("project copy") < p_.index("by hand")
+# only skill names on a SKILLS-USED line count; free text (brackets, words) does not
+ft = S.row_from_comments("worker", ["SKILLS-USED: tdd (pr and diagnosing-bugs done by hand: not loaded)"], "s", 10**7)
+assert ft["used"] == ["tdd"] and ft["missing"] == ["pr"], ft
+ft2 = S.row_from_comments("worker", ["SKILLS-USED: tdd, pr"], "s", 10**7)
+assert ft2["used"] == ["pr", "tdd"] and ft2["missing"] == [], ft2
+# #2830 fix round: every project copy starts with its frontmatter on line 1, named mp-<skill>
+for d in sorted((ROOT / ".claude" / "skills").glob("mp-*")):
+    assert (d / "SKILL.md").read_text(encoding="utf-8").startswith(f"---\nname: {d.name}\n"), f"{d.name}: frontmatter must start on line 1"
 print("OK skill usage")

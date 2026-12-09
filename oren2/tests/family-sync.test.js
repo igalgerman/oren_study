@@ -163,7 +163,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
    const z=await E.evaluate(()=>({a:window.TAL.S().set.autoRead,h:(window.TAL.S().set.rh||{}).hi,r:window.OREN.readHelp().auto}));
    ok('#1408 the other device takes autoRead=0 and rh.hi=0 (not overtaken by its own defaults)',z.a===0&&z.h===0&&!z.r,JSON.stringify(z));}}
  // #1434 (5 ms apart, so the old code would stamp a later setT) a device with the old set.msg key drops it WITHOUT stamping a new setT: its stale settings must never beat the parent's newer password
- {const r=await A.evaluate(async()=>{const O=window.OREN,T=window.TAL,H=window.HEALTH;T.S().set.msg='old';O.persist();const t0=O.save.setT;T.S().set.msg='old';await new Promise(z=>setTimeout(z,5));H.check();return {t0,t1:O.save.setT,has:'msg' in T.S().set};});
+ {const r=await A.evaluate(async()=>{const O=window.OREN,T=window.TAL,H=window.HEALTH;T.S().set.msg='old';O.persist();const t0=O.save.setT;T.S().set.msg='old';await new Promise(z=>setTimeout(z,5));H.dropMsg();return {t0,t1:O.save.setT,has:'msg' in T.S().set};});
   ok('#1434 dropping the old set.msg key does not bump setT (a stale device cannot overwrite the parent password)',!r.has&&r.t1===r.t0,JSON.stringify(r));}
  // #1433: two uploads cross (both read the same old family copy; the older one lands last): the newer parent setting must survive
  {const kv=()=>JSON.parse(KV.get(fid));await quiet();
@@ -177,4 +177,13 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   await A.evaluate(()=>window.OREN.famPull());await B.evaluate(()=>window.OREN.famPull());await sleep(800);
   const v=[kv().set.lim.daily,await A.evaluate(()=>window.TAL.S().set.lim.daily),await B.evaluate(()=>window.TAL.S().set.lim.daily)];
   ok('#1433 two crossing uploads: the newer parent setting survives on the family copy and on both devices',v.every(x=>x===62),JSON.stringify(v));}
+ // #1325 (note from PR #1404) A/B story mixer over the fake server: A advances save.mix, B gets it after famPull, a stale upload from B does not pull it back
+ {const kv=()=>JSON.parse(KV.get(fid)||'{}');await quiet();await A.evaluate(()=>{const O=window.OREN;O.save.mix={c:6,s:3};O.persist();});await quiet();
+  await B.evaluate(()=>window.OREN.famPull());await sleep(800);
+  const gotB=await B.evaluate(()=>JSON.stringify(window.OREN.save.mix));
+  ok('#1325 A/B: the story position A advanced to reaches B after famPull',gotB==='{"c":6,"s":3}',gotB);
+  await B.evaluate(()=>{const O=window.OREN;O.save.mix={c:4,s:1};O.save.gems=(O.save.gems|0)+1;O.persist();});await quiet();
+  await A.evaluate(()=>window.OREN.famPull());await B.evaluate(()=>window.OREN.famPull());await sleep(800);
+  const fin=[kv().mix,await A.evaluate(()=>window.OREN.save.mix),await B.evaluate(()=>window.OREN.save.mix)].map(x=>JSON.stringify(x));
+  ok('#1325 A/B: a stale upload from B does not pull the story back (family copy, A and B stay at the further position)',fin.every(x=>x==='{"c":6,"s":3}'),fin.join(' | '));}
  await b.close();srv.close();L.finish('family-sync',res);})();

@@ -44,9 +44,11 @@ for why in ("rejected", "not started", "no answer"):
     assert posted == [(7, R.APPROVER_WHY_HE[why])], (why, posted)
 # an ordinary Tier R PR (no moved kind): the owner card at once, as before
 posted.clear(); stuck[0] = ""; R.APPROVER_FIRST = lambda pr, labels, log=None: ""
+R._approver_mark(7, H1, [5]).unlink(missing_ok=True); ask_writes[0] = False   # #2991: with an approver run of ours live for the head, main waits for it (no card yet); here none runs
 try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
 except R.MergeOkWaiting as e: assert not e.model
 assert posted == [(7, "")], posted
+ask_writes[0] = True
 
 # the sweep: no card for a moved kind while the approver works; a card once it is stuck; ordinary PRs unchanged
 def sweep_pr(head):

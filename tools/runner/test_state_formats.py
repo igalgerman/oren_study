@@ -53,6 +53,10 @@ def _journal_newest():
     _sub("newest.json", "journal"); J = m("factory_journal"); assert J.newest_ts(RUNS) == 1800000000.5; J.append(source="runner", event="x", ts=1800000001, runs=RUNS)      # #2895: the newest-event time
 def _journal_trim():
     _sub("trim.json", "journal"); J = m("factory_journal"); assert J.info(RUNS)["last_trim"]["files"] == 2; J.append(source="runner", event="x", runs=RUNS)      # #2895: the last trim note
+def _journal_items():
+    _sub("items.json", "journal"); I = m("journal_items"); J = m("factory_journal"); J.append(source="runner", event="x", task=7001, ts=NOW, runs=RUNS)      # #2782: the cached item info
+    assert I.lookup(RUNS, NOW)["list"][0]["t"] == "Old cached title"; I.refresh(RUNS, NOW, cache={"ts": NOW, "open": []})                        # and a refresh keeps an entry the snapshot lacks
+    assert I.lookup(RUNS, NOW)["list"][0]["t"] == "Old cached title"
 def _journal_merges():
     M = m("journal_merges"); assert M.tick(RUNS, NOW + 1, lambda *a: (1, "no network")) == 0      # #2895: the old shape (at + backfilled) is read: within 10 min no GitHub read happens
 def _read_json(name): return lambda: m("runner")._read_json(name)
@@ -263,7 +267,7 @@ STATE_FILES = {
     "sos_ticks.jsonl": _sos_ticks,
     "owner_task.json": _owner_task,
     "journal_state.json": _journal_state,
-    "journal_merges.json": _journal_merges, "newest.json": _journal_newest, "trim.json": _journal_trim,
+    "journal_merges.json": _journal_merges, "newest.json": _journal_newest, "trim.json": _journal_trim, "items.json": _journal_items,
     "pc_mem.jsonl": _pc_mem,
 }
 
@@ -274,6 +278,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
+_other("set of finding keys; an unreadable file means an empty set (the finding is reported once more) (#3068)", "models_seen.json")
 _other("config: per-step time budget in seconds (read-only, committed)", "step_budget.json")
 _other("lock or heartbeat file: its content is not read",
        "credit_cap.lock events.lock journal_state.lock merge-ok-post.lock gh_app_token.lock integrate.lock pass.lock watchdog.lock game_health.beat health.beat slack_bridge.beat watchdog.beat rung.blocked")

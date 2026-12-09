@@ -62,10 +62,15 @@ def ask_claude(prompt, cwd=None):
 def date_of(now):
     return IT.now_il(now).strftime("%Y-%m-%d")
 
+def is_done(st, slot):
+    """#3076: the slot has its report. A done_slot one second off the real slot (saved by the old float jitter) still counts."""
+    d = st.get("done_slot")
+    return isinstance(d, (int, float)) and abs(d - slot) <= 1
+
 def due(now, st):
     """True when the latest 23:30 slot has no report in the drop yet and the last failed try is older than RETRY_S."""
     slot = slot_ts(now)
-    if st.get("done_slot") == int(slot): return False
+    if is_done(st, slot): return False
     return now - st.get("tried", 0) >= RETRY_S
 
 def run_once(now, st, ask=None, put=None, log=lambda m: None):
@@ -111,7 +116,7 @@ def slot_ts(now):
     il = IT.now_il(now)
     slot = il.replace(hour=SLOT_HOUR, minute=SLOT_MIN, second=0, microsecond=0)
     if slot > il: slot -= timedelta(days=1)
-    return now - (il - slot).total_seconds()
+    return float(round(now - (il - slot).total_seconds()))     # #3076: a whole second, the same for every `now` inside the slot
 
 def idle_due(now, last_ts, st):
     """True once per missed day: IDLE_H hours (and each further 24 h) after the last game retro, or no retro ever."""
@@ -126,7 +131,12 @@ def idle_due(now, last_ts, st):
 def _ts(iso):
     return datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone(timezone.utc).timestamp()
 
-def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, log=lambda m: None):
+def _save(save):
+    try:
+        if save: save()
+    except Exception: pass
+
+def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, log=lambda m: None, save=None):
     """Watchdog step, at most every 30 min. `gh(path)` = REST read, `alarm(rule, subject, text)` injected; `launch(fn)` runs the report off the watchdog
     thread (default: inline). Never raises. -> 'gate' | 'ok' | 'error'."""
     if now - st.get("last", 0) < EVERY_S: return "gate"
@@ -134,9 +144,12 @@ def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, 
     try:
         if due(now, st) and now - st.get("running_at", 0) > TIMEOUT_S + 120:     # a stale flag (crash) frees itself
             st["running_at"] = now
+            st["tried"] = now; _save(save)                       # #3076: `tried` is on disk before the paid run starts
             def job():
-                try: run_once(now, st, ask, put, log)
-                finally: st["running_at"] = 0
+                try:
+                    run_once(now, st, ask, put, log)
+                finally:
+                    st["running_at"] = 0; _save(save)            # #3076: done_slot / last_drop reach disk when the run ends
             (launch or (lambda f: f()))(job)
         base = st.get("done_slot") or slot_ts(st.setdefault("since", now))     # the slot of the last report (stable), else the slot before the first sight
         if now - st.get("running_at", 0) > TIMEOUT_S + 120 and idle_due(now, base, st):   # never while tonight's run is still going

@@ -114,6 +114,19 @@ def test_dry_run_files_nothing():
     GF.file_all([good()], UNI, dry=False, run=lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "https://x/1\n", ""))
     assert len(calls) == 1 and "tools/file.py" in " ".join(map(str, calls[0])).replace("\\", "/") and "issue" in calls[0], calls
 
+def test_only_red_is_filed():
+    c = [good(), good(check="K4", kind="bounce")]
+    red = [{"id": "K4", "area": c[1]["area_id"], "kind": "bounce"}]
+    kept, dropped = GF.only_red(c, red)
+    assert [k["check"] for k in kept] == ["K4"] and len(dropped) == 1                      # red filed, yellow dropped
+    assert GF.only_red(c, None)[0] == [] and GF.only_red(c, "junk")[0] == []             # no / unreadable state: nothing
+    assert GF.only_red(c, [])[0] == []
+
+def test_k4_text_says_what_it_measures():
+    t = GF.build(good(check="K4", kind="bounce"), UNI)
+    txt = (t["title"] + t["body"]).lower()
+    assert "come straight back" in txt and "more than once" in txt and "way into" not in txt and "straight back out" not in txt
+
 def test_static_modules():
     gf = (ROOT / "tools" / "game_health_file.py").read_text(encoding="utf-8")
     tree = ast.parse(gf)

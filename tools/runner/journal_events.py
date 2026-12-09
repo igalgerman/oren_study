@@ -166,6 +166,10 @@ def on_restart(runs, what, name=None, rc=None, why=None, now=None):
     """A control session, the watchdog or the poller was restarted (rc != 0 = the start failed: error)."""
     return note(runs, "watchdog", "restarted", "error" if rc not in (None, 0) else "info", detail={"what": what, "name": name, "rc": rc, "why": why}, ts=now)
 
+def on_poller(runs, what, pid, reason, now=None):
+    """#3082 the lanes poller ended (what = exit) or was replaced by one on new code (what = replaced): ONE event with source `lanes`, the time and the reason."""
+    return note(runs, "lanes", "poller_" + what, "info", detail={"pid": pid, "reason": reason}, ts=now)
+
 def on_dot_request(runs, key, cls, kind, result, now=None):
     return note(runs, "dot", "dot_request", "warn" if result in ("blocked", "refused") else "info", detail={"key": key, "cls": cls, "kind": kind or "decision", "result": result}, ts=now)
 
@@ -185,7 +189,7 @@ def intake(runs, issue, request_id=None, label=None, now=None):
 # ---------------------------------------------------------------- running workers
 def _worker_id(where, n, attempt): return f"{where}-{n}" + (f"-a{attempt}" if isinstance(attempt, int) else "")
 
-def record_workers(runs, now, nums, cloud=(), now_known=True):
+def record_workers(runs, now, nums, cloud=(), now_known=True, queued=()):
     """The minute step (lane_count.tick): `nums` = the issue numbers of the working lanes, `cloud` = which of them are cloud workers; nums None / now_known False = the
     poller is down (unknown). Events only on a change; a quiet minute refreshes `seen`. Never raises."""
     try:
@@ -198,13 +202,16 @@ def record_workers(runs, now, nums, cloud=(), now_known=True):
                 if w.get("known", False): todo.append(("workers_unknown", "warn", None, None, {}))
                 st["workers"] = {"at": now, "known": False, "items": items}; return
             new = {}
+            qs = set(queued or ())
             for n in nums:
-                where = "cloud" if n in set(cloud or ()) else "local"; a = att.get(str(n), "unknown"); old = items.get(str(n))
-                if old and old.get("where") == where and old.get("attempt") == a: new[str(n)] = {**old, "seen": now}; continue
-                if old: todo.append(("worker_gone", "info", n, old, {}))
-                new[str(n)] = {"where": where, "attempt": a, "since": now, "seen": now}; todo.append(("worker_up", "info", n, new[str(n)], {}))
+                where = "cloud" if n in set(cloud or ()) else "local"; a = att.get(str(n), "unknown"); old = items.get(str(n)); q = n in qs     # #3082: a queued pick is not a running worker
+                if old and old.get("where") == where and old.get("attempt") == a and bool(old.get("queued")) == q: new[str(n)] = {**old, "seen": now}; continue
+                if old and not old.get("queued"): todo.append(("worker_gone", "info", n, old, {}))
+                new[str(n)] = {"where": where, "attempt": a, "since": now, "seen": now, **({"queued": True} if q else {})}
+                todo.append(("worker_queued" if q else "worker_up", "info", n, new[str(n)], {}))
             was_known = w.get("known", True)
             for k, old in items.items():          # a worker that left while the poller was down still ends: marked, no time guessed (#2758 review)
+                if k not in new and old.get("queued"): continue          # a queued pick that left was never running: no worker_gone
                 if k not in new: todo.append(("worker_gone", "info", int(k), old, {} if was_known else {"reason": "gone while unknown"}))
             st["workers"] = {"at": now, "known": True, "items": new}
         _update(runs, step)
@@ -226,6 +233,7 @@ def workers_view(runs, now=None):
         for k, it in sorted((w.get("items") or {}).items(), key=lambda kv: int(kv[0])):
             r = {"worker": _worker_id(it.get("where"), int(k), it.get("attempt")), "task": int(k), "attempt": it.get("attempt"), "where": it.get("where"),
                  "since": it.get("since"), "seen_age_s": max(0, int(now - (_num(it.get("seen")) or at)))}
+            if it.get("queued"): r["queued"] = True
             if stale: r["stale"] = True
             out.append(r)
         return {"state": "stale" if stale else "ok", "age_s": age, "workers": out}
@@ -303,9 +311,11 @@ def _key(k):
     s = re.sub(r"[^A-Za-z0-9_.:#-]+", "-", str(k or "")).strip("-") or "x"
     return s if len(s) <= 40 else s[:31] + "-" + hashlib.sha1(str(k).encode("utf-8", "replace")).hexdigest()[:8]
 
-def _closed(cur, resolution, ts):
-    """The ONE detail of an `incident_resolved` event (how it ended, how long it was open, how many repeats were recorded)."""
-    return {"kind": cur["kind"], "resolution": _short(resolution, 60), "open_min": int(max(0, ts - cur["opened"]) / 60), "repeats": cur.get("repeats", 0)}
+CAUSES = ("merge", "restart", "lane_freed", "owner", "no_ready_work")      # #3082 what ended an incident; anything else is stored as `unknown`
+
+def _closed(cur, resolution, ts, cause=None):
+    """The ONE detail of an `incident_resolved` event (how it ended, WHAT ended it, how long it was open, how many repeats were recorded)."""
+    return {"kind": cur["kind"], "resolution": _short(resolution, 60), "cause": cause if cause in CAUSES else "unknown", "open_min": int(max(0, ts - cur["opened"]) / 60), "repeats": cur.get("repeats", 0)}
 
 def incident_open(runs, key, kind, source, owner, now, severity="warn", reason=None, rule=None, event_on_repeat=True):
     """An alarm or SOS fired. The SAME key while its incident is open is a repeat of it (one `incident_repeated` when `event_on_repeat`, never a second open). A new incident
@@ -334,7 +344,7 @@ def incident_open(runs, key, kind, source, owner, now, severity="warn", reason=N
             if what == "resolved": _emit_inc(runs, it["source"], "incident_resolved", "info", it["cid"], ts, more); continue
             d = {"kind": it["kind"], **more}
             if what == "open":
-                if reason: d["reason"] = _short(reason, 100)
+                if reason: d["reason"] = _short(reason, 120)
                 if rule: d["rule"] = _short(rule, 40)
                 _emit_inc(runs, it["source"], "incident_open", severity, it["cid"], ts, d)
                 _emit_inc(runs, it["source"], "incident_owner", "info", it["cid"], ts, {"kind": it["kind"], "owner": it["owner"]})
@@ -362,7 +372,7 @@ def incident_action(runs, key, action, now, detail=None):
         return cur["cid"]
     except Exception: return None
 
-def incident_resolve(runs, key, resolution, now):
+def incident_resolve(runs, key, resolution, now, cause=None):
     """The incident is over (how: `resolution`). Writes `incident_resolved` with how long it was open and closes it. Nothing for an incident that is not open. -> correlation id or None."""
     try:
         k = _key(key); got = []
@@ -372,7 +382,7 @@ def incident_resolve(runs, key, resolution, now):
         _update(runs, step)
         if not got: return None
         cur = got[0]
-        _emit_inc(runs, cur["source"], "incident_resolved", "info", cur["cid"], now, _closed(cur, resolution, now))
+        _emit_inc(runs, cur["source"], "incident_resolved", "info", cur["cid"], now, _closed(cur, resolution, now, cause))
         return cur["cid"]
     except Exception: return None
 
