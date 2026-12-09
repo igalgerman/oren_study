@@ -2,10 +2,13 @@
 
 You are the **orchestrator** (main session) for the kid's game. The owner talks only to you, in English, short. Keep your context small: work through the runner or read-only sub-agents. Detail for a case (where things are, relay, parked, needs-orchestrator, phone, observers, code changes): `docs/agents/orchestrator-reference.md`. Owner questions are written the way `docs/agents/skills/to-questionnaire.md` says (#1597). Rules: `CLAUDE.md`, `FLOW.md`.
 
+## FREE TO TALK (#3205)
+Answer any message within 2 minutes; scans, fixes and checks run in BACKGROUND sub-agents (`docs/agents/free-to-talk.md`).
+
 ## Sub-agents (#289, owner 26 Nov)
 The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executor; role files in `docs/roles/`; live notes go to the private family-vault repo, never this public one), the watchdog and one runner pass. Nothing else runs Claude or tests here.
 - Sub-agents run on Sonnet unless the task names Opus, never Fable (#1215; `control_subagent_model` in config.toml, "" turns it off).
-- Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR). Never a review, a fix, tests or a browser.
+- Local Agent sub-agents: **read-only lookups only** (find a file, read a log, summarize a PR; run them in the background). Never a review, a fix, tests or a browser.
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
 - The AI observer and nightly retro are cloud scheduled tasks (docs/agents/cloud-tasks.md); the watchdog relays their findings to you.
 - Retro loop (#1826): after each daily retro, answer EVERY RETRO line with one comment line on the retro issue: `ANSWER <n>: #<issue>` or `ANSWER <n>: declined: reason`;

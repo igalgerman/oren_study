@@ -14,7 +14,7 @@ ROOT = HERE.parent.parent
 # Detail that a role needs only for one job lives in docs/agents/* and is read when needed (a pointer stays in the short file).
 SHARED = [("CLAUDE.md", 10500), ("FLOW.md", 26000)]
 CAPS = {
-    "orchestrator": SHARED + [("ORCHESTRATOR.md", 8000)],
+    "orchestrator": SHARED + [("ORCHESTRATOR.md", 8400)],
     "inbox":        SHARED,
     "inspector":    [("docs/roles/INSPECTOR_HANDOFF.template.md", 5000)],   # + the LIVE file, see LIVE below
     "executor":     [("docs/roles/EXECUTOR.md", 6000)],
@@ -54,6 +54,20 @@ def measure(root=None, runs=None, cfg=None):
 def over(root=None, runs=None, cfg=None):
     """-> list of 'role: file is N chars, cap M' for every start-up file over its cap (a missing file is not over)."""
     return [f"{r}: {n} is {s} chars, cap {c}" for r, rows in measure(root, runs, cfg).items() for n, s, c in rows if s is not None and s > c]
+
+# #3205: the standing rule "every role stays free to talk" must be in each role's start-up instructions.
+RULE_MARK = "FREE TO TALK"
+RULE_FILES = {"orchestrator": "ORCHESTRATOR.md", "executor": "docs/roles/EXECUTOR.md", "inspector": "docs/roles/INSPECTOR_HANDOFF.template.md",
+              "docs": "docs/agents/free-to-talk.md", "inbox": "docs/agents/free-to-talk.md"}
+
+def free_missing(root=None):
+    """-> list of 'role: file lacks the rule' (the inbox and governor read the doc via their prompts, see recover.py)."""
+    root = Path(root or ROOT); out = []
+    for role, f in RULE_FILES.items():
+        try: ok = RULE_MARK in (root / f).read_text(encoding="utf-8")
+        except OSError: ok = False
+        if not ok: out.append(f"{role}: {f} lacks '{RULE_MARK}'")
+    return out
 
 def report(root=None, runs=None, cfg=None):
     lines = []
@@ -201,8 +215,10 @@ def tick(alarm, log=print, is_closed=None, root=None, runs=None, cfg=None):
 
 def main(argv):
     cmd = argv[0] if argv else "report"
+    if cmd == "free":
+        o = free_missing(); print("\n".join(o) if o else "every role carries the FREE TO TALK rule"); return 1 if o else 0
     if cmd == "check":
-        o = over(); print("\n".join(o) if o else "start-up files within caps"); return 1 if o else 0
+        o = over() + free_missing(); print("\n".join(o) if o else "start-up files within caps"); return 1 if o else 0
     if cmd == "report": print(report()); return 0
     if cmd == "state":
         import ghcache
