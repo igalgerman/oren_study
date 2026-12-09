@@ -4494,13 +4494,17 @@ def skip_step(step, e):
     SKIPPED.append(step)
     log_line(f"{now()} pass step {step} skipped: GitHub read refused, retry in {remote.retry_in(e)} s")
 
-def read_ok_each(step, chosen, fn):
+def read_ok_each(step, chosen, fn, dropped=None):
     """#2185: fn(list of issues) -> kept issues, run one issue at a time: an issue whose read is refused is not started this pass (unknown, not 'free'),
-    the others (a stored resume step needs no read) still start."""
+    the others (a stored resume step needs no read) still start. #3206: `dropped` (dict) gets issue -> why for each pick this step removed."""
     out = []
     for c in chosen:
-        try: out += fn([c])
-        except remote.ReadRefused as e: skip_step(step, e)
+        try:
+            kept = fn([c]); out += kept
+            if not kept and dropped is not None: dropped.setdefault(c["number"], step)
+        except remote.ReadRefused as e:
+            skip_step(step, e)
+            if dropped is not None: dropped.setdefault(c["number"], f"{step}: GitHub read refused")
     return out
 
 def refuse_safe(step, refuse):
@@ -5828,10 +5832,12 @@ def run_pass():
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
+    picked, dropped = [c["number"] for c in chosen], {}      # #3206: what pass_now picked and which step dropped each pick (the 'starts nothing' reason names it)
     if not DRY:
         chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
-        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup))     # #295; #2185: an issue with an open PR resumes; never a second worker
-        chosen = read_ok_each('fresh-work', chosen, hold_fresh)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        dropped.update({n: "closed" for n in picked if n not in {c["number"] for c in chosen}})
+        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped)     # #295; #2185: an issue with an open PR resumes; never a second worker
+        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
             try:
                 st = note_stack(c)
@@ -5873,7 +5879,8 @@ def run_pass():
         rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
-                             dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf)      # #3136: PC-LOAD only for a wanted local start
+                             dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
+                             busy=len(busy), picked=picked, dropped=dropped, results=results)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:
