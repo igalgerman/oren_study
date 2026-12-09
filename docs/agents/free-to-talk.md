@@ -14,6 +14,6 @@ A busy and silent role is a bug.
 Rules
 - The main session never blocks on a long command: start it in the background, say so in one line, keep answering; the result arrives as a notification.
 - Sub-agents follow the model rules of each role (Sonnet unless the task names Opus).
-- Measured (NOT LIVE YET): `tools/runner/role_answer.py` holds the pure logic (first answer within 2 min, alarm at 5 min without an answer) and has no caller yet. Wiring it to the real hc messages, a log line and `alerts.raise_alarm` (Slack + Dot) is a follow-up issue.
+- Measured (live for the orchestrator; `role_answer.TRACKED` adds the next role): every message `runner.hc('send', ...)` delivers opens an ask; each watchdog tick (`answer_tick`) reads the role's transcript and writes `<epoch> <date time> orchestrator first answer <N>s` (`SLOW` over 2 min) to `.runs/role_answer.log`. No answer for 5 min -> ONE alarm `ROLE-SILENT` per message: `alerts.raise_alarm` with the silent role as unreachable (owner push + inspector) and Slack + Dot (`dot_digest.slack_post`). Only times and role names are kept.
 - Check: `python3 tools/runner/startup.py free` (also in `startup.py check`) fails when a role file or a real start-up prompt (inbox, orchestrator, inspector, governor TALK/PROMPT/hourly) lacks the words `FREE TO TALK`; CI runs `tools/runner/test_free_to_talk.py`.
 - Roll-out one role at a time: orchestrator first, then executor, governor, inspector, inbox. No change to the runner design or the merge gates.
