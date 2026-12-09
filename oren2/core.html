@@ -1146,7 +1146,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1174,7 +1174,7 @@ let cloud={ref:null,busy:false,dirty:false,timer:0};
 function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
-  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;
+  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
   const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
@@ -1236,7 +1236,7 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */};
@@ -2178,7 +2178,7 @@ function showWorld(Wd){
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
   /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
   const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showJourney()));
+  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showWorld(Wd)));/* #3166 back from the kingdom returns to this world screen, like the teacher and the times table */
   tool(ICON.apple,'{{KID_NAME_NIKUD}} הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
   if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
   tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
@@ -2708,7 +2708,7 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
   if(lv.type==='train'){herePut(null);save.trains++;addGems(10);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2><div class="gain">+${p.gemsEarned+10} ${SPR.gem}</div><div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
-      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showMap();row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
+      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
   const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=5+st*3+(lv.type==='boss'?20:0);addGems(bonus);persist();emit('levelDone',lv,st);

@@ -46,7 +46,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const w = await p.evaluate(() => window.FRIEND.word || '');
   ok('"first letter": the picture\'s word is said', !!w && await has(s, w), JSON.stringify({ w, s }));
   const ii = await V(KN.first.intro), nq = x => x.replace(/[\u0591-\u05C7]/g, '');
-  ok('#53 first time in a new kind of task: the friend says what to do (once, saved)', s.some(x => nq(x).includes(ii)) && await p.evaluate(() => !!window.OREN.save.frk.first), JSON.stringify(s));
+  ok('#53 first time in a new kind of task: the friend says what to do (once, saved)', s.some(x => nq(x).includes(ii)) && await p.evaluate(() => !!window.OREN.save.met.first), JSON.stringify(s));
   ok('#53 ...then the question, never two sentences before it (the goal waits this time)', s.length >= 2 && nq(s[0]).includes(ii) && /באיזו אות/.test(nq(s[s.length - 1])) && !s.slice(0, -1).some(x => /באיזו אות/.test(nq(x))), JSON.stringify(s));
   claimed = await p.evaluate(() => !!window.__claim);
   ok('#767 the question is said once, after the friend\'s sentence (the auto-read was claimed at step start)', claimed && s.filter(x => /באיזו אות/.test(nq(x))).length === 1, JSON.stringify({ claimed, s }));
@@ -112,7 +112,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const sf0 = {}; Object.entries(F.EVENTS).forEach(([k, e]) => { sf0[k] = e.sfx; e.sfx = () => snd.push(k); });
     F.mount(); F.question({}, null, { id: 'none', i: 1 });   /* a kind without its own praise: the event's own line */
     const run = k => { F.reset(); if (k === 'right') F.onCorrect({}); else if (k === 'wrong') F.onWrong({}); else if (k === 'streak') { F.onCorrect({}); F.onCorrect({}); F.onCorrect({}); }
-      else if (k === 'done') O.emit('tlDone', 'x', 3); else if (k === 'newtype') { delete O.save.frk.know; F.question({}, document.querySelector('#sTal .tqc'), { id: 'sci-x', i: 0 }); } };
+      else if (k === 'done') O.emit('tlDone', 'x', 3); else if (k === 'newtype') { delete (O.save.frk || {}).know; delete (O.save.met || {}).know; F.question({}, document.querySelector('#sTal .tqc'), { id: 'sci-x', i: 0 }); } };
     for (const k of ['right', 'wrong', 'streak', 'done', 'newtype']) { lines[k] = []; for (let j = 0; j < 2; j++) { snd.length = 0; run(k); await w(k === 'done' ? 150 : k === 'newtype' ? 80 : 0); lines[k].push([F.last, snd[snd.length - 1]]); } }
     Object.entries(sf0).forEach(([k, f]) => { F.EVENTS[k].sfx = f; }); const ov = document.querySelector('#ov'); if (ov) ov.hidden = true; return lines; });
   const evOk = Object.entries(ev).every(([k, r]) => r.every(([t, sn]) => sn === k && t === (k === 'newtype' ? KN.know.intro : FX.ev[k])));
