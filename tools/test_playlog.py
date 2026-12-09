@@ -223,5 +223,28 @@ st = "\n".join(P.summary(CE))
 ok("#1187 summary ends with the clip report", "clips by browser" in st and "Edge: 3 clips" in st, st)
 ok("#1187 a day with no clip events has no clip lines in the summary", "clips" not in "\n".join(P.summary(EV)), "\n".join(P.summary(EV)))
 
+
+# #3130 probe sessions, parent-only sessions, sessions with no end (synthetic rows only)
+ok("#3130 Android UA on Linux x86_64 -> automated", P.device_class(row(os="Android", plat="Linux x86_64", scw=412, sch=915, dpr=2.6)) == "automated")
+ok("#3130 iOS UA on Linux x86_64 -> automated", P.device_class(row(os="iOS", plat="Linux x86_64", scw=390, sch=844, dpr=3)) == "automated")
+ok("#3130 real Android phone (Linux armv8l) stays phone", P.device_class(row(os="Android", plat="Linux armv8l", scw=412, sch=915, dpr=2.6)) == "phone")
+ok("#3130 real iPhone stays phone", P.device_class(row(os="iOS", plat="iPhone", scw=390, sch=844, dpr=3)) == "phone")
+ok("#3130 real Windows PC stays PC", P.device_class(row(os="Windows", plat="Win32", scw=1920, sch=1080, vw=1900, vh=950)) == "PC")
+ok("#3130 desktop viewport larger than screen (800x600) -> automated", P.device_class(row(os="Linux", plat="Linux x86_64", scw=800, sch=600, vw=1280, vh=720)) == "automated")
+ok("#3130 phone with viewport equal to screen is not flagged", P.device_class(row(os="Android", plat="Linux armv8l", scw=412, sch=915, dpr=2.6, vw=412, vh=800)) == "phone")
+def sess(sid, *rest, t0=T):
+    base = [{"sid": sid, "i": 1, "t": t0, "k": "ss", "os": "Windows", "plat": "Win32", "br": "Edge 130", "scw": 1920, "sch": 1080, "vw": 1900, "vh": 900}]
+    return base + [dict({"sid": sid, "i": 2 + n, "t": t0 + 1000 * (n + 1)}, **r) for n, r in enumerate(rest)]
+PAR = sess("par", {"k": "scr", "s": "sPar"}, {"k": "vis", "v": 0})
+out = "\n".join(P.summary(PAR))
+ok("#3130 parent-only session is labelled parent", "parent" in out.split("session par")[1].split("\n")[0], out)
+play = sess("pl", {"k": "scr", "s": "sPar"}, {"k": "mis", "m": "add-0"}, {"k": "vis", "v": 0})
+out = "\n".join(P.summary(play))
+ok("#3130 a session with a mission is not labelled parent", "parent" not in out.split("session pl")[1].split("\n")[0], out)
+noend = sess("ne", {"k": "mis", "m": "add-0"}, {"k": "tap"})
+ok("#3130 session with no end or hidden event says no end seen", "no end seen" in "\n".join(P.summary(noend)).split("session ne")[1].split("\n")[0])
+ok("#3130 session with hidden event has no no-end note", "no end seen" not in "\n".join(P.summary(play)))
+ok("#3130 parent sessions are not counted as play", "1 play" in P.summary(PAR + play)[0], P.summary(PAR + play)[0])
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
