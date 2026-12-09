@@ -384,6 +384,13 @@ const path = require('path');
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
         const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
         ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
+      { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
+        const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
+        const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();
+        ok('journal api: a payload with numeric ids, a huge task number and a 2-unit incident is accepted (no HTTP 400): ' + rt, OD.events.some(e => e.e === 'odd_numbers') && ro.status === 200);
+        const bad = JV(); bad.events[0].c = ''; const rb = await jp(bad); const tb = await rb.text(); bad.events[0].d = 'SECRET-PAYLOAD';
+        ok('journal api: a refusal says which rule (event.c) and nothing of the payload', rb.status === 400 && tb.includes('event.c') && !tb.includes('SECRET'));
+        const b2 = await (await jp({ ...JV(), v: 2 })).text(); ok('journal api: a refusal at the top says top', b2.includes('top')); }
       ok('journal api: the list of all projects (status cards) does not include the journal row', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal'));
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #2761 the shared journal API (/api/console/journal): READ and ADD only. Own keys (JOURNAL_READ_KEY, JOURNAL_ADD_KEY), deny by default; no key is created here -----

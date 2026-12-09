@@ -261,3 +261,10 @@ assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the page stays in
 assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the page is cut, the history is not)"
 
 print("ok test_journal_view")
+
+# ---- #2910 the journal accepts bare numbers as short ids; the console wants text for s/e/c/w: the view sends text (else HTTP 400 on every push)
+import factory_journal as _J2, journal_view as _JV2
+_J2.append(source="runner", event="odd_numbers", worker=7, task=5, correlation_id=123456, ts=1_800_000_000 - 50, runs=os.environ["RUNNER_RUNS"])
+_ev = [e for e in _JV2.build(os.environ["RUNNER_RUNS"], 1_800_000_000, None, None, {})["events"] if e["e"] == "odd_numbers"][0]
+assert _ev["c"] == "123456" and _ev["w"] == "7" and _ev["k"] == 5 and isinstance(_ev["s"], str), _ev
+print("ok #2910 numeric ids sent as text")
