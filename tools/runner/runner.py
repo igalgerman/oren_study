@@ -4027,11 +4027,20 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None):
     if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
+    lk = None
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
-        ok, why = fix_lock(n, pr, "cloud-fix by hand")[0]()
+        lk = fix_lock(n, pr, "cloud-fix by hand")
+        ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    s = (start or remote.start)(n, task, CFG.get("main_checkout", "."))
-    return f"started {s.get('url') or '(no url)'}" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."))
+    except BaseException:
+        if lk: lk[1]()                                # #3137: a start that raised leaves no lock
+        raise
+    if not s.get("ok"):
+        if lk: lk[1]()                                # #3137: a refused / failed start leaves no phantom lock
+        return f"cloud start failed: {s.get('error', '?')}"
+    if lk: lk[2]()
+    return f"started {s.get('url') or '(no url)'}"
 
 @staged("review")
 def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=3600, poll_s=60, ended=None, task=None, backoff=None):
@@ -4206,6 +4215,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
                 if not s.get("ok"):
                     return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
                 if on_start: on_start(s)
+            if lock and mine and len(lock) > 2: lock[2]()          # #3137: the session started (or got the points): the lock is a real round
         st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s)
         if st["state"] == "ended": raise Ended("cloud fix")
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
@@ -4223,7 +4233,7 @@ def fix_lock(n, pr, who):
     def take():
         head[:] = [head_oid(pr) if pr else ""]
         return fixlock.take(n, head[0], who)
-    return take, lambda: fixlock.release(n, head[0] if head else "", who)
+    return take, lambda: fixlock.release(n, head[0] if head else "", who), lambda: fixlock.mark_started(n, head[0] if head else "", who)
 
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->

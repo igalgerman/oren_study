@@ -1325,6 +1325,7 @@ def tick():
         bg_step("console_views_tick", console_views_tick)  # #880 + #2760 off the main loop (console_now took 34-49 s)
         step("journal_merges_tick", journal_merges_tick)  # #2895
         step("resume_tick", resume_tick)
+        step("fixlock_sweep", lambda: __import__("fixlock").sweep())   # #3137: a lock whose cloud session never started is dropped
         step("disk_tick", disk_tick)            # #1863
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
