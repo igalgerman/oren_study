@@ -22,6 +22,11 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   ok('teachOf: a game with a clearly better move gives that position (start of the move) and the better move', !!t && t.fen === E.toFEN(p) && E.legal(p).some(m => m.f === t.f && m.t === t.t) && !('score' in t) && !('rank' in t), JSON.stringify(t));
   ok('teachOf: a game with nothing to teach gives nothing', E.teachOf({ best: null, next: null }) === null); }
 
+// ---- A3. #3128 the rook mate gets a small step before it, led to after two low-star runs ----
+{ ok('#3128 the pure rule: two weak finishes of chess-rmate lead to chess-rstep; fewer or a good finish do not', E.leadsTo({ fl: { 'chess-rmate': 2 } }) === 'chess-rstep' && !E.leadsTo({ fl: { 'chess-rmate': 1 } }) && !E.leadsTo({}), JSON.stringify([E.leadsTo({ fl: { 'chess-rmate': 2 } }), E.leadsTo({})]));
+  const pf = { tl: {} }; E.tryNote(pf, 'chess-rmate', 1, '2026-12-05'); E.tryNote(pf, 'chess-rmate', 0, '2026-12-05');
+  ok('#3128 two real weak runs recorded by tryNote lead to the step; a 2-star run clears it', E.leadsTo(pf) === 'chess-rstep' && (E.tryNote(pf, 'chess-rmate', 2, '2026-12-05'), !E.leadsTo(pf))); }
+
 // ---- A2. #2463 the map moves on after a few honest tries ----
 { const pf = { tl: {} }, d1 = '2026-12-05', d2 = '2026-12-06';
   ok('#2463 the rule is one plain constant: 3 tries', E.FAIL_MAX === 3);
@@ -112,8 +117,19 @@ ok('compare pairs: at least 3, every pair differs by exactly one square, both bo
   const se = (await p.evaluate(n => window.__EV.buf.slice(n).filter(e => e.k === 'cstale').map(e => Object.assign({}, e)), E0));
   ok('#2462 the stalemating move is refused and the board is back; the friend explains it only once', !t1.none && t1.stales === 2 && t1.said1 === 1 && t1.said2 === 1 && t1.back, JSON.stringify(t1));
   ok('#2462 each stalemate is recorded as a cstale event through the chess event path: ids only (mode, lesson id, position id), no text', se.length === 2 && se.every(e => e.md === 'lesson' && e.ls === 'chess-staletrap' && typeof e.po === 'string' && e.po.length > 0 && Object.values(e).every(v => typeof v !== 'string' || !/[א-ת]/.test(v))), JSON.stringify(se));
-  const w2 = await W.walkScreens(['chess-qstep', 'chess-staletrap'], async id => { await open(id); await L.sleep(350); }, rule);
+  const w2 = await W.walkScreens(['chess-qstep', 'chess-rstep', 'chess-staletrap'], async id => { await open(id); await L.sleep(350); }, rule);
   res.push(W.walkLine('#2462 every screen of the two new steps has Back and speaks, fits the screen, no horizontal scroll (#745)', w2));
+  // ---- B6. #3128 the step before the rook mate; no automatic exact move in chess-rmate before a try ----
+  const rs = await p.evaluate(() => { const C = window.CHESS, a = window.TAL.ACT['chess-rstep'], ids = C.ISL[2].ids;
+    return { a: !!a && a.noMenu, before: ids.indexOf('chess-rstep') >= 0 && ids.indexOf('chess-rstep') < ids.indexOf('chess-rmate'), mates: C.RSTEP ? C.RSTEP.puz.map(z => C.ENG.winIn(C.ENG.fromFEN(z.fen), 6, 'mate')).join() : '',
+      rooks: C.RSTEP ? C.RSTEP.puz.every(z => /R/.test(z.fen.split(' ')[0]) && !/[Qq]/.test(z.fen)) : false, texts: [a && a.name, C.RSTEP && C.RSTEP.story] }; });
+  ok('#3128 the rook-mate step is listed before chess-rmate on the endgame island; every position is a one-move mate with a rook; kid text has nikud, no digits', rs.a && rs.before && rs.rooks && rs.mates.split(',').length >= 3 && rs.mates.split(',').every(n => n === '1') && rs.texts.filter(t => t).length === 2 && rs.texts.every(t => !/\d/.test(t) && !hebBad(t)), JSON.stringify(rs));
+  await open('chess-rmate'); await L.sleep(300);
+  await p.evaluate(() => document.querySelector('#sTal .bigbtn').click()); await L.sleep(300);
+  const na = await p.evaluate(async () => { const c = window.CHESS.cur; let shown = 0; const o = c.hb.answer; c.hb.answer = () => { shown++; return o(); };
+    c.hb.tap(); c.hb.tap(); for (let i = 0; i < 8; i++) c.hb.wrong(); await new Promise(r => setTimeout(r, 300));
+    const before = shown; c.hb.answer = o; return { before, moves: c.moves, boards: document.querySelectorAll('#sTal .czb').length }; });
+  ok('#3128 chess-rmate: help rungs and help-taps alone (no try of his own) never show the exact move by themselves', na.before === 0 && na.moves === 0 && na.boards === 1, JSON.stringify(na));
   // #2463 browser: three weak finishes of the first lesson -> the map's next stone is the one after it; the next day the first lesson is next again
   { const r = await p.evaluate(() => { const O = window.OREN, C = window.CHESS, T = window.TAL;
       { const s = T.S(); s.tl = {}; s.cz = { mv: 0, mate: 1 }; } const a = C.dayStep(); const real = O.today; let day = '2026-12-05'; O.today = () => day;
