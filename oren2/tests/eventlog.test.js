@@ -460,7 +460,7 @@ function fakeD1() {
     // session end carries the counters
     await p2.evaluate(() => dispatchEvent(new Event('pagehide'))); await sleep(500);
     const se = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&k=se&n=10', H)).json()).ev || [])[0] || {};
-    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se, JSON.stringify(se));
+    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se && typeof se.fail === 'number', JSON.stringify(se));
     // screenshots: own request, one at a time, after their event landed; one that fails twice is dropped and counted
     MODE.slow = 0; const w0 = WIRE.length;
     const r2 = await p2.evaluate(async () => { const O = window.OREN, S = window.SHOTS, J = 'data:image/jpeg;base64,' + btoa('x'.repeat(900)); O.track('help', { h: 'tip' }); const i1 = O.evBuf().pop().i; O.track('help', { h: 'tip2' }); const i2 = O.evBuf().pop().i;
