@@ -808,6 +808,16 @@ def with_patches(pr, d, log=None):
         except (ValueError, AttributeError, TypeError, KeyError): pass
     return d
 
+def _handoff_pr(pr, d, log=None):
+    """#3064: the nightly handoff PR (no issue, so no approver can start) skips the Opus gate; merge_rules.handoff_only is the whole rule. Never raises."""
+    import merge_rules
+    try:
+        ref = d.get("headRefName") or ""
+        if not ref.startswith("nightly/handoff-"): return False
+        files, pt = _approver_files(pr, log)
+        return merge_rules.handoff_only(files, ref, pt)
+    except Exception: return False
+
 def _issue_labels(n, log=None):
     try: return [l.get("name") for l in json.loads(gh("issue", "view", str(n), "--json", "labels", log=log)[1] or "")["labels"]]
     except (ValueError, KeyError, TypeError, AttributeError): return None
@@ -911,7 +921,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = True
-    elif merge_rules_where_pc() and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
+    elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
