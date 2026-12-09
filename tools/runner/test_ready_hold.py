@@ -142,3 +142,18 @@ _line = RH.owner_line(_all, [], max_core=1, core_held=1)
 assert _line.startswith("2 issues can run now"), _line                      # 1 and 9 = split()["startable"]
 assert RH.owner_line([iss(3, "blocked")], [], max_core=1).startswith("0 issues can run now") and "blocked label" in RH.owner_line([iss(3, "blocked")], [], max_core=1)
 print("ok4")
+
+# #3118 round 2: the idle cause names who really holds startable work while lanes are free
+assert "governor allows only 2 lanes" in RH.idle_cause(allowed=2, busy=2, total=4, refusal="")
+assert RH.idle_cause(allowed=4, busy=1, total=4, refusal="pc-load").startswith("the runner refuses starts: pc-load")
+assert "pass" in RH.idle_cause(allowed=4, busy=1, total=4, refusal="") and "no refusal" in RH.idle_cause(allowed=4, busy=1, total=4, refusal="")
+# the live report gets the REAL open PR list: an issue whose PR carries owner-merge is held, not startable
+_prs = [pr(11, "owner-merge")]
+assert RH.owner_line([iss(11, "pack"), iss(12, "pack")], _prs, max_core=1).startswith("1 issue can run now of 2")
+assert RH.pr_view([{"number": 5, "state": "open", "head": {"ref": "lane/11"}, "body": "Fixes #11", "labels": [{"name": "owner-merge"}]}]) == \
+    [{"number": 5, "state": "OPEN", "headRefName": "lane/11", "body": "Fixes #11", "labels": [{"name": "owner-merge"}]}]
+assert RH.owner_held(RH.pr_view([{"number": 5, "state": "open", "head": {"ref": "lane/11"}, "body": "", "labels": [{"name": "owner-merge"}]}])) == {11}
+# a cached owner line (the governor status and the idle alarm text): '' when the cache is unreadable, else the same line
+assert RH.owner_line_cached(cache={"open": [{"number": 1, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": ""}], "prs": []}, runner=None).startswith("1 issue can run now of 1")
+assert RH.owner_line_cached(cache=None) == ""
+print("ok6")

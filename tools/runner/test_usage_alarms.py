@@ -46,6 +46,7 @@ def evl(live, st, now, g=None): return U.evaluate(g or gv(), 4, hist(0.5, now), 
 f, st = evl(LV(), st, T0); assert "IDLE" not in names(f)
 f, st = evl(LV(), st, T0 + 19 * 60); assert "IDLE" not in names(f)
 f, st = evl(LV(), st, T0 + 21 * 60); assert "IDLE" in names(f) and "2 of 4" in f[names(f).index("IDLE")][1]
+_t = f[names(f).index("IDLE")][1]; assert "Cause:" in _t and "3 issue(s) are ready" in _t, _t      # #3118: the alarm names the holder, not only "check the pass"
 f, st = evl(LV(busy=4), st, T0 + 30 * 60); assert "idle_since" not in st            # lanes full again: the clock resets
 f, st = evl(LV(ready=0), {}, T0); f, st = evl(LV(ready=0), st, T0 + 40 * 60); assert "IDLE" not in names(f)   # nothing ready: not idle
 # a stale pass line (governor.json says 2 of 4 busy, need > 0) without live data never fires IDLE

@@ -91,13 +91,37 @@ def owner_line(issues, prs, max_core, core_held=0, runner=None, waits=None):
     top = max(set(rest), key=rest.count) if rest else ""
     return f"{n} issue{'s' if n != 1 else ''} can run now of {len(why)} ready-for-agent" + (f"; the rest wait mostly: {top}" if top else "")
 
+def pr_view(rest_prs):
+    """#3118: REST pulls (state open/closed, head.ref, labels [{name}]) -> the shape owner_held() reads (state OPEN, headRefName, body, labels)."""
+    return [{"number": p.get("number"), "state": str(p.get("state", "open")).upper(), "headRefName": (p.get("head") or {}).get("ref", ""),
+             "body": p.get("body") or "", "labels": p.get("labels") or []} for p in rest_prs or []]
+
+def idle_cause(allowed, busy, total, refusal=""):
+    """#3118: startable work waits while lanes are free: who holds it? governor lane limit (allowed <= busy), the runner's own refusal code (disk-stop, cloud-pause,
+    dead-lanes, pc-load), else no known refusal: the pass is not picking it up (pass.lock, start guard, fresh-work probe)."""
+    if refusal: return f"the runner refuses starts: {refusal} (not the governor)"
+    if allowed is not None and busy >= allowed: return f"the governor allows only {allowed} lanes ({busy} busy of {total} possible): a lane rule or the week pace limits it"
+    return "no refusal and the governor allows more lanes: the pass is not starting it (check pass.lock, the start guard and fresh-work probe)"
+
+def owner_line_cached(cache="load", runner=None):
+    """#3118: owner_line() from the gh cache (no gh call), '' when unreadable. For the governor status and the IDLE alarm text."""
+    try:
+        if cache == "load": import ghcache; cache = ghcache.load()
+        if not cache: return ""
+        R = runner or __import__("runner")
+        issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in cache.get("open") or []]
+        prs = cache.get("prs")
+        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R)
+    except Exception: return ""
+
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)
     import sys, json
     sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1])); import utf8run
     R = __import__("runner")
     pages = json.loads(utf8run.run(["gh", "api", f"repos/{R.REPO}/issues?state=open&per_page=100", "--paginate", "--slurp"], capture_output=True, check=True).stdout)
     li = [i for pg in pages for i in pg if "pull_request" not in i]
+    prs = pr_view([x for pg in json.loads(utf8run.run(["gh", "api", f"repos/{R.REPO}/pulls?state=open&per_page=100", "--paginate", "--slurp"], capture_output=True, check=True).stdout) for x in pg])
     for i in li: i["labels"] = _names(i)
     li = R.lane_issues(li)
-    print(owner_line(li, [], R.core_limit_now(), R.core_held(), runner=R))
-    for n, v in reasons(li, [], R.core_limit_now(), R.core_held(), runner=R).items(): print(f"#{n}: {v}")
+    print(owner_line(li, prs, R.core_limit_now(), R.core_held(), runner=R))
+    for n, v in reasons(li, prs, R.core_limit_now(), R.core_held(), runner=R).items(): print(f"#{n}: {v}")
