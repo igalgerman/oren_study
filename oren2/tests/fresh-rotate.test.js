@@ -23,5 +23,5 @@ const { chromium } = require('playwright');
   ok(r.oneFresh.every(x => x === r.fresh), 'finished missions are not put beside the fresh one', r.oneFresh.join());
   ok(r.allSeen.length === 0, 'all missions seen: nothing finished is offered by itself (replay by choice only)', r.allSeen.join());
   ok(errs.length === 0, 'no page errors', errs.join());
-  console.log(out.join('\n')); await b.close(); process.exit(out.some(x => x.startsWith('FAIL')) ? 1 : 0);
-})();
+  console.log(out.join('\n')); await b.close(); L.finish('fresh-rotate', out);
+})().catch(e => { console.error(e); process.exit(1); });
