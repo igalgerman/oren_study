@@ -84,12 +84,15 @@ ok('lesson 3: a closed point (two enemy checkers) is never a legal landing', (()
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.BGM.step(2); }); await L.sleep(200);
   ok('lesson 3: tapping the checker lights only open points (the closed one is never lit)', await p.evaluate(() => { const B = window.BGM, s = B.STEPS[2]; const C = B.cur; const closed = []; for (let q = 1; q <= 24; q++) if (s.pos.pts[q] <= -2) closed.push(q); C.tap(B.hintMove(s).f); const lit = [...document.querySelectorAll('#sTal .bgm-pt.dest')].map(e => +e.dataset.p); return lit.length > 0 && lit.every(x => !closed.includes(x)); }));
   // the short play with synthetic dice: queue the dice, the kid plays the first legal turn each time; the bot answers; the game ends
+  await p.evaluate(() => { window.__evs = []; const O = window.OREN, t0 = O.track; O.track = function (k, d) { if (k === 'cgame') window.__evs.push(Object.assign({}, d)); return t0 && t0.apply(this, arguments); }; }); // #3131
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   await p.evaluate(() => window.BGM.runMap(() => {})); await L.sleep(300);
   const inPlay = await p.evaluate(() => ({ id: window.BGM.cur.id, board: !!document.querySelector('#sTal .bgb') }));
   ok('after the lessons the next screen is the short play', inPlay.id === 'play' && inPlay.board, JSON.stringify(inPlay));
   await p.evaluate(() => { window.__bgmDice = [[6, 5], [4, 3], [6, 6], [2, 1], [5, 5], [3, 2], [6, 4], [1, 1], [6, 6], [5, 4], [3, 3], [6, 5], [4, 4], [6, 6], [5, 5], [6, 3]]; window.BGM.cur.restart && window.BGM.cur.restart(); });
-  await L.sleep(300);
+  await L.sleep(900);
+  const evA = await p.evaluate(() => window.__evs.slice()); // #3131 the first play was left by the restart
+  ok('a backgammon play left before its end logs a start and a leave, no end', evA.filter(e => e.a === 'start').length === 2 && evA.filter(e => e.a === 'leave').length === 1 && evA.every(e => e.md === 'backgammon' && e.a !== 'end'), JSON.stringify(evA));
   let turns = 0, finished = false;
   for (let k = 0; k < 80 && !finished; k++) {
     const r = await p.evaluate(async () => { const C = window.BGM.cur; if (!C.kidTurn) return { wait: 1, over: !document.querySelector('#ov').hidden }; const t = C.auto(); return { moves: t }; });
@@ -99,6 +102,8 @@ ok('lesson 3: a closed point (two enemy checkers) is never a legal landing', (()
     finished = await p.evaluate(() => !document.querySelector('#ov').hidden);
   }
   ok('a short play runs to the end with legal moves only (kid and bot), then the result screen shows', finished && turns > 3, 'turns ' + turns);
+  const evB = await p.evaluate(() => window.__evs.slice()), en = evB.filter(e => e.a === 'end');
+  ok('a played backgammon game logs exactly one end (result, moves, seconds), ids and numbers only', en.length === 1 && en[0].md === 'backgammon' && /^(win|lose)$/.test(en[0].res) && en[0].mv > 0 && typeof en[0].sec === 'number' && !/[֐-׿]/.test(JSON.stringify(evB)) && evB.filter(e => e.a === 'start').length === 2, JSON.stringify(evB));
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 
   // ---- every screen walked: back control, a spoken line, a caption, nikud, nothing wider than the screen, no extra button/setting (#745) ----
