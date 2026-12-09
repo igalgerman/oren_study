@@ -13,7 +13,7 @@ MIN_S = 30 * 60
 MIN_GAP_S = 120
 TITLE = "Main red for 30+ minutes"
 LABELS = ("P0", "bug", "main-red", "ready-for-agent", "pack")     # P0 + a lane + ready-for-agent: the runner starts it (P0 needs no Acceptance list, #186)
-IO = namedtuple("IO", "read find_open file close log")
+IO = namedtuple("IO", "read find_open file close log comment reopen", defaults=(None, None))     # comment(n, text) / reopen(n): #3227, one issue per red streak
 RED_CONCLUSIONS = ("failure", "timed_out")
 
 def classify(d):
@@ -76,10 +76,18 @@ def tick(now, io, state_file, min_s=MIN_S):
     if now - st["since"] < min_s: return "waiting"
     found = io.find_open()
     if found is None: return "unreadable"
+    sha = (d.get("sha") or "")[:7]
+    if not found and st.get("issue") and io.reopen and io.comment:       # #3227: the streak's issue was closed (its fix merged) but main is still red: the same issue again, never a second one
+        n = st["issue"]
+        if io.reopen(n) and io.comment(n, f"Main is still red (same streak), now at commit {sha}: {link}"):
+            st["sha"] = sha; _save(state_file, st); io.log(f"main_red: streak issue #{n} was closed, main still red: reopened")
+            return "exists"
+        io.log(f"main_red: reopening #{n} failed, retried next tick"); return "unreadable"
     if found:
         if st.get("issue") not in found: st["issue"] = found[0]; _save(state_file, st)
+        if io.comment and sha and st.get("sha") != sha:                    # #3227: a new red commit of the same streak is a comment on the open issue, once per commit
+            if io.comment(st["issue"], f"Main is still red (same streak), now at commit {sha}: {link}"): st["sha"] = sha; _save(state_file, st)
         return "exists"
-    sha = (d.get("sha") or "")[:7]
     title = f"{TITLE}: {', '.join(names)} ({sha}, since {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['since']))})"   # the start time: a second red episode on the same sha is a new title (file.py refuses exact duplicates)
     runs = [r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]
     body = (f"Main has been red for more than {min_s // 60} minutes (commit {sha}). Failing checks:\n"
@@ -90,7 +98,7 @@ def tick(now, io, state_file, min_s=MIN_S):
         if st.get("file_failed") != title: io.log(f"main_red: filing failed for {title}"); st["file_failed"] = title; _save(state_file, st)   # logged once, retried every tick
         return "unreadable"
     st.pop("file_failed", None)
-    st["issue"] = n; _save(state_file, st)
+    st["issue"] = n; st["sha"] = sha; _save(state_file, st)
     io.log(f"main_red: main red {min_s // 60}+ min -> filed #{n}")
     return "filed"
 
@@ -125,7 +133,13 @@ def default_io(R, log):
         rc1, _ = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{n}/comments", "-f", f"body={text}")
         rc2, _ = gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/{n}", "-f", "state=closed")
         return rc1 == 0 and rc2 == 0
-    return IO(read=read, find_open=find_open, file=file, close=close, log=log)
+    def comment(n, text):
+        rc, _ = gh("api", "-X", "POST", f"repos/{R.REPO}/issues/{n}/comments", "-f", f"body={text}")
+        return rc == 0
+    def reopen(n):
+        rc, _ = gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/{n}", "-f", "state=open")
+        return rc == 0
+    return IO(read=read, find_open=find_open, file=file, close=close, log=log, comment=comment, reopen=reopen)
 
 def run(R, log, now=None, state_file=None, io=None):
     """Watchdog entry: one read per MIN_GAP_S. The gate time lives in the state file (`checked`), so the watchdog's reload of this module keeps it."""
