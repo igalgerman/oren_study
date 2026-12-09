@@ -921,6 +921,18 @@ assert W.waiting_reviews([_p1], _n, tier_r=set()) == [703] and W.waiting_reviews
 _p2 = dict(_tr[3], body="Fixes #1", files=[{"path": "tools/runner/merge_ok.py"}])        # PASS on an OLD head
 assert W.waiting_reviews([_p2], _n, tier_r=_ptier(_p2)) == [704], "moved head, no new review: still counted"
 print("ok #2002 owner-only PASS PR is not an idle alarm")
+# #3065: a PR whose current head has a VERDICT: FIX is not waiting for a review. Queued fix -> silent; no queued fix -> "waiting for a fix"
+_fx = lambda n, body, at, head="2026-11-26T08:00:00Z", **k: dict({"number": n, "labels": [], "statusCheckRollup": _g, "updatedAt": "2026-11-26T09:00:00Z", "body": f"Fixes #{n}",
+      "commits": [{"committedDate": head}], "comments": [_cm(body, at)]}, **k)
+_f1 = _fx(801, "VERDICT: FIX do x", "2026-11-26T08:30:00Z")                       # FIX on the current head
+_f2 = _fx(802, "VERDICT: FIX do x", "2026-11-26T07:30:00Z")                       # new head after the FIX, no verdict yet
+assert W.reviewed_fix(_f1) and not W.reviewed_fix(_f2)
+assert W.waiting_reviews([_f1], _n, queued_fix={801}) == [], "FIX + queued fix: not waiting for a review"
+assert W.waiting_reviews([_f2], _n, queued_fix={802}) == [802], "new head, no verdict: listed again"
+assert W.waiting_reviews([_f1], _n, queued_fix=set()) == [], "FIX, no queued fix: not a review wait either"
+assert W.waiting_fixes([_f1], _n, queued_fix=set()) == [801], "FIX, no queued fix: waits for a fix"
+assert W.waiting_fixes([_f1], _n, queued_fix={801}) == [] and W.waiting_fixes([_f2], _n, queued_fix=set()) == []
+print("ok #3065 FIX verdict on the head is not a review wait")
 assert not hasattr(W, "owner_merge_due")                                          # #904: the 12 h note is gone
 _calls, _notes = [], []
 _saved = W.R.hc_json, W.R.gh, W.tell, W.windows, W.OQ.post
