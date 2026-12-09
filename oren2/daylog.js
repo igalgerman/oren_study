@@ -68,10 +68,11 @@ O.on('screen',id=>{if(id==='sPlay')setTimeout(()=>{const p=window.__oren4&&windo
   else if(!ACTIVE.has(id)&&cur&&!cur.end)end(cur.brk?'b':'q',0,O.navBack?'back':'screen');});
 ['hub','group','map'].forEach(e=>O.on(e,()=>{if(cur&&!cur.end)end(cur.brk?'b':'q',0,O.navBack?'back':'hub');}));
 /* #3122 why a game or round was left, for the play log: the last thing that happened before the screen went (O.leaveWhy.take(): back · other · hidden · timeout); chess and arcade ask it when they notice the leave */
-{const LW={why:'',take(){const w=this.why||'other';this.why='';return w;},reset(){this.why='';}};O.leaveWhy=LW;
+/* hidden / timeout are written right away by whoever is subscribed (LW.sub(fn): fn('hidden'|'timeout'|'visible')), because a hidden tab or the time limit may never be followed by a screen change */
+{const LW={why:'',subs:[],take(){const w=this.why||'other';this.why='';return w;},reset(){this.why='';},sub(f){this.subs.push(f);return()=>{const i=this.subs.indexOf(f);if(i>=0)this.subs.splice(i,1);};},tell(w){this.subs.slice().forEach(f=>{try{f(w);}catch(e){}});}};O.leaveWhy=LW;
 O.on('screen',()=>{LW.why=O.navBack?'back':'other';});['hub','group','map'].forEach(e=>O.on(e,()=>{LW.why=O.navBack?'back':'other';}));
-O.on('timeup',()=>{LW.why='timeout';});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')LW.why='hidden';});}
+O.on('timeup',()=>{LW.why='timeout';LW.tell('timeout');});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){LW.why='hidden';LW.tell('hidden');}else LW.tell('visible');});}
 /* a health break while playing */
 try{new MutationObserver(()=>{if(cur&&!cur.end&&document.body.classList.contains('hlocked'))cur.brk=1;}).observe(document.body,{attributes:true,attributeFilter:['class']});}catch(e){}
 /* every activity's run() opens a log line */

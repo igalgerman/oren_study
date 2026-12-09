@@ -24,6 +24,7 @@ def digest(ev):
     if not any(e.get("k") in ("mis", "mdone", "q") for e in ev): return None
     stats = {}                                           # mission -> [done, skip, left, tapped]
     for e in ev:
+        if e.get("k") == "mleft" and str(e.get("m", "")).startswith("arc-"): continue   # #3122 an arcade round left early is not a stuck mission
         k = {"mdone": 0, "mskip": 1, "mleft": 2, "mis": 3}.get(e.get("k"))
         if k is not None: stats.setdefault(e.get("m", "?"), [0, 0, 0, 0])[k] += 1
     right = sum(1 for e in ev if e.get("k") == "ans" and e.get("ok"))

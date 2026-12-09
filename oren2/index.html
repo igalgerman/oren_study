@@ -7012,10 +7012,14 @@ const later=f=>setTimeout(f,D(700));
 let cur=null;
 let AT=null;/* #1728 when the round on screen began: finish() reports the seconds */
 /* #3122 a round left before its end writes one mleft with the seconds played and why (back; another screen, a hidden tab or the time limit are told apart by O.leaveWhy) */
-function leaveRound(why){if(!AT)return;const a=AT;AT=null;if(O.track)O.track('mleft',{m:'arc-'+a.id,sec:Math.min(7200,Math.max(0,Math.round((Date.now()-a.t)/1000))),why});}
+function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.track('mleft',{m:'arc-'+a.id,sec:Math.min(7200,Math.max(0,Math.round((Date.now()-a.t)/1000))),why});if(keep)a.left=1;else AT=null;}
 const roundGone=()=>{if(AT)leaveRound(O.leaveWhy?O.leaveWhy.take():'other');};
-['screen','hub','group','map','timeup'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))setTimeout(()=>{const sc=document.getElementById('sTal');if(AT&&(!sc||sc.hidden||!sc.querySelector('.arc.game')))roundGone();},0);}));
-function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
+/* the round is gone when another screen replaced it (checked right after the screen change) */
+const roundCheck=()=>setTimeout(()=>{const sc=document.getElementById('sTal');if(AT&&(!sc||sc.hidden||!sc.querySelector('.arc.game')))roundGone();},0);
+['screen','hub','group','map'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))roundCheck();}));
+/* a hidden tab or the time limit is written at once (the round may go on later: it keeps one clock, a new start time when the tab comes back) */
+let subbed=0;const subRound=()=>{if(subbed||!O.leaveWhy)return;subbed=1;O.leaveWhy.sub(w=>{if(!AT)return;if(w==='visible'){if(AT.left){AT.left=0;AT.t=Date.now();}}else leaveRound(w,1);});};
+function frame(id,title){const gm=G(id);subRound();AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
   const s=$('#sTal');s.innerHTML='';const box=h('div','arc game');box.style.setProperty('--nc',gm.c);
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
@@ -11703,7 +11707,10 @@ const ev=(k,d)=>{try{if(O.track)O.track(k,Object.assign({md:EVM.md,ls:EVM.ls},d)
 const evSec=()=>Math.max(0,Math.round((Date.now()-(EVM.t0||Date.now()))/1000));
 const evShow=po=>{EVM.po=po;EVM.t0=Date.now();ev('cshow',{po});};
 /* a game screen left before its end: one 'leave' event (the screen is gone or hidden) */
-function evLeave(el,over,d){if(O.leaveWhy)O.leaveWhy.reset();const t=setInterval(()=>{if(over()){clearInterval(t);return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){clearInterval(t);ev('cgame',Object.assign({a:'leave',why:O.leaveWhy?O.leaveWhy.take():'other'},d()));}},500);}
+function evLeave(el,over,d){if(O.leaveWhy)O.leaveWhy.reset();let told=0,un=null;const send=why=>{told=1;ev('cgame',Object.assign({a:'leave',why},d()));};const stop=()=>{clearInterval(t);if(un)un();};
+  /* #3122 a hidden tab or the time limit is written at once (no screen change may follow); when the game goes on after it, a later real leave is written once more */
+  const t=setInterval(()=>{if(over()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
+  un=O.leaveWhy?O.leaveWhy.sub(w=>{if(over()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;}
 function mover(el,getPos,o){let sel=null;const draw=extra=>paint(el,getPos().b,Object.assign({sel,dots:sel!=null&&o.dots?new Set(legal(getPos(),sel).map(m=>m.t)):null,chk:inCheck(getPos())?kingSq(getPos().b,getPos().t):null,last:o.last&&o.last(),hint:o.hint&&o.hint()},extra||{}));
   el.onclick=e=>{const c=e.target.closest('.cq');if(!c||o.locked())return;const s=+c.dataset.s,p=getPos();
     if(side(p.b[s])===p.t){sel=s;sfx.pop(1);draw();return;}
@@ -16204,10 +16211,11 @@ O.on('screen',id=>{if(id==='sPlay')setTimeout(()=>{const p=window.__oren4&&windo
   else if(!ACTIVE.has(id)&&cur&&!cur.end)end(cur.brk?'b':'q',0,O.navBack?'back':'screen');});
 ['hub','group','map'].forEach(e=>O.on(e,()=>{if(cur&&!cur.end)end(cur.brk?'b':'q',0,O.navBack?'back':'hub');}));
 /* #3122 why a game or round was left, for the play log: the last thing that happened before the screen went (O.leaveWhy.take(): back · other · hidden · timeout); chess and arcade ask it when they notice the leave */
-{const LW={why:'',take(){const w=this.why||'other';this.why='';return w;},reset(){this.why='';}};O.leaveWhy=LW;
+/* hidden / timeout are written right away by whoever is subscribed (LW.sub(fn): fn('hidden'|'timeout'|'visible')), because a hidden tab or the time limit may never be followed by a screen change */
+{const LW={why:'',subs:[],take(){const w=this.why||'other';this.why='';return w;},reset(){this.why='';},sub(f){this.subs.push(f);return()=>{const i=this.subs.indexOf(f);if(i>=0)this.subs.splice(i,1);};},tell(w){this.subs.slice().forEach(f=>{try{f(w);}catch(e){}});}};O.leaveWhy=LW;
 O.on('screen',()=>{LW.why=O.navBack?'back':'other';});['hub','group','map'].forEach(e=>O.on(e,()=>{LW.why=O.navBack?'back':'other';}));
-O.on('timeup',()=>{LW.why='timeout';});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')LW.why='hidden';});}
+O.on('timeup',()=>{LW.why='timeout';LW.tell('timeout');});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){LW.why='hidden';LW.tell('hidden');}else LW.tell('visible');});}
 /* a health break while playing */
 try{new MutationObserver(()=>{if(cur&&!cur.end&&document.body.classList.contains('hlocked'))cur.brk=1;}).observe(document.body,{attributes:true,attributeFilter:['class']});}catch(e){}
 /* every activity's run() opens a log line */
