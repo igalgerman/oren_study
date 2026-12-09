@@ -5859,7 +5859,7 @@ def run_pass():
         rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
-                             dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf)      # #3136: PC-LOAD only for a wanted local start
+                             dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf, busy=len(lane_count.working(issues)))      # #3136: PC-LOAD only for a wanted local start
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:

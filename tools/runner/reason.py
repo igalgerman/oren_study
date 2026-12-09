@@ -5,7 +5,7 @@ from pathlib import Path
 
 MAX_AGE_S = 15 * 60      # #3136: a saved reason older than the starved window (starve.STARVE_MIN) is not a reason
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full):
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks)."""
     gv = gv or {}
     iss = sorted(refused)
@@ -22,6 +22,9 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full)
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
+    lanes = gv.get("lanes")
+    if busy is not None and isinstance(lanes, int) and lanes > busy:      # #3206: a free lane, ready work and no refusal recorded: say so, never the generic "no free lane"
+        return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, {ready} ready issue(s) and no refusal recorded, yet nothing started (unexplained: check the start path)")
     return out("GOV-LANES", gv.get("why") or "no free lane")
 
 def pc_blocks(pc_busy, local_lanes, cloud_lanes):
