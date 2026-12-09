@@ -2283,6 +2283,29 @@ def main_idle_tick():
     if r == "alarmed": log("main_idle_tick: alarmed")
 
 _sos = {"last": 0}
+def _bulk_refuse(issues):
+    """#3153: stall_refuse from bulk reads (open PRs of each repo, one REST read per repo with exactly one --repo (R.gh would add a second, cur_repo: both lists = INFRA), one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
+    import repos
+    prs = {}
+    for rp in repos.both(R.remote.REPO):
+        a = ["pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt,body"]
+        rc, out = R.remote.rest1(R.run, *a)
+        if rc != 0: rc, out = R.run(["gh", *a])      # these fields (commits, comments) are not REST-listable: one plain gh call, still exactly one --repo
+        try: prs[rp] = json.loads(out) if rc == 0 else None
+        except ValueError: prs[rp] = None
+        if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
+            err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
+            def refused(n, err=err): raise err
+            return refused
+    try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("")]
+    except OSError: heads = []
+    mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
+    if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"])    # one fetch per tick, never per issue
+    def date(sha):
+        rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha])
+        return d.strip() if rc_ == 0 else ""
+    return R.stall_refuse_bulk(issues, prs, heads, date)
+
 def sos_tick(rts, now=None):
     """#2595: stalled factory = SOS (sos.py): a standing task to the orchestrator every 10 min until a lane runs and an issue started; a poller older than the code is restarted here (killed only when idle). Every 2 min. Own step (#445)."""
     now = now or time.time()
@@ -2294,13 +2317,13 @@ def sos_tick(rts, now=None):
     lanes, _ids = sos.lane_view(tabs, wk, lambda n: lane_count.finished(R.RUNS, n))
     mt = sos.mismatch(_sos.setdefault("mm", {}), len([t for t in tabs if not re.match(r"run-(\d+)", t) or not lane_count.finished(R.RUNS, int(re.match(r"run-(\d+)", t).group(1)))]), wk["n"] if wk else None, now)
     if mt: log(mt)
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author")
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body,author,comments")      # #3153: comments too (live cloud session), so no per-issue read
     if rc:                                           # unreadable: nothing changes, but the row says so
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, lanes, None, None, "github-unreadable", {}, "")); return
     if lanes is None:                                  # #2750: lane count unknown (stale cache, no tab): no verdict, the idle timer neither starts nor resets
         sos.log_tick(R.RUNS, sos.tick_row(now, tabs, None, None, None, "lanes-unknown", {}, "")); return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
-    c = R.stall_counts(issues, refuse_unreadable(R.stall_refuse()))     # #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
+    c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
     sf = R.RUNS / "sos.json"
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
