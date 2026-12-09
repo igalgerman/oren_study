@@ -83,6 +83,7 @@ body.fron #screens{padding-bottom:84px}
 .frcard p{margin:6px 0}.frcard h3{margin:0 0 6px;font-size:22px}
 .frcm svg{width:96px;height:96px}.frcp .hship.big svg{width:min(220px,60vw)}
 .frcard .bigbtn{margin-top:10px}
+.frmap{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:8px}.frmap i{font-style:normal;font-size:22px;opacity:.25;filter:grayscale(1)}.frmap i.on{opacity:1;filter:none}
 .frnext{background:#fff6d6;border-radius:12px;padding:6px 10px}
 @media (max-width:520px){.frcard{font-size:18px}.frcm svg{width:72px;height:72px}}
 /* #1559 the gentle stop: a tap while the voice reads shakes the continue button; it rests (a little dimmer) for 2 s */
