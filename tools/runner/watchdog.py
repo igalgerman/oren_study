@@ -2288,9 +2288,13 @@ def _bulk_refuse(issues):
     import repos
     prs = {}
     for rp in repos.both(R.remote.REPO):
-        rc, out = _gh_read("pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt")
-        try: prs[rp] = json.loads(out) if rc == 0 else []
-        except ValueError: prs[rp] = []
+        rc, out = _gh_read("pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt,body")
+        try: prs[rp] = json.loads(out) if rc == 0 else None
+        except ValueError: prs[rp] = None
+        if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
+            err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
+            def refused(n, err=err): raise err
+            return refused
     try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("")]
     except OSError: heads = []
     mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]

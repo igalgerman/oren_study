@@ -2999,7 +2999,7 @@ def stall_refuse(waits=None, probe=None):
 def bulk_find_pr(n, prs_by_repo, comments, repo_list=None):
     """#3153: find_pr(n) answered from lists read once: prs_by_repo = {repo: open PR list}, comments = the issue's comments (gh issue list). The same rule as
     remote._find_pr_repo: lane/<n> (in both repos = ValueError -> None), else the newest lane/<n>-<k> (#1811), else the PR named in the current run's
-    RESULT: DONE line (#246, a cloud worker's other claude/* branch; its repo is named in the URL, #792). (The Fixes-line search is not used by resume_lookup's open PRs here.)"""
+    RESULT: DONE line (#246, a cloud worker's other claude/* branch; its repo is named in the URL, #792), else a PR whose body says Fixes/Closes #n."""
     where = repo_list or list(prs_by_repo)
     hits = [(p, rp) for rp in where for p in [next((p for p in prs_by_repo.get(rp, []) if p.get("headRefName") == f"lane/{n}"), None)] if p]
     if len(hits) > 1: return None
@@ -3014,6 +3014,9 @@ def bulk_find_pr(n, prs_by_repo, comments, repo_list=None):
         if rp in where:
             p = next((p for p in prs_by_repo.get(rp, []) if p.get("number") == num), None)
             if p: return p, rp
+    for rp in where:                                  # the PR body says Fixes/Closes #n (a cloud worker's PR, #246)
+        p = next((p for p in prs_by_repo.get(rp, []) if remote.fixes(p.get("body"), n, rp)), None)
+        if p: return p, rp
     return None
 
 def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):

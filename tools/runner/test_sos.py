@@ -281,14 +281,16 @@ PRS = {RM.REPO: [
     {**OPEN, "number": 700, "headRefName": "lane/102-2", "createdAt": "2026-12-01T00:00:00Z"},     # lane/<n>-<k>
     {**OPEN, "number": 701, "headRefName": "lane/102-3", "createdAt": "2026-12-02T00:00:00Z"},
     {**OPEN, "number": 900, "headRefName": "claude/github-issue-108-xyz"},
+    {**OPEN, "number": 902, "headRefName": "claude/unrelated-branch", "body": "Fixes " + RM.REPO + "#111"},     # found by the Fixes line in its body
     {**OPEN, "number": 901, "headRefName": "lane/103", "isDraft": True},                           # a draft: no resume, not a wait
 ]}
 HEADS = [("lane/105", "sha105"), ("claude/github-issue-106-ab", "sha106")]
 DATES = {"sha105": iso(600), "sha106": iso(99999)}                                    # 105: fresh branch (missing locally until fetched); 106: old
 ISSUES = [{"number": n, "labels": ["ready-for-agent"] + (["in-progress"] if n == 107 else []), "comments": c,
            "body": "Acceptance\n- edit tools/runner/foo.py" if n in (106, 107, 110) else ""} for n, c in IC.items()]
+ISSUES.append({"number": 111, "labels": ["ready-for-agent"], "comments": [], "body": ""})
 ISSUES.append({"number": 110, "labels": ["ready-for-agent"], "comments": [], "body": "Acceptance\n- edit tools/runner/foo.py"})   # 110 overlaps in-progress #107, 106 too
-PRS_BY_ISSUE = {n: p for n, p in ((102, PRS[RM.REPO][1]), (108, PRS[RM.REPO][2]))}    # what find_pr gives the old path (newest lane/<n>-<k>; RESULT-line PR)
+PRS_BY_ISSUE = {n: p for n, p in ((102, PRS[RM.REPO][1]), (108, PRS[RM.REPO][2]), (111, PRS[RM.REPO][3]))}    # what find_pr gives the old path (newest lane/<n>-<k>; RESULT-line PR)
 def old_world():
     sv = (R.resume_lookup, R.overlap_probe, RM.branch_dates, RM.live_session, R.pending_answer)
     R.resume_lookup = lambda n: R.pr_resume_info(PRS_BY_ISSUE[n]) if n in PRS_BY_ISSUE else None
@@ -308,7 +310,7 @@ def _date(sha): _calls.append(sha); return DATES[sha]
 bulk = R.stall_refuse_bulk(ISSUES, PRS, HEADS, _date, now=NOW)
 new_ans = {i["number"]: bool(bulk(i["number"])) for i in ISSUES}
 assert old_ans == new_ans, (old_ans, new_ans)                                          # same decision per issue
-assert new_ans == {101: False, 102: True, 103: False, 104: True, 105: True, 106: True, 107: False, 108: True, 110: True}, new_ans
+assert new_ans == {101: False, 102: True, 103: False, 104: True, 105: True, 106: True, 107: False, 108: True, 110: True, 111: True}, new_ans
 # 102: lane/102-2 + -3 waits (no step); 104: live session; 105: fresh branch; 106 / 110: overlap with in-progress #107 (107 is itself: no); 108: RESULT-line PR waits
 assert len(_calls) == 2, _calls                                                        # one date read per branch, not per issue
 # more ready issues: the date reads do not grow
@@ -321,3 +323,20 @@ assert g(101) is True
 both_ = R.stall_refuse_bulk(ISSUES, {RM.REPO: [{**OPEN, "number": 5, "headRefName": "lane/101"}], "game/repo": [{**OPEN, "number": 6, "headRefName": "lane/101"}]}, [], _date, now=NOW)
 assert both_(101) is False                                                             # lane/<n> in both repos = ambiguous: find_pr gives None
 print("ok #3153 bulk = per-issue")
+
+# a failed PR-list read is no 'no PRs': the ready count is 0 (not the raw count) and the issues stay out of the tick (refuse_unreadable), like the per-issue ReadRefused
+import watchdog as W
+rd = [{"number": 300 + j, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": "## Acceptance\n- x", "createdAt": "2026-12-01T00:00:00Z", "title": "t", "comments": [], "author": {"login": "igalgerman"}} for j in range(3)]
+rd = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in rd]
+sv_gr, sv_log = W._gh_read, W.log; W.log = lambda *a: None
+try:
+    W._gh_read = lambda *a: (0, "[]")
+    ok_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
+    W._gh_read = lambda *a: (1, "API rate limit exceeded")
+    bad_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
+    assert bad_c["ready"] == 0 and bad_c["raw"] == 0, bad_c          # unknown = not counted (the old per-issue ReadRefused answer), not 'no PRs'
+    assert ok_c["raw"] == 3, ok_c                                    # the same issues count when the read works
+    W._gh_read = lambda *a: (0, "not json")
+    assert R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))["ready"] == 0
+finally: W._gh_read, W.log = sv_gr, sv_log
+print("ok #3153 failed read = unknown")
