@@ -24,6 +24,36 @@ assert code(gv={"why": "", "stop": False, "lanes": 3}, ready=2, busy=3) == "GOV-
 # #3206 the incident: 1 lane allowed, 0 working, ready work, no refusal -> its own code with the exact numbers, never "no free lane"
 r = X.classify(**{**base, "gv": {"why": "auto lanes", "stop": False, "lanes": 1}, "ready": 2, "busy": 0})
 assert r["code"] == "NO-START" and "1 lane(s) allowed, 0 working, 2 ready" in r["text"], r
+# #3206 the exact step that emptied the picks (pass_now / drop_over / read_ok_each / the start), never "unexplained" when the pass knows it
+free = {**base, "gv": {"why": "auto lanes", "stop": False, "lanes": 1}, "ready": 2, "busy": 0}
+r = X.classify(**{**free, "picked": []})
+assert r["code"] == "NO-START" and "pass_now picked nothing" in r["text"] and "unexplained" not in r["text"], r
+r = X.classify(**{**free, "picked": [7], "dropped": {7: "closed"}})
+assert r["code"] == "NO-START" and "#7 dropped before start (closed)" in r["text"], r
+r = X.classify(**{**free, "picked": [7], "dropped": {7: "open-pr"}})
+assert "#7 dropped before start (open-pr)" in r["text"], r
+r = X.classify(**{**free, "picked": [7], "dropped": {}, "results": [(7, "not started (hc run failed)")]})
+assert r["code"] == "NO-START" and "start failed: #7:not started (hc run failed)" in r["text"], r
+# the incident shape: picked 1, dropped by a refused read, 0 started -> GH-REFUSED naming the step AND the dropped issue
+r = X.classify(**{**free, "skipped": ["fresh-work"], "picked": [7], "dropped": {7: "fresh-work: GitHub read refused"}, "results": []})
+assert r["code"] == "GH-REFUSED" and "#7 dropped before start (fresh-work: GitHub read refused)" in r["text"], r
+# a dropped pick names its step even when the governor count shows no free lane
+assert code(gv={"why": "", "stop": False, "lanes": 1}, ready=2, busy=1, picked=[7], dropped={7: "fresh-work"}) == "NO-START"
+# the runner's read_ok_each records the step per dropped pick
+import runner as RR
+class _Ref(Exception): pass
+_sv = RR.remote.ReadRefused, RR.skip_step
+try:
+    RR.remote.ReadRefused = _Ref; RR.skip_step = lambda step, e: None
+    def _fn(cs):
+        if cs[0]["number"] == 8: raise _Ref()
+        return [] if cs[0]["number"] == 9 else cs
+    d = {}
+    assert [c["number"] for c in RR.read_ok_each("fresh-work", [{"number": 7}, {"number": 8}, {"number": 9}], _fn, d)] == [7]
+    assert d == {8: "fresh-work: GitHub read refused", 9: "fresh-work"}, d
+finally:
+    RR.remote.ReadRefused, RR.skip_step = _sv
+print("ok #3206 NO-START names the step that emptied the picks")
 r = X.classify(**{**base, "refused": {5: "pr-wait", 9: "pr-wait"}})
 assert r["issues"] == [5, 9] and "#5" in r["text"], r
 # a cloud pause beats the generic governor text

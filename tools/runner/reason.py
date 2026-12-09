@@ -3,15 +3,27 @@ classify() is pure (first matching branch wins); saved()/alarm_why() read the sa
 import json, time
 from pathlib import Path
 
-MAX_AGE_S = 15 * 60      # #3136: a saved reason older than the starved window (starve.STARVE_MIN) is not a reason
+MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min starve window, starve.STARVE_MIN, so that alarm still reads it)
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None):
-    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks)."""
+def start_path(picked, dropped, results):
+    """#3206: what emptied the pass's picks between pass_now and the start, as text ('' when nothing to say).
+    picked = numbers pass_now chose; dropped = {issue: step} removed before the start (closed, open-pr, fresh-work, '<step>: GitHub read refused');
+    results = [(issue, result)] of the starts."""
+    bad = [f"#{n}:{r}" for n, r in results or [] if r != "started"]
+    if bad: return "start failed: " + " ".join(bad)
+    if dropped: return "; ".join(f"#{n} dropped before start ({w})" for n, w in sorted(dropped.items()))
+    if picked is not None and not picked: return "pass_now picked nothing"
+    return ""
+
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None):
+    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
+    #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
     def out(code, text): return {"code": code, "text": text, "issues": iss}
+    sp = start_path(picked, dropped, results)
     if disk: return out("DISK", disk)
-    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped))
+    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped) + (f": {sp}" if dropped else ""))
     if pause: return out("CLOUD-PAUSE", pause)
     if dead: return out("DEAD-SESSIONS", dead)
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")
@@ -23,8 +35,9 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
     lanes = gv.get("lanes")
-    if busy is not None and isinstance(lanes, int) and lanes > busy:      # #3206: a free lane, ready work and no refusal recorded: say so, never the generic "no free lane"
-        return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, {ready} ready issue(s) and no refusal recorded, yet nothing started (unexplained: check the start path)")
+    free = busy is not None and isinstance(lanes, int) and lanes > busy
+    if free or (sp and sp != "pass_now picked nothing"):      # #3206: a free lane (or picks that were emptied) and no refusal recorded: the exact step, never the generic "no free lane"
+        return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, {ready} ready issue(s): " + (sp or "no refusal recorded, yet nothing started (unexplained: check the start path)"))
     return out("GOV-LANES", gv.get("why") or "no free lane")
 
 def pc_blocks(pc_busy, local_lanes, cloud_lanes):

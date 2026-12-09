@@ -977,7 +977,7 @@ def pick_alarms(al, sent, fin, finish, now):
 
 _starve = {}
 def starve_tick(now=None):
-    """#2438: running lanes < allowed while ready work waits 15 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    """#2438: running lanes < allowed while ready work waits STARVE_MIN (10) min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
     try:
         import starve; now = time.time() if now is None else now
         d = live_idle_data()
