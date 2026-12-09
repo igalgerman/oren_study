@@ -1,5 +1,6 @@
 """#3240 a locked result file (PermissionError for a moment) still ends with the result written; a lasting lock names the path."""
-import json, sys, tempfile, time
+import json, os, sys, tempfile, time
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import slack_io as IO
