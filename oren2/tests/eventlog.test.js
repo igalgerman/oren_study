@@ -257,6 +257,12 @@ function fakeD1() {
     ok('#1456 the session-start event records the same build id', v.ver === ID, v.ver + ' / ' + ID); }
   { const ms = K('mis')[0] || {};
     ok('#641 mission start says why it was picked (the tap and screen that opened it, or auto)', ms.auto === 1 || (!!ms.tg && !!ms.via), JSON.stringify(ms)); }
+  { /* #3134 the tap-then-mission case (not only auto): a tap just before names its screen + target; a tap older than 3 s is not the reason */
+    const last = () => p.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'mis').pop());
+    await p.mouse.click(200, 300); await p.evaluate(() => window.OREN.evMission('m-tap')); const a = await last();
+    await p.waitForTimeout(3300); await p.evaluate(() => window.OREN.evMission('m-old')); const b = await last();
+    ok('#3134 a tap right before a mission start: the start carries its tap target (tg) and screen (via), not auto', a && !a.auto && 'tg' in a && 'via' in a && a.how === 'child', JSON.stringify(a));
+    ok('#3134 a tap older than 3 s is not the reason: the start is auto', b && b.auto === 1 && !b.tg, JSON.stringify(b)); }
   // #730 mission ends: mdone / mskip / mleft, each written once (DAYLOG end paths)
   { const r = await p.evaluate(() => { const O = window.OREN, DL = window.DAYLOG; const ids = window.TAL.dailyPool().slice(0, 4); if (DL.cur()) DL.end('b'); const n0 = O.evBuf().length;
       DL.begin(ids[0]); DL.end('c', 3); DL.end('c', 3);      /* done (2nd end ignored) */
