@@ -966,8 +966,10 @@ def main(argv):
         if not repo: print(f"unknown project '{m[1]}'; known: {', '.join(console_projects())}"); return 2
         with in_repo(repo): return main(["gate", f"#{m[2]}"])
     gates = []
-    if argv[:1] == ["ask"] and "--gates" in argv[:-1]:     # #630: ask ... --gates 64,65
-        i = argv.index("--gates"); gates = [int(x) for x in re.findall(r"\d+", argv[i + 1])]; argv = argv[:i] + argv[i + 2:]
+    if argv[:1] == ["ask"] and "--gates" in argv:     # #630: ask ... --gates 64,65
+        i = argv.index("--gates"); gates = [int(x) for x in re.findall(r"\d+", argv[i + 1])] if i + 1 < len(argv) and re.fullmatch(r"#?\d+(,#?\d+)*", argv[i + 1].replace(" ", "")) else []
+        if not gates: print("usage: --gates needs issue numbers, e.g. --gates 64,65"); return 2     # #3105: never silently ignored
+        argv = argv[:i] + argv[i + 2:]
     rnd = ""
     if argv[:1] == ["ask"] and "--round" in argv[:-1]:     # #1079: ask ... --round voice|story|screen|weekly-report [--min 5]: a judgment question for the owner round
         import owner_round as ORD

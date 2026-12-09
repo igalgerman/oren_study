@@ -133,6 +133,12 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   for (let g = 0; g < 30; g++) { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap(); if (await p.evaluate(() => window.MUSIC2.cur.on[window.MUSIC2.cur.on.length - 1] >= 2)) break; }
   const cpEarly = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach(() => c.hit(10000)); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#2391 a clap too soon is told "a bit early"', cpEarly.includes('מֻקְדָּם'), cpEarly);
+  // #3105 (#625 note): too few taps, then silence: after the 3-beat idle timeout the round is judged by itself (a miss, "almost, again", no early/late hint)
+  await L.sleep(250); await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-copy'].run(() => {}); }); await L.sleep(150); await waitTap();
+  const cpIdle = await p.evaluate(() => { const c = window.MUSIC2.cur; c.hit(); return { n: c.on.length, phase: c.phase, msg: document.querySelector('#sTal .m2msg').textContent }; });
+  /* the judged message stays only ~80 ms in fast mode (then the friend claps again), so catch it by polling the page, not by sleeping */
+  const cpIdle2 = await p.evaluate(() => new Promise(res => { const t0 = Date.now(), m = document.querySelector('#sTal .m2msg'); (function f() { const c = window.MUSIC2.cur; if (c.phase !== 'tap' || Date.now() - t0 > 3000) res({ phase: c.phase, msg: m.textContent }); else requestAnimationFrame(f); })(); }));
+  ok('#3105 copy the rhythm: too few taps are judged after the idle timeout (a miss, no early/late hint)', cpIdle.n >= 2 && cpIdle.phase === 'tap' && cpIdle2.phase !== 'tap' && cpIdle2.msg.includes('כִּמְעַט') && !cpIdle2.msg.includes('מֻקְדָּם') && !cpIdle2.msg.includes('מְאֻחָּר'), JSON.stringify({ cpIdle, cpIdle2 }));
   ok('#2391 nothing was recorded during the copy game: no microphone request, no recorder', await p.evaluate(() => !(window.__micAsked | 0)), '');
   ok('#615 copy the rhythm round plays through', await playThrough('cp', 'mus3-copy', () => { const c = window.MUSIC2.cur; if (c && c.solve) c.solve(); }));
   ok('#615 a 2nd good round', await p.evaluate(() => window.MUSIC2.ST().good === 2));
