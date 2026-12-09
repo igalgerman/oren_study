@@ -143,11 +143,11 @@ def _moving(cache, i, now, after_s):
     return any(p.get("state") == "OPEN" and _fresh(p.get("updatedAt"), now, after_s) for p in _prs_of(cache, n))
 
 OWNER_WAIT = {"ready-for-human", "owner-merge"}     # same set as mission.OWNER_WAIT
-_TRACKER = re.compile(r"^\s*[\[(]?\s*(tracker|epic)\b", re.I)
+_TRACKER = re.compile(r"\b(tracker|epic)\b", re.I)
 
 def is_tracker(i):
-    """An issue that stays open by design: title starts with 'Tracker' / 'Epic' (also in brackets), or a label `tracker` / `epic`."""
-    return bool(_TRACKER.match(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
+    """An issue that stays open by design: 'tracker' / 'epic' as a whole word anywhere in the title (e.g. #3175 'Quest mapping tracker: ...'), or a label `tracker` / `epic`."""
+    return bool(_TRACKER.search(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
 
 def _state(cache, i, now, after_s):
     """-> (state word, quiet): quiet = a normal wait, no alarm."""

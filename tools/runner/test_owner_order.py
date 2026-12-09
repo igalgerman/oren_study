@@ -128,10 +128,12 @@ def oi(n, labels=(OO, "pack"), body="", upd=0, closed=None):
 def pr(n, upd, merged=False, num=None):
     return {"number": num or 900 + n, "headRefName": f"lane/{n}", "state": "MERGED" if merged else "OPEN", "body": "", "updatedAt": iso(NOW - upd), "mergedAt": iso(NOW - upd) if merged else None}
 c3 = {"open": [oi(1, (OO, "pack", "in-progress"), upd=H // 2), oi(2, upd=5 * H), {**oi(3), "title": "Tracker: weekly sweep"}, oi(4, (OO, "pack", "ready-for-human")), oi(10, (OO, "pack", "owner-merge"), upd=5 * H), oi(11, upd=5 * H),
-               oi(5, body="Blocked by: #1"), oi(6, body="Blocked by: #2"), oi(7, upd=5 * H), oi(8, upd=5 * H), oi(9, (OO, "pack", "in-progress"), upd=5 * H)],
+               oi(5, body="Blocked by: #1"), oi(6, body="Blocked by: #2"), oi(7, upd=5 * H), oi(8, upd=5 * H), oi(9, (OO, "pack", "in-progress"), upd=5 * H),
+               {**oi(12, (OO, "pack", "P2"), upd=5 * H), "title": "Quest mapping tracker: 22 slices in 4 packets (A my-path, B curriculum, C rewards, D wow quests)"}],
       "closed": [], "prs": [pr(2, H // 2), pr(7, 5 * H), pr(8, 5 * H, merged=True), pr(10, 5 * H)], "game": {"prs": [pr(11, H // 2)]}}
 S = O.states(c3, NOW)
-assert S == {1: "running", 2: "in review", 3: "tracker", 4: "owner card", 5: "chained behind #1", 6: "chained behind #2", 7: "in review", 8: "merged", 9: "stuck", 10: "owner card", 11: "in review"}, S
+assert S == {1: "running", 2: "in review", 3: "tracker", 4: "owner card", 5: "chained behind #1", 6: "chained behind #2", 7: "in review", 8: "merged", 9: "stuck", 10: "owner card", 11: "in review", 12: "tracker"}, S
+assert not O.is_tracker({"title": "Fix the trackers page"}) and not O.is_tracker({"title": "Epicenter quest"}), "whole word only"
 assert O.reportable(c3, NOW) == {7: "in review", 9: "stuck"}, "only a stale PR and a dead run are reported; 6 waits behind #2 whose PR is moving"
 assert O.reportable({**c3, "open": [oi(6, body="Blocked by: #2"), oi(2, upd=5 * H)], "prs": []}, NOW) == {6: "chained behind #2", 2: "stuck"}, "an idle blocker is reported"
 # one batched line per sweep, with the states; silent issues are not marked sent (they alarm later if they get stuck)
