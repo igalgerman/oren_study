@@ -5262,7 +5262,9 @@ function vary(seq,st,more){const out=[],left=st.slice();let extra=null;
 /* #3127 a step he backs out of within QUICK_BACK_MS counts as not now: it moves to the end of today's path; after two such quick backs of one kind, that kind is not offered by the path again today */
 const QUICK_BACK_MS=5000;
 const kindHidden=id=>{const c=S().daily;return !!(c&&c.d===today()&&(c.quickKinds||[]).includes(kindOf(id)));};
-function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||ms>=QUICK_BACK_MS)return false;const k=kindOf(id);dd.quickN=dd.quickN||{};dd.quickN[k]=(dd.quickN[k]|0)+1;
+function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||ms>=QUICK_BACK_MS)return false;
+  if(/:/.test(id)){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);return true;}/* a parent step (rw:, tog:, ask:) only moves to the end: never counted, never hidden, never swapped against a mission (twoNext rule) */
+  const k=kindOf(id);dd.quickN=dd.quickN||{};dd.quickN[k]=(dd.quickN[k]|0)+1;
   if(dd.quickN[k]>=2){dd.quickKinds=dd.quickKinds||[];if(!dd.quickKinds.includes(k))dd.quickKinds.push(k);dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
     const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=fitPick(dd.t.slice(0,j),alt);else{dd.t.splice(j,1);dd.done.splice(j,1);}}
   else{dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}
@@ -6783,8 +6785,8 @@ function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=
 const mOpt=id=>({ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color});
 /* #678 after a finished mission: the next mission of the path or another one. The other one is a real mission that fits (#358: not the kind just played,
    the path mission still fits after it, a different building, never a second English a day); it takes the place of the path mission, so the path does not
-   grow. A parent's step (real-world, together, break) and the math level are never offered against another mission. false = no choice, the caller goes on as before. */
-function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* the math level is the journey's own step: never swapped */
+   grow. A parent's step (rw:, tog:, ask:; real-world, together, break) is never offered against another mission (ACT has no entry for it). Math is a kind like the others for the quick-back rule (#3127), but its step is not in ACT either, so twoNext does not swap it. false = no choice, the caller goes on as before. */
+function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* no ACT entry (math, rw:, tog:, ask:) = no swap */
   const pre=d.t.slice(0,k),en=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),hasEn=d.t.some(en),pl=id=>((T.S().tl[id]||{}).n|0)>0;
   let c=T.pathPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
   const far=c.filter(x=>ACT[x].b.id!==ACT[A].b.id);if(far.length)c=far;const fresh=c.filter(x=>!pl(x));if(fresh.length)c=fresh;

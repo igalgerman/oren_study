@@ -632,6 +632,12 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
     window.TAL_step(0);window.__off=20000;O.showMap();return T.S().daily.t.slice();},first);
    ok('#3127 a leave of the '+first+' step after 5+ s keeps it first',r2[0]===first,JSON.stringify(r2));
   } }
+ { // #3127 two quick leaves of the same parent rw: step keep the step in the path (moved to the end, never counted, hidden or swapped) and it is offered again
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id='rw:0x';window.__off=0;
+   T.S().daily={d:O.today(),t:[id,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
+   const out=[];for(let n=0;n<2;n++){window.__off=0;window.TAL_step(T.S().daily.t.indexOf(id));window.__off=1000;O.showMap();out.push(T.S().daily.t.slice());}
+   const d=T.S().daily;return {out,in:d.t.includes(id),n:d.t.length,qn:d.quickN||{},qk:d.quickKinds||[],q:d.q||[],hid:T.kindHidden(id)};});
+  ok('#3127 two quick leaves of a parent rw: step keep it in the path (moved to the end, not counted, not hidden, not swapped) and it is offered again',r.in&&r.n===3&&!Object.keys(r.qn).length&&!r.qk.length&&!r.q.length&&!r.hid&&r.out.every(t=>t.includes('rw:0x')&&t.length===3),JSON.stringify(r)); }
  { // #3127 a kind quick-backed twice stays out of every NEW path of the day (newDay x30, every group via chooseDay, math too)
   const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN;const fresh=()=>{T.S().daily={d:O.today(),t:[],done:[],claimed:0,ch:'plan',cr:[],quickKinds:['story','math'],quickN:{story:2,math:2}};};
    const sanity=T.dailyPool().some(x=>/^story-/.test(x));let bad=0,badM=0;
