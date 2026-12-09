@@ -56,7 +56,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
  // 6 a two-device round trip of EVERY field of MERGE (driven from MERGE: a field added there later fails here until it has a sample):
  //   an empty second device gets every value, a stale second device (with its own OLDER values) never overwrites or drops a newer one
  {const M=await A.evaluate(()=>window.OREN.MERGE);
-  const SAMPLE={s:{'zz-0':3},m:{zz:5},seen:{zz:1},story:{zz:1},rq:[{q:{k:'word',tx:'zzword'}}],days:['2099-01-01'],ans:900,ok:800,trains:7,sp:{zz:2},owned:{zz:1},avT:1.7e12,
+  const SAMPLE={s:{'zz-0':3},m:{zz:5},seen:{zz:1},story:{zz:1},met:{zz:1},rq:[{q:{k:'word',tx:'zzword'}}],days:['2099-01-01'],ans:900,ok:800,trains:7,sp:{zz:2},owned:{zz:1},avT:1.7e12,
    tl:{zz:{s:2,n:3,b:1}},code:{zz:2},wr:{zz:2},m2:{zz:2},cz:{zz:2},en2:{i:{zz:[3,0]},u:{zz:1},g:{zz:2}},trio:{met:1,n:4},mix:{l:9,c:1,s:1},mixIntro:1,
    th:{lv:{zz:3},nk:2,best:{zz:4}},alog:{'2099-01-01':{a:{zz:2},s:3,k:{zz:[2,1]}}},now:{id:'zz',t:1.6e12,s:1.6e12,dv:'zz'},time:{zz:9},st:{zz:{a:3,o:2}},set:{zz:1},setT:1,
    iss:[{d:'2099-01-01',k:'zz',n:2}],last:{id:'zz',d:'2099-01-01'},dom:{zz:2},rw:{zz:2},coach:{zz:2},cnt:{zz:2},tg:{zz:2},pcA:{zz:2},pcU:{zz:2},pcE:{zz:2},pcN:{zz:2},pk:{zz:2},pkx:{zz:2},hb:{zz:2},

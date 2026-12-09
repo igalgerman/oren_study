@@ -139,3 +139,10 @@ _st, _r, _ = G.add_rule(fresh(), "boost", 8, 3, "use the week", G.GOVERNOR, T)
 assert G.apply({"lanes": 1, "n_hi": 1, "stop": False}, _st, T + 60)["lanes"] == 1
 assert G.apply({"lanes": 1, "n_hi": 4, "stop": False}, _st, T + 60)["lanes"] == 4      # with 3 startable issues behind it the boost works
 print("ok #3118")
+
+# #3206 Acceptance 1: an owner boost of 3 beats the pace-based count (1, "ahead of pace") in the same pass, but not the ready-work / 5h limit (n_hi)
+_st, _r, _ = G.add_rule(fresh(), "boost", 3, 3, "owner wants 3", G.OWNER, T, quote="3 lanes")
+assert _r and _r["by"] == G.OWNER, _
+assert G.apply({"lanes": 1, "n_hi": 5, "why": "ahead of pace", "stop": False}, _st, T + 60)["lanes"] == 3
+assert G.apply({"lanes": 1, "n_hi": 1, "why": "ahead of pace", "stop": False}, _st, T + 60)["lanes"] == 1
+print("ok #3206 owner boost beats pace, not n_hi")
