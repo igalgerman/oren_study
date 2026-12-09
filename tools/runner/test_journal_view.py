@@ -268,3 +268,15 @@ _J2.append(source="runner", event="odd_numbers", worker=7, task=5, correlation_i
 _ev = [e for e in _JV2.build(os.environ["RUNNER_RUNS"], 1_800_000_000, None, None, {})["events"] if e["e"] == "odd_numbers"][0]
 assert _ev["c"] == "123456" and _ev["w"] == "7" and _ev["k"] == 5 and isinstance(_ev["s"], str), _ev
 print("ok #2910 numeric ids sent as text")
+
+# ---- #2910 (third cause): the console wants WHOLE numbers for store.routine_from, newest_age_s and the event time is any finite number; the real journal stamps time.time() floats
+reset()
+J.append(source="runner", event="float_ts", ts=NOW - 600.123456, runs=TMP)
+J.append(source="runner", event="float_ts2", ts=NOW - 100.987654, runs=TMP)
+_s = JV.build(TMP, NOW + 0.5, None, None, {})
+for _k in ("routine_from", "newest_age_s", "n"):
+    assert _s["store"][_k] is None or (isinstance(_s["store"][_k], int) and not isinstance(_s["store"][_k], bool)), f"store.{_k} must be a whole number (console 'top' rule): {_s['store'][_k]!r}"
+assert isinstance(_s["at"], int) and isinstance(_s["incidents_open"], int)
+_p = JV.payload("r", _s)["state"]["store"]
+assert isinstance(_p["routine_from"], int), "payload cut keeps routine_from a whole number"
+print("ok #2910 store numbers are whole numbers")
