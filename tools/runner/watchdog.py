@@ -2316,10 +2316,11 @@ def game_health_weekly_tick():
     if not _ghw:
         _ghw.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # the headless run takes minutes, never on the watchdog thread
-    r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log)
-    if r != "gate":
+    def save():                                  # #3076: also from the run thread (start and end), so a restart starts no repeat run
         try: f.write_text(json.dumps(_ghw), encoding="utf-8")
         except OSError: pass
+    r = GW.tick(time.time(), _ghw, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), _send_orch, launch=launch, log=log, save=save)
+    if r != "gate": save()
 
 _gr = {}
 def game_retro_tick():
@@ -2329,10 +2330,11 @@ def game_retro_tick():
     if not _gr:
         _gr.update(read_state(f))
     def launch(fn): threading.Thread(target=fn, daemon=True).start()   # #2434: the headless run takes minutes, never on the watchdog thread
-    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log)
-    if r != "gate":
+    def save():                                  # #3076: also from the run thread (start and end), so a restart starts no repeat run
         try: f.write_text(json.dumps(_gr), encoding="utf-8")
         except OSError: pass
+    r = GR.tick(time.time(), _gr, health_act._gh_rest, R.REPO, lambda rule, subject, text: alerts.raise_alarm(rule, subject, text), launch=launch, log=log, save=save)
+    if r != "gate": save()
 
 _rr = {}
 def report_registry_tick():

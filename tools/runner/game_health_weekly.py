@@ -53,7 +53,7 @@ def slot_ts(now):
     il = IT.now_il(now)
     slot = il.replace(hour=SLOT_HOUR, minute=SLOT_MIN, second=0, microsecond=0) - timedelta(days=(il.weekday() - SLOT_WEEKDAY) % 7)
     if slot > il: slot -= timedelta(days=7)
-    return now - (il - slot).total_seconds()
+    return float(round(now - (il - slot).total_seconds()))     # #3076: a whole second, the same for every `now` inside the slot
 
 def week_of_slot(slot):
     return IT.now_il(slot).strftime("%G-W%V")
@@ -91,10 +91,15 @@ def ask_claude(prompt, cwd=None):
     if p.returncode or not (p.stdout or "").strip(): return False, f"claude exit {p.returncode}"
     return True, p.stdout.strip()
 
+def is_done(st, slot):
+    """#3076: the slot has its report. A done_slot one second off the real slot (saved by the old float jitter) still counts."""
+    d = st.get("done_slot")
+    return isinstance(d, (int, float)) and abs(d - slot) <= 1
+
 def due(now, st):
     """True when the latest Sunday slot has no report in the drop yet and the last failed try is older than RETRY_S."""
     slot = slot_ts(now)
-    if st.get("done_slot") == int(slot): return False
+    if is_done(st, slot): return False
     return now - st.get("tried", 0) >= RETRY_S
 
 def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=None):
@@ -120,7 +125,12 @@ def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=N
             tell(f"GAME HEALTH WEEKLY {week}: the report in the private drop {drop_name(date)} has no valid ids-only RESULT line (not ids only); the inspector reads the report.")
     return "dropped"
 
-def tick(now, st, alarm, tell=None, launch=None, ask=None, put=None, log=lambda m: None, areas=None):
+def _save(save):
+    try:
+        if save: save()
+    except Exception: pass
+
+def tick(now, st, alarm, tell=None, launch=None, ask=None, put=None, log=lambda m: None, areas=None, save=None):
     """Watchdog step, at most every 30 min. `alarm(rule, subject, text)` and `tell(text)` injected; `launch(fn)` runs the report off the watchdog thread
     (default: inline). Never raises. -> 'gate' | 'ok' | 'error'."""
     if now - st.get("last", 0) < EVERY_S: return "gate"
@@ -129,12 +139,15 @@ def tick(now, st, alarm, tell=None, launch=None, ask=None, put=None, log=lambda 
         running = now - st.get("running_at", 0) <= TIMEOUT_S + 120     # a stale flag (crash) frees itself
         if due(now, st) and not running:
             st["running_at"] = now; running = True
+            st["tried"] = now; _save(save)                       # #3076: `tried` is on disk before the paid run starts
             def job():
-                try: run_once(now, st, ask, put, tell, log, areas)
-                finally: st["running_at"] = 0
+                try:
+                    run_once(now, st, ask, put, tell, log, areas)
+                finally:
+                    st["running_at"] = 0; _save(save)            # #3076: done_slot / last_drop reach disk when the run ends
             (launch or (lambda f: f()))(job)
         slot = slot_ts(now); wk = week_of_slot(slot)
-        if st.get("done_slot") != int(slot) and now >= missing_at(slot) and not running and st.get("missing_week") != wk:
+        if not is_done(st, slot) and now >= missing_at(slot) and not running and st.get("missing_week") != wk:
             st["missing_week"] = wk
             alarm(RULE, "game-health-weekly", f"GAME HEALTH WEEKLY {wk}: no report reached the private drop by Monday 12:00 (the Sunday 20:30 PC run failed or did not start; "
                   f"see watchdog.log). The inspector checks it. No owner step.")
