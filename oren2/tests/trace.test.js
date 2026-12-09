@@ -55,6 +55,16 @@ const { chromium } = require('playwright');
   await p.evaluate(g => { window.__wr.stroke(g.slice(0, 8)); window.__wr.stroke([[2, 2], [90, 2]]); }, g);
   const dump = await p.evaluate(() => { const O = window.OREN; let ls = ''; try { for (const k of Object.keys(localStorage)) ls += localStorage.getItem(k); } catch (e) {} return JSON.stringify(O.save || {}) + ls + JSON.stringify(window.TAL.S().wr || {}); });
   ok('#2350 no drawing is saved (no image data, no point lists)', !/data:image|toDataURL|"strokes"|"pts"/.test(dump) && !/toDataURL|localStorage/.test(src.slice(src.indexOf('function trace('), src.indexOf("building({id:'write'"))));
+  // #3132 the guide letter is built only after the letter font is loaded (the first item used a not-yet-loaded font), and a short stroke is not judged at once
+  const w5 = await W.walkScreens(idx, i => open(i), async () => {
+    const f = await p.evaluate(() => window.__wr.fontReady());
+    if (!f) return 'guide built before the letter font was loaded';
+    const g = await p.evaluate(() => window.__wr.guide());
+    await p.evaluate(g => window.__wr.stroke(g.slice(0, 2)), g);
+    const r = await p.evaluate(() => ({ fb: window.__wr.fb(), s: window.__wr.strokes() }));
+    return r.fb === '' && r.s === 1 ? true : 'short stroke judged at once: ' + r.fb;
+  });
+  res.push(W.walkLine('#3132 guide built with loaded font; one short stroke is not judged', w5));
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('trace', res);
