@@ -1174,7 +1174,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick")}   # start cloud sessions / read the whole cache
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min
 STEP_SLOW_S = 5
 # a step still running this long after it started (well above beatcheck's 5 min stale line) is hung for good: the loop exits with
 # watchdog.step naming it and the beat stops, so beatcheck restarts the loop (which clears the hang) and names the step in its stale line
