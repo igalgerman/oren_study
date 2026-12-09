@@ -88,11 +88,22 @@ def _default_gate(r):
     import merge_ok
     return merge_ok.gate_state(r["pr"], r["sha"], R.pr_issues(r["body"]))
 
-def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN):
+def _default_rejected(r):
+    import merge_ok
+    return merge_ok.approver_rejected(r["pr"], r["sha"])
+
+def _default_card_open(r):
+    import merge_ok
+    return merge_ok.open_card(r["pr"], r["sha"])
+
+def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, rejected=None, card_open=None):
     """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
-    (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state."""
+    (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state.
+    #3015: a head the Opus approver REJECTED gets no card and no alarm here (the rejection is the news, not a missing OK); the alarm says the card is on the
+    owner's list only when an open card for this head exists (card_open: True), else it says there is none."""
     card, gate = card or _default_card, gate or _default_gate
+    rejected, card_open = rejected or _default_rejected, card_open or _default_card_open
     for r in rows:
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
         k = str(r["pr"])
@@ -104,14 +115,21 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                     state[k] = {**state.get(k, {}), "mhead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): PR #{r['pr']} has the owner's merge-OK but the merge was refused: {line.strip()[:300]}")
                 continue
+            if rejected(r): continue                                  # #3015
             card(r)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
                 state[k] = {**state.get(k, {}), "chead": r["sha"]}
                 alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2855): PR #{r['pr']} waits for the owner's merge-OK and its card could not be made: {str(e)[:200]}")
         if now - r["since"] >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
+            try: rj = rejected(r)
+            except Exception: rj = False
+            if rj: continue                                           # #3015: the approver rejected this head: no 'PASS, waiting' alarm
+            try: op = card_open(r)
+            except Exception: op = None
             state[k] = {**state.get(k, {}), "rhead": r["sha"]}
-            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and still has no owner merge-OK (the card is on the owner's list).")
+            where = "the card is on the owner's list" if op else "no open card for this head could be confirmed on the owner's list: the orchestrator checks it" if op is None else "no open card for this head: the orchestrator reissues it"
+            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and still has no owner merge-OK ({where}).")
 
 def owner_refusal(line):
     """Pure (#2855): True when the merge guard's refusal only means the owner's merge-OK is missing (a Tier R label from the PR, its issue or

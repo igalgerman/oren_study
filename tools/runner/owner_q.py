@@ -736,7 +736,9 @@ def replace(key, question, tail="", gh=None, gates=()):
     -> (new url or '' / Refused / None, error text). The new text is checked FIRST: a refused text leaves the old card alone."""
     q = next((x for x in (open_list(gh) or []) if x["key"] == key), None)
     if not q: return None, f"no open card with key {key}"
-    window = q["window"]; question = "QUESTION: " + _bare(question)
+    window = q["window"]
+    import merge_ok as MO
+    question = _bare(question) if MO.is_merge_ok(question) else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made is_merge_ok False)
     if non_decision(question, window) or not _bare(question):
         return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
@@ -912,7 +914,7 @@ def retire_merge_ok(gh=None):
     for repo in all_repos():
         try:
             with in_repo(repo):
-                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh))
+                out += MO.retire_stale(open_list(gh) or [], MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")
     return out
 
