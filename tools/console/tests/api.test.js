@@ -375,6 +375,10 @@ const path = require('path');
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
         const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
         ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
+      { // #2910 (third cause) float timestamps like the real journal's: store.routine_from must reach the validator as a whole number
+        const FL = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'float'], { encoding: 'utf8' }));
+        const rf = await jp(FL); const rft = rf.status === 200 ? '' : await rf.text();
+        ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, FL.events.some(e => e.e === 'float_ts') && Number.isInteger(FL.store.routine_from) && rf.status === 200); }
       { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
         const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
         const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();

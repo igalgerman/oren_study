@@ -27,10 +27,10 @@ DEFAULTS = {"E1": [0.05, 0.15], "E2": [0.05, 0.15], "E3": [1, 3], "E4": [1, 2], 
 MIN_SESSIONS = {"E1": 5, "E2": 5, "E4": 5, "S4": 20, "E5": 50, "C2": 10}   # E3: 50 sentences; K*, C4: 10 visits; N4: 30 first answers
 MIN_VISITS, MIN_SENTENCES, MIN_FIRST = 10, 50, 30
 KIND = {"K1": "quit", "K2": "idle", "K3": "wrong", "K4": "bounce", "C4": "leave"}
-LABEL = {"S1": "האתר למעלה", "S2": "גיל הפריסה", "S3": "מהירות האתר", "S5": "הליכה על כל המסכים", "N2": "קול חסר בתוכן", "S4": "מהירות טעינה במכשירים", "E1": "שגיאות בקוד", "E2": "כשלי שמירה וטעינה", "E3": "חסר קול", "E4": "תמונות שבורות", "E5": "פריימים איטיים",
+LABEL = {"S1": "האתר למעלה", "S2": "גיל הפריסה", "S3": "מהירות האתר", "S5": "הליכה על כל המסכים", "P1": "ילד אמיתי שיחק", "N2": "קול חסר בתוכן", "S4": "מהירות טעינה במכשירים", "E1": "שגיאות בקוד", "E2": "כשלי שמירה וטעינה", "E3": "חסר קול", "E4": "תמונות שבורות", "E5": "פריימים איטיים",
          "C1": "מפת כיסוי", "C2": "דברים שאף אחד לא פותח", "C3": "מסכים שלא נפתחים", "C4": "מסכים שקשה לצאת מהם",
          "K1": "נשירה באמצע", "K2": "המתנה ארוכה", "K3": "לחיצות שגויות", "K4": "הלוך וחזור", "N4": "קושי המשימה"}
-SECTIONS = [("site", "אתר ומהירות", ["S1", "S2", "S3", "S4", "S5"]), ("errors", "שגיאות ממכשירים אמיתיים", ["E1", "E2", "E3", "E4", "E5"]),
+SECTIONS = [("site", "אתר ומהירות", ["S1", "S2", "S3", "S4", "S5", "P1"]), ("errors", "שגיאות ממכשירים אמיתיים", ["E1", "E2", "E3", "E4", "E5"]),
             ("coverage", "כיסוי", ["C1", "C2", "C3", "C4"]), ("content", "תוכן", ["N2", "N4"])]
 
 def _localcfg():
@@ -344,7 +344,7 @@ def jload(p, default):
 
 def jsave(p, obj): Path(p).write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
 
-def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=None, site=None):
+def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=None, site=None, extra=()):
     """The whole engine on one batch of events. Writes ONLY into HOME/game_health/. -> {results, conclusions, page, alarms, new_sessions}."""
     home = home or HOME; now = now or int(time.time() * 1000)
     d = GS.folder(home)
@@ -353,6 +353,7 @@ def analyze(ev, uni, home=None, now=None, cfg=None, deploy_ms=None, s5_failed=No
     new = GS.update_store(home, ev, now, set(state.get("dead_screens") or []))["new"]
     sess, roll = GS.read_rows(d / "sessions.jsonl"), GS.read_rows(d / "rollup.jsonl")
     results = run_checks(sess, roll, uni or {}, now, cfg, deploy_ms, s5_failed, site)
+    results = results + list(extra)   # #3123 P1 (a real session lately), computed by the tick from the events it fetched
     cov = coverage(sess, roll, uni or {}, now)
     wk = week_of(now)
     if state.get("week") != wk: state["prev"] = state.get("ranks") or {}; state["week"] = wk

@@ -13,7 +13,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools"))
-import game_health as GH, game_health_sessions as GS, game_health_trials as TR, playlog, israel_time
+import game_health as GH, game_health_sessions as GS, game_health_trials as TR, game_health_presence as GP, playlog, israel_time
 
 STEP_S, PUT_S, WINDOW_MS = 3600, 3600, 24 * 3600 * 1000   # #2623: hourly (was 5 min) and 24 h window (was 36 h): the production D1 rows_read quota was at 91 pct
 UNIVERSE = ROOT / "oren2" / "ci" / "universe.json"   # game-tree-optional: without the game tree there is no universe and the coverage checks are grey
@@ -72,7 +72,8 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
     try:
         ms = int(now * 1000)
         ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
-        res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms, s5_failed=read_s5() if s5 is ... else s5, site=read_site() if site is None else site)
+        pr = GP.update(home, ev, ms)   # #3123 P1: days since a real (non-automated) session, red at 2; dates only
+        res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms, s5_failed=read_s5() if s5 is ... else s5, site=read_site() if site is None else site, extra=[GH.R("P1", pr["c"], note=pr["verdict"])])
         try: TR.run(home, TR.load(), TR.today_il(now))   # #1082 a trial whose window is over is concluded once (private numbers, ids-only conclusion)
         except Exception as e: print("game health: trials skipped:", type(e).__name__, file=sys.stderr)   # a bad registry never stops the page upload
         put = put or (lambda page, week=None: GH.put_page(page, week=week, home=home))

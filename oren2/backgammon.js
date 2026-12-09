@@ -120,20 +120,27 @@ function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
 /* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
 const roll=()=>{const q=window.__bgmDice;if(q&&q.length)return q.shift();return [1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)];};
+/* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
+const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
+function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.now()-t0)/1000);let told=0,un=null,t=null;gev(md,{a:'start'});if(O.leaveWhy)O.leaveWhy.reset();
+  const send=why=>{told=1;gev(md,{a:'leave',why,mv:mv(),sec:sec()});},stop=()=>{clearInterval(t);if(un)un();};
+  t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
+  un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
+  return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
 function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
-  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false;
+  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
   const alive=()=>ui.wrap.isConnected&&!over;
-  function finish(w){over=true;kid=false;const g=ST();if(w==='w'){g.w++;O.persist();}
+  function finish(w){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
     setTimeout(()=>ui.wrap.isConnected&&(w==='w'?T.finishAct('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.finishAct('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!')),D(700));}
   function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
     kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      st=endTurn(s2);const w=won(s2);if(w)return finish(w);setTimeout(botTurn,D(600));}});}
+      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w);setTimeout(botTurn,D(600));}});}
   function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);setTimeout(step,D(450));return;}
       const w=won(s2);st=endTurn(s2);if(w)return finish(w);setTimeout(kidTurn,D(500));};
     setTimeout(step,D(500));}
-  paint(ui.el,st,{});kidTurn();
+  paint(ui.el,st,{});const glog=gameLog('backgammon',ui.wrap,()=>over,()=>kmv);kidTurn();
   setCur({id:'play',get tries(){return 0;},get seq(){return C?C.seq:[];},tap:x=>C&&C.tap(x),get kidTurn(){return kid;},auto:()=>C?C.auto():0,restart:()=>play(back)});}
 /* ---------- entry: the hub tile opens the next lesson straight away; after the four lessons, the short play ---------- */
 function runMap(back){const n=ST().n|0;if(n<STEPS.length)lesson(n,back);else play(back);}
