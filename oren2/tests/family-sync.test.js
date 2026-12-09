@@ -4,7 +4,7 @@ const http=require('http'),fs=require('fs'),path=require('path');const {chromium
 const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let XC=false,puts=0,oks=0,FAILN=0,FAILST=500,FAILB='{}';const DIAGS=[];
 const srv=http.createServer(async(q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
   if(m){if(q.method==='GET'){const v=KV.get(m[1]);const go=()=>{r.writeHead(v?200:404,{'content-type':'application/json'});r.end(v||'{}');};if(XC)setTimeout(go,300);else go();return;}
-    if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{const land=()=>{puts++;if(FAILN>0){FAILN--;r.writeHead(FAILST,{'content-type':'application/json'});return r.end(FAILB);}oks++;KV.set(m[1],b);r.end('{"ok":true}');};if(XC&&b.includes('"xk":"late"'))setTimeout(land,1200);else land();});return;}}
+    if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{const land=()=>{puts++;if(FAILN>0){FAILN--;r.writeHead(FAILST,{'content-type':'application/json'});return r.end(FAILB);}oks++;KV.set(m[1],b);r.end('{"ok":true}');};if(XC&&b.includes('"daily":61'))setTimeout(land,1200);else land();});return;}}
   if(q.url==='/api/diag'&&q.method==='POST'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{DIAGS.push(JSON.parse(b));r.end('{"ok":true}');});return;}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);const BASE=()=>'http://localhost:'+srv.address().port;
 const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''));
@@ -170,7 +170,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
   {const o=kv();o.setT=1;KV.set(fid,JSON.stringify(o));for(const pg of [A,B])await pg.evaluate(()=>{window.OREN.save.setT=1;});}
   for(const pg of [A,B])await pg.evaluate(()=>{window.__famVerify=1500;});// only this check needs the re-check after an upload (the others reset setT by hand)
   XC=true;
-  await A.evaluate(()=>{window.OREN.save.xk='late';window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:61});window.OREN.persist();window.OREN.save.setT=9e12+1;});
+  await A.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:61});window.OREN.persist();window.OREN.save.setT=9e12+1;});
   await sleep(30);
   await B.evaluate(()=>{window.TAL.S().set.lim=Object.assign(window.TAL.S().set.lim||{},{daily:62});window.OREN.persist();window.OREN.save.setT=9e12+2;});
   await quiet();XC=false;

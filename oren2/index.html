@@ -1658,6 +1658,7 @@ function famRef(id){const url='/api/save/'+id;return {
    uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
+/* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
 function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k)))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
@@ -2277,7 +2278,7 @@ function showWorld(Wd){
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
   /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
   const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
+  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showJourney()));
   tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
   if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
   tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
@@ -2845,7 +2846,7 @@ function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true
 
 /* ---------- KINGDOM (the kid builds) ---------- */
 /* the kingdom = the building world (#64, build.js): the scene is drawn by BW.render, then the screen's extras (my hero, badges, picture) */
-function kingdom(){setScreen('sKing','meadow',showMap);$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל נוֹעַם</div>`;
+function kingdom(back){setScreen('sKing','meadow',typeof back==='function'?back:showMap);/* #3135 from the journey screen back returns there (the arrow, like the screen it came from) */$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל נוֹעַם</div>`;
   const s=$('#sKing');s.innerHTML='';const wrap=h('div','kwrap');const scene=h('div','kscene');wrap.appendChild(scene);s.appendChild(wrap);
   if(window.BW)window.BW.render(scene);emit('kingdomScene',scene);}
 
@@ -6747,7 +6748,7 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
-    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(O.showMap),'arcade');}
+    if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(()=>other()),'arcade');}/* #3135 back from the hall shows the 6 tiles again, not home */
   s.appendChild(g);
   /* #2387 one tap back to the next daily step: the same big play as home (only when a step is open) */
   if(!gr){const t3=h('button','dmore','⏱️ <span>שָׁלוֹשׁ דַּקּוֹת</span>');t3.dataset.act='o:three';t3.onclick=()=>{sfx.pop(2);T.three();};s.appendChild(h('div','dpick')).appendChild(t3);}/* #2387 the 3-minute choice: not a tile (the tile limit), one short mission, no timer */
@@ -15349,7 +15350,7 @@ window.BRIDGE={says,range,RANGE};
 const ID='pizza-share',SK='a:'+ID,N=3,SEP='⁣';
 const RANGE=[{f:[2,2],e:[1,3]},{f:[2,3],e:[2,4]},{f:[3,4],e:[2,5]},{f:[4,5],e:[3,4]},{f:[4,6],e:[3,4]}];
 const INTRO='הַמְּבַלְבֵּל לָקַח אֶת הַפִּקְנִיק! נִשְׁאֲרָה פִּיצָה, בּוֹא נְחַלֵּק אוֹתָהּ בְּשָׁוֶה בֵּין הַחֲבֵרִים.';
-const ASK='כַּמָּה פְּרוּסוֹת מַגִּיעַ לְכָל חָבֵר?',HOW='בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
+const ASK='כַּמָּה פְּרוּסוֹת מַגִּיעוֹת לְכָל חָבֵר?',HOW='בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const LEFT='נִשְׁאֲרוּ פְּרוּסוֹת. נְנַסֶּה שׁוּב!',SHORT='אֵין מַסְפִּיק פְּרוּסוֹת. נְנַסֶּה שׁוּב!';
 const OK='כֻּלָּם קִבְּלוּ בְּשָׁוֶה וּשְׂמֵחִים!';
 const DONE='כָּל הַחֲבֵרִים אָכְלוּ וּשְׂמֵחִים! הַמְּסִבָּה הִתְחִילָה.',TITLE='מְסִבַּת פִּיצָה',BTN='בְּדֹק';
