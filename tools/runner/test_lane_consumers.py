@@ -1,5 +1,6 @@
 # #3062: every lane / ready counter reads the ONE working-lane definition (lane_count.working). A consumer that counts `in-progress` labels by its own rule fails
 # here BY NAME. python3 tools/runner/test_lane_consumers.py
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import ast, sys
 from pathlib import Path
 D = Path(__file__).resolve().parent
