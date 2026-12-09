@@ -227,6 +227,20 @@ async function browser() {
     const closeOv = () => p.evaluate(() => { const b = [...document.querySelectorAll('#ov .bigbtn')].pop(); if (b) b.click(); });
     const tl = id => p.evaluate(id => window.TAL.S().tl[id] || null, id);
     const sleep = ms => new Promise(r => setTimeout(r, ms));
+    /* #3186 the ladder in the page: the saved rung decides the step; answers move it; nothing is said by itself */
+    for (const r of [0, 1, 2, 3]) {
+      const sh = await p.evaluate(r => { const T = window.TAL, O = window.OREN; T.S().rl = { r, up: 0, dn: 0 }; window.__said = []; const sy = O.say; O.say = (...a) => { window.__said.push(a[0]); return sy && sy.apply(O, a); }; T.ACT['read-ladder'].run(() => { });
+        return { id: !!window.__quiz }; }, r);
+      await sleep(250);
+      const st = await p.evaluate(() => { const w = window.__quiz && window.__quiz.wrap; return { n: w ? w.querySelectorAll('.chs button').length : 0, blank: w ? /___/.test(w.textContent) : false, said: window.__said.length }; });
+      ok(sh.id && st.n === 3 && (r === 2) === st.blank, '#3186 rung ' + r + ' shows its step (3 options' + (r === 2 ? ', blank' : '') + ')');
+      if (r < 2) ok(st.said === 0, '#3186 rung ' + r + ': nothing read aloud unasked');
+      const before = await p.evaluate(() => JSON.stringify(window.TAL.S().rl));
+      await p.evaluate(() => { const q = window.__quiz, c = q.wrap.querySelector('.chs'); c.children[(q.ans + 1) % 3].click(); });
+      const after = await p.evaluate(() => window.TAL.S().rl);
+      ok(after.dn === 1 && after.up === 0, '#3186 rung ' + r + ': a first-try miss is counted');
+      await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+    }
     async function quizLoop(n = 60) { for (let k = 0; k < n; k++) { if (await ovOpen()) return true;
       await p.evaluate(() => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); if (c && c.children[q.ans] && !c.children[q.ans].disabled) c.children[q.ans].click(); }); await sleep(120); } return ovOpen(); }
     async function tilesLoop(n = 300) { for (let k = 0; k < n; k++) { if (await ovOpen()) return true;
@@ -304,6 +318,41 @@ async function browser() {
   ok(ok2, '#1000 a word that is also a common answer is never offered twice');
   const src = fs.readFileSync(path.join(ROOT, 'read-bank2.js'), 'utf8');
   ok(!/בובולה|קיקי|נמרודון|חמוצים/.test(src.replace(/[֑-ׇ]/g, '')), '#1000 no family word is written in the source');
+}
+
+/* ---- #3186 the reading ladder: decoding -> word -> sentence -> comprehension; synthetic fixtures only ---- */
+{
+  const L = R.ladder;
+  ok(L && L.RUNGS.join() === 'decode,word,sentence,comprehension', '#3186 four rungs in order');
+  let s = { r: 0, up: 0, dn: 0 };
+  s = L.next(s, true); s = L.next(s, true); ok(s.r === 0, '#3186 two right do not move up yet');
+  s = L.next(s, true); ok(s.r === 1 && s.up === 0 && s.dn === 0, '#3186 three right in a row move up one rung');
+  s = L.next(s, false); ok(s.r === 1, '#3186 one miss does not move down');
+  s = L.next(s, false); ok(s.r === 0, '#3186 two misses in a row move down one rung');
+  let t = { r: 0, up: 0, dn: 0 }; for (let i = 0; i < 40; i++) t = L.next(t, true);
+  ok(t.r === 3, '#3186 the top rung stays the top');
+  let b = { r: 0, up: 0, dn: 0 }; for (let i = 0; i < 6; i++) b = L.next(b, false);
+  ok(b.r === 0, '#3186 the bottom rung stays the bottom');
+  ok(L.next({ r: 2, up: 2, dn: 0 }, false).up === 0, '#3186 a miss resets the right-in-a-row count');
+  ok(L.fix({ r: 9, up: -1 }).r === 3 && L.fix(null).r === 0 && L.fix({ r: 'x' }).r === 0, '#3186 a broken saved state is repaired');
+  const NIKV = /[\u05B4\u05B5\u05B6\u05B7\u05B8\u05B9\u05BB]/;
+  for (let rung = 0; rung < 4; rung++) {
+    for (let k = 0; k < 60; k++) {
+      const it = L.item(rung, 7, 3, k % 2 ? () => (k * 0.137) % 1 : Math.random);
+      chk(it && it.rung === rung, 'item has its rung ' + rung);
+      chk(it.opts.length === 3 && new Set(it.opts).size === 3, 'three different options, rung ' + rung);
+      chk(it.ans >= 0 && it.ans < 3, 'answer index, rung ' + rung);
+      chk(it.opts.every(o => NIK.test(o) || o[0] === '@'), 'every option has nikud, rung ' + rung);
+      chk(rung >= 2 || !it.say, 'nothing is spoken by itself on rung ' + rung);
+      if (rung === 0) chk(it.opts.every(o => letters(o).length === 1 && NIKV.test(o)) && new Set(it.opts.map(o => R.strip(o))).size === 1, 'decode: one letter, three vowels');
+      if (rung === 2) chk(/_{3}/.test(it.pr) && it.opts[it.ans].length > 0, 'sentence rung has a blank');
+      if (rung === 3) chk(it.pr.includes(it.q), 'comprehension shows the sentence and a question');
+    }
+    flush('#3186 fixtures at rung ' + rung + ': item shape');
+  }
+  const d = L.item(0, 7, 3, () => 0.3);
+  ok(L.item(1, 7, 3, () => 0.3).opts.every(o => /[א-ת]/.test(o)), '#3186 word rung options are written words');
+  ok(d.opts.indexOf(d.opts[d.ans]) === d.ans, '#3186 decode answer index points at an option');
 }
 (async () => {
   if (!process.env.NOBROWSER) await browser();
