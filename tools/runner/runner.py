@@ -646,9 +646,11 @@ def _marker_ranges(text):
         elif l.startswith(">>>>>>>") and start: out.append((start, i)); start = None
     return out
 
+BUILT_FILES = ("oren2/index.html", "oren2/cf/public/index.html")   # #3009: a rebuild of these alone is no new code
+
 def head_moved(git, reviewed, head, main_ref):
     """Pure decision over git(args) -> (rc, stdout) (#344): how did the PR head move after the reviewed sha?
-    'same' | 'main' (only merges of main; a merge's own edits only inside its conflict regions) | 'code' (anything else: re-review)."""
+    'same' | 'main' (only merges of main, or a commit that only rebuilds BUILT_FILES; a merge's own edits only inside its conflict regions) | 'code' (anything else: re-review)."""
     if head == reviewed: return "same"
     if git(["merge-base", "--is-ancestor", reviewed, head])[0]: return "code"       # history rewritten (force-push)
     rc, out = git(["rev-list", "--parents", head, "^" + reviewed, "^" + main_ref])  # the commits the lane got, without main's own
@@ -656,7 +658,10 @@ def head_moved(git, reviewed, head, main_ref):
     for line in out.split("\n"):
         if not line.strip(): continue
         m, *parents = line.split()
-        if len(parents) < 2: return "code"                                         # a normal commit = new code
+        if len(parents) < 2:                                                       # a normal commit = new code, unless it only rebuilds the built files (#3009)
+            rc, files = git(["diff-tree", "--no-commit-id", "--name-only", "-r", m])
+            if rc or not files.strip() or any(x not in BUILT_FILES for x in files.split()): return "code"
+            continue
         if any(git(["merge-base", "--is-ancestor", p, main_ref])[0] for p in parents[1:]): return "code"   # merged something that is not main
         rc, mt = git(["merge-tree", "--write-tree", "--name-only", parents[0], *parents[1:]])
         if rc not in (0, 1) or not mt.strip(): return "code"
@@ -1198,12 +1203,12 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
     what = (f"the CI check(s) {', '.join(files) or '(see the PR)'} failed on {br} even after one rerun: use `gh run list{rflag} --branch {br}` and "
             f"`gh run view{rflag} <id> --log-failed` and fix the real cause" if ci else
             f"{br} conflicts with {BRANCH}" + (f" (files: {', '.join(files)})" if files else "") +
-            f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent, run `python3 build_talents.py` (in oren2/)")
+            f": run `git merge -X renormalize {REMOTE}/{BRANCH}`, resolve the conflicts keeping BOTH sides' intent")
     where = (f"for GitHub issue #{n} of {REPO}; the PR is in the game repo, in repo {repo}, and you start in its checkout (the game tree oren2/ is at its root)"
              if game else f"for GitHub issue #{n} in repo {REPO}")
     return (f"You are an unattended resolve worker {where}. Read CLAUDE.md and FLOW.md. "
             f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if ci else RESOLVE_KEEP) + REBUILD + "Run the tests you touched, commit "
-            f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)) and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
+            f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line. "
             f"LAST STEP (mandatory): `gh issue comment {n} --repo {REPO} --body \"RESULT: DONE <PR url>\"` (or `RESULT: STUCK <why>`).")
 

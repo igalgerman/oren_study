@@ -35,6 +35,8 @@ assert len(f) == 5 and f[0].startswith("OBSERVER: #141 ready-for-human") and f[1
 assert A.parse("no problems\n") == [] and A.parse("No problems.") == []
 assert A.parse("I could not run gh") is None and A.parse("") is None
 assert A.for_owner("OBSERVER: #9 needs a decision -> owner: pick a colour") and not A.for_owner("OBSERVER: #9 owner lane wrong -> orchestrator: relabel")
+assert not A.for_owner("x -> orchestrator: ask the owner: pick a colour")   # #3009: 'owner:' mid-part is no doer
+assert A.for_owner("x -> orchestrator: relabel; owner: pick a colour")      # a second part that starts with owner is
 print("ok parse")
 
 # ---- repeat filter: same issue + same text start not again within 6 h ----
@@ -114,7 +116,7 @@ print("ok cloud lanes")
 # ---------- #289: the AI observer runs as a cloud scheduled task; the PC only relays its comment (no claude -p here) ----------
 A.STATE = tmp / "ai_observer.cloud.json"
 A.LAUNCH = lambda *a, **kw: {"ok": True}; A.PUSH = lambda t: 1; A.WEEK_STOP = lambda: False   # #525: never a real cloud start / owner post here
-OQ.GH = lambda *a, **kw: (0, GQL([]) if a[:2] == ("api", "graphql") else "[]")   # #603: the once-cleanup reads #193
+OQ.GH = lambda *a, **kw: (0, GQL([]) if a[:2] == ("api", "graphql") else "[]")
 claude = FakeClaude(out="OBSERVER: never used")
 A.RUN = claude
 # round 2 of #485: gh has no `lastComment` JSON field (rc=1 on every call) and `--json comments` stops at 100. The fakes return
@@ -291,26 +293,6 @@ OQ.GH = gh603; told = []
 A.report(True, "OBSERVER: #1 dirty -> orchestrator: y\nOBSERVER: #531 green -> owner: merge #531", told.append, lambda s: None, 10**7)
 assert len(told) == 1 and "#1 dirty" in told[0] and "#531" not in told[0]                  # #899: 'owner: merge #n' is the watchdog's
 assert posted == [], posted                                                               # #899: no owner question from the observer
-# the old wrong ones (window ai-observer, no owner doer) are closed once; owner-doer ones and other windows stay open
-def qc(key, window, text):
-    st = OQ._state(); st.setdefault("texts", {})[key] = {"text": text, "en": ""}; OQ._save(st)     # #877: the text lives in the local store, not in the comment
-    return {"body": OQ.body(key, window, "QUESTION: " + text), "url": f"u/{key}", "reactionGroups": []}
-OLD = [qc("a" * 12, "ai-observer", "#557 dirty -> orchestrator: rebase, or ask the owner"),
-       qc("b" * 12, "ai-observer", "PR #531 -> owner: merge #531"),
-       qc("c" * 12, "issue-53", "voice -> orchestrator: x"),
-       qc("d" * 12, "ai-observer-1700000000", "QUESTION: cloud AI observer silent since 01:00 - log in again")]
-marks = []
-def gh_old(*a, **kw):
-    if a[:2] == ("api", "graphql"): return 0, GQL(OLD)
-    if a[:2] == ("issue", "list"): return 0, json.dumps([{"number": 205, "title": OQ.TITLE}])
-    if a[:2] == ("issue", "view"): return 0, json.dumps({"comments": OLD})
-    if a[:2] == ("issue", "comment"): marks.append(a[-1]); return 0, "ok"
-    return 0, ""
-assert A.close_wrong_owner_q(gh_old) == 1
-assert len(marks) == 1 and marks[0].startswith("ANSWERED owner-q:" + "a" * 12) and "#603" in marks[0], marks
-assert A.close_wrong_owner_q(gh_old) == 0 and len(marks) == 1                             # once only
-A.STATE = tmp / "ai_observer.603b.json"
-assert A.close_wrong_owner_q(lambda *a, **kw: (1, "boom")) is None and not A.load_state().get("owner_q_cleaned")   # gh error: retried later
 print("ok #603 owner questions only when the owner is the doer")
 
 # #714: the observer's command line carries --effort medium (sonnet)
