@@ -216,7 +216,14 @@ def fix_room(runs, n, now, labels, gv, express_label=("express", "P0")):
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
     if not r or n in r.get("labels", []): return True, ""
-    m = allowed_of(gv or {})
+    gv = gv or {}; m = allowed_of(gv)
+    if r["n"] == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
+        if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 / express go at once)"
+        bu = float((gv.get("pace") or {}).get("brake_until") or 0) if gv.get("pace_brake") else 0
+        if bu > now:
+            import datetime
+            return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 / express go at once)"
+        return True, ""
     if r["n"] >= m: return False, f"over the cap: working {r['n']}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
     return True, ""
 
