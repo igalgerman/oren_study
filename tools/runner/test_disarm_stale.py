@@ -38,7 +38,8 @@ R.REVIEW_OK = lambda *a, **k: True
 R.AUTO_OK = lambda *a, **k: False
 MG.merge_where = lambda: "actions"
 alarms = []
-MG.alarm = lambda text: alarms.append(text)
+_real_alarm = MG.alarm
+MG.alarm = lambda text, *a, **k: alarms.append(text)
 disarms = lambda: [a for a in calls if "--disable-auto" in a]
 def go(p, argv):
     PR.clear(); PR.update(p); calls.clear(); alarms.clear(); return MG.main(list(argv))
@@ -94,8 +95,8 @@ R.gh = fake_gh
 from pathlib import Path as _P
 wf = _P(__file__).resolve().parents[2] / ".github" / "workflows"
 m = (wf / "merge.yml").read_text(); d = (wf / "disarm-stale.yml").read_text()
-step = m.split("Disarm armed auto-merge whose head the guard refuses (any merge_where)")[1].split("      - id: app")[0]
-assert "merge.py --sweep" in step and "if:" not in step and "github.token" in step, "the sweep step must not be gated on merge_where=actions"
+step = m.split("Disarm armed auto-merge whose head the guard refuses (any merge_where)")[1].split("      - name: Merge what is ready")[0]
+assert "merge.py --sweep" in step and "if:" not in step and "github.token" in step and "steps.app.outputs.token" in step, "the sweep step must not be gated on merge_where=actions"
 assert "pull-requests: write" in m.split("needs: merged-tools")[1].split("steps:")[0]
 assert "pull_request_target" in d and "synchronize" in d and "--disable-auto" in d and "actions/checkout" not in d and "pull-requests: write" in d, "head move disarms at once, base code only"
 MG.merge_where = lambda: "pc"
@@ -103,5 +104,17 @@ PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear(); rc, text = out
 # #3093: in the workflow a failed disarm is an alarm to the orchestrator (+ ::warning::), never a red merge run (the watchdog would open a main-red P0 with no broken code)
 FAIL[0] = True; alarms.clear(); rc, text = out(["--sweep"]); assert rc == 0 and alarms and "::warning::" in text and "ALARM" in text, (rc, text); FAIL[0] = False
 FAIL[0] = True; alarms.clear(); PR.clear(); PR.update(pj(head=H2, verdict=False)); rc, text = out(["--all"]); assert rc == 0 and alarms, (rc, text); FAIL[0] = False
+# #3093: in CI (no hc, no runner state) the REAL alarm is a PR comment through the REST api, once per text; no stub of alarms here
+MG.alarm = _real_alarm; os.environ["GITHUB_ACTIONS"] = "true"; posted = []
+def ci_gh(*a, **k):
+    if a[:1] == ("api",):
+        if "POST" in a: posted.append(a); return 0, ""
+        return 0, "\n".join(x[-1] for x in posted)
+    return fake_gh(*a, **k)
+R.gh = ci_gh
+FAIL[0] = True; PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear()
+rc, text = out(["--sweep"]); assert rc == 0 and len(posted) == 1 and "issues/7/comments" in posted[0][-3] and "body=ALARM AUTO-MERGE-DISARM" in posted[0][-1] and "could NOT be disarmed" in posted[0][-1], (rc, posted)
+out(["--sweep"]); assert len(posted) == 1, "the same alarm is posted once"
+FAIL[0] = False; del os.environ["GITHUB_ACTIONS"]; R.gh = fake_gh
 assert '"$rc" = 3' in m and "::warning::disarm failed" in m, "#3093: rc 3 (failed disarm) is a warning in the merge step, not a red run"
 print("OK test_disarm_stale workflows")
