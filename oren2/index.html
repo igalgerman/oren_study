@@ -3430,6 +3430,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .dmore{font-size:18px;font-weight:800;padding:8px 18px;background:rgba(255,255,255,.85);box-shadow:0 4px 0 rgba(0,0,0,.18)}
 .dall{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;width:min(960px,100%)}
 .dall .dcard{width:auto;min-height:150px}
+@media (min-width:761px){.dall{grid-template-columns:repeat(3,1fr)}}/* #3113 desktop 1366: six tiles are 3x2, not 5+1 */
 @media (max-width:760px){.dcard{width:calc((100vw - 48px)/3);min-height:132px;padding:10px 4px;gap:6px}.dcard .dic{height:48px}.dcard .dic svg{width:44px;height:44px}.dcard .dic>span{font-size:40px}
   .dcard b{font-size:15px}.dmore{font-size:16px}.dall{grid-template-columns:repeat(3,1fr);gap:8px}.dall .dcard{width:auto;min-height:118px}}
 /* ---- #678 #1019 two big pictures ---- */
