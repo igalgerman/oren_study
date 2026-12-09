@@ -476,20 +476,22 @@ def pr_for(n, run=sh, state="open", repo=None, merged_since=None):
     num, br, _ = pr_where(n, run, state, repo, merged_since)
     return (num, br) if num else (None, None)
 
-def answer_after_question(comments):
+def answer_after_question(comments, n=None):
     """Pure (#135): the owner's answer to the last QUESTION: line in the issue comments ('' = none yet).
     Answer = the owner_q answer records after that question (#608: qwin.answer writes them; free comments never count).
-    A later RESULT/QUESTION line, or a `Runner: started` (a resumed run used it), means nothing waits."""
+    A later RESULT/QUESTION line, or a `Runner: started` (a resumed run used it), means nothing waits.
+    #3054: with the issue number n, only a record carrying the key of THIS question (owner_q.key_of, as the park posts it) counts, like owner_q.gate."""
     import owner_q                                   # lazy: owner_q imports runner, which imports this module
     comments = trust.only(comments)                  # #800: QUESTION lines from trusted authors only; answer records from the App bot only
     bodies = [((c.get("body") or "").strip(), trust.answer_ok(c)) for c in comments]
     q = max((i for i, (b, _) in enumerate(bodies) if (m := MARK.search(b)) and m[0].strip().startswith("QUESTION:")), default=-1)
     if q < 0: return ""
     out = []
+    want = owner_q.key_of(f"remote-{n}", MARK.search(bodies[q][0])[0].strip()) if n else None
     for b, bot in bodies[q + 1:]:
         if MARK.search(b) or b.startswith(STARTED): return ""
         a = owner_q.record_answer(b) if bot else None                 # #608: only the owner_q answer record is the owner; any other comment
-        if a: out.append(a[1])                       # from the shared account (orchestrator, bots, sessions) is no answer
+        if a and (want is None or a[0] == want): out.append(a[1])                       # from the shared account (orchestrator, bots, sessions) is no answer
     return "\n".join(out)
 
 VERDICT = re.compile(r"^\s*VERDICT:.*", re.M)
