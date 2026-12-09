@@ -42,8 +42,7 @@ const { chromium } = require('playwright'); const sleep = L.sleep;
           await p.locator('#ov .shundo').first().click(); await sleep(250);
           const afterUndo = { g: await gems(), x: (await shipX()).length };
           res.push((afterUndo.g === G0 && afterUndo.x === 0 ? 'PASS ' : 'FAIL ') + tag + ': ship undo returns the exact amount — ' + JSON.stringify(afterUndo));
-          await p.locator('#ov .shpick .bigbtn').first().click(); await sleep(250);
-          res.push((await p.locator('#ov .shundo').count() === 0 && await gems() === G0 - cost ? 'PASS ' : 'FAIL ') + tag + ': the undo is once only (the second buy is final)');
+          res.push((await p.evaluate(() => document.querySelector('#ov').hidden || !document.querySelector('#ov .shpick')) && await gems() === G0 ? 'PASS ' : 'FAIL ') + tag + ': after the undo the card closes and the gems stay with the kid (no forced second buy)');
         }
       }
       // use 2: the build. A placed block spends its gems; tapping it takes it away and the exact gems come back
