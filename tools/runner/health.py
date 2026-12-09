@@ -736,7 +736,7 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         st["ready_free"] = {str(k): v for k, v in rf.items() if k in rdy}
         ctx["ready_free"] = {k: v for k, v in rf.items() if k in rdy}
         rfs = {int(k): v for k, v in (st.get("ready_free_seen") or {}).items()}      # #3161: kept 3 days so F4 still knows it after the issue starts
-        for n in ctx["ready_free"]: rfs.setdefault(n, rf[n])
+        for n in ctx["ready_free"]: rfs[n] = rf[n]      # follows the restarted F1 clock while ready; last value stays after the start
         st["ready_free_seen"] = {str(k): v for k, v in rfs.items() if now - v < 3 * DAY}
         ctx["ready_free_seen"] = {k: v for k, v in rfs.items() if now - v < 3 * DAY}
         blk = {i["number"] for i in (ctx.get("cache") or {}).get("open") or [] if "blocked" in labels(i) and "ready-for-human" not in labels(i)}
