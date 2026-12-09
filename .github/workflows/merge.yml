@@ -102,7 +102,7 @@ jobs:
           echo "merge_where=$w"
           [ "$w" = actions ] && echo "actions=true" >> "$GITHUB_OUTPUT" || echo "actions=false" >> "$GITHUB_OUTPUT"
       - name: Disarm armed auto-merge whose head the guard refuses (any merge_where)
-        # #2972: runs in pc mode too (the 'Merge what is ready' step does not): an arming made for an older head must not merge a head that moved. Fails the run when a disarm fails.
+        # #2972: runs in pc mode too (the 'Merge what is ready' step does not): an arming made for an older head must not merge a head that moved. #3093: a failed disarm raises the orchestrator alarm and prints ::warning::; the run stays green (a red run made the watchdog open a main-red P0 with no broken code). #3116: the job's own token (contents + pull-requests: write), no secret.
         env:
           GH_TOKEN: ${{ github.token }}
           RUNNER_RUNS: ${{ runner.temp }}/runs
@@ -137,6 +137,7 @@ jobs:
             n=2; [ "$1" = --all ] && n=1
             rc=0; python3 tools/runner/merge.py "${@:1:$n}" || rc=$?
             if [ "$rc" = 1 ]; then echo "::notice::not merged yet (${*:1:$n}): see the REFUSED line above"
+            elif [ "$rc" = 3 ]; then echo "::warning::disarm failed (${*:1:$n}): alarm raised to the orchestrator (#3093), run stays green"   # exit 3 only comes from a failed disarm (merge.refuse); merge.py also posts the alarm as a PR comment
             elif [ "$rc" != 0 ]; then echo "::error::merge.py ${*:1:$n} failed (exit $rc)"; fail=1; fi
             shift $n
           done

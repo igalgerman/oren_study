@@ -22,7 +22,7 @@ def pr(num, n=None, ago=45, verdict="VERDICT: PASS", test=None, level="T0", gree
     return {"number": num, "headRefName": f"lane/{n or num}", "headRefOid": head, "isDraft": draft, "mergeable": mergeable,
             "autoMergeRequest": {"mergeMethod": "SQUASH"} if auto else None, "labels": [{"name": l} for l in labels],
             "statusCheckRollup": [{"conclusion": "SUCCESS" if green else "FAILURE", "status": "COMPLETED"}],
-            "commits": [{"committedDate": iso(120)}], "comments": cs, "files": [{"path": f} for f in files], "body": "", "updatedAt": iso(ago), "title": f"Fix thing {num}"}
+            "commits": [{"committedDate": iso(120)}], "comments": cs, "files": [{"path": f} for f in files], "body": f"Fixes #{n or num}", "updatedAt": iso(ago), "title": f"Fix thing {num}"}
 
 def ids(rows): return [(r["pr"], r["held"]) for r in rows]
 
@@ -66,7 +66,7 @@ def run_tick(prs, merge_rc=None, issues=(), state=None):
         return (merge_rc or {}).get(int(pr_), (0, f"PR #{pr_}: merged"))
     path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
     if state is None and path.exists(): path.unlink()
-    acts = MG.tick(gh, merge, lambda *a, **k: alarms.append(a), path, now=NOW)
+    acts = MG.tick(gh, merge, lambda *a, **k: alarms.append(a), path, now=NOW, card=lambda r: "", gate=lambda r: "closed")
     return acts, calls, alarms, path
 
 acts, calls, alarms, path = run_tick([pr(1, ago=90), pr(2, ago=40, labels=["P0"])])

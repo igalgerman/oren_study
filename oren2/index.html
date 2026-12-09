@@ -1634,7 +1634,9 @@ function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=docum
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
-const FAMILY='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
+/* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
+   The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */
+const FAMILY=(()=>{try{const h=location.hostname,t=localStorage.getItem('oren4-testsave');if(/^[a-f0-9]{32}$/.test(t||'')&&(h==='localhost'||h==='127.0.0.1'||/^pr-\d+\.oren-game\.pages\.dev$/.test(h)))return t;}catch(e){}return 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';})();
 /* #1614 family devices: the site says whether this device is connected (x-fam-dev) and refuses the family save to a device that is not
    connected once the parent switched that on (401). Then this device keeps playing from its own copy, quietly: no retries, no problem
    record, nothing on the kid's screens; the parent panel says so (OREN.famNeed). Sync starts again when the page is shown again. */
@@ -1647,7 +1649,7 @@ function famNeed(){FAM.need=1;if(famNeed.on)return;famNeed.on=1;document.addEven
 const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
-function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {
   get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
@@ -4812,6 +4814,7 @@ svg.tl{width:60px;height:60px;display:block}
 .pizza .pzpizza{width:100%;height:auto;display:block}
 .pizza .pzw{transition:opacity .25s}
 .pizza .pzw.gone{opacity:.08}
+.pizza .pzpizzabox.empty .pzbase{opacity:.12}
 .pizza .pzfriends{flex:1 1 0;min-width:0;display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .pizza .pzfriend{display:flex;flex-direction:column;align-items:center;width:58px}
 .pizza .pzface{width:36px;height:36px;display:block}
@@ -15257,7 +15260,8 @@ const INTRO='הַמְּבַלְבֵּל לָקַח חֲלָקִים מֵהַסְ
 const PAY='שַׁלֵּם בְּמַטְבְּעוֹת, וְאַחַר כָּךְ בְּדֹק.';
 const LESS='עוֹד לֹא מַסְפִּיק. נְנַסֶּה שׁוּב!',MORE='זֶה יוֹתֵר מִדַּי. נְנַסֶּה שׁוּב!';
 const DONE='הַסְּפִינָה שְׁלֵמָה שׁוּב! קָנִינוּ אֶת הַכֹּל.',TITLE='הַחֲנוּת בַּנָּמָל',BTN='בְּדֹק';
-const HELP='עֶזְרָה',HELPSAY='הִנֵּה הַמַּטְבְּעוֹת. עַכְשָׁו בְּדֹק.';
+const HC='חַשֵּׁב אֵילוּ מַטְבְּעוֹת מַסְפִּיקִים לַמְּחִיר. הַתְחֵל מֵהַגָּדוֹל.',HN='שִׂים מַטְבֵּעַ גָּדוֹל, וְאָז קְטַנִּים, עַד שֶׁהַסְּכוּם שָׁוֶה לַמְּחִיר.',HELPSAY='הִנֵּה הַמַּטְבְּעוֹת. עַכְשָׁו בְּדֹק.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const priceSay=p=>p===2?'הַמְּחִיר שְׁנֵי שְׁקָלִים.':'הַמְּחִיר '+p+' שְׁקָלִים.';/* #2969 the voice says "שְׁנֵי", not "2 שְׁקָלִים" */
 const lo=RANGE[0][0],hi=RANGE[RANGE.length-1][1];
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
@@ -15278,20 +15282,21 @@ function run(back){const LN=window.LEARN;let lv=1;
   const prices=pricesFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now();
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','shop');s.appendChild(wrap);
-  wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button><button class="bigbtn sm shhelp" hidden>${HELP}</button>`;
-  const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck'),hlp=wrap.querySelector('.shhelp');
+  wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button>`;
+  const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck');
   const inPath=!!(window.FRIEND&&window.FRIEND.inStep&&window.FRIEND.inStep());/* #2969 the day path told its own opening line: no second Mixer story */
-  let misses=0;
+  let misses=0,HB=null;
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
     if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */
-    if(sum!==p){misses++;if(misses>=2)hlp.hidden=false;if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
+    if(sum!==p){misses++;if(misses>=2&&HB&&HB.offer)HB.offer();if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=sum<p?LESS:MORE;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;coins.dataset.lock=1;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
@@ -15303,12 +15308,11 @@ function run(back){const LN=window.LEARN;let lv=1;
     if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}res=T.settleAct(ID,err,N);O.persist();}/* #2969 the mission counts at the last right answer, even if he leaves before the card */
     say.textContent=it.ok;O.say(T.spk(it.ok));
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2200));};
-  hlp.onclick=()=>{if(lock||!wrap.isConnected)return;O.coinPut(coins,O.COIN.make(prices[i]));say.textContent=HELPSAY;O.say(T.spk(HELPSAY));hlp.hidden=true;};/* #2969 after 2 misses: the right coins on the tray */
   show(true);}
 const act={id:ID,name:'הַחֲנוּת בַּנָּמָל',icon:()=>'<span style="font-size:34px">⚓</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,PAY,HELP,HELPSAY,LESS,MORE,DONE,TITLE,BTN,...ITEMS.flatMap(it=>[it.say,it.ok]),...Array.from({length:hi-lo+1},(_,k)=>priceSay(lo+k))];
+const says=()=>[INTRO,PAY,HC,HN,HELPSAY,LESS,MORE,DONE,TITLE,BTN,...ITEMS.flatMap(it=>[it.say,it.ok]),...Array.from({length:hi-lo+1},(_,k)=>priceSay(lo+k))];
 T.addSay&&T.addSay(says());
 window.SHOP={says,range,ITEMS,RANGE};
 })();
@@ -15332,6 +15336,8 @@ const ORD=[
 const INTRO='הַמְּבַלְבֵּל שָׁבַר אֶת הַגְּשָׁרִים! בּוֹא נָמֹד כָּל רֶוַח וְנִבְנֶה גֶּשֶׁר.';
 const HOW='סְפֹר אֶת הַמִּשְׁבְּצוֹת, בְּחַר מִסְפָּר, וְאַחַר כָּךְ בְּדֹק.';
 const SHORT='הַגֶּשֶׁר קָצָר מִדַּי. נְנַסֶּה שׁוּב!',LONG='הַגֶּשֶׁר אָרֹךְ מִדַּי. נְנַסֶּה שׁוּב!';
+const HC='סְפֹר אֶת הָרִבּוּעִים בָּרֶוַח, אֶחָד אֶחָד.',HN='כָּל רִבּוּעַ חֲמִישִׁי מְסֻמָּן. סְפֹר בַּחֲמִישִׁיּוֹת.';/* #3157 the help ladder */
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const OK='בָּנִינוּ גֶּשֶׁר! עָבַרְנוּ לַצַּד הַשֵּׁנִי.';
 const DONE='כָּל הַגְּשָׁרִים בְּנוּיִים! הִגַּעְנוּ לַמִּגְדָּל.',TITLE='הַגְּשָׁרִים הַשְּׁבוּרִים',BTN='בְּדֹק';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
@@ -15342,7 +15348,7 @@ const HERO='<svg class="brhero" viewBox="0 0 40 56" aria-hidden="true"><circle c
 const markSVG=f=>`<svg class="brmark${f?' full':''}" viewBox="0 0 40 24" aria-hidden="true"><path d="M2 18H38" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round"/><path d="M6 18C10 4 30 4 34 18" fill="none" stroke="#8a5a2b" stroke-width="3" stroke-linecap="round" class="bra"/><path d="M8 18V22M16 18V22M24 18V22M32 18V22" stroke="#8a5a2b" stroke-width="2" class="brp"/></svg>`;
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
-  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0;
+  const widths=widthsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,HB=null;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','bridge');s.appendChild(wrap);
   wrap.innerHTML=`<div class="brroad">${[0,1,2].map(()=>markSVG(0)).join('')}</div>`+
@@ -15354,14 +15360,15 @@ function run(back){const LN=window.LEARN;let lv=1;
   const show=first=>{const w=widths[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(widths[i]),{m:ID,lv});setVal(0);
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
-    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
     if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
-      O.sfx.no();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
+      O.sfx.no();if(HB&&HB.offer&&++misses>=2)HB.offer();const m=val<w?SHORT:LONG;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
@@ -15374,7 +15381,7 @@ function run(back){const LN=window.LEARN;let lv=1;
 const act={id:ID,name:'הַגְּשָׁרִים הַשְּׁבוּרִים',icon:()=>'<span style="font-size:34px">🌉</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
+const says=()=>[HC,HN,INTRO,HOW,SHORT,LONG,OK,DONE,TITLE,BTN,...ORD.map(o=>o.say)];
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.BRIDGE={says,range,RANGE};
 })();
@@ -15397,6 +15404,8 @@ const ASK='כַּמָּה פְּרוּסוֹת מַגִּיעוֹת לְכָל �
 const LEFT='נִשְׁאֲרוּ פְּרוּסוֹת. נְנַסֶּה שׁוּב!',SHORT='אֵין מַסְפִּיק פְּרוּסוֹת. נְנַסֶּה שׁוּב!';
 const OK='כֻּלָּם קִבְּלוּ בְּשָׁוֶה וּשְׂמֵחִים!';
 const DONE='כָּל הַחֲבֵרִים אָכְלוּ וּשְׂמֵחִים! הַמְּסִבָּה הִתְחִילָה.',TITLE='מְסִבַּת פִּיצָה',BTN='בְּדֹק';
+const HC='תֵּן פְּרוּסָה אַחַת לְכָל חָבֵר, וְעוֹד פַּעַם, וְעוֹד פַּעַם.',HN='סְפֹר כַּמָּה פְּרוּסוֹת יֵשׁ בַּפִּיצָה, וְחַלֵּק לַחֲבֵרִים בְּשָׁוֶה.';/* #3157 the help ladder: clue, narrow, answer */
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);/* #3157 pregen makes the friend's hint lines */
 const sayT=t=>'בַּפִּיצָה יֵשׁ '+t+' פְּרוּסוֹת.',sayF=f=>'וְיֵשׁ '+f+' חֲבֵרִים.';
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
 const FMAX=Math.max(...RANGE.map(r=>r.f[1])),EMAX=Math.max(...RANGE.map(r=>r.e[1]));
@@ -15410,13 +15419,13 @@ const pairsFor=lv=>{const r=range(lv),out=[],key=p=>p.f+'x'+p.e;
 const wedge=(k,t)=>{const a0=-Math.PI/2+k*2*Math.PI/t,a1=-Math.PI/2+(k+1)*2*Math.PI/t,R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Math.sin(a)).toFixed(1),am=(a0+a1)/2;
   const px=(50+R*.62*Math.cos(am)).toFixed(1),py=(50+R*.62*Math.sin(am)).toFixed(1);
   return `<g class="pzw" data-k="${k}"><path d="M50 50L${P(a0)}A${R} ${R} 0 ${t===1?1:0} 1 ${P(a1)}Z" fill="#f5c451" stroke="#c0702a" stroke-width="${t>12?1.2:2}" stroke-linejoin="round"/><circle cx="${px}" cy="${py}" r="${t>12?2.6:4}" fill="#d9443a"/></g>`;};
-const pizzaSVG=t=>`<svg class="pzpizza" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" fill="#d98a3a"/>${Array.from({length:t},(_,k)=>wedge(k,t)).join('')}</svg>`;
+const pizzaSVG=t=>`<svg class="pzpizza" viewBox="0 0 100 100" aria-hidden="true"><circle class="pzbase" cx="50" cy="50" r="49" fill="#d98a3a"/>${Array.from({length:t},(_,k)=>wedge(k,t)).join('')}</svg>`;
 const HUES=['#ffd9b0','#f6c79a','#ffe0c2','#e8b98a','#f9d5b4','#edc096'];
 const faceSVG=i=>`<svg class="pzface" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="${HUES[i%HUES.length]}" stroke="#a8743c" stroke-width="2"/><circle cx="14" cy="17" r="2" fill="#333"/><circle cx="26" cy="17" r="2" fill="#333"/><path class="m1" d="M14 27H26" stroke="#7a4a2a" stroke-width="2.4" stroke-linecap="round"/><path class="m2" d="M12 24C15 33 25 33 28 24Z" fill="#fff" stroke="#7a4a2a" stroke-width="2" stroke-linejoin="round"/></svg>`;
 const miniSVG='<svg class="pzmini" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18L2 4C7 1 13 1 18 4Z" fill="#f5c451" stroke="#c0702a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="8" r="2" fill="#d9443a"/></svg>';
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,RANGE.length);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
-  const pairs=pairsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now(),val=0,joined=0;
+  let HB=null;const pairs=pairsFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,joined=0;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','pizza');s.appendChild(wrap);
   wrap.innerHTML=`<div class="pzparty"></div><div class="pztable"><div class="pzpizzabox"></div><div class="pzfriends"></div></div>`+
@@ -15426,20 +15435,22 @@ function run(back){const LN=window.LEARN;let lv=1;
   /* the plates show what each friend has been given; the pizza loses exactly that many slices */
   const paint=()=>{const {f}=cur(),t=total(),taken=Math.min(t,val*f);
     pbox.querySelectorAll('.pzw').forEach((w,k)=>w.classList.toggle('gone',k<taken));
+    pbox.classList.toggle('empty',taken>=t);/* #3157: nothing left = an empty tray, not a whole pizza */
     fr.querySelectorAll('.pzplate').forEach(p=>{p.innerHTML=miniSVG.repeat(Math.min(val,MAXV));});};
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;paint();};
   const hook=()=>{window.__pizza={friends:cur().f,each:cur().e,total:total(),round:i,level:lv,pairs:pairs.map(p=>({f:p.f,e:p.e}))};};
-  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
+  const show=first=>{const {f}=cur(),t=total();lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(cur().f+"x"+cur().e),{m:ID,lv});
     pbox.innerHTML=pizzaSVG(t);
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
-    setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
     if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
-      O.sfx.no();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
+      O.sfx.no();if(HB&&HB.offer&&++misses>=2)HB.offer();const m=val*f<total()?LEFT:SHORT;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(x){}
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
@@ -15453,7 +15464,7 @@ function run(back){const LN=window.LEARN;let lv=1;
 const act={id:ID,name:'מְסִבַּת פִּיצָה',icon:()=>'<span style="font-size:34px">🍕</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,ASK,HOW,LEFT,SHORT,OK,DONE,TITLE,BTN,...Array.from({length:THI-TLO+1},(_,k)=>sayT(TLO+k)),...Array.from({length:FMAX-1},(_,k)=>sayF(2+k))];
+const says=()=>[HC,HN,INTRO,ASK,HOW,LEFT,SHORT,OK,DONE,TITLE,BTN,...Array.from({length:THI-TLO+1},(_,k)=>sayT(TLO+k)),...Array.from({length:FMAX-1},(_,k)=>sayF(2+k))];
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.PIZZA={says,range,RANGE};
 })();
@@ -16504,7 +16515,7 @@ function didSec(box,d,sec){const rows=DL.rows(d);const sty=d===today()&&window.S
   rows.forEach(e=>{const w=h('div','',DL.rowHTML(e));const r=w.firstChild;L.appendChild(r);const x=e[7]||{};
     if(d===today()&&e[6]==='p'&&x.pc&&(x.k==='now'||e[1]==='newday'))r.querySelector('.pc').insertAdjacentHTML('beforeend',' · <b class="pdheard">נועם שמע ✓</b>');   /* #617 */
     if(d===today()&&e[6]==='p'&&x.pc&&x.k!=='now'&&x.k!=='new'&&e[0]>=lastReal&&!cmds().some(c=>c.k==='undo'&&c.a===x.pc)){const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(x.pc);P.refresh();};r.appendChild(b);}});
-  pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);L.appendChild(r);});}
+  pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));if(c.k!=='now'){/* #3157: a waiting skip keeps only the chip in the now row */const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);}L.appendChild(r);});}
 /* #1729 the typing level he played that day and its accuracy (no play numbers beyond the level and the accuracy shown to the parent) */
 function typSec(box,d,sec){const ty=(T.S().typ||{}).days||{},x=ty[d];if(!x)return;sec(box,'הקלדה',`<div class="prow"><span class="pn">שלב ${x.l} מתוך ${T.TYPE.COURSE.length}</span><span class="pc">דיוק ${x.a}%</span></div>`);}
 /* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */
