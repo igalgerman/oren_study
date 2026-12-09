@@ -386,5 +386,8 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   const fit = await p.evaluate(() => { const c = document.querySelector('.hlock .card').getBoundingClientRect(); return { w: c.width, r: c.right, l: c.left, b: c.bottom, iw: innerWidth, ih: innerHeight, sw: document.documentElement.scrollWidth }; });
   ok('the screen fits the window', fit.l >= 0 && fit.r <= fit.iw && fit.b <= fit.ih && fit.sw <= fit.iw, JSON.stringify(fit));
   ok('no page errors', !errs.length, errs.join(' | '));
+  // #3166 the world screen is a menu: a meal that just became due shows at once there (not only after 5 min)
+  await setClock('2026-11-25T13:02:00'); await p.evaluate(() => { document.querySelectorAll('.hlock').forEach(e => e.remove()); window.HEALTH.setCfg('off', {}); window.HEALTH.setCfg('meals', { l: '13:00' }); window.HEALTH.onActivityEnd('read', 'x');/* a fresh activity end: not "at a level end" yet */ delete window.HEALTH.day().meals.l; const O = window.OREN, W = window.__oren4.WORLDS[0]; O.save.story[W.id + '-in'] = 1; O.showWorld(W); }); await setClock('2026-11-25T13:02:00'); await sleep(200); await p.evaluate(() => window.HEALTH.check()); await sleep(300); await sleep(200); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
+  { const l = await lock(); ok('#3166 a due meal shows at once on the world screen', l && /hmeal/.test(l.cls), JSON.stringify(l)); }
   await b.close(); L.finish('health-' + L.variant, res);
 })().catch(e => { console.error(e); L.finish('health', res.concat(['FAIL crashed: ' + e.message])); });
