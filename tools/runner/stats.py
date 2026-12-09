@@ -183,14 +183,17 @@ def models_line(data, now=None, seen=None):
     and a finding already in `seen` (a set the caller keeps between nights) is not reported again."""
     w = recent(data, now); u, o = models_lists(w)
     head = f"MODELS: {len(w)} issues, UNDER {len(u)}, OVER {len(o)} in the last {HIT_DAYS} days"
-    rows = table_rows(); out = []
-    for (m, e), c in sorted(hits_by_type(data, now).items()):
-        key = f"{m}/{e}/{c}"
-        if c < 3 or (seen is not None and key in seen): continue
+    rows = table_rows(); out = []; held = []
+    hot = {f"{m}/{e}": c for (m, e), c in hits_by_type(data, now).items() if c >= 3}
+    if seen is not None: seen.intersection_update(hot)      # cooled down below 3 hits: a later finding is reported again
+    for key, c in sorted(hot.items()):
+        if seen is not None and key in seen: held.append(key); continue
+        m, e = key.split("/")
         names = [r[0].split(" (")[0][:40] for r in rows if r[1] == m and r[2] == e] or ["no row with this model/effort: add one"]
-        out.append(f"{m}/{e} {c} hits: row {' | '.join(names)}")
+        out.append(f"{key} {c} hits: row {' | '.join(names)}")
         if seen is not None: seen.add(key)
-    return head + (f"; inbox: change one row of docs/agents/models.md: {'; '.join(out)}" if out else "; no row to change")
+    if out: return head + f"; inbox: change one row of docs/agents/models.md: {'; '.join(out)}"
+    return head + (f"; already sent to inbox: {', '.join(held)}" if held else "; no row to change")
 
 def models_report(events, labels=None, now=None):
     d = models_data(events, labels, now); u, o = models_lists(d)

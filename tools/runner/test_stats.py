@@ -33,11 +33,14 @@ l = S.models_line(S.models_data(E2, {}, NOW), 3 * D)
 assert "pack" not in l and "Tricky bug" in l and "opus/high" in l and "inbox" in l and "3 hits" in l, l
 assert "UNDER 3, OVER 2 in the last 7 days" in l, l      # same period as the finding
 assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), NOW)
-assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), NOW)
 # once: the same finding is not repeated the next night
 seen = set()
 assert "inbox" in S.models_line(S.models_data(E2, {}, NOW), 3 * D, seen)
-assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), 3 * D, seen)
+assert "already sent to inbox: opus/high" in S.models_line(S.models_data(E2, {}, NOW), 3 * D, seen)
+E3 = E2 + [ev(9, "start", 100, model="opus", effort="high"), ev(9, "fix_done", 150), ev(9, "fix_done", 160), ev(9, "merged", 300)]
+assert "sent to inbox" in S.models_line(S.models_data(E3, {}, NOW), 3 * D, seen) and "inbox: change" not in S.models_line(S.models_data(E3, {}, NOW), 3 * D, seen)   # growing count: not re-sent
+assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), 30 * D, seen) and not seen                                  # cooled down: key removed
+assert "inbox: change" in S.models_line(S.models_data(E2, {}, NOW), 3 * D, seen)                                                  # returns: reported again
 assert S.models_report([]).startswith("no runs yet")
 print("test_stats ok")
 

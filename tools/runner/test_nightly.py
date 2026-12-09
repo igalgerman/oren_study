@@ -310,3 +310,18 @@ assert N.adoption_line(_ad) == "RETRO-ADOPTION: 2 of 3 filed, 1 merged", N.adopt
 assert N.adoption_line([]) == "RETRO-ADOPTION: no recommendations yesterday"
 print("ok #2483 retro")
 print("ok #1910 merged list")
+
+# #3068: models_line_now keeps the findings it sent in models_seen.json: written once, a broken file counts as empty
+import stats as _S
+_t = time.time() - 600
+def _ev(n, e, dt, **x): return {"ts": _t + dt, "issue": n, "lane": "core", "event": e, **x}
+_evs = [x for n in (1, 2, 3) for x in (_ev(n, "start", 0, model="opus", effort="high"), _ev(n, "fix_done", 10), _ev(n, "fix_done", 20), _ev(n, "merged", 30))]
+(R.RUNS / "stats.jsonl").write_text("\n".join(json.dumps(x) for x in _evs) + "\n")
+_f = R.RUNS / "models_seen.json"
+_f.write_text("{not json")
+_l1 = N.models_line_now(time.time())
+assert "inbox: change one row" in _l1 and "opus/high 3 hits" in _l1, _l1
+assert json.loads(_f.read_text()) == ["opus/high"]                      # broken file = empty; finding recorded
+_l2 = N.models_line_now(time.time())
+assert "already sent to inbox: opus/high" in _l2 and "inbox: change" not in _l2, _l2     # second night: not repeated
+print("ok #3068 models seen file")

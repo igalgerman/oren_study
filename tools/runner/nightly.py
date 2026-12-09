@@ -115,9 +115,9 @@ def models_line_now(now=None):
         f = R.RUNS / "models_seen.json"   # #3068: a finding goes to the inbox once, not every night
         try: seen = set(json.loads(f.read_text()))
         except Exception: seen = set()
-        n0 = len(seen)
+        old = set(seen)
         line = stats.models_line(stats.models_data(stats.read_events(R.RUNS / "stats.jsonl"), stats.issue_labels(), now), now, seen)
-        if len(seen) != n0: f.write_text(json.dumps(sorted(seen)))
+        if seen != old: f.write_text(json.dumps(sorted(seen)))
         return line
     except Exception as e: return f"MODELS: unavailable ({e!r})"
 
