@@ -3,7 +3,7 @@
 The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
 the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
-import json
+import json, os
 from pathlib import Path
 
 UNDER_S = 600                     # N < M with ready work this long = warn
@@ -14,8 +14,9 @@ FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minu
 def pr_heads(prs):
     """#2711: {issue: head sha} of the open PRs (`prs` = the gh cache's PR list; issues named by Fixes/Closes in the body), one helper for startup and watchdog."""
     import re
+    if prs is None: return None          # #2977: the PR list was not read = unknown (fix_rounds then keeps counting by lock age)
     h = {}
-    for p in prs or []:
+    for p in prs:
         if p.get("state") == "OPEN" and p.get("headRefOid"):
             for n in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:\S*#)(\d+)", p.get("body") or ""): h[int(n)] = p["headRefOid"]
     return h
@@ -23,7 +24,9 @@ def pr_heads(prs):
 def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
     """#2668: issue numbers with a live cloud fix round (one .runs/fixlock/<n>-<head>.json younger than the lock limit; `runner.py --cloud-fix` has no in-progress label).
     #2711: a round is over, not a lane, when the PR head moved past the locked head (`heads` = {issue: current PR head sha}; an issue not in it = unknown = still counts)
-    (a `nohead` lock never counts as moved)."""
+    (a `nohead` lock never counts as moved).
+    #2977: with `heads` known (a dict, not None) an issue with NO open PR in it has a merged / closed PR: its round is over too (a leftover lock is no lane);
+    heads None = the PR list was not read = unknown = the lock age alone decides."""
     out = set()
     try:
         for f in (Path(runs) / "fixlock").glob("*.json"):
@@ -33,14 +36,31 @@ def fix_rounds(runs, now, limit_s=FIX_LOCK_S, heads=None):
             if now - at > limit_s: continue
             h = (heads or {}).get(n)
             key = f.stem.split("-", 1)[1]
+            if heads is not None and not h: continue                                  # #2977: no open PR left: the round is over
             if h and key != "nohead" and not h.startswith(key): continue          # head moved on: the round is over
             out.add(n)
     except OSError: pass
     return out
 
+def _nt(): return os.name == "nt"
+
+def run_alive(runs, n):
+    """#2977: True while the runner process of issue n is alive: it holds .runs/issue-<n>.lock (first line = its pid) for the whole run, review and fix rounds included.
+    Never raises; on Windows the pid is checked with tasklist through credit_jobs.pid_alive (never os.kill, never the lock age)."""
+    try:
+        pid = int((Path(runs) / f"issue-{n}.lock").read_text(encoding="utf-8").split("\n")[0].strip())
+    except (OSError, ValueError): return False
+    if _nt():
+        try: import credit_jobs; return bool(credit_jobs.pid_alive(pid))
+        except Exception: return False
+    try: os.kill(pid, 0); return True
+    except PermissionError: return True
+    except OSError: return False
+
 def finished(runs, n):
     """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
-    the lane is over, the label may lag behind (merged PR, runner waiting). Never raises."""
+    the lane is over, the label may lag behind (merged PR, runner waiting). #2977: but never while the run's process is alive (run_alive): between two stages
+    (review over, fix round not yet started) there is no stage file, yet the run still has a stage to run and keeps its lane. Never raises."""
     runs = Path(runs)
     try:
         if (runs / f"stage-{n}").read_text(encoding="utf-8").strip() in ("review", "fix"): return False
@@ -48,7 +68,7 @@ def finished(runs, n):
     try:
         res = [l.strip() for l in (runs / str(n) / "worker1.out").read_text(encoding="utf-8", errors="replace").splitlines() if l.strip().startswith("RESULT:")]
     except OSError: return False
-    return bool(res) and res[-1].startswith(("RESULT: DONE", "RESULT: STUCK"))
+    return bool(res) and res[-1].startswith(("RESULT: DONE", "RESULT: STUCK")) and not run_alive(runs, n)
 
 def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None):
     """-> sorted numbers of the lanes really working, by the runner's own rule (#2597 review): in-progress (local and cloud), not `manual`, not the canary
@@ -199,3 +219,24 @@ def fix_room(runs, n, now, labels, gv, express_label=("express", "P0")):
     m = allowed_of(gv or {})
     if r["n"] >= m: return False, f"over the cap: working {r['n']}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
     return True, ""
+
+def claim(runs, n, now):
+    """#2977: a fix round that was granted a lane writes itself into the one count at once (working.json), so the next waiter, which reads it before the watchdog's next
+    minute step, sees the lane taken. Never raises."""
+    r = read_working(runs, now)
+    if not r or n in r.get("labels", []): return
+    write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1)
+
+def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7200, log=None, ended=None):
+    """#2977: the fix round after a review FIX waits for a free lane (the run sits past review PASS = holds none, #2329; taking it back with no room check made
+    working 2, allowed 1). Polls fix_room (P0 / express and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
+    After max_wait_s it goes anyway (a lane never blocks the fix for ever); the wait is said once in the log."""
+    log = log or (lambda m: None); t0 = clock(); said = False
+    while True:
+        if ended and ended(): return False
+        ok, why = fix_room(runs, n, clock(), labels, gv)
+        if ok or clock() - t0 >= max_wait_s:
+            if not ok: log(f"#{n}: no lane free after {int((clock() - t0) / 60)} min: the fix round goes anyway (#2977)")
+            claim(runs, n, clock()); return True
+        if not said: log(f"#{n}: {why}"); said = True
+        sleep(poll_s)

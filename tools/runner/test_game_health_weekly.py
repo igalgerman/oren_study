@@ -24,7 +24,7 @@ m = re.search(r"^## Game health weekly.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
 assert m, "cloud-tasks.md has no section 'Game health weekly'"
 sec = m.group(1)
 for must in ("not a claude.ai scheduled task", "Opus", "effort high", "Sunday 20:30", "game-health-<date>", "private drop", "no github issue", "RESULT: GAME HEALTH",
-             "confirmed:", "dismissed:", "ids only", "never a number", "game_health/page.json", "tools/playlog.py", "Hebrew", "never edit", "Monday 12:00"):
+             "confirmed:", "dismissed:", "ids only", "never a number", "game_health/page.json", "tools/playlog.py", "Hebrew", "never edit", "Monday 12:00", "only a confirmed RED flag", "stays on the weekly page"):
     assert must.lower() in sec.lower(), f"prompt lacks: {must}"
 assert not re.search(r"\b[0-9a-f]{32}\b", sec), "a family id in the prompt"
 print("ok G12 prompt section")
@@ -80,6 +80,7 @@ deferred[0]()
 assert puts and puts[0][0] == "game-health-2026-12-06" and puts[0][1] == REPORT, puts
 assert st["done_slot"] == int(sun) and st["last_drop"] == sun + 120 and st["last_date"] == "2026-12-06", st
 assert len(tells) == 1 and "2026-W49" in tells[0] and "E1/sHome" in tells[0] and "page.json" not in tells[0], tells    # ids only go to the orchestrator
+assert "only a confirmed red flag" in tells[0].lower() and "a confirmed yellow one stays on the weekly page" in tells[0], tells   # #3077 note wording
 assert W.tick(sun + 120 + 60, st, alarm, tells.append) == "gate"
 assert W.tick(sun + 3 * 3600, st, alarm, tells.append, launch=deferred.append, ask=ask, put=put) == "ok" and len(deferred) == 1 and len(puts) == 1, "the slot is done: no second run"
 assert W.tick(mon_noon + 3600, st, alarm, tells.append, ask=ask, put=put) == "ok" and alarms == [], "the report came: no 'silent' alarm"
@@ -119,3 +120,39 @@ reg = (HERE / "reports.toml").read_text(encoding="utf-8")
 blk = reg.split("[report.game_health_weekly]")[1].split("[report.")[0]
 assert 'json_key = "last_drop"' in blk and not re.search(r"^pending\s*=", blk, re.M), "registry checks it now"
 print("ok G12 watchdog step + registry")
+
+# ---- #3076: no repeat run for a slot that has a report ----
+import json, random
+sun = il(2026, 12, 6, 20, 30)
+random.seed(3076)
+for _ in range(3000):                                   # every fractional `now` inside one slot gives the same whole second
+    n = sun + random.uniform(0, 7 * 86400 - 1)
+    assert W.slot_ts(n) == sun and W.slot_ts(n) == int(W.slot_ts(n)), (n, W.slot_ts(n))
+for _ in range(500):                                    # a finished slot is never due until the next slot, and the alarm stays quiet
+    n = sun + random.uniform(0, 7 * 86400 - 1)
+    assert not W.due(n, {"done_slot": int(sun), "tried": sun}), n
+    al = []; W.tick(n, {"done_slot": int(sun), "tried": sun}, lambda *a: al.append(a)); assert al == [], n
+assert W.due(sun + 7 * 86400 + 1, {"done_slot": int(sun), "tried": sun}), "the next slot is due"
+off = {"done_slot": int(sun) + 1, "tried": sun}         # one second off on disk still counts as done
+off2 = {"done_slot": int(sun) - 1, "tried": sun}
+for n in (sun + 5.3, sun + 3600.7, sun + 86400.2):
+    assert not W.due(n, off) and not W.due(n, off2)
+al = []; W.tick(il(2026, 12, 7, 13, 0), dict(off), lambda *a: al.append(a)); assert al == []
+assert W.due(sun + 60.5, {"tried": 0}), "a slot with no report still runs"
+# a restart (state reloaded from disk) at the start and at the end of a background run starts no repeat run
+import tempfile
+disk = Path(tempfile.mkdtemp()) / "s.json"; saves = []
+live = {}
+def save(): disk.write_text(json.dumps(live)); saves.append(json.loads(disk.read_text()))
+deferred = []; puts2 = []
+W.tick(sun + 100.4, live, lambda *a: None, launch=deferred.append, ask=lambda p: (True, "R"), put=lambda n, t: puts2.append(n) or 200, save=save)
+assert json.loads(disk.read_text()).get("tried") == sun + 100.4, "tried is on disk when the run is launched"
+assert W.tick(sun + 100.4 + 1800.3, json.loads(disk.read_text()), lambda *a: None, launch=deferred.append, ask=lambda p: (True, "R"), put=lambda n, t: puts2.append(n) or 200) == "ok" and len(deferred) == 1, "restart at the start: no repeat"
+deferred[0]()
+d = json.loads(disk.read_text())
+assert d["done_slot"] == int(sun) and d["last_drop"] == sun + 100.4 and d["running_at"] == 0, d      # on disk when the run ends
+assert W.tick(sun + 100.4 + 1800.3, d, lambda *a: None, launch=deferred.append, ask=lambda p: (True, "R"), put=lambda n, t: puts2.append(n) or 200) == "ok" and len(deferred) == 1 and len(puts2) == 1, "restart at the end: no repeat"
+# a failed run is still retried after 6 h
+f = {}; W.run_once(sun + 60, f, ask=lambda p: (False, "x"), put=put)
+assert not W.due(sun + 3 * 3600, f) and W.due(sun + 60 + 6 * 3600 + 1, f)
+print("ok #3076 no repeat runs: whole-second slot, off-by-one done_slot, state on disk at start and end")

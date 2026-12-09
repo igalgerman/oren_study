@@ -117,3 +117,32 @@ assert any(a[0] == "GAME-RETRO-ANSWERS" and "2 recommendation" in a[2] for a in 
 assert G.tick(t, {}, lambda p: 1 / 0, "o/r", lambda *a: None, put=lambda *a: 200, ask=lambda p: (True, "x")) == "error"
 assert "game_retro_tick" in (HERE / "watchdog.py").read_text(encoding="utf-8"), "a watchdog step runs it"
 print("ok idle alarm + tick")
+
+# ---- #3076: no repeat run for a slot that has a report ----
+import json, random, tempfile
+random.seed(3076)
+s0 = il(2026, 12, 5, 23, 30)
+for _ in range(3000):
+    n = s0 + random.uniform(0, 86400 - 1)
+    assert G.slot_ts(n) == s0 and G.slot_ts(n) == int(G.slot_ts(n)), (n, G.slot_ts(n))
+for _ in range(500):
+    n = s0 + random.uniform(0, 86400 - 1)
+    assert not G.due(n, {"done_slot": int(s0), "tried": s0}), n
+assert G.due(s0 + 86400 + 1, {"done_slot": int(s0), "tried": s0})
+for n in (s0 + 5.3, s0 + 3600.7):
+    assert not G.due(n, {"done_slot": int(s0) + 1, "tried": s0}) and not G.due(n, {"done_slot": int(s0) - 1, "tried": s0})
+assert G.due(s0 + 60.5, {"tried": 0}), "a slot with no report still runs"
+disk = Path(tempfile.mkdtemp()) / "s.json"; live = {}
+def save(): disk.write_text(json.dumps(live))
+deferred = []; puts2 = []; gh0 = lambda p: {"items": []}
+pt = lambda n, t: puts2.append(n) or 200
+G.tick(s0 + 100.4, live, gh0, "o/r", lambda *a: None, launch=deferred.append, ask=lambda p: (True, "R"), put=pt, save=save)
+assert json.loads(disk.read_text()).get("tried") == s0 + 100.4, "tried is on disk when the run is launched"
+assert G.tick(s0 + 1900.7, json.loads(disk.read_text()), gh0, "o/r", lambda *a: None, launch=deferred.append, ask=lambda p: (True, "R"), put=pt) == "ok" and len(deferred) == 1, "restart at the start: no repeat"
+deferred[0]()
+d = json.loads(disk.read_text())
+assert d["done_slot"] == int(s0) and d["last_drop"] == s0 + 100.4 and d["running_at"] == 0, d
+assert G.tick(s0 + 1900.7, d, gh0, "o/r", lambda *a: None, launch=deferred.append, ask=lambda p: (True, "R"), put=pt) == "ok" and len(deferred) == 1 and len(puts2) == 1, "restart at the end: no repeat"
+f = {}; G.run_once(s0 + 60, f, ask=lambda p: (False, "x"), put=pt)
+assert not G.due(s0 + 3 * 3600, f) and G.due(s0 + 60 + 6 * 3600 + 1, f)
+print("ok #3076 no repeat runs")

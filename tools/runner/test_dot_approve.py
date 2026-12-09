@@ -240,6 +240,28 @@ lines = [x for x in out.sent[n0:] if "DOT APPROVAL DOES NOT COUNT" in x[1]]; ass
 assert any(e["action"] == "dot_approve" and e["result"] == "refused" and "several options" in e["why"] for e in audit(H)) and br.approvals.s["q-multi-1"]["state"] == "waiting", "#2918 audited, the question stays open"
 br.handle(line(code_for(out, "answer q-multi-1 option 2: big"), "yes, answer q-multi-1 option 2: big", ts="9.2")); assert len(counted(out)) == 1, "#2918 the code route still counts"
 br, out, H = mkc(); assert br.approvals.expect("q-one-1", "A", kind="keep_question", action="start the small button"); br.handle(msg('ROY APPROVE q-one-1 "yes"')); assert len(counted(out)) == 1, "#2918 a one-option question still counts from a plain yes"
+# #3018 old records (no `options` key) and multi-choice questions registered without --option: a plain yes never counts
+def old_rec(br, key, kind="", codes=0):      # a record written before #2918: no "options" key (what a stored state file still holds)
+    rec = {"cls": "A", "state": "waiting", "card": None, "owner_ok": True, "dot_ok": False, "at": now[0], "quote": "", "ref": "", "kind": kind}
+    if codes: rec["codes"] = [{"h": f"{i:064d}", "action": f"answer {key} option {i}", "exp": now[0] + 1800, "used": False} for i in range(1, codes + 1)]
+    br.approvals.s[key] = rec
+def plain(br, key, ts="9.1"): br.handle(msg(f'ROY APPROVE {key} "yes"', ts=ts))
+for n in (2, 3):      # no options key and several codes
+    br, out, H = mkc(); old_rec(br, "q-old-multi", "keep_question", codes=n); plain(br, "q-old-multi")
+    assert not counted(out) and br.approvals.s["q-old-multi"]["state"] == "waiting", f"#3018 no options key and {n} codes: a plain yes does not count"
+    assert any(e["action"] == "dot_approve" and e["result"] == "refused" for e in audit(H)) and any("DOES NOT COUNT" in x[1] and "q-old-multi" in x[1] for x in out.sent), "#3018 audited, the inspector is told"
+br, out, H = mkc(); old_rec(br, "q-old-multi", "", codes=2); plain(br, "q-old-multi"); assert not counted(out), "#3018 no options key and 2 codes, any kind: refused"
+br, out, H = mkc(); old_rec(br, "q-old-one", "merge_ok", codes=1); plain(br, "q-old-one"); assert len(counted(out)) == 1, "#3018 an old single-action record (no key, one code) still counts"
+br, out, H = mkc(); old_rec(br, "q-old-none"); plain(br, "q-old-none"); assert len(counted(out)) == 1, "#3018 an old plain question (no key, no codes, not keep_question) still counts as today"
+br, out, H = mkc(); old_rec(br, "q-old-keep0", "keep_question"); plain(br, "q-old-keep0"); assert not counted(out), "#3018 a keep_question with no options key never counts a plain yes, codes never issued"
+br, out, H = mkc(); old_rec(br, "q-old-keep1", "keep_question", codes=1); plain(br, "q-old-keep1"); assert not counted(out), "#3018 a keep_question with no options key never counts a plain yes, even with one code"
+br, out, H = mkc(); old_rec(br, "q-old-closed", "keep_question", codes=2); assert br.approvals.close("q-old-closed"); plain(br, "q-old-closed"); assert not counted(out), "#3018 a closed old keep_question never counts"
+# a multi-choice question registered without --option (stored as an empty list, no action, no codes)
+br, out, H = mkc(); assert br.approvals.expect("q-nopt-1", "A", text="Which button?", kind="keep_question"); assert br.approvals.s["q-nopt-1"]["options"] == []; plain(br, "q-nopt-1")
+assert not counted(out) and br.approvals.s["q-nopt-1"]["state"] == "waiting", "#3018 a keep_question without --option (empty list) does not count a plain yes"
+br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-nopt-2", "cls": "A", "kind": "keep_question", "text": "t"}) == "queued"; plain(br, "q-nopt-2"); assert not counted(out), "#3018 same through the inspector op"
+br, out, H = mkc(); assert br.approvals.expect("q-nopt-3", "A", text="Which button?", kind="keep_question", action="start the small button"); plain(br, "q-nopt-3"); assert len(counted(out)) == 1, "#3018 a single-action keep_question still counts"
+br, out, H = mkc(); assert br.approvals.expect("q-nopt-4", "A", text="Merge?", kind="design_override", action="override notice d-1"); plain(br, "q-nopt-4"); assert len(counted(out)) == 1, "#3018 other kinds with an action still count"
 # hard-stop kinds (and unknown kinds): refused from the dot with ONE line to the dot channel, no code, no card, audited
 for hk in ("secret", "key", "login", "money", "delete", "permission", "settings"):
     for cls in ("A", "B"):
