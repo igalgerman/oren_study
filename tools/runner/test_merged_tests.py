@@ -85,6 +85,7 @@ def gh(*a):
 clock = [1000.0]; seen = []
 def slow_red(sha, dl):                                   # each red PR burns everything its share allows
     seen.append((sha[0], dl - clock[0])); clock[0] = dl; return "tools tests fail on the PR merged with main: tools/test_n.py"
+MG._main_sha = lambda: ""                       # #3061: these cases check the failures only; the recorded main is tested in test_merge_actions.py
 res = MG.merged_results(["7", "8", "9"], gh=gh, test=slow_red, deadline=1300.0, now=lambda: clock[0])
 assert set(res) == {"7", "8"} and res["7"]["sha"] == "a" * 40 and "test_n.py" in res["7"]["why"], res        # 9 is a draft: skipped
 assert seen == [("a", 100.0), ("b", 100.0)], seen          # 300 s left / 3 PRs (the draft is skipped, but still counted as a PR left), then 200 / 2
