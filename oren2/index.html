@@ -1481,7 +1481,7 @@ try{const o=JSON.parse(localStorage.getItem(EV.k)||'null');if(o&&Array.isArray(o
    A marker that is itself cut is not a drop: its n is un-marked and goes out again. */
 /* #1728 when the buffer is over EV.max (offline for long) the LOW-value kinds go first, oldest first: tier 0 = tap, au, clip and other noise, tier 1 = the rest, tier 2 (cut last) = answers,
    missions and their ends, errors, session start/end, the drop marker. */
-const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
+const EV_T0=new Set(['tap','au','clip','lf','vis','perf','cwarn','snd','scr']),EV_T2=new Set(['ans','mis','mdone','mskip','mleft','tyopen','tystart','tyfin','err','cerr','ss','se','drp','path','pathend','timeup','pmark']);
 const evTier=k=>EV_T0.has(k)?0:EV_T2.has(k)?2:1;
 function evCut(e){if(e.k==='drp')EV.dm=Math.max(0,EV.dm-(e.n|0));else EV.drop++;}
 function evTrim(){let x=EV.buf.length-EV.max;if(x<=0)return;for(let t=0;t<3&&x>0;t++){const keep=[];for(const e of EV.buf){if(x>0&&evTier(e.k)===t){evCut(e);x--;}else keep.push(e);}EV.buf=keep;}}
@@ -5522,6 +5522,8 @@ function handHTML(t){const f=fingerOf(t),H=[34,44,50,44,44,50,44,34];const fg=(k
 function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,t0=0,done=0;
   /* #2254 the level's real start goes to the play log and the day log (also from the invite and "again", which skip run()); leaving before the end ends the line as an exit, never a finish */
   {const D=window.DAYLOG;if(D&&D.start('type-lessons')&&O.evMission)O.evMission('type-lessons');}
+  /* #3176 counts: open (entered), start (first real key), finish (real finish only), each once per run id; kind, time and run id only, never a key or typed text */
+  const rid=Math.random().toString(36).slice(2,8);let tyS=0,tyF=0;O.track('tyopen',{rid});
   const leave=()=>{if(!done){noteLeave();T.setKey(null);const D=window.DAYLOG;if(D&&D.cur()&&D.cur().id==='type-lessons')D.end('q',0,O.navBack?'back':'screen');}back();};
   O.setScreen('sTal','city',leave);T.hudT(`שָׁלָב ${n+1}: ${L.t}`);const s=$('#sTal');s.innerHTML='';
   const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
@@ -5531,12 +5533,12 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
     hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
   draw();O.sayNow=say1(seq[0]);takeFocus();
   window.__type={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},get err(){return err;},get level(){return n;}};
-  const finish=()=>{T.setKey(null);done=1;const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1,secs=Math.max(1,(Date.now()-t0)/1000),wpm=L.speed?Math.round(seq.length/5/(secs/60)):0;
+  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1,secs=Math.max(1,(Date.now()-t0)/1000),wpm=L.speed?Math.round(seq.length/5/(secs/60)):0;
     const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;if(wpm)ty.wpm=Math.max(ty.wpm|0,wpm);const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
     Object.keys(ty.days).sort().slice(0,-14).forEach(k=>delete ty.days[k]);O.addGems(5+st*2);T.record('type-lessons',st);
     const up=st>=2&&n+1<COURSE.length;
     T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`+(wpm?` · ${wpm} מִלִּים בְּדַקָּה`:''),stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
-  T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();
+  T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();if(!tyS){tyS=1;O.track('tystart',{rid});}
     if(k===seq[i]){i++;sfx.key();if(i%4===0&&O.floatText)O.floatText(stage,pick(['יוֹפִי!','מְצֻיָּן!','כׇּל הַכָּבוֹד!']));if(i>=seq.length){finish();return;}draw();O.say&&O.say(say1(seq[i]));}
     else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
 /* one big button: the course level he is on (level-up after 2+ stars) */
