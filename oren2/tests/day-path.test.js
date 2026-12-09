@@ -646,6 +646,11 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    (T.GROUPS||[]).forEach(g=>{for(let i=0;i<6;i++){fresh();T.chooseDay(g.id,null,1);const d=T.S().daily;bad+=d.t.filter(x=>/^story-/.test(x)).length;badM+=d.t.filter(x=>x==='math').length;}});
    return {sanity,bad,badM};});
   ok('#3127 after two quick backs of story (and math) no new path of the day holds that kind (newDay x30 + every group)',r.sanity&&r.bad===0&&r.badM===0,JSON.stringify(r)); }
+ { // #3127 two stories in one path: the second quick back hides the kind and the OTHER open story is swapped out too (fake clock)
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,st=T.dailyPool().filter(x=>/^story-/.test(x)),o=T.dailyPool().filter(x=>!/^story-/.test(x));
+   const s1=st[0],s2=st[1],a=o[0],b=o[1];window.__off=0;T.S().daily={d:O.today(),t:[s1,a,s2,b],done:[0,0,0,0],claimed:0,ch:'plan',cr:[]};
+   T.quickBack(s1,1000);T.quickBack(s2,1000);const d=T.S().daily;return {hidden:T.kindHidden(s1),t:d.t,stories:d.t.filter(x=>/^story-/.test(x)).length,len:d.t.length,two:!!s2};});
+  ok('#3127 two stories in one path: after the second quick back no story is left in the path',r.two&&r.hidden&&r.stories===0&&r.len===4,JSON.stringify(r)); }
  await p.evaluate(()=>{const T=window.TAL,O=window.OREN,id=window.__ids[1];T.S().daily={d:O.today(),t:[id],done:[0],claimed:0,ch:'plan',cr:[]};window.__bk.length=0;window.TAL_step(0);window.__off=20000;});
  await p.evaluate(()=>window.__bk[0]());
  ok('#3127 a mission left after 5+ s stays on the path',await p.evaluate(()=>{const d=window.TAL.S().daily;return d.t[0]===window.__ids[1]&&!(d.q||[]).length;}));
