@@ -166,7 +166,16 @@ const path = require('path');
       ok('todo api: the check closes an item (done_by check), once', (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === true && (await (await td('todo-done', { key: 't2', status: 'done', done_by: 'check' })).json()).changed === false && sq.prepare("SELECT done_by d FROM todos WHERE key='t2'").get().d === 'check');
       ok('todo api: a seeded-done row is created as done', (await td('todo', row('t3', { status: 'done', done_by: 'check' }))).status === 200 && sq.prepare("SELECT status s,done_by d FROM todos WHERE key='t3'").get().d === 'check');
       const fresh = new DatabaseSync(':memory:'); const mig = require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8'); fresh.exec('CREATE TABLE questions(repo,key,project);CREATE TABLE notices(repo,project);INSERT INTO questions VALUES(\'r\',\'k\',NULL)'); fresh.exec(mig); fresh.exec(mig);
-      ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra'); }
+      ok('todo migration 0004: runs twice, creates todos, old rows get the infra project', fresh.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name='todos'").get().n === 1 && fresh.prepare('SELECT project p FROM questions').get().p === 'infra');
+      // #2721 the todos polls (ORDER BY created_at DESC LIMIT) must use an index: no full scan, no temp sort (each poll read ~136 rows before)
+      { const plan = (q) => sq.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join(' | ');
+        const cols = 'key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing';
+        const p1 = plan('SELECT ' + cols + " FROM todos WHERE status='open' ORDER BY created_at DESC LIMIT 400"), p2 = plan('SELECT ' + cols + " FROM todos WHERE status='open' OR done_at>1 ORDER BY created_at DESC LIMIT 400");
+        ok('todos query #2721: open list uses an index, no temp sort (' + p1 + ')', /USING (COVERING )?INDEX/.test(p1) && !/TEMP B-TREE/.test(p1));
+        ok('todos query #2721: all list uses an index, no temp sort (' + p2 + ')', /USING (COVERING )?INDEX/.test(p2) && !/TEMP B-TREE/.test(p2));
+        const m11 = new DatabaseSync(':memory:'); const sql11 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0012_todos_index.sql'), 'utf8'); m11.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8').split('\n').filter(l => !/^UPDATE/.test(l)).join('\n')); m11.exec(sql11); m11.exec(sql11);
+        ok('todos index migration 0011: runs twice, creates the index', m11.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='todos' AND name LIKE 'idx_todos%'").get().n >= 1); }
+      }
     // ----- #971 a chat answer that did not come from his own tap shows on the card with undo + אשר (the safeguard) -----
     { const tenv = { ...cenv, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk' };
       const pd = (o, k, m) => w('/api/console/pending', { method: m || 'POST', headers: { 'x-console-key': k === undefined ? 'pk' : k }, ...(o ? { body: JSON.stringify(o) } : {}) }, tenv);
@@ -375,6 +384,10 @@ const path = require('path');
       { // #2910 what journal_view builds (title and detail made of 2-unit characters) must pass the validator: the cut counts UTF-16 units like JS does
         const AX = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'astral'], { encoding: 'utf8' }));
         ok('journal api: a payload built by journal_view from 2-unit characters is accepted (no HTTP 400)', AX.events.some(e => /\u{1F512}/u.test(e.d || '')) && (await jp(AX)).status === 200); }
+      { // #2910 (third cause) float timestamps like the real journal's: store.routine_from must reach the validator as a whole number
+        const FL = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'float'], { encoding: 'utf8' }));
+        const rf = await jp(FL); const rft = rf.status === 200 ? '' : await rf.text();
+        ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, FL.events.some(e => e.e === 'float_ts') && Number.isInteger(FL.store.routine_from) && rf.status === 200); }
       { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
         const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
         const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();

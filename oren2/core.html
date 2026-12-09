@@ -1146,7 +1146,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1174,7 +1174,7 @@ let cloud={ref:null,busy:false,dirty:false,timer:0};
 function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
-  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;
+  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
   const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
@@ -1236,7 +1236,7 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */};
@@ -1526,7 +1526,9 @@ function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=docum
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
-const FAMILY='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
+/* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
+   The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */
+const FAMILY=(()=>{try{const h=location.hostname,t=localStorage.getItem('oren4-testsave');if(/^[a-f0-9]{32}$/.test(t||'')&&(h==='localhost'||h==='127.0.0.1'||/^pr-\d+\.oren-game\.pages\.dev$/.test(h)))return t;}catch(e){}return 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';})();
 /* #1614 family devices: the site says whether this device is connected (x-fam-dev) and refuses the family save to a device that is not
    connected once the parent switched that on (401). Then this device keeps playing from its own copy, quietly: no retries, no problem
    record, nothing on the kid's screens; the parent panel says so (OREN.famNeed). Sync starts again when the page is shown again. */
@@ -1539,7 +1541,7 @@ function famNeed(){FAM.need=1;if(famNeed.on)return;famNeed.on=1;document.addEven
 const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
-function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {
   get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
@@ -1556,6 +1558,7 @@ function famRef(id){const url='/api/save/'+id;return {
    uploaded again (a newer setT is the other device's: the normal pull takes it). #1613: the same for every field with a change stamp (gems...): a field whose stamp in
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
+/* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
 function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&FT.some(k=>(+u[k]||0)>ftOf(j,k)))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
@@ -2175,7 +2178,7 @@ function showWorld(Wd){
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
   /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
   const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',kingdom);
+  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showWorld(Wd)));/* #3166 back from the kingdom returns to this world screen, like the teacher and the times table */
   tool(ICON.apple,'{{KID_NAME_NIKUD}} הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
   if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
   tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
@@ -2705,7 +2708,7 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
   if(lv.type==='train'){herePut(null);save.trains++;addGems(10);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2><div class="gain">+${p.gemsEarned+10} ${SPR.gem}</div><div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
-      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showMap();row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
+      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
   const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=5+st*3+(lv.type==='boss'?20:0);addGems(bonus);persist();emit('levelDone',lv,st);
@@ -2743,7 +2746,7 @@ function finishSpeed(){const p=play;if(!p||p.lock&&p.finished)return;p.lock=true
 
 /* ---------- KINGDOM (the kid builds) ---------- */
 /* the kingdom = the building world (#64, build.js): the scene is drawn by BW.render, then the screen's extras (my hero, badges, picture) */
-function kingdom(){setScreen('sKing','meadow',showMap);$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל {{KID_NAME_NIKUD}}</div>`;
+function kingdom(back){setScreen('sKing','meadow',typeof back==='function'?back:showMap);/* #3135 from the journey screen back returns there (the arrow, like the screen it came from) */$('#hudMid').innerHTML=`<div class="chip">הַמַּמְלָכָה שֶׁל {{KID_NAME_NIKUD}}</div>`;
   const s=$('#sKing');s.innerHTML='';const wrap=h('div','kwrap');const scene=h('div','kscene');wrap.appendChild(scene);s.appendChild(wrap);
   if(window.BW)window.BW.render(scene);emit('kingdomScene',scene);}
 

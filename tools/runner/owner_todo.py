@@ -11,6 +11,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   drop-key-stored (#2420: the marker file in the private folder exists)
   fam-switch-on (#2785: the marker file fam_switch_on in the private folder exists)
   cf-read-token (#2635: the private folder's cf_read.token holds a token; present / missing only, never the value)
+  canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
@@ -171,6 +172,9 @@ def run_check(check, repo, ctx):
             try: v = (Path(__import__("playlog").HOME) / "cf_read.token").read_text(encoding="utf-8").strip()
             except OSError: return False
             return bool(_re.match(r"^[A-Za-z0-9_\-]{20,}$", v))
+        if name == "canary-cookie":  # #3151: the private folder's canary_cookie holds the test device's cookie (present / missing only)
+            import game_canary as _gc
+            return bool(_gc.read_cookie(Path(__import__("playlog").HOME)))
         if name == "app-key-present":  # #2634: the App private key the bots sign with is on the PC (the content is never printed)
             import ghauth
             a = ghauth.app_cfg(ghauth._cfg())

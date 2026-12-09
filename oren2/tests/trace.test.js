@@ -55,6 +55,29 @@ const { chromium } = require('playwright');
   await p.evaluate(g => { window.__wr.stroke(g.slice(0, 8)); window.__wr.stroke([[2, 2], [90, 2]]); }, g);
   const dump = await p.evaluate(() => { const O = window.OREN; let ls = ''; try { for (const k of Object.keys(localStorage)) ls += localStorage.getItem(k); } catch (e) {} return JSON.stringify(O.save || {}) + ls + JSON.stringify(window.TAL.S().wr || {}); });
   ok('#2350 no drawing is saved (no image data, no point lists)', !/data:image|toDataURL|"strokes"|"pts"/.test(dump) && !/toDataURL|localStorage/.test(src.slice(src.indexOf('function trace('), src.indexOf("building({id:'write'"))));
+  // #3132 a tap on "done" with nothing drawn (a tap left over from the previous screen) is not a wrong; each letter traced along its own path passes first time
+  const w5 = await W.walkScreens(idx, i => open(i), async () => {
+    await p.evaluate(() => window.__wr.ok());
+    const r = await p.evaluate(() => ({ fb: window.__wr.fb(), s: window.__wr.strokes() }));
+    return r.fb === '' && r.s === 0 ? true : 'an empty done tap was judged: ' + r.fb;
+  });
+  res.push(W.walkLine('#3132 an empty tap on done is not judged', w5));
+  const w6 = await W.walkScreens(idx, i => open(i), async () => {
+    const m = await p.evaluate(() => window.__wr.mask());
+    await p.evaluate(m => { for (let y = 0; y < 100; y += 5) { let x = 0; while (x < 100) { if (!m[y * 100 + x]) { x++; continue; } let x0 = x; while (x < 100 && m[y * 100 + x]) x++; window.__wr.stroke([[x0 * 3, y * 3], [(x - 1) * 3, y * 3]]); } } }, m);
+    await p.evaluate(() => window.__wr.ok());
+    const fb = await p.evaluate(() => window.__wr.fb());
+    return /מְצֻיָּן/.test(fb) ? true : 'a clean trace did not pass first time: ' + fb;
+  });
+  res.push(W.walkLine('#3132 each letter traced along its own path passes first time', w6));
+  // #3132 Acceptance 2b: a lifted pen after one short stroke is not judged at once (feedback stays empty, the stroke stays)
+  const w7 = await W.walkScreens(idx, i => open(i), async () => {
+    const g = await p.evaluate(() => window.__wr.guide());
+    await p.evaluate(g => window.__wr.stroke(g.slice(0, 2)), g);
+    const r = await p.evaluate(() => ({ fb: window.__wr.fb(), s: window.__wr.strokes() }));
+    return r.fb === '' && r.s === 1 ? true : 'short stroke judged at once: ' + r.fb;
+  });
+  res.push(W.walkLine('#3132 one short stroke is not judged at once', w7));
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
   await b.close();
   L.finish('trace', res);

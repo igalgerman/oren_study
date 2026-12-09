@@ -21,12 +21,24 @@ import trust
 
 PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup,autoMergeRequest"
 
-def alarm(text):
-    """#2972: a failed disarm is an alarm to the orchestrator (alerts.py); in the workflow it is also printed. Never raises."""
+def alarm(text, pr=None, gh=None):
+    """#2972: a failed disarm is an alarm to the orchestrator (alerts.py); in the workflow it is also printed. Never raises.
+    #3093: a GitHub Actions runner has no `hc` and no runner state, so alerts.py reaches no one there. In the workflow the alarm is also a PR comment (REST, the job's
+    pull-requests: write), once per distinct text, which the orchestrator's PR scan reads; the run itself stays green."""
     print(f"ALARM: {text}")
     try:
         import alerts; alerts.raise_alarm("AUTO-MERGE-DISARM", "", text)
     except Exception: pass
+    if pr and __import__("os").environ.get("GITHUB_ACTIONS"):
+        try:
+            import hashlib
+            gh = gh or R.gh
+            mark = "<!-- disarm-alarm:" + hashlib.sha1(text.encode()).hexdigest()[:12] + " -->"
+            path = f"repos/{{owner}}/{{repo}}/issues/{pr}/comments"
+            rc, out = gh("api", path, "--jq", ".[].body")
+            if rc == 0 and mark in (out or ""): return
+            gh("api", "-X", "POST", path, "-f", f"body=ALARM AUTO-MERGE-DISARM (merge workflow): {text}\n{mark}")
+        except Exception: pass
 
 def is_armed(p): return bool((p or {}).get("autoMergeRequest"))
 
@@ -46,7 +58,7 @@ def refuse(pr, line, gh, armed=None):
     if not armed: return 1, line
     err = disarm(pr, gh)
     if not err: return 1, f"{line} (auto-merge was armed: disarmed)"
-    import alerts; alarm(alerts.disarm_failed_text(pr, err))
+    import alerts; alarm(alerts.disarm_failed_text(pr, err), pr, gh)
     return 3, f"{line} ALARM: disarm failed: {err[:200]}"
 def merge_where(): return MR.where(R.CFG)
 
@@ -114,7 +126,7 @@ def sweep_armed(gh=None):
     """#2972, the mechanism that needs no live runner pass: the 15-minute `--all` backstop (any merge_where) looks at every OPEN PR whose auto-merge is armed and applies the guard to its
     CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate: merge_rules.review_refusal + runner.merge_block). A refused head is disarmed, so
     an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
-    -> (rc, [lines]); rc 3 when a disarm failed (alarm raised)."""
+    -> (0, [lines]); a failed disarm is a ::warning:: line + an alarm, never rc 3 (#3093)."""
     gh = gh or R.gh
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number")
     try: rows = json.loads(out) if rc == 0 else []
@@ -133,8 +145,9 @@ def sweep_armed(gh=None):
         why = why or R.merge_block(pr, sha=sha)
         if not why: continue
         rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
-        lines.append(line); worst = max(worst, rc2 if rc2 == 3 else 0)
-    return worst, lines
+        if rc2 == 3: line = f"::warning::{line}"      # #3093: the alarm (alerts.py) already reached the orchestrator; the run stays green, no main-red P0 for a refusal that broke no code
+        lines.append(line)
+    return 0, lines
 
 def merged_results_env(env=None):
     """The merged-tools job's result from env MERGED_TESTS: {pr: {sha, why}} (failures only); anything unreadable = {} (nothing refused)."""

@@ -717,8 +717,8 @@ def merge_ok_labels(labels):
     import merge_ok; return merge_ok.owner_labels(labels)
 
 def pr_issues(body):
-    """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs #n (a batch PR names several), in order."""
-    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
+    """Pure (#636): the issues a PR body names with Fixes/Closes/Resolves/Refs/Part of #n (#3060) (a batch PR names several), in order."""
+    return [int(x) for x in re.findall(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:#|" + re.escape(REPO) + r"#)(\d+)", body or "")]   # #843: also `Fixes: #n` and the full ref
 
 def gate_refusal(body, check):
     """Pure (#636): check(n) -> none|open|closed|error (owner_q.merge_state). An owner-gated issue whose gate is CLOSED, or an
@@ -807,6 +807,16 @@ def with_patches(pr, d, log=None):
         try: d["patches"] = _approver_files(pr, log)[1]
         except (ValueError, AttributeError, TypeError, KeyError): pass
     return d
+
+def _handoff_pr(pr, d, log=None):
+    """#3064: the nightly handoff PR (no issue, so no approver can start) skips the Opus gate; merge_rules.handoff_only is the whole rule. Never raises."""
+    import merge_rules
+    try:
+        ref = d.get("headRefName") or ""
+        if not ref.startswith("nightly/handoff-"): return False
+        files, pt = _approver_files(pr, log)
+        return merge_rules.handoff_only(files, ref, pt)
+    except Exception: return False
 
 def _issue_labels(n, log=None):
     try: return [l.get("name") for l in json.loads(gh("issue", "view", str(n), "--json", "labels", log=log)[1] or "")["labels"]]
@@ -911,7 +921,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
             allow = True
-    elif merge_rules_where_pc() and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
+    elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
@@ -934,9 +944,11 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
         if not checks_green(checks): return False
         if not title:
             title = json.loads(gh("pr", "view", str(pr), "--json", "title", log=log)[1] or "{}").get("title") or ""
-        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+        pj = json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments", log=log)[1] or "{}")
+        if not isinstance(pj, dict): return False
     except (ValueError, AttributeError, TypeError): return False
-    verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
+    verdict = pr_resume_info(pj)["verdict"] or merge_ok.log_verdict(pr, sha, RUNS)      # #2943: a head that only merged main has its PASS in the review log (carry), not in a comment; never invented
+    # #3015: the latest verdict of THIS head (the sweep's rule), never the last one of any head and never an invented PASS: ensure_item posts only on PASS / PASS-NOTES
     merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why)   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
     return True
 def merge_ok_sweep(prs, post=None, issue_labels=None):
@@ -1058,7 +1070,7 @@ def merged_by_kind(pr, sha, issues):
 
 APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
 APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
-APPROVER_WHY_HE = {"rejected": "הבודק העצמאי (Opus) דחה את השינוי", "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
+APPROVER_WHY_HE = {"rejected": __import__("merge_ok").WHY_REJECTED, "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
                    "no answer": "הבודק העצמאי (Opus) לא ענה"}
 
 def _approver_stuck(pr, sha, issues, now=None):
@@ -4482,13 +4494,17 @@ def skip_step(step, e):
     SKIPPED.append(step)
     log_line(f"{now()} pass step {step} skipped: GitHub read refused, retry in {remote.retry_in(e)} s")
 
-def read_ok_each(step, chosen, fn):
+def read_ok_each(step, chosen, fn, dropped=None):
     """#2185: fn(list of issues) -> kept issues, run one issue at a time: an issue whose read is refused is not started this pass (unknown, not 'free'),
-    the others (a stored resume step needs no read) still start."""
+    the others (a stored resume step needs no read) still start. #3206: `dropped` (dict) gets issue -> why for each pick this step removed."""
     out = []
     for c in chosen:
-        try: out += fn([c])
-        except remote.ReadRefused as e: skip_step(step, e)
+        try:
+            kept = fn([c]); out += kept
+            if not kept and dropped is not None: dropped.setdefault(c["number"], step)
+        except remote.ReadRefused as e:
+            skip_step(step, e)
+            if dropped is not None: dropped.setdefault(c["number"], f"{step}: GitHub read refused")
     return out
 
 def refuse_safe(step, refuse):
@@ -5570,7 +5586,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5664,6 +5680,8 @@ def live_terminals():
     except Exception: terms = []
     return with_lanes(terms)
 
+POLLER_NAMES = ["lanes", "lanes-b", "lanes-c", "lanes-d", "lanes-e"]    # #3144
+
 def spawn_lanes():
     """#289: make sure the ONE poller window `lanes` (runner.py --lanes) is live. -> (rc, out); name_taken = already live."""
     if not (USE_HERDR and TERM): return 0, "no herdr: the pass runs cloud picks itself"
@@ -5675,7 +5693,9 @@ def spawn_lanes():
         if prc or "not_found" in (pout or "").lower().replace(" ", "_"): parent = ""
     # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
     # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
-    names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
+    # #3144: one more name per live retired poller (lanes-b, lanes-c, ...), bounded by POLLER_NAMES.
+    want = 1 + lanes.retired_count(RUNS, pid_alive)
+    names = POLLER_NAMES[:want]
     for i, name in enumerate(names):
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
@@ -5683,12 +5703,38 @@ def spawn_lanes():
         rc, out = run(cmd + tail)
         if rc and parent and "name_taken" not in (out or "").lower().replace(" ", "_"):    # #3007: hc run refused (maybe the parent): one try without it
             cmd = cmd[:-2]; rc, out = run(cmd + tail)
-        if not rc or "name_taken" not in (out or "").lower().replace(" ", "_") or i >= 1: return rc, out    # #3000: any case / spacing of the hc answer
+        if not rc or "name_taken" not in (out or "").lower().replace(" ", "_"): return rc, out    # #3000: any case / spacing of the hc answer
+        if i == len(names) - 1 and want > len(POLLER_NAMES):                                      # #3144: every allowed name is held by a retired poller: a failed start, SOS names it
+            return 1, f"all lanes poller names taken ({', '.join(POLLER_NAMES)}) by retired pollers still running their old runs"
+        if i == len(names) - 1: return rc, out                                                    # the last name is a poller still starting (no state file yet)
     return rc, out
 
 def retire_start():
-    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason."""
-    return spawn_lanes()
+    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason.
+    #3144: a failed start (e.g. every poller name taken) is also noted for the SOS with its cause."""
+    rc, out = spawn_lanes()
+    if rc and "name_taken" not in (out or "").lower().replace(" ", "_"):
+        try: import sos; sos.note_start(RUNS, False, f"replacement poller not started: {(out or '').strip()[:160]}")
+        except Exception: pass
+    return rc, out
+
+def hand_over_run(issues):
+    """#3144: a retiring poller hands its post-PASS runs over. Only a run whose head has a PASS VERDICT and `TEST: PASS` (step merge:
+    nothing runs in the cloud any more, only the merge wait) is handed over; a run whose review or tester may still run is kept
+    (a second review or tester session otherwise). All runs are checked first, then the resume step is stored for each.
+    -> True when every run was handed over, False (nothing written, the poller keeps its runs) otherwise."""
+    ready = []
+    for issue in issues:
+        n = issue["number"]
+        try:
+            pr = find_pr(n)
+            info = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1] or "{}")) if pr else {}
+            step, red = resume_of(info)
+        except Exception: return False
+        if step != "merge" or tester.parse_result(info.get("test", ""))[0] != "pass": return False
+        ready.append((n, step, red, info.get("sha", "")))
+    for r in ready: set_resume(*r)
+    return bool(ready)
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""
@@ -5698,7 +5744,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
     """Local picks: one run-<n> window each. #289: cloud picks go to the ONE poller (queue + the `lanes` window), no run-<n> process."""
     import lanes
     spawn_, terms_, lanes_ = spawn_ or spawn_out, terms_ or live_terminals, lanes_ or spawn_lanes
-    results, cloud = [], [c for c in chosen if wmap[c["number"]] == "remote"]
+    results, cloud, causes = [], [c for c in chosen if wmap[c["number"]] == "remote"], {}
     for c in cloud:
         set_labels(c["number"], add=["in-progress"]); set_where(c["number"], "remote")
         lanes.queue(RUNS, {k: c[k] for k in ("number", "labels", "title", "createdAt") if k in c})
@@ -5708,6 +5754,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         for c in cloud:
             if not ok:
                 lanes.take(RUNS, c["number"]); set_labels(c["number"], remove=["in-progress"])
+            if not ok: causes[c["number"]] = (out or "").strip()[:160]      # #3144: the SOS names the cause (e.g. all poller names taken)
             results.append((c["number"], "started" if ok else "not started (hc run failed)"))
     for c in [c for c in chosen if wmap[c["number"]] != "remote"]:
         n = c["number"]
@@ -5723,7 +5770,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         cloud_n = {c["number"] for c in cloud}
         for n, r in results:
             if r == "not started (run already live)" or (n in cloud_n and r == "started"): continue
-            sos.note_start(RUNS, r == "started", r)
+            sos.note_start(RUNS, r == "started", f"{r}: {causes[n]}" if causes.get(n) else r)
     except Exception: pass
     return results
 
@@ -5781,10 +5828,12 @@ def run_pass():
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
     wmap = {c["number"]: w for c, w in pairs}
     chosen = [c for c, _ in pairs]
+    picked, dropped = [c["number"] for c in chosen], {}      # #3206: what pass_now picked and which step dropped each pick (the 'starts nothing' reason names it)
     if not DRY:
         chosen = drop_over(chosen)                           # #1662: closed issue / merged PR: no run
-        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup))     # #295; #2185: an issue with an open PR resumes; never a second worker
-        chosen = read_ok_each('fresh-work', chosen, hold_fresh)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
+        dropped.update({n: "closed" for n in picked if n not in {c["number"] for c in chosen}})
+        chosen = read_ok_each('open-pr', chosen, lambda cs: open_pr_resumes(cs, resume_lookup), dropped)     # #295; #2185: an issue with an open PR resumes; never a second worker
+        chosen = read_ok_each('fresh-work', chosen, hold_fresh, dropped)                          # #843: nor on a fresh lane/<n> or claude/github-issue-<n>-* branch, nor on a live cloud session
         for c in chosen:                                                                 # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
             try:
                 st = note_stack(c)
@@ -5826,7 +5875,8 @@ def run_pass():
         rdy = [i for i in lane_issues(issues) if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"])]
         cf = bool(rdy) and all("core" in i["labels"] for i in rdy) and core_held() >= core_limit_now()
         rs = reason.classify(gv, len(rdy), dict(REFUSED), list(SKIPPED), diskwatch.stop_text(diskwatch.free_gb_now(), CFG) if diskwatch.stop_lanes_now(RUNS) else "",
-                             dw, pw, bool(pcload.busy(RUNS)), cf)
+                             dw, pw, reason.pc_blocks(pcload.busy(RUNS), LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), time.time(), dead_state())), cf,      # #3136: PC-LOAD only for a wanted local start
+                             busy=len(busy), picked=picked, dropped=dropped, results=results)      # #3206: the pass's own lane count (#3062) and what emptied the picks
         line += f" | starts nothing: {rs['code']}: {rs['text']}"
     log_line(f"{now()} {line}")
     if not DRY:

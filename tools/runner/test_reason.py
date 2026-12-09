@@ -20,7 +20,40 @@ assert code(refused={5: "pr-wait", 6: "stale-session"}) == "STALE-SESSION"
 assert code(core_full=True) == "CORE-FULL"
 assert code(ready=0) == "NO-READY"
 assert code() == "GOV-LANES"
-assert code(gv={"why": "", "stop": False, "lanes": 3}, ready=2) == "GOV-LANES"
+assert code(gv={"why": "", "stop": False, "lanes": 3}, ready=2, busy=3) == "GOV-LANES"       # no free lane: the governor is the reason
+# #3206 the incident: 1 lane allowed, 0 working, ready work, no refusal -> its own code with the exact numbers, never "no free lane"
+r = X.classify(**{**base, "gv": {"why": "auto lanes", "stop": False, "lanes": 1}, "ready": 2, "busy": 0})
+assert r["code"] == "NO-START" and "1 lane(s) allowed, 0 working, 2 ready" in r["text"], r
+# #3206 the exact step that emptied the picks (pass_now / drop_over / read_ok_each / the start), never "unexplained" when the pass knows it
+free = {**base, "gv": {"why": "auto lanes", "stop": False, "lanes": 1}, "ready": 2, "busy": 0}
+r = X.classify(**{**free, "picked": []})
+assert r["code"] == "NO-START" and "pass_now picked nothing" in r["text"] and "unexplained" not in r["text"], r
+r = X.classify(**{**free, "picked": [7], "dropped": {7: "closed"}})
+assert r["code"] == "NO-START" and "#7 dropped before start (closed)" in r["text"], r
+r = X.classify(**{**free, "picked": [7], "dropped": {7: "open-pr"}})
+assert "#7 dropped before start (open-pr)" in r["text"], r
+r = X.classify(**{**free, "picked": [7], "dropped": {}, "results": [(7, "not started (hc run failed)")]})
+assert r["code"] == "NO-START" and "start failed: #7:not started (hc run failed)" in r["text"], r
+# the incident shape: picked 1, dropped by a refused read, 0 started -> GH-REFUSED naming the step AND the dropped issue
+r = X.classify(**{**free, "skipped": ["fresh-work"], "picked": [7], "dropped": {7: "fresh-work: GitHub read refused"}, "results": []})
+assert r["code"] == "GH-REFUSED" and "#7 dropped before start (fresh-work: GitHub read refused)" in r["text"], r
+# a dropped pick names its step even when the governor count shows no free lane
+assert code(gv={"why": "", "stop": False, "lanes": 1}, ready=2, busy=1, picked=[7], dropped={7: "fresh-work"}) == "NO-START"
+# the runner's read_ok_each records the step per dropped pick
+import runner as RR
+class _Ref(Exception): pass
+_sv = RR.remote.ReadRefused, RR.skip_step
+try:
+    RR.remote.ReadRefused = _Ref; RR.skip_step = lambda step, e: None
+    def _fn(cs):
+        if cs[0]["number"] == 8: raise _Ref()
+        return [] if cs[0]["number"] == 9 else cs
+    d = {}
+    assert [c["number"] for c in RR.read_ok_each("fresh-work", [{"number": 7}, {"number": 8}, {"number": 9}], _fn, d)] == [7]
+    assert d == {8: "fresh-work: GitHub read refused", 9: "fresh-work"}, d
+finally:
+    RR.remote.ReadRefused, RR.skip_step = _sv
+print("ok #3206 NO-START names the step that emptied the picks")
 r = X.classify(**{**base, "refused": {5: "pr-wait", 9: "pr-wait"}})
 assert r["issues"] == [5, 9] and "#5" in r["text"], r
 # a cloud pause beats the generic governor text
@@ -63,6 +96,19 @@ finally:
     R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
 print("ok #2747 stall alarm reads the saved code")
 
+# #3206 Acceptance 3: lanes below allowed with startable work for 10 min -> ONE alarm to the orchestrator AND Slack + Dot (and not before 10 min)
+assert ST.STARVE_MIN == 10
+try:
+    R.RUNS = runs
+    W.live_idle_data = lambda: (2, 0, 1); W.alarm = lambda *a: sent.append(("alarm", a)); W.push_idle_slack = lambda m: sent.append(("slack-dot", m)); R.governor_now = lambda now=None: {"lanes": 1}
+    sent = []; W._starve.clear(); W.starve_tick(now=0); W.starve_tick(now=9 * 60)
+    assert not sent, sent
+    W.starve_tick(now=10 * 60 + 1)
+    assert [k for k, _ in sent] == ["alarm", "slack-dot"], sent
+finally:
+    R.RUNS, W.live_idle_data, W.alarm, W.push_idle_slack, R.governor_now = sv
+print("ok #3206 starve alarm at 10 min reaches the orchestrator and Slack/Dot")
+
 # the SOS stall alarm (sos_tick): a live refusal of 'other' becomes the saved pass reason
 assert X.refine(Path("/nonexistent"), "other") == "other" and X.refine(Path("/nonexistent"), "disk-stop") == "disk-stop"
 runs = Path(tempfile.mkdtemp()); S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
@@ -82,3 +128,24 @@ try:
 finally:
     R.RUNS, W._gh_read, R.stall_counts, R.stall_refuse, W._sos["last"], sos.log_tick, sos.tick, lane_count.read_working = sv; W.importlib = sv_imp
 print("ok #2747 sos_tick reads the saved code")
+
+# #3136: age of the saved reason, no pass, cloud-only lanes, one running count
+import time as _t
+runs = Path(tempfile.mkdtemp()); S.write_pass(runs, 4, 0, "t", now=1000, code="PC-LOAD", issues=[])
+assert X.saved(runs, now=1000 + 14 * 60)[0] == "PC-LOAD"
+m = X.alarm_why(runs, "fb", now=1000 + 6 * 60); assert "PC-LOAD" in m and "6 min ago" in m, m      # names its age
+assert X.saved(runs, now=1000 + 16 * 60) == ("", []), "older than the starved window: not used"
+m = X.alarm_why(runs, "fb", now=1000 + 27 * 60); assert m == "no runner pass for 27 min" and "PC-LOAD" not in m, m      # no pass: say that
+assert X.alarm_why(Path(tempfile.mkdtemp()), "fb") == "fb", "no pass file: fallback"
+assert X.pc_blocks(True, 1, 0) is True, "local start wanted, no cloud lane"
+assert X.pc_blocks(True, 1, 3) is False and X.pc_blocks(True, 0, 0) is False and X.pc_blocks(False, 1, 0) is False, "cloud lanes allowed / no local lanes: not the PC"
+assert code(pc_busy=X.pc_blocks(True, 1, 3)) == "GOV-LANES"
+import lane_count
+runs = Path(tempfile.mkdtemp())
+iss = [{"number": n, "labels": l} for n, l in ((1, ["in-progress"]), (2, ["in-progress", "manual"]), (3, ["in-progress"]), (4, ["ready-for-agent"]))]
+off = lambda n: n == 3
+nums = lane_count.running(iss, runs, 5000, off)
+logs = []; lane_count.tick(5000, iss, runs, logs.append, lambda *a: None, off_lane=off)
+assert nums == [1] and f"working {len(nums)}" in logs[0], (nums, logs)      # the lane line and the starve alarm count the same
+assert lane_count.read_working(runs, 5001)["n"] == len(nums)
+print("ok #3136 starve reason age, no pass, pc-load, one count")

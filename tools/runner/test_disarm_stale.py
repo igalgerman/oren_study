@@ -38,7 +38,8 @@ R.REVIEW_OK = lambda *a, **k: True
 R.AUTO_OK = lambda *a, **k: False
 MG.merge_where = lambda: "actions"
 alarms = []
-MG.alarm = lambda text: alarms.append(text)
+_real_alarm = MG.alarm
+MG.alarm = lambda text, *a, **k: alarms.append(text)
 disarms = lambda: [a for a in calls if "--disable-auto" in a]
 def go(p, argv):
     PR.clear(); PR.update(p); calls.clear(); alarms.clear(); return MG.main(list(argv))
@@ -104,5 +105,37 @@ assert "steps.app.outputs.token" not in step and "github.token" in step, "the sw
 assert "pull_request_target" in d and "synchronize" in d and "--disable-auto" in d and "actions/checkout" not in d and "pull-requests: write" in d, "head move disarms at once, base code only"
 MG.merge_where = lambda: "pc"
 PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear(); rc, text = out(["--sweep"]); assert rc == 0 and disarms() and "disarmed" in text and not [a for a in calls if a[:2] == ("pr", "merge") and "--disable-auto" not in a]
-FAIL[0] = True; alarms.clear(); rc, _ = out(["--sweep"]); assert rc == 3 and alarms; FAIL[0] = False
+# #3093: in the workflow a failed disarm is an alarm to the orchestrator (+ ::warning::), never a red merge run (the watchdog would open a main-red P0 with no broken code)
+FAIL[0] = True; alarms.clear(); rc, text = out(["--sweep"]); assert rc == 0 and alarms and "::warning::" in text and "ALARM" in text, (rc, text); FAIL[0] = False
+FAIL[0] = True; alarms.clear(); PR.clear(); PR.update(pj(head=H2, verdict=False)); rc, text = out(["--all"]); assert rc == 0 and alarms, (rc, text); FAIL[0] = False
+# #3093: in CI (no hc, no runner state) the REAL alarm is a PR comment through the REST api, once per text; no stub of alarms here
+MG.alarm = _real_alarm; os.environ["GITHUB_ACTIONS"] = "true"; posted = []
+def ci_gh(*a, **k):
+    if a[:1] == ("api",):
+        if "POST" in a: posted.append(a); return 0, ""
+        return 0, "\n".join(x[-1] for x in posted)
+    return fake_gh(*a, **k)
+R.gh = ci_gh
+FAIL[0] = True; PR.clear(); PR.update(pj(head=H2, verdict=False)); calls.clear()
+rc, text = out(["--sweep"]); assert rc == 0 and len(posted) == 1 and "issues/7/comments" in posted[0][-3] and "body=ALARM AUTO-MERGE-DISARM" in posted[0][-1] and "could NOT be disarmed" in posted[0][-1], (rc, posted)
+out(["--sweep"]); assert len(posted) == 1, "the same alarm is posted once"
+FAIL[0] = False; del os.environ["GITHUB_ACTIONS"]; R.gh = fake_gh
+assert '"$rc" = 3' in m and "::warning::disarm failed" in m, "#3093: rc 3 (failed disarm) is a warning in the merge step, not a red run"
+# #3093 round 2: the step's shell must parse and the rc 3 branch must run the ::warning:: echo (an echo hidden inside a # comment left `then` empty: bash refused the whole step).
+import re, subprocess, shutil
+_lines = m.splitlines(); _i = next(i for i, l in enumerate(_lines) if "- name: Merge what is ready" in l)
+_r = next(i for i in range(_i, len(_lines)) if _lines[i].strip() == "run: |"); _ind = len(_lines[_r]) - len(_lines[_r].lstrip())
+_body = []
+for l in _lines[_r + 1:]:
+    if l.strip() and len(l) - len(l.lstrip()) <= _ind: break
+    _body.append(l)
+_script = "\n".join(_body) + "\n"
+assert re.search(r'elif \[ "\$rc" = 3 \]; then echo "::warning::disarm failed', _script), "#3093: the rc 3 branch starts with the ::warning:: echo, not a comment"
+if shutil.which("bash"):
+    _p = subprocess.run(["bash", "-n"], input=_script, text=True, capture_output=True)
+    assert _p.returncode == 0, f"#3093: the 'Merge what is ready' shell does not parse: {_p.stderr}"
+    _st = tempfile.mkdtemp(prefix="merge-step-"); _fake = os.path.join(_st, "tools", "runner"); os.makedirs(_fake)
+    with open(os.path.join(_fake, "merge.py"), "w") as f: f.write("import sys; sys.exit(3)\n")
+    _p = subprocess.run(["bash", "-c", _script], cwd=_st, text=True, capture_output=True, env={**os.environ, "EVENT": "schedule"})
+    assert _p.returncode == 0 and "::warning::disarm failed (--all)" in _p.stdout, ("#3093: exit 3 prints the warning and the run stays green", _p.returncode, _p.stdout, _p.stderr)
 print("OK test_disarm_stale workflows")

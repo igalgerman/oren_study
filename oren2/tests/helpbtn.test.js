@@ -93,7 +93,8 @@ const NOFEED = ['think-test', 'sci-phys', 'sci-bio', 'sci-chem'];   // a science
     await L.sleep(60);
     const auto = await p.evaluate(() => { const x = document.querySelector('.helpbox'); return window.__clue() || (x && !x.hidden ? x.textContent : ''); });   /* a question that ends there shows the answer (step 2) */
     /* #1734 only a real sign of being stuck (2 wrong answers) starts the help by itself; a 2-option question has room for one wrong tap, so nothing pops up */
-    if (wrongs >= 2 && !heNik(auto)) bad.push(`${id}: no help after 2 wrong answers`);
+    /* #3128 chess-rmate: help-taps/wrongs before a try of his own never auto-show the exact move (checked in chess6) */
+    if (wrongs >= 2 && !heNik(auto) && id !== 'chess-rmate') bad.push(`${id}: no help after 2 wrong answers`);
     if (wrongs < 2 && heNik(auto)) bad.push(`${id}: help popped up by itself after only ${wrongs} wrong answer`);
   }
   const miss = MUST.filter(x => !withQ.includes(x));

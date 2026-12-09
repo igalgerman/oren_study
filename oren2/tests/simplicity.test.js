@@ -48,12 +48,12 @@ const { chromium } = require('playwright');
   // #1002: no round journey / city / kingdom / jump buttons any more; the arcade is one of the tiles
   r = await p.evaluate(() => ({ round: document.querySelectorAll('#sTal .door,#sTal .doors2').length, arcade: [...document.querySelectorAll('#sTal .dall .dcard b')].filter(b => b.textContent.includes('אַרְקֵייד')).length }));
   ok('#1002 something else: no round door buttons, one arcade tile', r.round === 0 && r.arcade === 1, JSON.stringify(r));
-  // #3113 desktop: six tiles are 3 per row (3x2); the top bar has the back arrow (not home) on "something else"; the arcade tile's back goes home
+  // #3113 desktop: six tiles are 3 per row (3x2); the top bar has the back arrow (not home) on "something else"; the arcade tile's back returns to "something else" (#3135: not home)
   r = await p.evaluate(async () => { const T = window.TAL, O = window.OREN, sl = ms => new Promise(x => setTimeout(x, ms)); delete T.S().daily; T.otherDay(); await sl(100);
     const cards = [...document.querySelectorAll('#sTal .dall .dcard')], tops = [...new Set(cards.map(c => c.offsetTop))], first = cards.filter(c => c.offsetTop === tops[0]).length;
     const icon = (() => { const d = document.createElement('div'); d.innerHTML = O.ICON.home; return document.querySelector('#btnBack').innerHTML !== d.innerHTML; })(), n = cards.length, ar = document.querySelector('#sTal [data-act="o:arcade"]'); if (ar) ar.click(); await sl(300); O.backTo(); await sl(300);
-    return { n, rows: tops.length, first, icon, arcadeGone: !document.querySelector('#sTal [data-act="o:arcade"]') }; });
-  ok('#3113 something else: 3 tiles per row, back arrow in the top bar, back from the arcade goes home', r.icon && r.arcadeGone && r.first === Math.min(3, r.n) && r.rows === Math.ceil(r.n / 3), JSON.stringify(r));
+    return { n, rows: tops.length, first, icon, backOther: !!document.querySelector('#sTal [data-act="o:arcade"]') }; });
+  ok('#3113 something else: 3 tiles per row, back arrow in the top bar, back from the arcade returns to \'something else\' (#3135)', r.icon && r.backOther && r.first === Math.min(3, r.n) && r.rows === Math.ceil(r.n / 3), JSON.stringify(r));
   // #1002: nothing becomes unreachable: every building that has a mission is behind a tile (or inside a tile's own drill-down)
   r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); const title = () => (document.querySelector('#sTal .whead h1') || {}).textContent;
     const cards = () => [...document.querySelectorAll('#sTal .dall .dcard')]; T.otherDay(); const n = cards().length; const reach = new Set();

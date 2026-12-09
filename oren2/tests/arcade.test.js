@@ -145,6 +145,18 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
  ok('#1020 back from the machine comes to the arcade hall',await p.locator('#sTal .cab').count()===13);
 
+ // #3135 the arcade tile on "something else": back from the hall shows that screen again (not home); the kingdom opened from the journey screen goes back to the journey screen
+ {await p.evaluate(()=>{window.OREN.showMap();});await sleep(300);
+  await p.click('#sHome .dmore[data-act="more"]');await sleep(400);if(await p.locator('#sTal .two').count()){await p.click('#btnBack');await sleep(400);await p.click('#sHome .dmore[data-act="more"]');await sleep(400);}/* the once-a-day two-picture screen comes first */
+  const tile=p.locator('#sTal [data-act="o:arcade"]');const had=await tile.count();
+  if(had){await tile.click();await sleep(300);const hall=await p.locator('#sTal .cab').count();await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
+   ok('#3135 back from the arcade hall (opened from "something else") returns to "something else"',hall===13&&await p.locator('#sTal [data-act="o:arcade"]').count()===1,'hall '+hall);}
+  else ok('#3135 the "something else" screen has the arcade tile',false,'no tile');
+  await p.evaluate(()=>{const O=window.OREN;O.WORLDS.forEach(w=>{O.save.story[w.id+'-in']=1;});O.showJourney();});await sleep(500);
+  const kb=p.locator('#sWorld .tool',{hasText:'הַמַּמְלָכָה'});if(await kb.count()){await kb.first().click();await sleep(300);await p.evaluate(()=>{const o=document.querySelector('#ov');if(o)o.hidden=true;});await p.evaluate(()=>document.querySelector('#btnBack').click());await sleep(400);
+   ok('#3135 back from the kingdom (opened from the journey screen) returns to the journey screen',await p.evaluate(()=>!document.querySelector('#sWorld').hidden));}
+  else ok('#3135 the journey screen has the kingdom tool',false,'no tool');}
+
  // #1557 friends tower: the engine (head lift, key + door, friend stop), every level solved by a script, real keys + touch pads, screenshots
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL_arcade();});await sleep(300);
  ok('#1557 the arcade hall has its own tile "מִגְדַּל חֲבֵרִים"',await p.locator('#sTal .cab',{hasText:'מִגְדַּל חֲבֵרִים'}).count()===1);

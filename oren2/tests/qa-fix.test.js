@@ -195,7 +195,7 @@ let b = null;
   const tray = () => p.evaluate(() => document.querySelector('#sTal .shop .coins .csum').textContent.replace(/\D/g, ''));
   // #2969 an empty tray is not a miss
   await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(100);
-  const emp = await p.evaluate(() => ({ h: window.LEARN.state().k['a:shop-coins'].h, help: !document.querySelector('#sTal .shop .shhelp').hidden }));
+  const emp = await p.evaluate(() => ({ h: window.LEARN.state().k['a:shop-coins'].h, help: !!document.querySelector('#sTal .shop .helpq.offer') }));
   ok('#2969 shop: checking an empty tray is not a miss', emp.h === '' || emp.h == null, JSON.stringify(emp));
   // a mistake: one coin too many → the check says no, nothing moves, the tray stays, and he can fix it and try again
   const want1 = await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .coins .cbank .coinb[data-v="1"]').dispatchEvent(new MouseEvent('click', { bubbles: true })));
@@ -212,10 +212,11 @@ let b = null;
   const shr2 = await p.evaluate(() => ({ stall: document.querySelectorAll('#sTal .shop .shstall .shitem').length, full: document.querySelectorAll('#sTal .shop .sslot.full').length, tray: document.querySelectorAll('#sTal .shop .coins .ctray .tc').length, round: window.__shop.round }));
   ok('#682 shop: the next item is on the stall, the ship keeps the first one, the tray is empty', shr2.stall === 1 && shr2.full === 1 && shr2.tray === 0 && shr2.round === 1, JSON.stringify(shr2));
   // #2969 help after 2 misses: the right coins appear on the tray
-  const hp0 = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'), put = v => s.querySelector(`.coins .cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true })); const was = !s.querySelector('.shhelp').hidden;
-    const chk = () => s.querySelector('.shcheck').click(); put(10); chk(); const one = !s.querySelector('.shhelp').hidden; chk(); const two = !s.querySelector('.shhelp').hidden;
-    s.querySelector('.shhelp').click(); return { was, one, two, sum: s.querySelector('.coins .csum').textContent.replace(/\D/g, ''), price: String(window.__shop.price) }; });
-  ok('#2969 shop: a help button shows after the 2nd miss and puts the right coins on the tray', !hp0.was && !hp0.one && hp0.two && hp0.sum === hp0.price, JSON.stringify(hp0));
+  const hp0 = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'), put = v => s.querySelector(`.coins .cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true })); const was = !!s.querySelector('.helpq.offer');
+    const chk = () => s.querySelector('.shcheck').click(); put(10); chk(); const one = !!s.querySelector('.helpq.offer'); chk(); const two = !!s.querySelector('.helpq.offer'); const has = !!s.querySelector('.helpq .helpbtn');
+    for (let k = 0; k < 3; k++) { const hb = s.querySelector('.helpq .helpbtn'); if (hb && !hb.disabled) hb.click(); }
+    return { was, one, two, has, sum: s.querySelector('.coins .csum').textContent.replace(/\D/g, ''), price: String(window.__shop.price) }; });
+  ok('#2969 shop: #3157 the one HELP.button is there, pulses after the 2nd miss and its last tap puts the right coins on the tray', hp0.has && !hp0.was && !hp0.one && hp0.two && hp0.sum === hp0.price, JSON.stringify(hp0));
   await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2300);
   await L.shot(p, { path: L.SHOTDIR + '/shop-' + L.variant + '.png' });
   for (let k = 0; k < 1; k++) { await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2400); }
@@ -225,6 +226,12 @@ let b = null;
   ok('#682 shop: after the 3rd item the ship is full and the result card opens; the round is closed in the skill model', end.ov && end.stars > 0 && end.r == null && end.h === '001', JSON.stringify(end));
   const lv4 = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:shop-coins', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['shop-coins'].run(() => {}); out.push(window.__shop.price); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#682 shop: at level 4 the prices are 8 to 20 shekels', lv4.every(x => x >= 8 && x <= 20) && new Set(lv4).size > 2, JSON.stringify(lv4));
+  { const hf = await p.evaluate(() => { const s = document.querySelector('#sTal .shop'), k = window.LEARN.state().k['a:shop-coins'], h0 = (k && k.h) || ''; const F = window.FRIEND, said = [], oh = F && F.hint; if (oh) F.hint = (t, v) => { said.push(v || t); return oh.call(F, t, v); }; for (let n = 0; n < 3; n++) { const x = s.querySelector('.helpq .helpbtn'), m = said.length; if (x && !x.disabled) x.click(); if (said.length === m) { const b = s.querySelector('.helpq .helpbox'); said.push(b ? b.textContent : ''); } } if (oh) F.hint = oh;
+      const h1 = window.LEARN.state().k['a:shop-coins'].h || '', v = window.FRIEND && window.FRIEND.voiceList ? window.FRIEND.voiceList() : [], BT = window.HELP.BT, txt = window.HELP_TEXTS || [];
+      return { h0, h1, said, hc: window.SHOP.says()[2], hn: window.SHOP.says()[3], voice: txt.length > 0 && [window.SHOP.says()[2], window.SHOP.says()[3]].every(t => txt.includes(t) && v.includes(BT.clue + ': ' + t) && v.includes(BT.offer + ': ' + t)) }; });
+    ok('#3157 shop-coins: help tapped 3 times on a fresh question, before any wrong check, is noted as a miss', hf.h1 === hf.h0 + '0', JSON.stringify(hf));
+    ok('#3157 shop-coins: help tap 1 says the mission\'s own clue and tap 2 its own narrowing line (not the generic hint)', hf.said.length === 3 && hf.said[0].includes(hf.hc) && hf.said[1].includes(hf.hn), JSON.stringify(hf.said.slice(0, 2)));
+    ok('#3157 shop-coins: the hint lines are in HELP_TEXTS, so pregen makes them in the friend\'s voice with their heading', hf.voice, JSON.stringify(hf)); }
   const kt = await p.evaluate(() => ({ say: window.SHOP.says(), ch: window.TAL.choiceList() })); const NIKUD = /[ְ-ׇ]/;
   ok('#682 shop: every kid sentence is Hebrew with nikud and is in the pregen list', kt.say.length > 20 && kt.say.every(t => NIKUD.test(t)) && kt.say.every(t => kt.ch.includes(t)), kt.say.filter(t => !NIKUD.test(t) || !kt.ch.includes(t)).join(' | '));
   ok('#2969 shop: the price 2 is spoken "שְׁנֵי שְׁקָלִים", never the digit 2 before שְׁקָלִים', kt.say.some(t => /שְׁנֵי שְׁקָלִים/.test(t)) && !kt.say.some(t => /(^|\D)2 שְׁקָלִים/.test(t)), kt.say.filter(t => /2/.test(t)).join('|'));
@@ -245,6 +252,8 @@ let b = null;
   const bbad = await p.evaluate(() => ({ planks: document.querySelectorAll('#sTal .bridge .brcell.plank').length, built: document.querySelectorAll('#sTal .bridge .brmark.full').length, ov: !document.querySelector('#ov').hidden,
     h: window.LEARN.state().k['a:bridge-measure'].h, msg: document.querySelector('#sTal .bridge .brsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .bridge .brnum').textContent }));
   ok('#998 bridge: a wrong number builds nothing, says "too long, try again", keeps the number and is noted as a miss', bbad.planks === 0 && bbad.built === 0 && !bbad.ov && /0$/.test(bbad.h) && /ארך מדי/.test(bbad.msg) && /ננסה שוב/.test(bbad.msg) && bbad.n === String(br0.w + 1), JSON.stringify(bbad));
+  { const hb = await p.evaluate(() => { const s = document.querySelector('#sTal .bridge'), q = !!s.querySelector('.helpq .helpbtn'); const taps = []; for (let k = 0; k < 3; k++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); taps.push(s.querySelector('.brnum').textContent); } return { q, taps, w: window.__bridge.width }; });
+    ok('#3157 bridge-measure: one HELP.button; the last tap sets the right number', hb.q && hb.taps[2] === String(hb.w), JSON.stringify(hb)); }
   await setN(br0.w - 1); await chkb(); await sleep(100);
   const bshort = await p.evaluate(() => document.querySelector('#sTal .bridge .brsay').textContent.replace(/[֑-ׇ]/g, ''));
   ok('#998 bridge: too few planks says "too short"', /קצר מדי/.test(bshort), bshort);
@@ -260,6 +269,12 @@ let b = null;
   ok('#998 bridge: after the 3rd bridge the result card opens; the round is closed in the skill model', bend.ov && bend.stars > 0 && bend.r == null && bend.h === '011', JSON.stringify(bend));
   const blv = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:bridge-measure', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['bridge-measure'].run(() => {}); out.push(window.__bridge.width); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#998 bridge: at level 4 the gaps are 8 to 16 squares', blv.every(x => x >= 8 && x <= 16) && new Set(blv).size > 2, JSON.stringify(blv));
+  { const hf = await p.evaluate(() => { const s = document.querySelector('#sTal .bridge'), k = window.LEARN.state().k['a:bridge-measure'], h0 = (k && k.h) || ''; const F = window.FRIEND, said = [], oh = F && F.hint; if (oh) F.hint = (t, v) => { said.push(v || t); return oh.call(F, t, v); }; for (let n = 0; n < 3; n++) { const x = s.querySelector('.helpq .helpbtn'), m = said.length; if (x && !x.disabled) x.click(); if (said.length === m) { const b = s.querySelector('.helpq .helpbox'); said.push(b ? b.textContent : ''); } } if (oh) F.hint = oh;
+      const h1 = window.LEARN.state().k['a:bridge-measure'].h || '', v = window.FRIEND && window.FRIEND.voiceList ? window.FRIEND.voiceList() : [], BT = window.HELP.BT, txt = window.HELP_TEXTS || [];
+      return { h0, h1, said, hc: window.BRIDGE.says()[0], hn: window.BRIDGE.says()[1], voice: txt.length > 0 && [window.BRIDGE.says()[0], window.BRIDGE.says()[1]].every(t => txt.includes(t) && v.includes(BT.clue + ': ' + t) && v.includes(BT.offer + ': ' + t)) }; });
+    ok('#3157 bridge-measure: help tapped 3 times on a fresh question, before any wrong check, is noted as a miss', hf.h1 === hf.h0 + '0', JSON.stringify(hf));
+    ok('#3157 bridge-measure: help tap 1 says the mission\'s own clue and tap 2 its own narrowing line (not the generic hint)', hf.said.length === 3 && hf.said[0].includes(hf.hc) && hf.said[1].includes(hf.hn), JSON.stringify(hf.said.slice(0, 2)));
+    ok('#3157 bridge-measure: the hint lines are in HELP_TEXTS, so pregen makes them in the friend\'s voice with their heading', hf.voice, JSON.stringify(hf)); }
   const bkt = await p.evaluate(() => ({ say: window.BRIDGE.says(), ch: window.TAL.choiceList() })); const NIKUD2 = /[ְ-ׇ]/;
   ok('#998 bridge: every kid sentence is Hebrew with nikud and is in the pregen list', bkt.say.length >= 11 && bkt.say.every(t => NIKUD2.test(t)) && bkt.say.every(t => bkt.ch.includes(t)), bkt.say.filter(t => !NIKUD2.test(t) || !bkt.ch.includes(t)).join(' | '));
   const binb = await p.evaluate(() => ({ b: window.TAL.ACT['bridge-measure'].b.id, pool: window.TAL.dailyPool().includes('bridge-measure') }));
@@ -277,10 +292,14 @@ let b = null;
   const chkp = () => p.evaluate(() => document.querySelector('#sTal .pizza .pzcheck').click());
   await setP(pz0.e - 1); const pzLive = await p.evaluate(() => ({ gone: document.querySelectorAll('#sTal .pizza .pzw.gone').length, minis: [...document.querySelectorAll('#sTal .pizza .pzplate')].map(x => x.querySelectorAll('.pzmini').length) }));
   ok('#999 pizza: setting the number puts that many slices on every plate and takes them off the pizza', pzLive.gone === (pz0.e - 1) * pz0.f && pzLive.minis.length === pz0.f && pzLive.minis.every(n => n === pz0.e - 1), JSON.stringify(pzLive));
+  { const all = await setP(0) === 0 && await setP(pz0.e + 3) >= 0 && await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'), w = s.querySelectorAll('.pzw'); return { gone: s.querySelectorAll('.pzw.gone').length, n: w.length, base: getComputedStyle(s.querySelector('.pzbase')).opacity }; });
+    ok('#3157 pizza: when every slice has left, the base is hidden too, so the emptied pizza does not read as a whole one', all.gone < all.n || +all.base < 0.3, JSON.stringify(all)); await setP(pz0.e - 1); }
   await chkp(); await sleep(200);
   const pzBad = await p.evaluate(() => ({ happy: document.querySelectorAll('#sTal .pizza .pzfriend.happy').length, party: document.querySelectorAll('#sTal .pizza .pzguest').length, ov: !document.querySelector('#ov').hidden,
     h: window.LEARN.state().k['a:pizza-share'].h, msg: document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .pizza .pznum').textContent }));
   ok('#999 pizza: too few slices builds nothing, says "slices are left, try again", keeps the number and is noted as a miss', pzBad.happy === 0 && pzBad.party === 0 && !pzBad.ov && /0$/.test(pzBad.h) && /נשארו פרוסות/.test(pzBad.msg) && /ננסה שוב/.test(pzBad.msg) && pzBad.n === String(pz0.e - 1), JSON.stringify(pzBad));
+  { const hp = await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'), q = !!s.querySelector('.helpq .helpbtn'); const taps = []; for (let k = 0; k < 3; k++) { const x = s.querySelector('.helpq .helpbtn'); if (x && !x.disabled) x.click(); taps.push(s.querySelector('.pznum').textContent); } return { q, taps, e: window.__pizza.each }; });
+    ok('#3157 pizza-share: one HELP.button; the last tap sets the right number', hp.q && hp.taps[2] === String(hp.e), JSON.stringify(hp)); }
   await setP(pz0.e + 1); await chkp(); await sleep(100);
   const pzMore = await p.evaluate(() => document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''));
   ok('#999 pizza: too many slices says "not enough slices"', /אין מספיק פרוסות/.test(pzMore), pzMore);
@@ -296,6 +315,12 @@ let b = null;
   ok('#999 pizza: after the 3rd pizza the result card opens; the round is closed in the skill model', pzEnd.ov && pzEnd.stars > 0 && pzEnd.r == null && pzEnd.h === '011', JSON.stringify(pzEnd));
   const pzLv = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:pizza-share', 5); document.querySelector('#ov').hidden = true; window.TAL.ACT['pizza-share'].run(() => {}); out.push(window.__pizza.pairs); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#999 pizza: at level 5 there are 4 to 6 friends and 3 to 4 slices each, three different pairs per round', pzLv.every(r => r.length === 3 && new Set(r.map(x => x.f + 'x' + x.e)).size === 3 && r.every(x => x.f >= 4 && x.f <= 6 && x.e >= 3 && x.e <= 4)), JSON.stringify(pzLv[0]));
+  { const hf = await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'), k = window.LEARN.state().k['a:pizza-share'], h0 = (k && k.h) || ''; const F = window.FRIEND, said = [], oh = F && F.hint; if (oh) F.hint = (t, v) => { said.push(v || t); return oh.call(F, t, v); }; for (let n = 0; n < 3; n++) { const x = s.querySelector('.helpq .helpbtn'), m = said.length; if (x && !x.disabled) x.click(); if (said.length === m) { const b = s.querySelector('.helpq .helpbox'); said.push(b ? b.textContent : ''); } } if (oh) F.hint = oh;
+      const h1 = window.LEARN.state().k['a:pizza-share'].h || '', v = window.FRIEND && window.FRIEND.voiceList ? window.FRIEND.voiceList() : [], BT = window.HELP.BT, txt = window.HELP_TEXTS || [];
+      return { h0, h1, said, hc: window.PIZZA.says()[0], hn: window.PIZZA.says()[1], voice: txt.length > 0 && [window.PIZZA.says()[0], window.PIZZA.says()[1]].every(t => txt.includes(t) && v.includes(BT.clue + ': ' + t) && v.includes(BT.offer + ': ' + t)) }; });
+    ok('#3157 pizza-share: help tapped 3 times on a fresh question, before any wrong check, is noted as a miss', hf.h1 === hf.h0 + '0', JSON.stringify(hf));
+    ok('#3157 pizza-share: help tap 1 says the mission\'s own clue and tap 2 its own narrowing line (not the generic hint)', hf.said.length === 3 && hf.said[0].includes(hf.hc) && hf.said[1].includes(hf.hn), JSON.stringify(hf.said.slice(0, 2)));
+    ok('#3157 pizza-share: the hint lines are in HELP_TEXTS, so pregen makes them in the friend\'s voice with their heading', hf.voice, JSON.stringify(hf)); }
   const pzSay = await p.evaluate(() => ({ say: window.PIZZA.says(), ch: window.TAL.choiceList() })); const NIKUD3 = /[ְ-ׇ]/;
   ok('#999 pizza: every kid sentence (also with each possible number) is Hebrew with nikud and is in the pregen list', pzSay.say.length >= 20 && pzSay.say.every(t => NIKUD3.test(t)) && pzSay.say.every(t => pzSay.ch.includes(t)) && pzSay.ch.includes('בַּפִּיצָה יֵשׁ 24 פְּרוּסוֹת.') && pzSay.ch.includes('וְיֵשׁ 6 חֲבֵרִים.'), pzSay.say.filter(t => !NIKUD3.test(t) || !pzSay.ch.includes(t)).join(' | '));
   const pzInb = await p.evaluate(() => ({ b: window.TAL.ACT['pizza-share'].b.id, pool: window.TAL.dailyPool().includes('pizza-share') }));

@@ -104,7 +104,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
   ok('the building shows ONE chess entry: the chess world (the course steps open from the map)', menu.join() === 'chess-world', menu.join('|'));
   await open('chess-world'); await L.sleep(150);
   const m0 = await p.evaluate(() => ({ isl: [...document.querySelectorAll('#sTal .czisl .czih b')].map(x => x.textContent), stones: document.querySelectorAll('#sTal .czstone').length, open: [...document.querySelectorAll('#sTal .czstone:not(.shut)')].map(x => x.dataset.id), next: [...document.querySelectorAll('#sTal .czstone.next')].map(x => x.dataset.id), say: String(window.OREN.sayNow || '') }));
-  ok('map: four islands in order (basics, tactics, endgames, games), 26 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 26, JSON.stringify(m0));
+  ok('map: four islands in order (basics, tactics, endgames, games), 27 stones', m0.isl.join() === 'אִי הַיְּסוֹדוֹת,אִי הַתַּכְסִיסִים,אִי הַסִּיּוּמִים,אִי הַמִּשְׂחָקִים' && m0.stones === 27, JSON.stringify(m0));
   ok('map, new player: only the first step is open and it is the one glowing "next" stone, spoken', m0.open.join() === 'chess-board' && m0.next.join() === 'chess-board' && m0.say.includes('הַלּוּחַ וְהַכֵּלִים'), JSON.stringify(m0));
   await shot('map-new');
   await p.evaluate(() => window.CHESS.cur.stone('chess-fork').click()); await L.sleep(100);
@@ -270,6 +270,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     const a = await get();
     ok('#2268 duo: one start in mode duo', sel(a, 'cgame', { a: 'start', md: 'duo' }).length === 1, JSON.stringify(sel(a, 'cgame')));
     ok('#2268 duo: the illegal tap is one cmove ok:0, the two legal moves are ok:1 by the kid then by the adult', sel(a, 'cmove', { md: 'duo', ok: 0, pc: 'p' }).length === 1 && sel(a, 'cmove', { md: 'duo', ok: 1, by: 'k', fr: 'e2', to: 'e4' }).length === 1 && sel(a, 'cmove', { md: 'duo', ok: 1, by: 'a', fr: 'e7', to: 'e5' }).length === 1, JSON.stringify(sel(a, 'cmove')));
+    ok('#3129 duo: hint kind in hk, start offered/chosen', sel(a, 'chint', { md: 'duo', hk: 'g' }).length === 1 && sel(a, 'cgame', { a: 'start', md: 'duo', of: 'w', ch: 'w' }).length === 1, JSON.stringify(a));
     const h = sel(a, 'chint', { md: 'duo' });
     ok('#2268 duo: the hint request is one chint with its timing in seconds', h.length === 1 && typeof h[0].sec === 'number' && h[0].sec >= 0 && h[0].sec < 30, JSON.stringify(h));
     await open('chess-world'); await L.sleep(1600);
@@ -284,6 +285,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     await L.sleep(100);
     const e2 = await get();
     ok('#3122 the time limit in a chess game is one leave event with reason timeout', sel(e2, 'cgame', { a: 'leave', md: 'duo', why: 'timeout' }).length === 1, JSON.stringify(sel(e2, 'cgame')));
+    ok('#3129 leave carries the material balance as one number', typeof sel(b, 'cgame', { a: 'leave', md: 'duo' })[0].mt === 'number', JSON.stringify(sel(b, 'cgame')));
     ok('#3122 the leave event says why (another screen: other)', sel(b, 'cgame', { a: 'leave', md: 'duo', why: 'other' }).length === 1, JSON.stringify(sel(b, 'cgame')));
   }
   { // game vs the friend: start with the level, the kid's move, the friend's reply (by f), the hint, the outcome once
@@ -294,7 +296,13 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     const a = await get();
     ok('#2268 game: one start (mode game, with the level) and one end with the result, the number of kid moves and hints', sel(a, 'cgame', { a: 'start', md: 'game' }).length === 1 && typeof sel(a, 'cgame', { a: 'start' })[0].lv === 'number' && sel(a, 'cgame', { a: 'end', md: 'game', res: 'win', mv: 1, hn: 1 }).length === 1, JSON.stringify(sel(a, 'cgame')));
     ok('#2268 game: the kid\'s move is by k, the friend\'s reply is one cmove by f', sel(a, 'cmove', { md: 'game', by: 'k', ok: 1 }).length === 1 && sel(a, 'cmove', { md: 'game', by: 'f', ok: 1 }).length === 1, JSON.stringify(sel(a, 'cmove')));
+    ok('#3129 game: the hint keeps its kind in hk (g), the event kind k stays chint', sel(a, 'chint', { md: 'game', hk: 'g' }).length === 1, JSON.stringify(sel(a, 'chint')));
+    ok('#3129 game: the start says what was offered and chosen (ids only)', sel(a, 'cgame', { a: 'start', md: 'game', of: 'w', ch: 'w', st: 'n' }).length === 1, JSON.stringify(sel(a, 'cgame')));
+    ok('#3129 game: the end carries the material balance as one number', typeof sel(a, 'cgame', { a: 'end', md: 'game' })[0].mt === 'number', JSON.stringify(sel(a, 'cgame')));
     ok('#2268 game: one hint with timing', sel(a, 'chint', { md: 'game' }).length === 1, JSON.stringify(sel(a, 'chint')));
+    ok('#3129 game: a win carries no draw reason', sel(a, 'cgame', { a: 'end', md: 'game' })[0].dr === undefined, JSON.stringify(sel(a, 'cgame')));
+    { const get2 = await ev0(); await open('chess-play'); await L.sleep(150); await p.evaluate(() => window.CHESS.cur.end('draw', 'st')); await L.sleep(100);
+      const d = await get2(); ok('#3129 game: a draw end carries the draw reason (id only) and the material', sel(d, 'cgame', { a: 'end', res: 'draw', dr: 'st' }).length === 1 && typeof sel(d, 'cgame', { a: 'end' })[0].mt === 'number', JSON.stringify(sel(d, 'cgame'))); }
     ok('#2268 events carry ids and numbers only (no Hebrew text)', a.every(e => !/[\u0590-\u05ff]/.test(JSON.stringify(e))), JSON.stringify(a.slice(0, 3)));
     await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   }

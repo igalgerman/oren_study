@@ -3,15 +3,27 @@ classify() is pure (first matching branch wins); saved()/alarm_why() read the sa
 import json, time
 from pathlib import Path
 
-MAX_AGE_S = 30 * 60      # a saved reason older than this is not a reason
+MAX_AGE_S = 15 * 60      # #3136: a saved reason older than 15 min is not a reason (#3206: a little longer than the 10 min starve window, starve.STARVE_MIN, so that alarm still reads it)
 
-def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full):
-    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks)."""
+def start_path(picked, dropped, results):
+    """#3206: what emptied the pass's picks between pass_now and the start, as text ('' when nothing to say).
+    picked = numbers pass_now chose; dropped = {issue: step} removed before the start (closed, open-pr, fresh-work, '<step>: GitHub read refused');
+    results = [(issue, result)] of the starts."""
+    bad = [f"#{n}:{r}" for n, r in results or [] if r != "started"]
+    if bad: return "start failed: " + " ".join(bad)
+    if dropped: return "; ".join(f"#{n} dropped before start ({w})" for n, w in sorted(dropped.items()))
+    if picked is not None and not picked: return "pass_now picked nothing"
+    return ""
+
+def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None):
+    """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'} (issues dropped by the start checks).
+    #3206: busy = working lanes; picked/dropped/results = what emptied the picks (start_path)."""
     gv = gv or {}
     iss = sorted(refused)
     def out(code, text): return {"code": code, "text": text, "issues": iss}
+    sp = start_path(picked, dropped, results)
     if disk: return out("DISK", disk)
-    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped))
+    if skipped: return out("GH-REFUSED", "; ".join(f"step {s} skipped (GitHub read refused)" for s in skipped) + (f": {sp}" if dropped else ""))
     if pause: return out("CLOUD-PAUSE", pause)
     if dead: return out("DEAD-SESSIONS", dead)
     if gv.get("stop"): return out("GOV-STOP", gv.get("why") or "governor stop")
@@ -22,7 +34,20 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full)
     if "stale-session" in kinds: return out("STALE-SESSION", "ready issues have a fresh branch or live session: " + " ".join(f"#{n}" for n in iss))
     if core_full: return out("CORE-FULL", "core limit full: only core issues are ready")
     if not ready: return out("NO-READY", "no ready issue")
+    lanes = gv.get("lanes")
+    free = busy is not None and isinstance(lanes, int) and lanes > busy
+    if free or (sp and sp != "pass_now picked nothing"):      # #3206: a free lane (or picks that were emptied) and no refusal recorded: the exact step, never the generic "no free lane"
+        return out("NO-START", f"{lanes} lane(s) allowed, {busy} working, {ready} ready issue(s): " + (sp or "no refusal recorded, yet nothing started (unexplained: check the start path)"))
     return out("GOV-LANES", gv.get("why") or "no free lane")
+
+def pc_blocks(pc_busy, local_lanes, cloud_lanes):
+    """#3136: PC load is the reason only when it stopped a LOCAL start that was wanted: local lanes exist and no cloud lane could have taken the work."""
+    return bool(pc_busy) and local_lanes > 0 and cloud_lanes <= 0
+
+def age_s(runs, now=None):
+    """#3136: seconds since the last runner pass wrote pass.json; None when there is no file."""
+    try: return max(0, (time.time() if now is None else now) - json.loads((Path(runs) / "pass.json").read_text(encoding="utf-8")).get("at", 0))
+    except (OSError, ValueError, TypeError, AttributeError): return None
 
 def saved(runs, now=None):
     """-> (code, [issues]) of the last pass that started nothing; ('', []) when none, started, or older than MAX_AGE_S."""
@@ -32,11 +57,13 @@ def saved(runs, now=None):
         return str(d.get("code") or ""), [int(n) for n in d.get("issues") or []]
     except (OSError, ValueError, TypeError): return "", []
 
-def alarm_why(runs, fallback=""):
-    """The reason text of a stall alarm: the saved code (+ issues) when the last pass saved one, else the fallback."""
-    code, iss = saved(runs)
+def alarm_why(runs, fallback="", now=None):
+    """The reason text of a stall alarm. #3136: no pass for 15+ min -> 'no runner pass for N min' (never an old reason); else the saved code (+ issues) with its age."""
+    age = age_s(runs, now)
+    if age is not None and age >= MAX_AGE_S: return f"no runner pass for {int(age // 60)} min"
+    code, iss = saved(runs, now)
     if not code: return fallback
-    return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "")
+    return code + (": " + " ".join(f"#{n}" for n in iss[:5]) if iss else "") + f" (saved {int((age or 0) // 60)} min ago)"
 
 def refine(runs, refusal):
     """#2747: the SOS stall alarm's refusal: the runner's live code, or, when it only knows 'other', the saved pass reason (PR-WAIT, STALE-SESSION, ...)."""
