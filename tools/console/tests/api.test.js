@@ -173,7 +173,7 @@ const path = require('path');
         const p1 = plan('SELECT ' + cols + " FROM todos WHERE status='open' ORDER BY created_at DESC LIMIT 400"), p2 = plan('SELECT ' + cols + " FROM todos WHERE status='open' OR done_at>1 ORDER BY created_at DESC LIMIT 400");
         ok('todos query #2721: open list uses an index, no temp sort (' + p1 + ')', /USING (COVERING )?INDEX/.test(p1) && !/TEMP B-TREE/.test(p1));
         ok('todos query #2721: all list uses an index, no temp sort (' + p2 + ')', /USING (COVERING )?INDEX/.test(p2) && !/TEMP B-TREE/.test(p2));
-        const m11 = new DatabaseSync(':memory:'); const sql11 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0011_todos_index.sql'), 'utf8'); m11.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8').split('\n').filter(l => !/^UPDATE/.test(l)).join('\n')); m11.exec(sql11); m11.exec(sql11);
+        const m11 = new DatabaseSync(':memory:'); const sql11 = require('fs').readFileSync(path.join(L.CON, 'migrations', '0012_todos_index.sql'), 'utf8'); m11.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', '0004_todos.sql'), 'utf8').split('\n').filter(l => !/^UPDATE/.test(l)).join('\n')); m11.exec(sql11); m11.exec(sql11);
         ok('todos index migration 0011: runs twice, creates the index', m11.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='index' AND tbl_name='todos' AND name LIKE 'idx_todos%'").get().n >= 1); }
       }
     // ----- #971 a chat answer that did not come from his own tap shows on the card with undo + אשר (the safeguard) -----
