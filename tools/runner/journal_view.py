@@ -136,7 +136,7 @@ def build(runs, now, model, model_at, windows):
     rou = [e for e in allev if not _is_incident(e)][-MAX_EVENTS:]
     evs = sorted(inc + rou, key=lambda e: e["ts"])
     st["n"] = len(evs)
-    st["routine_from"] = rou[0]["ts"] if rou else None                      # routine events are shown from this time on (None: none)
+    st["routine_from"] = int(rou[0]["ts"]) if rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top)                     # routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
@@ -163,7 +163,7 @@ def payload(repo, state):
         elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
         elif not drop_routine(): s["events"].pop(0)
     r = [e["t"] for e in s["events"] if not e["e"].startswith("incident_")]
-    if "routine_from" in s["store"]: s["store"]["routine_from"] = min(r) if r else None
+    if "routine_from" in s["store"]: s["store"]["routine_from"] = int(min(r)) if r else None
     while _size(s) > MAX_BYTES and (fc["items"] or fc["windows"]): (fc["items"] or fc["windows"]).pop()      # last resort: the push must never be refused for size (HTTP 413 every tick)
     return {"project": PROJECT, "repo": repo, "state": s}
 
