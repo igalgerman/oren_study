@@ -132,7 +132,15 @@ def two(*a, **k):
     if a[:2] == ("pr", "list"): calls.append(a); return 0, json.dumps([{"number": 7, "isDraft": False}, {"number": 8, "isDraft": True}, {"number": 9, "isDraft": False}])
     return fake_gh(*a, **k)
 R.gh = two; MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); DIFF[0] = T0DIFF; calls.clear()
-assert MG.main(["--all"]) == 0 and len(merges()) == 2, "7 and 9 tried (the draft 8 is not)"
+assert MG.main(["--all"]) == 0 and len(merges()) == 1, "#3061: 7 merges; 9 was tested against the main from before 7 and waits for the next pass (the draft 8 is not tried)"
+calls.clear(); assert MG.main(["--pr", "7"]) == 0 and len(merges()) == 1, "a single PR is not held"
+# #3061: two PRs green alone, red together: the second one's merged-tests result is from the old main -> held, head untouched
+calls.clear(); out = MG.merge_batch(["7", "9"]); assert out[0] == 0 and len(merges()) == 1 and not [a for a in calls if a[:2] == ("pr", "update-branch")], "no head change"
+assert "main moved" in out[1][1], out
+# a refused first PR does not move main: the second is still tried
+tried = []; fake = lambda pr: (tried.append(pr) or ((1, f"REFUSED: PR #{pr}") if pr == "1" else (0, f"PR #{pr}: merged (squash)")))
+rc_, ls_ = MG.merge_batch(["1", "2", "3"], fake)
+assert rc_ == 1 and tried == ["1", "2"] and ls_[1] == "PR #2: merged (squash)" and "held" in ls_[2], (tried, ls_)
 MG.merge_where = lambda: "pc"; calls.clear(); assert MG.main(["--all"]) == 0 and not merges(), "pc mode merges nothing (#2972: the sweep only disarms)"
 R.gh = fake_gh; MG.merge_where = lambda: "actions"
 

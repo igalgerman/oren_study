@@ -6,7 +6,7 @@ Usage: python tools/runner/merge.py <pr>
 owner answer): with config `merge_where = "actions"` it applies the runner's rules (merge_rules.review_refusal: VERDICT PASS for the head, TEST: PASS
 for T2+, tests green, not draft; then runner.merge_block: no-automerge / blocked / owner-merge unless the owner's merge-OK, owner gate, trusted
 authors) and squash-merges with --match-head-commit (the workflow's App token, so the push workflows start). `merge_where = "pc"` (default): does nothing.
-`--all` (the 15-minute schedule backstop) tries every open, non-draft PR.
+`--all` (the 15-minute schedule backstop) tries every open, non-draft PR; #3061: after the first merge of a batch the rest are held (their merged-tests ran on the older main) and re-tested next run.
 #1827 (3): the merge job never runs PR code. `merge.py --merged-tests <--all | --pr n | --issue n ...>` runs in the separate `merged-tools` job (no App token, no secrets) and prints
 `result=<json>` {pr: {sha, why}} of the PRs whose tools tests FAIL on the PR merged with main (merged_tests.py); the merge job reads it from env MERGED_TESTS and refuses those heads. Exit: 0 merged / nothing to do, 1 not ready (REFUSED line, no merge; also a head
 that moved or a PR merged a moment earlier), 2 bad usage, 3 the merge itself failed.
@@ -158,6 +158,18 @@ def merged_results(prs, gh=None, test=None, deadline=None, now=None):
         if why: out[str(pr)] = {"sha": sha, "why": why}
     return out
 
+def merge_batch(prs, merge=None):
+    """#3061: the merged-tools result of every PR in the batch was computed against the main from BEFORE the batch (two PRs green alone, red together: main broke).
+    So after the first PR merges, the others are held (rc 0, 'main moved'): the next run (the 15-minute backstop, or the next workflow trigger) re-tests them on the new main.
+    Nothing touches a PR head (no update-branch), so an owner merge-OK for that head stays valid. A refused PR does not move main, so it does not hold the rest. -> (rc, [lines])."""
+    merge, rcs, lines, merged = merge or merge_in_actions, [], [], False
+    for pr in prs:
+        if merged and len(prs) > 1:
+            lines.append(f"PR #{pr}: held: main moved (a PR of this batch merged); its tests ran on the older main, so the next run tests it on the new one"); continue
+        rc, line = merge(pr); lines.append(line); rcs.append(rc)
+        merged = merged or (rc == 0 and " merged" in line and "already" not in line and "nothing to do" not in line)
+    return max(rcs + [0]), lines
+
 def targets(argv, gh=None):
     """PR numbers named by `--all` | `--pr n` | `--issue n` (possibly several groups, as the workflow passes them); None on bad usage."""
     num = lambda x: x.lstrip("#").isdigit()
@@ -202,10 +214,9 @@ def main(argv):
         elif argv[0] == "--pr": prs = [argv[1].lstrip("#")]
         else: prs = issue_prs(int(argv[1].lstrip("#"))) if merge_where() == "actions" else []
         if not prs: print(f"no open PR to merge ({' '.join(argv)}, merge_where={merge_where()})"); return sweep_rc
-        rcs = []
-        for pr in prs:
-            rc, line = merge_in_actions(pr); print(line); rcs.append(rc)
-        return max(rcs + [sweep_rc])
+        rc, lines = merge_batch(prs)
+        for l in lines: print(l)
+        return max(rc, sweep_rc)
     if len(argv) != 1 or not num(argv[0]):
         print(__doc__); return 2
     rc, line = merge_pr(argv[0].lstrip("#"))
