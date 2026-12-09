@@ -2994,7 +2994,7 @@ def stall_refuse(waits=None, probe=None):
     (open PR with no step / merge-OK hold = open_pr_resumes; fresh branch or live cloud session = hold_fresh), read-only (no log, no marker, no note).
     True = run_pass would not start n, so it is no ready work."""
     waits, probe = waits or pr_waits, probe or fresh_probe
-    return lambda n: bool(waits(n) or probe(n))
+    return lambda n: bool(guard_refused(n) or waits(n) or probe(n))      # #3109: + an issue the start guard just refused
 
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
@@ -4909,6 +4909,22 @@ def fast_files(n):
         return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
     except Exception: return []
 
+GUARD_MEMORY_S = 10 * 60      # #3109: an issue the start guard refused is no ready work for this long (the log shows no start/refuse repeat within 10 min)
+
+def note_guard_refusal(n, txt):
+    """#3109: remember that the start guard refused issue n (RUNS/<n>/start_refused = epoch) and tell the SOS start rows (3 identical refusals = SOS, #2595). Never raises."""
+    try:
+        (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+        _resume_file(n, "start_refused").write_text(str(int(time.time())), encoding="utf-8")
+        import sos; sos.note_start(RUNS, False, f"start guard refused #{n}: {txt}")
+    except Exception: pass
+
+def guard_refused(n, now=None):
+    """#3109: True when the start guard refused issue n less than GUARD_MEMORY_S ago: ready/startable counts and the lanes skip it for now."""
+    try: at = int(_resume_file(n, "start_refused").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): return False
+    return (time.time() if now is None else now) - at < GUARD_MEMORY_S
+
 def start_waits(issue):
     """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
     a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
@@ -4919,11 +4935,15 @@ def start_waits(issue):
     if body is None:                  # #2839: the poller queue carries no body: read it live (unreadable = no blocker known, start as before)
         try: body = (issue_by_number(n) or {}).get("body")
         except (Exception, SystemExit): body = None
-    bl = [b for b in dict.fromkeys(blockers(body)) if b != n and blocker_open(b)]
-    if not bl or find_pr(n): return ""
+    covered = set(owner_waiting()) | set(stacked_on(n))      # #3109: the same rule as select() (pending_nums): a blocker whose PR waits for the owner does not block, the issue starts stacked (#3047)
+    bl = [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
+    if not bl or find_pr(n):
+        _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
+        return ""
     set_labels(n, remove=["in-progress"])
     txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
     log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
+    note_guard_refusal(n, txt)
     return "WAITING: " + txt
 
 def process(issue, where="local"):
@@ -5522,7 +5542,8 @@ def run_issue(n):
         if not ghcache.rate_limited(str(e)): raise
         set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
         log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
-    bl = [b for b in blockers(issue.get("body")) if blocker_open(b)]    # #2225: the single-issue start checks Blocked by like the pass
+    covered = set(owner_waiting()) | set(stacked_on(n))                  # #3109: same rule as start_waits / select
+    bl = [b for b in blockers(issue.get("body")) if b not in covered and blocker_open(b)]    # #2225: the single-issue start checks Blocked by like the pass
     if bl:
         log_line(f"{now()} #{n} waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker): not started, labels unchanged"); return 0
     if DRY:
@@ -5690,7 +5711,8 @@ def run_pass():
     held = held_refuse()
     REFUSED.clear()
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
-        if held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
+        if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
+        elif held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)
