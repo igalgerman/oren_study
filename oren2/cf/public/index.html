@@ -7886,7 +7886,9 @@ const safeBase=()=>!vis('#ov')&&!vis('#dlg')&&vis('#hud')&&!vis('#sPar')&&!docum
 H.blocking=()=>!!document.querySelector('.hlock');
 /* an activity has ended once its result window was closed, the screen changed, or (no result window) after a moment */
 const endSeen=()=>{if(!pend||pend.ready)return;if(vis('#ov')||vis('#dlg'))pend.ov=1;else if(pend.ov||performance.now()-pend.at>2500)pend.ready=1;};
-H.check=()=>{{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}}/* #1366: the old-style set.msg is dropped, and its key goes from the save */endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
+H.dropMsg=()=>{const st=T.S().set;if(st&&st.msg!==undefined){delete st.msg;O.persist();}};/* #1366: the old-style set.msg is dropped, and its key goes from the save: at load and on a screen change, no longer every second */
+H.dropMsg();O.on('screen',H.dropMsg);
+H.check=()=>{endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
   const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
@@ -8725,7 +8727,6 @@ document.addEventListener('click',e=>{const b=e.target&&e.target.closest&&e.targ
     s.w=0;rest(r,LS.REST);s.re=Date.now();LS.log.push('rest');if(reacted(r,'fast'))talk(LISTEN,{ms:LS.REST});return;}
   setTimeout(()=>{if(b.classList.contains('bad'))s.w=Date.now();},0);},true);
 O.on('voice',(on,cut)=>{const t=Date.now();vOn=!!on;if(on){vS=t;return;}vE=t;if(cut)return;   /* #1400 stopped, not ended: the hint clock starts, nothing opens early */
-  
   const it=window.__sq&&window.__sq.cur,fr=!!(it&&it.voice===VOICE);   /* #53 a line in the friend's voice is not the question */
   document.querySelectorAll('.chs').forEach(r=>{const s=r._ls;if(!s)return;
     if(s.re&&vS>=s.re){reread(s);return;}                       /* the friend's line ended: read the question again */
@@ -15234,11 +15235,11 @@ function run(back){const LN=window.LEARN;let lv=1;
   const inPath=!!(window.FRIEND&&window.FRIEND.inStep&&window.FRIEND.inStep());/* #2969 the day path told its own opening line: no second Mixer story */
   let misses=0;
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
-  let res=null;const finish=()=>{say.textContent=DONE;O.say(T.spk(DONE));
+  let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
     if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */

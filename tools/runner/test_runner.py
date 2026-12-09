@@ -2964,6 +2964,9 @@ try:
     _pc = r.pass_choice(_busy_norm + [_cn(1)] + [{**I(k, [R, "pack"]), "body": "## Acceptance\n- [ ] a\n"} for k in (5, 6)], 0, 3, {"lanes": 3, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False)
     assert sorted(c["number"] for c, _ in _pc) == [1, 5], ("one free normal lane: one normal issue + the canary", _pc)
     assert r.pass_choice(_busy_norm + [_cn(1)], 0, 2, {"lanes": 2, "stop": True, "pct": 50}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: False) == [], "the canary never starts on a stop"
+    # #3062: a canary run that holds no lane (past review PASS / finished) does not fill the canary slot: a ready canary still starts
+    _pc = r.pass_choice([_cr(30), _cn(1)], 0, 2, {"lanes": 2, "stop": False}, 0, lambda n: False, where=lambda n: "remote", off=lambda n: n == 30)
+    assert [c["number"] for c, _ in _pc] == [1], _pc
     assert r.canary_slot_text(_busy_norm + [_cr(30)]) == "canary slot 1/1 busy" and r.canary_slot_text(_busy_norm) == "canary slot 0/1 free"
     assert [i["number"] for i in r.lane_issues(_busy_norm + [_cr(30)])] == [20, 21]
     r.CANARY_SLOT = 0

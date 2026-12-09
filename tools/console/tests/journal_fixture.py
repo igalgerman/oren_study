@@ -7,7 +7,7 @@ from pathlib import Path
 TMP = tempfile.mkdtemp(prefix="jfix-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = TMP
 os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
-import factory_journal as J, journal_events as JE, journal_view as JV, sos
+import factory_journal as J, journal_events as JE, journal_view as JV, journal_items as JI, sos
 NOW = int(sys.argv[1]); MIN = 60
 class IO:
     def __init__(self): self.lanes, self.ready, self.starts, self.poller, self.code, self.logs, self.runs = 0, 3, [], None, 0, [], TMP
@@ -22,8 +22,15 @@ JE.on_stat(Path(TMP), 77, "pack", "start", now=NOW - 3 * 3600)             # a t
 JE.on_stat(Path(TMP), 77, "pack", "waiting", extra={"why": "waits for 76"}, now=NOW - 2 * 3600)
 J.append(source="watchdog", event="worker_up", worker="cloud-77", task=77, correlation_id="task-77", ts=NOW - 9000, runs=TMP)   # a running worker (the worker filter needs one)
 J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # older than 24 h: must not show
+JI.refresh(TMP, NOW - 3600, cache={"ts": NOW - 3630, "open": [{"number": 77, "title": "Pack task seventy seven", "state": "OPEN", "updatedAt": "2027-01-15T06:00:00Z", "labels": [{"name": "pack"}]}]})   # #2782 one cached item, refreshed an hour ago = stale
 ASTRAL = len(sys.argv) > 2 and sys.argv[2] == "astral"       # #2910: text made of characters outside the BMP (2 UTF-16 units in JS, 1 code point in Python)
 if ASTRAL: J.append(source="runner", event="work_held", severity="warn", worker="w1", task=88, ts=NOW - 600, runs=TMP, detail={"reason": "\U0001F512" * 60})
+ODD = len(sys.argv) > 2 and sys.argv[2] == "odd"             # #2910: ids the journal accepts as bare numbers, and an incident whose texts are made of 2-unit characters
+if ODD:
+    J.append(source="runner", event="odd_numbers", worker=7, task=5, correlation_id=123456, ts=NOW - 500, runs=TMP)
+    J.append(source="runner", event="odd_big_task", task=10**13, ts=NOW - 400, runs=TMP)
+    JE.incident_open(TMP, "odd-1", "\U0001F512" * 30, "alerts", "\U0001F512" * 30, NOW - 3000)
+    JE.incident_resolve(TMP, "odd-1", "\U0001F512" * 60, NOW - 1000)
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},

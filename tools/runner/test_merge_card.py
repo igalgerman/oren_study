@@ -122,4 +122,20 @@ posts = []
 OQ.question_comments = lambda *a, **k: [qc1]
 r = M.ensure_item(7, [5], H2, "t", "VERDICT: PASS", REPO, post=lambda w, text, gates=(): posts.append(text) or "url", live=lambda: ("OPEN", H2), why="")
 assert r == "url" and len(posts) == 1 and f"head {H2}" in posts[0] and f"גרסה {H2[:7]}" in posts[0], "a new card for the new head, with its own short id"
+
+# ---- #3035 the chat card of an open merge card carries the console link of exactly that card (built at run time from the console config) ----
+pl = CM.question_payload({"key": "kk", "text": q, "at": "2030-01-01T00:00:00Z"}, "infra", REPO, base="https://c.test/")
+assert pl["merge"]["link"] == "https://c.test/console#kk" and "console#" not in pl["text_he"], pl
+assert pl["text_he"] == CM.question_payload({"key": "kk", "text": q}, "infra", REPO)["text_he"], "the Hebrew text is unchanged"
+assert "link" not in CM.question_payload({"key": "kk", "text": q}, "infra", REPO)["merge"], "no console address without the local config"
+assert "merge" not in CM.question_payload({"key": "k2", "text": "רגיל? 1) כן 2) לא"}, "infra", REPO, base="https://c.test"), "a plain question has no card link"
+assert "pk" not in pl["merge"]["link"].split("console#")[1] and "?" not in pl["merge"]["link"], "the link holds the card id only: no key, no token"
+assert pl["merge"] == {"pr": 7, "head": H1, "link": "https://c.test/console#kk"} and pl["options"] == [M.OK, M.LATER], "the chat shows the PR and the link; the decision and the options are unchanged"
+assert "https://c.test" not in open(CM.__file__, encoding="utf-8").read(), "no console address in the code"
+assert "console#" in open(CM.__file__, encoding="utf-8").read()
+# push() sends the link built from the config url
+net.rows, net.calls = [], []
+CM.push([{"key": "kk", "text": q, "at": "2030-01-01T00:00:00Z"}], CONF, {}, "infra", 0, REPO)
+sent = [c[3] for c in net.calls if c[1] == "question"]
+assert sent and sent[0]["merge"]["link"] == "https://c.test/console#kk", sent
 print("ok #2869 merge card: text, receipt, stale head refused, console login only")

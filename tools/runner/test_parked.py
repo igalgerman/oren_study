@@ -237,6 +237,25 @@ assert not any(a[:2] == ("api",) or a[:1] == ("api",) for a in w["calls"]), w["c
 P.AT_FILE.unlink(missing_ok=True)
 print("ok #978 parked (reopened)")
 
+# --- #3063: a list made after the tick's snapshot (post_polish) is the collecting list: the carry never opens a second one ---
+_snap = [due(390, "core", ["later"], c=40)]
+_late = I(391, ["core", "later"], title="Polish backlog (core)", body="Rolling list...\n\n- z", c=1)
+w = world(_snap, {390: [cm(1, f"- n{k}") for k in range(11)]}); _g0 = w["gh"]
+def _g3063(*a, **kw):
+    if a[:2] == ("issue", "list") and "--search" in a:       # the live lookup inside the promotion sees the new list
+        w["calls"].append(a); return 0, json.dumps([{**x, "labels": [{"name": l} for l in x["labels"]]} for x in (_snap[0], _late)])
+    return _g0(*a, **kw)
+w["gh"] = _g3063
+run_tick(w)
+assert not writes(w, ("issue", "create")), w["calls"]
+assert [a[2] for a in writes(w, ("issue", "comment")) if a[2] == "391"] == ["391"], w["calls"]
+assert [a[2] for a in writes(w, ("issue", "edit")) if "ready-for-agent" in a] == ["390"], w["calls"]
+# an unreadable live lookup falls back to the snapshot (no crash, no lost note)
+w = world([due(392, "core", ["later"], c=40)], {392: [cm(1, f"- n{k}") for k in range(11)]}); _g1 = w["gh"]
+w["gh"] = lambda *a, **kw: (1, "502") if a[:2] == ("issue", "list") and "--search" in a else _g1(*a, **kw)
+run_tick(w); assert len(writes(w, ("issue", "create"))) == 1, w["calls"]
+print("ok #3063 one polish list per lane")
+
 # --- #1097: long bodies by stdin (never argv), a crashing gh leaves no half-done promotion, long lists are chunked ---
 seen_input = []
 def stdin_gh(base):
