@@ -1245,7 +1245,7 @@ function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: 
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
   if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
   else if(i>=0){/* #2708 left fast on the other device: swapped like quick() does locally, never a star for a mission he did not play */
-    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.dailyPool&&T.fitPick){const alt=T.dailyPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
+    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.pathPool&&T.fitPick){const alt=T.pathPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
   if(!d.q.includes(x))d.q.push(x);});}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}

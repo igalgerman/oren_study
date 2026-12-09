@@ -613,8 +613,16 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  ok('#3127 a mission left in under 5 s moves to the end of the path, not skipped, not done',q1.t[1]===q1.id&&q1.t[0]===q1.id1&&q1.done.every(x=>x===0)&&!(q1.q||[]).length,JSON.stringify(q1));
  { // fake clock: the first leave moved it, the second quick leave of the same kind hides the kind for the day
   await p.evaluate(()=>{window.__off=0;window.TAL_step(1);});await p.evaluate(()=>window.__bk[window.__bk.length-1]());
-  const q3=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily,id=window.__ids[0];return {hidden:T.kindHidden(id),t:d.t.includes(id),pool:T.dailyPool().includes(id)};});
-  ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and pool',q3.hidden&&!q3.t&&!q3.pool,JSON.stringify(q3)); }
+  const q3=await p.evaluate(()=>{const T=window.TAL,d=T.S().daily,id=window.__ids[0];return {hidden:T.kindHidden(id),t:d.t.includes(id),pool:T.pathPool().includes(id),all:T.dailyPool().includes(id),next:d.t.map(x=>T.kindOf?T.kindOf(x):x),k:id};});
+  ok('#3127 two quick backs of one kind: the kind is hidden today and gone from the path and the path pool, but still in the full pool (something else)',q3.hidden&&!q3.t&&!q3.pool&&q3.all,JSON.stringify(q3));
+  ok('#3127 after a quick back the next Go offers a step of ANOTHER kind',q3.next.length>0&&q3.next.every(x=>x!==q3.k),JSON.stringify(q3)); }
+ { // #3127 Acceptance 2: after two quick backs of a story the evening-stories building stays in "something else" and a story picked from there runs
+  const r=await p.evaluate(()=>{const T=window.TAL,O=window.OREN,got=[];const ids=Object.keys(T.ACT).filter(i=>/^story-/.test(i));ids.forEach(i=>{T.ACT[i].run=()=>got.push(i);});
+   const d=T.S().daily;d.quickKinds=['story'];d.quickN={story:2};
+   const pool=T.dailyPool().filter(i=>T.ACT[i].b.id==='stories'),hid=T.pathPool().some(i=>/^story-/.test(i));
+   T.otherDay();const tile=!![...document.querySelectorAll('#sTal .door,#sTal .doors2,#sTal button')].some(e=>(e.textContent||'').includes('סִפּוּרֵי עֶרֶב')||(e.textContent||'').includes('סיפורי ערב'));
+   T.pathFirst(ids[0]);return {n:ids.length,pool:pool.length,hid,tile,got,first:ids[0],t:T.S().daily.t.includes(ids[0])};});
+  ok('#3127 the stories building stays in something else after two quick story backs, the path does not offer a story, and a picked story runs (not a substitute)',r.pool>0&&!r.hid&&r.got[0]===r.first&&r.t,JSON.stringify(r)); }
  { // #3127 the math step and an ask: step (no mission runner): a quick leave to home moves them to the end too (fake clock)
   for(const first of ['math','ask:square']){
    const r=await p.evaluate(f=>{const T=window.TAL,O=window.OREN;window.__off=0;T.S().daily={d:O.today(),t:[f,window.__ids[0],window.__ids[1]],done:[0,0,0],claimed:0,ch:'plan',cr:[]};
