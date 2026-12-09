@@ -167,7 +167,7 @@ assert R.stall_refuse(waits=lambda n: False, probe=lambda n: "")(5) is False
 # the watchdog wires it in
 src = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8")
 assert "sos_tick" in src and "import sos" in src
-assert "R.stall_refuse(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]   # #2729
+assert "_bulk_refuse(" in src.split("def sos_tick")[1].split("def pool_wait_tick")[0]   # #2729, #3153
 # pre-filters (#800 untrusted, #186 no Acceptance): a ready issue run_pass would drop is no ready work
 _seen = []
 R.pass_now = lambda issues, gv=None, refuse=None: (_seen.append(issues), [(i, "remote") for i in issues if "ready-for-agent" in i["labels"]])[1]
@@ -263,3 +263,103 @@ assert S.mismatch(ms, 1, None, T0 + 30 * MIN) is None and not ms                
 src2 = (Path(__file__).parent / "watchdog.py").read_text(encoding="utf-8").split("def sos_tick")[1].split("def pool_wait_tick")[0]
 assert "sos.lane_view(" in src2 and "sos.mismatch(" in src2
 print("sos #2750 ok")
+
+
+# --- #3153: the bulk refusal gives the SAME answer as the per-issue stall_refuse on the same data, with calls that do not grow with the ready count
+import time as _t, remote as RM, doublework as DW, repos as RP
+NOW = 1.8e9
+iso = lambda ago: _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime(NOW - ago))
+BOT = {"login": "oren-study-bot"}
+start = lambda ago: {"body": "Runner: started (pack lane, remote).", "createdAt": iso(ago), "author": BOT}
+IC = {   # n -> comments
+    101: [], 102: [], 103: [], 104: [start(300)],                       # 104: live cloud session (started 5 min ago, no RESULT)
+    105: [], 106: [], 107: [],
+    108: [start(9000), {"body": "RESULT: DONE https://github.com/{}/pull/900".format(RM.REPO), "createdAt": iso(8000), "author": BOT}],    # RESULT-line claude/* PR, waits (no step)
+}
+OPEN = {"number": 0, "state": "OPEN", "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": "h", "commits": [], "comments": [{"body": "VERDICT: PURPLE owner decides", "createdAt": "2026-12-09T00:00:00Z", "author": {"login": "igalgerman"}}], "headRefName": ""}
+PRS = {RM.REPO: [
+    {**OPEN, "number": 700, "headRefName": "lane/102-2", "createdAt": "2026-12-01T00:00:00Z"},     # lane/<n>-<k>
+    {**OPEN, "number": 701, "headRefName": "lane/102-3", "createdAt": "2026-12-02T00:00:00Z"},
+    {**OPEN, "number": 900, "headRefName": "claude/github-issue-108-xyz"},
+    {**OPEN, "number": 902, "headRefName": "claude/unrelated-branch", "body": "Fixes " + RM.REPO + "#111"},     # found by the Fixes line in its body
+    {**OPEN, "number": 901, "headRefName": "lane/103", "isDraft": True},                           # a draft: no resume, not a wait
+]}
+HEADS = [("lane/105", "sha105"), ("claude/github-issue-106-ab", "sha106")]
+DATES = {"sha105": iso(600), "sha106": iso(99999)}                                    # 105: fresh branch (missing locally until fetched); 106: old
+ISSUES = [{"number": n, "labels": ["ready-for-agent"] + (["in-progress"] if n == 107 else []), "comments": c,
+           "body": "Acceptance\n- edit tools/runner/foo.py" if n in (106, 107, 110) else ""} for n, c in IC.items()]
+ISSUES.append({"number": 111, "labels": ["ready-for-agent"], "comments": [], "body": ""})
+ISSUES.append({"number": 110, "labels": ["ready-for-agent"], "comments": [], "body": "Acceptance\n- edit tools/runner/foo.py"})   # 110 overlaps in-progress #107, 106 too
+PRS_BY_ISSUE = {n: p for n, p in ((102, PRS[RM.REPO][1]), (108, PRS[RM.REPO][2]), (111, PRS[RM.REPO][3]))}    # what find_pr gives the old path (newest lane/<n>-<k>; RESULT-line PR)
+def old_world():
+    sv = (R.resume_lookup, R.overlap_probe, RM.branch_dates, RM.live_session, R.pending_answer)
+    R.resume_lookup = lambda n: R.pr_resume_info(PRS_BY_ISSUE[n]) if n in PRS_BY_ISSUE else None
+    R.overlap_probe = lambda n: DW.overlap_why(n, next(i["body"] for i in ISSUES if i["number"] == n), [(i["number"], i["body"]) for i in ISSUES if "in-progress" in i["labels"]])
+    RM.branch_dates = lambda n, run=None, git=None: [(h, DATES[sha]) for h, sha in HEADS if DW.is_issue_branch(h, n)]
+    RM.live_session = lambda n, run=None, now=None: DW.live_session(next(i["comments"] for i in ISSUES if i["number"] == n), NOW, RM.current_run, RM.state_from, RM._epoch)
+    R.pending_answer = lambda n: False
+    return sv
+sv = old_world(); _real_time = _t.time; _t.time = lambda: NOW
+try:
+    old = R.stall_refuse()
+    old_ans = {i["number"]: bool(old(i["number"])) for i in ISSUES}
+finally:
+    R.resume_lookup, R.overlap_probe, RM.branch_dates, RM.live_session, R.pending_answer = sv; _t.time = _real_time
+_calls = []
+def _date(sha): _calls.append(sha); return DATES[sha]
+bulk = R.stall_refuse_bulk(ISSUES, PRS, HEADS, _date, now=NOW)
+new_ans = {i["number"]: bool(bulk(i["number"])) for i in ISSUES}
+assert old_ans == new_ans, (old_ans, new_ans)                                          # same decision per issue
+assert new_ans == {101: False, 102: True, 103: False, 104: True, 105: True, 106: True, 107: False, 108: True, 110: True, 111: True}, new_ans
+# 102: lane/102-2 + -3 waits (no step); 104: live session; 105: fresh branch; 106 / 110: overlap with in-progress #107 (107 is itself: no); 108: RESULT-line PR waits
+assert len(_calls) == 2, _calls                                                        # one date read per branch, not per issue
+# more ready issues: the date reads do not grow
+many = ISSUES + [{"number": 200 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(10)]
+_calls.clear(); b2 = R.stall_refuse_bulk(many, PRS, HEADS, _date, now=NOW); [b2(i["number"]) for i in many]
+assert len(_calls) == 2, _calls
+# the GAME repo list is used when set: a lane/<n> PR there counts
+g = R.stall_refuse_bulk(ISSUES, {RM.REPO: [], "game/repo": [{**OPEN, "number": 5, "headRefName": "lane/101"}]}, [], _date, now=NOW)
+assert g(101) is True
+both_ = R.stall_refuse_bulk(ISSUES, {RM.REPO: [{**OPEN, "number": 5, "headRefName": "lane/101"}], "game/repo": [{**OPEN, "number": 6, "headRefName": "lane/101"}]}, [], _date, now=NOW)
+assert both_(101) is False                                                             # lane/<n> in both repos = ambiguous: find_pr gives None
+print("ok #3153 bulk = per-issue")
+
+# a failed PR-list read is no 'no PRs': the ready count is 0 (not the raw count) and the issues stay out of the tick (refuse_unreadable), like the per-issue ReadRefused
+import watchdog as W
+rd = [{"number": 300 + j, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": "## Acceptance\n- x", "createdAt": "2026-12-01T00:00:00Z", "title": "t", "comments": [], "author": {"login": "igalgerman"}} for j in range(3)]
+rd = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in rd]
+sv_gr, sv_log = (R.remote.rest1, R.run), W.log; W.log = lambda *a: None
+def _reads(rc, out): R.remote.rest1 = lambda run, *a: (rc, out); R.run = lambda cmd, **kw: (rc, out)
+try:
+    _reads(0, "[]")
+    ok_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
+    _reads(1, "API rate limit exceeded")
+    bad_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
+    assert bad_c["ready"] == 0 and bad_c["raw"] == 0, bad_c          # unknown = not counted (the old per-issue ReadRefused answer), not 'no PRs'
+    assert ok_c["raw"] == 3, ok_c                                    # the same issues count when the read works
+    _reads(0, "not json")
+    assert R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))["ready"] == 0
+finally: (R.remote.rest1, R.run), W.log = sv_gr, sv_log
+print("ok #3153 failed read = unknown")
+# --- #3153 (review RED): _bulk_refuse reads EACH repo with exactly one --repo (R.gh would add a second, cur_repo = both lists INFRA); gh/git calls do not grow with the ready count
+import json as _j
+def _bulk_world(n_ready):
+    argv, gits = [], []
+    def fake_run(cmd, **kw):
+        argv.append(list(cmd))
+        if "pulls" in " ".join(cmd) and "/commits" not in " ".join(cmd): return 0, _j.dumps([])
+        return 0, "[]"
+    sv = (R.run, RM.git_run)
+    R.run = fake_run; RM.git_run = lambda a: (gits.append(list(a)), (0, ""))[1]
+    try:
+        iss = [{"number": 300 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(n_ready)]
+        W._bulk_refuse(iss)
+    finally: R.run, RM.git_run = sv
+    return argv, gits
+a1, g1 = _bulk_world(1); a9, g9 = _bulk_world(9)
+repos_ = RP.both(RM.REPO)
+pr_reads = [c for c in a1 if c[:3] == ["gh", "pr", "list"]]
+assert [c[c.index("--repo") + 1] for c in pr_reads] == list(repos_), pr_reads      # one read per repo, each with its OWN single --repo
+assert all(c.count("--repo") <= 1 for c in a1)                                                                       # never two --repo in one call
+assert len(a9) == len(a1) and len(g9) == len(g1), (len(a1), len(a9), len(g1), len(g9))                                                    # calls do not grow with the ready count
+print("ok #3153 bulk reads one --repo per repo")
