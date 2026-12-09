@@ -109,4 +109,20 @@ rep = br.inbox.report(); assert any("400.1: #3300" in l for l in rep) and any("4
 n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); rt = [t for t in to_inspector(hc, "INBOX IDEAS")]
 assert rt and "400.1: #3300" in rt[-1] and "400.2: no issue: duplicate" in rt[-1] and "400.3: NOT FILED" in rt[-1] and "third thing" not in rt[-1], f"the inbox report text reaches the inspector (got {rt})"
 br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "unchanged report is not resent"
+# 9 #3203 FLOW #2356: the INBOX IDEAS message is short; an idea already reported as filed is not sent again when a new idea arrives; at most 10 lines + "+N more"
+n = len(to_inspector(hc, "INBOX IDEAS")); br.handle(dot("idea: one more thing", "400.4")); br.flush()
+rt = to_inspector(hc, "INBOX IDEAS"); assert len(rt) == n + 1, "a new idea sends one short report"
+assert "400.4: NOT FILED" in rt[-1] and "400.1" not in rt[-1] and "400.2" not in rt[-1], f"already-reported filed ideas are not re-sent (got {rt[-1]})"
+assert "400.3: NOT FILED" in rt[-1], "an open idea of the last 24 h rides along"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.4", "text": "FACTORY OK filed as #3301"}) in ("posted", "not-verified")
+br.flush(); rt = to_inspector(hc, "INBOX IDEAS"); assert "400.4: #3301" in rt[-1] and "400.1" not in rt[-1], f"a newly filed idea is reported once (got {rt[-1]})"
+br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "and not again"
+now[0] += 25 * 3600; br.handle(dot("idea: a later thing", "400.5")); br.flush()
+assert "400.3" not in to_inspector(hc, "INBOX IDEAS")[-1], "an open idea older than 24 h no longer rides along"
+for i in range(15): br.handle(dot(f"idea: batch item {i}", f"500.{i + 1}"))
+br.flush(); rt = to_inspector(hc, "INBOX IDEAS")[-1].splitlines()
+assert len(rt) == 1 + 10 + 1 and rt[-1].startswith("+") and rt[-1].endswith("more"), f"capped at 10 lines + '+N more' (got {rt})"
+assert rt[-1] == "+6 more", rt[-1]      # 15 new + 1 open idea (400.5), 10 shown
+br.flush(); rt2 = to_inspector(hc, "INBOX IDEAS")[-1].splitlines(); assert rt2[1].endswith("500.11: NOT FILED yet") and "batch item" not in "\n".join(rt2), f"the next report starts with the lines the cap held back (got {rt2})"
+br.flush(); br.flush(); n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == n, "once all is reported, nothing more is sent"
 print("ok test_dot_inbox")

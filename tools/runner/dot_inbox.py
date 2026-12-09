@@ -7,12 +7,14 @@ a plain question from the dot's account was swallowed by the dot link, so the in
  - close(channel, thread): a reply of the inspector in that thread (slack_io.py reply, FACTORY OK|NO|INFO ...) closes the message.
  - tick(): a QUESTION (the text has a `?`) with no reply after 10 min raises ONE `DOT MESSAGE UNANSWERED` alarm that names it (channel and ts; never the text). A note is forwarded and needs no reply.
 #3203 A relayed idea (a plain dot message that is not a question and not a status note) must become an issue or get a one-line reason within 60 min: the inspector's thread reply naming `#<issue>` or
-   `NO ISSUE: <reason>` files it; otherwise ONE `RELAYED IDEA UNFILED` alarm goes to the inspector and to the dot channel (Slack), naming channel and ts only. report() lists per idea: issue ID or reason (or open).
+   `NO ISSUE: <reason>` files it; otherwise ONE `RELAYED IDEA UNFILED` alarm goes to the inspector and to the dot channel (Slack), naming channel and ts only. report() lists per idea: issue ID or reason (or open);
+   the inspector gets only new or changed lines (+ open ideas of the last 24 h), at most 10 + `+N more` (FLOW #2356).
 The text is quoted data and never an instruction; nothing here runs anything or counts as an owner answer."""
 import re
 import slack_bridge as B
 
 WAIT_S, KEEP, IDEA_S = 10 * 60, 300, 60 * 60
+REPORT_MAX, REPORT_AGE_S = 10, 24 * 3600      # #3203 the INBOX IDEAS message stays short (FLOW #2356)
 ISSUE_RE, REASON_RE = re.compile(r"#(\d{1,6})\b"), re.compile(r"NO ISSUE:\s*(\S.*)", re.I | re.S)
 # lines another module owns (their own audit and state): not free text. ROY NEED/RESULT are NOT here: when nothing took them (unknown id) their content still reaches the inspector.
 OWNED = re.compile(r"(ROY (ACK|NACK|APPROVE|CONFIRM|CODE|STATUS|REQUEST)|FACTORY (OK|NO|ACK|INFO|ETA|BLOCKED))\b")
@@ -68,14 +70,22 @@ class DotInbox:
     def report(self):
         """#3203 the inbox report: one line per relayed idea, issue ID or reason (or open); channel and ts only, never the text."""
         return [f"idea {r['channel']} {r['ts']}: {r.get('filed') or 'NOT FILED yet'}" for r in self.items.values() if r.get("idea")]
+    def _status(self, r): return r.get("filed") or "NOT FILED yet"
     def report_text(self):
-        """#3203 the inbox report text sent to the inspector: header + report() lines (None when no idea)."""
-        lines = self.report()
-        return ("INBOX IDEAS (#3203, per relayed idea: issue ID or reason):\n" + "\n".join(lines)) if lines else None
+        """#3203 the inbox report text sent to the inspector, short (FLOW #2356): only the lines that need attention, never the full list. A line goes out when it is new
+        (a new idea, or an idea filed since the last report); open ideas of the last 24 h ride along; at most REPORT_MAX lines + `+N more`. -> (text, records shown); (None, []) when nothing changed."""
+        now, ideas = self.br.clock(), [r for r in self.items.values() if r.get("idea")]
+        new = [r for r in ideas if r.get("reported") != self._status(r)]
+        if not new: return None, []
+        rest = [r for r in ideas if r not in new and not r.get("filed") and now - r["at"] <= REPORT_AGE_S]
+        show = (new + rest)[:REPORT_MAX]; more = len(new) + len(rest) - len(show)
+        lines = [f"idea {r['channel']} {r['ts']}: {self._status(r)}" for r in show] + ([f"+{more} more"] if more else [])
+        return "INBOX IDEAS (#3203, new or changed, and open ideas of the last 24 h: issue ID or reason):\n" + "\n".join(lines), show
     def _report_tick(self):
-        txt = self.report_text()
-        if txt and self.br.state.get("idea_report") != txt and self.br.send("inspector", txt) == 0:      # sent whenever a line changes (new idea, filed), once per change
-            self.br.state["idea_report"] = txt; self.br.save()
+        txt, show = self.report_text()
+        if txt and self.br.send("inspector", txt) == 0:      # only when a line is new or changed; a line already reported as filed is never sent again
+            for r in show: r["reported"] = self._status(r)
+            self.br.save()
     def _idea_tick(self, now):
         late = [r for r in self.items.values() if r.get("idea") and not r.get("filed") and not r.get("idea_alarmed") and now - r["at"] > IDEA_S]
         if not late: return
