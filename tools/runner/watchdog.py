@@ -1008,8 +1008,21 @@ def pick_alarms(al, sent, fin, finish, now):
     return new, sent, fin
 
 _starve = {}
+_nowork = {}
+def nowork_tick(now=None):
+    """#3200: lanes idle and fewer independent startable issues than free lanes for 15 min -> ONE alarm (orchestrator + Slack/Dot) with cause and counts. Never raises."""
+    try:
+        import nowork; now = time.time() if now is None else now
+        d = live_idle_full()
+        if not d: return
+        ready, busy, lanes, held = d
+        msg = nowork.check(_nowork, busy, R.governor_now(now)["lanes"], ready, int(held.get("owner", 0)) + int(held.get("owner_prs", 0)), now)
+        if msg:
+            alarm("STARVE", "nowork", msg); push_idle_slack([msg])
+    except Exception as e: log(f"nowork tick failed: {e!r}")
+
 def starve_tick(now=None):
-    """#2438: running lanes < allowed while ready work waits 15 min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
+    """#2438: running lanes < allowed while ready work waits STARVE_MIN (10) min -> ONE alarm per episode (orchestrator + Slack/Dot) with the reason. Never raises."""
     try:
         import starve; now = time.time() if now is None else now
         d = live_idle_data()
@@ -1022,6 +1035,7 @@ def starve_tick(now=None):
         if msg:
             alarm("STARVE", "lanes", msg); push_idle_slack([msg])
     except Exception as e: log(f"starve tick failed: {e!r}")
+    nowork_tick(now)
 
 _nightly = {}
 def nightly_ci_tick(now=None):
@@ -2013,7 +2027,8 @@ def live_idle_full():
         import lane_count; busy = len(lane_count.running(issues, R.RUNS, time.time(), R.off_lane, R.CANARY_SLOT > 0, lane_count.pr_heads(c.get("prs"))))      # #3062/#3136: the one lane definition, same input as the lane line
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
-        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"])}
+        import stats; owp = len(stats.owner_wait_prs(c.get("prs") or [], read_state(R.RUNS / "mergegap.json", {})))      # #3200: open PRs that wait only for the owner's merge card
+        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"]), "owner_prs": owp}
     except Exception as e:
         log(f"live idle data unreadable: {e!r}"); return None
 
