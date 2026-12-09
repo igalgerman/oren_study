@@ -53,7 +53,7 @@ const INIT = () => {
   //      502 'google 429', NET = network error, anything else = audio
   const of = window.fetch.bind(window); window.__fx = [];
   window.fetch = (u, o) => { const s = String(u && u.url || u); if (!/\/api\/tts\?/.test(s)) return of(u, o);
-    const N = window.__N, t = N(decodeURIComponent((/[?&]t=([^&]*)/.exec(s) || [])[1] || '')); window.__fx.push(t);
+    const N = window.__N, t = N(decodeURIComponent((/[?&]t=([^&]*)/.exec(s) || [])[1] || '')); if (!o || o.method !== 'HEAD') window.__fx.push(t);   /* #3134 the retry probe is a HEAD: __fx counts only the full GETs (a missing line: HEAD + one GET for the reason; a good one: HEAD only) */
     if (/NET/.test(t)) return Promise.reject(new TypeError('Failed to fetch'));
     if (/MISSING/.test(t) && !(window.__fixed || []).some(x => t.includes(N(x)))) return Promise.resolve(new Response('{"ok":false,"why":"google 429"}', { status: 502, headers: { 'content-type': 'application/json' } }));
     return Promise.resolve(new Response('ID3', { status: 200, headers: { 'content-type': 'audio/mpeg' } })); };
@@ -173,7 +173,7 @@ const INIT = () => {
     // case 1: the retry works -> the recording plays, nothing lights up
     await show('FLAKY שׁוּב'); await speak(p, 'FLAKY שׁוּב'); await sleep(500);
     let r = await st('FLAKY שׁוּב');
-    ok('#404 case 1: the first try fails, the one retry plays the recording (no browser voice, nothing lit)', r.req === 2 && r.fx === 1 && r.played && !r.lit && !r.btn && !r.browser, JSON.stringify(r));
+    ok('#404 case 1: the first try fails, the one retry plays the recording (no browser voice, nothing lit)', r.req === 2 && r.fx === 0 && r.played && !r.lit && !r.btn && !r.browser, JSON.stringify(r));
     // #2353 the retry and its recovery are recorded with the build id (no kid data: only what + why + build)
     { const ev = await p.evaluate(() => ({ e: window.OREN.evBuf().filter(e => e.k === 'retry' || e.k === 'rec').map(e => ({ k: e.k, what: e.what, bid: e.bid })), bid: window.__BUILD }));
       ok('#2353 audio failure: one retry then recovery, both recorded with the build id', ev.e.filter(e => e.k === 'retry' && e.what === 'voice').length === 1 && ev.e.filter(e => e.k === 'rec' && e.what === 'voice').length === 1 && ev.e.every(e => e.bid === ev.bid), JSON.stringify(ev)); }
