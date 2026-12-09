@@ -116,6 +116,11 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
         k, ok = str(r["pr"]), False
         state[k] = {**state.get(k, {}), "owner": r["sha"]}          # #2855: the idle alarm skips a PR that only waits for the owner (its head)
+        if not R.pr_issues(r["body"]):                              # #3060: no readable issue = no card can be made: ONE alarm per head, never a silent skip
+            if state.get(k, {}).get("nhead") != r["sha"]:
+                state[k] = {**state.get(k, {}), "nhead": r["sha"]}
+                alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#3060): Tier R PR #{r['pr']} is green with PASS but its body names no readable issue (Fixes/Closes/Refs/Part of #n), so it has no merge card: add the line to the PR body.")
+            continue
         try:
             if gate(r) == "open":
                 code, line = merge(k)
