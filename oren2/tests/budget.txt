@@ -95,6 +95,8 @@ chess5-desktop 60          # #2381 chess "is my piece safe?": engine hints (node
 chess5-phone 60            # same file on the phone viewport
 chess6-desktop 60          # #2390 chess compare two boards + replay one position: engine checks (node) + both screens in the browser: ~15 s
 chess6-phone 60            # same file on the phone viewport
+chess9-desktop 60          # #3195 chess rescue: engine checks (node) + two full runs (plain, and with every hint and a wrong move) in the browser: ~25 s
+chess9-phone 60            # same file on the phone viewport
 chess7-desktop 90         # #2464 chess help ladder: walks every chess lesson (look, idea, exact move; wrong tries climb one step): ~40 s
 chess7-phone 90           # same file on the phone viewport
 chess8-desktop 40          # #2466 chess game start screen: one picture, one line (once), one button, a quick leave is one event: ~12 s
