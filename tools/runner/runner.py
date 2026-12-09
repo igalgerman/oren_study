@@ -934,9 +934,11 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
         if not checks_green(checks): return False
         if not title:
             title = json.loads(gh("pr", "view", str(pr), "--json", "title", log=log)[1] or "{}").get("title") or ""
-        cs = json.loads(gh("pr", "view", str(pr), "--json", "comments", log=log)[1] or "{}").get("comments", [])
+        pj = json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments", log=log)[1] or "{}")
+        if not isinstance(pj, dict): return False
     except (ValueError, AttributeError, TypeError): return False
-    verdict = remote.verdict_from([c.get("body", "") for c in trust.only(cs)])[0] or "VERDICT: PASS"
+    verdict = pr_resume_info(pj)["verdict"] or merge_ok.log_verdict(pr, sha, RUNS)      # #2943: a head that only merged main has its PASS in the review log (carry), not in a comment; never invented
+    # #3015: the latest verdict of THIS head (the sweep's rule), never the last one of any head and never an invented PASS: ensure_item posts only on PASS / PASS-NOTES
     merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why)   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
     return True
 def merge_ok_sweep(prs, post=None, issue_labels=None):
@@ -1058,7 +1060,7 @@ def merged_by_kind(pr, sha, issues):
 
 APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
 APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
-APPROVER_WHY_HE = {"rejected": "הבודק העצמאי (Opus) דחה את השינוי", "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
+APPROVER_WHY_HE = {"rejected": __import__("merge_ok").WHY_REJECTED, "not started": "הבודק העצמאי (Opus) לא הצליח להתחיל",
                    "no answer": "הבודק העצמאי (Opus) לא ענה"}
 
 def _approver_stuck(pr, sha, issues, now=None):

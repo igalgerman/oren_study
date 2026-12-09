@@ -242,6 +242,11 @@ assert OQ.gate(65, [{"body": OQ.answer_body(GK, "approve")}], gq) == [], "it gat
 assert OQ.gate(64, [{"body": OQ.answer_body(GK, "approve")}], [{"body": OQ.body(GK, "orchestrator", "QUESTION: building world design ok?")}]) == [], "no gates marker -> not #64's"
 gq[0]["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"totalCount": 1, "nodes": [{"login": "igalgerman"}]}}]
 assert OQ.gate(64, [], gq) == ["reaction THUMBS_UP"]
+# #3105: `--gates` with no value (or no number) is a usage error (exit 2), never silently ignored; nothing is posted
+for bad in (["ask", "orchestrator", "q?", "--gates"], ["ask", "orchestrator", "--gates", "q?"], ["ask", "orchestrator", "--gates", "x", "q?"]):
+    gz = FakeGH(); OQ.STATE = tmp / "owner_q_gates0.json"; OQ.GH = gz; out = _Out()
+    with contextlib.redirect_stdout(out): rc = OQ.main(bad)
+    assert rc == 2 and "usage" in out.getvalue().lower() and not any(i["title"] == OQ.TITLE for i in gz.issues.values()), (bad, rc, out.getvalue())
 # the CLI: ask --gates 64 posts the marker; gate #64 is OPEN after the answer record on #64
 g4 = FakeGH(); OQ.STATE = tmp / "owner_q_gates.json"; OQ.GH = g4
 out = _Out()
