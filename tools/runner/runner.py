@@ -2996,6 +2996,51 @@ def stall_refuse(waits=None, probe=None):
     waits, probe = waits or pr_waits, probe or fresh_probe
     return lambda n: bool(guard_refused(n) or waits(n) or probe(n))      # #3109: + an issue the start guard just refused
 
+def bulk_find_pr(n, prs_by_repo, comments, repo_list=None):
+    """#3153: find_pr(n) answered from lists read once: prs_by_repo = {repo: open PR list}, comments = the issue's comments (gh issue list). The same rule as
+    remote._find_pr_repo: lane/<n> (in both repos = ValueError -> None), else the newest lane/<n>-<k> (#1811), else the PR named in the current run's
+    RESULT: DONE line (#246, a cloud worker's other claude/* branch; its repo is named in the URL, #792), else a PR whose body says Fixes/Closes #n."""
+    where = repo_list or list(prs_by_repo)
+    hits = [(p, rp) for rp in where for p in [next((p for p in prs_by_repo.get(rp, []) if p.get("headRefName") == f"lane/{n}"), None)] if p]
+    if len(hits) > 1: return None
+    if hits: return hits[0]
+    for rp in where:
+        more = sorted((p for p in prs_by_repo.get(rp, []) if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "")), key=lambda p: p.get("createdAt", ""), reverse=True)
+        if more: return more[0], rp
+    line = remote.state_from([c.get("body", "") for c in remote.current_run(comments or [])], None)["line"]
+    if (line or "").startswith("RESULT: DONE"):
+        m = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", line)
+        rp, num = (m[1], int(m[2])) if m else ((remote.REPO, int(remote.PR_URL.search(line)[1])) if remote.PR_URL.search(line) else (None, None))
+        if rp in where:
+            p = next((p for p in prs_by_repo.get(rp, []) if p.get("number") == num), None)
+            if p: return p, rp
+    for rp in where:                                  # the PR body says Fixes/Closes #n (a cloud worker's PR, #246)
+        p = next((p for p in prs_by_repo.get(rp, []) if remote.fixes(p.get("body"), n, rp)), None)
+        if p: return p, rp
+    return None
+
+def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
+    """#3153: the same refusal as stall_refuse for the stall alarm, answered from data read ONCE per tick (never per ready issue):
+    issues = the open-issue list with comments, prs_by_repo = {repo: open PR list with commits/comments/headRefName/createdAt}, heads = [(branch, sha)] of every
+    remote branch (one ls-remote), branch_date(sha) = ISO commit date (the caller fetched unknown heads once). Same rules as pr_waits / fresh_probe."""
+    now = time.time() if now is None else now
+    by = {i["number"]: i for i in issues}
+    def lookup(n):
+        hit = bulk_find_pr(n, prs_by_repo, (by.get(n) or {}).get("comments"))
+        if not hit: return None
+        pj = hit[0]
+        if pj.get("isDraft") or pj.get("state", "OPEN") != "OPEN": return None
+        return pr_resume_info(pj)
+    def probe(n):
+        if _resume_file(n, "resume").exists() or pending_answer(n) or lookup(n): return ""
+        dated = [(h, branch_date(sha) if branch_date else "") for h, sha in heads if doublework.is_issue_branch(h, n)]
+        if doublework.fresh_branch(dated, n, now, remote._epoch): return "fresh branch"
+        i = by.get(n) or {}
+        if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
+        busy = [(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]]
+        return doublework.overlap_why(n, i.get("body", ""), busy)
+    return stall_refuse(waits=lambda n: pr_waits(n, lookup=lookup), probe=probe)
+
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
     (untrusted author #800, no Acceptance section #186) and then pass_now with the post-filters in `refuse` (see stall_refuse)."""
@@ -5525,7 +5570,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5619,6 +5664,8 @@ def live_terminals():
     except Exception: terms = []
     return with_lanes(terms)
 
+POLLER_NAMES = ["lanes", "lanes-b", "lanes-c", "lanes-d", "lanes-e"]    # #3144
+
 def spawn_lanes():
     """#289: make sure the ONE poller window `lanes` (runner.py --lanes) is live. -> (rc, out); name_taken = already live."""
     if not (USE_HERDR and TERM): return 0, "no herdr: the pass runs cloud picks itself"
@@ -5630,7 +5677,9 @@ def spawn_lanes():
         if prc or "not_found" in (pout or "").lower().replace(" ", "_"): parent = ""
     # #2878: a retired poller (asked to restart, still running its old lanes) keeps the window name `lanes`: the poller on the new code starts under `lanes-b`.
     # The window name is the lock: the FIRST name_taken after `lanes` (a `lanes-b` still starting, no lanes.json yet) means a poller is live, never try another name.
-    names = ["lanes"] + (["lanes-b"] if lanes.retired_alive(RUNS, pid_alive) else [])
+    # #3144: one more name per live retired poller (lanes-b, lanes-c, ...), bounded by POLLER_NAMES.
+    want = 1 + lanes.retired_count(RUNS, pid_alive)
+    names = POLLER_NAMES[:want]
     for i, name in enumerate(names):
         cmd = [HC, "run", "--bg", "--outlive-parent", "--name", name, "--cwd", str(ROOT), "--label", "role=runner"]
         if parent: cmd += ["--parent", parent]
@@ -5638,12 +5687,38 @@ def spawn_lanes():
         rc, out = run(cmd + tail)
         if rc and parent and "name_taken" not in (out or "").lower().replace(" ", "_"):    # #3007: hc run refused (maybe the parent): one try without it
             cmd = cmd[:-2]; rc, out = run(cmd + tail)
-        if not rc or "name_taken" not in (out or "").lower().replace(" ", "_") or i >= 1: return rc, out    # #3000: any case / spacing of the hc answer
+        if not rc or "name_taken" not in (out or "").lower().replace(" ", "_"): return rc, out    # #3000: any case / spacing of the hc answer
+        if i == len(names) - 1 and want > len(POLLER_NAMES):                                      # #3144: every allowed name is held by a retired poller: a failed start, SOS names it
+            return 1, f"all lanes poller names taken ({', '.join(POLLER_NAMES)}) by retired pollers still running their old runs"
+        if i == len(names) - 1: return rc, out                                                    # the last name is a poller still starting (no state file yet)
     return rc, out
 
 def retire_start():
-    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason."""
-    return spawn_lanes()
+    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason.
+    #3144: a failed start (e.g. every poller name taken) is also noted for the SOS with its cause."""
+    rc, out = spawn_lanes()
+    if rc and "name_taken" not in (out or "").lower().replace(" ", "_"):
+        try: import sos; sos.note_start(RUNS, False, f"replacement poller not started: {(out or '').strip()[:160]}")
+        except Exception: pass
+    return rc, out
+
+def hand_over_run(issues):
+    """#3144: a retiring poller hands its post-PASS runs over. Only a run whose head has a PASS VERDICT and `TEST: PASS` (step merge:
+    nothing runs in the cloud any more, only the merge wait) is handed over; a run whose review or tester may still run is kept
+    (a second review or tester session otherwise). All runs are checked first, then the resume step is stored for each.
+    -> True when every run was handed over, False (nothing written, the poller keeps its runs) otherwise."""
+    ready = []
+    for issue in issues:
+        n = issue["number"]
+        try:
+            pr = find_pr(n)
+            info = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1] or "{}")) if pr else {}
+            step, red = resume_of(info)
+        except Exception: return False
+        if step != "merge" or tester.parse_result(info.get("test", ""))[0] != "pass": return False
+        ready.append((n, step, red, info.get("sha", "")))
+    for r in ready: set_resume(*r)
+    return bool(ready)
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""
@@ -5653,7 +5728,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
     """Local picks: one run-<n> window each. #289: cloud picks go to the ONE poller (queue + the `lanes` window), no run-<n> process."""
     import lanes
     spawn_, terms_, lanes_ = spawn_ or spawn_out, terms_ or live_terminals, lanes_ or spawn_lanes
-    results, cloud = [], [c for c in chosen if wmap[c["number"]] == "remote"]
+    results, cloud, causes = [], [c for c in chosen if wmap[c["number"]] == "remote"], {}
     for c in cloud:
         set_labels(c["number"], add=["in-progress"]); set_where(c["number"], "remote")
         lanes.queue(RUNS, {k: c[k] for k in ("number", "labels", "title", "createdAt") if k in c})
@@ -5663,6 +5738,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         for c in cloud:
             if not ok:
                 lanes.take(RUNS, c["number"]); set_labels(c["number"], remove=["in-progress"])
+            if not ok: causes[c["number"]] = (out or "").strip()[:160]      # #3144: the SOS names the cause (e.g. all poller names taken)
             results.append((c["number"], "started" if ok else "not started (hc run failed)"))
     for c in [c for c in chosen if wmap[c["number"]] != "remote"]:
         n = c["number"]
@@ -5678,7 +5754,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         cloud_n = {c["number"] for c in cloud}
         for n, r in results:
             if r == "not started (run already live)" or (n in cloud_n and r == "started"): continue
-            sos.note_start(RUNS, r == "started", r)
+            sos.note_start(RUNS, r == "started", f"{r}: {causes[n]}" if causes.get(n) else r)
     except Exception: pass
     return results
 

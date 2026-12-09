@@ -82,6 +82,28 @@ t3 = "\n".join(P.summary(E3))
 ok("#838 summary: path finished and time is up in the day's timeline", "day ends" in t3 and "path finished, 3 of 4 missions done" in t3 and "time is up (time)" in t3, t3)
 ok("#838 summary: no end screens = no block", "day ends" not in txt)
 
+# #3122 why a mission, chess game or arcade round was left: counts per reason; old events without a reason count as unknown
+E5 = EV + [{"sid": "s1", "i": 20, "t": T + 100000, "k": "mleft", "m": "add-1", "sec": 3, "why": "back"},
+           {"sid": "s1", "i": 21, "t": T + 100100, "k": "mleft", "m": "add-1", "sec": 3, "why": "next"},
+           {"sid": "s1", "i": 22, "t": T + 100200, "k": "mleft", "m": "add-1", "sec": 3, "why": "same"},
+           {"sid": "s1", "i": 23, "t": T + 100300, "k": "mleft", "m": "arc-tower", "sec": 9, "why": "back"},
+           {"sid": "s1", "i": 24, "t": T + 100400, "k": "mleft", "m": "add-2", "sec": 3},
+           {"sid": "s1", "i": 25, "t": T + 100500, "k": "cgame", "a": "leave", "why": "hidden", "sec": 4},
+           {"sid": "s1", "i": 26, "t": T + 100600, "k": "cgame", "a": "leave", "why": "timeout", "sec": 4},
+           {"sid": "s1", "i": 27, "t": T + 100700, "k": "cgame", "a": "leave", "sec": 4},
+           {"sid": "s1", "i": 28, "t": T + 100800, "k": "cgame", "a": "end", "res": "win"}]
+t5 = "\n".join(P.summary(E5))
+ok("#3122 summary: leaves counted per reason", "leaves by reason: back 2, hidden 1, next 1, same 1, timeout 1, unknown 2" in t5, t5)
+ok("#3122 summary: no leave events = no leaves line", "leaves by reason" not in txt)
+
+# #3129 chess hints: the kind is read from hk (new rows) and counted unknown for old rows (their k was overwritten with chint)
+E6 = [{"sid": "s1", "i": 1, "t": T, "k": "chint", "hk": "l", "n": 1}, {"sid": "s1", "i": 2, "t": T + 1, "k": "chint", "hk": "a", "n": 3},
+      {"sid": "s1", "i": 3, "t": T + 2, "k": "chint", "hk": "u", "n": 3}, {"sid": "s1", "i": 4, "t": T + 3, "k": "chint", "hk": "g", "n": 1},
+      {"sid": "s1", "i": 5, "t": T + 4, "k": "chint", "n": 1}]
+t6 = "\n".join(P.summary(E6))
+ok("#3129 summary: chess hints counted per kind, old rows unknown", "chess hints by kind: a 1, g 1, l 1, u 1, unknown 1" in t6, t6)
+ok("#3129 summary: no chess hints = no hints line", "chess hints" not in txt)
+
 # main: writes ~/.oren/playlog/<day>.json (outside the repo), prints the summary, never the key
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"], get=fake)
@@ -208,6 +230,29 @@ ok("#1187 clip report: a session with no session-start row is grouped as unknown
 st = "\n".join(P.summary(CE))
 ok("#1187 summary ends with the clip report", "clips by browser" in st and "Edge: 3 clips" in st, st)
 ok("#1187 a day with no clip events has no clip lines in the summary", "clips" not in "\n".join(P.summary(EV)), "\n".join(P.summary(EV)))
+
+
+# #3130 probe sessions, parent-only sessions, sessions with no end (synthetic rows only)
+ok("#3130 Android UA on Linux x86_64 -> automated", P.device_class(row(os="Android", plat="Linux x86_64", scw=412, sch=915, dpr=2.6)) == "automated")
+ok("#3130 iOS UA on Linux x86_64 -> automated", P.device_class(row(os="iOS", plat="Linux x86_64", scw=390, sch=844, dpr=3)) == "automated")
+ok("#3130 real Android phone (Linux armv8l) stays phone", P.device_class(row(os="Android", plat="Linux armv8l", scw=412, sch=915, dpr=2.6)) == "phone")
+ok("#3130 real iPhone stays phone", P.device_class(row(os="iOS", plat="iPhone", scw=390, sch=844, dpr=3)) == "phone")
+ok("#3130 real Windows PC stays PC", P.device_class(row(os="Windows", plat="Win32", scw=1920, sch=1080, vw=1900, vh=950)) == "PC")
+ok("#3130 desktop viewport larger than screen (800x600) -> automated", P.device_class(row(os="Linux", plat="Linux x86_64", scw=800, sch=600, vw=1280, vh=720)) == "automated")
+ok("#3130 phone with viewport equal to screen is not flagged", P.device_class(row(os="Android", plat="Linux armv8l", scw=412, sch=915, dpr=2.6, vw=412, vh=800)) == "phone")
+def sess(sid, *rest, t0=T):
+    base = [{"sid": sid, "i": 1, "t": t0, "k": "ss", "os": "Windows", "plat": "Win32", "br": "Edge 130", "scw": 1920, "sch": 1080, "vw": 1900, "vh": 900}]
+    return base + [dict({"sid": sid, "i": 2 + n, "t": t0 + 1000 * (n + 1)}, **r) for n, r in enumerate(rest)]
+PAR = sess("par", {"k": "scr", "s": "sPar"}, {"k": "vis", "v": 0})
+out = "\n".join(P.summary(PAR))
+ok("#3130 parent-only session is labelled parent", "parent" in out.split("session par")[1].split("\n")[0], out)
+play = sess("pl", {"k": "scr", "s": "sPar"}, {"k": "mis", "m": "add-0"}, {"k": "vis", "v": 0})
+out = "\n".join(P.summary(play))
+ok("#3130 a session with a mission is not labelled parent", "parent" not in out.split("session pl")[1].split("\n")[0], out)
+noend = sess("ne", {"k": "mis", "m": "add-0"}, {"k": "tap"})
+ok("#3130 session with no end or hidden event says no end seen", "no end seen" in "\n".join(P.summary(noend)).split("session ne")[1].split("\n")[0])
+ok("#3130 session with hidden event has no no-end note", "no end seen" not in "\n".join(P.summary(play)))
+ok("#3130 parent sessions are not counted as play", "1 play" in P.summary(PAR + play)[0], P.summary(PAR + play)[0])
 
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)

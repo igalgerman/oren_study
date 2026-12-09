@@ -64,10 +64,17 @@ function paint(el,b,mk={}){el.querySelectorAll('.cq').forEach(q=>{const s=+q.dat
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
 const ST=()=>{const s=T.S();s.ck=s.ck||{};return s.ck;};
 /* ---------- one screen: a sentence, a board, at most one button ---------- */
+/* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
+const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
+function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.now()-t0)/1000);let told=0,un=null,t=null;gev(md,{a:'start'});if(O.leaveWhy)O.leaveWhy.reset();
+  const send=why=>{told=1;gev(md,{a:'leave',why,mv:mv(),sec:sec()});},stop=()=>{clearInterval(t);if(un)un();};
+  t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
+  un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
+  return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
 let CUR=null;
 function run(back,screen){
   const id=screen||'demo';const s=$('#sTal');O.setScreen('sTal','valley',back);T.hudT('מִשְׂחַק הַדָּמָה');s.innerHTML='';
-  const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0;const guided=id==='cap1'||id==='cap2';
+  const sent=h('div','cksay',''),wrap=h('div','ck');let p,err=0,sel=null,over=false,kidMoves=0,glog=null;const guided=id==='cap1'||id==='cap2';
   const setText=t=>{sent.textContent=t;say(t);};
   const bd=boardEl(tap);wrap.append(sent,bd);s.appendChild(wrap);
   const st={screen:id,tapSq:tap,turn:()=>p.t,errs:()=>err,jumper:null,landing:null,decoy:null};CUR=st;
@@ -90,13 +97,13 @@ function run(back,screen){
     if(status(p)==='stuck'||kidMoves>=24)return finish(status(p)==='stuck'&&p.t==='b');
     if(p.t==='b'){setText(TEXT.wait);st.busy=true;setTimeout(()=>{st.busy=false;if(!bd.isConnected)return;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
     else{setText(mustSet().size?TEXT.must:TEXT.game);}}
-  function finish(won){if(over)return;over=true;ST().done=1;sfx.build&&sfx.build();
+  function finish(won){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
     setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
     const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
     setTimeout(()=>{if(!bd.isConnected)return;const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
-  else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);}
+  else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
 }
 /* ---------- test hook: plays the right next move ---------- */
 function solve(){const c=CUR;if(!c)return;
