@@ -136,7 +136,7 @@ def build(runs, now, model, model_at, windows):
     rou = [e for e in allev if not _is_incident(e)][-MAX_EVENTS:]
     evs = sorted(inc + rou, key=lambda e: e["ts"])
     st["n"] = len(evs)
-    st["routine_from"] = int(rou[0]["ts"]) if rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top)                     # routine events are shown from this time on (None: none)
+    st["routine_from"] = int(rou[0]["ts"]) if rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
     lv = JE.lanes_view(runs, now)
     lanes = {k: {"v": lv[k].get("value"), "state": lv[k].get("state", "unknown"), "age_s": lv[k].get("age_s")} for k in ("requested", "cap", "actual")}
