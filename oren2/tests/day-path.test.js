@@ -328,6 +328,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   ok('ship: gems -> one choice of 2-3 additions, nothing else on the card (no typing, no menu)',pk.btn>=2&&pk.btn<=3&&pk.other===0&&/[ְ-ּ]/.test(pk.title||''),JSON.stringify(pk));
   const pick=await p.evaluate(()=>document.querySelector('#ov .shpick .bigbtn').dataset.id);
   await p.locator('#ov .shpick .bigbtn').first().click();await sleep(250);
+  await p.locator('#ov .bigbtn:not(.shundo)').click();await sleep(250);/* #3189 the bought addition shows with one undo, then 'go on' */
   const f3=await p.evaluate(()=>({x:window.SHIP.get().x,gems:window.OREN.save.gems|0,cost:window.SHIP.COST,home:!document.querySelector('#sHome').hidden&&document.querySelector('#ov').hidden,shown:document.querySelectorAll('#sHome .hship .shx').length}));
   ok('ship: one tap buys the addition with gems and it shows on the ship at home',f3.x.length===1&&f3.x[0]===pick&&f3.gems===25-f3.cost&&f3.cost>0&&f3.home&&f3.shown===1,JSON.stringify(f3));
   // kid text: nikud, every new sentence in the pregen list

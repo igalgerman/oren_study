@@ -126,7 +126,8 @@ PROMPTS = {"worker": [R.remote_worker_prompt(1, "pack"), R.worker_prompt(1, "pac
 for role, ps in PROMPTS.items():
     for sk in S.REQUIRED[role]:
         assert (ROOT / ".claude" / "skills" / f"mp-{sk}" / "SKILL.md").exists(), f"no project copy mp-{sk}"
-        for p_ in ps: assert f"mattpocock-skills:{sk}" in p_, f"{role} prompt does not ask for the {sk} skill: {p_[:80]}"
+        for p_ in ps: assert (f"mattpocock-skills:{sk}" in p_ or  # #3228: the reviewer names the project copy
+                                             f"mp-{sk} skill" in p_), f"{role} prompt does not ask for the {sk} skill: {p_[:80]}"
 # no prompt offers 'by hand' before the project copy was tried
 for p_ in [x for ps in PROMPTS.values() for x in ps]:
     assert "if it cannot load, write the failing test first anyway" not in p_
