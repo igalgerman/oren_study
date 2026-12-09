@@ -5551,7 +5551,7 @@ def run_issue(n):
     bl = open_uncovered_blockers(n, issue.get("body"))    # #2225: the single-issue start checks Blocked by like the pass; #3109: same rule as start_waits
     if bl:
         log_line(f"{now()} #{n} waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker): not started, labels unchanged"); return 0
-    if not DRY and not find_pr(n): note_stack(issue)        # #3109: a hand start behind an owner-waiting blocker is stacked too (stacked_on: worker prompt + merge guard)
+    if not DRY: note_stack(issue)        # #3109: a hand start behind an owner-waiting blocker is stacked too (stacked_on: worker prompt + merge guard)
     if DRY:
         print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
               + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
