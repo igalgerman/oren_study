@@ -30,7 +30,11 @@ const later=f=>setTimeout(f,D(700));
 /* ---------- shared game frame ---------- */
 let cur=null;
 let AT=null;/* #1728 when the round on screen began: finish() reports the seconds */
-function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
+/* #3122 a round left before its end writes one mleft with the seconds played and why (back; another screen, a hidden tab or the time limit are told apart by O.leaveWhy) */
+function leaveRound(why){if(!AT)return;const a=AT;AT=null;if(O.track)O.track('mleft',{m:'arc-'+a.id,sec:Math.min(7200,Math.max(0,Math.round((Date.now()-a.t)/1000))),why});}
+const roundGone=()=>{if(AT)leaveRound(O.leaveWhy?O.leaveWhy.take():'other');};
+['screen','hub','group','map','timeup'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))setTimeout(()=>{const sc=document.getElementById('sTal');if(AT&&(!sc||sc.hidden||!sc.querySelector('.arc.game')))roundGone();},0);}));
+function frame(id,title){const gm=G(id);AT={id,t:Date.now()};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
   const s=$('#sTal');s.innerHTML='';const box=h('div','arc game');box.style.setProperty('--nc',gm.c);
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);

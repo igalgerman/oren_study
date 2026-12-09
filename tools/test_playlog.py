@@ -82,6 +82,20 @@ t3 = "\n".join(P.summary(E3))
 ok("#838 summary: path finished and time is up in the day's timeline", "day ends" in t3 and "path finished, 3 of 4 missions done" in t3 and "time is up (time)" in t3, t3)
 ok("#838 summary: no end screens = no block", "day ends" not in txt)
 
+# #3122 why a mission, chess game or arcade round was left: counts per reason; old events without a reason count as unknown
+E5 = EV + [{"sid": "s1", "i": 20, "t": T + 100000, "k": "mleft", "m": "add-1", "sec": 3, "why": "back"},
+           {"sid": "s1", "i": 21, "t": T + 100100, "k": "mleft", "m": "add-1", "sec": 3, "why": "next"},
+           {"sid": "s1", "i": 22, "t": T + 100200, "k": "mleft", "m": "add-1", "sec": 3, "why": "same"},
+           {"sid": "s1", "i": 23, "t": T + 100300, "k": "mleft", "m": "arc-tower", "sec": 9, "why": "back"},
+           {"sid": "s1", "i": 24, "t": T + 100400, "k": "mleft", "m": "add-2", "sec": 3},
+           {"sid": "s1", "i": 25, "t": T + 100500, "k": "cgame", "a": "leave", "why": "hidden", "sec": 4},
+           {"sid": "s1", "i": 26, "t": T + 100600, "k": "cgame", "a": "leave", "why": "timeout", "sec": 4},
+           {"sid": "s1", "i": 27, "t": T + 100700, "k": "cgame", "a": "leave", "sec": 4},
+           {"sid": "s1", "i": 28, "t": T + 100800, "k": "cgame", "a": "end", "res": "win"}]
+t5 = "\n".join(P.summary(E5))
+ok("#3122 summary: leaves counted per reason", "leaves by reason: back 2, hidden 1, next 1, same 1, timeout 1, unknown 2" in t5, t5)
+ok("#3122 summary: no leave events = no leaves line", "leaves by reason" not in txt)
+
 # main: writes ~/.oren/playlog/<day>.json (outside the repo), prints the summary, never the key
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"], get=fake)

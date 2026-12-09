@@ -275,6 +275,7 @@ const hebBad = t => (t.match(/[א-תְ-ׇ]+/g) || []).some(w => (w.match(/[א-ת
     await open('chess-world'); await L.sleep(1600);
     const b = await get();
     ok('#2268 duo: leaving before the end is one leave event (no end)', sel(b, 'cgame', { a: 'leave', md: 'duo' }).length === 1 && sel(b, 'cgame', { a: 'end' }).length === 0, JSON.stringify(sel(b, 'cgame')));
+    ok('#3122 the leave event says why (another screen: other)', sel(b, 'cgame', { a: 'leave', md: 'duo', why: 'other' }).length === 1, JSON.stringify(sel(b, 'cgame')));
   }
   { // game vs the friend: start with the level, the kid's move, the friend's reply (by f), the hint, the outcome once
     const get = await ev0(); await open('chess-play'); await L.sleep(150);
