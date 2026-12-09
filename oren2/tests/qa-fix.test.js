@@ -42,7 +42,8 @@ let b = null;
   const tapNext = () => p.evaluate(() => { const n = document.querySelector('#sLearn .mbh .nxt'); if (n) n.dispatchEvent(new MouseEvent('click', { bubbles: true })); return !!n; });
   /* #574 the lesson question is random: retry until the board fits the check (carry: cubes reach 10; borrow: at least one loose cube,
      a round first number like 40−7 has none), and every tap loop is bounded by the taps still needed, so the suite never crashes */
-  const pick = async (id, fits) => { let s = null; for (let k = 0; k < 30; k++) { await startLesson(id); await sleep(150); s = await board(); if (s && fits(s)) return s; } return null; };
+  let lastSeen = null;   // the last board pick() looked at, for the skip FAIL lines
+  const pick = async (id, fits) => { let s = null; for (let k = 0; k < 30; k++) { await startLesson(id); await sleep(150); s = await board(); lastSeen = s; if (s && fits(s)) return s; } return null; };
   const cb = await pick('add-8', s => s.carry && s.ones + s.ghosts >= 10);
   await sleep(400); const cb0 = cb && await board();
   ok('#20 carry lesson: the board waits for the kid (no stick appears by itself, answers hidden)', cb0 && cb0.carry && cb0.newRod === 0 && cb0.ghosts > 0 && cb0.rowHidden, JSON.stringify(cb0));
@@ -59,7 +60,7 @@ let b = null;
   }
   const sb = await pick('sub-10', s => s.borrow && s.ones > 0);
   ok('#20 borrow lesson: waits for the kid, answers hidden', sb && sb.borrow && sb.took === 0 && sb.rowHidden, JSON.stringify(sb));
-  if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false, JSON.stringify(sb));
+  if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false, JSON.stringify(lastSeen));
   else {
     const o0 = sb.ones; await p.evaluate(() => document.querySelector('#sLearn .mbh .mbo .one').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(60);
     const sb1 = await board();
