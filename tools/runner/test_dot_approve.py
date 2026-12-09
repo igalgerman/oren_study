@@ -219,8 +219,8 @@ rc = PA.dot_run(req2("q-pa-002", "resume_today"), st, "2000-01-01", now[0], br.a
 br, out, H = mkc(); st = pa_state(); assert br.approvals.expect("q-pa-003", "A", kind="parent_action", action="pause_today"); now[0] += 31 * 60
 rc = PA.dot_run(req2("q-pa-003", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["status"] == "expired" and st["set"]["lim"]["today"]["min"] == 30, rc
 # the console card + queued op carry the kind; a plain kind must be class A and a merge-OK needs its PR head
-ops3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: 1, queue=ops3.append, action=PR_ACT, kind="merge_ok") == "ok" and ops3[0]["kind"] == "merge_ok"
-assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[1]["options"] == ["a", "b"]
+ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "ok" and not ops3 and cards3 == ["dot-pr-2197-abc1234"], "#3114 merge card: console card only, nothing queued to the Dot"
+assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[0]["options"] == ["a", "b"]
 assert DR3.request("q-dr302", "B", "x", kind="merge_ok") == "refused" and DR3.request("q-dr303", "A", "x", kind="nonsense") == "refused", "plain kind is class A; unknown kind refused"
 br, out, H = mkc(); assert not br.approvals.expect("q-nohead", "A", action=PR_ACT, kind="merge_ok") and code_of(out) is None and refused(H, "no PR head"), "merge_ok without its PR head: no code"
 br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-kind", "cls": "A", "kind": "keep_question", "options": ["yes please", "no thanks"], "text": "t"}) == "queued"

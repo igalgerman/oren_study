@@ -195,7 +195,7 @@ def body(key, window, question, tail="", gates=(), he=None):
     link = console_link()
     mk = re.search(r"merge-ok PR #\d+ head [0-9a-f]{40}", question or "")          # the machine marker the merge gate reads (merge_ok.MARK_RE): not question text
     return (f"{MARK}<!-- owner-q:{key} -->{g}{rnd}\n{head}\n\n**שאלה:** בקונסולה (הטקסט לא נשמר כאן)" + (f" {link}" if link else "")
-            + (f"\n\n{mk[0]}" if mk else "") + "\n\nענה בקונסולה (או לאורקסטרטור). אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
+            + (f"\n\n{mk[0]}" if mk else "") + "\n\nענה בקונסולה או בדף השאלה, או בתגובת אמוג׳י על ההודעה הזו: אלה נחשבות מיד. תשובה כתובה מועברת על ידי האורקסטרטור. אחרי שהתשובה הועברה: `ANSWERED owner-q:" + key + "`")
 
 def owner_reacted(c):
     """#800: a reaction counts only from the owner login: the reaction group must list its users and the owner must be one.

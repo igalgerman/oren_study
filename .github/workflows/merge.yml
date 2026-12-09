@@ -86,7 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write           # #3116: disablePullRequestAutoMerge (the sweep below) needs contents: write AND pull-requests: write on the job's own token; this job checks out main only and runs main's code, no PR code
       pull-requests: write      # #2972: the disarm sweep below uses the job's own token
     steps:
       - uses: actions/checkout@v4

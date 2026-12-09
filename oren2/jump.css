@@ -6,3 +6,4 @@
 .jw-pad .bigbtn{min-width:90px;min-height:72px;font-size:30px}
 .jw-pad .jw-j{min-width:150px}
 @media (max-width:760px){.jw-rule{font-size:19px}.jw-pad .bigbtn{flex:1;min-width:0;min-height:84px}.jw-pad .jw-j{flex:1.6}}
+@media (max-width:760px){.jw-pad .jw-j{padding-inline:12px;font-size:26px;gap:6px}}/* #3106 the label keeps a gap from the edge */
