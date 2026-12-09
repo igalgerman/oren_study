@@ -192,6 +192,11 @@ def summary(ev, include_auto=False):
     if ends:
         lines.append("mission ends (done/skip/left)")
         for m, (d, s_, l) in sorted(ends.items()): lines.append(f"  {m}: done {d}, skip {s_}, left {l}")
+    lv = {}   # #3122 why a mission, a chess game or an arcade round was left (mleft, cgame leave); old events with no reason = unknown
+    for e in ev:
+        if e.get("k") == "mleft" or (e.get("k") == "cgame" and e.get("a") == "leave"):
+            w = str(e.get("why") or "unknown"); lv[w] = lv.get(w, 0) + 1
+    if lv: lines.append("leaves by reason: " + ", ".join(f"{w} {n}" for w, n in sorted(lv.items())))
     arc = {}   # #1728 arcade time per game: the seconds of every round end (mdone / mskip / mleft of an arc-* mission), the rounds and the best score
     for e in ev:
         m = str(e.get("m", ""))
