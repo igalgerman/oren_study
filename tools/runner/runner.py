@@ -292,7 +292,7 @@ def gate(issues):
 
 def pending_nums(issues, waiting=None):
     """#465: numbers of the given (open) issues that still block their dependents. An open issue labelled 'later'
-    (code merged, only a live/owner check left, #453) counts as done. Shared by select() and the dashboard.
+    (code merged, only a live/owner check left, #453; #652: 'later' is the owner-held state) counts as done. Shared by select() and the dashboard.
     #3047: so does an open issue whose PR only waits for the owner's merge-OK (owner_waiting): waiting for the owner is not work and must not stop
     the issues behind it; they start stacked on its PR head (note_stack) and cannot merge before it (stack_refusal)."""
     waiting = owner_waiting() if waiting is None else waiting
@@ -2222,7 +2222,7 @@ def finish_issue(n, text, live=None):
     rc, out = gh("issue", "view", str(n), "--json", "labels,comments,state")
     try: d = json.loads(out); labels = {l["name"] for l in d["labels"]}; comments = [c.get("body", "") for c in trust.only(d.get("comments", []))]
     except (ValueError, KeyError, TypeError): return False
-    closed = str(d.get("state", "")).upper() == "CLOSED"
+    closed = str(d.get("state", "")).upper() == "CLOSED"   # #3134 with deploy_in_ci the issue closes at merge (`Fixes`), before the Actions deploy result: intended; reopen if a problem shows up
     if OWNER_REPORTED in labels and not has_causes_line(comments):      # #1626: one cause fixed is not the bug fixed (#1594 -> #1601)
         if closed: gh("issue", "reopen", str(n))
         gh("issue", "comment", str(n), "--body", "The issue stays open: an owner-reported bug closes only with ALL causes listed and the live check of the reported symptom. "
