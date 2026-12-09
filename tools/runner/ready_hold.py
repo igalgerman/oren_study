@@ -92,10 +92,10 @@ def owner_line(issues, prs, max_core, core_held=0, runner=None, waits=None):
     return f"{n} issue{'s' if n != 1 else ''} can run now of {len(why)} ready-for-agent" + (f"; the rest wait mostly: {top}" if top else "")
 
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)
-    import sys, json, subprocess
+    import sys, json
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1])); import utf8run
     R = __import__("runner")
-    repo = getattr(R, "REPO", "igalgerman/oren_study")
-    pages = json.loads(subprocess.run(["gh", "api", f"repos/{repo}/issues?state=open&per_page=100", "--paginate", "--slurp"], capture_output=True, text=True, check=True).stdout)
+    pages = json.loads(utf8run.run(["gh", "api", f"repos/{R.REPO}/issues?state=open&per_page=100", "--paginate", "--slurp"], capture_output=True, check=True).stdout)
     li = [i for pg in pages for i in pg if "pull_request" not in i]
     for i in li: i["labels"] = _names(i)
     li = R.lane_issues(li)
