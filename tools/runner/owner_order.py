@@ -132,7 +132,7 @@ def _blockers(body):
     return out
 
 def _prs_of(cache, n):
-    return [p for p in cache.get("prs") or [] if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)(fixes|closes|resolves)\s+\S*#{n}\b", p.get("body") or "")]
+    return [p for p in (cache.get("prs") or []) + ((cache.get("game") or {}).get("prs") or []) if p.get("headRefName") == f"lane/{n}" or re.search(rf"(?i)(fixes|closes|resolves)\s+\S*#{n}\b", p.get("body") or "")]
 
 def _fresh(iso_s, now, after_s): return bool(_iso(iso_s)) and now - _iso(iso_s) <= after_s
 
@@ -142,13 +142,20 @@ def _moving(cache, i, now, after_s):
     if "in-progress" in _names(i) and _fresh(i.get("updatedAt"), now, after_s): return True
     return any(p.get("state") == "OPEN" and _fresh(p.get("updatedAt"), now, after_s) for p in _prs_of(cache, n))
 
+OWNER_WAIT = {"ready-for-human", "owner-merge"}     # same set as mission.OWNER_WAIT
+_TRACKER = re.compile(r"^\s*[\[(]?\s*(tracker|epic)\b", re.I)
+
+def is_tracker(i):
+    """An issue that stays open by design: title starts with 'Tracker' / 'Epic' (also in brackets), or a label `tracker` / `epic`."""
+    return bool(_TRACKER.match(i.get("title") or "")) or bool({"tracker", "epic"} & set(_names(i)))
+
 def _state(cache, i, now, after_s):
     """-> (state word, quiet): quiet = a normal wait, no alarm."""
     n, L = i["number"], _names(i)
-    if "tracker" in L: return "tracker", True
+    if is_tracker(i): return "tracker", True
     prs = _prs_of(cache, n)
     if any(p.get("state") == "MERGED" or p.get("mergedAt") for p in prs): return "merged", True
-    if "ready-for-human" in L or "owner-card" in L: return "owner card", True     # counted in the owner-card alarm
+    if OWNER_WAIT & set(L): return "owner card", True     # counted in the owner-card alarm
     byn = {x["number"]: x for x in cache.get("open") or []}
     ch = [b for b in _blockers(i.get("body")) if b in byn]
     if ch: return f"chained behind #{ch[0]}", any(_moving(cache, byn[b], now, after_s) for b in ch)
@@ -172,10 +179,7 @@ def reportable(cache, now, after_s=ALARM_S):
         if not quiet: out[i["number"]] = w
     return out
 
-def alarm_text(n, minutes, state=None):
-    return f"OWNER ORDER #{n} has been open {minutes} min (over 2 h)" + (f", {state}" if state else "") + ": check where it is stuck and unblock it. Not for the owner."
-
-def alarm_batch(items, now, by):
+def alarm_batch(items):
     """ONE line for a sweep: items = [(issue, state)]."""
     lst = ", ".join(f"#{n} {w}" if w else f"#{n}" for n, w in items)
     return f"OWNER ORDERS open over 2 h and not in a normal wait: {lst}. Check where each is stuck and unblock it. Not for the owner."
@@ -190,7 +194,7 @@ def alarm_tick(os_, now, st, send, states=None):
     for who in RECIPIENTS:
         new = [n for n in due if who not in sent.get(str(n), [])]
         if not new: continue
-        try: send(who, alarm_batch([(n, (states or {}).get(n)) for n in new], now, by))
+        try: send(who, alarm_batch([(n, (states or {}).get(n)) for n in new]))
         except Exception: continue
         for n in new: sent.setdefault(str(n), []).append(who)
         out += [n for n in new if n not in out]
