@@ -242,7 +242,7 @@ def nap3(s):
 pend3, handed = [], []
 L.serve(runs3, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c3[0], sleep=nap3, start=lambda fn: pend3.append(fn),
         on_retire=lambda: (0, "started"), log=log3.append, post_pass=lambda n: True,
-        hand_over=lambda i: handed.append(i["number"]) or True)
+        hand_over=lambda iss: handed.extend(i["number"] for i in iss) or True)
 assert c3[0] - T0 <= 10 + L.DRAIN_MAX_S + L.PASS_END_S + 2 * L.STEP_S, c3[0] - T0     # not 30 min
 assert not list(runs3.glob("lanes*.json")) and any("handed over" in t for t in log3), (list(runs3.iterdir()), log3)
 assert handed == [21] and [i["number"] for i in L.queued(runs3)] == [21, 22], (handed, L.queued(runs3))     # the post-PASS run is re-queued (resume step stored first), no thread just dies
@@ -254,10 +254,34 @@ def nap4(s):
     if c4[0] > T0 + 600: raise SystemExit("stop")
 try:
     L.serve(runs4, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c4[0], sleep=nap4, start=lambda fn: None,
-            on_retire=lambda: (0, "started"), post_pass=lambda n: True, hand_over=lambda i: False)
+            on_retire=lambda: (0, "started"), post_pass=lambda n: True, hand_over=lambda iss: False)
     assert False, "must not end"
 except SystemExit as e: assert str(e) == "stop"
 print("ok #3144 retired post-PASS ends")
+
+# ---- #3144 A2. hand_over_run hands over only runs whose head has PASS and TEST: PASS (step merge); a review or tester still running keeps the run; all checked before any resume file ----
+import trust as _T
+_sv = {k: getattr(R, k) for k in ("find_pr", "gh", "RUNS")}; _tl = _T.login
+_T.login = lambda c: "igalgerman" if isinstance(c, dict) else ""
+R.RUNS = Path(tempfile.mkdtemp(prefix="handover-"))
+_HEAD = "2026-12-09T10:00:00Z"
+def _pj(*bodies):
+    return json.dumps({"number": 900, "mergeable": "MERGEABLE", "headRefOid": "a" * 40, "commits": [{"committedDate": _HEAD}],
+                       "comments": [{"body": b, "createdAt": f"2026-12-09T10:0{k + 1}:00Z"} for k, b in enumerate(bodies)]})
+_prs = {}
+R.find_pr = lambda n: 900 + n; R.gh = lambda *a, **k: (0, _prs[int(a[2]) - 900])
+_prs[61] = _pj()                                                   # review still running: no VERDICT yet
+assert R.hand_over_run([{"number": 61}]) is False and not (R.RUNS / "61" / "resume").exists()
+_prs[62] = _pj("TEST: T1\nVERDICT: PASS")                         # PASS, tester still running: kept
+assert R.hand_over_run([{"number": 62}]) is False and not (R.RUNS / "62" / "resume").exists()
+_prs[63] = _pj("TEST: T1\nVERDICT: PASS", "TEST: PASS all good")  # PASS + TEST: PASS: only the merge wait left
+assert R.hand_over_run([{"number": 63}, {"number": 61}]) is False and not (R.RUNS / "63" / "resume").exists()   # one not ready: nothing written
+assert R.hand_over_run([{"number": 63}]) is True and (R.RUNS / "63" / "resume").read_text() == "merge"
+_prs[64] = _pj("VERDICT: FIX A1: do x")                            # a fix round is a worker stage: kept
+assert R.hand_over_run([{"number": 64}]) is False
+for k, v in _sv.items(): setattr(R, k, v)
+_T.login = _tl
+print("ok #3144 hand_over_run only PASS + TEST: PASS")
 
 # ---- #3007. the parent window is gone (hc get -> not_found): the poller starts without --parent; a live parent is still passed ----
 _NF = "{'error':{'hint':'see `hc ls --all`','kind':'not_found','message':'no terminal \\'%s\\''}}"   # real hc answer (exit 3), checked on the herdr PC (#3007)

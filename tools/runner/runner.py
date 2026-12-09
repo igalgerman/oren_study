@@ -5647,16 +5647,23 @@ def retire_start():
         except Exception: pass
     return rc, out
 
-def hand_over_run(issue):
-    """#3144: a retiring poller hands one post-PASS run over: store the resume step the PR is at (review / fix / merge ...). -> True when the run can be resumed."""
-    n = issue["number"]
-    try:
-        pr = find_pr(n)
-        info = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1] or "{}")) if pr else {}
-        step, red = resume_of(info)
-    except Exception: return False
-    if not step: return False
-    set_resume(n, step, red, info.get("sha", "")); return True
+def hand_over_run(issues):
+    """#3144: a retiring poller hands its post-PASS runs over. Only a run whose head has a PASS VERDICT and `TEST: PASS` (step merge:
+    nothing runs in the cloud any more, only the merge wait) is handed over; a run whose review or tester may still run is kept
+    (a second review or tester session otherwise). All runs are checked first, then the resume step is stored for each.
+    -> True when every run was handed over, False (nothing written, the poller keeps its runs) otherwise."""
+    ready = []
+    for issue in issues:
+        n = issue["number"]
+        try:
+            pr = find_pr(n)
+            info = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1] or "{}")) if pr else {}
+            step, red = resume_of(info)
+        except Exception: return False
+        if step != "merge" or tester.parse_result(info.get("test", ""))[0] != "pass": return False
+        ready.append((n, step, red, info.get("sha", "")))
+    for r in ready: set_resume(*r)
+    return bool(ready)
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""

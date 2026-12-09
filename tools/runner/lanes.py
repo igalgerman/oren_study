@@ -13,7 +13,7 @@ from pathlib import Path
 
 IDLE_S = 300
 STEP_S = 10
-PASS_END_S = 60                   # #3144: a retired poller whose every run is past review PASS (holds no lane) ends after this long, so it frees its window name (its runs are re-queued with the stored resume step)
+PASS_END_S = 60                   # #3144: a retired poller whose every run is past review PASS (holds no lane) ends after this long, so it frees its window name, but only when every run is handed over (head has PASS and TEST: PASS: only the merge wait left; re-queued at step merge)
 RETIRE_RETRY_S = 60               # #3000: a retired poller with a queued pick and no live primary poller tries the replacement start again this often
 DRAIN_MAX_S = 180                 # #2878: a poller asked to restart takes no new pick for at most this long; then it retires and a poller on the new code takes the queue
 MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a half-reloaded code base throws
@@ -232,13 +232,13 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             elif only_pass_since[0] is None: only_pass_since[0] = clock()
             elif clock() - only_pass_since[0] >= PASS_END_S:
                 with lock: mine = sorted(running)
-                try: ok = all(hand_over(issues_of.get(n) or {"number": n}) for n in mine)     # the resume step is stored for each run first; one that cannot be resumed keeps the poller up
+                try: ok = hand_over([issues_of.get(n) or {"number": n} for n in mine])     # all runs checked first, then the resume steps stored; a run whose review or tester may still run keeps the poller up
                 except Exception: ok = False
                 if not ok: only_pass_since[0] = clock() + 10 * PASS_END_S       # try again much later
                 else:
                     for n in mine: queue(runs, issues_of.get(n) or {"number": n})   # the primary poller adopts each run at its stored step: no second review or tester session
                     if log:
-                        try: log(f"lanes: retired poller {pid} ends: its {len(mine)} run(s) are past review PASS and hold no lane; handed over (re-queued at the stored resume step) (#3144)")
+                        try: log(f"lanes: retired poller {pid} ends: its {len(mine)} run(s) are past review PASS and hold no lane; handed over (PASS + TEST: PASS, re-queued at step merge) (#3144)")
                         except Exception: pass
                     jr("exit", "retired: only post-PASS runs left"); clear_state(runs, pid); return served
         if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
