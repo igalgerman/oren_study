@@ -1710,7 +1710,7 @@ def core_limit_pass(issues, gv, now=None, core_held_n=0):
         now = now or time.time()
         if CFG.get("max_core") is not None or DRY: return
         RUNS.mkdir(exist_ok=True)
-        busy = sum("in-progress" in i["labels"] and not off_lane(i["number"]) for i in lane_issues(issues))
+        import lane_count; busy = len(lane_count.working(issues, off_lane, CANARY_SLOT > 0))      # #3062: the one lane definition
         wf = RUNS / "core_wait.json"
         try: prev = json.loads(wf.read_text(encoding="utf-8")).get("since")
         except (OSError, ValueError, AttributeError): prev = None
@@ -1774,7 +1774,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         fx, fin0, off0 = set(fx or ()), fin or (lambda n: False), off
         issues = [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in fx and "in-progress" not in i["labels"] else i for i in issues]
         off = lambda n: (off0(n) or fin0(n)) and n not in fx
-    busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: a running canary in its own slot is no busy lane
+    import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: a running canary in its own slot is no busy lane; #3062: the one lane definition
     rbusy = remote_count(busy, where, off)
     out, dropped = [], set()
     hold = None
@@ -1783,7 +1783,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {i["number"] for i in issues if "in-progress" in i["labels"] and off(i["number"])}, hold, tester, CANARY_SLOT, FAST_LANES,
+        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
@@ -5672,7 +5672,7 @@ def run_pass():
                 log_line(f"{now()} #{i['number']}: ready-for-human without a QUESTION -> needs-orchestrator")
         for m, step in auto_resume(issues, resume_lookup_safe, set_labels, lambda k, b: gh("issue", "comment", str(k), "--body", b), tell_orchestrator):
             log_line(f"{now()} #{m}: auto-resume at {step}")
-    busy = [i["number"] for i in lane_issues(issues) if "in-progress" in i["labels"]]      # #910: the canary slot is outside the governor count
+    import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: the canary slot is outside the governor count; #3062: the one lane definition
     AI_LABELS.clear(); AI_LABELS.update({i["number"]: i["labels"] for i in issues})
     if GOV["fix_inputs"] and not DRY:
         try: (RUNS / "ai_ready.json").write_text(json.dumps(ai_ready_list(issues)), encoding="utf-8")
@@ -5709,12 +5709,13 @@ def run_pass():
     cutoff = CFG["stuck_hours"] * 3600
     import lanes
     handed = {q.get("number") for q in lanes.queued(RUNS)}  # #1209: an orphan just handed to the poller is not stuck (the poller holds no lock yet)
-    stuck = [i for i in issues if "in-progress" in i["labels"] and i["number"] not in handed and not FileLock(f"issue-{i['number']}").held_by_other()
+    working_now = set(lane_count.working(issues))
+    stuck = [i for i in issues if i["number"] in working_now and i["number"] not in handed and not FileLock(f"issue-{i['number']}").held_by_other()
              and (time.time() - datetime.fromisoformat(i["updatedAt"].replace("Z", "+00:00")).timestamp()) > cutoff]
     if DRY:
         dprint(f"[dry-run] repo={REPO} branch={BRANCH} model={MODEL} local_lanes={LOCAL_LANES} remote_lanes={REMOTE_LANES} max_core={MAX_CORE}")
         dprint(f"[dry-run] {governor_text(gv)}; {gv['why']}")
-        dprint(f"[dry-run] open issues: {len(issues)}; in-progress: {sum('in-progress' in i['labels'] for i in issues)}")
+        dprint(f"[dry-run] open issues: {len(issues)}; in-progress: {len(lane_count.working(issues))}")
         for i in refused: dprint(f"[dry-run] would refuse #{i['number']} (no ## Acceptance section; stays ready-for-agent, asked once per hour)")
         for c in chosen: dprint(f"[dry-run] would start #{c['number']} ({lane_of(c['labels'])}): {c['title']}")
         for s in stuck: dprint(f"[dry-run] would block stuck #{s['number']} (in-progress, idle > {CFG['stuck_hours']}h, no runner process)")
