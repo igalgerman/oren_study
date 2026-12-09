@@ -2284,12 +2284,17 @@ def main_idle_tick():
 
 _sos = {"last": 0}
 def _bulk_refuse(issues):
-    """#3153: stall_refuse from three bulk reads (open PRs via the gh cache, one ls-remote, local commit dates): the calls do not grow with the ready count."""
-    rc, out = _gh_read("pr", "list", "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName")
-    try: prs = json.loads(out) if rc == 0 else []
-    except ValueError: prs = []
+    """#3153: stall_refuse from bulk reads (open PRs of each repo via the gh cache, one ls-remote, one fetch when a head is unknown locally): the calls do not grow with the ready count."""
+    import repos
+    prs = {}
+    for rp in repos.both(R.remote.REPO):
+        rc, out = _gh_read("pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt")
+        try: prs[rp] = json.loads(out) if rc == 0 else []
+        except ValueError: prs[rp] = []
     try: heads = [(r.removeprefix("refs/heads/"), sha) for r, sha in R.remote.branch_heads("")]
     except OSError: heads = []
+    mine = [sha for h, sha in heads if h.startswith(("lane/", "claude/github-issue-"))]
+    if any(R.remote.git_run(["cat-file", "-e", sha])[0] != 0 for sha in mine): R.remote.git_run(["fetch", "--no-tags", "--quiet", "origin"])    # one fetch per tick, never per issue
     def date(sha):
         rc_, d = R.remote.git_run(["show", "-s", "--format=%cI", sha])
         return d.strip() if rc_ == 0 else ""
