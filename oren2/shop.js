@@ -11,14 +11,15 @@
 const ID='shop-coins',SK='a:'+ID,N=3,SEP='⁣';
 const RANGE=[[2,5],[3,9],[6,14],[8,20],[12,29]];
 const ITEMS=[
- {k:'rope',n:'חֶבֶל',say:'אֲנַחְנוּ קוֹנִים חֶבֶל לַסְּפִינָה.',ok:'קָנִינוּ חֶבֶל! הוּא כְּבָר עַל הַסְּפִינָה.'},
- {k:'flag',n:'דֶּגֶל',say:'אֲנַחְנוּ קוֹנִים דֶּגֶל לַסְּפִינָה.',ok:'קָנִינוּ דֶּגֶל! הוּא מְנַפְנֵף עַל הַתֹּרֶן.'},
- {k:'lamp',n:'פָּנָס',say:'אֲנַחְנוּ קוֹנִים פָּנָס לַסְּפִינָה.',ok:'קָנִינוּ פָּנָס! הוּא מֵאִיר אֶת הַסְּפִינָה.'}];
+ {k:'rope',say:'אֲנַחְנוּ קוֹנִים חֶבֶל לַסְּפִינָה.',ok:'קָנִינוּ חֶבֶל! הוּא כְּבָר עַל הַסְּפִינָה.'},
+ {k:'flag',say:'אֲנַחְנוּ קוֹנִים דֶּגֶל לַסְּפִינָה.',ok:'קָנִינוּ דֶּגֶל! הוּא מְנַפְנֵף עַל הַתֹּרֶן.'},
+ {k:'lamp',say:'אֲנַחְנוּ קוֹנִים פָּנָס לַסְּפִינָה.',ok:'קָנִינוּ פָּנָס! הוּא מֵאִיר אֶת הַסְּפִינָה.'}];
 const INTRO='הַמְּבַלְבֵּל לָקַח חֲלָקִים מֵהַסְּפִינָה! בּוֹא נִקְנֶה אוֹתָם בַּחֲנוּת שֶׁל הַנָּמָל.';
 const PAY='שַׁלֵּם בְּמַטְבְּעוֹת, וְאַחַר כָּךְ בְּדֹק.';
 const LESS='עוֹד לֹא מַסְפִּיק. נְנַסֶּה שׁוּב!',MORE='זֶה יוֹתֵר מִדַּי. נְנַסֶּה שׁוּב!';
 const DONE='הַסְּפִינָה שְׁלֵמָה שׁוּב! קָנִינוּ אֶת הַכֹּל.',TITLE='הַחֲנוּת בַּנָּמָל',BTN='בְּדֹק';
-const priceSay=p=>'הַמְּחִיר '+p+' שְׁקָלִים.';
+const HELP='עֶזְרָה',HELPSAY='הִנֵּה הַמַּטְבְּעוֹת. עַכְשָׁו בְּדֹק.';
+const priceSay=p=>p===2?'הַמְּחִיר שְׁנֵי שְׁקָלִים.':'הַמְּחִיר '+p+' שְׁקָלִים.';/* #2969 the voice says "שְׁנֵי", not "2 שְׁקָלִים" */
 const lo=RANGE[0][0],hi=RANGE[RANGE.length-1][1];
 const range=l=>RANGE[Math.max(1,Math.min(RANGE.length,l|0||1))-1];
 /* the original art of the three items (viewBox 40x40) */
@@ -38,17 +39,20 @@ function run(back){const LN=window.LEARN;let lv=1;
   const prices=pricesFor(lv);let i=0,err=0,gems=0,lock=false,missed=false,t0=Date.now();
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','shop');s.appendChild(wrap);
-  wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button>`;
-  const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck');
+  wrap.innerHTML=`<div class="shscene"><div class="shstall"></div>${shipSVG}</div><div class="shsay"></div>${O.coinBoard(prices[0])}<button class="bigbtn shcheck">${BTN}</button><button class="bigbtn sm shhelp" hidden>${HELP}</button>`;
+  const stall=wrap.querySelector('.shstall'),say=wrap.querySelector('.shsay'),coins=wrap.querySelector('.coins'),chk=wrap.querySelector('.shcheck'),hlp=wrap.querySelector('.shhelp');
+  const inPath=!!(window.FRIEND&&window.FRIEND.inStep&&window.FRIEND.inStep());/* #2969 the day path told its own opening line: no second Mixer story */
+  let misses=0;
   const hook=()=>{window.__shop={price:prices[i],round:i,level:lv,prices:prices.slice()};};
-  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
+  const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;hlp.hidden=true;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='';
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
-    say.textContent=first?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
-    O.sayNow=(first?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+    const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
+    O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
+  let res=null;const finish=()=>{say.textContent=DONE;O.say(T.spk(DONE));
+    setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
-    if(sum!==p){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
+    if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */
+    if(sum!==p){misses++;if(misses>=2)hlp.hidden=false;if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
       O.sfx.no();const m=sum<p?LESS:MORE;say.textContent=m;O.say(T.spk(m));return;}
     lock=true;coins.dataset.lock=1;chk.disabled=true;
     if(!missed&&LN&&LN.record)try{(O.evAns&&O.evAns(1,{m:ID,lv,tr:0}),LN.record(SK,true,true,Date.now()-t0));}catch(e){}
@@ -57,13 +61,15 @@ function run(back){const LN=window.LEARN;let lv=1;
     /* the world changes: the item leaves the stall and sits on the ship */
     if(slot){slot.insertAdjacentHTML('beforeend',`<g class="shitem">${ART[it.k]}</g>`);slot.classList.add('full');}
     if(from)from.classList.add('go');
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}res=T.settleAct(ID,err,N);O.persist();}/* #2969 the mission counts at the last right answer, even if he leaves before the card */
     say.textContent=it.ok;O.say(T.spk(it.ok));
     setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2200));};
+  hlp.onclick=()=>{if(lock||!wrap.isConnected)return;O.coinPut(coins,O.COIN.make(prices[i]));say.textContent=HELPSAY;O.say(T.spk(HELPSAY));hlp.hidden=true;};/* #2969 after 2 misses: the right coins on the tray */
   show(true);}
 const act={id:ID,name:'הַחֲנוּת בַּנָּמָל',icon:()=>'<span style="font-size:34px">⚓</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
-const says=()=>[INTRO,PAY,LESS,MORE,DONE,TITLE,BTN,...ITEMS.flatMap(it=>[it.say,it.ok]),...Array.from({length:hi-lo+1},(_,k)=>priceSay(lo+k))];
-T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
+const says=()=>[INTRO,PAY,HELP,HELPSAY,LESS,MORE,DONE,TITLE,BTN,...ITEMS.flatMap(it=>[it.say,it.ok]),...Array.from({length:hi-lo+1},(_,k)=>priceSay(lo+k))];
+T.addSay&&T.addSay(says());
 window.SHOP={says,range,ITEMS,RANGE};
 })();
