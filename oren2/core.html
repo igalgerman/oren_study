@@ -1526,7 +1526,9 @@ function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=docum
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
 function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
-const FAMILY='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
+/* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
+   The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */
+const FAMILY=(()=>{try{const h=location.hostname,t=localStorage.getItem('oren4-testsave');if(/^[a-f0-9]{32}$/.test(t||'')&&(h==='localhost'||h==='127.0.0.1'||/^pr-\d+\.oren-game\.pages\.dev$/.test(h)))return t;}catch(e){}return 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';})();
 /* #1614 family devices: the site says whether this device is connected (x-fam-dev) and refuses the family save to a device that is not
    connected once the parent switched that on (401). Then this device keeps playing from its own copy, quietly: no retries, no problem
    record, nothing on the kid's screens; the parent panel says so (OREN.famNeed). Sync starts again when the page is shown again. */
@@ -1539,7 +1541,7 @@ function famNeed(){FAM.need=1;if(famNeed.on)return;famNeed.on=1;document.addEven
 const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
-function oldFamId(){let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
 function famRef(id){const url='/api/save/'+id;return {
   get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
