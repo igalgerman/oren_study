@@ -6,7 +6,7 @@ Every field is checked against closed lists (check ids, kinds, an area id that e
 else is dropped and counted by reason (never by value). The text is built ONLY from fixed templates: no numbers, no percentages, no minutes, no words of the kid.
 Filing goes through `tools/file.py issue` (duplicate check, labels, repo registry; CLAUDE.md 'Where things go').
 
-  python3 tools/game_health_file.py [--dry-run] [--conclusions PATH] [--universe PATH]     (default: file everything in the private conclusions.json)
+  python3 tools/game_health_file.py [--dry-run] [--conclusions PATH] [--universe PATH]     (default: file the conclusions of the private conclusions.json that state.json lists as red, #3077)
 Exit 0 always for dropped rows (they are logged), 1 when the filer failed. The caps (3 new issues a day, 3 confusion a week) and the ladder are G11.
 """
 import argparse, json, os, re, subprocess, sys
@@ -29,7 +29,7 @@ KIND_TEXT = {   # kind -> (task phrase for the title, one conclusion sentence, l
     "quit":   ("make {a} easier or shorter", "Children often give up on {a}.", ("needs-triage", "P2")),
     "idle":   ("make {a} clearer, children wait long", "Children often wait a long time on {a} without answering.", ("needs-triage", "P2")),
     "wrong":  ("make {a} clearer, wrong taps", "Children often tap wrongly on {a}.", ("needs-triage", "P2")),
-    "bounce": ("make the way into {a} clearer", "Children go into {a} and straight back out again.", ("needs-triage", "P2")),
+    "bounce": ("find out why children leave {a} and come straight back", "Children leave {a} and come straight back, more than once.", ("needs-triage", "P2")),
     "hard":   ("make {a} easier", "{a} looks too hard.", ("needs-triage", "P2")),
     "easy":   ("make {a} a little harder", "{a} looks too easy.", ("needs-triage", "P2")),
     "broken": ("fix {a}, it fails to open", "{a} fails to open or breaks in the automatic walk.", ("bug", "P1")),
@@ -94,6 +94,18 @@ def dry_run(conclusions, uni):
     if not isinstance(conclusions, list): dropped.append("conclusions is not a list")
     return {"issues": issues, "dropped": dropped}
 
+def only_red(conclusions, reds):
+    """#3077: only a (check, area) the engine's own state lists as red is filed. reds = the `reds` list of state.json (None = state missing or unreadable -> nothing).
+    -> (kept, dropped reasons). A yellow flag stays on the weekly page."""
+    if not isinstance(conclusions, list): return conclusions, []
+    if not isinstance(reds, list): return [], ["no readable engine state: nothing is filed"] if conclusions else []
+    red = {(r.get("id"), r.get("area")) for r in reds if isinstance(r, dict)}
+    kept, dropped = [], []
+    for c in conclusions:
+        if isinstance(c, dict) and (c.get("check"), c.get("area_id")) in red: kept.append(c)
+        else: dropped.append("not red in the engine state")
+    return kept, dropped
+
 def file_all(conclusions, uni, dry=True, run=None):
     """Files every valid conclusion through tools/file.py (its duplicate check applies). dry = print nothing, call nothing."""
     out = dry_run(conclusions, uni); out["filed"] = []
@@ -154,12 +166,17 @@ def file_trials(conclusions, reg, dry=True, run=None):
 def main(argv=None):
     a = argparse.ArgumentParser(prog="game_health_file.py")
     a.add_argument("--dry-run", action="store_true"); a.add_argument("--conclusions"); a.add_argument("--universe")
-    a.add_argument("--trial-conclusions"); a.add_argument("--trials")
+    a.add_argument("--state"); a.add_argument("--trial-conclusions"); a.add_argument("--trials")
     args = a.parse_args(argv)
     p = Path(args.conclusions) if args.conclusions else HOME / "game_health" / "conclusions.json"
     try: conc = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): conc = []
+    sp = Path(args.state) if args.state else HOME / "game_health" / "state.json"
+    try: reds = json.loads(sp.read_text(encoding="utf-8")).get("reds")
+    except (OSError, ValueError, AttributeError): reds = None
+    conc, not_red = only_red(conc, reds)
     out = file_all(conc, load_universe(args.universe), dry=args.dry_run)
+    out["dropped"] = not_red + out["dropped"]
     tp = Path(args.trial_conclusions) if args.trial_conclusions else HOME / "game_health" / "trial_conclusions.json"
     try: tconc = json.loads(tp.read_text(encoding="utf-8"))
     except (OSError, ValueError): tconc = []
