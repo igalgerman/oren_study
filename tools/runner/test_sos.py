@@ -328,15 +328,38 @@ print("ok #3153 bulk = per-issue")
 import watchdog as W
 rd = [{"number": 300 + j, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": "## Acceptance\n- x", "createdAt": "2026-12-01T00:00:00Z", "title": "t", "comments": [], "author": {"login": "igalgerman"}} for j in range(3)]
 rd = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in rd]
-sv_gr, sv_log = W._gh_read, W.log; W.log = lambda *a: None
+sv_gr, sv_log = (R.remote.rest1, R.run), W.log; W.log = lambda *a: None
+def _reads(rc, out): R.remote.rest1 = lambda run, *a: (rc, out); R.run = lambda cmd, **kw: (rc, out)
 try:
-    W._gh_read = lambda *a: (0, "[]")
+    _reads(0, "[]")
     ok_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
-    W._gh_read = lambda *a: (1, "API rate limit exceeded")
+    _reads(1, "API rate limit exceeded")
     bad_c = R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))
     assert bad_c["ready"] == 0 and bad_c["raw"] == 0, bad_c          # unknown = not counted (the old per-issue ReadRefused answer), not 'no PRs'
     assert ok_c["raw"] == 3, ok_c                                    # the same issues count when the read works
-    W._gh_read = lambda *a: (0, "not json")
+    _reads(0, "not json")
     assert R.stall_counts(rd, W.refuse_unreadable(W._bulk_refuse(rd)))["ready"] == 0
-finally: W._gh_read, W.log = sv_gr, sv_log
+finally: (R.remote.rest1, R.run), W.log = sv_gr, sv_log
 print("ok #3153 failed read = unknown")
+# --- #3153 (review RED): _bulk_refuse reads EACH repo with exactly one --repo (R.gh would add a second, cur_repo = both lists INFRA); gh/git calls do not grow with the ready count
+import json as _j
+def _bulk_world(n_ready):
+    argv, gits = [], []
+    def fake_run(cmd, **kw):
+        argv.append(list(cmd))
+        if "pulls" in " ".join(cmd) and "/commits" not in " ".join(cmd): return 0, _j.dumps([])
+        return 0, "[]"
+    sv = (R.run, RM.git_run)
+    R.run = fake_run; RM.git_run = lambda a: (gits.append(list(a)), (0, ""))[1]
+    try:
+        iss = [{"number": 300 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(n_ready)]
+        W._bulk_refuse(iss)
+    finally: R.run, RM.git_run = sv
+    return argv, gits
+a1, g1 = _bulk_world(1); a9, g9 = _bulk_world(9)
+repos_ = RP.both(RM.REPO)
+pr_reads = [c for c in a1 if c[:3] == ["gh", "pr", "list"]]
+assert [c[c.index("--repo") + 1] for c in pr_reads] == list(repos_), pr_reads      # one read per repo, each with its OWN single --repo
+assert all(c.count("--repo") <= 1 for c in a1)                                                                       # never two --repo in one call
+assert len(a9) == len(a1) and len(g9) == len(g1), (len(a1), len(a9), len(g1), len(g9))                                                    # calls do not grow with the ready count
+print("ok #3153 bulk reads one --repo per repo")
