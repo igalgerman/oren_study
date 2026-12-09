@@ -59,3 +59,45 @@ def blocked(issues, runner=None):
         bl = [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]
         if bl: out[i["number"]] = "blocked behind " + ", ".join(f"#{b} ({'running' if 'in-progress' in by_n.get(b, {}).get('labels', ()) else 'not started'})" for b in bl)
     return out
+
+def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None):
+    """#3118: why each open ready-for-agent issue did or did not start -> {n: reason}. Every ready-labelled issue is in it. 'startable ...' = split()'s startable
+    list (the governor's queue and the idle alarm use the same split), so the counts cannot disagree."""
+    R = runner or __import__("runner")
+    sp = split(issues, prs, max_core, core_held, runner=R, waits=waits)
+    held = owner_held(prs)
+    pend = R.pending_nums(issues)
+    out = {}
+    for i in sorted(issues, key=lambda i: i["number"]):
+        L, n = set(i["labels"]), i["number"]
+        if "ready-for-agent" not in L: continue
+        if "in-progress" in L: out[n] = "running now (in-progress)"
+        elif "blocked" in L: out[n] = "blocked label (a worker or reviewer parked it)"
+        elif "manual" in L: out[n] = "manual label (a human step, no worker)"
+        elif "later" in L: out[n] = "later label (waits for a live check)"
+        elif [b for b in R.blockers(i.get("body")) if b in pend and b != n]:
+            out[n] = "waits for " + ", ".join(f"#{b}" for b in R.blockers(i.get("body")) if b in pend and b != n) + " (Blocked by, still open)"
+        elif n in sp.get("guard", []): out[n] = "the start guard refused it a moment ago"
+        elif n in sp["owner"]: out[n] = "held by the owner (Tier R label or PR waiting for the merge-OK)" + (" [open PR]" if n in held else "")
+        elif n in sp["core"]: out[n] = "core limit full"
+        else: out[n] = "startable (the next pass starts it when a lane is free)"
+    return out
+
+def owner_line(issues, prs, max_core, core_held=0, runner=None, waits=None):
+    """#3118: the one plain line for the owner: how many ready issues can run now, and the biggest reason the rest cannot."""
+    why = reasons(issues, prs, max_core, core_held, runner=runner, waits=waits)
+    n = sum(v.startswith("startable") for v in why.values())
+    rest = [v.split(" (")[0] for v in why.values() if not v.startswith("startable")]
+    top = max(set(rest), key=rest.count) if rest else ""
+    return f"{n} issue{'s' if n != 1 else ''} can run now of {len(why)} ready-for-agent" + (f"; the rest wait mostly: {top}" if top else "")
+
+if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)
+    import sys, json, subprocess
+    R = __import__("runner")
+    repo = getattr(R, "REPO", "igalgerman/oren_study")
+    pages = json.loads(subprocess.run(["gh", "api", f"repos/{repo}/issues?state=open&per_page=100", "--paginate", "--slurp"], capture_output=True, text=True, check=True).stdout)
+    li = [i for pg in pages for i in pg if "pull_request" not in i]
+    for i in li: i["labels"] = _names(i)
+    li = R.lane_issues(li)
+    print(owner_line(li, [], R.core_limit_now(), R.core_held(), runner=R))
+    for n, v in reasons(li, [], R.core_limit_now(), R.core_held(), runner=R).items(): print(f"#{n}: {v}")

@@ -128,3 +128,17 @@ _st3 = {}
 H.snapshot(now - 7200, _rn2, _st3, cache=_cache2, conf={}, R=FreeR); _c3 = H.snapshot(now, _rn2, _st3, cache=_cache2, conf={}, R=FreeR)
 assert H.SPECS["F1"]["fn"](_c3) == 0.0, "only owner-held ready work = no ready wait"
 print("ok3")
+
+# #3118: a reason for EVERY open ready-for-agent issue, and one owner line with the same startable count
+def lab(n, *labels, body=""): return {"number": n, "labels": list(labels), "body": body, "createdAt": "2026-12-07T00:00:00Z"}
+_all = [iss(1, "pack"), iss(2, "in-progress"), iss(3, "blocked"), iss(4, "manual"), iss(5, "later"), iss(6, body="Blocked by: #1"),
+        iss(7, "no-automerge"), iss(8, "core"), iss(9, "pack"), lab(10, "bug")]
+_why = RH.reasons(_all, [], max_core=1, core_held=1)
+assert set(_why) == set(range(1, 10)), _why                                  # only ready-labelled issues; none is left without a reason
+assert _why[1].startswith("startable") and _why[9].startswith("startable")
+assert "running" in _why[2] and "blocked label" in _why[3] and "manual" in _why[4] and "later" in _why[5]
+assert "#1" in _why[6] and "owner" in _why[7] and "core limit" in _why[8], _why
+_line = RH.owner_line(_all, [], max_core=1, core_held=1)
+assert _line.startswith("2 issues can run now"), _line                      # 1 and 9 = split()["startable"]
+assert RH.owner_line([iss(3, "blocked")], [], max_core=1).startswith("0 issues can run now") and "blocked label" in RH.owner_line([iss(3, "blocked")], [], max_core=1)
+print("ok4")
