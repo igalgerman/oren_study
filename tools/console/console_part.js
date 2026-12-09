@@ -199,7 +199,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -548,6 +548,17 @@ function conJournalClean(o){
   if(n.state==='unknown')out.incident={state:'unknown'};
   else{if(!sx(n.cid,64)||!sx(n.kind,40)||!sx(n.owner,40)||!sx(n.source,64)||!nn(n.opened)||!nn(n.resolved)||!sx(n.resolution,60)||!nn(n.open_min)||!nn(n.repeats))return null;
    out.incident={state:'ok',cid:n.cid,kind:n.kind,owner:n.owner,source:n.source,opened:n.opened,resolved:n.resolved,resolution:n.resolution,open_min:n.open_min,repeats:n.repeats};}}
+ /* #2782 cached item info (title, state, labels, last-updated of the issues / PRs the events name): optional (an older push has none); a missing one carries only n and f */
+ const it=o.items;
+ if(it!=null){
+  if(!ob(it)||!nul(it.at,nn)||!arr(it.list,30))return null;
+  const li=[];
+  for(const i of it.list){
+   if(!ob(i)||!nn(i.n)||!['ok','stale','missing'].includes(i.f))return null;
+   if(i.f==='missing'){li.push({n:i.n,f:'missing'});continue;}
+   if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return null;
+   li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
+  out.items={at:it.at==null?null:it.at,list:li};}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

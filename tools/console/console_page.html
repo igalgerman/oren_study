@@ -223,7 +223,7 @@ async function loadJournal(rk){
  if(r&&r.s===200){const j=r.j;
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
-  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast}};}
+  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const TYI=[['incident','🚨'],['work','🛠'],['worker','👷'],['lane','🛤'],['task','📌'],['deploy','🚀']];
@@ -238,13 +238,25 @@ function journalRows(evs,f,now){
  return evs.map((e,i)=>({...e,i})).filter(e=>e.t>=since&&(!f.event||e.e===f.event)&&(!f.severity||e.v===f.severity)&&(!f.writer||wrOf(e)===f.writer)).sort((a,b)=>b.t-a.t||b.i-a.i);      /* same time: the one written later is newer */
 }
 /* one clean row: time, icon+type, severity, writer, one short line; the rest opens on demand */
+/* #2782 the cached info of the issue / PR a row names (title, state, labels): read from the pushed row, never from GitHub. A stale one says when it was refreshed; a missing one says unknown. */
+let jItems=null;
+const IST={open:'פתוח',closed:'סגור',merged:'מוזג'};
+function jItem(k){
+ if(k==null||!jItems)return '';
+ const it=jItems.list.find(x=>String(x.n)===String(k));
+ if(!it)return '';
+ if(it.f==='missing')return '<div class="sm" data-item="missing">פרטי המשימה: <span class="old">לא ידוע</span> · רענון אחרון: '+(jItems.at?'לפני '+agoS(Math.max(0,Date.now()/1000-jItems.at)):'<span class="old">עוד לא היה</span>')+'</div>';
+ return '<div class="sm" data-item="'+esc(it.f)+'"><bdi>'+esc(it.t)+'</bdi> · '+(it.k==='pr'?'בקשת מיזוג':'משימה')+' '+esc(IST[it.st]||it.st)+(it.lb.length?' · <bdi>'+it.lb.map(esc).join(', ')+'</bdi>':'')
+  +(it.f==='stale'?' · <span class="old">ישן: רוענן לפני '+agoS(Math.max(0,Date.now()/1000-it.r))+'</span>':'')+'</div>';
+}
 function jRow(e){
  const w=wrOf(e);
  return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><span class="ty"><span aria-hidden="true">'+tyIcon(e.e)+'</span> <bdi>'+esc(e.e)+'</bdi></span><span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span><span class="wr">'+(w?'<bdi>'+esc(w)+'</bdi>':'לא ידוע')+'</span><span class="tx">'+(e.d?'<bdi>'+esc(e.d)+'</bdi>':'אין תיאור')+'</span></summary>'
-  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')+'</div></details>';
+  +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')+'</div></details>';
 }
 function drawJournal(app){
  const d=journal&&journal.s;
+ jItems=d&&d.items||null;
  if(jErr)app.insertAdjacentHTML('beforeend','<p class="err" id="jerr">לא הצלחתי לקרוא את היומן'+(d?' (מוצגים הנתונים האחרונים)':'')+'</p>');
  if(!d){if(!jErr)app.insertAdjacentHTML('beforeend',jLoad?'<p class="sm" id="jload">טוען…</p>':'<p class="sm" id="jnone">עוד אין יומן: לא ידוע</p>');return;}      /* while the read runs: 'loading', never a 'no journal yet' that is not known yet */
  const now=Date.now(),old=now-journal.at>18e5;
