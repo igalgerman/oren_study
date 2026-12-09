@@ -115,10 +115,7 @@ def tick(now=None):
         def alarm(k, m):
             import alerts; alerts.raise_alarm("owner-card-not-pushed", k, m)
         def close(pid): slack_io.queue_as({"op": "approval_close", "key": pid[:40]}, "inspector")
-        def route(c, rev, pid):
-            pr = ident(c)[2]
-            if pr: slack_io.queue_as({"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": f"pr-{pr}-{rev}", "action": f"merge PR {pr} head {rev}"}, "inspector")
-        push_tick(cards, st, now, post, alarm, close=close, route=route, private=_private(), names=dot_request._names())
+        push_tick(cards, st, now, post, alarm, close=close, private=_private(), names=dot_request._names())
         R.RUNS.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(st), encoding="utf-8")
         return len(cards)
     except Exception as e:

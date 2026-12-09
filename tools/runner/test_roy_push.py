@@ -67,6 +67,13 @@ hc = card(); hc["en"] = "אישור מיזוג: PR 5 head abc1234"; sm = Sink();
 mk = keep(key="d1d2d3d4d5d6"); mk["en"] = "Allow the paid plan to renew? Related to PR 77 head abc1234. Recommended: yes."
 sm = Sink(); run([mk], {}, 1000.0, sm, private=True); assert len(sm.posts) == 1 and "d1d2d3d4d5d6" in sm.posts[0], "a decision question that mentions a PR head is pushed"
 kc = keep(key="e1e2e3e4e5e6"); kc["kind"] = "merge_ok"; sm = Sink(); run([kc], {}, 1000.0, sm, private=True); assert not sm.posts and not sm.routed, "kind merge_ok stays off the Dot"
+# ---- #3125 tick() queues no merge_ok op (the old PR-head route is gone): a KEEP card that mentions a PR head is posted and queues nothing else ----
+import owner_q as _oq, slack_io as _sio, dot_digest as _dd, runner as _R
+_q = []; _p = []
+_oq.question_comments = lambda *a, **k: [1]; _oq.open_questions = lambda cs: [mk]
+_sio.queue_as = lambda op, who: _q.append(op); _dd.slack_post = lambda run, t: _p.append(t) or True
+OP._private = lambda: True; OP.tick(now=1000.0)
+assert len(_p) == 1 and not [o for o in _q if o.get("op") == "approval_expect" or o.get("kind") == "merge_ok"], "no merge_ok / approval_expect op for a KEEP card that mentions a PR head"
 # ---- watchdog glue (#445): GitHub unreadable (-1) is quiet and retried next tick; a failed tick (-2) is logged once per hour by step() ----
 import owner_q, watchdog as W
 owner_q.question_comments = lambda *a, **k: None
