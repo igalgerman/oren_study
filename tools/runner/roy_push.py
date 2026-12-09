@@ -40,9 +40,9 @@ def plain(c):
     return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
 
 def is_merge_card(c):
-    """#3114: a merge-OK card (Tier R / owner-merge PR head, or the merge-OK words) is answered only in the owner console and the owner chat, never pushed to the Dot."""
+    """#3114: a merge-OK card (kind merge_ok, or the merge-OK words the card text starts with; a PR number or head alone does not count, #3125) is answered only in the owner console and the owner chat, never pushed to the Dot."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''}".lstrip()
-    return bool(ident(c)[2]) or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
+    return c.get("kind") == "merge_ok" or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
 
 def brief(c, rev, pr, private):
     raw = c.get("en") or c.get("text") or ""
@@ -115,10 +115,7 @@ def tick(now=None):
         def alarm(k, m):
             import alerts; alerts.raise_alarm("owner-card-not-pushed", k, m)
         def close(pid): slack_io.queue_as({"op": "approval_close", "key": pid[:40]}, "inspector")
-        def route(c, rev, pid):
-            pr = ident(c)[2]
-            if pr: slack_io.queue_as({"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": f"pr-{pr}-{rev}", "action": f"merge PR {pr} head {rev}"}, "inspector")
-        push_tick(cards, st, now, post, alarm, close=close, route=route, private=_private(), names=dot_request._names())
+        push_tick(cards, st, now, post, alarm, close=close, private=_private(), names=dot_request._names())
         R.RUNS.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(st), encoding="utf-8")
         return len(cards)
     except Exception as e:
