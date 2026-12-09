@@ -33,7 +33,7 @@ def take(n, head, who, now=None):
     for _ in range(2):
         try:
             fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, json.dumps({"who": who, "at": now}).encode()); os.close(fd)
+            os.write(fd, json.dumps({"who": who, "at": now, "started": False}).encode()); os.close(fd)
             _log(f"#{n} head {(head or '?')[:7]}: {who} took the fix lock")
             return True, ""
         except FileExistsError:
@@ -52,3 +52,27 @@ def release(n, head, who):
     try:
         if json.loads(p.read_text(encoding="utf-8")).get("who") == who: p.unlink(missing_ok=True)
     except (OSError, ValueError): pass
+
+UNSTARTED_S = 300                  # #3137: a lock whose cloud session did not start within this is a phantom (a refused start), never a lane
+
+def mark_started(n, head, who):
+    """#3137: the cloud session of this round started (or the points were sent to the running one): the lock is now a real round."""
+    p = _path(n, head)
+    try:
+        cur = json.loads(p.read_text(encoding="utf-8"))
+        if cur.get("who") == who:
+            cur["started"] = True; p.write_text(json.dumps(cur), encoding="utf-8")
+    except (OSError, ValueError): pass
+
+def sweep(now=None):
+    """#3137: drop every lock marked started:false (written by take, never marked) older than UNSTARTED_S. The watchdog calls it each tick. -> list of dropped file names."""
+    now = time.time() if now is None else now
+    out = []
+    try:
+        for f in _dir().glob("*.json"):
+            try: cur = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError): continue
+            if cur.get("started") is False and now - float(cur.get("at", 0) or 0) > UNSTARTED_S:
+                f.unlink(missing_ok=True); out.append(f.name); _log(f"{f.stem}: dropped, its cloud session never started")
+    except OSError: pass
+    return out

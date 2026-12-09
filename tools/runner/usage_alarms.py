@@ -70,7 +70,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
         st.setdefault("idle_since", now)
         if now - st["idle_since"] > cfg["idle_min"] * 60:
             out.append(("IDLE", f"{live[1]} of {live[2]} lanes busy for {(now - st['idle_since']) / 60:.0f} min while {live[0]} issue(s) are ready. "
-                                "Fix: check the pass (pass.lock), add ready issues, or raise max_core if core issues are waiting", False))
+                                f"Cause: {_idle_cause(gv, live)}. {_owner_line()} Fix: remove that holder (the cause above).", False))
     else: st.pop("idle_since", None)
     held = live[3] if live and len(live) > 3 and live[3] else {}      # #2724: ready issues that cannot start, by holder ({owner, core} counts)
     if live and live[0] == 0 and sum(held.values()) > 0 and live[1] < live[2]:
@@ -136,6 +136,17 @@ def line():
     try: d = json.loads((RUNS / STATE).read_text(encoding="utf-8"))
     except Exception: return ""
     return " · ALARM: " + " · ".join(d["active"]) if d.get("active") else ""
+
+def _idle_cause(gv, live):
+    """#3118: the real holder of startable work while lanes are free (ready_hold.idle_cause); never raises."""
+    import ready_hold
+    try: ref = __import__("runner").refusal_code()
+    except Exception: ref = ""
+    return ready_hold.idle_cause(gv.get("lanes"), live[1], live[2], ref)
+
+def _owner_line():
+    import ready_hold
+    return ready_hold.owner_line_cached()
 
 def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None):
     """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.

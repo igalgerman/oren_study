@@ -553,12 +553,12 @@ function conJournalClean(o){conJWhy='';
  /* #2782 cached item info (title, state, labels, last-updated of the issues / PRs the events name): optional (an older push has none); a missing one carries only n and f */
  const it=o.items;
  if(it!=null){
-  if(!ob(it)||!nul(it.at,nn)||!arr(it.list,30))return null;
+  if(!ob(it)||!nul(it.at,nn)||!arr(it.list,30))return conJW('items.head');
   const li=[];
   for(const i of it.list){
-   if(!ob(i)||!nn(i.n)||!['ok','stale','missing'].includes(i.f))return null;
+   if(!ob(i)||!(Number.isSafeInteger(i.n)&&i.n>=0)||!['ok','stale','missing'].includes(i.f))return conJW('items.item');
    if(i.f==='missing'){li.push({n:i.n,f:'missing'});continue;}
-   if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return null;
+   if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return conJW('items.fields');
    li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
   out.items={at:it.at==null?null:it.at,list:li};}
  out.forecast=fc;return out;}

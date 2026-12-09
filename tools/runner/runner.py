@@ -2994,7 +2994,7 @@ def stall_refuse(waits=None, probe=None):
     (open PR with no step / merge-OK hold = open_pr_resumes; fresh branch or live cloud session = hold_fresh), read-only (no log, no marker, no note).
     True = run_pass would not start n, so it is no ready work."""
     waits, probe = waits or pr_waits, probe or fresh_probe
-    return lambda n: bool(waits(n) or probe(n))
+    return lambda n: bool(guard_refused(n) or waits(n) or probe(n))      # #3109: + an issue the start guard just refused
 
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
@@ -4025,11 +4025,20 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None):
     if kind != "review" and fix_cap:                  # #2668: --cloud-fix respects the lane cap (P0 / express and a lane already counted go)
         ok, why = fix_cap(n)
         if not ok: return f"refused: {why}"
+    lk = None
     if kind != "review":                              # #1473: one fix round per PR head; the lock stays until the head moves or its time limit
-        ok, why = fix_lock(n, pr, "cloud-fix by hand")[0]()
+        lk = fix_lock(n, pr, "cloud-fix by hand")
+        ok, why = lk[0]()
         if not ok: return f"refused: {why}"
-    s = (start or remote.start)(n, task, CFG.get("main_checkout", "."))
-    return f"started {s.get('url') or '(no url)'}" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."))
+    except BaseException:
+        if lk: lk[1]()                                # #3137: a start that raised leaves no lock
+        raise
+    if not s.get("ok"):
+        if lk: lk[1]()                                # #3137: a refused / failed start leaves no phantom lock
+        return f"cloud start failed: {s.get('error', '?')}"
+    if lk: lk[2]()
+    return f"started {s.get('url') or '(no url)'}"
 
 @staged("review")
 def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=3600, poll_s=60, ended=None, task=None, backoff=None):
@@ -4204,6 +4213,7 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
                 if not s.get("ok"):
                     return f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}"
                 if on_start: on_start(s)
+            if lock and mine and len(lock) > 2: lock[2]()          # #3137: the session started (or got the points): the lock is a real round
         st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s)
         if st["state"] == "ended": raise Ended("cloud fix")
         if st["state"] == "dead": return f"RESULT: STUCK remote fix silent for {st.get('minutes')} min (stopped, #1756)"
@@ -4221,7 +4231,7 @@ def fix_lock(n, pr, who):
     def take():
         head[:] = [head_oid(pr) if pr else ""]
         return fixlock.take(n, head[0], who)
-    return take, lambda: fixlock.release(n, head[0] if head else "", who)
+    return take, lambda: fixlock.release(n, head[0] if head else "", who), lambda: fixlock.mark_started(n, head[0] if head else "", who)
 
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
@@ -4304,7 +4314,7 @@ def resume_answered():
     for i in issues:
         if "manual" in [l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []]: continue   # #1259: parked by hand stays parked
         if where_of(i["number"]) != "remote": continue
-        a = remote.answer_after_question(i.get("comments") or [])
+        a = remote.answer_after_question(i.get("comments") or [], i["number"])
         if a:
             resume_remote(i["number"], a); done.append(i["number"])
     return done
@@ -4909,6 +4919,28 @@ def fast_files(n):
         return [f.get("path", "") for f in pr.get("files") or [] if f.get("path")]
     except Exception: return []
 
+GUARD_MEMORY_S = 10 * 60      # #3109: an issue the start guard refused is no ready work for this long (the log shows no start/refuse repeat within 10 min)
+
+def note_guard_refusal(n, txt):
+    """#3109: remember that the start guard refused issue n (RUNS/<n>/start_refused = epoch) and tell the SOS start rows (3 identical refusals = SOS, #2595). Never raises."""
+    try:
+        (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
+        _resume_file(n, "start_refused").write_text(str(int(time.time())), encoding="utf-8")
+        import sos; sos.note_start(RUNS, False, f"start guard refused #{n}: {txt}")
+    except Exception: pass
+
+def guard_refused(n, now=None):
+    """#3109: True when the start guard refused issue n less than GUARD_MEMORY_S ago: ready/startable counts and the lanes skip it for now."""
+    try: at = int(_resume_file(n, "start_refused").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): return False
+    return (time.time() if now is None else now) - at < GUARD_MEMORY_S
+
+def open_uncovered_blockers(n, body):
+    """#3109: the ONE rule for 'blocked by an open issue' at every start (select's pending_nums, start_waits, run_issue): a blocker whose PR waits for the owner
+    (owner_waiting) or that the issue is already stacked on (stacked_on) does not block; the rest must be open."""
+    covered = set(owner_waiting()) | set(stacked_on(n))
+    return [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
+
 def start_waits(issue):
     """#2839: the ONE guard every start passes (the pass, the lanes poller, the watchdog orphan pickup and red_stale hand issues to process() without select()):
     a fresh issue whose 'Blocked by' issue is still open (also one past review that waits for the merge-OK) is not started. in-progress is given back,
@@ -4919,11 +4951,17 @@ def start_waits(issue):
     if body is None:                  # #2839: the poller queue carries no body: read it live (unreadable = no blocker known, start as before)
         try: body = (issue_by_number(n) or {}).get("body")
         except (Exception, SystemExit): body = None
-    bl = [b for b in dict.fromkeys(blockers(body)) if b != n and blocker_open(b)]
-    if not bl or find_pr(n): return ""
+    bl = open_uncovered_blockers(n, body)
+    if not bl or find_pr(n):
+        _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
+        if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
+            waiting = owner_waiting()
+            if any(b in waiting for b in blockers(body)) and not find_pr(n): note_stack({**issue, "body": body}, waiting)   # PR lookup only when there is something to stack
+        return ""
     set_labels(n, remove=["in-progress"])
     txt = "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
     log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
+    note_guard_refusal(n, txt)
     return "WAITING: " + txt
 
 def process(issue, where="local"):
@@ -5522,9 +5560,10 @@ def run_issue(n):
         if not ghcache.rate_limited(str(e)): raise
         set_labels(n, remove=["in-progress"])        # #329: GitHub rate limit at start: back to ready at once, never blocked
         log_line(f"{now()} #{n}: not started (GitHub rate limit), back to ready"); return 0
-    bl = [b for b in blockers(issue.get("body")) if blocker_open(b)]    # #2225: the single-issue start checks Blocked by like the pass
+    bl = open_uncovered_blockers(n, issue.get("body"))    # #2225: the single-issue start checks Blocked by like the pass; #3109: same rule as start_waits
     if bl:
         log_line(f"{now()} #{n} waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker): not started, labels unchanged"); return 0
+    if not DRY: note_stack(issue)        # #3109: a hand start behind an owner-waiting blocker is stacked too (stacked_on: worker prompt + merge guard)
     if DRY:
         print(f"[dry-run] would run #{n} ({lane_of(issue['labels'])}): {issue['title']}"
               + ("; core: waits for any running core issue" if lane_of(issue["labels"]) == "core" else "")); return 0
@@ -5690,7 +5729,8 @@ def run_pass():
     held = held_refuse()
     REFUSED.clear()
     def _refuse(n):      # #2747: remember WHY an issue was refused (the pass saves a reason code)
-        if held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
+        if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
+        elif held(n) or pr_waits(n): REFUSED[n] = "pr-wait"
         elif refuse_logged(n): REFUSED[n] = "stale-session"
         return n in REFUSED
     pairs = pass_now(issues, gv, held if DRY else (refuse_safe('start-checks', _refuse)))   # #1167: refused issues never take a lane. #279: the same lane check as the watchdog (#137 refusal pause, #293 PC load, #269 stop)

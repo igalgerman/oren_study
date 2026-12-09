@@ -195,6 +195,8 @@ def extras(now, runs=None):
         r, w, reset = gv.get("rates"), gv.get("week_pct"), gv.get("week_reset")
         cfg = _cfg()
         target = float(cfg.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(cfg.get("auto_week_reserve", 3)), now, runs)
+        import ready_hold; ol = ready_hold.owner_line_cached()      # #3118: the owner's one line (same split as the queue and the idle alarm)
+        if ol: out.append("  ready now: " + ol)
         out.append("  forecast: " + forecast.line(forecast.view(w, reset, now, r, target, gv.get("owner_kept") or 0.0), r).replace("forecast: ", ""))
         import owner_days
         out.append("  kept for your busy days (points of the week per day): " + owner_days.line(owner_days.load(runs), cfg))
