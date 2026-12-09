@@ -74,7 +74,7 @@ const ACT = 'sci-animals';                                   /* a quiz with 4 op
 
   // --- #408 the friend reacts to how the kid plays: one short line, at most one reaction per question ---
   // --- #53 the friend's first-time sentence (a new kind of task) comes first and does not open the answers; the question does ---
-  await sleep(1500); await p.evaluate(() => { delete window.OREN.save.frk.know; }); await open();
+  await sleep(1500); await p.evaluate(() => { delete (window.OREN.save.frk || {}).know; delete (window.OREN.save.met || {}).know; }); await open();
   await p.waitForFunction(() => speechSynthesis.log.length > 0, null, { timeout: 5000 }).catch(() => {});
   const intro = await p.evaluate(() => window.FRIEND.KINDS.find(k => k.k === 'know').intro), nk = t => String(t || '').replace(/[\u0591-\u05C7]/g, '');
   s = await st(); const f1 = s.said.slice();

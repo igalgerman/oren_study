@@ -84,16 +84,16 @@ assert r.rest(lambda c: (1, "refused"), "issue", "view", 5, "--json", "comments"
 r._sleep = _s0
 print("ok #2438 refused read retried on REST")
 
-# starvation alarm: lanes running < allowed and ready work waiting for 15 min
+# starvation alarm: lanes running < allowed and ready work waiting for 10 min (#3206)
 import starve as S
 st = {}
 assert S.check(st, running=3, allowed=8, ready=10, now=0) is None
-assert S.check(st, running=3, allowed=8, ready=10, now=14 * 60) is None
-m = S.check(st, running=3, allowed=8, ready=10, now=15 * 60); assert m and "3" in m and "8" in m and "10" in m, m
-assert S.check(st, running=3, allowed=8, ready=10, now=16 * 60) is None, "one alarm per episode"
-assert S.check(st, running=8, allowed=8, ready=10, now=17 * 60) is None and st == {}, "recovered: reset"
-assert S.check(st, running=3, allowed=8, ready=0, now=18 * 60) is None, "no ready work: no alarm"
-m = S.check(st, running=2, allowed=8, ready=4, now=20 * 60, why="read refused"); assert m is None
+assert S.check(st, running=3, allowed=8, ready=10, now=9 * 60) is None
+m = S.check(st, running=3, allowed=8, ready=10, now=10 * 60); assert m and "3" in m and "8" in m and "10" in m, m
+assert S.check(st, running=3, allowed=8, ready=10, now=11 * 60) is None, "one alarm per episode"
+assert S.check(st, running=8, allowed=8, ready=10, now=12 * 60) is None and st == {}, "recovered: reset"
+assert S.check(st, running=3, allowed=8, ready=0, now=13 * 60) is None, "no ready work: no alarm"
+m = S.check(st, running=2, allowed=8, ready=4, now=15 * 60, why="read refused"); assert m is None
 m = S.check(st, running=2, allowed=8, ready=4, now=36 * 60, why="read refused"); assert m and "read refused" in m
 st = {}; S.check(st, running=0, allowed=3, ready=16, now=0, blocking=2354)
 m = S.check(st, running=0, allowed=3, ready=16, now=31 * 60, blocking=2354); assert m and "blocking issue #2354" in m, m      # #2543
