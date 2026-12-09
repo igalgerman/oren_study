@@ -300,6 +300,19 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
         tell("PARKED (watchdog, #282): " + " · ".join(notes)); log("parked: " + " · ".join(notes))
     return notes
 
+def _live_lists(gh, polish, lane):
+    """#3063: the lane's open, not-busy polish lists RIGHT NOW: the tick's snapshot plus a fresh search, because post_polish may have made
+    a list after the snapshot was read (carrying into a second list would give the lane two). An unreadable search = the snapshot alone."""
+    out = {x["number"]: x for x in polish if _lane(x) == lane and not _BUSY & set(x["labels"])}
+    title = R.polish_title(lane)
+    rc, text = gh("issue", "list", "--state", "open", "--search", f'"{title}" in:title', "--json", "number,title,labels")
+    try: found = json.loads(text) if rc == 0 else []
+    except (ValueError, TypeError): found = []
+    for x in found if isinstance(found, list) else []:
+        labels = [l["name"] if isinstance(l, dict) else l for l in x.get("labels") or []]
+        if x.get("title") == title and not _BUSY & set(labels) and x["number"] not in out: out[x["number"]] = {**x, "labels": labels}
+    return list(out.values())
+
 def _promote(gh, polish, i, lane, head, rest, api):
     """One due polish list -> ready-for-agent (carrying the rest first). True when promoted; False = nothing changed.
     A crash inside (exception) takes the carried copy back before it propagates (#1097)."""
@@ -307,7 +320,7 @@ def _promote(gh, polish, i, lane, head, rest, api):
     try:
         with R._POLISH_LOCK:                               # same lock as post_polish: no new list while a note is being posted
             if rest:                                       # the rest goes into the lane's ONE collecting list first, so no note is lost
-                others = [x for x in polish if x is not i and _lane(x) == lane and not _BUSY & set(x["labels"])]
+                others = [x for x in _live_lists(gh, polish, lane) if x["number"] != i["number"]]
                 undo = _carry(gh, i, rest, max(others, key=lambda x: x["number"], default=None), api)
                 if undo is None: return False
             rc, _ = gh("issue", "edit", str(i["number"]), "--add-label", "ready-for-agent", "--add-label", "P3", "--remove-label", "later",

@@ -173,7 +173,10 @@ def _journal(runs, now, nums, cloud):
     """#2758: the same count goes to the factory journal (running workers; requested / cap / actual). Never raises."""
     try:
         import journal_events
-        journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None); journal_events.record_lanes(runs, now, nums)
+        import lanes
+        q = [n for n in (nums or []) if lanes.is_queued(runs, n)]           # #3082: a pick still waiting for a lane is queued, not a running worker, and not an actual lane
+        run_nums = None if nums is None else [n for n in nums if n not in q]
+        journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None, queued=q); journal_events.record_lanes(runs, now, run_nums)
     except Exception: pass
 
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None):

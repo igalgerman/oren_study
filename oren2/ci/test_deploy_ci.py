@@ -382,7 +382,9 @@ def test_tour_sound_button_waits_for_the_fade():
     src = open(os.path.join(os.path.dirname(__file__), 'tour.js'), encoding='utf-8').read()
     v = src[src.index("check('sound-button'"):src.index("check('story'")]
     assert "null, 30000)) return 'music did not stop" in v
-    assert 'gain.value < 0.005, null, 30000)' in v   # the fade has 30 s, not the default 10 s
+    assert 'gain.value < 0.02, null, 30000)' in v   # the fade has 30 s; #3020 again: the gain settled at 0.0054 (above 0.005) on 3 deploys, so the "off" limit is 0.02
+    assert 'gain.value < 0.005' not in v
+    # real music is never that low: MV .45, ducked while speaking .45*.35 = .16 (core.html)
 
 
 test_tour_sound_button_waits_for_the_fade()

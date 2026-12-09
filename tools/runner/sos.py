@@ -107,6 +107,16 @@ def _journal(io, fn, *a, **kw):
         return getattr(journal_events, fn)(getattr(io, "runs", None), *a, **kw)
     except Exception: return None
 
+def _cause(io, st, now, acts, why):
+    """#3082: WHAT ended the stall: restart (a poller restart/kill since it opened), merge (a PR merged since), lane_freed (a lane runs and an issue started), else no_ready_work."""
+    since = st.get("since") or now
+    if acts or (st.get("killed_at") or 0) >= since: return "restart"
+    try:
+        import factory_journal as J
+        if any(J.read(since=since, until=now + 1, event=e, runs=getattr(io, "runs", None), limit=1) for e in ("pr_merged", "work_merged")): return "merge"
+    except Exception: pass
+    return "lane_freed" if "lane runs" in why else "no_ready_work"
+
 def tick(now, io, state_file):
     """One check. io has: lanes (running lane count), ready (ready issue count), starts (rows), poller ((pid, started, running) or None), code (code mtime),
     kill(pid), restart(pid) (ask a busy poller to exit when its lanes finish), send(text) -> rc, log(text).
@@ -152,9 +162,10 @@ def tick(now, io, state_file):
     elif clear:
         why = "no ready work waits" if max(io.ready, raw or 0) <= 0 else "a lane runs and an issue started"
         io.send(f"SOS #{st['n']} cleared: no blocker holds and {why} (open {int((now - st['since']) / 60)} min). The standing task ends.")
+        acts_before = list(acts)
         for a in acts: _journal(io, "incident_action", "sos", a, now)       # a poller fix of this same tick belongs to the incident BEFORE it ends
         acts.clear()
-        _journal(io, "incident_resolve", "sos", why, now)
+        _journal(io, "incident_resolve", "sos", why, now, cause=_cause(io, st, now, acts_before, why))
         io.log(f"sos: #{st['n']} cleared after {int((now - st['since']) / 60)} min")
         for k in ("since", "n", "sent_at", "sent_once", "blocker"): st.pop(k, None)
         out = "cleared"

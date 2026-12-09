@@ -42,7 +42,8 @@ let b = null;
   const tapNext = () => p.evaluate(() => { const n = document.querySelector('#sLearn .mbh .nxt'); if (n) n.dispatchEvent(new MouseEvent('click', { bubbles: true })); return !!n; });
   /* #574 the lesson question is random: retry until the board fits the check (carry: cubes reach 10; borrow: at least one loose cube,
      a round first number like 40−7 has none), and every tap loop is bounded by the taps still needed, so the suite never crashes */
-  const pick = async (id, fits) => { let s = null; for (let k = 0; k < 30; k++) { await startLesson(id); await sleep(150); s = await board(); if (s && fits(s)) return s; } return null; };
+  let lastSeen = null;   // the last board pick() looked at, for the skip FAIL lines
+  const pick = async (id, fits) => { let s = null; for (let k = 0; k < 30; k++) { await startLesson(id); await sleep(150); s = await board(); lastSeen = s; if (s && fits(s)) return s; } return null; };
   const cb = await pick('add-8', s => s.carry && s.ones + s.ghosts >= 10);
   await sleep(400); const cb0 = cb && await board();
   ok('#20 carry lesson: the board waits for the kid (no stick appears by itself, answers hidden)', cb0 && cb0.carry && cb0.newRod === 0 && cb0.ghosts > 0 && cb0.rowHidden, JSON.stringify(cb0));
@@ -53,13 +54,13 @@ let b = null;
     await p.evaluate(() => document.querySelector('#sLearn .mbh .one.b10').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(60);
     const cb1 = await board();
     ok('#20 carry: tapping the 10 cubes bundles them into one stick', cb1.newRod === 1 && cb1.ones < 10 && cb1.glow === 0, JSON.stringify(cb1));
-    for (let k = 0; k <= cb1.ghosts && await tapNext(); k++) await sleep(30);
+    for (let k = 0; k < cb1.ghosts && await tapNext(); k++) await sleep(30);
     const cb2 = await board();
     ok('#20 carry: board done → the answers appear to count and answer', cb2.done && !cb2.rowHidden && cb2.ghosts === 0, JSON.stringify(cb2));
   }
   const sb = await pick('sub-10', s => s.borrow && s.ones > 0);
   ok('#20 borrow lesson: waits for the kid, answers hidden', sb && sb.borrow && sb.took === 0 && sb.rowHidden, JSON.stringify(sb));
-  if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false);
+  if (!sb) ok('#20 borrow: break and take skipped (no borrow board with a loose cube)', false, JSON.stringify(lastSeen));
   else {
     const o0 = sb.ones; await p.evaluate(() => document.querySelector('#sLearn .mbh .mbo .one').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(60);
     const sb1 = await board();
@@ -68,7 +69,7 @@ let b = null;
     const sb2 = await board();
     ok('#20 borrow: tapping a stick breaks it into 10 cubes', sb2.rods === sb.rods - 1 && sb2.ones === o0 + 10, JSON.stringify(sb2));
     const r = await p.evaluate(() => +document.querySelector('#sLearn .mbh').dataset.r);
-    for (let k = 0; k <= r % 10 + Math.floor(r / 10) && await tapNext(); k++) await sleep(30);
+    for (let k = 0; k < r % 10 + Math.floor(r / 10) && await tapNext(); k++) await sleep(30);
     const sb3 = await board();
     ok('#20 borrow: the kid takes the cubes and sticks away himself, then the answers appear', sb3.done && sb3.took > 0 && !sb3.rowHidden, JSON.stringify(sb3));
   }
@@ -219,6 +220,8 @@ let b = null;
   await L.shot(p, { path: L.SHOTDIR + '/shop-' + L.variant + '.png' });
   for (let k = 0; k < 1; k++) { await pays(); await p.evaluate(() => document.querySelector('#sTal .shop .shcheck').click()); await sleep(2400); }
   const end = await p.evaluate(() => ({ ov: !document.querySelector('#ov').hidden, stars: (window.TAL.S().tl['shop-coins'] || {}).s | 0, h: window.LEARN.state().k['a:shop-coins'].h, r: window.LEARN.state().k['a:shop-coins'].r }));
+  const tagGone = await p.evaluate(() => document.querySelectorAll('#sTal .shop .shstall .shtag, #sTal .shop .shstall .shitem').length);
+  ok('#3053 shop: after the last item the stall is empty, no price tag is left', tagGone === 0, String(tagGone));
   ok('#682 shop: after the 3rd item the ship is full and the result card opens; the round is closed in the skill model', end.ov && end.stars > 0 && end.r == null && end.h === '001', JSON.stringify(end));
   const lv4 = await p.evaluate(() => { const LN = window.LEARN, out = []; for (let i = 0; i < 12; i++) { LN.setLevel('a:shop-coins', 4); document.querySelector('#ov').hidden = true; window.TAL.ACT['shop-coins'].run(() => {}); out.push(window.__shop.price); } document.querySelector('#ov').hidden = true; return out; }); await sleep(100);
   ok('#682 shop: at level 4 the prices are 8 to 20 shekels', lv4.every(x => x >= 8 && x <= 20) && new Set(lv4).size > 2, JSON.stringify(lv4));
