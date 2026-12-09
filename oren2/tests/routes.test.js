@@ -69,5 +69,5 @@ const KNOWN = { [HUB]: '#3241', [HUBONLY]: '#3241' };   // route id -> issue tha
   console.log('NOTE routes: ' + (Object.keys(fixed).length + on.length) + ' walked, known gaps: ' + known.map(k => k + ' ' + KNOWN[k]).join(' | '));
   console.log('NOTE buildings (id:pool acts:peer acts): ' + poolB.join(' '));
   ok('no page error', errs.length === 0, errs.slice(0, 3).join(' | '));
-  await b.close(); L.finish('routes ' + L.variant, res);
-})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT routes 0 1'); process.exitCode = 1; });
+  await b.close(); L.finish('routes-' + L.variant, res);
+})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT routes-' + L.variant + ' 0 1'); process.exitCode = 1; });
