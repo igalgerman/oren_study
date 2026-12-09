@@ -1,6 +1,7 @@
 """#3064: a nightly handoff PR (branch nightly/handoff-<date>, ONLY ORCHESTRATOR.md, changes only inside '## Handoff (nightly)')
 needs no Opus approver start; any other change to ORCHESTRATOR.md or any other file does."""
-import sys
+import os, sys
+os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import merge_rules as M
