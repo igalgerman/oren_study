@@ -117,4 +117,21 @@ rc, text = out(["--sweep"]); assert rc == 0 and len(posted) == 1 and "issues/7/c
 out(["--sweep"]); assert len(posted) == 1, "the same alarm is posted once"
 FAIL[0] = False; del os.environ["GITHUB_ACTIONS"]; R.gh = fake_gh
 assert '"$rc" = 3' in m and "::warning::disarm failed" in m, "#3093: rc 3 (failed disarm) is a warning in the merge step, not a red run"
+# #3093 round 2: the step's shell must parse and the rc 3 branch must run the ::warning:: echo (an echo hidden inside a # comment left `then` empty: bash refused the whole step).
+import re, subprocess, shutil
+_lines = m.splitlines(); _i = next(i for i, l in enumerate(_lines) if "- name: Merge what is ready" in l)
+_r = next(i for i in range(_i, len(_lines)) if _lines[i].strip() == "run: |"); _ind = len(_lines[_r]) - len(_lines[_r].lstrip())
+_body = []
+for l in _lines[_r + 1:]:
+    if l.strip() and len(l) - len(l.lstrip()) <= _ind: break
+    _body.append(l)
+_script = "\n".join(_body) + "\n"
+assert re.search(r'elif \[ "\$rc" = 3 \]; then echo "::warning::disarm failed', _script), "#3093: the rc 3 branch starts with the ::warning:: echo, not a comment"
+if shutil.which("bash"):
+    _p = subprocess.run(["bash", "-n"], input=_script, text=True, capture_output=True)
+    assert _p.returncode == 0, f"#3093: the 'Merge what is ready' shell does not parse: {_p.stderr}"
+    _st = tempfile.mkdtemp(prefix="merge-step-"); _fake = os.path.join(_st, "tools", "runner"); os.makedirs(_fake)
+    with open(os.path.join(_fake, "merge.py"), "w") as f: f.write("import sys; sys.exit(3)\n")
+    _p = subprocess.run(["bash", "-c", _script], cwd=_st, text=True, capture_output=True, env={**os.environ, "EVENT": "schedule"})
+    assert _p.returncode == 0 and "::warning::disarm failed (--all)" in _p.stdout, ("#3093: exit 3 prints the warning and the run stays green", _p.returncode, _p.stdout, _p.stderr)
 print("OK test_disarm_stale workflows")
