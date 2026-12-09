@@ -2152,10 +2152,10 @@ function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(fal
 const winHTML=()=>window.TAL&&TAL.winHTML?TAL.winHTML():'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
-function floatText(el,text,cls){if(RM()||window.__fast||!el)return;const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
+function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
 const center=el=>{const r=el.getBoundingClientRect(),c=cv.getBoundingClientRect();return [r.left+r.width/2-c.left,r.top+r.height/2-c.top];};
 function updateGems(bump){const g=$('#gemc');g.innerHTML=`${SPR.gem}<span>${save.gems|0}</span>`;if(bump){g.classList.remove('bump');void g.offsetWidth;g.classList.add('bump');}}
-function addGems(n,fromEl){save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gems});/* #1073 */
+function addGems(n,fromEl){if(window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no grinding: a quest already paid today pays nothing more, per round or at the end */save.gems=(save.gems|0)+n;track('gem',{n,tot:save.gems});/* #1073 */
   if(fromEl&&!RM()&&!window.__fast&&!$('#hud').hidden){const a=app.getBoundingClientRect(),s=fromEl.getBoundingClientRect(),t=$('#gemc').getBoundingClientRect();
     for(let i=0;i<Math.min(n,5);i++){const g=h('div','gemfly',SPR.gem);g.style.left=(s.left+s.width/2-a.left-13+rand(-20,20))+'px';g.style.top=(s.top+s.height/2-a.top-13)+'px';app.appendChild(g);
       requestAnimationFrame(()=>requestAnimationFrame(()=>{g.style.transitionDelay=(i*70)+'ms';g.style.transform=`translate(${t.left-s.left-s.width/2+10-rand(-20,20)}px,${t.top-s.top-s.height/2}px) scale(.7)`;g.style.opacity='.3';}));
@@ -2173,7 +2173,7 @@ const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*8)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,400);}/* #1015 the one transition of a screen change is under half a second (last tile: 120 ms delay + 240 ms), never covers a tap (pointer-events none) and never touches the speech */
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
-function setScreen(id,w,back){{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+function setScreen(id,w,back){if(id!=='sTal'&&window.TAL&&TAL.endQ)TAL.endQ();/* #3190 outside the quest screens no quest is running */{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);cv.style.visibility=id==='sPar'?'hidden':'';/* #2845 no effects over the parent panel text */emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -5012,7 +5012,8 @@ const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the 
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};return s;};
+const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
+const paid=id=>{const b=S().bd;return b.d===O.today()&&b.ids.includes(id);};
 const today=O.today;
 /* #634 a path mission has its full length (the #394 short scenes of 4 questions are gone: "too short") */
 const L_=t=>`<span class="ltr">${t}</span>`;
@@ -5110,7 +5111,7 @@ const hudT=(title,extra='')=>O.hud(`<div class="chip">${title}</div>${extra}`);
 const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`<i class="pb${k<i?' on':k===i?' cur':''}"></i>`).join('')}</div>`;
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
 let JUST=null;O.on('screen',()=>{JUST=null;});/* #2387 the mission recorded just now: the end card names only this one */
-function record(id,st,extra){JUST=id;const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+function record(id,st,extra){JUST=id;const s=S();{const b=s.bd;if(b.d!==O.today()){b.d=O.today();b.ids=[];}if(!b.ids.includes(id))b.ids.push(id);}/* #3190 */const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
 /* #2387 end card: ONE skill practiced (the mission just played); the one next action is the big continue button */
 function skillLine(){const id=JUST;JUST=null;const n=id&&window.TAL&&window.TAL.actName?window.TAL.actName(id):'';return n?`<div class="rskill">תִּרְגַּלְתָּ: <b>${n}</b></div>`:'';}
 function result(o){const ov=$('#ov');ov.hidden=false;
@@ -5122,8 +5123,8 @@ function result(o){const ov=$('#ov');ov.hidden=false;
 /* #1924 one question + one answer event for a round of an activity that is not a quiz: ids and numbers only (the key is hashed by evQ; lv = the difficulty used) */
 const evq=(id,key,lv)=>{try{if(O.evQ)O.evQ(id+'|'+key,{m:id,lv:lv|0});}catch(e){}};
 const eva=(id,ok,lv,tr)=>{try{if(O.evAns)O.evAns(ok,{m:id,lv:lv|0,tr:tr|0});}catch(e){}};
-function settleAct(id,errors,n){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;/* #3190 no grinding: the completion bonus of a quest is paid once a day; a repeat the same day gives nothing extra, a new quest pays */const sv=S(),bd=sv.bd&&sv.bd.d===O.today()?sv.bd:(sv.bd={d:O.today(),ids:[]});const first=!bd.ids.includes(id);if(first)bd.ids.push(id);const bonus=first?5+st*2:0;if(bonus)O.addGems(bonus);record(id,st);return {st,bonus};}/* #2969 the mission counts at once; the result card can come later */
-function finishAct(id,errors,n,gems,back,again,title,pic){const {st,bonus}=settleAct(id,errors,n);result({title,stars:st,gems:gems+bonus,back,again,pic});}
+function settleAct(id,errors,n){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=paid(id)?0:5+st*2;/* #3190 a repeat the same day pays nothing more */O.addGems(bonus);record(id,st);return {st,bonus};}/* #2969 the mission counts at once; the result card can come later */
+function finishAct(id,errors,n,gems,back,again,title,pic){const dry=paid(id),{st,bonus}=settleAct(id,errors,n);result({title,stars:st,gems:dry?0:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
    o.pool: the generator draws from a finite list — the quiz keeps its own bank 'tq-<id>' and lets the learning engine choose (wrong ones back on schedule).
@@ -5227,8 +5228,9 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   render();}
 
 /* ---------- buildings & activities registry ---------- */
-const BUILD=[];const ACT={};
+const BUILD=[];const ACT={};let QCUR=null;
 function building(b){BUILD.push(b);b.acts.forEach(a=>{ACT[a.id]=a;a.b=b;});}
+const dry=()=>!!QCUR&&paid(QCUR),endQ=()=>{QCUR=null;},setQ=id=>{QCUR=id;};/* the running quest was already finished today: its gems are not paid again */
 const touchOnly=()=>matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches;
 const bState=b=>(b.needsKeys&&touchOnly())?'off':window.TAL_bState?window.TAL_bState(b):(S().set.hide[b.id]?'off':'on');
 const actOff=id=>!!(S().set.offA||{})[id];
@@ -5317,7 +5319,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={dry,endQ,setQ,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -16909,7 +16911,7 @@ step('daylog',()=>{const D=W.DAYLOG;if(!D)return;D.wrap();D.pathLeft();});
 step('friendcue',()=>{const f=O.evMission,F=W.FRIEND;if(!f||!F||!F.cue||f._fc)return;const g=function(m){const r=f.apply(this,arguments);try{F.cue(m);}catch(e){}return r;};g._fc=1;O.evMission=g;});
 
 /* event log (#348): every activity run is a 'mission opened' event (after all packs added or replaced their runs) */
-step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{O.evMission(a.id);try{const d=T.dailyEnsure();if(!d.t.includes(a.id)){d.q=d.q||[];if(!d.q.includes(a.id)){d.q.push(a.id);O.persist();}}}catch(e){}/* #1601 opened outside the path = not offered again today. A path step is not marked here: d.t already keeps it out of new picks, and a device sync (#1594) reads d.q as finished, which would close a step he can still continue or the parent can still skip */return r(back);};f._ev=1;a.run=f;});});
+step('evlog',()=>{if(!O.evMission)return;Object.values(T.ACT).forEach(a=>{if(!a.run||a.run._ev)return;const r=a.run;const f=back=>{T.setQ&&T.setQ(a.id);/* #3190 which quest runs: its gems are paid once a day */O.evMission(a.id);try{const d=T.dailyEnsure();if(!d.t.includes(a.id)){d.q=d.q||[];if(!d.q.includes(a.id)){d.q.push(a.id);O.persist();}}}catch(e){}/* #1601 opened outside the path = not offered again today. A path step is not marked here: d.t already keeps it out of new picks, and a device sync (#1594) reads d.q as finished, which would close a step he can still continue or the parent can still skip */return r(back);};f._ev=1;a.run=f;});});
 })();
 
 /* #1082 on/off trials of game changes (rules: tools/game_health_trials.py, registry: oren2/trials.json, injected at the token below by build_talents.py).

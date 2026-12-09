@@ -19,6 +19,14 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   await p.evaluate(() => { const T = window.TAL; T.S().bd = { d: '2000-01-01', ids: ['think-maze'] }; });
   await fin('think-maze'); const g4 = await gems();
   res.push((g4 > g3 ? 'PASS ' : 'FAIL ') + 'the next day the same quest pays again — ' + g3 + ' -> ' + g4);
+  // a quest that pays per round (read-build, a quiz-style quest): once finished today, a replay pays nothing per round or at the end; a different quest still pays
+  const rnd = await p.evaluate(() => { const O = window.OREN, T = window.TAL; const out = {}; O.save.gems = 0; O.save.bd = { d: '', ids: [] };
+    T.ACT['read-build'].run(() => {}); O.addGems(2); out.r1 = O.save.gems | 0; T.finishAct('read-build', 0, 1, 2, null); out.e1 = O.save.gems | 0;
+    document.querySelector('#ov').hidden = true; T.ACT['read-build'].run(() => {}); O.addGems(2); out.r2 = O.save.gems | 0; T.finishAct('read-build', 0, 1, 2, null); out.e2 = O.save.gems | 0;
+    const card = document.querySelector('#ov .gain'); out.card = card ? card.textContent : '';
+    document.querySelector('#ov').hidden = true; T.ACT['art-sym'].run(() => {}); O.addGems(2); out.n = O.save.gems | 0; O.floatText(document.body, '+2'); return out; });
+  res.push((rnd.r1 === 2 && rnd.e1 > 2 && rnd.r2 === rnd.e1 && rnd.e2 === rnd.e1 && rnd.card === '' ? 'PASS ' : 'FAIL ') + 'a quest that pays per round: the same-day replay pays nothing (round or end, no +n on the result card) — ' + JSON.stringify(rnd));
+  res.push((rnd.n === rnd.e2 + 2 ? 'PASS ' : 'FAIL ') + 'a different quest the same day still pays per round — ' + JSON.stringify(rnd));
   // a used reward moves the ship one step: one more extra on the picture, the cost paid
   const ship = await p.evaluate(() => { const O = window.OREN, S = window.SHIP; O.save.ship = { n: 0, x: [], d: '2000-01-01' }; O.save.gems = 30; const n0 = document.querySelectorAll('.shx').length;
     S.offer(() => {}); document.querySelector('#ov .shpick .bigbtn').click(); return { x: S.get().x.length, g: O.save.gems | 0, n0, shown: document.querySelectorAll('#ov .shx').length }; });
