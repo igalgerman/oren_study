@@ -137,6 +137,20 @@ calls.clear(); assert MG.main(["--pr", "7"]) == 0 and len(merges()) == 1, "a sin
 # #3061: two PRs green alone, red together: the second one's merged-tests result is from the old main -> held, head untouched
 calls.clear(); out = MG.merge_batch(["7", "9"]); assert out[0] == 0 and len(merges()) == 1 and not [a for a in calls if a[:2] == ("pr", "update-branch")], "no head change"
 assert "main moved" in out[1][1], out
+# #3061 (review): separate runs (merge.yml starts merge.py once per --pr): the merged-tests result records the main it ran on; a moved main refuses the merge, head untouched
+MG.merge_where = lambda: "actions"; PR.clear(); PR.update(pj()); DIFF[0] = T0DIFF; calls.clear()
+rc_, line_ = MG.merge_in_actions("7", tests=lambda n, sha: "", tested_main="a" * 40, current_main=lambda: "b" * 40)
+assert rc_ == 1 and "main moved" in line_ and not merges() and not [a for a in calls if a[:2] == ("pr", "update-branch")], (rc_, line_)
+calls.clear(); rc_, line_ = MG.merge_in_actions("7", tests=lambda n, sha: "", tested_main="a" * 40, current_main=lambda: "a" * 40)
+assert rc_ == 0 and len(merges()) == 1, "same main: merges"
+calls.clear(); rc_, line_ = MG.merge_in_actions("7", tests=lambda n, sha: "", tested_main="a" * 40, current_main=lambda: "")
+assert rc_ == 1 and not merges(), "main unreadable: refused"
+assert MG.merged_results_env({"MERGED_TESTS": json.dumps({"_main": "c" * 40, "7": {"sha": H, "why": "x"}})})["_main"] == "c" * 40
+assert MG.merged_results([], gh=lambda *a: (0, ""), main_sha=lambda: "d" * 40) == {}, "nothing tested: no record"
+calls.clear(); gh_pr = lambda *a: (0, json.dumps({"state": "OPEN", "isDraft": False, "headRefOid": H, "author": {"login": "x"}, "isCrossRepository": False}))
+import trust as _t; _ok = _t.ok; _t.ok = lambda p: True
+assert MG.merged_results(["7"], gh=gh_pr, test=lambda sha, dl: "", main_sha=lambda: "d" * 40) == {"_main": "d" * 40}, "a green PR still records the main it ran on"
+_t.ok = _ok
 # a refused first PR does not move main: the second is still tried
 tried = []; fake = lambda pr: (tried.append(pr) or ((1, f"REFUSED: PR #{pr}") if pr == "1" else (0, f"PR #{pr}: merged (squash)")))
 rc_, ls_ = MG.merge_batch(["1", "2", "3"], fake)

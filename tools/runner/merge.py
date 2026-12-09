@@ -77,7 +77,13 @@ def merge_pr(pr, gh=None, block=None, direct=False, sha=None, armed=None):
             return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
-def merge_in_actions(pr, gh=None, tests=None):
+def current_main(gh=None):
+    """#3061: the SHA main has right now ('' when unreadable)."""
+    rc, out = (gh or R.gh)("api", f"repos/{R.REPO}/git/ref/heads/{R.BRANCH}", "--jq", ".object.sha")
+    out = (out or "").strip()
+    return out if rc == 0 and re.fullmatch(r"[0-9a-f]{40}", out) else ""
+
+def merge_in_actions(pr, gh=None, tests=None, tested_main=None, current_main=None):
     """#862: (rc, line) for one PR in the merge workflow. 'pc' mode: nothing (the runner on the PC merges).
     #1827 (3): after the review rules and before the squash, the result of the tools tests on the PR MERGED with main is checked: `tests(pr, sha)` -> '' | why. This job
     holds the App token, so it NEVER runs PR code: the result comes from the separate token-free `merged-tools` job (env MERGED_TESTS, merged_results)."""
@@ -93,10 +99,13 @@ def merge_in_actions(pr, gh=None, tests=None):
     why = MR.review_refusal(p, diff if drc == 0 else "")
     if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     if tests is None:
-        res = merged_results_env()
+        res = merged_results_env(); tested_main = res.get("_main")
         tests = lambda n, sha: (res.get(str(n)) or {}).get("why", "") if (res.get(str(n)) or {}).get("sha") == sha else ""
     why = tests(pr, p.get("headRefOid") or "")
     if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
+    if tested_main:                       # #3061: separate runs (one per --pr) must not merge on a merged-tests result from an older main; the PR head stays untouched
+        cur = (current_main or (lambda: globals()["current_main"](gh)))()
+        if cur != tested_main: return refuse(pr, f"REFUSED: PR #{pr}: main moved since its merged-tests ({tested_main[:7]} -> {(cur or 'unreadable')[:7]}); re-tested next run", gh, armed)
     rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"), armed=False)    # armed=False: merge_pr does not disarm, this wrapper does it once
     if rc == 1 and line.startswith("REFUSED"): return refuse(pr, line, gh, armed)   # #2972: also a race refusal of the direct merge
     return (1 if line.startswith("REFUSED") and rc != 3 else rc), line
@@ -137,7 +146,7 @@ def fair_deadline(now, deadline, left):
     """Pure: the deadline for the next PR = now + the time still available / the PRs still to test (min 1), never past the shared deadline."""
     return min(deadline, now + max(0.0, deadline - now) / max(1, left))
 
-def merged_results(prs, gh=None, test=None, deadline=None, now=None):
+def merged_results(prs, gh=None, test=None, deadline=None, now=None, main_sha=None):
     """#1827 (3), run by the token-free `merged-tools` job (merge.py --merged-tests): the tools tests on each open non-draft PR of a TRUSTED author (#800: the owner login or the App bot; never a fork, never a stranger: the tests are the PR's own code) merged with main -> {pr: {sha, why}} for
     the ones that FAIL. ONE deadline for the whole call, shared fairly (fair_deadline), so many PRs never pass the job limit and a red PR cannot starve the later ones.
     `test(sha, deadline)` -> '' | why (default merged_tests.refusal)."""
@@ -156,7 +165,14 @@ def merged_results(prs, gh=None, test=None, deadline=None, now=None):
         if now() >= end: print(f"::notice::merged tools tests: no time left for PR #{pr}; not run (the tools CI job runs them)"); continue
         why = test(sha, fair_deadline(now(), end, len(prs) - i))
         if why: out[str(pr)] = {"sha": sha, "why": why}
+    m = (main_sha or _main_sha)() if prs else ""
+    if m: out["_main"] = m      # #3061: the main these results ran on (merge_in_actions refuses when main moved)
     return out
+
+def _main_sha():
+    import subprocess
+    r = subprocess.run(["git", "rev-parse", "origin/main"], capture_output=True, text=True)
+    return r.stdout.strip() if r.returncode == 0 else ""
 
 def merge_batch(prs, merge=None):
     """#3061: the merged-tools result of every PR in the batch was computed against the main from BEFORE the batch (two PRs green alone, red together: main broke).
