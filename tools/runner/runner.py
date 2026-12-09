@@ -937,7 +937,8 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
         pj = json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments", log=log)[1] or "{}")
         if not isinstance(pj, dict): return False
     except (ValueError, AttributeError, TypeError): return False
-    verdict = pr_resume_info(pj)["verdict"]      # #3015: the latest verdict of THIS head (the sweep's rule), never the last one of any head and never an invented PASS: ensure_item posts only on PASS / PASS-NOTES
+    verdict = pr_resume_info(pj)["verdict"] or merge_ok.log_verdict(pr, sha, RUNS)      # #2943: a head that only merged main has its PASS in the review log (carry), not in a comment; never invented
+    # #3015: the latest verdict of THIS head (the sweep's rule), never the last one of any head and never an invented PASS: ensure_item posts only on PASS / PASS-NOTES
     merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), why=why)   # #1389: open PR at this head, read now; #1252: one per head; #2644: why = the card's reason (None = the area)
     return True
 def merge_ok_sweep(prs, post=None, issue_labels=None):

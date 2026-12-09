@@ -161,10 +161,11 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None):
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None):
     """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
-    #3015: `rejected(pr, head) -> bool`: an approver REJECT for the card's head retires it too (ANSWERED line only, no owner answer); a card that says the approver rejected stays.
+    #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
+    approver rejected (#2644: never parked silently; the old one gets its ANSWERED line, never an owner answer). Without `escalate` it is only retired. A card that says the approver rejected stays.
     live(pr, repo) -> (state, head)|None. -> the retired keys."""
     out = []
     for q in open_qs or []:
@@ -177,7 +178,8 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None):
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
-                if rejected and WHY_REJECTED not in q["text"] and rejected(mk[0], mk[1]) and mark(q["key"], f"retired: the approver rejected head {mk[1][:7]} (#3015)"): out.append(q["key"])      # #3015: the card says PASS, the approver said REJECT
+                if rejected and WHY_REJECTED not in q["text"] and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
+                    if (escalate(q, mk[0], mk[1]) if escalate else mark(q["key"], f"retired: the approver rejected head {mk[1][:7]} (#3015)")): out.append(q["key"])
                 continue
             if lv[0] == "OPEN" and mk[1] in chain(mk[0], lv[1], carry_map() if carried is None else carried): continue      # #1784: carried forward (PR files unchanged): still the live question
             if mark(q["key"], f"retired: {why}"): out.append(q["key"])
@@ -238,13 +240,30 @@ def verdict_passes(verdict):
     if v and not v.upper().startswith("VERDICT:"): v = "VERDICT: " + v
     return R.parse_verdict(v)[0] in ("pass", "notes")
 
-def approver_rejected(pr, head):
-    """(#3015) True when the Opus approver this runner started posted REJECT for exactly this head. Any unreadable input -> False (decide nothing)."""
+def approver_rejected(pr, head, issues=None):
+    """(#3015) True when the Opus approver this runner started posted REJECT for exactly this head. `issues` (the PR's issues, e.g. the card's gates) saves the
+    PR-body read; the runner's approver state needs no GitHub read at all when no approver run was started for the head. Any unreadable input -> False (decide nothing)."""
     try:
         import json, runner as R
-        body = (json.loads(R.gh("pr", "view", str(pr), "--json", "body")[1] or "{}").get("body")) or ""
-        return R.APPROVER_STUCK(pr, head, R.pr_issues(body)) == "rejected"
+        if not issues: issues = R.pr_issues((json.loads(R.gh("pr", "view", str(pr), "--json", "body")[1] or "{}").get("body")) or "")
+        return R.APPROVER_STUCK(pr, head, [int(n) for n in issues]) == "rejected"
     except Exception: return False
+
+def log_verdict(pr, head, runs=None):
+    """(#3015, #2943) the verdict line of the review_log row for EXACTLY (pr, head): a head that only merged main carries the PASS of the reviewed head there (review_log.carry),
+    but no PR comment. 'VERDICT: PASS' / 'VERDICT: PASS-NOTES' when the LAST review row of this head is a pass, else '' (never invented)."""
+    try:
+        import review_log, runner as R
+        last = [r for r in review_log.rows(runs or R.RUNS) if r.get("pr") == int(pr) and r.get("head") == head and r.get("kind") in ("review", "rereview")]
+        return {"pass": "VERDICT: PASS", "notes": "VERDICT: PASS-NOTES"}.get(last[-1].get("verdict"), "") if last else ""
+    except Exception: return ""
+
+def post_refusal(pr, head, verdict, why, live, rejected):
+    """(#3015) the ONE pre-check of every new card (ensure_item and reissue): '' = the card may be posted, a reason = it must not, None = the PR could not be read.
+    The verdict must be PASS / PASS-NOTES; an approver REJECT stops it unless `why` is the deliberate rejection escalation; the PR must be open at `head` (read now)."""
+    if not verdict_passes(verdict): return f"the verdict is not PASS ({(verdict or '')[:60]!r})"
+    if not (why and WHY_REJECTED in why) and rejected(): return "the approver rejected this head"
+    return stale_reason(live(), head)
 
 def open_card(pr, head, open_qs=None):
     """(#3015) True when an OPEN merge-OK card asks about exactly this PR head now (owner_q.open_list; None = it could not be read)."""
@@ -262,11 +281,9 @@ def ensure_item(pr, issues, head, title, verdict, repo, post=None, live=None, ex
     -> the comment url when posted, '' when nothing is to be posted, None when something could not be read (retried by the caller's next pass)."""
     import owner_q as OQ
     if not issues: return None
-    if not verdict_passes(verdict): OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: the verdict is not PASS ({(verdict or '')[:60]!r})"); return ""
-    if not (why and WHY_REJECTED in why) and (rejected or (lambda: approver_rejected(pr, head)))(): OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: the approver rejected this head"); return ""
-    stale = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)     # #2644: its own name, so the card's `why` reaches the card
-    if stale is None: return None
-    if stale: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {stale}"); return ""
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))     # #2644: `why` is its own name, so the card's `why` reaches the card
+    if why_not is None: return None
+    if why_not: OQ._log(f"merge-OK question for PR #{pr} head {head[:7]} not posted: {why_not}"); return ""
     with post_lock():                                               # #1957: check + post + record as ONE step: two asks at once post ONE card
         return _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retire, why)
 
@@ -329,17 +346,45 @@ def receipt_for(answer, live, head):
     return None
 
 
-def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None):
-    """#3015: the safe way to replace an open card whose wording is out of date, for the SAME head: the same checks as ensure_item (PASS verdict, open PR at this
-    head, no approver REJECT), then owner_q.replace (the old card is retired with an ANSWERED line, never an owner answer; the new text is a merge card and keeps its gates).
+def reissue(key, pr, head, title, verdict, repo, live=None, why="", gh=None, issues=None, rejected=None):
+    """#3015: the safe way to replace an open card for the SAME head (old wording, or the approver rejected it: why=WHY_REJECTED): the same pre-check as ensure_item (post_refusal),
+    then owner_q.replace (the old card is retired with an ANSWERED line, never an owner answer; the new text is a merge card and keeps its gates).
     -> (the new card url, '') or (None, why nothing was done)."""
     import owner_q as OQ
-    if not verdict_passes(verdict): return None, "the verdict is not PASS"
-    stale = stale_reason((live or (lambda: pr_live(pr, repo)))(), head)
-    if stale is None: return None, "the PR could not be read"
-    if stale: return None, stale
-    if not (why and WHY_REJECTED in why) and approver_rejected(pr, head): return None, "the approver rejected this head"
+    why_not = post_refusal(pr, head, verdict, why, live or (lambda: pr_live(pr, repo)), rejected or (lambda: approver_rejected(pr, head, issues)))
+    if why_not is None: return None, "the PR could not be read"
+    if why_not: return None, why_not
     r, err = OQ.replace(key, question(pr, head, title, verdict, repo, why or ""), gh=gh)
     if r:
         s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r if isinstance(r, str) else "posted"; OQ._save(s)
     return (r or None), err
+
+FIRST_LINE_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה עצמאית: (.*?)\. בדיקות", re.S)
+
+def escalate_rejected(q, pr, head, gh=None, live=None):
+    """(#3015, #2644) the approver rejected the head of the open card `q`: replace it with the deliberate card that SAYS so (the owner decides, never parked silently).
+    Title, verdict and repo are read back from the old card's own first line and link. -> the new card url, or None (nothing done: unreadable text, no PASS, PR moved)."""
+    text = re.sub(r"^\s*QUESTION:\s*", "", q.get("text") or "")
+    m = FIRST_LINE_RE.search(text.split("\n")[0])
+    if not m or m[1] != str(pr): return None
+    u = URL_RE.search(text)
+    if u: repo = u[1]
+    else:
+        import runner as R; repo = R.cur_repo()
+    return reissue(q["key"], pr, head, m[2], "VERDICT: " + m[3], repo, live=live, why=WHY_REJECTED, gh=gh, issues=q.get("gates"))[0]
+
+def escalate_head(pr, issues, head, title, verdict, repo, post=None, live=None):
+    """(#3015) a rejected head with NO open card (the merge-gap watchdog found none): post the deliberate card that says the approver rejected, once (owner_q de-dups the same text).
+    -> the card url, '' when nothing is to be posted (a card is open, no PASS, the PR moved), None when something could not be read."""
+    import owner_q as OQ
+    if not issues: return None
+    why_not = post_refusal(pr, head, verdict, WHY_REJECTED, live or (lambda: pr_live(pr, repo)), lambda: False)
+    if why_not is None: return None
+    if why_not: return ""
+    with post_lock():
+        oc = open_card(pr, head)
+        if oc is None: return None
+        if oc: return ""
+        r = (post or OQ.post)(f"#{issues[0]}", question(pr, head, title, verdict, repo, WHY_REJECTED), gates=tuple(issues))
+        if r is not None: s = OQ._state(); s.setdefault("merge_ok", {})[f"{pr}:{head}"] = r or "posted"; OQ._save(s)
+        return r

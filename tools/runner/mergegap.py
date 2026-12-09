@@ -90,20 +90,26 @@ def _default_gate(r):
 
 def _default_rejected(r):
     import merge_ok
-    return merge_ok.approver_rejected(r["pr"], r["sha"])
+    return merge_ok.approver_rejected(r["pr"], r["sha"], R.pr_issues(r["body"]))
+
+def _default_escalate(r):
+    """#3015: the approver rejected this head and no card is open: the deliberate card that says so (#2644: never parked silently)."""
+    import merge_ok
+    return merge_ok.escalate_head(r["pr"], R.pr_issues(r["body"]), r["sha"], r["title"], r["verdict"], R.cur_repo(), live=lambda: merge_ok.pr_live(r["pr"]))
 
 def _default_card_open(r):
     import merge_ok
     return merge_ok.open_card(r["pr"], r["sha"])
 
-def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, rejected=None, card_open=None):
+def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, rejected=None, card_open=None, escalate=None):
     """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
     (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state.
-    #3015: a head the Opus approver REJECTED gets no card and no alarm here (the rejection is the news, not a missing OK); the alarm says the card is on the
+    #3015: a head the Opus approver REJECTED gets no PASS card and no 'waiting' alarm here, but never parks silently (#2644): when no card is open for it, `escalate` posts the
+    deliberate card that says the approver rejected. The alarm says the card is on the
     owner's list only when an open card for this head exists (card_open: True), else it says there is none."""
     card, gate = card or _default_card, gate or _default_gate
-    rejected, card_open = rejected or _default_rejected, card_open or _default_card_open
+    rejected, card_open, escalate = rejected or _default_rejected, card_open or _default_card_open, escalate or _default_escalate
     for r in rows:
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
         k = str(r["pr"])
@@ -115,7 +121,9 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                     state[k] = {**state.get(k, {}), "mhead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): PR #{r['pr']} has the owner's merge-OK but the merge was refused: {line.strip()[:300]}")
                 continue
-            if rejected(r): continue                                  # #3015
+            if rejected(r):                                           # #3015
+                if card_open(r) is not True: escalate(r)
+                continue
             card(r)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
