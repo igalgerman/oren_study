@@ -55,5 +55,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   });
   res.push(W.walkLine('#3126 arcade end card Continue into a path step, then Back, lands on home', w2));
   ok('no page errors', errs.length === 0, errs.join(' | '));
-  await b.close(); console.log(res.join('\n')); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
+  await b.close();
+  L.finish('pathback', res);
 })();

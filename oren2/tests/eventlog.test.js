@@ -394,6 +394,9 @@ function fakeD1() {
   { FAIL = true; const r = await p.evaluate(async () => { const O = window.OREN; window.__logGap = 0; O.evFlush('tick'); await new Promise(r => setTimeout(r, 300)); const d0 = O.evlog().drop;
       for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#f' + k }); O.evFlush('tick'); await new Promise(r => setTimeout(r, 500)); return { d0, d1: O.evlog().drop, buf: O.evlog().buf }; });
     ok('#1072 re-queue after a failed send never exceeds the cap and counts what it cuts', r.buf <= 600 && r.d1 >= r.d0, JSON.stringify(r));
+  // #3166 the real runaway guard (EV.cap = 20000): at the cap new events are not kept, but counted in EV.drop
+  { const r = await p.evaluate(() => { const E = window.__EV, O = window.OREN; const cap = E.cap, n0 = E.n; E.n = E.cap; const d0 = E.drop, b0 = E.buf.length; for (let k = 0; k < 5; k++) O.track('tap', { s: 'x', tg: '#cap' + k }); const r = { cap, d: E.drop - d0, b: E.buf.length - b0 }; E.n = n0; return r; });
+    ok('#3166 the 20000 runaway guard keeps nothing past the cap and counts every cut event in drop', r.cap === 20000 && r.d === 5 && r.b === 0, JSON.stringify(r)); }
     FAIL = false; await p.evaluate(() => window.OREN.evFlush('tick')); await sleep(600); }
   // #1450 a long session is recorded to its end (no 2000 cap); the session-end event reports failed sends
   { const st = await p.evaluate(() => { for (let k = 0; k < 2500; k++) window.OREN.track('tap', { s: 'x', tg: '#c' + k }); const O = window.OREN; return { ...O.evlog(), lastEv: O.evBuf().pop().tg }; });

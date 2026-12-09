@@ -1254,7 +1254,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1282,7 +1282,7 @@ let cloud={ref:null,busy:false,dirty:false,timer:0};
 function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
-  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;
+  for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
   const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
@@ -1344,7 +1344,7 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',/* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */};
@@ -2286,7 +2286,7 @@ function showWorld(Wd){
   const go=h('button','bigbtn huge',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>startLevel(cur);top.appendChild(go);s.appendChild(top);
   /* #1003: what the "my way" screen held, now one row under the continue button: kingdom, teacher, times table (and the daily training / the certificate once they exist) */
   const tb=h('div','topbar');const tool=(icon,label,fn)=>{const b=h('button','tool',`<span class="ti">${icon}</span><span>${label}</span>`);b.onclick=fn;tb.appendChild(b);return b;};
-  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showJourney()));
+  tool(SPR.tower,'הַמַּמְלָכָה',()=>kingdom(()=>showWorld(Wd)));/* #3166 back from the kingdom returns to this world screen, like the teacher and the times table */
   tool(ICON.apple,'נוֹעַם הַמּוֹרֶה',()=>teacher('make',()=>showWorld(Wd)));
   if(ALLLV.filter(l=>stars(l.id)&&l.type!=='boss').length>=3)tool(`<span style="color:#c99a1c;display:grid">${ICON.dumb}</span>`,'אִמּוּן יוֹמִי',startTraining);
   tool(`<span style="color:#3a8fc4;display:grid">${ICON.grid}</span>`,'לוּחַ הַכֶּפֶל',()=>showTable(()=>showWorld(Wd)));
@@ -2816,7 +2816,7 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
   if(lv.type==='train'){herePut(null);save.trains++;addGems(10);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2><div class="gain">+${p.gemsEarned+10} ${SPR.gem}</div><div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
-      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>לַמַּפָּה</span>');m.onclick=()=>showMap();row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
+      const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
   const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=5+st*3+(lv.type==='boss'?20:0);addGems(bonus);persist();emit('levelDone',lv,st);
@@ -3948,6 +3948,7 @@ body.fron #screens{padding-bottom:84px}
 .frcard p{margin:6px 0}.frcard h3{margin:0 0 6px;font-size:22px}
 .frcm svg{width:96px;height:96px}.frcp .hship.big svg{width:min(220px,60vw)}
 .frcard .bigbtn{margin-top:10px}
+.frmap{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:8px}.frmap i{font-style:normal;font-size:22px;opacity:.25;filter:grayscale(1)}.frmap i.on{opacity:1;filter:none}
 .frnext{background:#fff6d6;border-radius:12px;padding:6px 10px}
 @media (max-width:520px){.frcard{font-size:18px}.frcm svg{width:72px;height:72px}}
 /* #1559 the gentle stop: a tap while the voice reads shakes the continue button; it rests (a little dimmer) for 2 s */
@@ -6687,7 +6688,7 @@ function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!Strin
   if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
   /* #1601 the random fill too: a mission never played goes before one finished on an earlier day (stable: the shuffle order holds inside each part) */
-  const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(a.filter(pl));
+  const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(bid?a.filter(pl):[]);/* #3192 C5: a path nobody named never takes a finished mission; a building the kid picked himself (b:) is his choice, so it may replay after the fresh ones; else the "again" list (#39) */
   let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x))));
   if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)))));return pool.slice(0,n);}
 T.stepsOf=stepsOf;T.stepsOfRnd=stepsOfRnd;
@@ -6742,7 +6743,7 @@ function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
 T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
-/* #1002 at most 6 tiles: the calm door joins the create tile (its building is one tap inside); journey, city, kingdom and the jump world are no round buttons here any more (city: every building is behind a tile; jump world: a cabinet in the arcade; journey/kingdom: the math tile, then the journey screen) */
+/* #1002 at most 6 tiles: the calm door joins the create tile (its building is one tap inside); journey, city, kingdom and the jump world are no round buttons here any more (city: every building is behind a tile; jump world: a cabinet in the arcade; journey/kingdom: the math tile, then the world screen) */
 const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
@@ -6754,7 +6755,7 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
   const pickB=(b,g)=>peer(b)?openPeer(b,g):pickOther('b:'+b.id);
   if(gr)blds(gr).forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
-    else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
+    else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(()=>other()),'arcade');}/* #3135 back from the hall shows the 6 tiles again, not home */
@@ -7913,7 +7914,7 @@ H.dropMsg();O.on('screen',H.dropMsg);
 H.check=()=>{endSeen();if(off()||mealLock()||H.blocking()||!safeBase())return;const r=day(),t=now();
   if(remCheck(t))return;
   const open=MEALS.find(([k])=>r.meals[k]&&!r.meals[k].e);if(open){if(cfg().meals[open[0]]&&!cfg().off.meal)return showMeal(open[0]);r.meals[open[0]].e=t;r.meals[open[0]].p=1;O.persist();}   /* #1434 a pause that is not scheduled (any more) never holds the game: a reload frees it */
-  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing'].includes(scr()),notPlay=!vis('#sPlay');
+  const atEnd=!!pend&&!!pend.ready,menu=['sHome','sKing','sWorld'].includes(scr())/* #3166 the world screen is a menu: a due meal/break shows at once */,notPlay=!vis('#sPlay');
   const m=mealDue();if(m&&(atEnd||menu||(notPlay&&t-mealAt(m,t)>5*60000)))return showMeal(m);
   const bd=breakDue();if(bd&&(atEnd||menu||(notPlay&&bd>5*60)))return showBreak();
   if(lqCheck(atEnd,menu))return;
@@ -8485,9 +8486,12 @@ FR.goal=t=>{if(!t)return;goalT=t;lead=(lead?lead+' '+GSEP:'')+t+GSEP;setTimeout(
    the first time in a kind of task: what to do (once, save.frk), in the friend's voice, instead of the mission's goal (#414);
    else the story / goal line the screen already says, or, with none, one short line of the friend's own. The question is read
    after it (the speech line, #397, keeps them apart). */
-const seen=()=>{const s=O.save;if(!s.frk||typeof s.frk!=='object')s.frk={};return s.frk;};
+/* #3191 ONE memory of the families he has met (save.met, merged by union on every device): the Mixer ('mix') and every kind of task (KINDS); an old save's frk / mixIntro still count */
+const metMap=()=>{const s=O.save;if(!s.met||typeof s.met!=='object')s.met={};return s.met;};
+FR.met=k=>{const s=O.save;return !!(s&&(((s.met||{})[k])||(k==='mix'?FR.introSeen(s):(s.frk||{})[k])));};
+FR.markMet=k=>{if(FR.met(k)&&(O.save.met||{})[k])return false;metMap()[k]=1;return true;};
 function missionStart(card,hasLead,q){const k=task;let line='',ev=null;
-  if(k&&!seen()[k.k]){seen()[k.k]=1;O.persist();line=k.intro;ev='newtype';if(goalT)O.sayNow=FR.noGoal(O.sayNow);}
+  if(k&&!FR.met(k.k)){FR.markMet(k.k);O.persist();line=k.intro;ev='newtype';if(goalT)O.sayNow=FR.noGoal(O.sayNow);}
   else if(!hasLead&&ownOk())line=START;
   if(!line)return;
   window.__autoSaid=Date.now()+2000;   /* #767 claim the screen's auto-read now: on a slow machine its 300 ms check could run before the timer below and say the question first, then again after him */
@@ -8623,7 +8627,11 @@ FR.inStep=()=>!!cur;FR.lead=t=>{lead=t;};FR._lead=t=>{const x=lead;if(t!=null)le
 const MIXI=['זֶה הַמְּבַלְבֵּל! הוּא קָטָן וְצוֹחֵק, וְהוּא מְבַלְבֵּל אֶת הַכֹּל.','הוּא בָּרַח לַיָּם, וַאֲנַחְנוּ בּוֹנִים סְפִינָה כְּדֵי לְהַגִּיעַ אֵלָיו.','כָּל מִשִּׂימָה שֶׁתִּפְתֹּר מְקָרֶבֶת אוֹתָנוּ אֵלָיו.'];
 const MIXGO='יוֹצְאִים!',CH_ICON=['⚓','🕰️','🔤','🍎','💬','💡','🥖','🌙','📚','🌫️','🏝️','🎉'];
 const CHT='הַמַּסָּע',CHW='מָה הָיָה:',CHN='עַכְשָׁו:',CHX='הַמְשֵׁךְ';
+const CHM='הַמְּשִׂימוֹת שֶׁהִכַּרְתָּ';
 const chaseSays=()=>[...MIXI,MIXI.join(' '),MIXGO,CHT,CHW,CHN];
+/* #3191 the story map: one small picture per family (the Mixer, then the kinds of task); lit = met, grey = not yet */
+const FAMIC={mix:'🌀',first:'🔤',pw:'🖼️',wp:'🔡',sent:'📖',snd:'👂',rhyme:'🎵',nik:'✏️',eng:'🇬🇧',notes:'🎼',dur:'⏱️',ear:'🎧',pat:'🧩',flag:'🚩',know:'💡',math:'🔢'};
+FR.families=()=>['mix',...KINDS.map(k=>k.k)].map(k=>({k,ic:FAMIC[k]||'⭐',met:FR.met(k)}));
 const overlayEl=(cls,html)=>{const e=h('div',cls,html);document.body.appendChild(e);return e;};
 function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySelector('button');let done=0;
   const end=()=>{if(done)return;done=1;if(e.isConnected)e.remove();if(btn)btn();};b.onclick=ev=>{ev.stopPropagation();O.sfx.pop&&O.sfx.pop(2);end();};
@@ -8633,7 +8641,7 @@ function chaseCard(say,box,btn){const e=overlayEl('frcc',box);const b=e.querySel
 FR.introSeen=S=>!!(S&&(S.mixIntro||(SM()&&SM().idx(S.mix)>1)));/* #1565 an old save with the story past 1.1 has seen the opening, even without the flag */
 let pendIntro=null;/* #1571 the opening card that holds the mission back: leaving (back / another screen) drops it without starting the mission */
 const dropIntro=()=>{const e=pendIntro;pendIntro=null;if(e&&e.isConnected)e.remove();};FR.dropIntro=dropIntro;
-FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
+FR.mixIntro=(go,hold)=>{const S=O.save;if(!S||FR.introSeen(S)||(navigator.webdriver&&!window.__mixIntro)){go&&go();return false;}S.mixIntro=1;FR.markMet('mix');O.persist();O.track&&O.track('mix-intro',{c:(S.mix||{}).c|0,s:(S.mix||{}).s|0});
   const e=chaseCard(MIXI.join(' '),`<div class="frcard"><div class="frcm">${O.SPR.mixer}</div>`+MIXI.map(x=>`<p>${x}</p>`).join('')+`<button class="bigbtn">${MIXGO}</button></div>`,go);e.classList.add('frintro');if(hold){pendIntro=e;const b=e.querySelector('button'),o=b.onclick;b.onclick=ev=>{pendIntro=null;o(ev);};}return true;};
 addEventListener('popstate',()=>{if(pendIntro){dropIntro();cur=null;lead='';}});
 FR.chase=q=>{const M=SM();if(!M)return null;const p=q||M.pos(),sc=M.scene(p),past=[];
@@ -8646,7 +8654,7 @@ FR.openChase=()=>{if($('.frcc'))return null;const c=FR.chase();if(!c)return null
   const pic=SH&&SH.el?SH.el('big',Math.max(0,k)):'';
   const say=chaseSay(c);
   const e=chaseCard(say,`<div class="frcard"><h3>${CH_ICON[c.c-1]} ${c.n} · ${c.s}/5</h3><div class="frcp">${pic}</div>`+
-    (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><button class="bigbtn">${CHX}</button></div>`);
+    (c.past.length?`<p class="frpast"><b>${CHW}</b> ${c.past.join(' ')}</p>`:'')+`<p class="frnext"><b>${CHN}</b> ${c.next}</p><div class="frmap" aria-label="${CHM}">`+FR.families().map(x=>`<i class="${x.met?'on':''}">${x.ic}</i>`).join('')+`</div><button class="bigbtn">${CHX}</button></div>`);
   e.classList.add('frchase');return e;};
 
 const PATHBAR={render(){let b=$('#frPath');const d=cur&&daily();
