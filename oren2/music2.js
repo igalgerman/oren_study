@@ -210,7 +210,7 @@ const KIND={
   /* #615 copy the rhythm: the friend claps (the drum lights up), then the kid taps the same rhythm on the big drum; no count-in, he starts when he wants */
   copy(q,wrap,done){const beat=600,on=q.on;let tries=0,taps=[],phase='demo',idle=null;
     const card=h('div','prq tqc',`<div class="m2ear">👏</div><div class="qq">הַקְשֵׁב לַקֶּצֶב, וְתוֹפֵף אוֹתוֹ בְּדִיּוּק כָּךְ.</div>`);
-    const again=h('button','hintbtn',ICON.say+'<span>שׁוּב</span>');card.appendChild(again);
+    const again=h('button','hintbtn',ICON.redo+'<span>שׁוּב</span>');card.appendChild(again);
     const dots=h('div','m2dots',on.map(()=>'<i></i>').join(''));const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum m2big','🥁');
     wrap.append(card,dots,msg,dr);O.sayNow='הקשב לקצב, ותופף אותו בדיוק כך.';
     const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */

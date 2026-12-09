@@ -72,6 +72,7 @@ p = posts(g)
 assert len(p) == 4, [c["body"] for c in p]                     # one post per window+question, no duplicates over 4 ticks
 by = {re.search(r"\*\*(#\d+)\*\*", c["body"])[1]: c["body"] for c in p}
 assert "לשנות את הצבע" not in by["#5"] and "QUESTION:" not in by["#5"]       # #877: no question text on GitHub
+assert "תגובת אמוג׳י" in by["#5"] and "דף השאלה" in by["#5"] and "אורקסטרטור" in by["#5"]       # #3054: a reaction or the question page counts directly; a written reply goes through the orchestrator
 assert "שָׁלוֹם" not in by["#7"] and "`review-7`" in by["#7"] and "#9" in by
 assert "Yes" not in by["#6"] and "tell Claude" not in by["#6"]
 _tx = {q["window"]: q["text"] for q in OQ.open_list(g)}                      # the text comes from the private local store
