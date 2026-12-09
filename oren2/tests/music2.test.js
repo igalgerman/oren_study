@@ -190,6 +190,10 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   const in1 = await p.evaluate(async () => { document.querySelector('#sTal .m2listen').click(); await new Promise(r => setTimeout(r, 900)); const i = window.__instr; return { pick: i.pick, played: i.played, plan: i.plan.map(x => x.at), mine: window.MUSIC2.ST().mine, ov: !document.querySelector('#ov').hidden }; });
   ok('#3196 the built instrument plays his rhythm in the right order', JSON.stringify(in1.played) === JSON.stringify(in1.mine) && in1.pick[0] === 'metal', JSON.stringify(in1));
   ok('#3196 playback is the reward: no score card', !in1.ov);
+  // #3196 fix: a merge with a copy whose mine is null (or a stale 0) keeps his rhythm; a copy that has it fills an empty one
+  const mg = await p.evaluate(() => { const O = window.OREN, keep = JSON.stringify(window.MUSIC2.ST().mine); O.mergeIn({ t: Date.now() + 5000, m2: { mine: null } }); const a = JSON.stringify(window.MUSIC2.ST().mine);
+    O.mergeIn({ t: Date.now() + 6000, m2: { mine: 0 } }); const b = JSON.stringify(window.MUSIC2.ST().mine); O.save.m2.mine = null; O.mergeIn({ t: Date.now() + 7000, m2: { mine: [0, .5, 1] } }); return { keep, a, b, c: JSON.stringify(window.MUSIC2.ST().mine) }; });
+  ok('#3196 mergeIn: a copy with mine null or 0 does not wipe it; a copy with a rhythm fills an empty one', mg.a === mg.keep && mg.b === mg.keep && mg.c === '[0,0.5,1]', JSON.stringify(mg));
 
   // ---- theory is open now: later levels, with the same colors ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === 'music')); }); await L.sleep(200);
