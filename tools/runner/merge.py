@@ -170,8 +170,8 @@ def merged_results(prs, gh=None, test=None, deadline=None, now=None, main_sha=No
     return out
 
 def _main_sha():
-    import subprocess
-    r = subprocess.run(["git", "rev-parse", "origin/main"], capture_output=True, text=True)
+    import merged_tests
+    r = merged_tests._git(None, "rev-parse", "origin/main")
     return r.stdout.strip() if r.returncode == 0 else ""
 
 def merge_batch(prs, merge=None):
