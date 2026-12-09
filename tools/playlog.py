@@ -218,6 +218,11 @@ def summary(ev, include_auto=False):
         if e.get("k") == "mleft" or (e.get("k") == "cgame" and e.get("a") == "leave"):
             w = str(e.get("why") or "unknown"); lv[w] = lv.get(w, 0) + 1
     if lv: lines.append("leaves by reason: " + ", ".join(f"{w} {n}" for w, n in sorted(lv.items())))
+    hk = {}   # #3129 chess hints per kind (hk: l look, i idea, a answer, u automatic answer, g game hint); rows from before the field = unknown
+    for e in ev:
+        if e.get("k") == "chint":
+            w = str(e.get("hk") or "unknown"); hk[w] = hk.get(w, 0) + 1
+    if hk: lines.append("chess hints by kind: " + ", ".join(f"{w} {n}" for w, n in sorted(hk.items())))
     arc = {}   # #1728 arcade time per game: the seconds of every round end (mdone / mskip / mleft of an arc-* mission), the rounds and the best score
     for e in ev:
         m = str(e.get("m", ""))

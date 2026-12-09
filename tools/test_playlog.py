@@ -96,6 +96,14 @@ t5 = "\n".join(P.summary(E5))
 ok("#3122 summary: leaves counted per reason", "leaves by reason: back 2, hidden 1, next 1, same 1, timeout 1, unknown 2" in t5, t5)
 ok("#3122 summary: no leave events = no leaves line", "leaves by reason" not in txt)
 
+# #3129 chess hints: the kind is read from hk (new rows) and counted unknown for old rows (their k was overwritten with chint)
+E6 = [{"sid": "s1", "i": 1, "t": T, "k": "chint", "hk": "l", "n": 1}, {"sid": "s1", "i": 2, "t": T + 1, "k": "chint", "hk": "a", "n": 3},
+      {"sid": "s1", "i": 3, "t": T + 2, "k": "chint", "hk": "u", "n": 3}, {"sid": "s1", "i": 4, "t": T + 3, "k": "chint", "hk": "g", "n": 1},
+      {"sid": "s1", "i": 5, "t": T + 4, "k": "chint", "n": 1}]
+t6 = "\n".join(P.summary(E6))
+ok("#3129 summary: chess hints counted per kind, old rows unknown", "chess hints by kind: a 1, g 1, l 1, u 1, unknown 1" in t6, t6)
+ok("#3129 summary: no chess hints = no hints line", "chess hints" not in txt)
+
 # main: writes ~/.oren/playlog/<day>.json (outside the repo), prints the summary, never the key
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"], get=fake)
