@@ -1,10 +1,12 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
    CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
 const conStr=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n;
 const conRepo=x=>conStr(x,100)&&/^[\w.-]+\/[\w.-]+$/.test(x);
+/* #3035 the console link of a merge card: https only, one card id in the fragment, no query (so no key or token); anything else is dropped */
+const conLink=x=>typeof x==='string'&&x.length<=300&&/^https:\/\/[^\s?#]+\/console#[\w.:%-]+$/.test(x)?x:null;
 const conKey=x=>conStr(x,120)&&/^[\w.:#-]+$/.test(x);
 /* gates: repo#n strings; a plain n (number or "n") = the question's own repo */
 function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)return null;const o=[];for(const x of g){const s=String(x);if(!/^(\d{1,7}|[\w.-]+\/[\w.-]+#\d{1,7})$/.test(s))return null;o.push(s);}return o;}
@@ -24,7 +26,7 @@ async function consoleApi(req,env,u){
   const had=await env.DB.prepare('SELECT 1 AS x FROM questions WHERE repo=? AND key=?').bind(o.repo,o.key).first();
   if(had){await env.DB.prepare('UPDATE questions SET project=?,issue=?,gates=?,text_he=?,options=?,recommended=? WHERE repo=? AND key=? AND answered_at IS NULL').bind(o.project||null,o.issue==null?null:o.issue,JSON.stringify(g),o.text_he,JSON.stringify(o.options||[]),o.recommended||null,o.repo,o.key).run();return J({ok:true,created:false});}
   await env.DB.prepare('INSERT INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(o.repo,o.key,o.project||null,o.issue==null?null:o.issue,JSON.stringify(g),o.text_he,JSON.stringify(o.options||[]),o.recommended||null,now).run();
-  if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||''))await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();/* #2869 a merge card: tied to this exact head */
+  if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
@@ -197,7 +199,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -258,7 +260,7 @@ function conRand(n){const a=new Uint8Array(n);crypto.getRandomValues(a);return [
 function conDigits(){const a=new Uint32Array(1);for(;;){crypto.getRandomValues(a);if(a[0]<4294000000)return String(a[0]%1000000).padStart(6,'0');}}
 const conH=(env,k,v)=>sha((env.CONSOLE_SIGN_KEY||'')+'|'+k+'|'+v);
 const conOrigin=u=>u.origin;
-async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,pr,head,state,detail FROM merge_cards ORDER BY at DESC LIMIT 400').all()).results)||[]))m[x.repo+'|'+x.key]={pr:x.pr,head:x.head,state:x.state,detail:x.detail||''};return m;}
+async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state,m.detail,l.link FROM merge_cards m LEFT JOIN merge_card_links l ON l.repo=m.repo AND l.key=m.key ORDER BY m.at DESC LIMIT 400').all()).results)||[]))m[x.repo+'|'+x.key]={pr:x.pr,head:x.head,state:x.state,detail:x.detail||'',link:x.link||null};return m;}
 /* ---- ONE pure function: which questions show, in which order, what collapses (also for #873's page) ---- */
 function conSortCollapse(qs,now,keepMs){
  keepMs=keepMs||864e5;now=now||Date.now();
@@ -306,7 +308,9 @@ function q1(q){const el=document.createElement('section');el.className='q';el.da
  el.innerHTML='<div class="pj">'+esc(q.project||q.repo)+(q.issue?' · #'+q.issue:'')+' · '+ago(q.asked_at)+'</div><p class="tx">'+esc(q.text_he)+'</p>'+
   (ordered.length?'<div class="bt">'+ordered.map((o,i)=>'<button class="'+(o===rec?'main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'</div>'
    :'<div class="free"><textarea rows="2" maxlength="2000" placeholder="התשובה שלך"></textarea><button class="main" data-free="1">שלח</button></div>')+
+  (q.merge&&q.merge.link?'<p><a class="lk" href="'+esc(q.merge.link)+'" data-open="1">פתח בקונסולה</a></p>':'')+
   ((q.gates||[]).length?'<details><summary>פרטים נוספים</summary><div class="dt">חוסם: '+q.gates.map(g=>esc(String(g).includes('#')?g:'#'+g)).join(', ')+'</div></details>':'');
+ el.querySelectorAll('a[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();rpc('ui/open-link',{url:a.getAttribute('href')});});/* #3035 the sandboxed app cannot follow a plain link: the host opens it */
  el.querySelectorAll('button').forEach(b=>b.onclick=()=>send(q,b.dataset.free?el.querySelector('textarea').value.trim():b.dataset.a,el));return el;}
 function left(t){return Math.max(0,Math.ceil((t-Date.now())/6e4));}
 function pend1(p){const el=document.createElement('section');el.className='q pend';
@@ -544,6 +548,17 @@ function conJournalClean(o){
   if(n.state==='unknown')out.incident={state:'unknown'};
   else{if(!sx(n.cid,64)||!sx(n.kind,40)||!sx(n.owner,40)||!sx(n.source,64)||!nn(n.opened)||!nn(n.resolved)||!sx(n.resolution,60)||!nn(n.open_min)||!nn(n.repeats))return null;
    out.incident={state:'ok',cid:n.cid,kind:n.kind,owner:n.owner,source:n.source,opened:n.opened,resolved:n.resolved,resolution:n.resolution,open_min:n.open_min,repeats:n.repeats};}}
+ /* #2782 cached item info (title, state, labels, last-updated of the issues / PRs the events name): optional (an older push has none); a missing one carries only n and f */
+ const it=o.items;
+ if(it!=null){
+  if(!ob(it)||!nul(it.at,nn)||!arr(it.list,30))return null;
+  const li=[];
+  for(const i of it.list){
+   if(!ob(i)||!nn(i.n)||!['ok','stale','missing'].includes(i.f))return null;
+   if(i.f==='missing'){li.push({n:i.n,f:'missing'});continue;}
+   if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return null;
+   li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
+  out.items={at:it.at==null?null:it.at,list:li};}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

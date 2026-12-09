@@ -87,7 +87,7 @@ for n_, w_ in ((91, "remote"), (92, "local")): (r9 / str(n_)).mkdir(); (r9 / str
 (r9 / "fixlock" / "93-abc123.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")      # live cloud fix round, no run record
 assert L.cloud_nums(r9, [91, 92, 93, 94], {93}) == [91, 93] and L.split(r9, [91, 92, 93, 94], {93}) == (2, 2)
 assert L.cloud_nums(r9, [95]) == [], "no record = local"
-import journal_events as J9; seen9 = []; J9_old = J9.record_workers; J9.record_workers = lambda runs, now, nums, cloud=(), now_known=True: seen9.append((list(nums), list(cloud)))
+import journal_events as J9; seen9 = []; J9_old = J9.record_workers; J9.record_workers = lambda runs, now, nums, cloud=(), now_known=True, queued=(): seen9.append((list(nums), list(cloud)))
 logs.clear(); L.tick(T + 1, [iss(91, "in-progress"), iss(92, "in-progress"), iss(93, "ready-for-agent")], r9, logs.append, lambda *a: None)
 J9.record_workers = J9_old
 assert "local 1, cloud 2" in logs[0], logs
@@ -252,3 +252,14 @@ assert L.wait_for_fix_lane(wd9, 9, [], {"lanes": 1}, lambda: clock9[0], sl9b, po
 src = inspect.getsource(_R.process_locked)
 assert src.index("wait_fix_lane(") < src.index("clear_pass(n)                          # #1219: a fix is worker time again"), "the fix round must wait for a lane before clear_pass"
 print("lane count #2977 reopened ok")
+
+# 10) #3037: floor 1 (#1516): 0 working and 0 allowed, no stop, no pace brake: one hand fix round starts; stop / brake still refuse and say why and until when; 1+ working: cap as before
+fl = Path(tempfile.mkdtemp()); L.write_working(fl, T, [], 0, 0)
+assert L.fix_room(fl, 35, T + 1, ["ready-for-agent"], {"lanes": 0})[0]                                   # floor: nothing works, nothing allowed: the fix goes
+ok, why = L.fix_room(fl, 35, T + 1, [], {"lanes": 0, "stop": True}); assert not ok and "safety stop" in why, why
+ok, why = L.fix_room(fl, 35, T + 1, [], {"lanes": 0, "pace_brake": True, "pace": {"brake_until": T + 600}}); assert not ok and "pace brake" in why and "until" in why, why
+assert L.fix_room(fl, 35, T + 1, [], {"lanes": 0, "pace_brake": True, "pace": {"brake_until": T - 5}})[0]   # brake ended: floor applies again
+L.write_working(fl, T, [99], 0, 1)
+assert not L.fix_room(fl, 35, T + 1, [], {"lanes": 0})[0]                                                 # 1 working, 0 allowed: cap as today
+assert not L.fix_room(fl, 35, T + 1, [], {"lanes": 1})[0]
+print("ok fix floor (#3037)")

@@ -173,7 +173,10 @@ def _journal(runs, now, nums, cloud):
     """#2758: the same count goes to the factory journal (running workers; requested / cap / actual). Never raises."""
     try:
         import journal_events
-        journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None); journal_events.record_lanes(runs, now, nums)
+        import lanes
+        q = [n for n in (nums or []) if lanes.is_queued(runs, n)]           # #3082: a pick still waiting for a lane is queued, not a running worker, and not an actual lane
+        run_nums = None if nums is None else [n for n in nums if n not in q]
+        journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None, queued=q); journal_events.record_lanes(runs, now, run_nums)
     except Exception: pass
 
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None):
@@ -216,7 +219,14 @@ def fix_room(runs, n, now, labels, gv, express_label=("express", "P0")):
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
     if not r or n in r.get("labels", []): return True, ""
-    m = allowed_of(gv or {})
+    gv = gv or {}; m = allowed_of(gv)
+    if r["n"] == 0 and m == 0:        # #3037 floor (#1516): nothing works, nothing allowed: one hand fix round goes, unless a safety stop or the pace brake holds
+        if gv.get("stop"): return False, f"safety stop: the fix round for #{n} waits until the stop is lifted (P0 / express go at once)"
+        bu = float((gv.get("pace") or {}).get("brake_until") or 0) if gv.get("pace_brake") else 0
+        if bu > now:
+            import datetime
+            return False, f"pace brake: the fix round for #{n} waits until {datetime.datetime.fromtimestamp(bu).strftime('%H:%M')} (P0 / express go at once)"
+        return True, ""
     if r["n"] >= m: return False, f"over the cap: working {r['n']}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 / express go at once)"
     return True, ""
 
