@@ -100,3 +100,24 @@ def auto_merge_refusal(p, diff, files, patches=None, today=None):
     owner_reason is ''. Else the reason. A failed review or red CI is never '' here."""
     import time
     return review_refusal(p, diff) or owner_reason(files, p.get("labels"), patches) or standing_refusal(today or time.strftime("%Y-%m-%d"))
+
+# ---- #3064: the nightly handoff PR has no issue, so no approver can start: this ONE shape needs no Opus approval ----
+HANDOFF_FILE, HANDOFF_HEADING = "ORCHESTRATOR.md", "## Handoff (nightly)"
+
+def handoff_only(files, head_ref, patches):
+    """Pure: True only for the nightly handoff PR: branch nightly/handoff-YYYY-MM-DD, exactly ONE file (ORCHESTRATOR.md, not renamed) and
+    every changed line after the '## Handoff (nightly)' heading (seen as a context line), no changed heading line. Anything else (None, no patch) = False."""
+    import re
+    if not re.fullmatch(r"nightly/handoff-\d{4}-\d{2}-\d{2}", head_ref or ""): return False
+    if not files or len(files) != 1: return False
+    f = files[0]
+    if f.get("path") != HANDOFF_FILE or (f.get("previous") or HANDOFF_FILE) != HANDOFF_FILE: return False
+    patch = (patches or {}).get(HANDOFF_FILE)
+    if not patch: return False
+    seen = False
+    for line in patch.split("\n"):
+        if line.startswith("@@"): continue
+        if line[:1] in ("+", "-"):
+            if not seen or line[1:].startswith("#"): return False
+        elif line[1:] == HANDOFF_HEADING: seen = True
+    return seen
