@@ -25,11 +25,19 @@ u, o = S.models_lists(list(d.values()))
 assert sorted(p["issue"] for p in u) == [2, 3] and [p["issue"] for p in o] == [4]
 t = S.models_table(list(d.values()))
 assert "sonnet/medium/pack" in t and "opus/high/pack" in t and "first-time" in t
-assert "UNDER 2, OVER 1" in S.models_line(list(d.values()), NOW) and "no row to change" in S.models_line(list(d.values()), NOW)
-# 3+ hits in one type in the week -> the row is named; hits older than a week do not count
+assert "UNDER 2, OVER 1" in S.models_line(list(d.values()), D) and "no row to change" in S.models_line(list(d.values()), D)
+assert "0 issues" in S.models_line(list(d.values()), NOW)   # counts cover only the finding's 7 days
+# #3068: 3+ hits in one (model, effort) in the week -> an actual row of docs/agents/models.md is named, with counts; the inbox acts
 E2 = E + [ev(8, "start", 100, model="sonnet"), ev(8, "fix_done", 150), ev(8, "fix_done", 160), ev(8, "merged", 300)]
-assert "pack" in S.models_line(S.models_data(E2, {}, NOW), 3 * D).split(";")[1]
-assert "no row" in S.models_line(S.models_data(E2, {}, NOW), NOW)
+l = S.models_line(S.models_data(E2, {}, NOW), 3 * D)
+assert "pack" not in l and "Tricky bug" in l and "opus/high" in l and "inbox" in l and "3 hits" in l, l
+assert "UNDER 3, OVER 2 in the last 7 days" in l, l      # same period as the finding
+assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), NOW)
+assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), NOW)
+# once: the same finding is not repeated the next night
+seen = set()
+assert "inbox" in S.models_line(S.models_data(E2, {}, NOW), 3 * D, seen)
+assert "no row to change" in S.models_line(S.models_data(E2, {}, NOW), 3 * D, seen)
 assert S.models_report([]).startswith("no runs yet")
 print("test_stats ok")
 

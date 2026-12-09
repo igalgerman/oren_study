@@ -153,20 +153,44 @@ def models_lists(data):
     """-> (UNDER issues, OVER issues)"""
     return [p for p in data if p["under"]], [p for p in data if p["over"]]
 
-def hits_by_type(data, now=None, days=7):
-    """lane -> UNDER+OVER hits in the last `days` (by merge/start time); 3+ = the inbox changes that row of docs/agents/models.md."""
+MODELS_DOC = Path(__file__).resolve().parents[2] / "docs" / "agents" / "models.md"
+HIT_DAYS = 7
+
+def table_rows(doc=None):
+    """#3068: the rows of the 'task type -> model, effort' table in docs/agents/models.md -> [(task type, model, effort)]."""
+    rows = []
+    try: text = (doc or MODELS_DOC).read_text(encoding="utf-8")
+    except OSError: return rows
+    for ln in text.splitlines():
+        c = [x.strip() for x in ln.strip().strip("|").split("|")]
+        if ln.startswith("|") and len(c) == 3 and c[1].lower() in ("opus", "sonnet", "haiku", "fable"):
+            rows.append((c[0], c[1].lower(), c[2].split()[0].lower()))
+    return rows
+
+def recent(data, now=None, days=HIT_DAYS):
     now = time.time() if now is None else now
+    return [p for p in data if (p["merged"] or p["start"]) > now - days * 86400]
+
+def hits_by_type(data, now=None, days=HIT_DAYS):
+    """(model, effort) -> UNDER+OVER hits in the last `days`; 3+ = a row of docs/agents/models.md with that model and effort changes."""
     h = {}
-    for p in data:
-        if (p["merged"] or p["start"]) > now - days * 86400 and (p["under"] or p["over"]): h[p["lane"]] = h.get(p["lane"], 0) + 1
+    for p in recent(data, now, days):
+        if p["under"] or p["over"]: h[(p["model"], p["effort"])] = h.get((p["model"], p["effort"]), 0) + 1
     return h
 
-def models_line(data, now=None):
-    """The one nightly `MODELS:` line."""
-    u, o = models_lists(data)
-    hot = sorted(l for l, c in hits_by_type(data, now).items() if c >= 3)
-    return (f"MODELS: {len(data)} issues, UNDER {len(u)}, OVER {len(o)}"
-            + (f"; 3+ hits this week in {', '.join(hot)}: change that row of docs/agents/models.md" if hot else "; no row to change"))
+def models_line(data, now=None, seen=None):
+    """The one nightly `MODELS:` line (#3068). The finding names the table row(s) that model/effort stands for, the inbox acts,
+    and a finding already in `seen` (a set the caller keeps between nights) is not reported again."""
+    w = recent(data, now); u, o = models_lists(w)
+    head = f"MODELS: {len(w)} issues, UNDER {len(u)}, OVER {len(o)} in the last {HIT_DAYS} days"
+    rows = table_rows(); out = []
+    for (m, e), c in sorted(hits_by_type(data, now).items()):
+        key = f"{m}/{e}/{c}"
+        if c < 3 or (seen is not None and key in seen): continue
+        names = [r[0].split(" (")[0][:40] for r in rows if r[1] == m and r[2] == e] or ["no row with this model/effort: add one"]
+        out.append(f"{m}/{e} {c} hits: row {' | '.join(names)}")
+        if seen is not None: seen.add(key)
+    return head + (f"; inbox: change one row of docs/agents/models.md: {'; '.join(out)}" if out else "; no row to change")
 
 def models_report(events, labels=None, now=None):
     d = models_data(events, labels, now); u, o = models_lists(d)
