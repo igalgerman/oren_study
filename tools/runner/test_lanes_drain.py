@@ -206,10 +206,11 @@ def _held(taken):
         nm = cmd[cmd.index("--name") + 1]; calls.append(nm); return (1, "name_taken") if nm in taken else (0, "started")
     return calls, _f
 R.USE_HERDR, R.TERM, R.CFG["parent"] = True, "x", "p"
-_pids = [os.getpid(), os.getppid(), 1]
+_pids = [91001, 91002, 91003]                                   # fake pids (CI's parent pid can be 1 or equal: not three distinct live ones)
 for k, pid in enumerate(_pids): L.write_state(R.RUNS, pid, {7 + k}, T0, T0, retired=True)
 calls, R.run = _held({"lanes", "lanes-b", "lanes-c"})
-rc, out = R.spawn_lanes()
+_al = R.pid_alive; R.pid_alive = lambda p: True
+rc, out = R.spawn_lanes(); R.pid_alive = _al
 assert rc == 0 and calls == ["lanes", "lanes-b", "lanes-c", "lanes-d"], (rc, calls)
 calls, R.run = _held(set(R.POLLER_NAMES))                       # every allowed name held: a failure (not name_taken) that names the cause
 for pid in (2, 3, 4):
