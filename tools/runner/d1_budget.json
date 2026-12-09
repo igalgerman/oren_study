@@ -84,6 +84,7 @@
   "pool_wait_tick": 0,
   "privacy_tick": 0,
   "progress_alarm_tick": 0,
+  "week_fill_tick": 0,
   "qwin_tick": 0,
   "ramp_check_tick": 0,
   "reap_tick": 0,
