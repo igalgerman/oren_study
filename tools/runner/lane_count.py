@@ -180,6 +180,10 @@ def _journal(runs, now, nums, cloud):
         journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None, queued=q); journal_events.record_lanes(runs, now, run_nums)
     except Exception: pass
 
+def running(issues, runs, now, off_lane=None, canary_slot=False, heads=None):
+    """#3136: THE running count (sorted issue numbers) for the lane line (tick) and the LANES STARVED alarm (watchdog.live_idle_full): one definition, one input."""
+    return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n))
+
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None):
     """The minute step. ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
@@ -196,7 +200,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
     else:
         fx = fix_rounds(runs, now, heads=heads)
-        nums, rd = working(issues, off_lane, canary_slot, fx, lambda n: finished(runs, n)), None
+        nums, rd = running(issues, runs, now, off_lane, canary_slot, heads), None
         try: rsp = ready_split(issues) if ready_split else None
         except Exception: rsp = None
         rd = ready(issues, rsp)
