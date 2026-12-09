@@ -1,0 +1,24 @@
+/* #3184 rows and groups: an array of equal rows, fair sharing into equal groups, the left over beside */
+.arr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
+.arr .arq{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:18px}
+.arr .arn{font-size:28px;font-weight:900}
+.arr .areq{font-size:22px;font-weight:900}
+.arr .arshow,.arr .armine{display:flex;align-items:flex-end;justify-content:center;gap:12px;direction:ltr;flex-wrap:wrap;min-height:72px;padding:8px 14px;border-radius:14px}
+.arr .arshow{background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.14)}
+.arr .arshow[data-stage="0"]{opacity:.55}
+.arr .armine{background:#eef6fc}
+.arr .arline{display:flex;gap:5px}.arr .arline+.arline{margin-top:5px}
+.arr .arpile,.arr .arflat,.arr .arleft{display:flex;flex-wrap:wrap;gap:4px;max-width:220px}
+.arr .argroups{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.arr .argroup{display:flex;flex-wrap:wrap;gap:4px;min-width:34px;min-height:34px;max-width:96px;padding:5px;border-radius:10px;border:2px dashed #4aa3df;align-content:flex-start}
+.arr .ardot{display:block;width:16px;height:16px;border-radius:50%;background:#f5b942;box-shadow:inset 0 0 0 1.5px #b8860b}
+.arr .ardot.empty{background:transparent;box-shadow:inset 0 0 0 1.5px #b9c4cc}
+.arr .arleft .ardot,.arr .ardot.left{background:#9ad07a;box-shadow:inset 0 0 0 1.5px #4a8f2f}
+.arr .arsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
+.arr .arsteps{display:flex;gap:22px;direction:ltr;flex-wrap:wrap;justify-content:center}
+.arr .arstep{display:flex;align-items:center;gap:8px;direction:ltr}
+.arr .arlab{font-weight:800;font-size:16px;min-width:64px;text-align:center}
+.arr .arstep .bigbtn{min-width:48px;min-height:48px;font-size:26px;padding:0 12px}
+.arr .arnum{min-width:44px;text-align:center;font-size:34px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 8px;box-shadow:inset 0 0 0 2px #b8860b}
+.arr .archeck{min-width:140px;min-height:48px}
+@media (max-width:480px){.arr .arsay{font-size:18px}.arr .arsteps{gap:10px}.arr .arlab{min-width:52px;font-size:14px}}
