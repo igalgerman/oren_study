@@ -200,7 +200,7 @@ function didSec(box,d,sec){const rows=DL.rows(d);const sty=d===today()&&window.S
   rows.forEach(e=>{const w=h('div','',DL.rowHTML(e));const r=w.firstChild;L.appendChild(r);const x=e[7]||{};
     if(d===today()&&e[6]==='p'&&x.pc&&(x.k==='now'||e[1]==='newday'))r.querySelector('.pc').insertAdjacentHTML('beforeend',' · <b class="pdheard">{{KID_NAME}} שמע ✓</b>');   /* #617 */
     if(d===today()&&e[6]==='p'&&x.pc&&x.k!=='now'&&x.k!=='new'&&e[0]>=lastReal&&!cmds().some(c=>c.k==='undo'&&c.a===x.pc)){const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(x.pc);P.refresh();};r.appendChild(b);}});
-  pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);L.appendChild(r);});}
+  pend.forEach(c=>{const r=h('div','prow dlrow dl-p pdpend',pendRowHTML(c));if(c.k!=='now'){/* #3157: a waiting skip keeps only the chip in the now row */const b=h('button','pchip','בטל');b.onclick=()=>{P.undo(c.i);P.refresh();};r.appendChild(b);}L.appendChild(r);});}
 /* #1729 the typing level he played that day and its accuracy (no play numbers beyond the level and the accuracy shown to the parent) */
 function typSec(box,d,sec){const ty=(T.S().typ||{}).days||{},x=ty[d];if(!x)return;sec(box,'הקלדה',`<div class="prow"><span class="pn">שלב ${x.l} מתוך ${T.TYPE.COURSE.length}</span><span class="pc">דיוק ${x.a}%</span></div>`);}
 /* the plan ahead: the missions still open today, in order; per row one ✕, a tap on the row shows the rest */

@@ -29,7 +29,7 @@ const pairsFor=lv=>{const r=range(lv),out=[],key=p=>p.f+'x'+p.e;
 const wedge=(k,t)=>{const a0=-Math.PI/2+k*2*Math.PI/t,a1=-Math.PI/2+(k+1)*2*Math.PI/t,R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Math.sin(a)).toFixed(1),am=(a0+a1)/2;
   const px=(50+R*.62*Math.cos(am)).toFixed(1),py=(50+R*.62*Math.sin(am)).toFixed(1);
   return `<g class="pzw" data-k="${k}"><path d="M50 50L${P(a0)}A${R} ${R} 0 ${t===1?1:0} 1 ${P(a1)}Z" fill="#f5c451" stroke="#c0702a" stroke-width="${t>12?1.2:2}" stroke-linejoin="round"/><circle cx="${px}" cy="${py}" r="${t>12?2.6:4}" fill="#d9443a"/></g>`;};
-const pizzaSVG=t=>`<svg class="pzpizza" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="49" fill="#d98a3a"/>${Array.from({length:t},(_,k)=>wedge(k,t)).join('')}</svg>`;
+const pizzaSVG=t=>`<svg class="pzpizza" viewBox="0 0 100 100" aria-hidden="true"><circle class="pzbase" cx="50" cy="50" r="49" fill="#d98a3a"/>${Array.from({length:t},(_,k)=>wedge(k,t)).join('')}</svg>`;
 const HUES=['#ffd9b0','#f6c79a','#ffe0c2','#e8b98a','#f9d5b4','#edc096'];
 const faceSVG=i=>`<svg class="pzface" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="${HUES[i%HUES.length]}" stroke="#a8743c" stroke-width="2"/><circle cx="14" cy="17" r="2" fill="#333"/><circle cx="26" cy="17" r="2" fill="#333"/><path class="m1" d="M14 27H26" stroke="#7a4a2a" stroke-width="2.4" stroke-linecap="round"/><path class="m2" d="M12 24C15 33 25 33 28 24Z" fill="#fff" stroke="#7a4a2a" stroke-width="2" stroke-linejoin="round"/></svg>`;
 const miniSVG='<svg class="pzmini" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18L2 4C7 1 13 1 18 4Z" fill="#f5c451" stroke="#c0702a" stroke-width="1.6" stroke-linejoin="round"/><circle cx="10" cy="8" r="2" fill="#d9443a"/></svg>';
@@ -45,6 +45,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   /* the plates show what each friend has been given; the pizza loses exactly that many slices */
   const paint=()=>{const {f}=cur(),t=total(),taken=Math.min(t,val*f);
     pbox.querySelectorAll('.pzw').forEach((w,k)=>w.classList.toggle('gone',k<taken));
+    pbox.classList.toggle('empty',taken>=t);/* #3157: nothing left = an empty tray, not a whole pizza */
     fr.querySelectorAll('.pzplate').forEach(p=>{p.innerHTML=miniSVG.repeat(Math.min(val,MAXV));});};
   const setVal=v=>{val=Math.max(0,Math.min(MAXV,v));num.textContent=val;paint();};
   const hook=()=>{window.__pizza={friends:cur().f,each:cur().e,total:total(),round:i,level:lv,pairs:pairs.map(p=>({f:p.f,e:p.e}))};};

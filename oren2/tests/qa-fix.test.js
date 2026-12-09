@@ -277,6 +277,8 @@ let b = null;
   const chkp = () => p.evaluate(() => document.querySelector('#sTal .pizza .pzcheck').click());
   await setP(pz0.e - 1); const pzLive = await p.evaluate(() => ({ gone: document.querySelectorAll('#sTal .pizza .pzw.gone').length, minis: [...document.querySelectorAll('#sTal .pizza .pzplate')].map(x => x.querySelectorAll('.pzmini').length) }));
   ok('#999 pizza: setting the number puts that many slices on every plate and takes them off the pizza', pzLive.gone === (pz0.e - 1) * pz0.f && pzLive.minis.length === pz0.f && pzLive.minis.every(n => n === pz0.e - 1), JSON.stringify(pzLive));
+  { const all = await setP(0) === 0 && await setP(pz0.e + 3) >= 0 && await p.evaluate(() => { const s = document.querySelector('#sTal .pizza'), w = s.querySelectorAll('.pzw'); return { gone: s.querySelectorAll('.pzw.gone').length, n: w.length, base: getComputedStyle(s.querySelector('.pzbase')).opacity }; });
+    ok('#3157 pizza: when every slice has left, the base is hidden too, so the emptied pizza does not read as a whole one', all.gone < all.n || +all.base < 0.3, JSON.stringify(all)); await setP(pz0.e - 1); }
   await chkp(); await sleep(200);
   const pzBad = await p.evaluate(() => ({ happy: document.querySelectorAll('#sTal .pizza .pzfriend.happy').length, party: document.querySelectorAll('#sTal .pizza .pzguest').length, ov: !document.querySelector('#ov').hidden,
     h: window.LEARN.state().k['a:pizza-share'].h, msg: document.querySelector('#sTal .pizza .pzsay').textContent.replace(/[֑-ׇ]/g, ''), n: document.querySelector('#sTal .pizza .pznum').textContent }));
