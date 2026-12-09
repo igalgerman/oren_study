@@ -17,7 +17,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  const fid=await A.evaluate(()=>window.OREN.family);ok('device A uses the one fixed family save',fid===FIX,fid);ok('saved to server',KV.has(fid));
  await A.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.mixIntro=1;O.save.mix={c:3,s:2};O.save.gems=33;O.save.s['add-0-0']=3;T.S().prof={an:'owl',col:'#4fae4f',love:'music'};O.persist();});await sleep(2500);
  // #1424: wait until no device uploads any more (no PUT for 2.5 s): two uploads that start together both read the old family copy and the older lands last (last write wins; the page's own re-check famVerify is off in tests)
- const quiet=async()=>{let p=puts,t=Date.now();for(let i=0;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}};
+ const quiet=async()=>{let p=puts,t=Date.now();let i=0;for(;i<200&&Date.now()-t<2500;i++){await sleep(100);if(puts!==p){p=puts;t=Date.now();}}if(i>=200)console.log('quiet(): gave up after the 20 s cap, uploads still running (puts='+puts+')');};
  // device B (parent's phone, empty storage) just opens the site
  const B=await (await b.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true})).newPage();await B.addInitScript(init);B.on('pageerror',e=>errs.push('B '+e.message));
  await B.goto(BASE()+'/');await B.waitForFunction(()=>window.OREN&&window.OREN.family&&window.OREN.save.gems===33,null,{timeout:20000}).catch(()=>{});await sleep(300);
@@ -30,7 +30,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',OLD='0123456789abcdef0123456789abcd
  await B.evaluate(()=>{window.TAL.parentPanel('time');});await sleep(200);await B.evaluate(()=>document.querySelectorAll('#sPar details').forEach(d=>d.open=true));await B.locator('#sPar .psec',{hasText:'הגבלה קבועה'}).locator('.pchip',{hasText:/^45$/}).click();await sleep(2500);await quiet();
  // meanwhile A keeps playing (newer saves)
  await A.evaluate(()=>{const O=window.OREN;O.save.gems=40;O.persist();});await sleep(2500);
- await A.evaluate(()=>window.OREN.famPull());await sleep(800);
+ await quiet();/* #3113 under parallel load A's own upload may still be crossing B's */await A.evaluate(()=>window.OREN.famPull());await sleep(800);
  const ra=await A.evaluate(()=>({lim:(window.TAL.S().set.lim||{}).daily,pw:!!window.TAL.S().set.pw,g:window.OREN.save.gems}));
  ok('parent change on B reaches A and is not overwritten by A playing',ra.lim===45&&ra.pw&&ra.g===40,JSON.stringify(ra));
  await B.evaluate(()=>window.OREN.famPull());await sleep(800);ok('B sees A latest gems',await B.evaluate(()=>window.OREN.save.gems)===40);
