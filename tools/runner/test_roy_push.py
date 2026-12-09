@@ -63,6 +63,10 @@ for priv in (False, True):
 stm, sm = {}, Sink(); run([card()], stm, 1000.0, sm, private=True); run([card()], stm, 1000.0 + 900, sm, private=True)
 assert not sm.posts and not sm.routed and not sm.alarms, "a merge card: nothing posted, nothing routed, no 'not pushed' alarm"
 hc = card(); hc["en"] = "אישור מיזוג: PR 5 head abc1234"; sm = Sink(); run([hc], {}, 1000.0, sm, private=True); assert not sm.posts and not sm.routed, "Hebrew merge-OK prefix too"
+# ---- #3125 the check is narrow: a KEEP / decision question that only mentions a PR number or head still reaches the Dot; the kind merge_ok stays off ----
+mk = keep(key="d1d2d3d4d5d6"); mk["en"] = "Allow the paid plan to renew? Related to PR 77 head abc1234. Recommended: yes."
+sm = Sink(); run([mk], {}, 1000.0, sm, private=True); assert len(sm.posts) == 1 and "d1d2d3d4d5d6" in sm.posts[0], "a decision question that mentions a PR head is pushed"
+kc = keep(key="e1e2e3e4e5e6"); kc["kind"] = "merge_ok"; sm = Sink(); run([kc], {}, 1000.0, sm, private=True); assert not sm.posts and not sm.routed, "kind merge_ok stays off the Dot"
 # ---- watchdog glue (#445): GitHub unreadable (-1) is quiet and retried next tick; a failed tick (-2) is logged once per hour by step() ----
 import owner_q, watchdog as W
 owner_q.question_comments = lambda *a, **k: None

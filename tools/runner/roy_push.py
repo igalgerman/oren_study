@@ -40,9 +40,9 @@ def plain(c):
     return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
 
 def is_merge_card(c):
-    """#3114: a merge-OK card (Tier R / owner-merge PR head, or the merge-OK words) is answered only in the owner console and the owner chat, never pushed to the Dot."""
+    """#3114: a merge-OK card (kind merge_ok, or the merge-OK words the card text starts with; a PR number or head alone does not count, #3125) is answered only in the owner console and the owner chat, never pushed to the Dot."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''}".lstrip()
-    return bool(ident(c)[2]) or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
+    return c.get("kind") == "merge_ok" or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
 
 def brief(c, rev, pr, private):
     raw = c.get("en") or c.get("text") or ""
