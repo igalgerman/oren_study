@@ -33,9 +33,19 @@ RULES = (  # (what is missing, regex that must match) -- TEMPLATE.py shape
 def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def _text(path): return Path(path).read_text(encoding="utf-8", errors="replace")
 
+def registry_never(script):
+    """#3220: '' or 'never: ...' from the registry entry (registry.json next to the script): kind owner-only = only the owner runs it. One list, the registry."""
+    try: reg = json.loads((Path(script).parent / "registry.json").read_text(encoding="utf-8"))["scripts"]
+    except (OSError, ValueError, KeyError): return ""
+    for e in reg:
+        if e.get("file") == Path(script).name and e.get("kind", "agent") == "owner-only":
+            return f"never: owner-only in the registry ({e.get('reason', 'no reason')})"
+    return ""
+
 def eligible(script):
     """-> '' when the script may go to the approver; 'never: ...' when only the owner ever runs it; else the missing rule."""
-    t = _text(script)
+    t = _text(script); r = registry_never(script)
+    if r: return r
     for why, rx in NEVER:
         if re.search(rx, t, re.I): return "never: " + why
     for why, rx in RULES:
