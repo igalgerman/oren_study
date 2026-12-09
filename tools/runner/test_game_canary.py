@@ -16,9 +16,12 @@ class Resp:
     def __enter__(self): return self
     def __exit__(self, *a): return False
 
-def run(home, sent, cookie=COOKIE, now=NOW / 1000):
-    def opener(req, timeout=0): sent.append(req); return Resp()
-    return C.run(home=home, cookie=cookie, opener=opener, now=now)
+def run(home, sent, cookie=COOKIE, now=NOW / 1000, fail=False):
+    def opener(req, timeout=0):
+        sent.append(req)
+        if fail: raise OSError("down")
+        return Resp()
+    return C.run(home=home, cookie=cookie, opener=opener, now=now, out=lambda m: None)
 
 def test_batch_is_automated_and_read_as_a_probe():
     b = C.batch(NOW)
@@ -41,17 +44,31 @@ def test_once_a_day_and_cookie_header_only():
         assert run(h, sent) == 0 and len(sent) == 1          # same day: skipped
         assert run(h, sent, now=NOW / 1000 + 86400) == 0 and len(sent) == 2   # next day: sent
 
-def test_no_cookie_sends_nothing_and_fails():
+def test_no_cookie_sends_nothing_reports_once_a_day():
     with tempfile.TemporaryDirectory() as h:
         sent = []
-        assert run(h, sent, cookie="") == 1 and not sent
+        assert run(h, sent, cookie="") == 3 and not sent
+        assert run(h, sent, cookie="") == 0                      # same day: quiet
+        assert run(h, sent, cookie="", now=NOW / 1000 + 86400) == 3   # next day: reported again
 
-def test_failed_post_is_not_marked_done():
+def test_failed_sends_stop_after_three_tries_a_day():
     with tempfile.TemporaryDirectory() as h:
-        def bad(req, timeout=0): raise OSError("down")
-        assert C.run(home=h, cookie=COOKIE, opener=bad, now=NOW / 1000) == 1
         sent = []
-        assert run(h, sent) == 0 and len(sent) == 1
+        for _ in range(5): run(h, sent, fail=True)
+        assert len(sent) == 3
+        assert run(h, sent, now=NOW / 1000 + 86400) == 0 and len(sent) == 4   # tomorrow tries again and lands
+
+def test_cookie_comes_from_the_private_file():
+    with tempfile.TemporaryDirectory() as h:
+        assert C.read_cookie(h) == ""
+        (Path(h) / "canary_cookie").write_text("junk"); assert C.read_cookie(h) == ""
+        (Path(h) / "canary_cookie").write_text(COOKIE + "\n"); assert C.read_cookie(h) == COOKIE
+
+def test_owner_todo_card_and_check():
+    import owner_todo as O, re
+    seed = [x for x in json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8")) if x.get("issue") == 3151][0]
+    assert seed["check"] == "canary-cookie" and 1 <= len(seed["steps_he"]) <= 3 and all(re.search(r"[א-ת]", s) for s in seed["steps_he"])
+    assert "canary-cookie" in Path(O.__file__).read_text(encoding="utf-8")
 
 if __name__ == "__main__":
     n = 0

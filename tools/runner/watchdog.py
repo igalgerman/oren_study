@@ -2382,9 +2382,12 @@ def d1_meter_tick():
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
 
 def game_health_canary_tick():
-    """#3151: one automated canary session a day from the fixed test device (the probes-arriving signal of the P1 check). Once a day inside; no cookie = a quiet log line."""
+    """#3151: one automated canary session a day from the fixed test device (the probes-arriving signal of the P1 check). Once a day inside; no cookie = ONE log line a day."""
     import game_canary as CA; importlib.reload(CA)
-    if CA.run(out=lambda m: None) != 0 and os.environ.get("CANARY_FAM_COOKIE"): log("game_health_canary: send failed")
+    msgs = []
+    rc = CA.run(out=msgs.append)
+    if rc == 3: log("game_health_canary: no test-device cookie")
+    elif rc: log("game_health_canary: send failed")
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
