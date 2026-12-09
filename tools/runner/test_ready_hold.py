@@ -77,7 +77,7 @@ ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limi
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[3] == {"owner": 1, "core": 0}, full
+    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape starve_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
     ramp_check.tick(now, {"week_reset": now - 1800}, live, now, {}, lambda *a: None, lambda *a: None)
