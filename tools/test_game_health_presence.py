@@ -43,6 +43,18 @@ def test_bot_flag_on_event_is_not_real():
     ev = sess("a", 0); ev[1]["bot"] = 1
     assert GP.presence(ev, NOW)["c"] == "r"
 
+def test_exactly_two_days_is_the_red_boundary():
+    r = GP.presence(sess("a", 2) + sess("b", 0, auto=True), NOW)
+    assert r["c"] == "r" and r["days_since"] == 2 and r["verdict"] == "no_play"
+
+def test_main_missing_day_files_are_unknown_not_logging_broken(monkeypatch=None):
+    import tempfile, io, contextlib
+    with tempfile.TemporaryDirectory() as h:
+        GP.playlog.HOME = Path(h)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): rc = GP.main([])
+        assert rc == 0 and "P1 n" in buf.getvalue() and "logging_broken" not in buf.getvalue()
+
 if __name__ == "__main__":
     n = 0
     for k, f in sorted(globals().items()):
