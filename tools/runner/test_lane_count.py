@@ -87,7 +87,7 @@ for n_, w_ in ((91, "remote"), (92, "local")): (r9 / str(n_)).mkdir(); (r9 / str
 (r9 / "fixlock" / "93-abc123.json").write_text(json.dumps({"who": "x", "at": T}), encoding="utf-8")      # live cloud fix round, no run record
 assert L.cloud_nums(r9, [91, 92, 93, 94], {93}) == [91, 93] and L.split(r9, [91, 92, 93, 94], {93}) == (2, 2)
 assert L.cloud_nums(r9, [95]) == [], "no record = local"
-import journal_events as J9; seen9 = []; J9_old = J9.record_workers; J9.record_workers = lambda runs, now, nums, cloud=(), now_known=True: seen9.append((list(nums), list(cloud)))
+import journal_events as J9; seen9 = []; J9_old = J9.record_workers; J9.record_workers = lambda runs, now, nums, cloud=(), now_known=True, queued=(): seen9.append((list(nums), list(cloud)))
 logs.clear(); L.tick(T + 1, [iss(91, "in-progress"), iss(92, "in-progress"), iss(93, "ready-for-agent")], r9, logs.append, lambda *a: None)
 J9.record_workers = J9_old
 assert "local 1, cloud 2" in logs[0], logs
