@@ -2996,6 +2996,51 @@ def stall_refuse(waits=None, probe=None):
     waits, probe = waits or pr_waits, probe or fresh_probe
     return lambda n: bool(guard_refused(n) or waits(n) or probe(n))      # #3109: + an issue the start guard just refused
 
+def bulk_find_pr(n, prs_by_repo, comments, repo_list=None):
+    """#3153: find_pr(n) answered from lists read once: prs_by_repo = {repo: open PR list}, comments = the issue's comments (gh issue list). The same rule as
+    remote._find_pr_repo: lane/<n> (in both repos = ValueError -> None), else the newest lane/<n>-<k> (#1811), else the PR named in the current run's
+    RESULT: DONE line (#246, a cloud worker's other claude/* branch; its repo is named in the URL, #792), else a PR whose body says Fixes/Closes #n."""
+    where = repo_list or list(prs_by_repo)
+    hits = [(p, rp) for rp in where for p in [next((p for p in prs_by_repo.get(rp, []) if p.get("headRefName") == f"lane/{n}"), None)] if p]
+    if len(hits) > 1: return None
+    if hits: return hits[0]
+    for rp in where:
+        more = sorted((p for p in prs_by_repo.get(rp, []) if re.fullmatch(rf"lane/{n}-\d+", p.get("headRefName") or "")), key=lambda p: p.get("createdAt", ""), reverse=True)
+        if more: return more[0], rp
+    line = remote.state_from([c.get("body", "") for c in remote.current_run(comments or [])], None)["line"]
+    if (line or "").startswith("RESULT: DONE"):
+        m = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", line)
+        rp, num = (m[1], int(m[2])) if m else ((remote.REPO, int(remote.PR_URL.search(line)[1])) if remote.PR_URL.search(line) else (None, None))
+        if rp in where:
+            p = next((p for p in prs_by_repo.get(rp, []) if p.get("number") == num), None)
+            if p: return p, rp
+    for rp in where:                                  # the PR body says Fixes/Closes #n (a cloud worker's PR, #246)
+        p = next((p for p in prs_by_repo.get(rp, []) if remote.fixes(p.get("body"), n, rp)), None)
+        if p: return p, rp
+    return None
+
+def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
+    """#3153: the same refusal as stall_refuse for the stall alarm, answered from data read ONCE per tick (never per ready issue):
+    issues = the open-issue list with comments, prs_by_repo = {repo: open PR list with commits/comments/headRefName/createdAt}, heads = [(branch, sha)] of every
+    remote branch (one ls-remote), branch_date(sha) = ISO commit date (the caller fetched unknown heads once). Same rules as pr_waits / fresh_probe."""
+    now = time.time() if now is None else now
+    by = {i["number"]: i for i in issues}
+    def lookup(n):
+        hit = bulk_find_pr(n, prs_by_repo, (by.get(n) or {}).get("comments"))
+        if not hit: return None
+        pj = hit[0]
+        if pj.get("isDraft") or pj.get("state", "OPEN") != "OPEN": return None
+        return pr_resume_info(pj)
+    def probe(n):
+        if _resume_file(n, "resume").exists() or pending_answer(n) or lookup(n): return ""
+        dated = [(h, branch_date(sha) if branch_date else "") for h, sha in heads if doublework.is_issue_branch(h, n)]
+        if doublework.fresh_branch(dated, n, now, remote._epoch): return "fresh branch"
+        i = by.get(n) or {}
+        if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
+        busy = [(m["number"], m.get("body", "")) for m in issues if "in-progress" in [l["name"] if isinstance(l, dict) else l for l in m.get("labels", [])]]
+        return doublework.overlap_why(n, i.get("body", ""), busy)
+    return stall_refuse(waits=lambda n: pr_waits(n, lookup=lookup), probe=probe)
+
 def stall_ready(issues, refuse=None):
     """#2729: how many ready issues run_pass would start, for the stall alarm: the same pre-filters run_pass applies before pass_now
     (untrusted author #800, no Acceptance section #186) and then pass_now with the post-filters in `refuse` (see stall_refuse)."""
