@@ -234,13 +234,26 @@ async function browser() {
       await sleep(250);
       const st = await p.evaluate(() => { const w = window.__quiz && window.__quiz.wrap; return { n: w ? w.querySelectorAll('.chs button').length : 0, blank: w ? /___/.test(w.textContent) : false, said: window.__said.length }; });
       ok(sh.id && st.n === 3 && (r === 2) === st.blank, '#3186 rung ' + r + ' shows its step (3 options' + (r === 2 ? ', blank' : '') + ')');
-      if (r < 2) ok(st.said === 0, '#3186 rung ' + r + ': nothing read aloud unasked');
       const before = await p.evaluate(() => JSON.stringify(window.TAL.S().rl));
       await p.evaluate(() => { const q = window.__quiz, c = q.wrap.querySelector('.chs'); c.children[(q.ans + 1) % 3].click(); });
       const after = await p.evaluate(() => window.TAL.S().rl);
       ok(after.dn === 1 && after.up === 0, '#3186 rung ' + r + ': a first-try miss is counted');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
     }
+    /* #3186 without __fast (core auto-read ON): rungs 0-2 say only the instruction, never an option or the sentence */
+    { const c2 = await b.newContext(L.VIEWPORT); await c2.addInitScript(() => { try { localStorage.clear(); } catch (e) { } window.__noFamily = true; window.__spoken = []; try { const ss = window.speechSynthesis, o = ss.speak.bind(ss); ss.speak = u => { window.__spoken.push(u.text); return o(u); }; } catch (e) { } });
+      const p2 = await c2.newPage(); await p2.goto(L.URL); await L.noCoach(p2);
+      await p2.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.set = { brk: 0, hide: {} }; O.save.prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.showMap(); });
+      for (const r of [0, 1, 2, 3]) {
+        await p2.evaluate(r => { window.TAL.S().rl = { r, up: 0, dn: 0 }; window.__spoken.length = 0; window.TAL.ACT['read-ladder'].run(() => { }); }, r);
+        await sleep(1500);
+        const g = await p2.evaluate(() => { const q = window.__quiz, w = q.wrap, opts = [...w.querySelectorAll('.chs button')].map(x => x.textContent.replace(/🔊/g, '').trim()), sent = (w.querySelector('.sent') || {}).textContent || '';
+          const said = (window.OREN.sayNow || '') + ' ' + window.__spoken.join(' '); return { said, opts, sent: sent.replace(/🔊/g, '').trim() }; });
+        const hasOpt = g.opts.some(o => o && g.said.includes(o)), hasSent = r < 3 && g.sent && g.said.includes(g.sent.replace(/___.*/, '').trim().split(' ')[0] || '@@');
+        ok(!hasOpt && (r === 3 || !hasSent), '#3186 rung ' + r + ': no option and no text read by itself (said: ' + g.said.trim().slice(0, 60) + ')');
+        await p2.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+      }
+      await c2.close(); }
     async function quizLoop(n = 60) { for (let k = 0; k < n; k++) { if (await ovOpen()) return true;
       await p.evaluate(() => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const c = q.wrap.querySelector('.chs'); if (c && c.children[q.ans] && !c.children[q.ans].disabled) c.children[q.ans].click(); }); await sleep(120); } return ovOpen(); }
     async function tilesLoop(n = 300) { for (let k = 0; k < n; k++) { if (await ovOpen()) return true;
@@ -343,13 +356,16 @@ async function browser() {
       chk(it.opts.length === 3 && new Set(it.opts).size === 3, 'three different options, rung ' + rung);
       chk(it.ans >= 0 && it.ans < 3, 'answer index, rung ' + rung);
       chk(it.opts.every(o => NIK.test(o) || o[0] === '@'), 'every option has nikud, rung ' + rung);
-      chk(rung >= 2 || !it.say, 'nothing is spoken by itself on rung ' + rung);
+      chk(rung === 3 ? it.say === it.q : it.say === [R.UI.ladDec, R.UI.pw, R.UI.ladSent][rung], 'only the instruction is said on rung ' + rung);
       if (rung === 0) chk(it.opts.every(o => letters(o).length === 1 && NIKV.test(o)) && new Set(it.opts.map(o => R.strip(o))).size === 1, 'decode: one letter, three vowels');
       if (rung === 2) chk(/_{3}/.test(it.pr) && it.opts[it.ans].length > 0, 'sentence rung has a blank');
       if (rung === 3) chk(it.pr.includes(it.q), 'comprehension shows the sentence and a question');
     }
     flush('#3186 fixtures at rung ' + rung + ': item shape');
   }
+  { const shin = R.words.filter(w => w.pic && /^[\u05E9][\u05B0-\u05C7]*[\u05C1\u05C2]/.test(w.w)); let n = 0;
+    for (let k = 0; k < 400 && shin.length; k++) { const it = L.item(0, 7, 3, () => (k * 0.0173 + n++ * 0.071) % 1); if (/^\u05E9/.test(it.opts[it.ans])) chk(it.opts.every(o => /[\u05C1\u05C2]/.test(o)), 'shin options keep the dot ' + it.opts.join(',')); }
+    flush('#3186 rung 0: a shin / sin option always has its dot'); }
   const d = L.item(0, 7, 3, () => 0.3);
   ok(L.item(1, 7, 3, () => 0.3).opts.every(o => /[א-ת]/.test(o)), '#3186 word rung options are written words');
   ok(d.opts.indexOf(d.opts[d.ans]) === d.ans, '#3186 decode answer index points at an option');

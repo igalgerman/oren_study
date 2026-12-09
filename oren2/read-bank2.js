@@ -928,21 +928,21 @@ R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DN
   const kind=c=>({'ָ':'a','ַ':'a','ִ':'i','ֹ':'o','ֻ':'u','ֵ':'e','ֶ':'e'})[c]||'';
   const pk=(a,rnd)=>a[Math.min(a.length-1,Math.floor(rnd()*a.length))];
   const shuf=(a,rnd)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
-  const first=w=>{const x=R.letters(w.w)[0];if(!x||x.c==='ו')return null;const vs=[...x.m].filter(c=>kind(c));if(vs.length!==1)return null;return {c:x.c,dag:x.m.includes('ּ')?'ּ':'',k:kind(vs[0]),v:vs[0]};};
+  const first=w=>{const x=R.letters(w.w)[0];if(!x||x.c==='ו')return null;const vs=[...x.m].filter(c=>kind(c));if(vs.length!==1)return null;return {c:x.c,dag:(x.m.includes('ּ')?'ּ':'')+(x.m.match(/[\u05C1\u05C2]/)||[''])[0],k:kind(vs[0]),v:vs[0]};};
   const wordsAt=(L,f)=>R.words.filter(w=>w.pic&&w.lv<=Math.max(1,L)&&(!f||f(w)));
   function item(rung,wl,sl,rnd){rnd=rnd||Math.random;rung=fix({r:rung}).r;
     if(rung===0){const pool=wordsAt(wl,w=>first(w));const w=pool.length?pk(pool,rnd):R.words.find(x=>first(x)),f=first(w);
       const ds=shuf(Object.keys(VK).filter(k=>k!==f.k),rnd).slice(0,2);const mk=v=>f.c+f.dag+v;const opts=shuf([mk(f.v),...ds.map(k=>mk(VK[k]))],rnd);
-      return {rung,pr:`<div class="pic">${w.pic}</div><div class="qq">${R.UI.ladDec}</div>`,pic:w.pic,opts,ans:opts.indexOf(mk(f.v)),cls:'tx big2',key:'ld:'+w.w};}
+      return {rung,pr:`<div class="pic">${w.pic}</div><div class="qq">${R.UI.ladDec}</div>`,pic:w.pic,opts,ans:opts.indexOf(mk(f.v)),cls:'tx big2',say:R.UI.ladDec,key:'ld:'+w.w};}
     if(rung===1){const pool=wordsAt(wl);const w=pk(pool,rnd);const ds=shuf(pool.filter(x=>x.w!==w.w&&x.plain!==w.plain&&Math.abs(x.plain.length-w.plain.length)<=1),rnd).slice(0,2);
-      const opts=shuf([w.w,...ds.map(x=>x.w)],rnd);return {rung,pr:`<div class="pic">${w.pic}</div><div class="qq">${R.UI.pw}</div>`,pic:w.pic,opts,ans:opts.indexOf(w.w),cls:'tx',key:'lw:'+w.w};}
+      const opts=shuf([w.w,...ds.map(x=>x.w)],rnd);return {rung,pr:`<div class="pic">${w.pic}</div><div class="qq">${R.UI.pw}</div>`,pic:w.pic,opts,ans:opts.indexOf(w.w),cls:'tx',say:R.UI.pw,key:'lw:'+w.w};}
     const sents=R.sentences.filter(x=>x.lv<=Math.max(1,sl));
     if(rung===3){const q=pk(sents.filter(x=>x.lv===Math.max(1,sl)).length?sents.filter(x=>x.lv===Math.max(1,sl)):sents,rnd);const opts=shuf([q.a,...q.ds],rnd);
       return {rung,pr:`<div class="sent">${q.t}</div><div class="qq">${q.q}</div>`,q:q.q,opts,ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:q.q,key:'lc:'+q.t};}
     const cl=sents.map(x=>{const ws=x.t.split(/\s+/);const i=ws.length-1;const m=/^(.*?)([.!?,]*)$/.exec(ws[i]);return m[1].length>2&&R.bare(m[1]).length>2?{x,ws,i,w:m[1],e:m[2]}:null;}).filter(Boolean);
     const c=pk(cl,rnd);const ds=shuf(R.words.filter(x=>R.bare(x.w)!==R.bare(c.w)&&Math.abs(x.plain.length-R.bare(c.w).length)<=1&&!c.x.t.includes(x.w)),rnd).slice(0,2);
     const opts=shuf([c.w,...ds.map(x=>x.w)],rnd);const txt=c.ws.slice(0,c.i).concat(['___'+c.e]).join(' ');
-    return {rung,pr:`<div class="sent">${txt}</div><div class="qq">${R.UI.ladSent}</div>`,opts,ans:opts.indexOf(c.w),cls:'tx',key:'ls:'+c.x.t};}
+    return {rung,pr:`<div class="sent">${txt}</div><div class="qq">${R.UI.ladSent}</div>`,opts,ans:opts.indexOf(c.w),cls:'tx',say:R.UI.ladSent,key:'ls:'+c.x.t};}
   return {RUNGS,next,fix,item};})();
 R.register=function(){const O=window.OREN,T=window.TAL;if(!O||!T||!T.BUILD||R._reg)return false;R._reg=true;
 const {h,$,pick,shuffle,ICON,SPR}=O;const sfx=O.sfx,D=O.D;const UI=R.UI;
@@ -1104,7 +1104,7 @@ const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])re
 const LAD=()=>{const s=T.S();s.rl=R.ladder.fix(s.rl);return s.rl;};
 O.on('tq',(id,ok)=>{if(!/^rl-\d$/.test(id))return;const s=T.S();s.rl=R.ladder.next(LAD(),!!ok);O.persist();});
 function ladder(back){const r=LAD().r,wl=level('word'),sl=level('sent');
-  T.quiz({id:'rl-'+r,title:UI.ladName,bg:'city',back,n:5,gen:()=>R.ladder.item(r,wl,sl),again:()=>ladder(back)});}
+  T.quiz({id:'rl-'+r,readAns:false,title:UI.ladName,bg:'city',back,n:5,gen:()=>R.ladder.item(r,wl,sl),again:()=>ladder(back)});}
 addAct('read',{id:'read-ladder',name:UI.ladName,icon:()=>pic('bookS'),run:ladder});
 addAct('stories',{id:'story-new',name:'סִפּוּר חָדָשׁ',icon:()=>pic('bookS'),run:back=>story(back)});
 addAct('write',{id:'write-mix',name:'כּוֹתְבִים מִלִּים וּמִשְׁפָּטִים',icon:()=>T.X.pencil,run:mix});
