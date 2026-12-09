@@ -120,7 +120,7 @@ def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=N
         r = parse_result(text, areas)
         if r:
             tell(f"GAME HEALTH WEEKLY {r['week']}: confirmed {', '.join(r['confirmed']) or 'none'}; dismissed {', '.join(r['dismissed']) or 'none'}. "
-                 f"The full report is in the private drop {drop_name(date)}. A confirmed flag with no neutral issue yet goes to tools/game_health_file.py by the same ids.")
+                 f"The full report is in the private drop {drop_name(date)}. Only a confirmed RED flag with no neutral issue yet goes to tools/game_health_file.py (it files red only); a confirmed yellow one stays on the weekly page.")
         else:
             tell(f"GAME HEALTH WEEKLY {week}: the report in the private drop {drop_name(date)} has no valid ids-only RESULT line (not ids only); the inspector reads the report.")
     return "dropped"

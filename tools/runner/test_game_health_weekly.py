@@ -24,7 +24,7 @@ m = re.search(r"^## Game health weekly.*?$(.*?)(?=^## |\Z)", text, re.S | re.M)
 assert m, "cloud-tasks.md has no section 'Game health weekly'"
 sec = m.group(1)
 for must in ("not a claude.ai scheduled task", "Opus", "effort high", "Sunday 20:30", "game-health-<date>", "private drop", "no github issue", "RESULT: GAME HEALTH",
-             "confirmed:", "dismissed:", "ids only", "never a number", "game_health/page.json", "tools/playlog.py", "Hebrew", "never edit", "Monday 12:00"):
+             "confirmed:", "dismissed:", "ids only", "never a number", "game_health/page.json", "tools/playlog.py", "Hebrew", "never edit", "Monday 12:00", "only a confirmed RED flag", "stays on the weekly page"):
     assert must.lower() in sec.lower(), f"prompt lacks: {must}"
 assert not re.search(r"\b[0-9a-f]{32}\b", sec), "a family id in the prompt"
 print("ok G12 prompt section")
@@ -80,6 +80,7 @@ deferred[0]()
 assert puts and puts[0][0] == "game-health-2026-12-06" and puts[0][1] == REPORT, puts
 assert st["done_slot"] == int(sun) and st["last_drop"] == sun + 120 and st["last_date"] == "2026-12-06", st
 assert len(tells) == 1 and "2026-W49" in tells[0] and "E1/sHome" in tells[0] and "page.json" not in tells[0], tells    # ids only go to the orchestrator
+assert "only a confirmed red flag" in tells[0].lower() and "a confirmed yellow one stays on the weekly page" in tells[0], tells   # #3077 note wording
 assert W.tick(sun + 120 + 60, st, alarm, tells.append) == "gate"
 assert W.tick(sun + 3 * 3600, st, alarm, tells.append, launch=deferred.append, ask=ask, put=put) == "ok" and len(deferred) == 1 and len(puts) == 1, "the slot is done: no second run"
 assert W.tick(mon_noon + 3600, st, alarm, tells.append, ask=ask, put=put) == "ok" and alarms == [], "the report came: no 'silent' alarm"
