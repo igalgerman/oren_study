@@ -5515,7 +5515,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
@@ -5639,8 +5639,24 @@ def spawn_lanes():
     return rc, out
 
 def retire_start():
-    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason."""
-    return spawn_lanes()
+    """#3000: the retired poller's hook: start the replacement; the caller (lanes.serve) logs a failure with its reason.
+    #3144: a failed start (e.g. every poller name taken) is also noted for the SOS with its cause."""
+    rc, out = spawn_lanes()
+    if rc and "name_taken" not in (out or "").lower().replace(" ", "_"):
+        try: import sos; sos.note_start(RUNS, False, f"replacement poller not started: {(out or '').strip()[:160]}")
+        except Exception: pass
+    return rc, out
+
+def hand_over_run(issue):
+    """#3144: a retiring poller hands one post-PASS run over: store the resume step the PR is at (review / fix / merge ...). -> True when the run can be resumed."""
+    n = issue["number"]
+    try:
+        pr = find_pr(n)
+        info = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1] or "{}")) if pr else {}
+        step, red = resume_of(info)
+    except Exception: return False
+    if not step: return False
+    set_resume(n, step, red, info.get("sha", "")); return True
 
 def may_give_back(n, out, terms):
     """#250: drop in-progress after a failed spawn only when no run-<n> is live, never on name_taken (that run is someone else's)."""
@@ -5650,7 +5666,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
     """Local picks: one run-<n> window each. #289: cloud picks go to the ONE poller (queue + the `lanes` window), no run-<n> process."""
     import lanes
     spawn_, terms_, lanes_ = spawn_ or spawn_out, terms_ or live_terminals, lanes_ or spawn_lanes
-    results, cloud = [], [c for c in chosen if wmap[c["number"]] == "remote"]
+    results, cloud, causes = [], [c for c in chosen if wmap[c["number"]] == "remote"], {}
     for c in cloud:
         set_labels(c["number"], add=["in-progress"]); set_where(c["number"], "remote")
         lanes.queue(RUNS, {k: c[k] for k in ("number", "labels", "title", "createdAt") if k in c})
@@ -5660,6 +5676,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         for c in cloud:
             if not ok:
                 lanes.take(RUNS, c["number"]); set_labels(c["number"], remove=["in-progress"])
+            if not ok: causes[c["number"]] = (out or "").strip()[:160]      # #3144: the SOS names the cause (e.g. all poller names taken)
             results.append((c["number"], "started" if ok else "not started (hc run failed)"))
     for c in [c for c in chosen if wmap[c["number"]] != "remote"]:
         n = c["number"]
@@ -5675,7 +5692,7 @@ def start_chosen(chosen, wmap, spawn_=None, terms_=None, lanes_=None):
         cloud_n = {c["number"] for c in cloud}
         for n, r in results:
             if r == "not started (run already live)" or (n in cloud_n and r == "started"): continue
-            sos.note_start(RUNS, r == "started", r)
+            sos.note_start(RUNS, r == "started", f"{r}: {causes[n]}" if causes.get(n) else r)
     except Exception: pass
     return results
 

@@ -219,6 +219,17 @@ rc, out = R.spawn_lanes(); R.pid_alive = _al
 assert rc == 1 and "name_taken" not in out and "all lanes poller names taken" in out, (rc, out)
 for pid in _pids + [2, 3, 4]: (R.RUNS / f"lanes.{pid}.json").unlink(missing_ok=True)
 R.run = _saved[2]; R.USE_HERDR, R.TERM, R.CFG["parent"] = _saved[0], _saved[1], _saved[3]
+import sos as _S
+_rs = Path(tempfile.mkdtemp())                                   # the failed start reaches the SOS with its cause (start_chosen path and retire path)
+for _ in range(3): _S.note_start(_rs, False, "not started (hc run failed): " + out)
+_b = _S.blocker(T0, {}, 0, 0, _S.starts(_rs), None, 0)
+assert _b and "all lanes poller names taken" in _b, _b
+_sv = {k: getattr(R, k) for k in ("set_labels", "set_where", "RUNS")}
+R.set_labels = lambda *a, **k: None; R.set_where = lambda *a: None; R.RUNS = Path(tempfile.mkdtemp())
+for _n in (1, 2, 3): R.start_chosen([{"number": _n}], {_n: "remote"}, spawn_=lambda a: (0, ""), terms_=lambda: [], lanes_=lambda: (rc, out))
+_b = _S.blocker(T0, {}, 0, 0, _S.starts(R.RUNS), None, 0)
+assert _b and "all lanes poller names taken" in _b, _b            # start_chosen keeps the hc answer for the SOS
+for k, v in _sv.items(): setattr(R, k, v)
 print("ok #3144 next free name")
 
 # ---- #3144. a retired poller that only runs post-PASS runs (no lane held) ends, so it frees its window name ----
@@ -228,11 +239,24 @@ def nap3(s):
     c3[0] += s
     if c3[0] == T0 + 10: L.request_restart(runs3, OLD, now=c3[0]); L.queue(runs3, {"number": 22})
     if c3[0] > T0 + 3600: raise SystemExit("retired poller never ended")
-pend3 = []
+pend3, handed = [], []
 L.serve(runs3, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c3[0], sleep=nap3, start=lambda fn: pend3.append(fn),
-        on_retire=lambda: (0, "started"), log=log3.append, post_pass=lambda n: True)
+        on_retire=lambda: (0, "started"), log=log3.append, post_pass=lambda n: True,
+        hand_over=lambda i: handed.append(i["number"]) or True)
 assert c3[0] - T0 <= 10 + L.DRAIN_MAX_S + L.PASS_END_S + 2 * L.STEP_S, c3[0] - T0     # not 30 min
-assert not list(runs3.glob("lanes*.json")) and any("past review PASS" in t for t in log3), (list(runs3.iterdir()), log3)
+assert not list(runs3.glob("lanes*.json")) and any("handed over" in t for t in log3), (list(runs3.iterdir()), log3)
+assert handed == [21] and [i["number"] for i in L.queued(runs3)] == [21, 22], (handed, L.queued(runs3))     # the post-PASS run is re-queued (resume step stored first), no thread just dies
+# a run that cannot be resumed (hand_over False) keeps the poller up
+runs4 = Path(tempfile.mkdtemp(prefix="lanes-pass2-")); c4 = [T0]; L.queue(runs4, {"number": 31})
+def nap4(s):
+    c4[0] += s
+    if c4[0] == T0 + 10: L.request_restart(runs4, OLD, now=c4[0]); L.queue(runs4, {"number": 32})
+    if c4[0] > T0 + 600: raise SystemExit("stop")
+try:
+    L.serve(runs4, lambda i: "RESULT: DONE", lambda n, r: None, pid=OLD, alive=alive, clock=lambda: c4[0], sleep=nap4, start=lambda fn: None,
+            on_retire=lambda: (0, "started"), post_pass=lambda n: True, hand_over=lambda i: False)
+    assert False, "must not end"
+except SystemExit as e: assert str(e) == "stop"
 print("ok #3144 retired post-PASS ends")
 
 # ---- #3007. the parent window is gone (hc get -> not_found): the poller starts without --parent; a live parent is still passed ----
