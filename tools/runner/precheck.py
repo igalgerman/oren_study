@@ -67,6 +67,17 @@ def verdict_text(fails):
     return (f"VERDICT: FIX pre-check (no review was started): {pts}\n"
             "Fix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.")
 
+BOUNCE_FREE = 5     # #3230: pre-check bounces per run that do not count as fix rounds (a pre-check that never passes still ends in the BLOCKED line)
+
+def is_bounce(verdict):
+    """#3230: is `verdict` a pre-check FIX (no review was started)? It is no review, so it never counts as a fix round."""
+    return bool(re.match(r"\s*(?:VERDICT:\s*)?FIX pre-check \(no review was started\)", verdict or ""))
+
+def count_fix(rnd, free, verdict, cap=BOUNCE_FREE):
+    """#3230: pure. The fix round count after one more FIX `verdict`: (rnd, free) -> (rnd', free'). A pre-check bounce is free while fewer than `cap` are used."""
+    if is_bounce(verdict) and free < cap: return rnd, free + 1
+    return rnd + 1, free
+
 def run(pr, issue, cfg=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
     cfg = cfg or {}
