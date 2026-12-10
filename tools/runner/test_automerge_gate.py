@@ -90,18 +90,19 @@ assert got and "אצלך כי: הבודק העצמאי (Opus) דחה" in got[0],
 
 # --- the owner-only areas: the list is code AND a doc; every area names itself in plain words
 for p, en in (("tools/release_stable.py", "stable release"), ("tools/hardware/led.py", "hardware"), ("tools/runner/slack_io.py", "outward sends"), ("tools/runner/three_repos.py", "the three-repos cutover")):
-    assert A.path_area(p)[0] == en and en in approver.needs_owner(F("tools/x.py", p)), p
+    assert A.path_area(p)[0] == en and approver.needs_owner(F("tools/x.py", p)) == "" and approver.AREA_KIND[en] in approver.approver_kinds(F("tools/x.py", p)), p     # #3295: the approver, not the owner
 assert A.path_area("tools/runner/watchdog.py") is None and approver.needs_owner(F("oren2/talents.js")) == ""
 assert R.tier_r_path("tools/runner/slack_bridge.py") and not R.tier_r_path("oren2/talents.js")
 doc = (Path(__file__).resolve().parents[2] / "docs/agents/owner-only-areas.md").read_text(encoding="utf-8")
 for w in ("CLAUDE.md", "secrets", "money", "privacy", "force push", "stable release", "hardware", "outward sends", "three-repos"): assert w in doc, w
 import merge_rules
-for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/kid_name_x.py"), "פרטיות"), (F("tools/release_stable.py"), "גרסה יציבה"), (F("tools/hardware/a.py"), "חומרה"),
-                  (F("tools/runner/owner_push.py"), "שליחה"), (F("tools/runner/three_repos.py"), "מעבר")):
+for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/kid_api_credit.py"), "סודות")):      # #3295: the kept kinds still name themselves
     got = A.plain_he(merge_rules.owner_reason(files)); assert he in got, (files, got)
+for files in (F("tools/kid_name_x.py"), F("tools/release_stable.py"), F("tools/hardware/a.py"), F("tools/runner/owner_push.py"), F("tools/runner/three_repos.py")):      # #3295: moved to the approver
+    assert merge_rules.owner_reason(files) == "" and merge_rules.approver_first_refusal(files), files
 assert "תווית" in A.plain_he("", [{"name": "owner-merge"}])
 # the owner card carries the area
-q = M.question(7, H1, "t", "VERDICT: PASS", "r/x", "סודות, כסף או הפרטיות של הילד")
+q = M.question(7, H1, "t", "VERDICT: PASS", "r/x", "סודות, מפתחות, כניסות או כסף")
 assert "אצלך כי: סודות" in q and "merge-ok PR #7 head " + H1 in q and M.is_merge_ok(q) and "אצלך כי" not in M.question(7, H1, "t", "PASS", "r/x")
 
 # --- dry run: three PR shapes (docs-only with Opus ok, tooling with Sonnet review, a settings change)
