@@ -222,8 +222,8 @@ def _gov_file():
 def gov_stale(gv, now, startable=0):
     """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
     try:
-        if startable and not gv.get("stop") and not gv.get("pace_brake") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once
-        return now - float(gv["at"]) >= 15 * 60 or R.pace_brake_over(gv, now)
+        if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
+        return now - float(gv["at"]) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
 
 def refresh_governor(issues, now=None):
@@ -307,7 +307,7 @@ def check_lanes(ts):
     again = not freed and bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
-    if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
+    if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now) or R.budget_zero.held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
         BO.failed("run-pass", now, tell, reason=pass_reason(last))                                      # #1504: the alarm names why
     else: BO.ok("run-pass", now, tell)
     note_pass_start(key, now)
@@ -2169,7 +2169,7 @@ def ci_gate_tick():
     except Exception as e: log(f"governor log tick failed: {e!r}")
     try:                                                           # #2461: running above allowed (+ extra express lanes in use) for 15 min -> one alarm with the list
         last = [x for x in GL.read(R.RUNS) if x.get("kind") == "tick"][-1]
-        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))), _cig.get("over"), now)
+        txt, _cig["over"] = GL.over_alarm(last["allowed"], last["running"], last.get("running_labels") or [], GL.extra_in_use(last.get("types"), int(R.CFG.get("express_lanes", 0))) + R.budget_zero.extra_running(last["running"], R.budget_zero.held(gv, now)), _cig.get("over"), now)      # #3501: runs already going finish during a budget 0
         if txt: alarm("GOVERNOR-OVER-ALLOWED", "governor", "ALARM (governor): " + txt)
     except IndexError: pass
     except Exception as e: log(f"over-allowed check failed: {e!r}")
@@ -2340,7 +2340,7 @@ def week_fill_tick():
         alarm("WEEK-FILL", "forecast", t)
         import dot_digest; dot_digest.slack_post(R.run, t)      # Slack + Dot, the same path as the idle alarm
     st = WF.load(R.RUNS)
-    WF.tick(now, fc, startable, allowed, st, lambda t: _send_to("orchestrator", t), alarm_out, why=why, log=log)
+    WF.tick(now, fc, startable, allowed, st, lambda t: _send_to("orchestrator", t), alarm_out, why=why, log=log, held=R.budget_zero.held(gv, now))      # #3501: quiet while the week budget holds the workers
     WF.save(st, R.RUNS)
 
 _mission = {"last": 0.0}
@@ -2455,6 +2455,7 @@ def sos_tick(rts, now=None):
     c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
     sf = R.RUNS / "sos.json"
+    c = R.budget_zero.quiet_counts(c, R.budget_zero.held(_gov_file(), now))      # #3501: the workers wait on purpose (week budget): no stall, no SOS
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
     try: st = json.loads(sf.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}

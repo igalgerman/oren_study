@@ -229,6 +229,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         except Exception: rsp = None
         rd = ready(issues, rsp)
         ex = express_extra(issues, nums, express_limit)
+        import budget_zero as _bz; ex = max(ex, _bz.extra_running(len(nums), _bz.held(gv, now)))      # #3501: a budget 0 lets the runs already going finish: no over-cap warning
         try: pz = paused() if paused else ""
         except Exception: pz = ""
         why = factor(gv, rd, True, pz)

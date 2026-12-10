@@ -86,7 +86,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need, "target_pct": gv.get("plan_target", gv.get("c")), "reserve_pct": gv.get("plan_reserve", gv.get("reserve")),    # #2995: auto lanes: the target they aim at (goal - reserve), not the core plan's C
             "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else (gv.get("rates") or {}).get("source") or ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
-            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
+            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun, "zero": (gv.get("budget_zero") or {}).get("text"),      # #3501: why 0 workers and until when
             "running_labels": list(running.get("labels") or []), "types": types, "rule": rule, "why_diff": why_diff, "stop": bool(gv.get("stop"))}}
 
 def change(old, new, rule, now, note=""):
@@ -228,6 +228,7 @@ def status(now, runs=None):
     return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"
             f"  cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + "\n"
             f"  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left; {need_formula(r)}\n"
+            + (f"  0 workers: {r['zero']}\n" if r.get("zero") else "") +
             f"  reason: {r['rule']} ({r['why_diff']})\n" + "\n".join(extras(now, runs)))
 
 def _cfg():
