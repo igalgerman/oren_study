@@ -2824,7 +2824,8 @@ def pr_resume_info(pj):
     since = [c.get("body", "") for c in trust.only(pj.get("comments") or []) if _on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = remote.verdict_from(since)
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0]}
+            "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0],
+            "ci_red": merge_rules.red_checks(pj.get("statusCheckRollup"))}      # #3492: the checks of the head that failed ([] when the rollup was not asked for)
 
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red
@@ -2927,8 +2928,10 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
     for i in issues:
         n, L = i["number"], i["labels"]
         if "in-progress" not in L or "manual" in L or n in live or locked(n) or where(n) != "remote": continue
-        if _resume_file(n, "merge_ok_hold").exists(): continue            # waits for the owner's merge-OK on this head: nothing to restart
         info = lookup(n)
+        if _resume_file(n, "merge_ok_hold").exists():
+            if not (info and info.get("ci_red")): continue                # waits for the owner's merge-OK on this head: nothing to restart (#3492: unless its checks are red)
+            _resume_file(n, "merge_ok_hold").unlink(missing_ok=True)
         if not info or not info.get("pr") or info.get("batch") or info.get("lane") not in (None, n): continue
         step, red = resume_of(info)
         if not step: continue                                              # a PURPLE owner question: never auto-resumed
@@ -3015,6 +3018,7 @@ def held_merge_ok(n, info, gate=None):
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
@@ -4632,7 +4636,7 @@ def resume_lookup(n):
     """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
     pr = find_pr(n)
     if not pr: return None
-    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName")
+    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,statusCheckRollup")    # #3492: statusCheckRollup: a held head whose checks turned red
     try: pj = json.loads(out) if rc == 0 else {}
     except ValueError: return None
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
@@ -4827,6 +4831,13 @@ def mech_update(pr, br, log=None):
         run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
         shutil.rmtree(tmp, ignore_errors=True)
 
+def held_red(pr, log=None):
+    """#3492: the names of the checks of PR `pr`'s current head that failed ([] = none failed or unreadable: it stays held as before)."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
+        return merge_rules.red_checks(json.loads(out).get("statusCheckRollup")) if rc == 0 and (out or "").strip() else []
+    except (ValueError, TypeError, AttributeError): return []
+
 def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
@@ -4843,11 +4854,17 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
     sha = carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
-    try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
-    except MergeOkUpdated as u:                                  # #1252: main merged in / a conflict BEFORE the question
-        if u.rc: return u.rc, u.out                              # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
-        sha = u.new; time.sleep(20)                              # the runner's own merge-main commit is the head to ask about; let GitHub start the run
-        merge_ok_wait(pr, sha, log)
+    try:
+        try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+        except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
+            if u.rc: return u.rc, u.out                          # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
+            sha = u.new; time.sleep(20)                          # the runner's own merge-main commit is the head to ask about; let GitHub start the run
+            merge_ok_wait(pr, sha, log)
+    except MergeOkWaiting:
+        red = held_red(pr, log)                                  # #3492: a held PR whose checks failed is not waiting for an OK: it goes to the fix round, like any red PR
+        if not red: raise
+        disable_auto(pr, log); log_to(log, f"[runner] #3492 #{pr}: waits for the merge-OK but checks failed ({', '.join(red[:5])}): to the fix round")
+        return 6, "CI RED\n" + "\n".join(red)
     why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         log_to(log, guard_wait_line(pr, why, ghcache.reset_wait())); raise GateUnreadable(why)

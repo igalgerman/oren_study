@@ -79,7 +79,8 @@ def snapshot(prs, issue_labels=None, refused=None):
     out = []
     for p in prs:
         info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
-        if R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
+        red = [] if p.get("isDraft") else info.get("ci_red") or []      # #3492: a failed check on the head: listed with or without a PASS, held for an OK or not
+        if not red and R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
         L = _labels(p) | set((issue_labels or {}).get(n, ()))
         if _path_owner(p): L = L | {"owner-merge"}
@@ -87,8 +88,9 @@ def snapshot(prs, issue_labels=None, refused=None):
         needs_test = tester.needs_test(level_of(p, info["review"]))
         k = str(p["number"])
         if p.get("isDraft"): why, who = "draft", "worker"
+        elif red: why, who = "red check: " + ", ".join(red[:3]), "runner (fix run)" + (", not the owner: his OK waits for green" if L & OWNER_ONLY else "")
         elif conflicts.is_dirty(p): why, who = "conflict with main", "worker (resolve run)"
-        elif not green(p): why, who = "red or pending check", "worker (fix) / CI"
+        elif not green(p): why, who = "pending check", "CI"
         elif L & OWNER_ONLY: why, who = "owner merge OK", "owner"
         elif "blocked" in L: why, who = "blocked label", "orchestrator"
         elif needs_test and not passed: why, who = "waits for tester", "tester"
