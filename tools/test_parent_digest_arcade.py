@@ -11,3 +11,15 @@ assert "arc-mole" not in l[1] and l[1] == "לא נתקע היום", l
 ev2 = ev + [{"k": "mleft", "m": "add-0", "why": "back"}]
 assert "add-0" in PD.digest(ev2)[1] and "arc-mole" not in PD.digest(ev2)[1], PD.digest(ev2)
 print("ok: parent digest arcade")
+
+# #3387 a zoomed-out PC session (page larger than screen, pixel ratio under 1) reaches the parent's digest
+import tempfile
+from pathlib import Path as _P
+zev = [{"sid": "z", "i": 1, "t": 1, "k": "ss", "os": "Windows", "plat": "Win32", "scw": 1280, "sch": 720, "vw": 2400, "vh": 1300, "dpr": 0.5},
+       {"sid": "z", "i": 2, "t": 2, "k": "mis", "m": "add-0"}, {"sid": "z", "i": 3, "t": 3, "k": "mdone", "m": "add-0"}]
+_old = (PD.PL.fetch_all, PD.HOME); sent = []
+PD.HOME = _P(tempfile.mkdtemp()); PD.PL.fetch_all = lambda g, a, b: zev
+try: r = PD.run("2026-12-01", get=object(), send=lambda t: sent.append(t) or 1)
+finally: PD.PL.fetch_all, PD.HOME = _old
+assert r == "sent" and sent, r
+print("ok: parent digest counts a zoomed-out PC session")
