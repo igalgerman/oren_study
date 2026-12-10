@@ -96,16 +96,21 @@ assert R.tier_r_path("tools/runner/slack_bridge.py") and not R.tier_r_path("oren
 doc = (Path(__file__).resolve().parents[2] / "docs/agents/owner-only-areas.md").read_text(encoding="utf-8")
 for w in ("CLAUDE.md", "secrets", "money", "privacy", "force push", "stable release", "hardware", "outward sends", "three-repos"): assert w in doc, w
 import merge_rules
-for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/kid_name_x.py"), "פרטיות"), (F("tools/release_stable.py"), "גרסה יציבה"), (F("tools/hardware/a.py"), "חומרה"),
+for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/runner/api_credit.py"), "כסף"), (F("tools/release_stable.py"), "גרסה יציבה"), (F("tools/hardware/a.py"), "חומרה"),
                   (F("tools/runner/owner_push.py"), "שליחה"), (F("tools/runner/three_repos.py"), "מעבר")):
     got = A.plain_he(merge_rules.owner_reason(files)); assert he in got, (files, got)
 assert "תווית" in A.plain_he("", [{"name": "owner-merge"}])
 # the owner card carries the area
-q = M.question(7, H1, "t", "VERDICT: PASS", "r/x", "סודות, כסף או הפרטיות של הילד")
+q = M.question(7, H1, "t", "VERDICT: PASS", "r/x", "סודות או כסף")
 assert "אצלך כי: סודות" in q and "merge-ok PR #7 head " + H1 in q and M.is_merge_ok(q) and "אצלך כי" not in M.question(7, H1, "t", "PASS", "r/x")
 
 # --- dry run: three PR shapes (docs-only with Opus ok, tooling with Sonnet review, a settings change)
 assert D.decide(F("docs/a.md"), [], {}, True) == ("auto", "")
+# #3290: a PR that only touches play-log events / the play-data guard / the privacy scrub is no owner card: Opus review -> auto, else the Opus approver first
+for pl in ("tools/playlog.py", "tools/test_no_playdata_to_github.py", "tools/runner/scrub.py"):
+    assert D.decide(F(pl), [], {}, True) == ("auto", ""), pl
+    assert D.decide(F(pl), [], {}, False) == ("approver-first", ""), pl
+assert D.decide(F("tools/playlog.py", "tools/runner/api_credit.py"), [], {}, True)[0] == "owner"   # money still the owner's
 assert D.decide(F("tools/runner/watchdog.py"), [], {}, False) == ("approver-first", "")
 k, area = D.decide(F("tools/runner/watchdog.py", "CLAUDE.md"), [], {}, True); assert k == "owner" and "חוקי" in area, (k, area)
 assert D.decide(F("oren2/talents.js"), [{"name": "owner-merge"}], {}, True)[0] == "owner"

@@ -17,7 +17,7 @@ verdict and CI ok. It merges only if the approver approves; otherwise it goes ba
 1. CLAUDE.md, settings, permissions (and the approval rules themselves: merge guard, approver, owner questions)
 2. secrets (keys, logins, tokens)
 3. money and paid limits
-4. the kid's privacy and play data
+4. ~~the kid's privacy and play data~~ — no longer an owner reason (owner order, 10 Dec 2026, #3290): a PR touching only play-log events, the play-data guard or the privacy scrub goes to the Opus approver like other Tier R PRs. The rule that play data and the kid's name never go to GitHub, and its CI checks (`tools/test_no_playdata_to_github.py`, `kidname`), are unchanged.
 5. force push or bypassing checks (also irreversible deletes, workflows that touch secrets, permissions or the merge gate)
 6. stable release (`owner_areas.RELEASE`)
 7. hardware (`owner_areas.HARDWARE`)
@@ -25,12 +25,12 @@ verdict and CI ok. It merges only if the approver approves; otherwise it goes ba
 9. the three-repos cutover (`owner_areas.CUTOVER`)
 10. owner scripts: a script the owner runs himself, its registry and its runner (`owner_areas.OWNER_SCRIPTS`, #2837)
 
-Code: areas 1-5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 `tools/runner/owner_areas.py` (path lists, conservative: a false hit means one card).
+Code: areas 1-3 and 5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 `tools/runner/owner_areas.py` (path lists, conservative: a false hit means one card).
 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
 Two cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
-- A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money, privacy) or an area 6-9 file whose patch changes ONLY comments or
+- A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money) or an area 6-9 file whose patch changes ONLY comments or
   blank lines: full-line comments (`#` in `.py .sh .toml .yml .yaml .txt .cfg .ini`, `//` or one single `/* */` in `.js .mjs .cjs .ts`), and a trailing comment
   (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
