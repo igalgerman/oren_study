@@ -6,8 +6,8 @@ import re
 
 KEEP = {                                                  # the KEEP kinds of CLAUDE.md 'Owner load' -> the plain Hebrew reason shown on the card
     "money": "כסף או מגבלת תשלום", "secret": "סוד, מפתח או התחברות", "privacy": "פרטיות הילד",
-    "delete": "מחיקה שאי אפשר להחזיר", "account-click": "לחיצה שרק החשבון שלו יכול לעשות",
-    "merge-system": "אישור מיזוג של מנגנון המערכת", "judgment": "שיפוט שלו (קול, סיפור או מסך)"}
+    "delete": "מחיקה שאי אפשר להחזיר", "account-click": "לחיצה שרק החשבון שלך יכול לעשות",
+    "merge-system": "אישור מיזוג של מנגנון המערכת", "judgment": "שיפוט שלך (קול, סיפור או מסך)"}
 REFUSAL = "not an owner question: the orchestrator decides"
 NO_REASON = "אין סיבה רשומה"
 WHY_LABEL, YOU_LABEL, BLOCKS_LABEL = "למה", "למה אצלך", "חוסם"
