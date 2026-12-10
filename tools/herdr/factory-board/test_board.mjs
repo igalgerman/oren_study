@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S } from './board.js'
+import { layout, STALE_S, visual } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -469,7 +469,7 @@ const mkApp = ({ link = true, board, agents = agentsLive, shared } = {}) => {
   stub('herdr', `export const theme = () => ({ surface: '#101010', foreground: '#eeeeee', muted: '#aaaaaa', dim: '#666666', border: '#333333', hover: '#222222', ansi1: '#ff0001', ansi2: '#00ff02', ansi3: '#ffff03', ansi4: '#0004ff', unknown: '#999999', solid: '#000001', solid_foreground: '#fffffe', done: '#bad001', blocked: '#bad002' })
 export const readTextFile = async () => globalThis.__boardText ?? null
 export const agents = () => globalThis.__agents
-export const watchFolder = (d, f) => { globalThis.__watch = [d, f] }
+export const watchFolder = (d, ...rest) => { if (rest.length) throw new Error('watchFolder(path) takes one argument and returns a promise (herdr.d.ts)'); globalThis.__watch = [d]; return new Promise((res) => { globalThis.__fire = res }) }
 export const setShared = (k, v) => { globalThis.__shared = [k, JSON.parse(JSON.stringify(v))] }
 ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return globalThis.__sharedIn }\n' : ''}`)
   const bfile = path.join(dir, 'board.json')
@@ -482,7 +482,8 @@ ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return gl
 const mount = async (opts) => {
   const dir = mkApp(opts), pending = [], timers = []
   const { default: Cls } = await import(pathToFileURL(path.join(dir, 'main.js')).href + '?' + Math.random())
-  const cx = { timer: { every: (ms, f) => timers.push([ms, f]) }, spawn: (f) => { pending.push(f(cx)) }, notify: () => { cx.n++ }, n: 0 }
+  // the watch loop never ends: spawn does not wait for it
+  const cx = { timer: { every: (ms, f) => timers.push([ms, f]) }, spawn: (f) => { pending.push(Promise.race([f(cx), new Promise(r => setImmediate(r))])) } , notify: () => { cx.n++ }, n: 0 }
   const v = new Cls(); v.init({}, cx)
   await Promise.all(pending); await new Promise(r => setImmediate(r))
   return { v, cx, timers, dir }
@@ -490,7 +491,7 @@ const mount = async (opts) => {
 const texts = (e) => typeof e === 'string' ? [e] : e && e.kids ? e.kids.flatMap(texts) : []
 const find = (e, id) => e && typeof e === 'object' ? (e._id === id ? e : (e.kids || []).map(k => find(k, id)).find(Boolean)) : undefined
 const calls = (e, name) => e && typeof e === 'object' ? [...(e.calls || []).filter(c => c[0] === name), ...(e.kids || []).flatMap(k => calls(k, name))] : []
-const shown = (v) => texts(v.render()).join(' | ')
+const shown = (v) => texts(v.render()).map(visual).join(' | ')   // #3470: the view draws display order; visual() twice gives the logical text back, which the older tests look for
 const anyLink = (e) => e && typeof e === 'object' ? (e.tag === 'link' ? e : (e.kids || []).map(anyLink).find(Boolean)) : undefined
 
 const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8')
@@ -512,20 +513,34 @@ await (async () => {
     assert.ok(find(v.render(), 'fold-agents') && find(v.render(), 'fold-work') && find(v.render(), 'factory-menu'))
   })
   await run('3398 main.js: the board file is read when its folder changes (watchFolder on the folder, 20 s timer is the fallback)', async () => {
-    globalThis.__watch = null
+    globalThis.__watch = null; globalThis.__fire = null
     const { v, cx, timers, dir } = await mount()
     assert.ok(globalThis.__watch, 'watchFolder is called'); assert.equal(globalThis.__watch[0], dir.replaceAll('\\', '/'))   // the folder of the board file
     assert.deepEqual(timers.map(x => x[0]), [20000])
-    globalThis.__boardText = JSON.stringify({ ...full, owner_q: 7 }); const n0 = cx.n
-    globalThis.__watch[1](); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r))
-    assert.ok(cx.n > n0, 'a change redraws'); assert.ok(shown(v).includes('7'))
+    const tick = () => new Promise(r => setImmediate(r))
+    for (let round = 1; round <= 2; round++) {   // a loop: it waits again after every change
+      globalThis.__boardText = JSON.stringify({ ...full, owner_q: 6 + round }); const n0 = cx.n, fire = globalThis.__fire
+      fire(); await tick(); await tick(); await tick()
+      assert.ok(cx.n > n0, 'a change redraws (round ' + round + ')'); assert.ok(shown(v).includes(String(6 + round)))
+      assert.notEqual(globalThis.__fire, fire, 'it called watchFolder again')
+    }
+  })
+  await run('3470 main.js: the panel draws Hebrew in display order and lays out right to left', async () => {
+    const real = Math.floor(Date.now() / 1000)
+    const { v } = await mount({ board: JSON.stringify({ ...full, at: real, input_at: { lanes: real - 10, github: real - 100, usage: real - 20, ci: real - 30 } }) })
+    const L = layout(JSON.parse(globalThis.__boardText), Date.now() / 1000, agentsLive), drawn = texts(v.render())
+    for (const x of [L.header.title, L.tiles[0].label, L.footer.text]) { assert.ok(drawn.includes(visual(x)), 'drawn in display order: ' + x); assert.notEqual(visual(x), x); assert.ok(!drawn.includes(x), 'not drawn in logical order: ' + x) }
+    const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
+    assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(L.header.title)], 'title on the right (last)')
+    const tilesRow = calls(v.render(), 'flex_wrap').length && (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length >= 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.deepEqual(tilesRow.kids.map(k => texts(k)[0]), L.tiles.map(x => visual(x.label)).reverse(), 'tiles start from the right')
   })
   await run('3398 main.js: header says fresh / the age, every tile carries its age as a tooltip, in Hebrew', async () => {
     const real = Math.floor(Date.now() / 1000), at = { lanes: real - 10, github: real - 100, usage: real - 20, ci: real - 30 }   // the view draws with the real clock
     const { v } = await mount({ board: JSON.stringify({ ...full, at: real, input_at: at }) })
     const s = shown(v)
     assert.ok(s.includes('טרי'), s)
-    const tips = calls(v.render(), 'tooltip').map(c => c[1])
+    const tips = calls(v.render(), 'tooltip').map(c => visual(c[1]))   // drawn in display order
     assert.ok(tips.includes('גיל: לפני 2 דקות') && tips.some(x => /^גיל: לפני 1[01] שניות$/.test(x)), tips.join(' | '))   // the clock may tick once
     assert.equal(tips.filter(x => x.startsWith('גיל:')).length, 7, 'one age tooltip per tile')
   })
@@ -797,10 +812,10 @@ t('2786: the credit pace and its estimate are on the first screen and are the on
   const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
   const credit = { lane: 'on', why: '', reviews: 5, spent: 10, grants: [{ usd: 129, left: 129, expires: '2027-01-28 11:30', days_left: 21 }], balance: 99, cap: 229, spent_of_cap: 100, pace }
   const l = L({ ...full, credit }), txt = l.lines.map(x => x.text).join(' ')
-  assert.ok(txt.includes('about $19 is unused when it ends on 29.1') && !txt.includes('$66 left'), txt)
+  assert.equal(txt, 'בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1 (הערכה)'); assert.ok(!/[A-Za-z]/.test(txt.replace(/\$/g, '')), 'the line under the tiles is Hebrew')
   assert.equal(tile(l, 'credit').value, '$66'); assert.equal(tile(l, 'credit').sub, '$2 ליום')
   const f = flat(fold(l, 'credit').body); assert.ok(!f.includes('Balance left') && !f.includes('129'), f)
-  assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text.includes('runs out in about 4.2 days')))
+  assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text === 'בקצב הזה הקרדיט נגמר בעוד כ-4.2 ימים, לפני 29.1 (הערכה)'))
   assert.deepEqual(L(full).lines, [])
 })
 t('2786: ready to start and held are said apart', () => {
@@ -840,6 +855,29 @@ t('2866: Lanes counts only new work against the cap; waiting / testing / other a
   const old = L({ ...full, plan: { allowed: 2, busy: 3, express: 0, warn: false, stop: false } }, [])
   assert.equal(tile(old, 'lanes').value, '3/2', 'an old board file without kinds keeps the old number')
   assert.ok(flat(fold(l, 'usage').body).includes('Lanes: 2 new of 2 allowed + 1 express; apart: 1 waiting, 1 testing, 0 other'), flat(fold(l, 'usage').body))
+})
+t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay readable', () => {
+  assert.equal(visual('שלום'), 'םולש')
+  assert.equal(visual('אין נתונים'), 'םינותנ ןיא')   // word order reversed too (right to left)
+  assert.equal(visual('דורש אותך 12'), '12 ךתוא שרוד')   // a number stays readable and goes to the left end
+  assert.equal(visual('נסגרו / פתוחות'), 'תוחותפ / ורגסנ')
+  assert.equal(visual('3 / 4'), '3 / 4'); assert.equal(visual('$66 ליום'), 'םויל $66')
+  assert.equal(visual('לפני 2 דקות'), 'תוקד 2 ינפל')
+  assert.equal(visual('שלום, GitHub API'), 'GitHub API ,םולש')
+  assert.equal(visual('(בדיקה)'), '(הקידב)')   // brackets mirror
+  // #3470 review: a number joined to a Hebrew prefix keeps its digits in reading order
+  assert.equal(visual('כ-$19'), '$19-כ'); assert.equal(visual('ב-29.1'), '29.1-ב'); assert.equal(visual('כ-4.2'), '4.2-כ'); assert.equal(visual('מ-14:05, לפני'), 'ינפל ,14:05-מ')
+  assert.equal(visual('בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1 (הערכה)'), '(הכרעה) 29.1-ב םויסב םילצונמ אל $19-כ וראשיי הזה בצקב')
+  assert.equal(visual('$66 ו-12%'), '12%-ו $66')
+  assert.equal(visual('hello world'), 'hello world'); assert.equal(visual(''), ''); assert.equal(visual(null), '')
+  assert.equal(visual('שָׁלוֹם'), 'םוֹלשָׁ')   // a vowel mark stays with its letter
+})
+t('3470 the line under the tiles keeps its numbers readable through the view, and visual() is its own inverse on every layout string', async () => {
+  const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
+  const l = L({ ...full, credit: { lane: 'on', why: '', reviews: 5, spent: 10, grants: [], balance: 99, cap: 229, spent_of_cap: 100, pace } })
+  const drawn = visual(l.lines[0].text)
+  assert.ok(drawn.includes('29.1') && drawn.includes('$19') && !drawn.includes('1.92') && !drawn.includes('91$'), drawn)
+  for (const x of [l.lines[0].text, l.header.title, l.footer.text, ...l.tiles.flatMap(x => [x.label, x.value, x.sub, x.trend, x.age])]) assert.equal(visual(visual(x)), x, x)
 })
 console.log(`${n} board tests passed`)
 

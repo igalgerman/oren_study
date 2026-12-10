@@ -5,6 +5,31 @@
 // Tones: need (amber) | run (blue) | done (green) | stuck (red) | quiet (waiting / grey pill) | unknown | plain | mute | dim.
 export const STALE_S = 600
 
+// #3470: herdr's text drawing does no bidi reordering, so the view orders Hebrew for display itself (right-to-left paragraph).
+// Words with Hebrew letters are 'H', words with Latin letters or digits only are 'L' (kept as they are), a neutral word (/ , -> ...) between two L words is L, else H.
+// The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets swapped, a vowel mark stays with its letter).
+const MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<' }
+const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) }
+  return cl.reverse().map((c) => MIRROR[c] || c).join('') }
+// A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
+const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
+export function visual(text) {
+  const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
+  for (const w of String(text == null ? '' : text).split(/\s+/).filter(Boolean)) {
+    if (!/[\u0590-\u05FF]/.test(w)) { items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+    let at = 0, first = true
+    const put = (t, k) => { if (t) { items.push({ t, k, glue: !first }); first = false } }
+    for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
+    put(w.slice(at), 'H')
+  }
+  items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k, b = (items.slice(i + 1).find((x) => x.k !== 'N') || {}).k; it.k = a === 'L' && b === 'L' ? 'L' : 'H' } })
+  const runs = []
+  for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
+  let out = ''
+  for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flipH(r.t) : r.t) }
+  return out
+}
+
 const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
 const seg = (text, tone = 'plain', extra = {}) => ({ text, tone, ...extra })
 const unk = text => seg(text, 'unknown')
@@ -121,8 +146,9 @@ function paceLines(p) {
 }
 // #2967: under the tiles only what no tile says: where the credit pace ends. Workers and credit-left sentences repeated the Lanes and Credit tiles and are gone.
 function summaryLines(b) {
-  const c = b.credit && b.credit.pace
-  return c ? [{ text: paceLines(c)[1].text, tone: 'plain' }] : []
+  const c = b.credit && b.credit.pace   // #3470: in Hebrew
+  const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
+  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)} (הערכה)` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)} (הערכה)`, tone: 'plain' }] : []
 }
 
 // #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
