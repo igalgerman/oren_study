@@ -29,6 +29,11 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
+ /* #866 the silent-PC tick (see conPcSilence): read key, GET or POST, no body */
+ if(p==='/api/console/pc-watch'){
+  if(!(get||post))return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return conPcWatch(env,u);}
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
  if(p==='/api/console/vapid-key'){
   if(!get)return J({error:'method'},405);
@@ -224,12 +229,40 @@ async function conPushNew(env,repo,key,origin){
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const q=await env.DB.prepare('SELECT answered_at FROM questions WHERE repo=? AND key=?').bind(repo,key).first();
   if(!q||q.answered_at!=null)return;
+  await conPushAll(env,origin);
+ }catch(e){}}
+async function conPushAll(env,origin){
+ try{
+  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM push_subs LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
    const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410)await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();
   }catch(e){}}));
  }catch(e){}}
+/* #866 the silent-PC alarm, run from OUTSIDE the PC. The PC pushes its state here at least every 10 min while it works (console_mirror, EVERY_S), so the newest `console_state.at` is its beat.
+   ONE pure function (tested alone with a fake clock): now, last push (ms or null), the newest pc-watch notice {kind:'silent'|'back', at} or null, the limit (ms) -> 'send' | 'back' | 'no'.
+   No state of its own: an episode = a 'silent' notice with no later 'back'. No repeat inside an episode; a PC that restarted and pushes nothing (nobody signed in) is the same as any silence. */
+function conPcSilence(now,last,ev,min){
+ if(last==null)return 'no';
+ if(ev&&ev.kind==='silent')return last>ev.at?'back':'no';
+ return now-last>=min?'send':'no';}
+/* end conPcSilence */
+const CON_PC_SILENT_MS=30*6e4;
+/* the tick: any clock outside the PC may call it (GET or POST, the read key). The notice row is the episode record AND what the console page lists; it is inserted only if no other
+   pc-watch row appeared since this call read the table, so two callers at once give ONE notice (and one push). */
+async function conPcWatch(env,u){
+ const last=await env.DB.prepare("SELECT MAX(at) AS at FROM console_state").first(),lastAt=last&&last.at!=null?Number(last.at):null,now=Date.now();
+ const row=await env.DB.prepare("SELECT id,project,at,repo FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back') ORDER BY id DESC LIMIT 1").first();
+ const act=conPcSilence(now,lastAt,row?{kind:row.project==='pcwatch-silent'?'silent':'back',at:row.at}:null,CON_PC_SILENT_MS);
+ const age=lastAt==null?null:Math.max(0,Math.floor((now-lastAt)/6e4));
+ if(act==='no')return J({action:'no',age_min:age});
+ const repo=((await env.DB.prepare('SELECT repo FROM console_state ORDER BY at DESC LIMIT 1').first())||{}).repo||'unknown/unknown';
+ const text=act==='send'?'המחשב לא שלח כלום כבר 30 דקות — ייתכן שהוא כבוי או שאף אחד לא מחובר אליו':'המחשב חזר ושולח';
+ const r=await env.DB.prepare("INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,NULL WHERE (SELECT COALESCE(MAX(id),0) FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back'))=?").bind(repo,act==='send'?'pcwatch-silent':'pcwatch-back',now,text,row?row.id:0).run();
+ if(!r||!r.meta||!r.meta.changes)return J({action:'no',age_min:age,raced:true});
+ await conPushAll(env,u.origin);
+ return J({action:act,age_min:age});}
 /* #949 the pushed view, checked and cut to the known fields (a link is a github.com address or nothing: the card never renders another scheme) */
 function conTopicsClean(o){
  const arr=(x,n)=>Array.isArray(x)&&x.length<=n,sx=(x,n)=>typeof x==='string'&&x.length<=n;

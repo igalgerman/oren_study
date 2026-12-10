@@ -30,6 +30,17 @@ In a cloud session `gh` has no GraphQL: use the REST API only (`gh api repos/iga
 of igalgerman/oren_study (`git clone https://github.com/igalgerman/oren_study` when the working directory has none) and read
 this file from `main`. If this file is not on main: stop at once.
 
+## PC silence alarm (#866)
+The PC pushes its state to the owner console (D1 `console_state`) at least every 10 min while the factory works, so the newest push time is its beat. The console worker answers
+`GET|POST https://oren-game.pages.dev/api/console/pc-watch` (header `x-console-key` = the console READ key, no body): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
+- `send`: the PC pushed nothing for 30 min -> ONE `pcwatch-silent` notice on the console page and one web push per device (the push has no text; the notice says it). Nothing more inside the episode, however long it lasts.
+- `back`: the PC pushed again after a `send` -> ONE `pcwatch-back` notice and one push. Then it is quiet until the next 30 min silence.
+- `no`: fresh beat, no push ever seen yet, or already told. Never an owner question (#899); it only tells him.
+It does not care WHY the PC is silent: off, asleep, restarted and nobody signed in (9 Dec 2026: a Windows Update restart at 01:29, nobody signed in until 13:16), or a dead watchdog.
+The decision is `conPcSilence` in `tools/console/console_part.js` (one pure function, fake clock in `tools/console/tests/api.test.js`); the episode record is the notice row itself, no new table, no new service.
+Any clock outside the PC can call it; a cloud scheduled task calls it as one step (`curl -s -X POST -H "x-console-key: $CONSOLE_READ_KEY" https://oren-game.pages.dev/api/console/pc-watch`, the key is a network secret of the cloud environment, never printed).
+The AI observer run above does this as its first step; the worst delay between the 30 min silence and the notice is then one observer period.
+
 ## Play log (#715, #1567)
 Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
 `python3 tools/playlog.py day <date>` or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
@@ -40,6 +51,7 @@ You are the AI OBSERVER of the Oren study automatic flow: a read-only auditor. C
 Rules: FLOW.md, ORCHESTRATOR.md, docs/agents/triage-labels.md. Labels: `ready-for-human` = the owner must answer;
 `blocked` + `needs-orchestrator` = the orchestrator handles it; `in-progress` = a lane runs it; `later` = held only when the owner asks (#652).
 Play log (optional): the same "Play log" section applies; one aggregate line at most, never the key.
+First (#866, section 'PC silence alarm'): if `CONSOLE_READ_KEY` is set, run the one `curl` of that section; it tells the owner by itself, post nothing about it. No key = skip.
 Check, with a few REST calls only:
 1. Open issues (`gh api 'repos/igalgerman/oren_study/issues?state=open&per_page=100'`): labels that contradict each other or
    the `Blocked by: #n` lines; in-progress with no runner comment for hours; an owner-lane issue an agent could do.
