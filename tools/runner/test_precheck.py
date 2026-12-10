@@ -108,3 +108,13 @@ import inspect   # the runner's review/fix loop counts rounds with count_fix (th
 _src = inspect.getsource(R)
 assert "precheck.count_fix(" in _src and "for rnd in range(1, FIX_ROUNDS + 2)" not in _src, "the fix loop must not count a pre-check bounce as a round (#3230)"
 print("test_precheck: ok")
+
+# ---- #3269: a nameless failed item is never called `check` (the real job `check` has the build hint) ----
+def ci(*items): return P.check({**GOOD, "statusCheckRollup": list(items)}, 7)
+assert ci({"conclusion": "STARTUP_FAILURE"}) == [], "nameless STARTUP_FAILURE is skipped (the review and merge gate still run)"
+w = ci({"conclusion": "FAILURE", "workflowName": "disarm-stale"})
+assert len(w) == 1 and "CI check failed: disarm-stale" in w[0] and "buildcheck.py" not in w[0], "reported under the workflow name"
+u = ci({"conclusion": "FAILURE"})
+assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
+assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
+assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"
