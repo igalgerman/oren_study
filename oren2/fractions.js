@@ -12,14 +12,14 @@
      FR.says()            every kid sentence (registered with T.addSay for the voice pregen) */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar','line'];
-const INTRO='אוֹתוֹ שֶׁבֶר, בִּשְׁלוֹשָׁה צוּרוֹת!',TITLE='שֶׁבֶר בִּשְׁלוֹשָׁה צוּרוֹת',BTN='בְּדֹק';
+const INTRO='אוֹתוֹ שֶׁבֶר, בְּשָׁלוֹשׁ צוּרוֹת!',TITLE='שֶׁבֶר בְּשָׁלוֹשׁ צוּרוֹת',BTN='בְּדֹק';
 const OF='מִתּוֹךְ',PARTS='חֲלָקִים שָׁוִים',SAME='כַּמָּה חֲלָקִים צְבוּעִים כְּדֵי שֶׁיִּהְיֶה אוֹתוֹ דָּבָר?';
 const ASK='צְבַע אֶת הַחֲלָקִים, וְאַחַר כָּךְ בְּדֹק.';
 const NAMEF={circle:'עִגּוּל',bar:'פַּס',line:'יָשָׁר הַמִּסְפָּרִים'};
-const LOOK='כִּמְעַט! נִסְפֹּר אֶת הַחֲלָקִים וּנְנַסֶּה שׁוּב.',LOOKE='כִּמְעַט! נִסְתַּכֵּל עַל הַתְּמוּנָה שֶׁלְמַעְלָה וּנְנַסֶּה שׁוּב.';
-const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בִּשְׁלוֹשָׁה צוּרוֹת.';
+const LOOK='כִּמְעַט! נִסְפֹּר אֶת הַחֲלָקִים וּנְנַסֶּה שׁוּב.',LOOKE='כִּמְעַט! נִסְתַּכֵּל עַל הַתְּמוּנָה שֶׁלְּמַעְלָה וּנְנַסֶּה שׁוּב.';
+const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צוּרוֹת.';
 const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
-const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וְצַבַּע אֶת הַמִּסְפָּר שֶׁלְמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
+const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
 window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);
 /* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
 const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
@@ -36,7 +36,7 @@ function one(lv,r){
   const d=pick(lv===1?[2,4]:lv===2?[2,3,4]:[3,4,5,6,8],r),n=r(1,d-1);return {n,d,n2:n,d2:d};}
 function gen(l,r){r=r||rand;const lv=clamp(l),out=[],key=x=>x.n+'/'+x.d+'>'+x.n2+'/'+x.d2;
   for(let t=0;t<400&&out.length<N;t++){const s=one(lv,r);if(!out.some(q=>key(q)===key(s)))out.push(s);}
-  for(let k=0;out.length<N;k++)out.push(one(lv,()=>1+k%2));
+  for(let k=0;out.length<N;k++)out.push(one(lv,()=>k%2));
   out.forEach((x,k)=>{x.form=FORMS[k%3];});return out;}
 /* ---- the three pictures: n of the d equal parts are coloured; the number line has d equal steps and the point sits on step n ---- */
 function circle(n,d){const R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Math.sin(a)).toFixed(1);let s='';
