@@ -2104,7 +2104,8 @@ def lane_count_tick():
     heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
                     off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R),
-                    paused=lambda: R.pause_why(R.refusal_state(), time.time()))      # #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
+                    paused=lambda: R.pause_why(R.refusal_state(), time.time()),
+                    open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():

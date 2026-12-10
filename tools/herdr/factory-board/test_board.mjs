@@ -88,7 +88,7 @@ const gameFull = { ...full, running: [{ ...full.running[0], project: 'proj-b' },
   plan: { allowed: 2, busy: 2, stop: false, reason: '2 lanes | rule: behind pace | week 29%', projected: 66 },
   usage: { ...full.usage, read_at_local: '13:51', read_age_min: 74 },
   alarms: [{ name: 'OVERUSE', since: '14:41', age_min: 30 }, { name: 'IDLE', since: '14:00', age_min: 70 }],
-  history: [{ at: now - 1200, at_local: '13:45', running: 1, allowed: 1, prs: 2, week: 27, alarms: 0, merged_today: 4 }, { at: now - 600, at_local: '13:55', running: 2, allowed: 2, prs: 3, week: 28, alarms: 1, merged_today: 5 }, { at: now, at_local: '14:05', running: 2, allowed: 2, prs: 4, week: 29, alarms: 2, merged_today: 6 }] }
+  history: [{ at: now - 1200, at_local: '13:45', running: 1, allowed: 1, can_start: 2, blocked: 0, merges: 4, problem: 0, unknown: 0 }, { at: now - 600, at_local: '13:55', running: 2, allowed: 2, can_start: 1, blocked: 1, merges: 5, problem: 1, unknown: 0 }, { at: now, at_local: '14:05', running: null, allowed: null, can_start: null, blocked: null, merges: null, problem: null, unknown: 1 }] }
 t('1413: game agents are counted under the game project; a second project is its own row; PC agents tied to no issue count on the default row', () => {
   const p = L(gameFull, [{ pane_name: 'desk-1', status: 'idle' }]).projects
   const row = n => p.find(x => x.name === n), meta = r => r.meta.map(m => m.text).join(' | ')
@@ -130,7 +130,8 @@ t('1413: history is closed by default, shows the newest point, and moves back an
   assert.deepEqual([nav(h()).text, nav(h()).back, nav(h()).fwd], ['14:05 (latest)', true, false])
   assert.deepEqual([nav(h({ hist: 1 })).text, nav(h({ hist: 1 })).back, nav(h({ hist: 1 })).fwd], ['13:55 (1 back)', true, true])
   assert.deepEqual([nav(h({ hist: 9 })).text, nav(h({ hist: 9 })).back], ['13:45 (2 back)', false], 'capped at the oldest point')
-  assert.ok(flat(h({ hist: 2 }).body).includes('Week: 27%')); assert.equal(nav(h({ hist: -4 })).text, '14:05 (latest)')
+  assert.ok(flat(h({ hist: 2 }).body).includes('Most workers: 1') && flat(h({ hist: 2 }).body).includes('Merged: 4')); assert.ok(flat(h({ hist: 1 }).body).includes('A problem was open'))
+  assert.ok(flat(h().body).includes('Most workers: no data') && flat(h().body).includes('Blocked: no data'), '#3402: a bucket with no sample says no data'); assert.equal(nav(h({ hist: -4 })).text, '14:05 (latest)')
   assert.ok(flat(fold(L({ ...gameFull, history: [] }), 'history').body).includes('No history yet'))
   assert.ok(flat(fold(L({ ...gameFull, history: undefined }), 'history').body).includes('No history data'))
 })
@@ -195,8 +196,8 @@ t('needs tile: question + alarm count, red only above 0, link only for https; n/
   for (const url of ['http://x/y', 'javascript:alert(1)', '', null, undefined]) assert.equal(h({ owner_qs: [{ text: 'q', window: 'w', url }] }).url, null, String(url))
 })
 t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, credit left + today, CI pass plain / fail red / n/a', () => {
-  const l = L({ ...gameFull, history: [{ week: 10 }, { week: 20 }, { week: 34 }] }), c = { lane: 'on', why: '', spent: 1, balance: 28.7, today_usd: 2.25, grants: [] }
-  assert.deepEqual([tile(l, 'week').value, tile(l, 'week').pct, tile(l, 'week').sub, tile(l, 'week').spark], ['34%', 34, '→ 66%', [10, 20, 34]])
+  const l = L({ ...gameFull, }), c = { lane: 'on', why: '', spent: 1, balance: 28.7, today_usd: 2.25, grants: [] }
+  assert.deepEqual([tile(l, 'week').value, tile(l, 'week').pct, tile(l, 'week').sub, tile(l, 'week').spark], ['34%', 34, '→ 66%', null], '#3402: no week trend line: the board keeps no history points of its own')
   assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['12 / 9', 'merged / open', '↑3 vs yesterday'])
   assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: 5 } }), 'prs').trend, '↓2 vs yesterday')
   assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: null } }), 'prs').trend, '', '#2967: missing history shows no trend')
@@ -207,15 +208,9 @@ t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, cr
   assert.deepEqual([tile(L(), 'ci').value, tile(L(), 'ci').tone, tile(L({ ...full, main_ci: 'fail' }), 'ci').tone, tile(L({ ...full, main_ci: null }), 'ci').value], ['pass', 'plain', 'stuck', 'n/a'])
   assert.equal(tile(L({ ...gameFull, frozen: true }), 'lanes').sub, 'frozen')
 })
-t('2827 Week tile: trend line keeps the newest 6 points, row fits the tile, <2 points = no line', () => {
-  const hist = Array.from({ length: 14 }, (_, i) => ({ week: i * 7 }))
-  const wk = (h, proj = 100) => tile(L({ ...gameFull, plan: { ...gameFull.plan, projected: proj }, history: h }), 'week')
-  assert.deepEqual(wk(hist).spark, [56, 63, 70, 77, 84, 91], 'newest 6, in order')
-  const x = wk(hist), n = x.spark.length
-  assert.equal(x.sub, '→ 100%')
-  const width = x.sub.length * 6.5 + 4 + n * 4 + (n - 1) // text at size 11.5 ~6.5 per char, gap 4, bars 4 wide + gap 1
-  assert.ok(width <= 92 - 2 * 8, `row ${width} must fit 76`)
-  assert.equal(wk([{ week: 5 }]).spark, null); assert.equal(wk([]).spark, null)
+t('2827 / #3402 Week tile: no trend line (its history points were removed; the 24 h strip comes from the journal samples)', () => {
+  const wk = h => tile(L({ ...gameFull, plan: { ...gameFull.plan, projected: 100 }, history: h }), 'week')
+  assert.equal(wk([{ week: 5 }, { week: 9 }]).spark, null); assert.equal(wk([]).spark, null); assert.equal(wk(null).sub, '→ 100%')
 })
 t('1802: tiles hold no sentences: label <= 12 chars, value <= 10, sub <= 25 (#2862)', () => {
   for (const b of [full, gameFull, { ...gameFull, frozen: true, credit: { lane: 'on', balance: 12, today_usd: 1, grants: [] } }]) for (const x of L(b).tiles) {
