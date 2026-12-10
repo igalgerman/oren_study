@@ -17,7 +17,7 @@ iss = [I(1, ["needs-triage"], age_h=3), I(2, ["needs-triage"], age_h=0.2), I(3, 
 assert U.triage_list(iss, NOW) == [1], U.triage_list(iss, NOW)
 
 # stale: a merged PR that says Fixes #n (>24 h ago) closes a plain open issue, never owner/game/in-progress ones
-prs = [{"number": 90, "mergedAt": iso(30), "body": "Fixes igalgerman/oren_study#4\nCloses #5, fixes #6 and Fixes #7"},
+prs = [{"number": 90, "mergedAt": iso(30), "body": "Fixes other/repo#4\nCloses #5, fixes #6 and Fixes #7"},
        {"number": 91, "mergedAt": iso(2), "body": "Fixes #8"}]
 iss = [I(4), I(5, ["owner-order"]), I(6, ["core"]), I(7, ["ready-for-human"]), I(8)]
 got = U.merged_fixes(iss, prs, NOW)
