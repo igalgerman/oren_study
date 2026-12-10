@@ -77,6 +77,16 @@ mp = U.measures(hist, px, NOW); lp = U.line(mp, NOW)
 assert round(mp["control_share"], 1) == 15.0 and "15% of recorded tokens incl. cloud estimate" in lp, (mp, lp)   # 300 / (300+700+1000)
 assert "control share unknown" in U.line(U.measures(hist, [], NOW), NOW)
 
+# #3332: the control share counts every control role of the ROLES data (inspector included) and the line names the window and the roles
+import usage_roles as UR
+st = {"days": {"2026-12-09": {"inspector": {"m": {"tokens": 270, "cache_read": 0, "prompt": 0}}, "orchestrator": {"m": {"tokens": 30, "cache_read": 0, "prompt": 0}},
+                              "worker": {"m": {"tokens": 700, "cache_read": 0, "prompt": 0}}}}}
+mr = U.measures(hist, sess, NOW, roles=st); lr = U.line(mr, NOW)
+assert mr["control_share"] == 30.0 and mr["inspector_share"] == 27.0, mr                   # (270 + 30) / 1000, matches the ROLES tokens
+assert "control share 30%" in lr and "1d" in lr and "inspector" in lr.split("control share")[1].split("|")[0] and "orchestrator" in lr, lr
+assert 'inspector 27%' in lr and abs(UR.week(st)["inspector"]["tokens"] - 270) < 1e-9
+assert U.measures(hist, sess, NOW, roles={"days": {}})["control_share"] == 30.0            # no ROLES data: the hook records as before
+
 # tick: writes the file once a day, sends the line, switch off, never raises, touches no governor file
 runs = Path(RUNS); (runs / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist))
 (runs / "usage_sessions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sess))
