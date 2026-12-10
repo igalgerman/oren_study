@@ -19,17 +19,22 @@ for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/app
 assert A.needs_owner(F("FLOW.md")) == ""
 assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
 assert "approval rules" in A.needs_owner(F("FLOW.md", "CLAUDE.md")) and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
-# secrets / money / privacy (incl. the privacy scrub and the play-data guard) / deletes / unknown -> owner
-for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py", "tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py",
-          "tools/test_no_playdata_to_github.py"):
-    assert "privacy" in A.needs_owner(F(p)), p
+# secrets / money / deletes / unknown -> owner
+for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py"):
+    assert "secrets or money" in A.needs_owner(F(p)), p
+# #3290: the kid's privacy files (play log, scrub, play-data guard) are no owner reason any more: a PR touching only them goes to the Opus approver
+for p in ("tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py", "tools/test_no_playdata_to_github.py", "oren2/kidname.json"):
+    assert A.needs_owner(F(p)) == "", p
+assert A.needs_owner(F("tools/playlog.py", "tools/test_no_playdata_to_github.py")) == ""
+assert A.needs_owner(F("tools/playlog.py", "tools/runner/api_credit.py")), "a mixed PR with a money file still goes to the owner"
+assert "approval rules" in A.needs_owner(F("tools/playlog.py", "CLAUDE.md"))
 assert A.needs_owner([{"path": "tools/x.py", "status": "removed"}]) and A.needs_owner([]) and A.needs_owner(None) and A.needs_owner([{"path": ""}])
 assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
 mv = lambda old, new: [{"path": new, "previous": old, "status": "renamed"}]
 assert "approval rules" in A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py"))
 assert "approval rules" in A.needs_owner(mv("tools/runner/trust.py", "tools/x.py"))
-assert "privacy" in A.needs_owner(mv("tools/runner/scrub.py", "tools/runner/s.py"))
+assert "secrets or money" in A.needs_owner(mv("tools/runner/api_credit.py", "tools/runner/s.py"))
 assert "approval rules" in A.needs_owner(mv(".claude/hooks/guard.py", "tools/g.py"))
 assert A.needs_owner(mv("tools/runner/a.py", "tools/runner/b.py")) == ""
 # the full file list: GitHub rows -> list only when the count matches the PR's changed_files (>100 files, a missing page -> owner)

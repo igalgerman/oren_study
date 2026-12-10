@@ -235,10 +235,6 @@ STATE_FILES = {
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])),
                                  m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
-    "qwin_flags.json": lambda: m("qwin").st_flag("x"),
-    "qwin_nopush.json": lambda: m("qwin").nopush(),
-    "qwin_paged.json": lambda: m("qwin").paged(),
-    "qwin_page_answers.json": lambda: m("qwin").page_answers(NOW, runs=RUNS),
     "remote.json": _remote,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
@@ -305,7 +301,7 @@ GAP = {}         # #2566: every state file has a reader call; a new file with no
 GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
-       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json owner_run_alarm.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 

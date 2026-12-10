@@ -2330,7 +2330,7 @@ NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
 PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"<report>\"` "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
           "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
@@ -2351,7 +2351,7 @@ def report_to_relay(res, comments):
     return ""
 
 def relay_report(n, res, comments=None, send=None):
-    """#784: send the worker's report to the inspector when its cloud session had no hc. Returns True when sent. Never raises."""
+    """#784: send the worker's report to the orchestrator when its cloud session had no hc. Returns True when sent. Never raises."""
     try:
         if HC_MISSING not in (res or ""): return False          # a plain DONE sends nothing (no gh call either)
         if comments is None:
@@ -4497,7 +4497,7 @@ def ask_owner(n, pr, question, flag):
     try:                                                  # #220: into the questions issue -> a question window asks the owner
         import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question)
     except Exception: pass
-    tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - ask the owner in Hebrew (tools/ask), post his answer on the issue")
+    tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
 
 def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
