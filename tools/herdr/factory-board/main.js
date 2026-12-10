@@ -18,6 +18,7 @@ const PANEL_W = 320, PAD = 14;
 const S = (el, ...calls) => { for (const [m, ...a] of calls) if (el && typeof el[m] === "function") el = el[m](...a); return el; };
 const hflex = () => (typeof base.h_flex === "function" ? base.h_flex() : S(div(), ["flex"], ["flex_row"]));
 const vflex = () => (typeof base.v_flex === "function" ? base.v_flex() : S(div(), ["flex"], ["flex_col"]));
+const hrow = () => S(hflex(), ["flex_row_reverse"]);   // #3474: right to left: the first child sits on the right
 const grow = (el) => S(el, ["flex_1"], ["min_w", 0]);
 const BOLD = [["font_bold"], ["font_semibold"]];
 
@@ -96,7 +97,7 @@ export default class FactoryBoard extends View {
     let linkN = 0;
     // a linked row ends in a small arrow, so it looks different from a plain row (#1233 PC check of #1361)
     const linked = (el, url) => (url && Link && typeof Link.new === "function"
-      ? S(Link.new("factory-link-" + ++linkN), ["href", url], ["child", S(hflex(), ["w_full"], ["items_center"], ["gap", 6], ["child", grow(el)], ["child", text("↗", "mute", { size: 12.5 })])])
+      ? S(Link.new("factory-link-" + ++linkN), ["href", url], ["child", S(hrow(), ["w_full"], ["items_center"], ["gap", 6], ["child", grow(el)], ["child", text("↗", "mute", { size: 12.5 })])])
       : el);
 
     // header: title + sections menu button
@@ -124,28 +125,28 @@ export default class FactoryBoard extends View {
       if (x.url && Link && typeof Link.new === "function") return withTip(S(Link.new("factory-answer"), ["href", x.url], ["child", inner]));
       return withTip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner);
     };
-    const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["justify_end"], ["gap", 8], ["children", L.tiles.map(tileEl).reverse()]) : null;
+    const tiles = L.tiles && L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // #2967: the credit pace end, in words, under the tiles; the tile sub and trend are stacked so neither wraps beside the other
     const lines = (L.lines || []).length ? S(vflex(), ["w_full"], ["gap", 3], ["children", L.lines.map((x) => text(x.text, x.tone, { size: 13 }))]) : null;
 
     // running tasks (first screen): '#n title', state pill, link
-    const runRow = (r) => linked(S(hflex(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
+    const runRow = (r) => linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", grow(text(r.text, "plain", { cut: true }))], ["child", pill(r.pill)]), r.url);
     const runNote = L.runNote ? text(L.runNote.text, L.runNote.tone, { size: 13 }) : null;
 
     // project rows
     const project = (p) => {
-      const line1 = S(hflex(), ["items_center"], ["gap", 8], ["child", mark(p.mark)],
-        ["child", S(hflex(), ["items_center"], ["gap", 6], ["flex_1"], ["min_w", 0], ["child", text(p.name, "plain", { bold: true, cut: true })], ...(p.kind && p.kind !== p.name ? [["child", text(p.kind, "mute", { size: 12.5 })]] : []))],
+      const line1 = S(hrow(), ["items_center"], ["gap", 8], ["child", mark(p.mark)],
+        ["child", S(hrow(), ["items_center"], ["gap", 6], ["flex_1"], ["min_w", 0], ["child", text(p.name, "plain", { bold: true, cut: true })], ...(p.kind && p.kind !== p.name ? [["child", text(p.kind, "mute", { size: 12.5 })]] : []))],
         ["child", p.tip ? S(pill(p.pill), ["tooltip", visual(p.tip)]) : pill(p.pill)]);
-      const line2 = S(hflex(), ["flex_wrap"], ["pl", 23], ["gap_x", 12], ["gap_y", 2],
+      const line2 = S(hrow(), ["flex_wrap"], ["pr", 23], ["gap_x", 12], ["gap_y", 2],
         ["children", p.meta.map((m) => text(m.text, m.tone === "plain" ? "mute" : m.tone, { size: 13, bold: m.bold }))]);
       return S(vflex(), ["w_full"], ["py", 8], ["px", 4], ["gap", 4], ["border_b_1"], ["border_color", t.border], ["child", line1], ["child", line2], ["children", (p.rows || []).map(runRow)], ...(p.more ? [["child", text(p.more, "mute", { size: 12.5 })]] : []));
     };
 
     // folds
     const sub = (s, first) => S(div(), ["mt", first ? 2 : 10], ["mb", 4], ["child", text(s.text, "plain", { bold: true })]);
-    const item = (...kids) => S(hflex(), ["items_center"], ["gap", 8], ["p", 5], ...kids.map((k) => ["child", k]));
+    const item = (...kids) => S(hrow(), ["items_center"], ["gap", 8], ["p", 5], ...kids.map((k) => ["child", k]));
     const bodyBlock = (b, first, all) => {
       if (b.kind === "sub") return sub(b, first);
       if (b.kind === "none") return text(b.text, "mute");
@@ -156,7 +157,7 @@ export default class FactoryBoard extends View {
         return linked(row, b.url);
       }
       if (b.kind === "agent") {
-        return linked(S(vflex(), ["p", 5], ["child", S(hflex(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
+        return linked(S(vflex(), ["p", 5], ["child", S(hrow(), ["items_center"], ["gap", 8], ["child", grow(text(b.name, "plain", { bold: true, cut: true }))], ["child", pill(b.pill)])],
           ["child", S(div(), ["pl", 0], ["child", text(b.title || b.nolink ? `${b.where}: ${[b.title, b.nolink].filter(Boolean).join(', ')}` : b.where, "mute", { size: 12.5, cut: true })])]), b.url);
       }
       if (b.kind === "topic") return linked(S(vflex(), ["p", 5], ["child", text(b.title, "plain", { bold: true, cut: true })], ["child", text(b.status, b.tone === "plain" ? "mute" : b.tone, { size: 12.5, cut: false })]), b.url);   // #1362
@@ -187,9 +188,9 @@ export default class FactoryBoard extends View {
       return S(vflex(), ["pb", 12], ["children", out.filter(Boolean)]);
     };
     const fold = (f) => {
-      const line = clickable(S(hflex(), ["w_full"], ["items_center"], ["py", 9], ["px", 4], ["gap", 8], ["border_b_1"], ["border_color", t.border],
+      const line = clickable(S(hrow(), ["w_full"], ["items_center"], ["py", 9], ["px", 4], ["gap", 8], ["border_b_1"], ["border_color", t.border],
         ["child", text(f.title, "plain", { bold: true })],
-        ["child", S(hflex(), ["flex_1"], ["min_w", 0], ["justify_end"], ["truncate"], ["children", f.summary.map((s) => text(s.text, s.tone === "plain" ? "mute" : s.tone, { size: 13 }))])],
+        ["child", S(hrow(), ["flex_1"], ["min_w", 0], ["truncate"], ["children", f.summary.map((s) => (s.text.trim() === "," ? S(text(",", "mute", { size: 13 }), ["ml", 5]) : text(s.text, s.tone === "plain" ? "mute" : s.tone, { size: 13 })))])],   // #3474: source order from the right; the comma keeps its space (visual() trims it)
         ["child", f.open ? icon("chevron-down", "⌄", "dim", 14) : icon("chevron-right", "›", "dim", 14)]), "fold-" + f.id, () => this.toggle(f.id, f.open));
       return S(vflex(), ["w_full"], ["child", line], ...(f.open ? [["child", body(f)]] : []));
     };

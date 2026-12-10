@@ -5,24 +5,49 @@ import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 import json
-import console_now as CN, dashboard as D, runner as R
+import console_now as CN, runner as R
 
 NOW = 1_800_000_000
 CONF = {"url": "https://x.test", "push_key": "pk", "read_key": "rk"}
 
-def issue(n, labels, title=None, body=""):
-    return {"number": n, "title": title or f"משימה {n} " + "x" * 90, "state": "OPEN", "labels": labels, "body": body,
-            "createdAt": "2026-12-01T10:00:00Z", "closedAt": None}
+import tempfile as _tf
+from pathlib import Path
+import sys as _sys
+_sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board"))
+import board as BD, lane_count as LC
 
-def model(n_each=60):
-    iss = []
-    k = 1
-    for labels in (["in-progress", "P1"], ["blocked", "P2"], ["ready-for-agent", "P2"], ["ready-for-human"], ["ready-for-agent", "P3"]):
-        for _ in range(n_each): iss.append(issue(k, labels)); k += 1
-    return D.model(iss, [], [{"ts": NOW - 100, "event": "deploy", "ok": True, "issue": 0}], NOW)
+def mkruns(n_each=1, long_titles=False, finished=True):
+    """A runs folder as the watchdog leaves it (#3397): the GitHub cache, the governor, and the lane line's own working.json written by lane_count.tick (the 10 Dec case:
+    two in-progress issues whose worker is over -> the lane line says 0 working)."""
+    d = Path(_tf.mkdtemp(prefix="cn-runs-"))
+    lab = lambda *ls: [{"name": l} for l in ls]
+    ti = lambda n: f"משימה {n} " + ("x" * 90 if long_titles else "")
+    op, k = [], 1
+    for labels in (["in-progress", "P1"], ["blocked", "P2"], ["ready-for-agent", "P2"], ["ready-for-human"], ["ready-for-agent", "P3"], ["later"]):
+        for _ in range(n_each):
+            body = "Blocked by: #1" if labels[0] == "blocked" else ""
+            op.append({"number": k, "title": ti(k), "body": body, "labels": lab(*labels)}); k += 1
+    (d / "gh_cache.json").write_text(json.dumps({"ts": NOW, "open_complete": True, "open": op, "prs": [], "closed": []}), encoding="utf-8")
+    (d / "governor.json").write_text(json.dumps({"at": NOW, "lanes": 2, "stop": False, "line": "2 lanes | rule: ok"}), encoding="utf-8")
+    if finished:
+        for i in op:
+            if "in-progress" in [l["name"] for l in i["labels"]]:
+                (d / str(i["number"])).mkdir(); (d / str(i["number"]) / "worker1.out").write_text("RESULT: DONE x\n", encoding="utf-8")
+    logs = []
+    LC.tick(NOW, [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in op], d, logs.append, lambda *a: None)
+    (d / "inspector_mod.json").write_text(json.dumps({"at": NOW, "owner_q": 0, "qs": []}), encoding="utf-8")
+    (d / "usage.json").write_text(json.dumps({"at": NOW, "buckets": [{"kind": "seven_day", "pct": 30}]}), encoding="utf-8")
+    (d / "usage_alarms.json").write_text(json.dumps({"at": NOW, "active": [], "sent": {}}), encoding="utf-8")
+    (d / "main_ci.json").write_text(json.dumps({"state": "SUCCESS", "oid": "a", "committedDate": "2026-12-10T10:00:00Z", "at": NOW}), encoding="utf-8")
+    (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 100, "event": "deploy", "ok": True, "issue": 0}) + "\n", encoding="utf-8")
+    return d, logs[0]
+
+def snap(n_each=1, **kw):
+    d, line = mkruns(n_each, **kw)
+    return BD.build(d, NOW), line
 
 # ---- the payload: the shape, and ALWAYS inside 10 KB (even with hundreds of issues and long titles)
-m = model(60)
+m, lane_line = snap(60)
 body = CN.payload("o/x", m, "local 1/3 · cloud 0/2 · rule: ok", frozen=False, mode="fast until 21:00")
 s = body["state"]
 size = len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
@@ -30,21 +55,48 @@ assert size <= CN.MAX_BYTES, size
 assert body["project"] == "now" and body["repo"] == "o/x"
 assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") and s["frozen"] is False
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
-assert s["running"] and all(set(r) >= {"n", "t", "step"} for r in s["running"])
-assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS
+assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
-assert s["counts"]["running"] == 60 and s["counts"]["blocked"] == 60
-big = CN.payload("o/x", model(400), "g" * 1000, frozen=True, mode="m" * 500)
-assert len(json.dumps(big["state"], ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES, "cut to fit"
-assert big["state"]["frozen"] is True and len(big["state"]["governor"]) <= 300 and len(big["state"]["mode"]) <= 60
+assert s["counts"] == {"running": 0, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
+assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
+assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
+big, _ = snap(150, long_titles=True)
+bigp = CN.payload("o/x", big, "g" * 1000, frozen=True, mode="m" * 500)
+assert len(json.dumps(bigp["state"], ensure_ascii=False).encode("utf-8")) <= CN.MAX_BYTES, "cut to fit"
+assert bigp["state"]["frozen"] is True and len(bigp["state"]["governor"]) <= 300 and len(bigp["state"]["mode"]) <= 60
+assert [x["key"] for x in bigp["state"]["tiles"]] == list(BD.TILE_KEYS), "the six tiles are never cut away"
 # #1982 the factory-dot sync is ONE neutral line in the pushed state (cut to 160, '' when there is none)
 dl = CN.payload("o/x", m, "g", frozen=False, mode="", dot_sync="Dot sync: last sync 3 min ago, acked")["state"]["dot_sync"]
 assert dl == "Dot sync: last sync 3 min ago, acked", "dot sync line pushed"
 assert len(CN.payload("o/x", m, "g", False, "", dot_sync="x" * 500)["state"]["dot_sync"]) <= 160 and CN.payload("o/x", m, "g", False, "")["state"]["dot_sync"] == "", "cut, and empty by default"
-empty = CN.payload("o/x", D.model([], [], [], NOW), "", False, "")
-assert empty["state"]["running"] == [] and empty["state"]["deploy"] is None
+empty = CN.payload("o/x", BD.build(Path(_tf.mkdtemp()), NOW), "", False, "")
+assert empty["state"]["running"] == [] and empty["state"]["deploy"] is None and all(x["unknown"] for x in empty["state"]["tiles"] if x["key"] != "workers"), empty["state"]["tiles"]
 
-# ---- push: when something changed, and at least every 10 min
+# ---- #3397: ONE number: the lane line, board.json and the console payload say the same working / allowed / can start (the 10 Dec case: lane line 0, board 2)
+import re as _re
+m1, ln = snap(1)
+lw, la, lr = (int(x) for x in _re.search(r"working (\d+) .*?allowed (\d+).*ready (\d+)", ln).groups())
+bd = json.loads(json.dumps(m1))
+assert (lw, la, lr) == (0, 2, 2), ln
+assert (bd["counts"]["working"], bd["counts"]["allowed"], bd["counts"]["can_start"]) == (lw, la, lr), (ln, bd["counts"])
+assert bd["lanes"]["issues"] == [] and bd["plan"]["busy"] == lw, "board.json lanes and plan.busy follow the lane line"
+cs = CN.payload("o/x", m1, "", False, "")["state"]
+assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lanes"] == f"עובדים {lw} מתוך {la} מותרים, {lr} משימות יכולות להתחיל", cs["lanes"]
+wt = {x["key"]: x for x in cs["tiles"]}
+assert wt["workers"]["value"] == f"{lw} מתוך {la}" and wt["can_start"]["value"] == lr, wt
+assert cs["work"]["parts"]["working"]["n"] == lw and cs["work"]["parts"]["can_start"]["n"] == lr
+# a stale lane line (working.json older than 5 min) sends None for running / ready, never 0 (#3397 review)
+d3, _ = mkruns(1); w3 = json.loads((d3 / "working.json").read_text(encoding="utf-8")); w3["at"] = NOW - 9000; (d3 / "working.json").write_text(json.dumps(w3), encoding="utf-8")
+c3 = CN.payload("o/x", BD.build(d3, NOW), "", False, "")["state"]
+assert c3["counts"]["running"] is None and c3["counts"]["ready"] is None, c3["counts"]
+assert c3["lanes"].startswith("עובדים ? מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
+assert CN.payload("o/x", {}, "", False, "")["state"]["counts"] == {"running": None, "needs_you": None, "blocked": None, "waiting": None, "ready": None}, "no snapshot: every count unknown"
+# a source that is old is 'unknown since <time>' in the payload too, never a number
+d2, _ = mkruns(1); (d2 / "usage.json").write_text(json.dumps({"at": NOW - 9000}), encoding="utf-8")
+wk = {x["key"]: x for x in CN.payload("o/x", BD.build(d2, NOW), "", False, "")["state"]["tiles"]}["week"]
+assert wk["value"] is None and wk["unknown"] and wk["why"].startswith("לא ידוע מאז"), wk
+
+# ---- push (#3397): on a change at most once a minute, and at least every 5 min
 class API:
     def __init__(s): s.calls, s.cmds, s.fail = [], [], set()
     def http(s, method, url, key, body=None):
@@ -71,20 +123,45 @@ class Ctl:
         s.sent.append(a); return 0, "ok"
 
 api, ctl = API(), Ctl()
-mod = lambda: m
+cur = {"b": m1}
 def tick(now, **kw):
-    return CN.tick(now=now, c=CONF, http=api.http, model_fn=mod, gov_fn=lambda: "gov", repo="o/x", ctl=ctl, **kw)
+    return CN.tick(now=now, c=CONF, http=api.http, model_fn=lambda: {"plan": {}}, board_fn=lambda t: cur["b"], gov_fn=lambda: "gov", repo="o/x", ctl=ctl, **kw)
 for f in ("console_now.json",):
     p = os.path.join(TMP, f)
     if os.path.exists(p): os.remove(p)
 assert tick(NOW) is False
 assert api.n("state") == 1 and api.calls[0][2] == "pk" and api.calls[0][0] == "POST"
-assert tick(NOW + 60) is False and api.n("state") == 1, "unchanged and < 10 min: no second push"
+assert tick(NOW + 60) is False and api.n("state") == 1, "unchanged and < 5 min: no second push"
 ctl.frozen = True
 assert tick(NOW + 120) is False and api.n("state") == 2, "frozen flag changed: pushed at once"
-assert tick(NOW + 120 + 601) is False and api.n("state") == 3, "10 min passed: pushed again"
+ctl.frozen = False
+assert tick(NOW + 150) is False and api.n("state") == 2, "changed again 30 s later: not faster than once a minute"
+assert tick(NOW + 190) is False and api.n("state") == 3, "...and pushed as soon as a minute has passed"
+assert tick(NOW + 190 + 299) is False and api.n("state") == 3, "unchanged: nothing before 5 min"
+assert tick(NOW + 190 + 301) is False and api.n("state") == 4, "5 min passed: pushed again even though nothing changed"
+only_time = json.loads(json.dumps(cur["b"]))
+for x in only_time["tiles"]: x["at"] = (x["at"] or NOW) + 55
+cur["b"] = only_time
+assert tick(NOW + 190 + 301 + 60) is False and api.n("state") == 4, "only a source time moved: that is no change"
+cur["b"] = m1
+# a state that changes every minute, for an hour: at most 60 pushes; an unchanged one: 12 (every 5 min)
+def hour(change):
+    global api
+    api = API()
+    pp = os.path.join(TMP, "console_now.json")
+    if os.path.exists(pp): os.remove(pp)
+    for i in range(60):
+        b2 = json.loads(json.dumps(m1)); b2["tiles"][0]["why"] = f"w{i if change else 0}"
+        cur["b"] = b2
+        assert CN.tick(now=NOW + 90000 + i * 60, c=CONF, http=api.http, model_fn=lambda: {"plan": {}}, board_fn=lambda t: cur["b"], gov_fn=lambda: "gov", repo="o/x", ctl=ctl) is False
+    return api.n("state")
+assert hour(True) == 60 and hour(False) == 12, "worst case 60 pushes an hour, quiet 12"
+api, cur["b"] = API(), m1
+pp = os.path.join(TMP, "console_now.json")
+if os.path.exists(pp): os.remove(pp)
+assert tick(NOW + 200000) is False and api.n("state") == 1
 api.fail.add("state")
-assert tick(NOW + 5000) is True, "a failed push is reported to the caller (backoff) and retried"
+assert tick(NOW + 200000 + 400) is True, "a failed push is reported to the caller (backoff) and retried"
 api.fail.discard("state")
 
 # ---- commands: pulled each tick, run once

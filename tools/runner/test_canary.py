@@ -168,11 +168,14 @@ gh, st = GH(), {}
 tick(gh, st, T0, stopped=True)
 assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "governor STOP: no canary"
 gh.p0 = [{"number": 9, "title": "real P0", "labels": [{"name": "P0"}, {"name": "ready-for-agent"}]}]
+C._own_slot = lambda: False          # #3432: only without its own slot a waiting P0 holds the canary back
 tick(gh, st, T0 + 5 * M)
 assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "a P0 waits: no canary"
+assert st["blocked"]["why"] == "P0 #9 waiting", st
 gh.p0 = []
 tick(gh, st, T0 + 10 * M)
-assert gh.writes("gh", "issue", "create") and st["run"]["n"] == 401
+assert gh.writes("gh", "issue", "create") and st["run"]["n"] == 401 and "blocked" not in st
+C._own_slot = lambda: True
 
 # a missed deadline: ONE alarm naming the step (to orchestrator + inspector), NEEDS-ATTENTION on the panel
 gh, st, said[:] = GH(), {}, []
@@ -335,4 +338,19 @@ def _old_run(cmd):
     raise AssertionError(cmd)
 assert _R.find_pr(653, restfake.wrap(_old_run), state="all", fields="number,state", since="2026-11-28T13:03:00Z") is None, "an earlier run's RESULT PR counted as this run's"
 assert _R.find_pr(653, restfake.wrap(_old_run), state="all", fields="number,state", since="2026-11-28T12:00:00Z")["number"] == 801
+
+# #3432: P0 issues waiting for a lane must NOT block the canary: it has its own slot (canary_slot, #910). A real block is recorded in st["blocked"].
+_p0_issues = json.dumps([{"number": 9, "title": "x", "labels": [{"name": "P0"}, {"name": "ready-for-agent"}]}])
+def _gh_p0(cmd): return 0, _p0_issues
+assert C._blocked(_gh_p0, lambda: False, own_slot=True) == "", "own canary slot: a waiting P0 does not block"
+assert C._blocked(_gh_p0, lambda: False, own_slot=False) == "P0 #9 waiting", "no own slot: the old rule"
+assert C._blocked(_gh_p0, lambda: True, own_slot=True) == "governor STOP"
+_st = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
+_opened = []
+C._open = lambda run, st, now, why, log: _opened.append(why) or True
+C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: False, frozen=lambda: False, frozen_s=lambda a, b: 0)
+assert _opened == ["every 6 h"] and not _st.get("blocked"), (_opened, _st.get("blocked"))
+_st2 = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
+C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st2, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: True, frozen=lambda: False, frozen_s=lambda a, b: 0)
+assert _st2["blocked"]["why"] == "governor STOP" and _st2["blocked"]["at"] == T0, _st2.get("blocked")
 print("canary ok")

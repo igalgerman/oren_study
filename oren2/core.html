@@ -1189,8 +1189,8 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   if(save.cz){if(isRs(rsW))save.cz.rs=JSON.parse(JSON.stringify(rsW));else delete save.cz.rs;}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
   if(o.trio&&typeof o.trio==='object'){const a=save.trio=(save.trio&&typeof save.trio==='object')?save.trio:{};if(o.trio.met)a.met=1;if((o.trio.n|0)>(a.n|0))a.n=o.trio.n|0;if(o.trio.day===a.day){a.used=[...new Set([...(a.used||[]),...(o.trio.used||[])])];}}/* #1558 the first meeting is once, on every device */
-  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}
-  if(o.mixIntro)save.mixIntro=1;/* #1565 the Mixer's opening is shown once per family: a device that saw it tells the others (it was never merged, so every device/load showed it again) *//* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
+  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}/* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
+  if(o.mixIntro)save.mixIntro=1;/* #1565 the Mixer's opening is shown once per family: a device that saw it tells the others (it was never merged, so every device/load showed it again) */
   if(window.THINK){if(o.th)save.th=window.THINK.mergeTh(save.th,o.th);if(o.alog)save.alog=window.THINK.mergeLog(save.alog,o.alog);}
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
@@ -1382,7 +1382,7 @@ function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v
    Every event carries the game version (gv). Facts and timestamps only, never raw answers. */
 const EV_ATT=new Set(['q','ans','fi','coach','mdone','mend','mskip','mleft','res']),EV_ONCE=new Set(['mdone','mend','res']);EV.attN=0;EV.att='';EV.endSeen=new Set();EV.fiQ='';
 function track(k,d,force){try{if(kidSave)return;if(EV.att&&EV_ONCE.has(k)){const ek=k+EV.att+JSON.stringify(evSan(d));if(EV.endSeen.has(ek))return;EV.endSeen.add(ek);if(EV.endSeen.size>200)EV.endSeen=new Set([ek]);}if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
-  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k,gv:BUILD});if(EV.att&&EV_ATT.has(k)&&e.att==null)e.att=EV.att;if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;/* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(window.SHOTS)SHOTS.on(e);}catch(x){}}
+  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k,gv:BUILD});if(EV.att&&EV_ATT.has(k)&&e.att==null)e.att=EV.att;if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;/* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(EV.buf.length===(EV.max*2/3|0))setTimeout(()=>evFlush('sync'),0);/* #3249 a burst of more than 200 events in one gap would outrun the 200-per-send tick and be cut at EV.max: at 400 buffered it flushes at once (once per crossing: a failed send is not retried in a loop), the backlog then goes out in a row */if(window.SHOTS)SHOTS.on(e);}catch(x){}}
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};

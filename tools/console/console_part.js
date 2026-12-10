@@ -1,5 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
-   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
+   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door.
+   #866 exception, on purpose: /api/console/pc-watch takes the READ key and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
@@ -29,6 +30,11 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
+ /* #866 the silent-PC tick (see conPcSilence): read key, GET or POST, no body */
+ if(p==='/api/console/pc-watch'){
+  if(!(get||post))return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return conPcWatch(env,u);}
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
  if(p==='/api/console/vapid-key'){
   if(!get)return J({error:'method'},405);
@@ -199,7 +205,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -224,12 +230,40 @@ async function conPushNew(env,repo,key,origin){
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const q=await env.DB.prepare('SELECT answered_at FROM questions WHERE repo=? AND key=?').bind(repo,key).first();
   if(!q||q.answered_at!=null)return;
+  await conPushAll(env,origin);
+ }catch(e){}}
+async function conPushAll(env,origin){
+ try{
+  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM push_subs LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
    const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410)await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();
   }catch(e){}}));
  }catch(e){}}
+/* #866 the silent-PC alarm, run from OUTSIDE the PC. The PC pushes its state here at least every 10 min while it works (console_mirror, EVERY_S), so the newest `console_state.at` is its beat.
+   ONE pure function (tested alone with a fake clock): now, last push (ms or null), the newest pc-watch notice {kind:'silent'|'back', at} or null, the limit (ms) -> 'send' | 'back' | 'no'.
+   No state of its own: an episode = a 'silent' notice with no later 'back'. No repeat inside an episode; a PC that restarted and pushes nothing (nobody signed in) is the same as any silence. */
+function conPcSilence(now,last,ev,limitMs){
+ if(last==null)return 'no';
+ if(ev&&ev.kind==='silent')return last>ev.at?'back':'no';
+ return now-last>=limitMs?'send':'no';}
+/* end conPcSilence */
+const CON_PC_SILENT_MS=30*6e4;
+/* the tick: any clock outside the PC may call it (GET or POST, the read key). The notice row is the episode record AND what the console page lists; it is inserted only if no other
+   pc-watch row appeared since this call read the table, so two callers at once give ONE notice (and one push). */
+async function conPcWatch(env,u){
+ const last=await env.DB.prepare('SELECT MAX(at) AS at,(SELECT repo FROM console_state ORDER BY at DESC LIMIT 1) AS repo FROM console_state').first(),lastAt=last&&last.at!=null?Number(last.at):null,now=Date.now();
+ const row=await env.DB.prepare("SELECT id,project,at,repo FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back') ORDER BY id DESC LIMIT 1").first();
+ const act=conPcSilence(now,lastAt,row?{kind:row.project==='pcwatch-silent'?'silent':'back',at:row.at}:null,CON_PC_SILENT_MS);
+ const age=lastAt==null?null:Math.max(0,Math.floor((now-lastAt)/6e4));
+ if(act==='no')return J({action:'no',age_min:age});
+ const repo=(last&&last.repo)||'unknown/unknown';
+ const text=act==='send'?'המחשב לא שלח כלום כבר 30 דקות — ייתכן שהוא כבוי או שאף אחד לא מחובר אליו':'המחשב חזר ושולח';
+ const r=await env.DB.prepare("INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,NULL WHERE (SELECT COALESCE(MAX(id),0) FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back'))=?").bind(repo,act==='send'?'pcwatch-silent':'pcwatch-back',now,text,row?row.id:0).run();
+ if(!r||!r.meta||!r.meta.changes)return J({action:'no',age_min:age,raced:true});
+ await conPushAll(env,u.origin);
+ return J({action:act,age_min:age});}
 /* #949 the pushed view, checked and cut to the known fields (a link is a github.com address or nothing: the card never renders another scheme) */
 function conTopicsClean(o){
  const arr=(x,n)=>Array.isArray(x)&&x.length<=n,sx=(x,n)=>typeof x==='string'&&x.length<=n;
@@ -511,11 +545,19 @@ function conNowClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
  if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean')return null;
  const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
- const c=o.counts||{};for(const k of ['running','needs_you','blocked','waiting','ready']){const v=c[k]==null?0:c[k];if(!nn(v))return null;out.counts[k]=v;}
+ const c=o.counts||{};for(const k of ['running','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
  if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
  out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min}));
- out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t}));
+ out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):''}));
+ /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
+ if(o.tiles!=null){if(!Array.isArray(o.tiles)||o.tiles.length>6)return null;out.tiles=[];
+  for(const x of o.tiles){if(!x||!/^(needs_you|workers|can_start|done_today|health|week)$/.test(x.key)||!sx(x.why,200)||typeof x.unknown!=='boolean'||!(x.value==null||(Number.isInteger(x.value)&&x.value>=0&&x.value<=1e6)||sx(x.value,20))||!(x.at==null||(Number.isInteger(x.at)&&x.at>=0&&x.at<=4e9)))return null;
+   if(x.unknown!==(x.value==null))return null;/* never a number for an unknown tile */
+   out.tiles.push({key:x.key,value:x.value==null?null:x.value,why:x.why,unknown:x.unknown,at:x.at==null?null:Math.floor(x.at)});}}
+ if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
+  out.work={total:w.total==null?null:w.total,parts:{}};
+  for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
  out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-'}));
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
@@ -561,6 +603,10 @@ function conJournalClean(o){conJWhy='';
    if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return conJW('items.fields');
    li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
   out.items={at:it.at==null?null:it.at,list:li};}
+ /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag], null = no data. Optional (an older push has none). */
+ for(const [k,max] of [['day',96],['week',168]]){const a=o[k];if(a==null)continue;
+  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&b.length===7&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)))return conJW('buckets.'+k);
+  out[k]=a.map(b=>b.slice());}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

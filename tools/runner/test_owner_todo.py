@@ -50,6 +50,12 @@ assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("rule ... `to
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx(mh("old rule"))) is False
 assert T.run_check("main-has:CLAUDE.md=approver.py", "o/a", ctx()) is None                      # unreadable = stays open
 assert T.run_check("main-has:CLAUDE.md=", "o/a", ctx(mh("x"))) is False
+# #3295: the CLAUDE.md owner script has its owner to-do item (script step + main-has done check)
+import json as _json
+_seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "owner_todo_seed.json"), encoding="utf-8"))}
+_i = _seed["claude-md-owner-merge-3295"]
+assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
+assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)

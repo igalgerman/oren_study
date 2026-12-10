@@ -8,8 +8,8 @@ from pathlib import Path
 
 STALE_S = 600            # a source older than 10 min is unknown
 LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
-HIST_EVERY_S = 600       # #1413: one history point at most every 10 min, the last HIST_MAX are kept (8 h)
-HIST_MAX = 48
+STRIP_STEP_S = 900       # #3402: the 24 h strip = the journal's samples in 15-min buckets (96); the board keeps no history points of its own
+STRIP_SPAN_S = 86400
 MOVING_RED_S = 1200      # last merge older than 20 min while PRs are ready -> red
 RUNNER_CAN_MERGE = ("review", "ci", "merging")   # a PR in any other state (draft, blocked, ci-red, conflict, owner) is not ready for the runner
 # #2786: work the runner merged or ended leaves Running now and Agents within LEAVE_S: one board write between watchdog steps (60 s + the longest step) + one panel read (60 s).
@@ -207,7 +207,15 @@ def _plan(runs, now, lanes, gh=None, running=None):
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
             "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
-            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "rule": _gov_rule(g), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+
+def _gov_rule(g):
+    """#3397: the governor's rule name: lane_rule (the step that moved the count), else rule, else the 'rule: X' part of its decision line; '' when none."""
+    if g.get("stop"): return "stop"
+    r = g.get("lane_rule") or g.get("rule")
+    if r: return str(r)
+    m = re.search(r"rule:\s*([^|]+)", str(g.get("line") or ""))
+    return m.group(1).strip() if m else ""
 
 def _pass(runs):
     """#2276: .runs/pass.json (the runner pass: ready count, why nothing started) -> {at, ready, idle_cause}; None = missing. The age is the `at` inside, said by the reader."""
@@ -695,6 +703,188 @@ def _topics(runs, now, projects, moving, base):
         return BT.build(runs, now, BT.load_config(), projects, moving, base)
     except Exception: return None
 
+# ---------- #3397: ONE snapshot: the counts, the work breakdown and the six tiles. board.json, the panel and the console all read this build() ----------
+LANE_LINE_FRESH_S = 300   # = lane_count.WORKING_MAX_AGE_S: the lane line writes working.json every minute
+TILE_KEYS = ("needs_you", "workers", "can_start", "done_today", "health", "week")
+PARTS = ("working", "can_start", "waits_for_you", "blocked", "parked")
+ITEMS_MAX, REASONS_MAX = 10, 4
+
+def _lane_line(runs, now):
+    """#3397: the lane line's own record (lane_count.tick -> working.json: the working lanes and the can-start list it counted). -> ("ok", record), ("stale", last time or None)
+    when it is unknown or older than LANE_LINE_FRESH_S, or ("none", None) when the file does not exist (a test, or a runner that never ran): then the board counts by the same rule itself."""
+    r = _raw(runs, "working.json")
+    if r is None: return "none", None
+    at = r.get("at") if isinstance(r.get("at"), (int, float)) and not isinstance(r.get("at"), bool) else None
+    if r.get("unknown") or at is None or now - at > LANE_LINE_FRESH_S: return "stale", at
+    return "ok", r
+
+def _last_at(runs, name, key="at"):
+    """The time a local source was last written, however old (for 'unknown since <time>'); None when there is no file."""
+    d = _raw(runs, name)
+    at = (d or {}).get(key)
+    if isinstance(at, (int, float)) and not isinstance(at, bool): return at
+    try: return (Path(runs) / name).stat().st_mtime
+    except OSError: return None
+
+def _blockers(body):
+    """Issue numbers in 'Blocked by: #1, #2' lines (the runner's own rule, runner.blockers)."""
+    out = []
+    for line in (body or "").splitlines():
+        if line.lstrip(" \t-*>").lower().startswith("blocked by"): out += [int(x) for x in re.findall(r"#(\d+)", line)]
+    return out
+
+def _batch_of(op):
+    """member number -> number of its batch: an open 'Batch:' issue that is ready or in progress lists its members as #n (parked.batch_map's rule)."""
+    out = {}
+    for i in sorted(op, key=lambda i: i.get("number") or 0):
+        if str(i.get("title") or "").startswith("Batch:") and _names(i) & {"ready-for-agent", "in-progress"}:
+            for m in re.findall(r"#(\d+)", i.get("body") or ""):
+                if int(m) != i.get("number"): out[int(m)] = i["number"]
+    return out
+
+def _work(gh, working, ready, held):
+    """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
+    working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
+    issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
+    None when the open list is not complete (unknown, never a partial sum). -> (breakdown, part_of): part_of maps EVERY open issue to its part, built before the
+    ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items)."""
+    if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, {}
+    op = [i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)]
+    by = {i["number"]: i for i in op}; batch = _batch_of(op); held = held or {}
+    parts = {k: [] for k in PARTS}
+    title = lambda n: str(by[n].get("title") or "")[:70]
+    for i in sorted(op, key=lambda i: i["number"]):
+        n, L = i["number"], _names(i)
+        open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n]
+        if n in working: k, why = "working", "סוכן עובד עליה"
+        elif "ready-for-human" in L: k, why = "waits_for_you", "מחכה להחלטה שלך"
+        elif n in set(held.get("owner") or []): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
+        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
+        elif open_blk or "blocked" in L:
+            k = "blocked"
+            why = "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in open_blk[:2]) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
+        elif "manual" in L: k, why = "parked", "עבודה ידנית"
+        elif "later" in L: k, why = "parked", "נדחתה בכוונה (later)"
+        elif n in set(held.get("core") or []): k, why = "parked", "מעוכבת: מכסת הליבה מלאה"
+        elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה כרגע"
+        elif "in-progress" in L: k, why = "parked", "הריצה שלה נגמרה, מחכה למיזוג"
+        else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
+        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i)})
+    out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
+    for k, items in parts.items():
+        cnt = {}
+        for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
+        out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
+    return {"total": len(op), "parts": out}, part_of
+
+def _why_no_worker(runs, now, plan, counts, work):
+    """#3397: the ONE call site of 'why no more workers' (#3373 writes the real reason and replaces the body of this function). Today: the runner pass's idle cause."""
+    w, a = counts.get("working"), counts.get("allowed")
+    if w is not None and a is not None and w >= a: return "אין עוד: כל הנתיבים המותרים תפוסים."
+    if counts.get("can_start") == 0: return "אין עוד: אין משימה מוכנה להתחלה."
+    p = _pass(runs)
+    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
+    return "למה אין עוד: הסיבה עדיין לא ידועה."
+
+RULE_HE = (("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
+           ("owner override", "הגדרה ידנית של הבעלים"), ("governor rule", "כלל זמני של המווסת"), ("night floor", "לילה, מעל תקציב השבוע"), ("floor", "מינימום לעבודה מוכנה"),
+           ("stop", "המווסת עצר עבודה חדשה"), ("efficiency", "עצירת יעילות"), ("ready/5h cap", "תקרת 5 השעות"), ("week pace", "לפי תקציב השבוע"),
+           ("auto lanes", "מספר הנתיבים האוטומטי"), ("measured cost", "לפי העלות שנמדדה"))
+
+def _rule_he(rule):
+    """#3397: the governor's rule (English, governor.json) -> a short Hebrew phrase for the workers tile; never the English line itself.
+    Only the step name counts: the text before the first ':' (a core rule has none, so it is the whole rule). The text after it carries earlier steps' words."""
+    r = str(rule or "").split(":", 1)[0].strip().lower()
+    if not r: return "סיבת המווסת לא רשומה"
+    return next((he for key, he in RULE_HE if r.startswith(key)), "כלל של מווסת הנתיבים")
+
+def _age_text(s):
+    s = max(0, int(s))
+    return f"{round(s / 60)} דקות" if s < 5400 else f"{round(s / 3600)} שעות"
+
+def _unknown(key, label, last):
+    why = f"לא ידוע מאז {_hhmm(last)}: אין נתון עדכני מ{label}" if last else f"לא ידוע: עוד אין נתון מ{label}"
+    return {"key": key, "value": None, "why": why, "at": None if last is None else int(last), "at_local": None if last is None else _hhmm(last), "unknown": True}
+
+def _known(key, value, why, at):
+    return {"key": key, "value": value, "why": why, "at": int(at), "at_local": _hhmm(at), "unknown": False}
+
+def _deploys(runs):
+    return [e for e in _jsonl(Path(runs) / "stats.jsonl") if e.get("event") == "deploy" and isinstance(e.get("ts"), (int, float))]
+
+def _fix_issue(gh, run, part_of):
+    """The open issue that fixes a red main CI: its title names the failed check, or says main CI is red. -> 'fix issue #n (<its state>)' or 'no fix issue open'."""
+    if not gh or not gh.get("open_complete"): return "לא ידוע אם יש משימת תיקון פתוחה"
+    state = {"working": "בעבודה", "can_start": "יכולה להתחיל", "waits_for_you": "מחכה לך", "blocked": "חסומה", "parked": "מושהית"}
+    for i in sorted((i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)), key=lambda i: i["number"]):
+        t = str(i.get("title") or "")
+        if (run and run.lower() in t.lower()) or re.search(r"main\s+ci|ci\s+is\s+red|ci\s+red", t, re.I):
+            return f"משימת תיקון #{i['number']} ({state.get(part_of.get(i['number']), 'מצב לא ידוע')})"
+    return "אין משימת תיקון פתוחה"
+
+def _tiles(runs, now, c):
+    """#3397: the six tiles, same order and meaning on the panel and the console. Each is value + why (one plain sentence) + source time (`at`).
+    A missing or old source gives value None and 'unknown since <time>', never a number. `c` = the facts build() already read."""
+    out = []
+    part_of = c.get("part_of") or {}
+    # 1 needs you
+    d = (c["insp"].get("data") or c["insp"]) if c["insp"] is not None else None
+    oq = d.get("owner_q") if d else None
+    if not isinstance(oq, int) or isinstance(oq, bool): out.append(_unknown("needs_you", "קובץ המפקח", _last_at(runs, "inspector_mod.json")))
+    else:
+        qs = [q for q in (d.get("qs") or []) if isinstance(q, dict)]
+        merge = sum(str(q.get("text") or "").lstrip().startswith(MERGE_OK) for q in qs)
+        at0 = _epoch(str(qs[0].get("at") or "")) if qs else None
+        why = "שום דבר לא מחכה לך" if not oq else f"{oq} פתוחים: {merge} אישורי מיזוג, {len(qs) - merge} שאלות" + (f" (הסוגים לפי {len(qs)} הראשונים)" if oq > len(qs) else "") + \
+              (f"; הוותיק מחכה {_age_text(now - at0)}" if at0 else "; לא ידוע כמה זמן הוותיק מחכה")
+        out.append(_known("needs_you", oq, why, c["insp"]["at"]))
+    # 2 workers
+    cn = c["counts"]
+    if cn["working"] is None or cn["allowed"] is None:
+        out.append(_unknown("workers", "קובץ מגבלת הנתיבים" if cn["allowed"] is None else "שורת הנתיבים", _last_at(runs, "governor.json") if cn["allowed"] is None else c["at_working"]))
+    else:
+        reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
+        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
+    # 3 can start
+    if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
+    else:
+        p = (c["work"] or {}).get("parts")
+        out.append(_known("can_start", cn["can_start"], f"{cn['can_start']} מוכנות עכשיו; " + (f"{p['blocked']['n']} חסומות, {p['waits_for_you']['n']} מחכות לך" if p else "ספירת החסומות והממתינות לא ידועה"), c["at_ready"]))
+    # 4 done today
+    mt = (c["today"] or {}).get("merged")
+    if mt is None: out.append(_unknown("done_today", "קריאת GitHub", c["gh_last"]))
+    else:
+        last = None if (c["merged"] or {}).get("last_age_s") is None else now - c["merged"]["last_age_s"]
+        dep = c["dep"]
+        live = "לא ידוע אם זה באוויר" if dep is None else f"באוויר מאז הפריסה ב-{_hhmm(dep['ts'])}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
+               f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_hhmm(dep['ts'])} ישנה מהמיזוג האחרון)"
+        out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
+    # 5 health
+    ci, alarms = c["ci_state"], c["alarms"]
+    if c["ci"] is None or ci is None or alarms is None:
+        out.append(_unknown("health", "קובץ ה-CI הראשי או קובץ ההתראות", min([t for t in (c["at_ci"], c["at_alarms"]) if t is not None], default=None)))
+    else:
+        names = [a["name"] for a in alarms]
+        n = len(names) + (ci == "fail")
+        if not n: why = "ה-CI הראשי עובר, אין התראות" if ci == "pass" else "בדיקות ה-CI הראשי רצות, אין התראות"
+        else:
+            parts = []
+            if ci == "fail":
+                since = _epoch(str(c["ci"].get("committedDate") or "")) or c["ci"].get("at")
+                parts.append(f"ה-CI הראשי אדום: {c['ci'].get('run') or 'בדיקה'} מאז {_hhmm(since)}; {_fix_issue(c['gh'], c['ci'].get('run'), part_of)}")
+            if names: parts.append("התראות: " + ", ".join(names[:3]) + (f" ועוד {len(names) - 3}" if len(names) > 3 else ""))
+            why = "; ".join(parts)
+        out.append(_known("health", n or "תקין", why, min(c["at_ci"], c["at_alarms"])))
+    # 6 week
+    u = c["usage"]
+    if u is None or not isinstance(u.get("week"), (int, float)): out.append(_unknown("week", "קובץ השימוש", _last_at(runs, "usage.json")))
+    else:
+        pr = (c["plan"] or {}).get("projected")
+        why = "הקצב לא ידוע" if pr is None else f"בקצב (צפי {pr}% באיפוס)" if pr <= 100 else f"מעל הקצב (צפי {pr}% באיפוס)"
+        out.append(_known("week", round(u["week"]), why, c["at_usage"]))
+    return out
+
 def build(runs, now=None, alive=None, windows=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
@@ -742,12 +932,15 @@ def build(runs, now=None, alive=None, windows=None):
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
     done = _finished(runs, now)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
+    ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
+    if ll_mode == "ok": lanes = {"issues": sorted(n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool))}
     gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
     alarms = _alarms(runs, now)
+    alarm_src = alarms    # #3397: None = the alarm file is unknown (the health tile says so); the alarms added below are facts of this build
     plan = _plan(runs, now, lanes, gh, running)
     if plan and plan.get("kinds") and plan["kinds"]["new"] > plan["allowed"] + plan["express"]:   # #2645: over the cap = ONE alarm with the reason; #2866: only new work counts against the cap
         alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
@@ -757,6 +950,25 @@ def build(runs, now=None, alive=None, windows=None):
     unused = ((credit or {}).get("pace") or {}).get("unused")
     if isinstance(unused, (int, float)) and unused >= CREDIT_UNUSED_USD:   # #2866: unused credit is an alarm with a named action (board.js ALARMS), never only a pace line
         alarms = (alarms or []) + [{"name": "CREDIT UNUSED", "since": None, "age_min": None, "why": f"about ${round(unused)} unused when the credit ends at this pace"}]
+    # ---- #3397: the one snapshot: counts (working / allowed / can start), the work breakdown, the six tiles
+    q = _src(runs, "queue.json", now, "at")
+    q_order = [n for n in q["order"] if isinstance(n, int)] if q is not None and isinstance(q.get("order"), list) else None
+    ready_set = set(n for n in ll.get("ready_nums") or [] if isinstance(n, int)) if ll_mode == "ok" and isinstance(ll.get("ready_nums"), list) else None
+    if ready_set is not None: can_start, at_ready = len(ready_set), ll["at"]
+    elif q_order is not None: ready_set, can_start, at_ready = set(q_order), len(q_order), _last_at(runs, "queue.json")
+    else: can_start, at_ready = None, None
+    working_n = None if ll_mode == "stale" or lanes is None else len(lanes["issues"])
+    at_working = ll["at"] if ll_mode == "ok" else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
+    at_gov = _last_at(runs, "governor.json")
+    counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
+    today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
+    dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
+    tiles = _tiles(runs, now, {"part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+                               "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
+                               "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
+                               "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "at_ci": _last_at(runs, "main_ci.json"),
+                               "alarms": None if alarm_src is None else alarms, "at_alarms": _last_at(runs, "usage_alarms.json"), "usage": u, "at_usage": _last_at(runs, "usage.json")})
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
@@ -776,22 +988,24 @@ def build(runs, now=None, alive=None, windows=None):
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
             "projects": proj_rows,
-            "today": _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh)),
+            "today": today,
+            "counts": counts, "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
 
-def _history(out, b):
-    """#1413: the kept history points of the last board.json plus this one when the last is HIST_EVERY_S old; small facts only, no play data."""
-    try: h = json.loads(Path(out).read_text(encoding="utf-8")).get("history") or []
-    except Exception: h = []
-    h = [x for x in h if isinstance(x, dict) and isinstance(x.get("at"), (int, float))]
-    if not h or b["at"] - h[-1]["at"] >= HIST_EVERY_S:
-        pl = b.get("plan") or {}
-        h.append({"at": b["at"], "at_local": b["at_local"], "running": None if b["running"] is None else len(b["running"]), "allowed": pl.get("allowed"),
-                  "prs": b.get("open_prs"), "week": (b["usage"] or {}).get("week"), "alarms": None if b["alarms"] is None else len(b["alarms"]),
-                  "merged_today": ((b["today"] or {}).get("merged") or [None])[0]})
-    b["history"] = h[-HIST_MAX:]
+def _strip(runs, b):
+    """#3402: b["history"] = the 24 h strip, drawn from the journal's `sample` events (journal_events.buckets, one per 5 min since #3402): 96 buckets of 15 min, oldest first. A point = {at (bucket start),
+    at_local, running (most workers), allowed, can_start, blocked, merges, problem (0|1|None), unknown (0|1)}; a bucket with no sample is all None with unknown 1 (PC off = no data, never filled in).
+    The board writes no history points of its own. Unreadable journal = None (the board says 'no history data')."""
+    try:
+        p = str(Path(__file__).resolve().parents[2] / "runner")
+        if p not in sys.path: sys.path.insert(0, p)
+        import journal_events as JE
+        now = b["at"]; bk = JE.buckets(runs, now, STRIP_SPAN_S, STRIP_STEP_S); first = (int(now) // STRIP_STEP_S - len(bk) + 1) * STRIP_STEP_S
+        b["history"] = [{"at": first + i * STRIP_STEP_S, "at_local": _hhmm(first + i * STRIP_STEP_S), "running": x[0], "allowed": x[1], "can_start": x[2], "blocked": x[3],
+                         "merges": x[4], "problem": x[5], "unknown": x[6]} for i, x in enumerate(bk)]
+    except Exception: b["history"] = None
     return b
 
 NAMES_ALARM_S = 30 * 60   # #2413: a title missing from the cached snapshot this long raises an alarm
@@ -831,7 +1045,7 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
     b = build(runs, now, alive, windows)
-    body = json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False)
+    body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
         pd = out.parent / PANEL_DIR; pd.mkdir(exist_ok=True); ptmp = pd / "board.tmp"

@@ -7,10 +7,9 @@ export const STALE_S = 600
 
 // #3470: herdr's text drawing does no bidi reordering, so the view orders Hebrew for display itself (right-to-left paragraph).
 // Words with Hebrew letters are 'H', words with Latin letters or digits only are 'L' (kept as they are), a neutral word (/ , -> ...) between two L words is L, else H.
-// The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets swapped, a vowel mark stays with its letter).
-const MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<' }
+// The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets left as they are: herdr mirrors them, #3474; a vowel mark stays with its letter).
 const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) }
-  return cl.reverse().map((c) => MIRROR[c] || c).join('') }
+  return cl.reverse().join('') }   // #3474: brackets are NOT swapped: herdr already mirrors them in right-to-left text
 // A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
 const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 export function visual(text) {
@@ -140,7 +139,7 @@ function paceLines(p) {
 function summaryLines(b) {
   const c = b.credit && b.credit.pace   // #3470: in Hebrew
   const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
-  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)} (הערכה)` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)} (הערכה)`, tone: 'plain' }] : []
+  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)}, הערכה` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)}, הערכה`, tone: 'plain' }] : []
 }
 
 // #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
@@ -150,11 +149,10 @@ function tilesOf(b) {
   const q = b.owner_q, A = Array.isArray(b.alarms) ? b.alarms.length : null
   const need = isN(q) ? q : null   // #2645: only owner questions; agent alarms are counted in the Needs fold, apart
   const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
-  const hist = (Array.isArray(b.history) ? b.history : []).map(x => x && x.week).filter(isN).slice(-6)
   const na = { value: 'אין', tone: 'unknown' }
   const tile = (key, label, o) => ({ key, label, sub: '', subTone: 'mute', trend: '', pct: null, spark: null, opens: null, url: null, ...o })
   const needsT = tile('needs', 'דורש אותך', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
-  const weekT = tile('week', 'שבוע', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', spark: hist.length > 1 ? hist : null, opens: 'usage' })   // usage is never red (#1116)
+  const weekT = tile('week', 'שבוע', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', opens: 'usage' })   // usage is never red (#1116)
   const busy = p && isN(p.busy) ? p.busy : null
   const K = p && p.kinds ? p.kinds : null   // #2866: the cap covers new work only; express lanes are inside `new` and said apart
   const ex = p && isN(p.express) ? p.express : 0
@@ -299,7 +297,7 @@ function foldBodies(b, rows, now, hist) {
     const left = Array.isArray(C.grants) ? C.grants.reduce((a, g) => a + g.left, 0) : null
     creditSummary = C.pace ? [seg(laneHe(C.lane), LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), seg(', ', 'mute'), seg(`$${Math.round(C.pace.left)} נשארו`), seg(', ', 'mute'), seg(paceHe(C.pace.status), C.pace.status === 'behind' ? 'need' : 'plain')] : [seg(laneHe(C.lane), LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), ...(left == null ? [] : [seg(', ', 'mute'), seg(`~${left.toFixed(0)} דולר נשארו`)]), ...(C.warn ? [seg(', ', 'mute'), seg('עלול לפוג בלי שימוש', 'need')] : [])]
   }
-  // History (#1413): closed by default; ‹ › buttons move back and forward by clicks; ui.hist = how many points back from the newest (0 = newest)
+  // History (#1413, #3402: the 24 h strip from the journal samples): closed by default; ‹ › buttons move back and forward by clicks; ui.hist = how many points back from the newest (0 = newest)
   const H = Array.isArray(b.history) ? b.history : null
   const hi = H && H.length ? Math.max(0, Math.min(H.length - 1, isN(hist) ? hist : 0)) : 0
   const hBody = [head('Board history')], pt = H && H.length ? H[H.length - 1 - hi] : null
@@ -308,7 +306,8 @@ function foldBodies(b, rows, now, hist) {
   else {
     hBody.push({ kind: 'nav', text: `${pt.at_local}${hi === 0 ? ' (latest)' : ` (${hi} back)`}`, back: hi < H.length - 1, fwd: hi > 0 })
     const f = (label, v, suffix = '') => hBody.push({ kind: 'line', text: `${label}: ${v == null ? 'no data' : v + suffix}`, tone: v == null ? 'unknown' : 'plain' })
-    f('Running', pt.running); f('Lanes allowed', pt.allowed); f('Open PRs', pt.prs); f('Week', pt.week, '%'); f('Alarms', pt.alarms); f('Merged that day', pt.merged_today)
+    f('Most workers', pt.running); f('Lanes allowed', pt.allowed); f('Could start', pt.can_start); f('Blocked', pt.blocked); f('Merged', pt.merges)   // #3402: the journal's samples, 15 min per point; null = no data
+    if (pt.problem === 1) hBody.push({ kind: 'line', text: 'A problem was open', tone: 'need' })
   }
   const historySummary = H == null ? [unk('אין נתוני היסטוריה')] : [seg(plh(H.length, 'נקודה אחת', 'נקודות'), H.length ? 'plain' : 'dim')]
   return { needs: [needsSummary, nBody], agents: [agentsSummary, aBody], topics: [topicsSummary, tBody_], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], credit: [creditSummary, cBody], history: [historySummary, hBody] }
