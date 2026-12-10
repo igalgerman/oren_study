@@ -1,4 +1,5 @@
 # #3343: one task-and-report rule, kept in FLOW.md. python tools/runner/test_task_report_rule_3343.py
+import os; os.environ["OREN_TEST"] = "1"
 import re, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
