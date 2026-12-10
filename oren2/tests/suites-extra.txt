@@ -4,3 +4,4 @@ routes desktop
 routes phone
 chess9 desktop
 chess9 phone
+nogrind
