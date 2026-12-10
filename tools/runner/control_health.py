@@ -7,7 +7,7 @@ import hashlib, json, re, time
 from collections import namedtuple
 from pathlib import Path
 
-IO = namedtuple("IO", "get read tell tg log")   # get(addr)->dict, read(addr, lines)->str, tell(role, text), tg(text)->id|0, log(msg)
+IO = namedtuple("IO", "get read tell tg log alarm", defaults=(None,))   # get(addr)->dict, read(addr, lines)->str, tell(role, text), tg(text)->id|0, log(msg), alarm(role, text) (#3356: alerts.py route: orchestrator, else the inspector fallback)
 
 DEFAULT_ERRORS = [r"limit reached", r"usage limit", r"rate.?limit", r"overloaded", r"api error", r"please run /login",
                   r"(login|session|token|authentication) (has )?expired", r"invalid api key", r"credit balance is too low"]
@@ -129,8 +129,9 @@ def _one(role, addr, io, now, r, sent, pats, dlg, appr_s, frozen_s):
 def _alert(role, bad, ep, tail, io, now, sent, suffix):
     ep.update(alerted=True, last=now); sent[f"{role}|{bad}"] = now
     if not io.tg(f"{WHO[role]} ({role}) נתקע: {WHAT[bad]}. צריך לבדוק.{suffix}"): io.log(f"control_health: owner push not sent ({role} {bad})")
-    to = "orchestrator" if role == "inspector" else "inspector"
-    io.tell(to, f"WATCHDOG (#890): control session {role} is stuck: {bad}{suffix}. Last screen lines:\n" + "\n".join(tail[-3:]))
+    text = f"WATCHDOG (#890): control session {role} is stuck: {bad}{suffix}. Last screen lines:\n" + "\n".join(tail[-3:])
+    if io.alarm: io.alarm(role, text)      # #3356: through alerts.py: the orchestrator, the inspector only when it is unreachable (also when the orchestrator is the stuck one)
+    elif role != "orchestrator": io.tell("orchestrator", text)
     io.log(f"control_health: {role} {bad}{suffix}")
 
 def restart_gate(role, now, tg, st=None):
