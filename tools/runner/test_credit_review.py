@@ -329,11 +329,11 @@ for cause, mk in (("limit", lambda r, al: A.note_limit(LIM, NOW, r, al)),
     A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p)           # exactly one alert per stop: ticks repeat nothing
     assert len(h.alarm) == len(h.card) == len(h.push) == 1 and A.stop_open(r), cause
     q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))                  # the first good run closes the incident and the card
-    assert A.review(9, 9, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10 + (0 if cause != "key" else 0), runs=r, query_fn=q, alert=h.p, today=None) is not None or cause == "key"
+    assert A.review(9, 9, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=q, alert=h.p, today=None) is not None or cause == "key"
     if cause != "key": assert h.closed == [cause] and not A.stop_open(r), (cause, h.closed)
 # not delivered (push says 0): no mark; the next tick tries only the push again; marked after delivery
 h = Hooks(push_ok=False); hook(h); r = runs(); A.note_limit(LIM, NOW, r, h.p)
-assert not A.stop_open(r) or not A.load_state(r).get("stop_sent")
+assert A.stop_open(r) and not A.load_state(r).get("stop_sent")        # open, but not marked sent
 A.stop_tick(NOW + 60, r, h.p); assert len(h.push) == 2 and len(h.alarm) == len(h.card) == 1
 h.ok = True; A.stop_tick(NOW + 120, r, h.p); assert len(h.push) == 3 and A.load_state(r).get("stop_sent") == "limit"
 A.stop_tick(NOW + 180, r, h.p); assert len(h.push) == 3
@@ -342,6 +342,25 @@ h = Hooks(); hook(h); r = runs(); A.save_state({"limit_until": NOW + 3600, "limi
 A.stop_tick(NOW, r, h.p); A.stop_tick(NOW + 5, r, h.p); assert len(h.push) == 1 and len(h.alarm) == 1
 # the daily cap raises nothing here
 h = Hooks(); hook(h); r = runs(); A.stop_tick(NOW, r, h.p); assert not h.push and not h.alarm
+
+# #3447 fix round: the PHONE push decides "sent": the console accepting is not enough
+h = Hooks(); hook(h); r = runs(); console = []; phone = []
+A.note_limit(LIM, NOW, r, alert=lambda t: console.append(t) or 1, phone=lambda t: phone.append(t) or 0)      # console takes it, phone fails
+assert console == [] and len(phone) == 1 and not A.load_state(r).get("stop_sent"), (console, phone)
+A.stop_tick(NOW + 60, r, lambda t: phone.append(t) or 1); assert len(phone) == 2 and A.load_state(r).get("stop_sent") == "limit"
+# push never delivered, then a good run: the incident and the card still close
+h = Hooks(push_ok=False); hook(h); r = runs(); A.note_limit(LIM, NOW, r, h.p)
+assert not A.load_state(r).get("stop_sent") and A.load_state(r).get("stop_cause") == "limit"
+q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))
+assert A.review(9, 9, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=q, alert=h.p) is not None and h.closed == ["limit"], h.closed
+# a card that was not made (returns False) is tried again on the next tick
+h = Hooks(push_ok=False); hook(h); tries = []; A.CARD = lambda cause, he: tries.append(1) or len(tries) > 1
+r = runs(); A.note_limit(LIM, NOW, r, h.p); A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p); assert len(tries) == 2 and len(h.alarm) == 1, (tries, h.alarm)
+# key cause: a new key file + a good run closes
+h = Hooks(); hook(h); r = runs(); kf2 = tmp / "key2"; kf2.write_text(KEY + "\n", encoding="utf-8"); env_k = {"OREN_API_KEY_FILE": str(kf2)}
+A.review(1, 5, "P", ".", "opus", "high", ON, env=env_k, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=h.p)
+assert A.load_state(r).get("stop_sent") == "key"; kf2.write_text(KEY + "-new-key-longer\n", encoding="utf-8")
+assert A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs=r, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD)), alert=h.p) is not None and h.closed == ["key"], h.closed
 A.ALARM = A.CARD = A.CLOSE = None
 
 print("test_credit_review: ok")

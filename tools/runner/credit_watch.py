@@ -61,7 +61,7 @@ def _tell(send, text):
     try: return send(text) != 0
     except Exception: return False
 
-def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
+def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None, phone=None):
     """-> the list of alarms sent this tick ('unread2', 'silent24', 'err5', 'nospend6'). reviewed(since_epoch) -> number of PRs reviewed since then;
     behind() -> True while the credit pace says 'behind' (extra jobs are due)."""
     runs = runs or RUNS
@@ -69,7 +69,7 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
     if not (c.get("enabled") and c.get("autoreload_off_confirmed")): return []
     st = _state(runs); out = []; rows = live_rows(runs)
     import credit_review as CR
-    try: CR.stop_tick(now, runs, send)                                         # #3447: retry an undelivered stop alert
+    try: CR.stop_tick(now, runs, phone or send)                                         # #3447: retry an undelivered stop alert
     except Exception: pass
     stopped = CR.stop_open(runs)                                              # an open stop: the two silence notes below say the same, so they stay quiet
     # 1. two unread (not ok) live lines in a row; the streak is named by the ts of its first line, so one alarm per streak

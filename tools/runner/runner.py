@@ -4020,6 +4020,11 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
 
+def owner_phone_push(text):
+    """#3447: the credit-lane stop alert must reach the PHONE (owner_push.send stops at the console notice)."""
+    try: import owner_push; return owner_push.phone_push(text)
+    except Exception: return False
+
 def owner_push(text):
     """#1460: ONE owner push, e.g. 'the API key needs renewing'; a failed send never stops a review."""
     try: import owner_push; return owner_push.send(text)
@@ -4054,7 +4059,7 @@ def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, 
             with FileLock(credit_lane.slot_name(k), note=f"#{n} API review"):
                 taken = True
                 got = credit_review.review(n, pr, api_review_prompt(n, pr, round1, plan), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
-                                        query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+                                        query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push, phone=owner_phone_push)
             break
         except Blocked: continue
     if not taken:
