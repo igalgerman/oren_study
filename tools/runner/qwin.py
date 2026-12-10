@@ -67,12 +67,17 @@ def _app_post(n, text):
           _gh if _gh is not _gh_real else None)
 def _run(cmd, **kw): return R.run(cmd, **kw)
 def _herdr_ok(): return Path(R.HERDR_APP).exists()
-def _spawn(cmd, out, err):
-    """#368: start ask.py detached, no console window; -> pid."""
+def _spawn(cmd, out, err, env=None):
+    """#368: start ask.py detached, no console window; -> pid. #3303: on Windows also BREAKAWAY from the watchdog's job (like slack_io.detach_flags, #2047), so a running page survives a watchdog self-restart."""
+    import slack_io
+    flags, fallback = slack_io.detach_flags()
+    kw = dict(stdin=subprocess.DEVNULL, cwd=str(HERE.parent.parent), start_new_session=os.name != "nt",
+              env=({**os.environ, **env} if env else None))
     with open(out, "w", encoding="utf-8") as o, open(err, "w", encoding="utf-8") as e:
-        return subprocess.Popen(cmd, stdout=o, stderr=e, stdin=subprocess.DEVNULL, cwd=str(HERE.parent.parent),
-                                creationflags=R.no_window() | (0x200 if os.name == "nt" else 0),   # + CREATE_NEW_PROCESS_GROUP
-                                start_new_session=os.name != "nt").pid
+        try: return subprocess.Popen(cmd, stdout=o, stderr=e, creationflags=R.no_window() | flags if flags else R.no_window() | (0x200 if os.name == "nt" else 0), **kw).pid
+        except OSError:
+            if not fallback: raise
+            return subprocess.Popen(cmd, stdout=o, stderr=e, creationflags=R.no_window() | fallback, **kw).pid
 def _alive(pid):
     """#894: is the page process still running? (reaps our own zombie child first; never signals on Windows)"""
     if not pid: return False
@@ -282,13 +287,14 @@ def push_message(q):
 
 OPEN_FAILS = [0]   # #842: count of pages that could not open; the watchdog backs off while it grows
 
-def start_page(q):
-    """#368: write <key>.json and start ask.py ourselves -> pid (0 = could not start)."""
+def start_page(q, browser=True):
+    """#368: write <key>.json and start ask.py ourselves -> pid (0 = could not start).
+    #3303: browser=False (every automatic restart): the page runs but opens no browser tab (ASK_NO_BROWSER); the first start and `qwin.py page` open one."""
     DIR.mkdir(parents=True, exist_ok=True)
     base = DIR / q["key"]
     (DIR / f"{q['key']}.json").write_text(json.dumps(page_data(q), ensure_ascii=False), encoding="utf-8")
     try: return _spawn([sys.executable, ASK, (DIR / f"{q['key']}.json").as_posix(), "--timeout-min", "1440"],
-                       str(base) + ".out", str(base) + ".log")
+                       str(base) + ".out", str(base) + ".log", **({} if browser else {"env": {"ASK_NO_BROWSER": "1"}}))
     except Exception as e: OPEN_FAILS[0] += 1; log(f"could not start ask.py for {q['key']}: {e}"); return 0
 
 def page_url(key):
@@ -316,18 +322,21 @@ def new_entry(q, now):
     return {"name": name, "since": now, "source": q.get("source", ""), "issue": issue_no(q), "text": q.get("text", ""),
             "gates": q.get("gates", []), "pid": 0 if is_note(q) else start_page(q), "last_start": now, "restarts": 0}
 
-def restart_page(key, e, now, why):
-    """#894: the page again (old answers file dropped, new URL read from the new log); logged once."""
+def restart_page(key, e, now, why, by_hand=False):
+    """#894: the page again (old answers file dropped, new URL read from the new log); logged once.
+    #3303: an automatic restart never starts anything with ask_page = false and never opens a browser tab; only `qwin.py page` (by_hand) opens one."""
+    if not by_hand and not ask_page(): return
     try: (DIR / f"{key}.answers.json").unlink()
     except OSError: pass
     (DIR / f"{key}.closed").unlink(missing_ok=True); e.pop("closed", None)
-    e["pid"] = start_page({"key": key, "text": e.get("text", "")}); e["last_start"] = now; e["page"] = ""
+    e["pid"] = start_page({"key": key, "text": e.get("text", "")}, browser=by_hand); e["last_start"] = now; e["page"] = ""
     e["restarts"] = max(e.get("restarts", 0), 0) + 1
     log(f"{e['name']}: page restarted for {key} ({why}; pid {e['pid']})")
 
 def keep_page_alive(key, e, now):
     """#894: an open, unanswered question always has a live page: dead -> restarted with backoff 1, 2, 5, 10 min.
     #2096: except a page the owner closed (ask.py left <key>.closed): it stays closed until `qwin.py page <key>` asks for it by hand."""
+    if not ask_page(): return                            # #3303: no page is kept alive or restarted, also for entries that already exist
     if e.get("closed") or (DIR / f"{key}.closed").exists() and not _alive(e.get("pid")):
         if not e.get("closed"): e["closed"] = True; log(f"{e['name']}: the owner closed the page of {key}: not reopened (qwin.py page {key} brings it back)")
         return
@@ -347,7 +356,7 @@ def page_cmd(key, now=None):
     if not q: return 1, f"no open question {key}"
     st = load(); e = st.get(key)
     if e is None: e = st[key] = new_entry(q, now); log(f"{e['name']}: page started for {key} by hand (pid {e['pid']})")
-    elif not _alive(e.get("pid")): e["answered"] = False; e.pop("answered_at", None); restart_page(key, e, now, "asked by hand")
+    elif not _alive(e.get("pid")): e["answered"] = False; e.pop("answered_at", None); restart_page(key, e, now, "asked by hand", by_hand=True)
     save(st)
     for _ in range(50):
         if page_url(key): break
