@@ -120,7 +120,7 @@ def limit_active(cfg=None, now=None, runs=None):
     until = load_state(runs).get("limit_until")
     return bool(until) and (now if now is not None else time.time()) < float(until)
 
-def note_limit(text, now=None, runs=None, alert=None, log=lambda m: None):
+def note_limit(text, now=None, runs=None, alert=None, log=lambda m: None, phone=None):
     """#1983 the usage-limit error: pause the lane until the date in it, write ONE log line per pause and send ONE alarm per pause (state limit_alerted = the until
     value; a recovered lane clears it, so a later new limit alarms again). -> the until epoch."""
     now = time.time() if now is None else now
@@ -129,17 +129,83 @@ def note_limit(text, now=None, runs=None, alert=None, log=lambda m: None):
     st["limit_until"] = until
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(until))
     log(f"[credit] usage limit reached: lane paused until {when}" + ("" if known else " (no date in the message: 24 h)"))
-    if not st.get("limit_alerted"):                                   # cleared only by a good run: a pause that ends and fails again says nothing new
-        st["limit_alerted"] = until
-        txt = (f"CREDIT LANE paused: the API usage limit is reached; access returns {when}" + ("" if known else " (no date in the message, paused 24 h)")
-               + ". Owner item: raise the limit or wait. No job starts before then.")
-        try:
-            if alert: alert(txt)
-            else:
-                import alerts; alerts.raise_alarm("CREDIT-LIMIT", "usage-limit", txt, every=1440)
-        except Exception: pass
     save_state(st, runs)
+    raise_stop("limit", (f"CREDIT LANE paused: the API usage limit is reached; access returns {when}" + ("" if known else " (no date in the message, paused 24 h)")
+               + ". Owner item: raise the limit or wait. No job starts before then."), now, runs, phone or alert)
     return until
+
+STOP = {"limit": ("", "סבב הקרדיט נעצר: הגעת למגבלת השימוש של ה-API. הוא יחזור לבד כשהמגבלה תיפתח, או כשמעלים אותה.", "להעלות את מגבלת השימוש או לחכות"),
+        "credit": ("CREDIT LANE stopped: the API credit is used up. Reviews run on the plan. Owner item: add credit.",
+                   "סבב הקרדיט נעצר: הקרדיט ב-API נגמר. הביקורות ממשיכות על התוכנית.", "להוסיף קרדיט בחשבון ה-API"),
+        "key": ("", "סבב הקרדיט נעצר: מפתח ה-API פג, בוטל או לא תקין. הביקורות ממשיכות על התוכנית.", "לחדש את המפתח ולשמור אותו בקובץ המפתח")}
+ALARM = CARD = CLOSE = None      # hooks (tests set them); None = the real one, and under OREN_TEST nothing
+
+def _real(fn):
+    return None if os.environ.get("OREN_TEST") else fn
+
+def _alarm(cause, text, now, runs):
+    import alerts; alerts.raise_alarm("CREDIT-STOP", cause, text, now=now, every=1440)       # journal incident + the orchestrator line
+
+def _card(cause, he):
+    import owner_todo as OT, console_mirror as CM
+    c = CM.conf()
+    if not c: return False
+    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}")
+    return OT.add(c, it, OT.Ctx()) in ("added", "exists")
+
+def _close_card(cause, now, runs):
+    import owner_todo as OT, console_mirror as CM
+    try: import journal_events as E; E.incident_resolve(None, f"CREDIT-STOP|{cause}", "credit run ok", now)
+    except Exception: pass
+    c = CM.conf()
+    if not c: return
+    key = OT.make_key("infra", OT.repo_of("infra"), f"credit-stop-{cause}")
+    for it in OT.fetch(c) or []:
+        if it.get("key") == key: OT.close(c, it, "credit_review")
+
+def raise_stop(cause, text, now, runs=None, push=None):    # push = the PHONE push (owner_push.phone_push in production), never the console-first owner_push.send
+    """#3447 ONE alert per stop (usage limit, credit used up, key bad), same shape as login_watch: a journal incident + a line to the orchestrator (alerts.raise_alarm),
+    ONE owner to-do card (Hebrew) and ONE phone push. Each part is done once; a push that was not delivered (returns 0/False) leaves the stop unsent and
+    stop_tick tries only the push again. Marked sent (state stop_sent) only after delivery. No amounts, balance or key in any text. -> True when delivered."""
+    st = load_state(runs)
+    if st.get("stop_sent") == cause: return True               # this stop is already told; a DIFFERENT cause is a new stop (limit -> credit / key)
+    prev = st.get("stop_sent") or st.get("stop_cause")
+    if prev and prev != cause:                                 # the old stop's card and incident end; its parts and mark are cleared
+        close_stop(prev, now, runs)
+        for k in ("stop_sent", "stop_parts"): st.pop(k, None)
+    st["stop_cause"] = cause                                   # a good run closes by this even when the push was never delivered
+    parts = st.setdefault("stop_parts", {}); en, he, _ = STOP[cause]; text = text or en
+    for name, fn, args in (("alarm", ALARM or _real(_alarm), (cause, text, now, runs)), ("card", CARD or _real(_card), (cause, he))):
+        if parts.get(name) == cause or not fn: continue
+        try:
+            if fn(*args) is not False: parts[name] = cause       # a card that was not made (_card -> False) is tried again
+        except Exception: pass
+    ok = False
+    if push:
+        try: ok = push(text + " " + he) not in (0, False)
+        except Exception: ok = False
+    if ok: st["stop_sent"] = cause
+    save_state(st, runs); return ok
+
+def _active(st, now):
+    return [c for c, on in (("limit", st.get("limit_until") and float(st["limit_until"]) > now), ("key", st.get("key_bad")), ("credit", st.get("used_up_at"))) if on]
+
+def stop_cause(st, now):
+    a = _active(st, now); return a[0] if a else ""
+
+def stop_open(runs=None):
+    """True while a stop is on (alerted, or still waiting for its first good run): the watch notes stay quiet."""
+    st = load_state(runs); return bool(st.get("stop_sent") or st.get("stop_cause") or stop_cause(st, time.time()))
+
+def stop_tick(now, runs=None, push=None):
+    """Every watch tick: a stop whose alert was not delivered (or that was already on before #3447) is raised / retried. Nothing without a stop."""
+    st = load_state(runs); act = _active(st, now)
+    cause = st.get("stop_cause") if st.get("stop_cause") in act else (act[0] if act else "")    # the latest raised stop wins while it is still on (no ping-pong key <-> credit)
+    if cause and st.get("stop_sent") != cause: raise_stop(cause, "", now, runs, push)
+
+def close_stop(cause, now, runs=None):
+    try: (CLOSE or _real(_close_card) or (lambda *a: None))(cause, now, runs)
+    except Exception: pass
 
 def is_key_error(text="", error=None, status=None):
     """Expired / revoked / invalid key: the API's authentication error (never the billing one)."""
@@ -281,17 +347,13 @@ def note_skip(runs, now, why):
             tmp.write_text("\n".join(p.read_text(encoding="utf-8").splitlines()[-500:]) + "\n", encoding="utf-8"); os.replace(tmp, p)
     except Exception: pass
 
-def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None):
+def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None, query_fn=None, log=lambda m: None, alert=None, today=None, phone=None):
     """Try the API credit lane for one review round. -> (comment, VERDICT line) for a complete review, else None = run the normal way on the plan."""
     why = off_reason(cfg, env)
     if why: return None
     t = now if now is not None else time.time()
     st = load_state(runs); mark = key_mark(env)
-    def tell():                                                       # ONE owner alert per bad key (a new key file clears it)
-        if st.get("alerted") == mark: return
-        st["alerted"] = mark; save_state(st, runs)
-        try: (alert or (lambda m: None))(ALERT.format(path=key_file(env)))
-        except Exception: pass
+    def tell(): raise_stop("key", ALERT.format(path=key_file(env)), t, runs, phone or alert)   # ONE alert per stop; a new key file / a good run clears it
     if key_expired(cfg, today):
         log(f"[credit_review] #{n}: key past key_expires; this review runs the normal way on the plan"); tell(); return None
     if st.get("key_bad") and st["key_bad"] == mark: return None       # the same bad key: no call until the file changes
@@ -311,9 +373,10 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
     ledger(row, runs); credit_cap.release(runs or RUNS, tok)       # the real cost is in the ledger now
     credit_cap.note_run(r["status"], runs or RUNS, t, cfg, alert); credit_cap.check_alarm(cfg, runs or RUNS, t, alert, today)      # #2478
     if r["status"] == "limit":
-        note_limit(r.get("note") or "", t, runs, alert, log); return None                 # #1983: the normal way on the plan until the date
+        note_limit(r.get("note") or "", t, runs, alert, log, phone); return None                 # #1983: the normal way on the plan until the date
     if r["status"] == "credit":
         st = load_state(runs); st["used_up_at"] = int(t); st["used_up_count"] = int(st.get("used_up_count", 0)) + 1; save_state(st, runs)
+        raise_stop("credit", STOP["credit"][0], t, runs, phone or alert)
         log(f"[credit_review] #{n}: credit used up; this review runs the normal way on the plan")
         return None
     if r["status"] == "key":
@@ -324,9 +387,11 @@ def review(n, pr, prompt, cwd, model, effort, cfg, env=None, now=None, runs=None
         log(f"[credit_review] #{n}: {r['status']}; this review runs the normal way on the plan")
         return None
     st = load_state(runs)
-    if any(st.get(k) for k in ("used_up_at", "key_bad", "limit_until", "limit_alerted")):
-        for k in ("used_up_at", "key_bad", "limit_until", "limit_alerted"): st.pop(k, None)
+    if any(st.get(k) for k in ("used_up_at", "key_bad", "limit_until", "limit_alerted", "stop_sent", "stop_cause")):
+        cause = st.get("stop_sent") or st.get("stop_cause")
+        for k in ("used_up_at", "key_bad", "limit_until", "limit_alerted", "stop_sent", "stop_parts", "stop_cause"): st.pop(k, None)
         save_state(st, runs)   # the lane works again (a new grant / a new key)
+        if cause: close_stop(cause, t, runs)       # #3447: the incident and the card end with the first good run
     line = VERDICT_RE.findall(r["text"])[-1].strip()
     return r["text"], line
 
