@@ -3348,6 +3348,15 @@ def is_transient(e):
 # raises), a rate limit is not slept on (ghcache), and after one gh timeout the tick's other gh calls fail at once. Threads keep their own rules.
 TICK_TIMEOUT_S = int(CFG.get("tick_timeout_seconds", 60))
 
+# #3153: GitHub answering 502/503/504 or timing out in one tick step is an outage for every step (they run in parallel threads with their own
+# tick state): inside a tick all gh calls fail at once for OUTAGE_S, so a slow GitHub cannot stretch one loop over its 120 s limit.
+OUTAGE_S = int(CFG.get("gh_outage_seconds", 60))
+OUTAGE = {"until": 0.0}
+_GATEWAY_RE = re.compile(r"HTTP 50[234]\b|\b50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)", re.I)
+def gh_outage_note(rc, out):
+    """A gh answer that is a timeout (rc 124) or a gateway error starts the shared outage window."""
+    if rc == 124 or (rc != 0 and _GATEWAY_RE.search(out or "")): OUTAGE["until"] = time.time() + OUTAGE_S
+
 class tick_mode:
     def __init__(self, cap=None): self.cap = cap
     def __enter__(self): ghcache._TICK.cap, ghcache._TICK.gh_down, ghcache._TICK.hc_down = self.cap or TICK_TIMEOUT_S, False, False; return self
@@ -3394,6 +3403,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     alt_env = orig if is_gh and e.get("GH_TOKEN") and e.get("GH_TOKEN") != orig.get("GH_TOKEN") else None   # #469: same call as the owner
     def raw(env_=e):
         if cap and is_gh and ghcache._TICK.gh_down: return 124, "skipped: gh timed out earlier in this watchdog tick"
+        if cap and is_gh and time.time() < OUTAGE["until"]: return 124, "skipped: GitHub is failing (timeout or 502/503/504), tick calls wait for it to recover"
         left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
@@ -3405,9 +3415,11 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
                                    encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
             except subprocess.TimeoutExpired:
                 if not cap and left is None: raise
-                if is_gh and cap: ghcache._TICK.gh_down = True
+                if is_gh and cap: ghcache._TICK.gh_down = True; OUTAGE["until"] = time.time() + OUTAGE_S
                 return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"
-            return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+            out_ = redact((p.stdout or "") + (p.stderr or ""))
+            if is_gh and cap: gh_outage_note(p.returncode, out_)
+            return p.returncode, out_
         def _cond_rest(c_):
             l_ = list(c_)                                  # ONE list: call() puts -i / -H on it and one() runs it as it is
             return ghcache.call(l_, lambda: one(l_), who="owner")
