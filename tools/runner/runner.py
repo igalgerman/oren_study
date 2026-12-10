@@ -4386,6 +4386,10 @@ def post_polish(n, lane, pr, notes):
         rc, out = gh("issue", "list", "--state", "open", "--search", f'"{title}" in:title', "--json", "number,title,labels")
         try: found = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): found = None
+        rcl, outl = gh("issue", "list", "--state", "open", "--label", lane, "--limit", "100", "--json", "number,title,labels")   # #3229: the label list is live, the search index lags
+        try: live = json.loads(outl) if rcl == 0 else []
+        except (ValueError, TypeError): live = []
+        if isinstance(found, list) and isinstance(live, list): found = found + [x for x in live if isinstance(x, dict) and x.get("title") == title]
         if not isinstance(found, list):                   # #978: a failed or unreadable search is not 'none found'
             log_line(f"post_polish: search for '{title}' unreadable (rc {rc}); no issue created, notes: {body[:300]}"); return
         open_ = lambda x: x.get("title") == title and not {"ready-for-agent", "in-progress"} & {l["name"] if isinstance(l, dict) else l for l in x.get("labels") or []}
