@@ -1,13 +1,12 @@
 """#2597 one true working-lane count. N = issues in progress (local and cloud lanes alike, `manual` hand work excluded), M = the governor's allowed number
 (the same one governor.log uses; `stop` = 0). `python tools/runner/startup.py state` prints `lanes: working N (#a, #b), allowed M`.
 The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, ready count); N < M with ready work for 10 min = WARN under-use, N > M = WARN over
-the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line;
+the cap (at once); each raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import json, os
 from pathlib import Path
 
 UNDER_S = 600                     # N < M with ready work this long = warn
-RAISE_EVERY_S = 1800              # a standing warning is re-raised this often until it clears
 
 FIX_LOCK_S = 7200                 # same limit as fixlock.LIMIT_S (fix_lock_minutes 120): a older lock is a dead round
 
@@ -233,8 +232,10 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         if ev:
             log(("WARN " + ev["kind"] if ev["kind"] != "clear" else "CLEAR") + " lanes: " + ev["text"])
             S["raised"] = now; alarm("LANES-COUNT", "lanes", ev["text"])
-        elif st.get("kind") and now - S.get("raised", now) >= RAISE_EVERY_S:
-            S["raised"] = now; alarm("LANES-COUNT", "lanes", "STILL " + f"{state_line(nums, m, ex)}; limiting factor {why}")
+            if ev["kind"] == "clear": S.pop("told_why", None)
+            else: S["told_why"] = why
+        elif st.get("kind") and S.get("told_why") != why:        # #3374: told once per change of state (the limiting factor), never repeated while nothing changed
+            S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex)}; limiting factor {why}")
     try: sp.write_text(json.dumps(S), encoding="utf-8")
     except OSError: pass
 

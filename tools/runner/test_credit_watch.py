@@ -93,4 +93,10 @@ assert W.snapshot_tick(T0 + H, s1.sent.append, runs=s1.runs, path=old) is None a
 new = _snap(balance_snapshot_usd=9, snapshot_time=_iso(T0 - 26 * H))
 assert W.snapshot_tick(T0, s1.sent.append, runs=s1.runs, path=new) == 26 and len(s1.sent) == 2
 assert W.snapshot_tick(T0, s1.sent.append, runs=s1.runs, path=Path("/nonexistent/x.json")) is None and len(s1.sent) == 2
+
+# #3447: while a credit stop is open the "no spend 6 h" and "no review 24 h" notes stay quiet
+import credit_review as CR
+k = F(); k.add(T0, "ok", cost_usd=1.0); CR.save_state({"stop_sent": "limit", "limit_until": T0 + 90 * H}, k.runs)
+k.go(T0 + 1); assert k.go(T0 + 30 * H, reviewed=3, behind=True) == [] and not k.sent, k.sent
+CR.save_state({}, k.runs); assert k.go(T0 + 31 * H, reviewed=3, behind=True), "quiet only while the stop is open"
 print("credit_watch ok")

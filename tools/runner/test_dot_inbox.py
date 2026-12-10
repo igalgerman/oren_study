@@ -143,3 +143,17 @@ br, hc, slack, flags = wired()
 br.handle(dot("can you add a quest map page for the kid?", "700.1")); now[0] += 61 * 60; br.flush()
 al = to_inspector(hc, "RELAYED IDEA UNFILED"); assert len(al) == 1 and "700.1" in al[0], f"a question-mark request is caught (got {al})"
 print("ok test_dot_inbox")
+
+# 3286 a follow-up INSIDE a thread: the thread root is remembered (DotInbox path), and the reply is read back by that thread id
+br, hc, slack, flags = wired(); looked = []
+br.handle(dot("and one more thing", "1800.7", thread_ts="1800.1"))
+assert "CFROMDOT1:1800.1" in br.state.get("dot_threads", []), "#3286 the inbox notes the thread root, not only the follow-up ts"
+sent = []
+br.reply = lambda ch, th, t: (sent.append((ch, th, t)), "1800.9")[1]
+def rb(ch, ts, th=None): looked.append((ch, ts, th)); return [{"ts": "1800.9", "text": sent[-1][2]}] if th == "1800.1" else []
+br.readback = rb; res = {}; br.result = lambda rid, d: res.__setitem__(rid, d)
+assert br.outbox({"by": "inspector", "op": "reply", "channel": "CFROMDOT1", "thread": "1800.1", "text": "FACTORY OK 9 done", "rid": "g1"}) == "posted"
+assert sent == [("CFROMDOT1", "1800.1", "FACTORY OK 9 done")] and res["g1"]["status"] == "FOUND", "#3286 the reply posts in the root thread and the read-back finds it"
+assert looked and all(t == "1800.1" for _, _, t in looked), "#3286 the read-back looked up the THREAD id (the stub finds nothing without it)"
+print("ok #3286 follow-up thread reply")
+

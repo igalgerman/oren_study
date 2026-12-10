@@ -168,14 +168,14 @@ gh, st = GH(), {}
 tick(gh, st, T0, stopped=True)
 assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "governor STOP: no canary"
 gh.p0 = [{"number": 9, "title": "real P0", "labels": [{"name": "P0"}, {"name": "ready-for-agent"}]}]
+C._own_slot = lambda: False          # #3432: only without its own slot a waiting P0 holds the canary back
 tick(gh, st, T0 + 5 * M)
 assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "a P0 waits: no canary"
-assert st.get("blocked", {}).get("why") == "P0 #9 waiting", st.get("blocked")   # #3363: the reason a due canary does not start is kept, the watch item names it
-assert "P0 #9 waiting" in C.line(st), C.line(st)
+assert st["blocked"]["why"] == "P0 #9 waiting", st
 gh.p0 = []
 tick(gh, st, T0 + 10 * M)
-assert gh.writes("gh", "issue", "create") and st["run"]["n"] == 401
-assert "blocked" not in st, "started: the reason is cleared"
+assert gh.writes("gh", "issue", "create") and st["run"]["n"] == 401 and "blocked" not in st
+C._own_slot = lambda: True
 
 # a missed deadline: ONE alarm naming the step (to orchestrator + inspector), NEEDS-ATTENTION on the panel
 gh, st, said[:] = GH(), {}, []
@@ -308,29 +308,24 @@ assert C.desks_problems('cloud desks: inbox ok · ask ok') == []
 assert C.desks_problems('cloud desks: inbox ok · ask down') == ["cloud desks: inbox ok · ask down"]
 assert C.desks_problems(None) == ["cloud desks: no status (.runs/desks.json)"]
 
-# the question popup: the real tools/ask page, answered by the test itself (no browser, no GitHub, no owner prompt)
-assert C.popup_check() == "", C.popup_check()
+# #875: no daily question-popup check any more (the PC question page is gone): a canary state that still holds its old fields drops them
+assert not hasattr(C, "popup_check") and not hasattr(C, "POPUP_EVERY_S")
 
-# side checks: hourly, popup once a day, problems on the NEEDS-ATTENTION line, each told once until it is fixed
-calls = {"popup": 0}
-def popup():
-    calls["popup"] += 1; return calls.get("pop_err", "")
-st, said[:] = {"last_ok": T0}, []
+# side checks: hourly, problems on the NEEDS-ATTENTION line, each told once until it is fixed
+st, said[:] = {"last_ok": T0, "popup_at": 1, "popup_err": "old"}, []
 probs = C.side_tick(st, T0, say=said.append, log=lambda m: None, cache=lambda: {"rate": {"core": [100, 5000]}},
-                    desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
-assert probs == ["GitHub budget core 2% < 20%"] and calls["popup"] == 1, (probs, calls)
+                    desks=lambda: "cloud desks: inbox ok · ask ok")
+assert probs == ["GitHub budget core 2% < 20%"] and "popup_err" not in st and "popup_at" not in st, (probs, st)
 assert len(said) == 1 and "GitHub budget" in said[0]
 assert C.line(st) == "NEEDS-ATTENTION: GitHub budget core 2% < 20% · flow ok 14:00", C.line(st)
-C.side_tick(st, T0 + 30 * M, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "x", popup=popup)
+C.side_tick(st, T0 + 30 * M, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "x")
 assert st["side"] == ["GitHub budget core 2% < 20%"], "not again within the hour"
-calls["pop_err"] = "page did not answer"
 C.side_tick(st, T0 + 61 * M, say=said.append, log=lambda m: None, cache=lambda: {"rate": {"core": [100, 5000]}},
-            desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
-assert calls["popup"] == 1, "the popup test runs once a day"
+            desks=lambda: "cloud desks: inbox ok · ask ok")
 assert len(said) == 1, "an unchanged problem is not told again"
-C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
-assert calls["popup"] == 2 and st["side"] == ["question popup: page did not answer"] and len(said) == 2, (st, said)
-assert C.line(st) == "NEEDS-ATTENTION: question popup: page did not answer · flow ok 14:00"
+C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "cloud desks: inbox ok · ask down")
+assert st["side"] == ["cloud desks: inbox ok · ask down"] and len(said) == 2, (st, said)
+assert C.line(st) == "NEEDS-ATTENTION: cloud desks: inbox ok · ask down · flow ok 14:00"
 
 # #989: a reopened canary with no 'Runner: started' yet has the old run's RESULT line in its comments; that old merged PR is not this run's
 import remote as _R
@@ -343,4 +338,19 @@ def _old_run(cmd):
     raise AssertionError(cmd)
 assert _R.find_pr(653, restfake.wrap(_old_run), state="all", fields="number,state", since="2026-11-28T13:03:00Z") is None, "an earlier run's RESULT PR counted as this run's"
 assert _R.find_pr(653, restfake.wrap(_old_run), state="all", fields="number,state", since="2026-11-28T12:00:00Z")["number"] == 801
+
+# #3432: P0 issues waiting for a lane must NOT block the canary: it has its own slot (canary_slot, #910). A real block is recorded in st["blocked"].
+_p0_issues = json.dumps([{"number": 9, "title": "x", "labels": [{"name": "P0"}, {"name": "ready-for-agent"}]}])
+def _gh_p0(cmd): return 0, _p0_issues
+assert C._blocked(_gh_p0, lambda: False, own_slot=True) == "", "own canary slot: a waiting P0 does not block"
+assert C._blocked(_gh_p0, lambda: False, own_slot=False) == "P0 #9 waiting", "no own slot: the old rule"
+assert C._blocked(_gh_p0, lambda: True, own_slot=True) == "governor STOP"
+_st = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
+_opened = []
+C._open = lambda run, st, now, why, log: _opened.append(why) or True
+C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: False, frozen=lambda: False, frozen_s=lambda a, b: 0)
+assert _opened == ["every 6 h"] and not _st.get("blocked"), (_opened, _st.get("blocked"))
+_st2 = {"run": None, "started": T0 - 7 * 3600, "loaded": True}
+C.tick(run=_gh_p0, say=lambda t: None, log=lambda m: None, now=T0, st=_st2, changed=lambda: 0, side=lambda st, now: [], stopped=lambda: True, frozen=lambda: False, frozen_s=lambda a, b: 0)
+assert _st2["blocked"]["why"] == "governor STOP" and _st2["blocked"]["at"] == T0, _st2.get("blocked")
 print("canary ok")

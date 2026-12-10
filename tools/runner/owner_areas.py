@@ -1,6 +1,6 @@
 """#2644 the owner-only areas, in ONE place. The owner confirmed (6 Dec 2026): a PR that is CI-green and passed an Opus medium+ review merges by
 itself unless it touches one of these areas; those stay owner cards, and the card says which area in plain words.
-  1 settings: CLAUDE.md, settings, permissions        2 secrets            3 money            4 privacy (the kid's data)
+  1 settings: CLAUDE.md, settings, permissions        2 secrets            3 money            4 (privacy: no owner reason since #3290)
   5 force push / bypassing checks (+ irreversible deletes, the approval rules, workflows' permissions)
   6 stable release      7 hardware      8 outward sends      9 the three-repos cutover      10 owner scripts (#2837)
 Areas 1-5 are decided by approver.needs_owner / merge_rules.owner_reason (existing); 6-10 are the PATH lists below (conservative: a false hit
@@ -34,7 +34,7 @@ def extra_reason(files, patches=None):
             if a: return f"touches {a[0]} ({_p(q)})"
     return ""
 
-HE = (("keep-owner", "סימון ידני של הבעלים"), ("approval rules", "חוקי האישור והמיזוג עצמם"), ("secrets, money or the kid", "סודות, כסף או הפרטיות של הילד"),
+HE = (("keep-owner", "סימון ידני של הבעלים"), ("approval rules", "חוקי האישור והמיזוג עצמם"), ("secrets or money", "סודות או כסף"),
       ("deletes a file", "מחיקה שאי אפשר להחזיר"), ("workflow", "הרשאות או סודות בתהליכי GitHub"), ("rules, permissions or settings", "הוראות, הרשאות או הגדרות"),
       ("stable release", "גרסה יציבה"), ("hardware", "חומרה"), ("outward sends", "שליחה החוצה"), ("three-repos cutover", "המעבר לשלושה מאגרים"), ("owner scripts", "סקריפט שהבעלים מריץ בעצמו"),
       ("no readable file list", "לא ניתן לקרוא את רשימת הקבצים"), ("unreadable", "לא ניתן לקרוא את רשימת הקבצים"))

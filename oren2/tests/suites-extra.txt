@@ -7,8 +7,11 @@ chess9 phone
 topics desktop
 topics phone
 nogrind
+pathback
 questflow
 fractions
 fracbridge
 continue desktop
 continue phone
+fit
+polish3257

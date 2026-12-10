@@ -2,7 +2,7 @@
 Every minute it checks, deterministically:
   1. a worker/reviewer/intake window waiting for an answer (status blocked)  -> tells the orchestrator (once per new screen; also a worker whose last line is QUESTION:)
      and posts the question in the pinned issue 'Questions for the owner' (owner_q.py, #193; once per window+question); an owner reply there -> tells the orchestrator
-  1b. every open owner question (qwin.py, #220/#368): python starts the Hebrew page (tools/ask) and reads its answer; at the same time an idle inbox/orchestrator session sends the phone push (#390); first answer wins, relayed
+  1b. every open owner question (qwin.py, #220; #875: no page, no window, no phone push): a recorded chat answer whose final marker is missing is finished; the owner answers on the console card or in the chat with the inspector
   2. a worker/reviewer that stopped without its RESULT:/VERDICT: line for 10 min -> tells the orchestrator
   3. free lanes + ready issues but no runner pass running                       -> starts a runner pass
   3b. a window waiting for the owner longer than park_minutes (the runner parks it itself; this is the fallback): issue gets blocked + ready-for-human, lane freed
@@ -126,6 +126,7 @@ def alarm(rule, subject, text, info=False, every=None):
 
 def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
+    if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
     out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
@@ -180,7 +181,7 @@ def check_windows(ts):
                 what = f"asks: {q}" if q else "is waiting for an answer"
                 alarm("WAITING", f"{name}-{h[:6]}", f"{needs_you_line(name, q, tail)}{chr(10)}WATCHDOG: window {name} {what}. NEW OWNER QUESTION"
                      + (f" (posted: {url})" if url else " (in the 'Questions for the owner' issue)")
-                     + f": qwin (#220/#390) asks him on the Hebrew page and has an idle inbox/orchestrator session send the PushNotification; send one yourself only when it hands you a PHONE PUSH line. "
+                     + f": he answers on the console card or in the chat with the inspector (#875: no PC page, no popup). "
                      f"When it tells you OWNER ANSWERED, relay the answer (hc send {name} \"..\" or the menu option he picks). Its screen ends with:{chr(10)}{tail}")
             m = re.match(r"(?:issue|review)-(\d+)", name)       # fallback for a runner that did not park by itself
             if m and R.should_park(since, now, R.PARK_MINUTES + 3) and R.park_issue(int(m[1]), name, tail, since):
@@ -202,11 +203,11 @@ def check_windows(ts):
 
 PASS_BACKOFF_S = 300   # #284: the same ready issues as the last start -> no new pass for 5 min (the pass started nothing for them)
 
-def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S):
+def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S, freed=False):
     """Pure (#284): (start?, why). pass_held: a runner pass holds the 'pass' lock; key: the ready issue numbers;
-    last: {'ts', 'key'} of the watchdog's last start or None."""
+    last: {'ts', 'key'} of the watchdog's last start or None. #3371 freed: a lane freed after that start: the same-issues backoff never holds a start then."""
     if pass_held: return False, "a runner pass is running"
-    if last and list(last.get("key") or []) == list(key) and now - float(last.get("ts", 0)) < backoff:
+    if not freed and last and list(last.get("key") or []) == list(key) and now - float(last.get("ts", 0)) < backoff:
         return False, f"back off: same ready issues {list(key)} as the pass started {int(now - float(last['ts']))}s ago"
     return True, ""
 
@@ -299,10 +300,11 @@ def check_lanes(ts):
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n)))]     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
-    ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last_pass_start(), now)   # #284/#250: one pass alive at a time
-    if not ok: return
     last = last_pass_start()
-    again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
+    freed = bool(last and R.lane_freed_since(float(last.get("ts") or 0)))   # #3371: a lane freed after the last start: no same-key backoff (a new situation, not a repeat of a pass that started nothing)
+    ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last, now, freed=freed)   # #284/#250: one pass alive at a time
+    if not ok: return
+    again = not freed and bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
     if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
@@ -698,10 +700,10 @@ def _transcript_of(role, now):
 
 def qwin_tick(ts):
     if not BO.due("qwin"): return                        # #842: a failing job waits 2, 4, 8 ... 60 min
-    import qwin; importlib.reload(qwin); before = qwin.OPEN_FAILS[0]
-    try: qwin.tick(ts)   # #220/#390: page + phone push per open owner question
+    import qwin; importlib.reload(qwin)
+    try: qwin.tick(ts)   # #220/#875: finishes a chat answer whose final marker is missing (no page, no window, no push)
     except Exception: BO.failed("qwin", alert=tell); raise
-    (BO.failed if qwin.OPEN_FAILS[0] > before else BO.ok)("qwin", alert=tell)   # 'could not open' counts as a failure
+    BO.ok("qwin", alert=tell)
 
 def console_tick():
     """#872: mirror owner questions/notices to the console (D1); shadow unless console_answers = true."""
@@ -2600,6 +2602,12 @@ def slack_bridge_tick():
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
              code_ts=code_ts(), self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
     if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
+    try:   # #3368: one alarm to the orchestrator when a `*:failed` flag repeats; cap the flags log at 1 MB
+        import slack_flags_watch as SFW
+        fa = st.setdefault("flag_alarm", {})
+        SFW.alarms(SI.FLAGS, time.time(), fa, lambda t: (log("slack flag alarm: " + t[:120]), _send_orch(t)))
+        SFW.rotate(SI.FLAGS, time.time())
+    except Exception as e: log(f"slack flags watch failed: {e}")
     try: sp.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
@@ -2625,8 +2633,6 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
-    if text.startswith("VIEW OLD"):          # #2786: an agent job (reinstall the panel copy): the alarm only, no Slack
-        alarm("PANEL-VIEW-OLD", "board", text); return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:
@@ -2640,7 +2646,7 @@ def board_tick():
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
     import owner_push
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send, view_log=log)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():
@@ -2703,7 +2709,7 @@ def credit_watch_tick():
         return sum(1 for i in closed if (i.get("closedAt") or "")[:19] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since)))
     def behind():
         import credit_pace; return credit_pace.compute(R.CFG, R.RUNS, time.time()).get("status") == "behind"
-    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log, behind=behind)
+    credit_watch.tick(time.time(), owner_push.send, R.CFG, runs=R.RUNS, reviewed=reviewed, log=log, behind=behind, phone=owner_push.phone_push)
     credit_watch.snapshot_tick(time.time(), owner_push.send, runs=R.RUNS, log=log)      # #1951: stale hand snapshot of the balance
 
 def digest_tick():
