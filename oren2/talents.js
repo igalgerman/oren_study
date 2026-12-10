@@ -165,6 +165,9 @@ function winHTML(pi){const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Mat
   return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span><div class="hid win-pic${quiz?' whole':''}" style="--c:3;--r:2"><svg viewBox="0 0 120 90">${HID[i].s}</svg>${quiz?'':'<div class="hg">'+'<i class="hp">?</i>'.repeat(6)+'</div>'}</div></div>`;}
 function winRun(card){const w=card&&card.querySelector('.win');if(!w)return;WIN.n++;const pic=w.querySelector('.hid'),ps=shuffle([...w.querySelectorAll('.hp')]);
   ps.forEach((p,k)=>setTimeout(()=>{if(!w.isConnected)return;p.classList.add('gone');if(k===ps.length-1)pic.classList.add('whole');},D(300+k*220)));}
+/* #3180 a real attempt = one answer the kid gave (his first tap on a question): a = answers, w = wrong ones. Back, "not now" (skip) and the help button never call this,
+   so they never lower a topic's rank. A mission with no attempts has no a/w at all. */
+function attempt(id,ok){const t=S().tl,c=t[id]||(t[id]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}
 function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESSONS.first(o.lesson,o.back,()=>quiz(o));}const qs=[],seen=new Set();let t=0;const LN=window.LEARN,pb=o.pool&&LN&&LN.pickItem?'tq-'+o.id:null;
   const ask=ADAPT[o.id]&&LN&&LN.state?'a:'+o.id:null;let lv=0,wr=0;
   /* the first adaptive round starts at the top: an older star level in the same skill (noteAct, 1..5) is ignored (q = adaptive since) */
@@ -212,7 +215,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   function pickA(k,b){if(lock||b.disabled)return;const q=qs[i];if(O.evAns)O.evAns(k===q.ans,{m:o.id,lv:lv|0,tr:tries,x:k});if(!tries)fast=(k===q.ans&&Date.now()-q._t<(HR()?HR().FAST:8000))?fast+1:0;
     if(hero===2&&k!==q.ans){/* a miss in the hero round: no loss (no wrong count, no level note), the round ends, the answer is shown */hn++;lock=true;if(window.FRIEND)window.FRIEND.onWrong({final:true,m:o.id});b.classList.add('bad');sfx.no();wrap.querySelector('.chs').children[q.ans].classList.add('show');resolve(q);heroEnd();setTimeout(next,D(2600));return;}
     if(!tries&&hero!==2&&o.adj)rd.push([k===q.ans,Date.now()-q._t]);
-    if(!tries){if(hero!==2)note(q,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
+    if(!tries){if(hero!==2)note(q,k===q.ans);attempt(o.id,k===q.ans);O.emit('tq',o.id,k===q.ans);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey!=null?q.bkey:q.key,k===q.ans,false);}catch(e){}}
     if(k===q.ans){if(window.TAL.rdA)window.TAL.rdA(q,tries,b);lock=true;if(window.FRIEND)window.FRIEND.onCorrect({tries,m:o.id,hard:!tries&&!(HB&&HB.step)&&Date.now()-q._t>=HARD_MS});b.classList.add('ok');sfx.ok(i);hd.take();const g=hero===2?3:tries||(HB&&HB.step)?1:2;if(hero===2){hok++;hn++;if(--hLeft<=0)setTimeout(heroEnd,0);}gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);resolve(q);setTimeout(next,D(q.explain||q.reveal?2300:1000));return;}
     tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();if(o.onWrong)o.onWrong();const fin=tries>=2||q.opts.length<=2;if(window.FRIEND)window.FRIEND.onWrong({final:fin,m:o.id,tries});
     if(fin){lock=true;const c=wrap.querySelector('.chs').children[q.ans];c.classList.add('show');const hp=HB&&HB.el.isConnected&&tries>=2;/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first */if(hp){HB.answer();if(q.reveal)q.reveal(wrap.querySelector('.tqc'));}else resolve(q);setTimeout(next,D(hp?4200:2600));}}
@@ -1770,8 +1773,11 @@ const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 /* #3179 a subject shows at most 3 topics (big pictures), never a long list: only buildings that exist and are reachable (a mission in the daily pool, or a peer hub that is on),
    the ones he has played least first (the adaptive state: plays, then stars; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+/* #3180 [plays, accuracy] of a topic from its missions' records: a topic with no attempts has accuracy 1 (not weak: the default order decides); wrong answers lower it, the weaker comes first */
+function topicWeight(recs){let n=0,a=0,w=0;recs.forEach(r=>{r=r||{};n+=r.n|0;a+=r.a|0;w+=r.w|0;});return [n,a?1-w/a:1];}
+T.topicWeight=topicWeight;
 function topicsFor(gr,pg){const ok=b=>b&&T.bState(b)==='on'&&(poolOf([b.id]).length||(b.acts.length>0&&b.acts.every(a=>a.peer)&&!(T.S().set.offA||{})[b.acts[0].id]));
-  const tl=T.S().tl||{},w=b=>b.acts.reduce((a,x)=>[a[0]+((tl[x.id]||{}).n|0),a[1]+((tl[x.id]||{}).s|0)],[0,0]);
+  const tl=T.S().tl||{},w=b=>topicWeight(b.acts.map(x=>tl[x.id]));
   const all=gr.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(ok).map((b,i)=>({b,i,w:w(b)})).sort((x,y)=>x.w[0]-y.w[0]||x.w[1]-y.w[1]||x.i-y.i).map(x=>x.b);
   const pages=Math.ceil(all.length/3),p=pages>1?(pg|0)%pages:0;return Object.assign(all.slice(p*3,p*3+3),{more:pages>1?p+1:0});}/* .more = the page the "עוֹד" tile opens (only when there are more than 3 topics; it wraps to the first 3 again, so every building stays reachable, #1002 #3178) */
 T.topicsFor=topicsFor;

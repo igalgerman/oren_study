@@ -1181,7 +1181,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
-  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
+  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if((c.a|0)||(v.a|0)){const x=save.tl[k],big=(v.a|0)>(c.a|0)?v:c;x.a=big.a|0;x.w=big.w|0;/* #3180 answers and wrong ones stay together */}if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
   /* #2382 the chess saved game (cz.rs): cz.rg counts the games finished or dropped by "new game"; a copy from a device that saw fewer of them is an old game and never comes back, a device behind drops its own; same count: the further copy (larger move count) wins */
   const rsA=(save.cz||{}).rs,rsB=(o.cz||{}).rs,rgA=(save.cz||{}).rg|0,rgB=(o.cz||{}).rg|0,isRs=x=>!!x&&typeof x==='object';
   const rsW=rgB>rgA?rsB:rgB<rgA?rsA:isRs(rsB)&&(!isRs(rsA)||(rsB.n|0)>(rsA.n|0))?rsB:rsA;
