@@ -16018,10 +16018,11 @@ function runB(back){const GB=genB();window.__fb={sol:GB.sol};let tray=GB.tray,pl
     if(sum()+units(x)>WHOLE){lock=true;miss++;const b=tr.children[i];b.classList.add('fbx');sayLine(miss>1?FBACK:FNO);/* shown, then swapped back: no failure sound */
       setTimeout(()=>{if(!wrap.isConnected)return;lock=false;paint();},O.D(900));return;}
     placed.push(tray.splice(i,1)[0]);paint();if(sum()===WHOLE)built();};
-  const built=()=>{lock=true;wrap.classList.add('built');O.sfx.ok(0);const g=miss?1:2;O.addGems(g,gap);
+  const built=()=>{lock=true;wrap.classList.add('built');O.sfx.ok(0);const g=miss?1:2;O.addGems(g,gap);if(O.evAns)O.evAns(miss?0:1,{m:FID,lv:1,tr:0});
     const nm=T.openNextArea?T.openNextArea():null;sayLine(FOK+(nm?' '+FOPEN:''));
     setTimeout(()=>{if(!wrap.isConnected)return;if(O.persist)O.persist();T.finishAct(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE);},O.D(2500));};
   window.__fbSet=a=>{tray=a;placed=[];lock=false;wrap.classList.remove('built');paint();};
+  if(O.evQ)O.evQ(FID+'|0:'+GB.sol.map(x=>x.n+'/'+x.d).join('+'),{m:FID,lv:1});
   paint();sayLine(FINTRO);O.sayNow=FINTRO;T.hudT(FTITLE,'');}
 const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span>',run:runB};
 addAct('think',actB);
