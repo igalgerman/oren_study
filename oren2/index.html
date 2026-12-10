@@ -1558,7 +1558,7 @@ function evFlush(why){try{const fam=evFam();if(kidSave||FAM.need)return;if(!fam)
   if(hide){let n=Math.min(EV.buf.length,200+nm),o=mk(n,1);if(!o.ev.length){evKeep();return;}/* only what no beacon carried yet: the visibility change and the page hide come together */
     while(n>1&&JSON.stringify(o).length>58000){n=n>>1;o=mk(n,1);}
     let sent=false;try{sent=!!(navigator.sendBeacon&&navigator.sendBeacon(evBase()+'/api/log',new Blob([JSON.stringify(o)],{type:'application/json'})));}catch(x){}
-    for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else EV.st.net++;EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
+    for(const e of o.ev)EV.bset.add(e);if(sent)EV.st.bcn++;else{EV.st.net++;EV.fail++;/* #3223 a refused beacon counts as a failed send, like a failed post */}EV.stV++;evKeep();return;}/* the events stay: a later send (dup:1) or load confirms them */
   const o=mk((EV.bn||200)+nm),ev=EV.buf.splice(0,o.ev.length);EV.busy=1;
   evPost(o).then(ok=>{EV.busy=0;if(ok){EV.bn=EV.bn&&EV.bn<100?EV.bn*2:0;/* #1728 after a hunt for a refused event the batch size grows back (doubling) */for(const e of ev)if(!e.osid&&e.i>EV.landed)EV.landed=e.i;evKeep();evShots();if(EV.buf.length>=200||(EV.bn&&EV.buf.length))setTimeout(()=>evFlush('sync'),0);/* #1728 a backlog goes out in a row, not one batch a minute */}
     else{EV.fail++;if(o.maybe)for(const e of ev)EV.bset.add(e);
@@ -1780,7 +1780,7 @@ const RAW={
 };
 const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;try{RAW[k](...a);}catch(e){}};
 /* #1007 a right answer = a small "pop" in every activity (all of them play sfx.ok): a short confetti burst where the kid tapped (unless the activity bursts itself), a light vibration,
-   and a note that rises with each right answer in a row; sfx.no or a new screen starts again. Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
+   and a note that rises with each right answer in a row; sfx.no or a new screen starts again (#3223: an activity that skips sfx.no on a miss keeps the note until the next screen; accepted). Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
 const POP={n:0,streak:0,conf:0,vib:0,note:0};window.__pop=POP;
 let popAt={x:-1,y:0,t:0},lastBurst=0;
 addEventListener('pointerdown',e=>{popAt={x:e.clientX,y:e.clientY,t:Date.now()};},true);
@@ -2745,7 +2745,7 @@ function sceneAdvance(){const p=play;if(p.done>=p.N)return;const k=p.done++;
   if(p.mode==='run'){const r=$('#runner');const o=$('#ob'+k);if(r){r.classList.remove('jump');void r.offsetWidth;r.classList.add('jump');r.style.right=(8+(k+1)*(84/p.N))+'%';sfx.jump();}if(o)o.classList.add('done');}
   if(p.mode==='build'){const pl=$('#pl'+k);if(pl){pl.classList.add('on');sfx.plank();}if(p.done>=p.N){const w=$('#walker');if(w)setTimeout(()=>{w.style.right='calc(100% - 40px)';},300);}}}
 function onCorrect(){const p=play,q=p.qs[p.i];evAns(1,{tr:p.tries});p.lock=true;p.streak++;if(p.help&&window.HELP){const r=HELP.right();p.help=false;if(r&&!r.star)p.hint=Math.max(p.hint,1);}
-  sfx.ok(p.streak);burst(...center($('#qa')),22);
+  sfx.ok();burst(...center($('#qa')),22);
   praise(p.streak>=5&&p.streak%5===0?`${p.streak} בִּרְצִיפוּת!`:pick(PRAISE));if(window.FRIEND&&p.mode!=='speed')window.FRIEND.onCorrect({tries:p.tries});
   if(q.f&&p.tries===0&&p.hint===0&&!p.revealed)markFact(q.f[0],q.f[1],q.op===':'?2:1);
   const c=$('#pet');if(c){c.classList.remove('hop','tilt');void c.offsetWidth;c.classList.add('hop');}
