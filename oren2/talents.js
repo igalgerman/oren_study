@@ -1731,7 +1731,7 @@ function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!Strin
   if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
   /* #1601 the random fill too: a mission never played goes before one finished on an earlier day (stable: the shuffle order holds inside each part) */
-  const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(a.filter(pl));
+  const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(bid?a.filter(pl):[]);/* #3192 C5: a path nobody named never takes a finished mission; a building the kid picked himself (b:) is his choice, so it may replay after the fresh ones; else the "again" list (#39) */
   let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x))));
   if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)))));return pool.slice(0,n);}
 T.stepsOf=stepsOf;T.stepsOfRnd=stepsOfRnd;
@@ -1786,7 +1786,7 @@ function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
 T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
-/* #1002 at most 6 tiles: the calm door joins the create tile (its building is one tap inside); journey, city, kingdom and the jump world are no round buttons here any more (city: every building is behind a tile; jump world: a cabinet in the arcade; journey/kingdom: the math tile, then the journey screen) */
+/* #1002 at most 6 tiles: the calm door joins the create tile (its building is one tap inside); journey, city, kingdom and the jump world are no round buttons here any more (city: every building is behind a tile; jump world: a cabinet in the arcade; journey/kingdom: the math tile, then the world screen) */
 const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
@@ -1798,7 +1798,7 @@ function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/
   const pickB=(b,g)=>peer(b)?openPeer(b,g):pickOther('b:'+b.id);
   if(gr)blds(gr).forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
-    else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the journey screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
+    else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
     add('<span>🤝</span>','מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','#e0794a',()=>pickOther('tog'),'tog');
     if(window.TAL_arcade)add('<span>🕹️</span>','אַרְקֵייד','#ff3fa4',()=>window.TAL_arcade(()=>other()),'arcade');}/* #3135 back from the hall shows the 6 tiles again, not home */
@@ -1877,8 +1877,9 @@ const SOLO_Z='כׇּל הַכָּבוֹד! עָשִׂיתָ הַיּוֹם הַ�
 function finale(d,q,solo){/* #997 solo = the Jump World's three gold doors: the same screen, but it neither claims the path's ending nor gives the day's pieces */if(!solo)d.claimed=1;/* #838 play log: the path is finished (missions done, path length), once per showing */!solo&&O.track&&O.track('pathend',{n:d.done.filter(x=>x===1).length,len:d.t.length});const SH=solo?null:window.SHIP,pc=SH?SH.award():null;/* #391 the day's ship piece */const BG=window.BAG,ar=BG&&pc?BG.award():null;/* #664 an artifact for the bag */const GD=solo?null:window.GARDEN,sk=GD&&GD.award?GD.award():null;/* #1024 the day's sticker (the day-end reward, no diamonds) */O.persist();q=quest();/* #386: the day ends with a short hint about tomorrow */const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card qwin"><div class="qbig">${q.e}</div><h2>${solo?SOLO_Z:q.z}</h2>${SH?SH.cardHTML(pc):''}${ar?BG.cardHTML(ar):''}${sk!=null?GD.cardHTML(sk):''}</div>`;
   const after=()=>{if(solo){O.showMap();return;}if(!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog();}else home();};
   const r=h('div','btnrow');const ok=h('button','bigbtn',ICON.play+'<span>יֶשׁ!</span>');ok.onclick=()=>{ov.hidden=true;if(SH)SH.offer(after);else after();};
-  const mb=h('button','mybuild','🧱 <span>הַבִּנְיָן שֶׁלִּי</span>');const kg=()=>{if(!solo&&!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog(()=>O.kingdom());}else O.kingdom();};mb.onclick=()=>{ov.hidden=true;if(SH)SH.offer(kg);else kg();};/* the ship offer and the day's one-time 'play with Dad or Mom' suggestion (d.sg, per day) still come first, as after 'yes!' *//* #2372 a clear way into my build from the reward card */
-  r.append(mb,ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(solo?SOLO_Z:q.z)+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):'')+(sk!=null?'\u2063'+T.spk(GD.newSay(sk)):''));}
+  const mb=h('button','mybuild','🧱 <span>הַבִּנְיָן שֶׁלִּי</span>');const kg=()=>{if(!solo&&!d.sg&&!d.t.some(x=>/^tog:/.test(x))){d.sg=1;O.persist();suggestTog(()=>O.kingdom());}else O.kingdom();};mb.onclick=()=>{ov.hidden=true;if(SH&&!su)SH.offer(kg);else kg();};/* #3189 when the card has its own ship button, 'my build' goes straight to the build; otherwise the ship offer and the day's one-time 'play with Dad or Mom' suggestion (d.sg, per day) still come first, as after 'yes!' *//* #2372 a clear way into my build from the reward card */
+  const su=!solo&&SH&&SH.canOffer()?h('button','shipuse','⛵ <span>'+SH.SHIPB+'</span>'):null;if(su)su.onclick=()=>{ov.hidden=true;SH.offer(after);};/* #3189 the second use of the gems, the ship; only when it can be paid */
+  r.append(mb);if(su)r.append(su);r.append(ok);ov.firstChild.appendChild(r);O.celebrate(ov.firstChild);O.say(T.spk(solo?SOLO_Z:q.z)+(su?'\u2063'+T.spk(SH.USES):'')+(pc?'\u2063'+T.spk(SH.newSay(pc)):'')+(ar?'\u2063'+T.spk(BG.newSay(ar)):'')+(sk!=null?'\u2063'+T.spk(GD.newSay(sk)):''));}
 function suggestTog(next){next=next||home;/* #2372 next: where both buttons go (home, or my build) */const pr=T.S().prof||{};const ov=$('#ov');ov.hidden=false;
   ov.innerHTML=`<div class="card"><div class="callp bob">${T.friend()}</div><h2>רוֹצֶה לְשַׂחֵק עִם אַבָּא אוֹ אִמָּא?</h2><div class="sub">לֵךְ לִשְׁאֹל אִם יֵשׁ לָהֶם זְמַן!</div></div>`;
   const r=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>אַחַר כָּךְ</span>');no.onclick=()=>{ov.hidden=true;next();};

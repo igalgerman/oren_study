@@ -635,7 +635,7 @@ with tempfile.TemporaryDirectory() as tmp:
     d, ev, out = prog_fake("inbox", write=False, clock_step=10)
     r, line = rc.refresh("inbox", d)
     waits = [o for o in out if "waiting for handoff" in o]
-    assert r == 3 and "nothing killed" in line and 9 <= len(waits) <= 11, (r, len(waits))      # 300 s / 30 s
+    assert r == 3 and "nothing killed" in line and 18 <= len(waits) <= 22, (r, len(waits))      # #3251: two windows (one retry), 600 s / 30 s
     assert not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")], ev
     # owner wrote after the handoff: progress names it, ONE re-ask, nothing killed when the file stays stale
     d, ev, out = prog_fake("inspector", write=False); os.utime(d["live_file"], (990, 990)); saved(d); d["owner_last"] = lambda: 995.0
@@ -661,6 +661,47 @@ with tempfile.TemporaryDirectory() as tmp:
     rc.refresh_role, rc._R = old_r, old_R
     lines = o.getvalue().splitlines()
     assert rcode == 3 and lines[0].endswith("waiting for handoff") and lines[-1].startswith("REFRESH FAILED") and sum(l.startswith("REFRESH ") for l in lines) == 1, lines
+# --- #3251: a HANDOFF SAVED reply is found by POSITION (after the last HANDOFF NOW line), one retry, the failure names the cause ---
+HN = "HANDOFF NOW: update x, run `python h save inbox`, reply HANDOFF SAVED. Finish the owner's current request first"
+OLD3 = "HANDOFF SAVED. Nothing has changed since the last save.\n"
+assert rc.saved_after_ask(HN + "\nHANDOFF SAVED. Nothing changed.")
+assert not rc.saved_after_ask(HN) and not rc.saved_after_ask("HANDOFF SAVED") and not rc.saved_after_ask("")
+assert not rc.saved_after_ask("HANDOFF SAVED. ok\n" + HN), "an older reply BEFORE the ask is not the answer"
+assert not rc.saved_after_ask(HN + "\nHANDOFF SAVED: not saved")
+with tempfile.TemporaryDirectory() as tmp:
+    def role3(reply_after_sends, reply, base="", **k):
+        """fake role: unchanged old file; after the n-th HANDOFF NOW it prints `reply` (a line) under the ask; the screen starts with `base`."""
+        d, ev = fake("inbox", write=False, tmp=tmp, **k); screen = [base]
+        def hc(*a):
+            ev.append(a)
+            if a[0] == "send":
+                screen[0] = (screen[0] + "\n" + a[2]).strip()
+                if sum(1 for e in ev if e[0] == "send") == reply_after_sends: screen[0] += "\n" + reply
+            return 0, (screen[0] if a[0] == "read" else "")
+        d["hc"] = hc; return d, ev
+    # 3 older identical replies on screen, the new one scrolls the oldest off: count stays 3, position finds it
+    old = (OLD3 + HN + "\n") * 3
+    d, ev = role3(1, "HANDOFF SAVED. Nothing has changed since the last save.", base=old)
+    r, line = rc.refresh("inbox", d)
+    assert r == 0 and ("start", "inbox") in ev, (r, line, ev)
+    # late: answers only the retry (after the first window), still restarted
+    d, ev = role3(2, "HANDOFF SAVED. Nothing changed.")
+    r, line = rc.refresh("inbox", d)
+    assert r == 0 and len([e for e in ev if e[0] == "send" and "HANDOFF NOW" in e[2]]) == 2 and ("start", "inbox") in ev, (r, line, ev)
+    # never: two HANDOFF NOW, rc 3, the line says the role never replied, nothing killed
+    d, ev = role3(99, "")
+    r, line = rc.refresh("inbox", d)
+    assert r == 3 and len([e for e in ev if e[0] == "send" and "HANDOFF NOW" in e[2]]) == 2 and "never replied" in line, (r, line)
+    assert not [e for e in ev if e[0] in ("kill", "rm", "keep", "start")] and any(e[0] == "tell" and "never replied" in e[2] for e in ev), ev
+    # save refused (state file over the line cap): named in the line and the alarm
+    d, ev = role3(1, "handoff save refused: inbox state is over 400 lines")
+    r, line = rc.refresh("inbox", d)
+    assert r == 3 and "save refused" in line and "over 400 lines" in line and any(e[0] == "tell" and "save refused" in e[2] for e in ev), (r, line)
+    # replied, but in a form that is not recognised (negated): named
+    d, ev = role3(1, "HANDOFF SAVED: not saved, error")
+    r, line = rc.refresh("inbox", d)
+    assert r == 3 and "not recognised" in line, (r, line)
+print("ok #3251 refresh finds the reply by position, retries once, names the cause")
 # #1787: a reply line that starts with HANDOFF SAVED and goes on counts; the instruction line and negated replies do not
 assert rc.saved_count("HANDOFF SAVED") == 1
 assert rc.saved_count("HANDOFF SAVED. Nothing new to write.") == 1
