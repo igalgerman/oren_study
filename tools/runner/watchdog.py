@@ -320,7 +320,7 @@ INTAKE_STALE_MIN = 60               # #3296: a needs-triage issue this old with 
 INTAKE_TRIED = R.RUNS / "intake_tried.json"   # issue number -> last time its window was opened (rotation)
 
 def _intake_busy(ts):
-    return any((t.get("name") or "").startswith("intake") and t.get("state") == "live" and t.get("status") not in INTAKE_DONE for t in ts)
+    return any((t.get("name") or "").startswith("intake") and t.get("state") == "live" and (t.get("status") not in INTAKE_DONE or t.get("waiting")) for t in ts)   # a done window that waits for the owner's answer (QUESTION:) still holds the slot
 
 def pick_intake(issues, ts, tried=None):
     """Pure: the needs-triage / needs-info issue whose window was opened longest ago (never-tried first, then oldest),
@@ -342,8 +342,14 @@ def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
         if now - t0 >= min_age * 60: out.append(i)
     return out
 
+def mark_waiting(ts):
+    """Copy of ts: live done/idle intake windows get waiting = R.waiting_now(...) (their screen ends in a QUESTION: for the owner)."""
+    return [{**t, "waiting": R.waiting_now(t.get("status"), screen_text(t["name"]))}
+            if (t.get("name") or "").startswith("intake") and t.get("state") == "live" and t.get("status") in INTAKE_DONE else t for t in ts]
+
 def check_intake(ts):
     """Owner lane: open ONE `intake-<n>` window (grill-me) for the oldest issue that needs the owner; tell the orchestrator."""
+    ts = mark_waiting(ts)
     if _intake_busy(ts): return
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
     if rc: return
@@ -395,7 +401,7 @@ def leftovers(ts, closed, blocked, human=frozenset(), stale=frozenset(), busy=fr
         if n in passed and role in ("issue", "review") and not suffix.startswith("-resolve") and t.get("status") in ("done", "idle"):
             out.append(name); continue                                      # #164: review passed, runner only merges now
         if n in busy: continue                                              # #113: runner still deploying/closing it
-        if role == "intake" and t.get("status") in INTAKE_DONE: out.append(name); continue   # #3296: a finished intake window goes at once
+        if role == "intake" and t.get("status") in INTAKE_DONE and (not t.get("waiting") or name in old): out.append(name); continue   # #3296: a finished intake window goes at once, unless it waits for the owner's answer (until PARKED_MIN)
         if n in closed: out.append(name); continue                          # issue done: everything for it goes (#123: even if labelled blocked)
         if n in blocked:                                                    # parked: the owner may look, for PARKED_MIN
             if name in old: out.append(name)
@@ -443,7 +449,8 @@ def cleanup(ts):
         if t.get("state") == "live" and not re.match(r"^(issue|review|run|intake)-\d+", name): continue   # never touch live watchdog etc.
         mk = "VERDICT:" if name.startswith("review-") else "RESULT:"
         marker = t.get("state") == "live" and t.get("status") in ("done", "idle") and bool(R.find_marker(screen_tail(name, 40), mk))
-        rows.append({**t, "name": name, "marker": marker})
+        waiting = t.get("state") == "live" and name.startswith("intake-") and R.waiting_now(t.get("status"), screen_tail(name, 40))
+        rows.append({**t, "name": name, "marker": marker, "waiting": waiting})
     nums = {int(m.group(1)) for t in rows for m in [re.match(r"^\w+-(\d+)", t["name"])] if m}
     busy = {n for n in nums if R.FileLock(f"issue-{n}").held_by_other()}
     for name in leftovers(rows, closed, blocked, human, stale, busy, old, review_passed(nums)):

@@ -67,4 +67,14 @@ assert lst([Z(7, 61)]) == [7]
 assert lst([Z(7, 59)]) == []
 assert W.stale_triage([Z(7, 120)], [{"name": "intake-7", "state": "live", "status": "working"}], NOW) == []
 assert W.stale_triage([I(7, ["ready-for-agent"], at(500))], [], NOW) == []
+# reviewer: a done intake window that waits for the owner's answer is kept (until PARKED_MIN) and blocks the pick
+wait = {**done[0], "waiting": True}
+assert W.leftovers([{**wait, "address": "a"}], set(), set()) == []
+assert W.leftovers([{**wait, "address": "a"}], set(), set(), old={"intake-3"}) == ["intake-3"]
+assert W.pick_intake(issues, [wait], tried={3: 100}) is None
+assert W.pick_intake(issues, [{**done[0], "waiting": False}], tried={3: 100})["number"] == 4
+W.screen_text = lambda n: "...\nQUESTION: which one?"
+assert W.mark_waiting(done)[0]["waiting"] is True
+W.screen_text = lambda n: "all done"
+assert W.mark_waiting(done)[0]["waiting"] is False
 print("test_intake ok")
