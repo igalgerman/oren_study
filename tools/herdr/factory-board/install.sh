@@ -1,6 +1,6 @@
 #!/bin/sh
 # ONE copy command installs the board mod into herdr-app and docks it (an owner/executor step: it changes herdr-app's config folder). Nothing runs this by itself.
-# The watchdog writes board.json every minute (board_tick), so there is no second step. herdr-app hot-reloads a saved mod folder and applies layout files live.
+# The watchdog writes board.json every minute (board_tick) and copies a changed view into the mod folder itself (#3398), so there is no second step. herdr-app hot-reloads a saved mod folder and applies layout files live.
 #   sh tools/herdr/factory-board/install.sh          install   (HERDR_APP_HOME overrides ~/.config/herdr-app)
 #   sh tools/herdr/factory-board/install.sh remove   remove it again (the mod folder and the board block; the personal layout stays)
 # Python (#1328): the first of BOARD_PYTHON, python3, python, `py -3` that really runs is used; none runs = stops before changing anything.
@@ -31,7 +31,7 @@ fi
 RUNS="${RUNNER_RUNS:-$(cd "$HERE/../../runner" && pwd)/.runs}"   # absolute; the folder the watchdog writes board.json into
 # native Windows herdr-app cannot open the Git Bash /c/... form: use C:/... (cygpath -m) where cygpath exists; BOARD_PATH_FORM overrides the folder text (tests)
 if [ -n "$BOARD_PATH_FORM" ]; then RUNS="$BOARD_PATH_FORM"; elif command -v cygpath >/dev/null 2>&1; then RUNS="$(cygpath -m "$RUNS")"; fi
-BOARD="$RUNS/board.json"
+BOARD="$RUNS/panel/board.json"   # #3398: a folder that holds only the mirror of board.json, so the view can watch it
 rm -rf "$DEST"; mkdir -p "$DEST"
 cp "$HERE/mod.json" "$HERE/board.js" "$DEST/"
 ESC="$(printf '%s' "$BOARD" | sed 's/[&|\\]/\\&/g')"
