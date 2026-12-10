@@ -811,7 +811,7 @@ def _tiles(runs, now, c):
     if mt is None: out.append(_unknown("done_today", "the GitHub read", c["gh_last"]))
     else:
         last = None if (c["merged"] or {}).get("last_age_s") is None else now - c["merged"]["last_age_s"]
-        dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
+        dep = c["dep"]
         live = "whether it is live is not known" if dep is None else f"live since the deploy at {_hhmm(dep['ts'])}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
                f"the last deploy at {_hhmm(dep['ts'])} failed" if dep.get("ok") is False else f"not live yet (last deploy {_hhmm(dep['ts'])} is older than the last merge)"
         out.append(_known("done_today", mt[0], f"yesterday {mt[1]}; last merge " + (_hhmm(last) if last is not None else "not on record") + f"; {live}", c["gh_at"]))
@@ -919,7 +919,7 @@ def build(runs, now=None, alive=None, windows=None):
     wk = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
-    tiles = _tiles(runs, now, {"insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+    tiles = _tiles(runs, now, {"dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "at_ci": _last_at(runs, "main_ci.json"),
