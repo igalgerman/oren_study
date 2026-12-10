@@ -254,5 +254,15 @@ ok("#3130 session with no end or hidden event says no end seen", "no end seen" i
 ok("#3130 session with hidden event has no no-end note", "no end seen" not in "\n".join(P.summary(play)))
 ok("#3130 parent sessions are not counted as play", "1 play" in P.summary(PAR + play)[0], P.summary(PAR + play)[0])
 
+# #3222 (PR #692 note): playlog.py is the ONLY reader of the log read key. Any other tools/*.py that sends x-admin-key must be a writer
+# with the parent key (game_health.put_page, a PUT); a new reader must go through playlog.read_token / playlog.http_get.
+import glob
+_hits = sorted(os.path.relpath(f, str(Path(__file__).resolve().parent)) for f in glob.glob(str(Path(__file__).resolve().parent / "**" / "*.py"), recursive=True)
+               if "test_" not in os.path.basename(f) and "x-admin-key" in open(f, encoding="utf-8").read()
+               and '"x-admin-key":' in open(f, encoding="utf-8").read())
+ok("#3222 only playlog.py and the parent-key writer game_health.py send the x-admin-key header", _hits == ["game_health.py", "playlog.py"], str(_hits))
+ok("#3222 game_health.put_page is a PUT with the parent key (diag.key), never the read token",
+   'method="PUT"' in open(str(Path(__file__).resolve().parent / "game_health.py"), encoding="utf-8").read() and "read_token" not in open(str(Path(__file__).resolve().parent / "game_health.py"), encoding="utf-8").read().split("def put_page")[1].split("def ")[0])
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
