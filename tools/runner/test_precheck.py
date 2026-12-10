@@ -91,4 +91,30 @@ try:
     pr_rest.view = lambda *a, **k: (1, "pr_rest: boom"); assert P.main(["--pr", "5", "7"]) == 2, "unreadable = exit 2, not a pass"
 finally: pr_rest.view = _v
 assert P.main(["--pr"]) == 2 and P.main([]) == 2
+# #3230: a pre-check bounce ("no review was started") is no review, so it is no fix round
+REAL = "VERDICT: FIX the button is not in Hebrew"
+assert P.is_bounce(txt) and P.is_bounce("FIX pre-check (no review was started): x") and P.is_bounce("  VERDICT: FIX pre-check (no review was started): x")
+assert not P.is_bounce(REAL) and not P.is_bounce("") and not P.is_bounce(None) and not P.is_bounce("VERDICT: FIX pre-check of the diff is wrong")
+def rounds(verdicts, cap=P.BOUNCE_FREE):
+    """walk a list of FIX verdicts the way the runner loop does: -> the number of fix rounds counted"""
+    rnd = free = 0
+    for v in verdicts: rnd, free = P.count_fix(rnd, free, v, cap)
+    return rnd
+PRE = P.verdict_text(["the PR has no Fixes #7 line"])
+assert rounds([PRE, PRE, REAL]) == 1, "two pre-check bounces + one real FIX = ONE fix round"
+assert rounds([REAL, REAL]) == 2 and rounds([PRE]) == 0 and rounds([]) == 0
+assert rounds([PRE] * 10 + [REAL], cap=3) == 8, "a pre-check that never ends is not free forever: past the cap each bounce counts"
+import inspect   # the runner's review/fix loop counts rounds with count_fix (the loop itself is one huge function: checked by its source)
+_src = inspect.getsource(R)
+assert "precheck.count_fix(" in _src and "for rnd in range(1, FIX_ROUNDS + 2)" not in _src, "the fix loop must not count a pre-check bounce as a round (#3230)"
 print("test_precheck: ok")
+
+# ---- #3269: a nameless failed item is never called `check` (the real job `check` has the build hint) ----
+def ci(*items): return P.check({**GOOD, "statusCheckRollup": list(items)}, 7)
+assert ci({"conclusion": "STARTUP_FAILURE"}) == [], "nameless STARTUP_FAILURE is skipped (the review and merge gate still run)"
+w = ci({"conclusion": "FAILURE", "workflowName": "disarm-stale"})
+assert len(w) == 1 and "CI check failed: disarm-stale" in w[0] and "buildcheck.py" not in w[0], "reported under the workflow name"
+u = ci({"conclusion": "FAILURE"})
+assert len(u) == 1 and "unnamed check" in u[0] and "buildcheck.py" not in u[0] and P.GENERIC_HINT in u[0], "nameless FAILURE: generic hint"
+assert "buildcheck.py" in ci({"name": "check", "conclusion": "FAILURE"})[0], "a real job named check keeps the build hint"
+assert ci({"workflowName": "w", "conclusion": "STARTUP_FAILURE"}) != [], "a named STARTUP_FAILURE is still reported"

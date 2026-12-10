@@ -31,6 +31,7 @@ S.EXTRAS=[{id:'fish',e:'🐟',n:'דָּג',x:14,y:86},{id:'dolph',e:'🐬',n:'ד
  {id:'crab',e:'🦀',n:'סַרְטָן',x:36,y:88},{id:'bird',e:'🐦',n:'צִפּוֹר',x:32,y:22},{id:'cloud',e:'☁️',n:'עָנָן',x:82,y:12},
  {id:'rainbow',e:'🌈',n:'קֶשֶׁת',x:14,y:12},{id:'octo',e:'🐙',n:'תְּמָנוּן',x:80,y:88},{id:'whale',e:'🐳',n:'לִוְיָתָן',x:112,y:80}];
 S.COST=10;
+const UNDONE='בִּטַּלְנוּ! הַיַּהֲלוֹמִים חָזְרוּ.';S.USES='אֶפְשָׁר לִבְנוֹת בַּמַּמְלָכָה, אוֹ לְהוֹסִיף לַסְּפִינָה.';S.SHIPB='הַסְּפִינָה';
 const TITLE='מָה נוֹסִיף לַסְּפִינָה?',NEW=n=>'חֵלֶק חָדָשׁ לַסְּפִינָה: '+n+'!';
 /* #392 how each piece was earned: the scene's topic, in the chapter's place (story script #385) */
 const HOW={add:'כְּשֶׁחִבַּרְנוּ מִסְפָּרִים',sub:'כְּשֶׁחִסַּרְנוּ מִסְפָּרִים',mul:'כְּשֶׁכָּפַלְנוּ מִסְפָּרִים',div:'כְּשֶׁחִלַּקְנוּ שָׁוֶה',
@@ -41,7 +42,7 @@ S.extraSay=id=>{const e=S.EXTRAS.find(x=>x.id===id);return e?e.n+'! קָנִינ
 S.doorSay=i=>'הַדֶּלֶת שֶׁל הַסִּפּוּר נִפְתַּחַת עִם '+NAMES[i]+'!';
 /* #412 the friend holds the latest piece on home and mentions it when a scene opens */
 S.carrySay=i=>'נִקַּח אִתָּנוּ אֶת מָה שֶׁקִּבַּלְתָּ: '+NAMES[i]+'!';
-S.says=()=>[TITLE,...NAMES.map((_,i)=>S.carrySay(i)),...NAMES.map(NEW),...NAMES.map((_,i)=>S.pieceSay(i)),...S.EXTRAS.map(e=>S.extraSay(e.id)),...NAMES.map((_,i)=>S.doorSay(i))];
+S.says=()=>[TITLE,UNDONE,S.USES,...NAMES.map((_,i)=>S.carrySay(i)),...NAMES.map(NEW),...NAMES.map((_,i)=>S.pieceSay(i)),...S.EXTRAS.map(e=>S.extraSay(e.id)),...NAMES.map((_,i)=>S.doorSay(i))];
 T.addSay&&T.addSay(S.says());T.addChoices&&T.addChoices(S.EXTRAS.map(x=>x.n));
 S.get=()=>{let s=O.save.ship;if(!s||typeof s!=='object'||Array.isArray(s))s=O.save.ship={n:0,x:[]};
   s.n=Math.max(0,Math.min(NAMES.length,s.n|0));if(!Array.isArray(s.x))s.x=[];s.x=s.x.filter((id,i,a)=>S.EXTRAS.some(e=>e.id===id)&&a.indexOf(id)===i);return s;};
@@ -83,12 +84,19 @@ S.el=(cls,n)=>{const s=S.get(),id='sh'+(++uid),st=n!=null,k=st?Math.max(0,Math.m
 S.cardHTML=pc=>pc?'<div class="shnew">'+NEW(pc.n)+'</div>'+S.el('big'):'';
 S.newSay=pc=>pc?NEW(pc.n):'';
 /* the day's gems: one tap on 1 of up to 3 additions, then next() */
-S.offer=next=>{const s=S.get(),left=S.EXTRAS.filter(e=>!s.x.includes(e.id));if((O.save.gems|0)<S.COST||left.length<2){next();return;}
+S.canOffer=()=>(O.save.gems|0)>=S.COST&&S.EXTRAS.filter(e=>!S.get().x.includes(e.id)).length>=2;/* #3189 the reward card shows this use only when it can be paid */
+S.offer=next=>{if(!S.canOffer()){next();return;}pick(next,true);};
+/* #3189 the pick shows the new addition with ONE undo (the cost comes back exactly, the card closes) */
+function pick(next,canUndo){const s=S.get(),left=S.EXTRAS.filter(e=>!s.x.includes(e.id));
   const opts=O.shuffle(left.slice()).slice(0,3),ov=$('#ov');ov.hidden=false;
   ov.innerHTML='<div class="card shcard"><h2>'+TITLE+'</h2>'+S.el('big')+'</div>';
   const row=h('div','btnrow shpick');const gem=O.SPR&&O.SPR.gem||'💎';
   opts.forEach(e=>{const b=h('button','bigbtn plain','<span class="shem">'+e.e+'</span><b>'+e.n+'</b><small>'+gem+S.COST+'</small>');b.dataset.id=e.id;
     b.onclick=()=>{if(b.disabled)return;row.querySelectorAll('button').forEach(x=>x.disabled=true);O.save.gems=Math.max(0,(O.save.gems|0)-S.COST);s.x.push(e.id);O.persist();O.updateGems&&O.updateGems(true);
-      O.sfx&&O.sfx.win&&O.sfx.win();ov.hidden=true;next();};row.appendChild(b);});
-  ov.firstChild.appendChild(row);O.say(T.spk(TITLE)+T.choiceSay(row,'b'));};
+      O.sfx&&O.sfx.win&&O.sfx.win();if(!canUndo){ov.hidden=true;next();return;}
+      ov.innerHTML='<div class="card shcard"><h2>'+S.extraSay(e.id)+'</h2>'+S.el('big')+'</div>';O.say(T.spk(S.extraSay(e.id)));
+      const r2=h('div','btnrow');const un=h('button','bigbtn plain sm shundo','↩️');un.setAttribute('aria-label','בטל');
+      un.onclick=()=>{if(un.disabled)return;un.disabled=true;const i=s.x.indexOf(e.id);if(i>=0)s.x.splice(i,1);O.save.gems=(O.save.gems|0)+S.COST;O.persist();O.updateGems&&O.updateGems(true);O.say(T.spk(UNDONE));ov.hidden=true;next();};/* #3189 a real undo: the gems stay with the kid, then on */
+      const go=h('button','bigbtn',(O.ICON&&O.ICON.play||'▶'));go.onclick=()=>{ov.hidden=true;next();};r2.append(un,go);ov.firstChild.appendChild(r2);};row.appendChild(b);});
+  ov.firstChild.appendChild(row);O.say(T.spk(TITLE)+T.choiceSay(row,'b'));}
 })();

@@ -1,0 +1,62 @@
+// #3184 rows and groups: array and share fixtures give the right count and picture; a remainder is "left over", not a failure; no failure sound; level via learn.js.
+// Synthetic numbers only. Usage: node tests/arrays.test.js
+const L = require('./lib');
+const {chromium}=require('playwright');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{const b=await chromium.launch();const ctx=await b.newContext(L.VIEWPORT);
+ await ctx.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;});
+ const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));
+ await p.goto(L.URL);await L.noCoach(p);
+ await p.evaluate(()=>{const O=window.OREN;O.save.story.intro=1;O.save.set={brk:0,hide:{}};O.save.prof={an:'cat',col:'#3a8fc4',love:'art'};O.showMap();});
+ const out=[];const ok=(n,c,d)=>out.push((c?'PASS ':'FAIL ')+n+(c||!d?'':' — '+d));
+ const cnt=(html,cls)=>{const d=document.createElement('div');d.innerHTML=html;return d.querySelectorAll(cls).length;};
+ // (a) pure fixtures
+ const F=await p.evaluate(()=>{const A=window.ARR,c=(h,s)=>{const d=document.createElement('div');d.innerHTML=h;return d.querySelectorAll(s).length;};
+  const m=A.stages('×',3,4),e=A.stages('÷',12,3),r=A.stages('÷',14,4);
+  return {m,e,r,mDots:c(A.arrayH(3,4,12),'.ardot'),mRows:c(A.arrayH(3,4,12),'.arline'),mEmpty:c(A.arrayH(3,4,0),'.ardot.empty'),
+   eGroups:c(A.shareH(e.groups,e.each,e.left),'.argroup'),eDots:c(A.shareH(e.groups,e.each,e.left),'.ardot'),eLeft:c(A.shareH(e.groups,e.each,e.left),'.ardot.left'),
+   rGroups:c(A.shareH(r.groups,r.each,r.left),'.argroup'),rDots:c(A.shareH(r.groups,r.each,r.left),'.ardot'),rLeft:c(A.shareH(r.groups,r.each,r.left),'.ardot.left')};});
+ ok('multiply 3x4: an array of 3 equal rows, 12 dots, the empty array has 12 empty slots',F.m.kind==='array'&&F.m.res===12&&F.mRows===3&&F.mDots===12&&F.mEmpty===12,JSON.stringify(F));
+ ok('share 12 into 3: 3 equal groups of 4, nothing left over',F.e.kind==='share'&&F.e.each===4&&F.e.left===0&&F.eGroups===3&&F.eDots===12&&F.eLeft===0,JSON.stringify(F));
+ ok('share 14 into 4: 4 groups of 3 and 2 left over beside them (14 stars in all)',F.r.each===3&&F.r.left===2&&F.rGroups===4&&F.rDots===14&&F.rLeft===2,JSON.stringify(F));
+ // (b) every level, many samples
+ const G=await p.evaluate(()=>{const A=window.ARR,bad=[];for(let lv=1;lv<=5;lv++)for(let t=0;t<200;t++){const s=A.gen(lv);if(s.length!==3||new Set(s.map(x=>x.a+x.op+x.b)).size!==3)bad.push('count '+lv);
+   for(const x of s){const z=A.stages(x.op,x.a,x.b);if(x.op==='×'&&x.a*x.b>36)bad.push('range '+lv);if(x.op==='÷'&&(x.a>36||x.b<2||z.each<1))bad.push('range '+lv+' '+x.a+'÷'+x.b);
+     if(lv<=2&&x.op!=='×')bad.push('l'+lv);if(lv===3&&(x.op!=='÷'||z.left!==0))bad.push('l3');if(lv===4&&(x.op!=='÷'||z.left<1))bad.push('l4');if(lv===5&&x.op==='÷'&&z.left<1)bad.push('l5');}}
+   return [...new Set(bad)].slice(0,8);});
+ ok('levels 1-5: facts within 6x6; 1-2 arrays, 3 exact sharing, 4-5 sharing with a left over',!G.length,G.join(','));
+ // (c) play level 4 (share with a left over)
+ const open=lv=>p.evaluate(lv=>{document.querySelector('#ov').hidden=true;window.LEARN.setLevel('a:array-share',lv);window.TAL.ACT['array-share'].run(()=>{});},lv);
+ const setT=(k,n)=>p.evaluate(([k,n])=>{const st=document.querySelector('#sTal .arr [data-k='+k+']');let c=+st.querySelector('.arnum').textContent;while(c<n){st.querySelector('.arplus').click();c++;}while(c>n){st.querySelector('.arminus').click();c--;}},[k,n]);
+ const answer=z=>setT('t',z.op==='×'?z.res:z.res).then(()=>z.needLeft?setT('o',z.left):0);
+ await open(4);await sleep(250);
+ const A=await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),z=window.__arr;return {z,checks:w.querySelectorAll('.archeck').length,pile:w.querySelectorAll('.arpile .ardot').length,groups:w.querySelectorAll('.arshow .argroup').length,timer:!!w.querySelector('.timer,[class*=timer]'),left:getComputedStyle(w.querySelector('[data-k=o]')).display};});
+ ok('level 4 opens: a pile of stars and empty groups, a left-over counter, one check button, no timer',A.z.op==='÷'&&A.z.needLeft&&A.checks===1&&A.pile===A.z.a&&A.groups===A.z.b&&A.left!=='none'&&!A.timer,JSON.stringify(A));
+ await p.evaluate(()=>{window.__no=0;const s=window.OREN.sfx;const n=s.no;s.no=function(){window.__no++;return n&&n.apply(this,arguments);};});
+ const w0=await p.evaluate(()=>window.__arr);
+ await setT('t',w0.res+1);await setT('o',w0.left);
+ await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());
+ const W=await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),sh=w.querySelector('.arshow');return {no:window.__no,stage:sh.dataset.stage,groups:sh.querySelectorAll('.argroup').length,dots:sh.querySelectorAll('.ardot').length,h:window.LEARN.state().k['a:array-share'].h,dis:w.querySelector('.archeck').disabled,ov:!document.querySelector('#ov').hidden};});
+ ok('a wrong answer: no failure sound, the shared picture shows, a miss is noted, he can try again',W.no===0&&W.stage==='1'&&W.groups===w0.b&&W.dots===w0.a&&/0$/.test(W.h)&&!W.dis&&!W.ov,JSON.stringify(W));
+ await setT('t',w0.res);await setT('o',w0.left+1<9?(w0.left+1):0);
+ await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());
+ const W2=await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').disabled);
+ ok('the right each but a wrong left over is not accepted',W2===false);
+ await setT('o',w0.left);
+ await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());
+ const R1=await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),sh=w.querySelector('.arshow');return {left:sh.querySelectorAll('.ardot.left').length,dis:w.querySelector('.archeck').disabled,txt:w.querySelector('.arsay').textContent.replace(/[֑-ׇ]/g,'')};});
+ ok('the right answer locks the check, shows the left-over stars beside the groups and says it is fine',R1.left===w0.left&&R1.dis&&/בסדר גמור/.test(R1.txt),JSON.stringify(R1));
+ // (d) multiply shows the filled array
+ await open(2);await sleep(250);const m0=await p.evaluate(()=>window.__arr);await answer(m0);
+ const M=await p.evaluate(()=>{document.querySelector('#sTal .arr .archeck').click();const sh=document.querySelector('#sTal .arr .arshow');return {rows:sh.querySelectorAll('.arline').length,dots:sh.querySelectorAll('.ardot:not(.empty)').length,steps:getComputedStyle(document.querySelector('#sTal .arr [data-k=o]')).display};});
+ ok('multiply: a right answer shows the full array of equal rows, no left-over counter',M.rows===m0.a&&M.dots===m0.res&&M.steps==='none',JSON.stringify(M));
+ // (e) adaptive: a perfect round levels up through learn.js
+ await open(2);await sleep(250);
+ for(let r=0;r<3;r++){const z=await p.evaluate(()=>window.__arr);await answer(z);await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());await sleep(3500);}
+ const E=await p.evaluate(()=>{const k=window.LEARN.state().k['a:array-share'];return {h:k.h,l:k.l};});
+ ok('the round is recorded by the adaptive engine and a perfect round levels up',/1{3}$/.test(E.h)&&E.l>=3,JSON.stringify(E));
+ // (f) nikud, errors
+ const S=await p.evaluate(()=>window.ARR.says().filter(x=>/[א-ת]/.test(x)&&!/[֑-ׇ]/.test(x)));
+ ok('every Hebrew sentence carries nikud',S.length===0,S.join('|'));
+ ok('no page errors',errs.length===0,errs.join('|'));
+ await b.close();L.finish('arrays',out);})();

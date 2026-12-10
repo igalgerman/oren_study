@@ -41,8 +41,9 @@ GENERIC_HINT = "run the check's own step from .github/workflows locally, or read
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
     out = []
-    bad = sorted({c.get("name") or c.get("context") or "check" for c in pr.get("statusCheckRollup") or []
-                  if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}})
+    bad = sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
+                  if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
+                  and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})   # #3269: a nameless STARTUP_FAILURE cannot be fixed by the worker: skipped (review and merge gate still run)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
     if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
@@ -66,6 +67,17 @@ def verdict_text(fails):
     if not pts: raise ValueError("#2771: a pre-check FIX text never carries an empty point list")
     return (f"VERDICT: FIX pre-check (no review was started): {pts}\n"
             "Fix these points, leave the build green and push; the review follows when the pre-check passes. The pre-check never approves a PR.")
+
+BOUNCE_FREE = 5     # #3230: pre-check bounces per run that do not count as fix rounds (a pre-check that never passes still ends in the BLOCKED line)
+
+def is_bounce(verdict):
+    """#3230: is `verdict` a pre-check FIX (no review was started)? It is no review, so it never counts as a fix round."""
+    return bool(re.match(r"\s*(?:VERDICT:\s*)?FIX pre-check \(no review was started\)", verdict or ""))
+
+def count_fix(rnd, free, verdict, cap=BOUNCE_FREE):
+    """#3230: pure. The fix round count after one more FIX `verdict`: (rnd, free) -> (rnd', free'). A pre-check bounce is free while fewer than `cap` are used."""
+    if is_bounce(verdict) and free < cap: return rnd, free + 1
+    return rnd + 1, free
 
 def run(pr, issue, cfg=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""

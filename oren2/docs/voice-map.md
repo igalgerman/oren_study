@@ -82,6 +82,9 @@ For each sentence the queue picks ONE voice, in this order:
 | `music2.js` | 109, 120, 138, 156 |
 | `pday.js` | 100 |
 | `pizza.js` | 55, 56, 61, 69 (the pizza party, #999) |
+| `arrays.js` | 65, 70 (rows and groups: the sum read aloud, the feedback line, #3184) |
+| `fractions.js` | 60, 62 (the fraction read aloud, the feedback line, #3185) |
+| `place.js` | 65, 70 (tens and ones blocks: the sum read aloud, the feedback line, #3183) |
 | `read-bank2.js` | 904, 946, 957, 960, 964, 988-990, 1016-1023, 1035-1037 |
 | `reading.js` | 36 (watches `speechSynthesis.speak` for word boundaries, never speaks), 40, 60, 66 |
 | `ship.js` | 72 |
