@@ -77,3 +77,6 @@ An issue that requires the owner's merge-OK in its own words carries the label `
 its PR (`runner.effective_labels`), so `merge_rules.owner_reason` returns "labelled keep-owner" and the no-card rule (#1910/#2018) does not merge it:
 only the merge-OK card of the exact head opens it. A Tier R PR whose issue also has an owner question (any state of its gate) is not merged by the
 no-card rule either: an answer to a different question is never the merge approval, only the merge-OK card of this head is.
+
+## Tier R exception (#1945)
+Tier R exception (#1945): a `.github/workflows/*.yml` diff that changes ONLY `timeout-minutes` values and retry/attempt caps (numbers; no other changed line, new step, secret, trigger or permission, no file outside the workflows; a cap only removed does not count) is not owner-merge; it still needs the review PASS (`runner.caps_only_patch`).
