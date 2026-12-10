@@ -612,7 +612,7 @@ def handoff_tick(ts):
     def send_enter(addr, text): R.hc("send", addr, text, timeout=30); R.hc("keys", addr, "enter", timeout=30)      # #1383: HANDOFF NOW to a busy role (by address)
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
-        handoff.over_alarm(role, text, _tg, alarm, logboth)
+        handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
     import overlap
     if overlap.enabled(R.CFG):      # #1382: overlap hand-over instead of the quiet-moment refresh (config handoff_overlap, false = today's refresh below)
         mc2 = R.CFG.get("main_checkout", str(R.ROOT))
