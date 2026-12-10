@@ -5,12 +5,12 @@ import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 import json
-import console_now as CN, dashboard as D, runner as R
+import console_now as CN, runner as R
 
 NOW = 1_800_000_000
 CONF = {"url": "https://x.test", "push_key": "pk", "read_key": "rk"}
 
-import time as _time, tempfile as _tf
+import tempfile as _tf
 from pathlib import Path
 import sys as _sys
 _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "herdr" / "factory-board"))
@@ -55,7 +55,7 @@ assert size <= CN.MAX_BYTES, size
 assert body["project"] == "now" and body["repo"] == "o/x"
 assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") and s["frozen"] is False
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
-assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("waits for #1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
+assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
 assert s["counts"] == {"running": 0, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
@@ -81,14 +81,14 @@ assert (lw, la, lr) == (0, 2, 2), ln
 assert (bd["counts"]["working"], bd["counts"]["allowed"], bd["counts"]["can_start"]) == (lw, la, lr), (ln, bd["counts"])
 assert bd["lanes"]["issues"] == [] and bd["plan"]["busy"] == lw, "board.json lanes and plan.busy follow the lane line"
 cs = CN.payload("o/x", m1, "", False, "")["state"]
-assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lanes"] == f"working {lw} of {la} allowed, {lr} can start", cs["lanes"]
+assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lanes"] == f"עובדים {lw} מתוך {la} מותרים, {lr} יכולים להתחיל", cs["lanes"]
 wt = {x["key"]: x for x in cs["tiles"]}
-assert wt["workers"]["value"] == f"{lw} of {la}" and wt["can_start"]["value"] == lr, wt
+assert wt["workers"]["value"] == f"{lw} מתוך {la}" and wt["can_start"]["value"] == lr, wt
 assert cs["work"]["parts"]["working"]["n"] == lw and cs["work"]["parts"]["can_start"]["n"] == lr
 # a source that is old is 'unknown since <time>' in the payload too, never a number
 d2, _ = mkruns(1); (d2 / "usage.json").write_text(json.dumps({"at": NOW - 9000}), encoding="utf-8")
 wk = {x["key"]: x for x in CN.payload("o/x", BD.build(d2, NOW), "", False, "")["state"]["tiles"]}["week"]
-assert wk["value"] is None and wk["unknown"] and wk["why"].startswith("unknown since"), wk
+assert wk["value"] is None and wk["unknown"] and wk["why"].startswith("לא ידוע מאז"), wk
 
 # ---- push (#3397): on a change at most once a minute, and at least every 5 min
 class API:

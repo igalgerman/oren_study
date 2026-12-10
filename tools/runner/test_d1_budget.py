@@ -57,7 +57,6 @@ def test_over_budget_fails_and_game_health_passes():                  # (2) (4)
 def test_console_now_reads_and_writes_inside_its_budget():            # #3397
     """The state push goes on change (at most once a minute) and at least every 5 min; the command pull reads at most 20 queued rows a minute. Fake API counts both."""
     import console_now as CN
-    os.environ["OREN_TEST"] = "1"
     seen = {"read": 0, "push": 0}
     def http(method, url, key, body=None):
         p = url.split("/api/console/")[1]

@@ -723,20 +723,20 @@ def _work(gh, working, ready, held):
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n]
-        if n in working: k, why = "working", "a worker is running it"
-        elif "ready-for-human" in L: k, why = "waits_for_you", "needs a human decision (ready-for-human)"
-        elif n in set(held.get("owner") or []): k, why = "waits_for_you", "its PR waits for your merge OK"
-        elif n in batch and not L & {"in-progress"}: k, why = "parked", f"part of batch #{batch[n]}"
-        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "ready, waits for a free lane"
+        if n in working: k, why = "working", "סוכן עובד עליה"
+        elif "ready-for-human" in L: k, why = "waits_for_you", "מחכה להחלטה שלך"
+        elif n in set(held.get("owner") or []): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
+        elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & {"in-progress", "blocked", "manual"}): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif n in batch and not L & {"in-progress"}: k, why = "parked", f"חלק מאצווה #{batch[n]}"
         elif open_blk or "blocked" in L:
             k = "blocked"
-            why = "waits for " + " and ".join(f"#{b} {title(b)}" for b in open_blk[:2]) if open_blk else "marked blocked, no open blocker named"
-        elif "manual" in L: k, why = "parked", "hand work (manual)"
-        elif "later" in L: k, why = "parked", "put off on purpose (later)"
-        elif n in set(held.get("core") or []): k, why = "parked", "held: core limit is full"
-        elif "ready-for-agent" in L: k, why = "parked", "ready, but a rule holds it back now"
-        elif "in-progress" in L: k, why = "parked", "its run is over, waits for its merge"
-        else: k, why = "parked", "not ready yet (needs triage or info)"
+            why = "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in open_blk[:2]) if open_blk else "מסומנת חסומה, בלי חוסם פתוח ששמו ידוע"
+        elif "manual" in L: k, why = "parked", "עבודה ידנית"
+        elif "later" in L: k, why = "parked", "נדחתה בכוונה (later)"
+        elif n in set(held.get("core") or []): k, why = "parked", "מעוכבת: מכסת הליבה מלאה"
+        elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה כרגע"
+        elif "in-progress" in L: k, why = "parked", "הריצה שלה נגמרה, מחכה למיזוג"
+        else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
         parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i)})
     out = {}
     for k, items in parts.items():
@@ -748,18 +748,18 @@ def _work(gh, working, ready, held):
 def _why_no_worker(runs, now, plan, counts, work):
     """#3397: the ONE call site of 'why no more workers' (#3373 writes the real reason and replaces the body of this function). Today: the runner pass's idle cause."""
     w, a = counts.get("working"), counts.get("allowed")
-    if w is not None and a is not None and w >= a: return "No more: every allowed lane is busy."
-    if counts.get("can_start") == 0: return "No more: nothing is ready to start."
+    if w is not None and a is not None and w >= a: return "אין עוד: כל הנתיבים המותרים תפוסים."
+    if counts.get("can_start") == 0: return "אין עוד: אין משימה מוכנה להתחלה."
     p = _pass(runs)
-    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"No more: {p['idle_cause']}."
-    return "Why no more: the reason is not known yet."
+    if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
+    return "למה אין עוד: הסיבה עדיין לא ידועה."
 
 def _age_text(s):
     s = max(0, int(s))
-    return f"{round(s / 60)} min" if s < 5400 else f"{round(s / 3600)} h"
+    return f"{round(s / 60)} דקות" if s < 5400 else f"{round(s / 3600)} שעות"
 
 def _unknown(key, label, last):
-    why = f"unknown since {_hhmm(last)}: {label} is too old" if last else f"unknown: {label} has not been written yet"
+    why = f"לא ידוע מאז {_hhmm(last)}: {label} ישן מדי" if last else f"לא ידוע: {label} עדיין לא נכתב"
     return {"key": key, "value": None, "why": why, "at": None if last is None else int(last), "at_local": None if last is None else _hhmm(last), "unknown": True}
 
 def _known(key, value, why, at):
@@ -770,13 +770,13 @@ def _deploys(runs):
 
 def _fix_issue(gh, run, part_of):
     """The open issue that fixes a red main CI: its title names the failed check, or says main CI is red. -> 'fix issue #n (<its state>)' or 'no fix issue open'."""
-    if not gh or not gh.get("open_complete"): return "whether a fix issue is open is not known"
-    state = {"working": "being worked on", "can_start": "can start", "waits_for_you": "waits for you", "blocked": "blocked", "parked": "parked"}
+    if not gh or not gh.get("open_complete"): return "לא ידוע אם יש משימת תיקון פתוחה"
+    state = {"working": "בעבודה", "can_start": "יכולה להתחיל", "waits_for_you": "מחכה לך", "blocked": "חסומה", "parked": "מושהית"}
     for i in sorted((i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)), key=lambda i: i["number"]):
         t = str(i.get("title") or "")
         if (run and run.lower() in t.lower()) or re.search(r"main\s+ci|ci\s+is\s+red|ci\s+red", t, re.I):
-            return f"fix issue #{i['number']} ({state.get(part_of.get(i['number']), 'state not known')})"
-    return "no fix issue open"
+            return f"משימת תיקון #{i['number']} ({state.get(part_of.get(i['number']), 'מצב לא ידוע')})"
+    return "אין משימת תיקון פתוחה"
 
 def _tiles(runs, now, c):
     """#3397: the six tiles, same order and meaning on the panel and the console. Each is value + why (one plain sentence) + source time (`at`).
@@ -786,57 +786,57 @@ def _tiles(runs, now, c):
     # 1 needs you
     d = (c["insp"].get("data") or c["insp"]) if c["insp"] is not None else None
     oq = d.get("owner_q") if d else None
-    if not isinstance(oq, int) or isinstance(oq, bool): out.append(_unknown("needs_you", "the inspector file", _last_at(runs, "inspector_mod.json")))
+    if not isinstance(oq, int) or isinstance(oq, bool): out.append(_unknown("needs_you", "קובץ המפקח", _last_at(runs, "inspector_mod.json")))
     else:
         qs = [q for q in (d.get("qs") or []) if isinstance(q, dict)]
         merge = sum(str(q.get("text") or "").lstrip().startswith(MERGE_OK) for q in qs)
         at0 = _epoch(str(qs[0].get("at") or "")) if qs else None
-        why = "nothing waits for you" if not oq else f"{oq} open: {merge} merge OK, {len(qs) - merge} question(s)" + (f" (kinds of the first {len(qs)})" if oq > len(qs) else "") + \
-              (f"; the oldest waits {_age_text(now - at0)}" if at0 else "; how long the oldest waits is not known")
+        why = "שום דבר לא מחכה לך" if not oq else f"{oq} פתוחים: {merge} אישורי מיזוג, {len(qs) - merge} שאלות" + (f" (הסוגים לפי {len(qs)} הראשונים)" if oq > len(qs) else "") + \
+              (f"; הוותיק מחכה {_age_text(now - at0)}" if at0 else "; לא ידוע כמה זמן הוותיק מחכה")
         out.append(_known("needs_you", oq, why, c["insp"]["at"]))
     # 2 workers
     cn = c["counts"]
     if cn["working"] is None or cn["allowed"] is None:
-        out.append(_unknown("workers", "the lane limit file" if cn["allowed"] is None else "the lane line", _last_at(runs, "governor.json") if cn["allowed"] is None else c["at_working"]))
+        out.append(_unknown("workers", "קובץ מגבלת הנתיבים" if cn["allowed"] is None else "שורת הנתיבים", _last_at(runs, "governor.json") if cn["allowed"] is None else c["at_working"]))
     else:
-        reason = (c["plan"] or {}).get("reason") or "no governor line"
-        out.append(_known("workers", f"{cn['working']} of {cn['allowed']}", f"{cn['working']} working, {cn['allowed']} allowed ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
+        reason = (c["plan"] or {}).get("reason") or "אין שורת ממשל"
+        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
     # 3 can start
-    if cn["can_start"] is None: out.append(_unknown("can_start", "the lane line or the queue file", c["at_ready_last"]))
+    if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
         p = (c["work"] or {}).get("parts")
-        out.append(_known("can_start", cn["can_start"], f"{cn['can_start']} ready now; " + (f"{p['blocked']['n']} blocked, {p['waits_for_you']['n']} wait for you" if p else "blocked and waiting counts are not known"), c["at_ready"]))
+        out.append(_known("can_start", cn["can_start"], f"{cn['can_start']} מוכנות עכשיו; " + (f"{p['blocked']['n']} חסומות, {p['waits_for_you']['n']} מחכות לך" if p else "ספירת החסומות והממתינות לא ידועה"), c["at_ready"]))
     # 4 done today
     mt = (c["today"] or {}).get("merged")
-    if mt is None: out.append(_unknown("done_today", "the GitHub read", c["gh_last"]))
+    if mt is None: out.append(_unknown("done_today", "קריאת GitHub", c["gh_last"]))
     else:
         last = None if (c["merged"] or {}).get("last_age_s") is None else now - c["merged"]["last_age_s"]
         dep = c["dep"]
-        live = "whether it is live is not known" if dep is None else f"live since the deploy at {_hhmm(dep['ts'])}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
-               f"the last deploy at {_hhmm(dep['ts'])} failed" if dep.get("ok") is False else f"not live yet (last deploy {_hhmm(dep['ts'])} is older than the last merge)"
-        out.append(_known("done_today", mt[0], f"yesterday {mt[1]}; last merge " + (_hhmm(last) if last is not None else "not on record") + f"; {live}", c["gh_at"]))
+        live = "לא ידוע אם זה באוויר" if dep is None else f"באוויר מאז הפריסה ב-{_hhmm(dep['ts'])}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
+               f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_hhmm(dep['ts'])} ישנה מהמיזוג האחרון)"
+        out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
     # 5 health
     ci, alarms = c["ci_state"], c["alarms"]
     if c["ci"] is None or ci is None or alarms is None:
-        out.append(_unknown("health", "the main CI file or the alarm file", min([t for t in (c["at_ci"], c["at_alarms"]) if t is not None], default=None)))
+        out.append(_unknown("health", "קובץ ה-CI הראשי או קובץ ההתראות", min([t for t in (c["at_ci"], c["at_alarms"]) if t is not None], default=None)))
     else:
         names = [a["name"] for a in alarms]
         n = len(names) + (ci == "fail")
-        if not n: why = "main CI passes, no alarms" if ci == "pass" else "main CI checks are running, no alarms"
+        if not n: why = "ה-CI הראשי עובר, אין התראות" if ci == "pass" else "בדיקות ה-CI הראשי רצות, אין התראות"
         else:
             parts = []
             if ci == "fail":
                 since = _epoch(str(c["ci"].get("committedDate") or "")) or c["ci"].get("at")
-                parts.append(f"main CI red: {c['ci'].get('run') or 'a check'} since {_hhmm(since)}; {_fix_issue(c['gh'], c['ci'].get('run'), part_of)}")
-            if names: parts.append("alarms: " + ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else ""))
+                parts.append(f"ה-CI הראשי אדום: {c['ci'].get('run') or 'בדיקה'} מאז {_hhmm(since)}; {_fix_issue(c['gh'], c['ci'].get('run'), part_of)}")
+            if names: parts.append("התראות: " + ", ".join(names[:3]) + (f" ועוד {len(names) - 3}" if len(names) > 3 else ""))
             why = "; ".join(parts)
-        out.append(_known("health", n or "OK", why, min(c["at_ci"], c["at_alarms"])))
+        out.append(_known("health", n or "תקין", why, min(c["at_ci"], c["at_alarms"])))
     # 6 week
     u = c["usage"]
-    if u is None or not isinstance(u.get("week"), (int, float)): out.append(_unknown("week", "the usage file", _last_at(runs, "usage.json")))
+    if u is None or not isinstance(u.get("week"), (int, float)): out.append(_unknown("week", "קובץ השימוש", _last_at(runs, "usage.json")))
     else:
         pr = (c["plan"] or {}).get("projected")
-        why = "pace is not known" if pr is None else f"on pace (projected {pr}% at the reset)" if pr <= 100 else f"over pace (projected {pr}% at the reset)"
+        why = "הקצב לא ידוע" if pr is None else f"בקצב (צפי {pr}% באיפוס)" if pr <= 100 else f"מעל הקצב (צפי {pr}% באיפוס)"
         out.append(_known("week", round(u["week"]), why, c["at_usage"]))
     return out
 

@@ -1120,18 +1120,21 @@ class Snapshot3397(unittest.TestCase):
         for k, x in p.items():
             self.assertEqual(sum(r["n"] for r in x["reasons"]), x["n"], k)
         self.assertEqual(p["blocked"]["items"][0]["n"], 7)
-        self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"])   # the blocker in words
+        self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
         reasons = {r["why"] for r in p["parked"]["reasons"]}
-        self.assertTrue(any("later" in r for r in reasons) and any("triage" in r for r in reasons), reasons)
+        self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
 
     def test_a_batch_member_is_parked_as_part_of_a_batch(self):
         d = self.fixture()
         gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
-        gh["open"].append(self.issue(20, ["ready-for-agent"], "Members: #9\n", title="Batch: small things"))
+        gh["open"].append(self.issue(20, ["ready-for-agent"], "Members: #9 #5\n", title="Batch: small things"))   # #9 needs triage, #5 is READY and a member
         (d / "gh_cache.json").write_text(json.dumps(gh), encoding="utf-8")
-        w = B.build(d, NOW)["work"]
+        self.lane_line(d)
+        b = B.build(d, NOW); w = b["work"]
         self.assertEqual(sum(x["n"] for x in w["parts"].values()), w["total"])
-        self.assertTrue(any("batch" in r["why"] for r in w["parts"]["parked"]["reasons"]))
+        self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["parked"]["reasons"]), "the not-ready member is parked as part of a batch")
+        self.assertEqual(w["parts"]["can_start"]["n"], b["counts"]["can_start"], "a ready batch member is still can start: ONE number in one snapshot")
+        self.assertIn(5, [x["n"] for x in w["parts"]["can_start"]["items"]])
 
     def test_six_tiles_value_why_and_source_time(self):
         d = self.fixture(); self.lane_line(d)
@@ -1140,11 +1143,23 @@ class Snapshot3397(unittest.TestCase):
         for x in t:
             self.assertIsInstance(x["why"], str); self.assertTrue(x["why"], x["key"]); self.assertEqual(x["at"], NOW, x["key"]); self.assertFalse(x["unknown"], x["key"]); self.assertIsNotNone(x["value"], x["key"])
         by = {x["key"]: x for x in t}
-        self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("merge", by["needs_you"]["why"]); self.assertIn("2 h", by["needs_you"]["why"])
-        self.assertEqual(by["workers"]["value"], "0 of 1"); self.assertIn("1 lane | rule: week budget", by["workers"]["why"]); self.assertIn("core limit reached", by["workers"]["why"])
-        self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 blocked", by["can_start"]["why"]); self.assertIn("1 wait", by["can_start"]["why"])
-        self.assertEqual(by["health"]["value"], "OK"); self.assertEqual(by["week"]["value"], 41); self.assertIn("on pace", by["week"]["why"])
-        self.assertIn("yesterday", by["done_today"]["why"]); self.assertIn("live", by["done_today"]["why"])
+        self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("אישורי מיזוג", by["needs_you"]["why"]); self.assertIn("2 שעות", by["needs_you"]["why"])
+        self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("1 lane | rule: week budget", by["workers"]["why"]); self.assertIn("core limit reached", by["workers"]["why"])
+        self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 חסומות", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
+        self.assertEqual(by["health"]["value"], "תקין"); self.assertEqual(by["week"]["value"], 41); self.assertIn("בקצב", by["week"]["why"])
+        self.assertIn("אתמול", by["done_today"]["why"]); self.assertIn("באוויר", by["done_today"]["why"])
+
+    def test_every_visible_text_is_hebrew(self):
+        """All the why texts, the unknown-since texts and the work reasons are written in Hebrew at the source (the only Latin left are issue numbers, titles, alarm names, times)."""
+        import re
+        d = self.fixture(); self.lane_line(d)
+        (d / "usage.json").unlink(); (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests"}), encoding="utf-8")
+        b = B.build(d, NOW)
+        texts = [t["why"] for t in b["tiles"]] + [r["why"] for p in b["work"]["parts"].values() for r in p["reasons"]] + [i["why"] for p in b["work"]["parts"].values() for i in p["items"]]
+        for t in texts:
+            words = re.findall(r"[A-Za-z]{3,}", re.sub(r"#\d+ task \d+|task \d+|tests|ready-for-agent|later|week budget|core limit reached|rule|lane", "", t))
+            self.assertTrue(re.search("[\u0590-\u05ff]", t) and not words, (t, words))
+        self.assertTrue(all(isinstance(t["value"], (int, type(None))) or re.search("[\u0590-\u05ff]", t["value"]) for t in b["tiles"]))
 
     def test_missing_or_old_source_is_unknown_since_never_a_number(self):
         d = self.fixture(); self.lane_line(d)
@@ -1156,9 +1171,9 @@ class Snapshot3397(unittest.TestCase):
         os.utime(d / "working.json", (NOW - 5000, NOW - 5000)); w = json.loads((d / "working.json").read_text(encoding="utf-8")); w["at"] = NOW - 5000; (d / "working.json").write_text(json.dumps(w), encoding="utf-8")
         b = B.build(d, NOW); by = {x["key"]: x for x in b["tiles"]}
         for k in ("needs_you", "week", "workers", "can_start", "done_today"):
-            self.assertIsNone(by[k]["value"], k); self.assertTrue(by[k]["unknown"], k); self.assertTrue(by[k]["why"].startswith("unknown"), (k, by[k]["why"]))
-        self.assertIn("since " + time.strftime("%H:%M", time.localtime(NOW - 5000)), by["needs_you"]["why"])
-        self.assertIn("usage", by["week"]["why"]); self.assertEqual(b["counts"], {"working": None, "allowed": None, "can_start": None})
+            self.assertIsNone(by[k]["value"], k); self.assertTrue(by[k]["unknown"], k); self.assertTrue(by[k]["why"].startswith("לא ידוע"), (k, by[k]["why"]))
+        self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 5000)), by["needs_you"]["why"])
+        self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": None, "allowed": None, "can_start": None})
 
     def test_red_main_ci_names_the_check_since_when_and_the_fix_issue_with_its_state(self):
         fix = self.issue(30, ["ready-for-agent", "bug"], "main CI is red: tests / game fails", title="Fix main CI: tests / game is red")
@@ -1167,9 +1182,9 @@ class Snapshot3397(unittest.TestCase):
         (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests / game"}), encoding="utf-8")
         h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]
         self.assertEqual(h["value"], 1)
-        self.assertIn("tests / game", h["why"]); self.assertIn("since " + time.strftime("%H:%M", time.localtime(NOW - 3600)), h["why"])
-        self.assertIn("#30", h["why"]); self.assertIn("can start", h["why"])
+        self.assertIn("tests / game", h["why"]); self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 3600)), h["why"])
+        self.assertIn("#30", h["why"]); self.assertIn("יכולה להתחיל", h["why"])
         (d / "gh_cache.json").write_text(json.dumps({**gh, "open": [i for i in gh["open"] if i["number"] != 30]}), encoding="utf-8")
-        self.assertIn("no fix issue", {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]["why"])
+        self.assertIn("אין משימת תיקון", {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]["why"])
 
 if __name__ == "__main__": unittest.main()
