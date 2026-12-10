@@ -45,7 +45,7 @@ _SECRET = [re.compile(p) for p in (
     r"xox[abprs]-\w", r"xapp-\d", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"github_pat_\w{20,}", r"\bsk-[A-Za-z0-9_-]{16,}", r"\bAKIA[0-9A-Z]{16}\b",
     r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}",
     r"(?i)\b(pass(word)?|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S{6,}",
-    r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
+    r"(?<![A-Za-z0-9+/_-])(?![0-9a-f]{40}(?![A-Za-z0-9+/_-]))(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#3277: a plain 40-hex sha is a commit id, skipped; #1891: 2+ slashes and no uppercase = a repo path, skipped)
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
 def _norm(s): return _NIKUD.sub("", s or "").lower()
