@@ -39,15 +39,18 @@ def split_items(message):
 def key(words): return re.sub(r"[\W_]+", " ", str(words).lower()).strip()
 def handled(i): return bool(i.get("issue") or i.get("answer"))
 
-def add(message, home=None, now=None):
-    """Split a message, append one open line per item (REPEAT-marked when the same words came before) -> the new ids."""
+def add(message, home=None, now=None, src=None):
+    """Split a message, append one open line per item (REPEAT-marked when the same words came before) -> the new ids.
+    src (#3310, e.g. "<channel>:<ts>"): a message already recorded under the same src adds nothing (a redelivered Slack event)."""
     now = int(now or time.time()); d = load(home); items = d["items"]; ids = []
+    if src and any(i.get("src") == src for i in items): return []
     n = max([int(re.sub(r"\D", "", i["id"]) or 0) for i in items] + [0])
     for words in split_items(message):
         n += 1; k = key(words)
         first = next((i for i in items if key(i.get("words", "")) == k), None)
         it = {"id": f"a{n}", "words": words, "at": now, "first_at": now, "issue": None, "answer": "", "status": "open",
               "repeat": False, "repeat_of": None, "alarmed": False}
+        if src: it["src"] = src
         if first:
             it.update(repeat=True, first_at=first.get("first_at", first["at"]), repeat_of=first.get("repeat_of") or first["id"]); first["repeat"] = True
         items.append(it); ids.append(it["id"])
