@@ -619,6 +619,38 @@ def wakeup_tick(ts):
     n = wakeups.tick(tp, (stt.get("state") or "") in ("done", "idle"), now, R.RUNS)
     if n: log(f"wake-ups: {n} empty orchestrator wake-up(s) counted")
 
+def answer_alarm(rule, subject, text, raise_alarm=None, post=None):
+    """#3205: alerts.raise_alarm with the silent role treated as unreachable (owner push + the inspector, never only a note to the silent role itself),
+    plus Slack + Dot through the existing path (dot_digest.slack_post = slack_io.py post --topic dot, as the idle alarm #2329). -> (alarm route, slack sent)."""
+    import alerts
+    with _alarm_lock: out = (raise_alarm or alerts.raise_alarm)(rule, subject, text, tell=_send_orch, orch_state="silent")
+    log(f"alarm {rule} {subject}: {out}: " + text[:160])
+    try:
+        import dot_digest
+        ok = bool((post or (lambda t: dot_digest.slack_post(R.run, t)))(text))
+    except Exception as e: ok = False; log(f"{rule} to Slack/Dot failed: {e!r}")
+    log(f"{rule} alarm to Slack/Dot: " + ("sent" if ok else "NOT sent"))
+    return out, ok
+
+def answer_tick(ts, find=None, alarm=None, now=None):
+    """#3205: first-answer time of the tracked roles (orchestrator first): log line on each first answer, ONE alarm after 5 min without one (role_answer.py)."""
+    import role_answer as RA, recover
+    now = time.time() if now is None else now
+    paths = {}
+    for role in RA.TRACKED:
+        d = next((t for t in ts if t.get("state") == "live" and recover.control_role(t) == role), None)
+        if d: paths[role] = (find or _transcript_of)(role, now)
+    res = RA.tick(R.RUNS, paths, alarm or answer_alarm, now=now)
+    for role, secs in res["answered"]: log(f"first answer: {role} in {int(secs)}s" + (" (over 2 min)" if secs > RA.FIRST_S else ""))
+    return res
+
+def _transcript_of(role, now):
+    import handoff, recover, usage_entities as UE
+    try: sessions = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): sessions = {}
+    mc = R.CFG.get("main_checkout", str(R.ROOT))
+    return handoff.find_transcript(role, sessions, UE.projects_root(), recover.control_argv(role, mc, "", model_dir=None)[0], now, UE.known_prompts(), UE.classify)
+
 def qwin_tick(ts):
     if not BO.due("qwin"): return                        # #842: a failing job waits 2, 4, 8 ... 60 min
     import qwin; importlib.reload(qwin); before = qwin.OPEN_FAILS[0]
@@ -1356,6 +1388,7 @@ def tick():
         step("control_tick", control_tick, ts)  # #890
         step("handoff_tick", handoff_tick, all_ts)  # #924
         step("wakeup_tick", wakeup_tick, all_ts)  # #1751
+        step("answer_tick", answer_tick, all_ts)  # #3205
         step("cleanup", cleanup, all_ts)
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
         step("orphan_tick", orphan_tick, rts)  # #1209
