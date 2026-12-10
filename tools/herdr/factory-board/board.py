@@ -207,7 +207,12 @@ def _plan(runs, now, lanes, gh=None, running=None):
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
             "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
-            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "rule": _gov_rule(g), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "rule": _gov_rule(g), "zero_until": _zero_until(g), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+
+def _zero_until(g):
+    """#3501: the expected restart (epoch) of a budget 0 in governor.json, else None."""
+    u = (g.get("budget_zero") or {}).get("until") if isinstance(g.get("budget_zero"), dict) else None
+    return int(u) if isinstance(u, (int, float)) else None
 
 def _gov_rule(g):
     """#3397: the governor's rule name: lane_rule (the step that moved the count), else rule, else the 'rule: X' part of its decision line; '' when none."""
@@ -787,7 +792,7 @@ def _why_no_worker(runs, now, plan, counts, work):
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
 
-RULE_HE = (("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
+RULE_HE = (("budget zero", "תקציב השבוע לא מספיק: אין עובדים חדשים עד החזרה האוטומטית"), ("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
            ("owner override", "הגדרה ידנית של הבעלים"), ("governor rule", "כלל זמני של המווסת"), ("night floor", "לילה, מעל תקציב השבוע"), ("floor", "מינימום לעבודה מוכנה"),
            ("stop", "המווסת עצר עבודה חדשה"), ("efficiency", "עצירת יעילות"), ("ready/5h cap", "תקרת 5 השעות"), ("week pace", "לפי תקציב השבוע"),
            ("auto lanes", "מספר הנתיבים האוטומטי"), ("measured cost", "לפי העלות שנמדדה"))
@@ -845,6 +850,8 @@ def _tiles(runs, now, c):
         out.append(_unknown("workers", "קובץ מגבלת הנתיבים" if cn["allowed"] is None else "שורת הנתיבים", _last_at(runs, "governor.json") if cn["allowed"] is None else c["at_working"]))
     else:
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
+        zu = (c["plan"] or {}).get("zero_until")
+        if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
         out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
