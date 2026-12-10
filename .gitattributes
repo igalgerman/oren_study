@@ -4,3 +4,4 @@
 *.mp4 binary
 *.cmd text eol=crlf
 oren2/tests/budget.txt merge=union
+oren2/tests/suites-extra.txt merge=union
