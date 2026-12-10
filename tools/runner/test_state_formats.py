@@ -178,6 +178,7 @@ STATE_FILES = {
     "usage_monitor.json": call("usage_monitor", "_read", "usage_monitor.json", {}),
     "usage_alarms.json": _read_json("usage_alarms.json"),
     "usage_report.json": _read_json("usage_report.json"),
+    "usage_prompt_last.json": _read_json("usage_prompt_last.json"),      # #3331
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121
     "remote_refused.json": _refused,

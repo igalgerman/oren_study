@@ -111,3 +111,6 @@ The owner tells the inspector ANY task; a worker (not the inspector) does it in 
 
 ## Usage warnings go to the governor (#3311)
 `tools/runner/gov_route.py`: OVERUSE, UNDERUSE, STOPPED, IDLE, BEHIND, PACE and PROJECTION no longer reach the owner or the inspector chat. `usage_alarms.tick` wakes the governor (its `usage_alarm` hook in gov_agent.py acts by written rules: lanes, order, holding expensive planning until after the weekly reset; never a weaker model or lower effort, never below the floor of 1 lane). Still true after 1 h = ONE orchestrator alarm `GOV-UNFIXED-<kind>` per hour. Hand-started and express runs (`manual` + `in-progress`) are added to the governor running figure (`lane_count.hand_started`). Test: `test_gov_route.py`.
+
+## Review savings (#1478)
+Review savings (#1478, `runner.review_plan`): the canary's review runs on Sonnet (the one explicit exception to 'reviewer is Opus'); a docs-only PR (every file .md/.txt) gets a lighter review (Sonnet, short checklist: Acceptance, facts, no private data) EXCEPT rule files (CLAUDE.md and any file named `*CLAUDE.md`, FLOW.md, ORCHESTRATOR.md, docs/roles, docs/agents, `.claude/` (slash commands, skills), anything with 'prompt' in its path), Tier R paths/labels and an unreadable diff, which keep the full Opus review; game code and risky code are unchanged.
