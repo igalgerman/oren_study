@@ -81,7 +81,7 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("USAGE-OVERUSE",)    # #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("USAGE-OVERUSE", "owner-q-state-unreadable")    # #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
 def flush_digest(tell, now=None, path=None, digest_h=None):
     """-> number of alarms sent. ONE message with every held alarm once `digest_h` hours passed since the first; a failed send keeps them."""
