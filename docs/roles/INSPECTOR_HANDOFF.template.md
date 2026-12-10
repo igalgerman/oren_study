@@ -1,5 +1,7 @@
 # INSPECTOR handoff — TEMPLATE
 
+**FREE TO TALK (#3205, standing rule):** answer any message within 2 minutes; long work goes to background sub-agents or the executor. See `docs/agents/free-to-talk.md`.
+
 Stable parts only. The live file lives outside the repo (config key `inspector_handoff`); `recover.ensure_handoff` creates it from this template when it is missing and never overwrites it. The nightly retro rewrites only the `## UPDATE` section.
 
 ## Rolling handoff (#923)
