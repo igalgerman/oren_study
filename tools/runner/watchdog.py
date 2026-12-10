@@ -2115,9 +2115,10 @@ def owner_run_tick():
     """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry.json -> ONE alarm (alerts.py: orchestrator live, else Slack/Dot + inspector)."""
     if time.time() - _orun["last"] < 600: return
     _orun["last"] = time.time()
-    sys.path.insert(0, str(HERE.parent))
-    try: import owner_run; importlib.reload(owner_run); owner_run.alarm_tick(alarm)
-    finally: sys.path[:] = [x for x in sys.path if x != str(HERE.parent)]
+    # #3259: tools/ is only ever ADDED to sys.path, never taken away: the tail steps run in 4 threads and Python walks the live list while
+    # importing, so a removal here made another thread's first `import shlex` skip the stdlib entries ("No module named 'shlex'")
+    if str(HERE.parent) not in sys.path: sys.path.insert(0, str(HERE.parent))
+    import owner_run; importlib.reload(owner_run); owner_run.alarm_tick(alarm)
 
 _ramp = {"last": 0.0}
 def ramp_check_tick():

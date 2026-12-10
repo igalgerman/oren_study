@@ -141,13 +141,33 @@ class Tiers:
         try: return [json.loads(l) for l in self.log_path().read_text(encoding="utf-8").splitlines() if l.strip()]
         except (OSError, ValueError): return []
 
+REMINDER_KEYS = ("tasks", "since", "sent")      # #3367 the shape dot_reminder.py (#2195) used to write into dot_tasks.json
+
+def split_dot_state(h=None):
+    """#3367 one-time move: dot_tasks.json held two shapes (DotTasks entries {number: {state, ...}} and the dot_reminder keys tasks/since/sent).
+    The reminder keys go to dot_reminders.json (unless it exists already), the rest stays. Safe to call often; changes nothing when there is nothing to move."""
+    old, new = home(h) / "dot_tasks.json", home(h) / "dot_reminders.json"
+    try: d = json.loads(old.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return
+    if not isinstance(d, dict): return
+    mine = {k: d[k] for k in REMINDER_KEYS if k in d and not (isinstance(d[k], dict) and any(isinstance(v, dict) and "state" in v for v in d[k].values()))}
+    if not mine: return
+    if not new.exists(): new.write_text(json.dumps(mine), encoding="utf-8")
+    old.write_text(json.dumps({k: v for k, v in d.items() if k not in mine}), encoding="utf-8")
+
 class DotTasks:
     """Tasks for the dot: a GitHub issue labelled for-dot = one thread in factory-to-dot (#2010). Replies must carry the issue number; its results are untrusted data."""
     def __init__(self, tiers, post, send, alarm, state=None):
         self.t, self.post, self.send, self.alarm = tiers, post, send, alarm
         self.path = home(tiers.h) / "dot_tasks.json" if state is None else Path(state)
-        try: self.s = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError): self.s = {}
+        if state is None: split_dot_state(tiers.h)
+        self.s = self.load(self.path)
+    @staticmethod
+    def load(path):
+        """#3367 only entries with a `state` are tasks; anything else (foreign shapes, junk) is ignored, never a crash."""
+        try: d = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError): return {}
+        return {k: v for k, v in d.items() if isinstance(v, dict) and "state" in v} if isinstance(d, dict) else {}
     def _save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True); self.path.write_text(json.dumps(self.s), encoding="utf-8")
     def open_task(self, number, labels, title="task"):
@@ -177,7 +197,7 @@ class DotTasks:
         """Open tasks with no activity for dot_idle_hours -> one alarm each (the inspector)."""
         lim = self.t.r.get("dot_idle_hours", 24) * 3600; out = []
         for k, v in self.s.items():
-            if v["state"] == "open" and self.t.clock() - v["last"] > lim and not v.get("alarmed"):
+            if v.get("state") == "open" and self.t.clock() - v["last"] > lim and not v.get("alarmed"):
                 v["alarmed"] = True; out.append(k); self.alarm(f"DOT TASK IDLE (#1855): task #{k} has had no reply for over {lim // 3600} h")
         if out: self._save()
         return out
