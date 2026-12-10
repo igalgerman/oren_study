@@ -137,9 +137,8 @@ export default class FactoryBoard extends View {
       if (b.kind === "sub") return sub(b, first);
       if (b.kind === "none") return text(b.text, "mute");
       if (b.kind === "line") return text(b.text, b.tone);
-      if (b.kind === "question" || b.kind === "alarm") {
-        const row = S(item(mark(b.mark), grow(text(b.text, b.kind === "alarm" ? "stuck" : "plain", { cut: false })), text(b.from || b.since || "", "mute", { size: 12.5 })), ["items_start"]);
-        if (b.kind === "alarm") return S(vflex(), ["child", row], ["children", [b.what, b.detail, b.todo].filter(Boolean).map((x) => S(text(x, "mute", { size: 12.5 }), ["pl", 28], ["pb", 3]))]);
+      if (b.kind === "question") {
+        const row = S(item(mark(b.mark), grow(text(b.text, "plain", { cut: false })), text(b.from || "", "mute", { size: 12.5 })), ["items_start"]);
         return linked(row, b.url);
       }
       if (b.kind === "agent") {
