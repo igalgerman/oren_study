@@ -232,8 +232,9 @@ async function browser() {
       const sh = await p.evaluate(r => { const T = window.TAL, O = window.OREN; T.S().rl = { r, up: 0, dn: 0 }; window.__said = []; const sy = O.say; O.say = (...a) => { window.__said.push(a[0]); return sy && sy.apply(O, a); }; T.ACT['read-ladder'].run(() => { });
         return { id: !!window.__quiz }; }, r);
       await sleep(250);
-      const st = await p.evaluate(() => { const w = window.__quiz && window.__quiz.wrap; return { n: w ? w.querySelectorAll('.chs button').length : 0, blank: w ? /___/.test(w.textContent) : false, said: window.__said.length }; });
+      const st = await p.evaluate(() => { const w = window.__quiz && window.__quiz.wrap; return { n: w ? w.querySelectorAll('.chs button').length : 0, blank: w ? /___/.test(w.textContent) : false, said: window.__said.length, raw: w ? [...w.querySelectorAll('.tqc .pic')].map(x => x.textContent).filter(t => /[A-Za-z]{2}/.test(t)) : [] }; });
       ok(sh.id && st.n === 3 && (r === 2) === st.blank, '#3186 rung ' + r + ' shows its step (3 options' + (r === 2 ? ', blank' : '') + ')');
+      ok(!st.raw.length, '#3186 rung ' + r + ': the picture is a picture, never its key as text (' + st.raw.join(' | ') + ')');
       const before = await p.evaluate(() => JSON.stringify(window.TAL.S().rl));
       await p.evaluate(() => { const q = window.__quiz, c = q.wrap.querySelector('.chs'); c.children[(q.ans + 1) % 3].click(); });
       const after = await p.evaluate(() => window.TAL.S().rl);
