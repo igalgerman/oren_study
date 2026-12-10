@@ -187,3 +187,6 @@ The ONE list of what the pre-screen declines for the dot and Roy: `decline` in `
 - Test: `tools/runner/test_dot_inbox.py` (a dot message replayed through the wired bridge: reaches the inspector, is closed by a reply, alarms when not; nack reply once).
 - Label by kind (#2631): a result-only dot message (starts with received/done/ok/status..., no question, no action/setting/secret/merge word) is `SLACK-DOT-STATUS (verified id)`, short; anything else keeps the full untrusted banner. Nothing is executed from Slack text. Test: `tools/runner/test_dot_label.py`.
 - A dot message that holds a real secret is still recorded and forwarded to the inspector as quoted data with only the secret (token/key) replaced by `[REDACTED]`; names and play data stay (#2425). It joins the `DOT MESSAGE UNANSWERED` alarm (channel and ts, never the text) (#2588).
+
+## Owner request ledger (#3310)
+Every owner message is split into requests by code (`tools/runner/owner_ledger.py`) and kept as private OPEN items in `<home>/owner_requests.json` (never GitHub). The inspector reads them at start: `python3 tools/runner/owner_ledger.py list`; close each with `owner_ledger.py close <id> #<issue>|answered`. One alarm per item still open after 1 h (ids only). The owner asking "what is open" gets the list as a DM.

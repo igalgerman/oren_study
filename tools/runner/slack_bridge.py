@@ -336,6 +336,7 @@ class Bridge:
                 role = role_of(ev.get("user"), self.owner_id, self.roy_id)
                 if role == "roy": self.stats["last_roy"] = self.clock()
                 if self.hs.feed(ev, role): return ack                       # protocol line: parsed, not forwarded
+                if role == "owner": self._ledger(ev)      # #3310 recorded by code before anything can fail or be dropped
                 why = scan(clean(ev["text"]), self.names)
                 if why: self.flag("in:" + why)
                 elif self.send("inspector", forward_text(ev, role)) != 0: self.flag("in:send-failed")
@@ -344,6 +345,16 @@ class Bridge:
                 why = drop_reason(ev, self.owner_id, self.roy_id)      # #1873: every drop is flagged (a redelivered ts is a duplicate, not a drop)
                 if why and not self._own(ev): self.flag("in:" + why)      # the bridge's own posts are no drop worth a line
         return ack
+
+    def _ledger(self, ev):
+        """#3310 the owner's requests: private open items (owner_ledger.py); "what is open" is answered to the owner at once, as a DM."""
+        try:
+            import owner_ledger as OL
+            txt = ev.get("text") or ""
+            if OL.ASK_LIST.search(txt):
+                if self.post and self.owner_id: self.post(self.owner_id, OL.list_text(self.home))
+            else: OL.add(txt, _id(ev.get("channel", "")), _ts(ev.get("ts", "")), home=self.home, now=self.clock())
+        except Exception: self.flag("ledger:failed")
 
     def note_thread(self, channel, ts):
         """#1873: remember a forwarded top-level post of the roy_id account: the inspector may answer in exactly this thread (bounded list)."""
@@ -743,6 +754,8 @@ class Bridge:
         if self.factory is not None:
             try: self.factory.idle()                                             # #1887 a dot task with no activity for 30 min: one alarm
             except Exception: self.flag("factory:failed")
+        try: import owner_ledger; owner_ledger.tick(lambda t: self.send("inspector", t), home=self.home, now=self.clock())      # #3310 an owner request open for 1 h: one alarm
+        except Exception: self.flag("ledger:failed")
         if self.inbox is not None:
             try: self.inbox.tick()                                               # #2588 the dot's plain messages: retry the forward, ONE alarm after 10 min without a reply
             except Exception: self.flag("inbox:failed")
