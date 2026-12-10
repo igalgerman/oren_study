@@ -56,7 +56,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     t = lambda x, n=100: CS.cut(scrub((x.get("title") if isinstance(x, dict) else x) or ""), n)
     n_of = lambda k: (parts.get(k) or {}).get("n", 0) if parts else None     # #3397: an unknown work breakdown is None, never 0
     running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
-                "lane": r["lane"] if r.get("lane") in ("core", "pack", "review") else None, "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+                "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
+                "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-"} for x in (parts.get(part) or {}).get("items", [])]

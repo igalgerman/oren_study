@@ -428,7 +428,7 @@ def _side(r, names):
     game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
     return game if game and names & GAME_LABELS else d or ""
 
-LANES = ("core", "pack", "review")   # #3445 the lane labels (CLAUDE.md "Lanes")
+LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
 
 def _running(lanes, gh, base, prs_raw, proj=None):
     """#1233 owner round: the cloud lanes as rows {n, title, url, state, pr}: state = 'running', or the word of its open PR (pr_why) once there is one; the link is the issue.

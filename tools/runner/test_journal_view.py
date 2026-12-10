@@ -137,7 +137,7 @@ J.append(runs=TMP, source="watchdog", event="incident_open", severity="warn", co
 J.append(runs=TMP, source="watchdog", event="incident_owner", severity="info", correlation_id="inc-a", ts=INC0 + 1, detail={"owner": "orchestrator"})
 J.append(runs=TMP, source="watchdog", event="incident_action", severity="info", correlation_id="inc-a", ts=INC0 + 2, detail={"action": "restart"})
 J.append(runs=TMP, source="watchdog", event="incident_resolved", severity="info", correlation_id="inc-a", ts=INC0 + 3, detail={"how": "restart"})
-for i in range(400): ev(i, task=i, event="work_held", severity="warn", correlation_id=f"task-{i}", worker=f"cloud-{i}", detail={"reason": "x" * 100, "attempt": i})
+for i in range(400): ev(i, task=i, event="work_held", severity="info", correlation_id=f"task-{i}", worker=f"cloud-{i}", detail={"reason": "x" * 100, "attempt": i})
 p = JV.payload("o/x", JV.build(TMP, NOW, model(), NOW, {"retro_hour": 23}))
 evs = p["state"]["events"]
 assert [e["e"] for e in evs if e["c"] == "inc-a"] == ["incident_open", "incident_owner", "incident_action", "incident_resolved"], "all 4 events of a 20 h old incident stay"
@@ -263,6 +263,24 @@ b = JV.build(TMP, NOW, None, None, {})
 assert b["store"]["state"] == "ok" and len(b["events"]) <= JV.MAX_EVENTS and all(e["t"] >= NOW - JV.EVENTS_S for e in b["events"]), "only the last 48 h reach the console, whatever the store holds"
 assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the page stays inside the console size limit with 90 days stored"
 assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the page is cut, the history is not)"
+
+# ---- #3445 a realistic 48 h volume: far more than 120 routine events, 25 failures (warn) spread over the 48 h, 3 incidents: every failure and incident is still there, routine events are the newest ones
+reset()
+for k in range(400): J.append(source="runner", event="work_started" if k % 2 else "work_finished", task=k, ts=NOW - 47 * 3600 + k * 400, runs=TMP, now=NOW - 47 * 3600 + k * 400)
+FAIL_T = [NOW - 47 * 3600 + i * 6900 for i in range(25)]
+for i, t in enumerate(FAIL_T): J.append(source="runner", event="work_failed", severity="warn", task=1000 + i, ts=t, runs=TMP, now=t)
+for i in range(3): JE.incident_open(TMP, f"sos-{i}", "sos", "sos", "owner", NOW - (40 - i) * 3600)
+b = JV.build(TMP, NOW, None, None, {})
+body = JV.payload("r", b)["state"]
+fails = sorted(e["k"] for e in body["events"] if e["e"] == "work_failed")
+assert fails == [1000 + i for i in range(25)], "all 25 failures of the 48 h are kept, however many routine events there are"
+assert sum(1 for e in body["events"] if e["e"] == "incident_open") == 3, "the incidents too"
+rt = [e for e in body["events"] if e["v"] == "info" and not e["e"].startswith("incident_")]
+assert 10 <= len(rt) <= JV.MAX_EVENTS and body["store"]["routine_from"] == min(e["t"] for e in rt) and body["store"]["routine_from"] > NOW - 47 * 3600 + 250 * 400, "routine info events: only the newest ones, and routine_from says where they start"
+assert JV._size(body) <= JV.MAX_BYTES and len(body["events"]) <= 200, "inside the size limit and the console's 200-event cap"
+# the size cut drops routine events first, never a failure
+big = JV.payload("r", {**b, "events": [{"t": NOW - i, "s": "runner", "v": "warn", "e": "work_failed", "c": f"c{i}", "k": 2000 + i, "d": "x" * 99} for i in range(70)] + b["events"]})["state"]
+assert sum(1 for e in big["events"] if e["e"] == "work_failed") >= 70 and JV._size(big) <= JV.MAX_BYTES, "a cut for size takes routine events before any failure"
 
 print("ok test_journal_view")
 

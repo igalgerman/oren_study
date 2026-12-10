@@ -458,7 +458,7 @@ const path = require('path');
         ok('journal api #2761: the list of all console projects still has no journal row; an added entry never reaches the console_state or the questions (data only: no approval, no command)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal') && tabs0 === tabs1() && !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('note number')); }
       sq.exec("DELETE FROM console_state WHERE project='journal'");
       // ----- #3445 Roy's read-only factory API (/api/console/factory): ONE GET, its own revocable key FACTORY_READ_KEY, deny by default; no write, approve, merge or command; no personal or game data -----
-      { const fenv = { ...senv, FACTORY_READ_KEY: 'fk', JOURNAL_ADD_KEY: 'ja', CONSOLE_ANSWER_KEY: 'ak' };
+      { const fenv = { ...senv, FACTORY_READ_KEY: 'fk', JOURNAL_ADD_KEY: 'ja', CONSOLE_ANSWER_KEY: 'ak', FACTORY_CACHE_S: '0' };   // cache off here: these checks change the rows between two reads; the cache has its own checks below
         const F = (k, q, m, e, body) => w('/api/console/factory' + (q || ''), { method: m || 'GET', headers: k == null ? {} : { 'x-console-key': k }, ...(body ? { body: JSON.stringify(body) } : {}) }, e || fenv);
         const nowS = Math.floor(Date.now() / 1000);
         sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY, data TEXT, updated INTEGER); CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT, fam TEXT, ev TEXT);");
@@ -517,6 +517,34 @@ const path = require('path');
         const reads = []; for (const p of ['/api/console/questions', '/api/console/todos', '/api/console/state', '/api/console/now', '/api/console/journal', '/api/console/cmds', '/api/console/pending', '/api/console/topics', '/api/console/notices']) reads.push(await door(p, null, 'GET'));
         ok('factory api #3445: least privilege: the factory key opens no other read door either (one door only)', reads.every(x => x === 403), reads.join());
         ok('factory api #3445: owner approvals still count only from the owner: the factory key cannot answer, and nothing it reads is an answer record', (await door('/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' })) === 403 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='merge-ok-70' AND answered_at IS NOT NULL").get().n === 0);
+        // #3445 fix round: the read is cheap. Merge cards are looked up only for the questions that are shown, pending first, at most 50; and a second read inside 60 s costs no D1 read at all
+        { const sqls = []; const cdb = { ...cenv.DB, prepare: q => { sqls.push(q); return cenv.DB.prepare(q); } }; const cenvF = { ...fenv, DB: cdb };
+          sq.exec("DELETE FROM questions; DELETE FROM merge_cards; DELETE FROM merge_card_links");
+          for (let i = 0; i < 70; i++) { sq.prepare("INSERT INTO questions(repo,key,project,issue,gates,asked_at,answer,answered_at,via) VALUES('o/r',?,?,?,'[]',?,?,?,?)").run('q' + i, 'infra', i, 5000 + i, i < 60 ? 'A' : null, i < 60 ? 6000 + i : null, i < 60 ? 'console' : null); }
+          for (let i = 0; i < 70; i++) sq.prepare("INSERT INTO merge_cards(repo,key,pr,head,at) VALUES('o/r',?,?,?,1)").run('q' + i, 100 + i, 'b'.repeat(40));
+          const g = await (await F('fk', '', 'GET', cenvF)).json();
+          ok('factory api #3445: at most 50 questions, the pending ones first (the 10 pending are all there although 60 answered ones are newer)', g.questions.length === 50 && g.questions.slice(0, 10).every(q => q.state === 'pending') && g.questions.slice(10).every(q => q.state === 'answered'));
+          const mq = sqls.filter(q => /merge_cards/.test(q));
+          ok('factory api #3445: merge cards are looked up only for the shown questions (an IN list of their keys), never LIMIT 400 and never the whole table', mq.length === 1 && /IN \(/.test(mq[0]) && !/LIMIT 400/.test(mq[0]) && (mq[0].match(/\?/g) || []).length === 50 && g.questions.every(q => q.merge && q.merge.pr === 100 + Number(q.key.slice(1))));
+          const qSql = sqls.filter(q => /FROM questions/.test(q))[0] || '';
+          ok('factory api #3445: the questions query does not read the answer or the question text', !/\banswer\b|text_he|options/.test(qSql.replace(/answered_at/g, '')) && /answered_at/.test(qSql));
+          // the cache: the same read again inside the window = no D1 prepare at all; another query string is its own entry; a revoked key is refused before the cache is looked at
+          const cenv60 = { ...cenvF, FACTORY_CACHE_S: undefined };
+          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const b1 = await r1.text();
+          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = await r2.text();
+          ok('factory api #3445: two quick reads cost ONE full D1 read: the second runs no query and gives the same answer', n1 >= 4 && sqls.length === n1 && b1 === b2 && r2.status === 200 && r2.headers.get('x-factory-cache') === 'hit' && r1.headers.get('x-factory-cache') !== 'hit', n1 + ' ' + sqls.length);
+          const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
+          ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
+          ok('factory api #3445: the cache never serves a refused key: a wrong key and a revoked key are 403 even when the answer is cached', (await F('nope', '?hours=24', 'GET', cenv60)).status === 403 && (await F('fk', '?hours=24', 'GET', { ...cenv60, FACTORY_READ_KEY: 'fk2' })).status === 403 && sqls.length === n1);
+          const waited = Date.now(); const realNow = Date.now; Date.now = () => realNow() + 61000;
+          try { await F('fk', '?hours=24', 'GET', cenv60); } finally { Date.now = realNow; }
+          ok('factory api #3445: after 60 s the answer is read again', sqls.length === 2 * n1 && waited > 0);
+          // the same through the platform Cache API when there is one (Cloudflare caches.default)
+          const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
+          globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
+          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length; const c2 = await F('fk', '?source=cacheapi', 'GET', cenv60);
+            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && (await c1.text()) === (await c2.text())); }
+          finally { globalThis.caches = keepCaches; } }
         sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
       const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },

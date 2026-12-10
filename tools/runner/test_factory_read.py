@@ -16,16 +16,19 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SRC = (ROOT / "tools" / "console" / "console_part.js").read_text(encoding="utf-8")
 route = SRC[SRC.index("if(p==='/api/console/factory')"):]
-route = route[:route.index("return J({api:1,at:now,state:sNow")]
+route = route[:route.index("return view(base,0);}")]
 
 # ---- 1. the D1 budget: one reader once a minute, worst case of the LIMITs in the route
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
 assert "factory_api_read" in B["steps"], "the factory read needs a D1 budget entry (rows read per hour)"
 limits = [int(x) for x in re.findall(r"LIMIT (\d+)", route)]
-assert limits == [100, 100], f"the route reads at most 100 questions and 100 to-dos: {limits}"
-per_get = 3 + sum(limits) + 400 * 2      # 3 pushed rows + questions + to-dos + the merge cards (LIMIT 400 in conMergeCards, with their links)
-assert "LIMIT 400" in SRC[SRC.index("async function conMergeCards"):][:700]
-assert B["steps"]["factory_api_read"] >= 60 * per_get, ("one reader once a minute", per_get)
+assert limits == [50, 50], f"the route reads at most 50 questions and 50 to-dos: {limits}"
+assert "m.key IN (" in route and "LIMIT 400" not in route, "merge cards only for the shown questions (an IN list of their keys), never the whole table"
+per_get = 3 + sum(limits) + limits[0]      # 3 pushed rows + questions + to-dos + at most one merge card per shown question
+assert B["steps"]["factory_api_read"] >= 60 * per_get, ("one uncached read a minute", per_get)
+# the server-side cap (D1 is shared with the kid's saves): ONE answer cached 60 s for every query string, so a poller cannot multiply the reads
+assert "FACTORY_CACHE_S==null?60" in route and "caches.default" in route and "conFactoryMem" in route, "the 60 s answer cache"
+assert "ck=u.origin+'/__factory-cache'" in route and "searchParams" not in route.split("ck=u.origin")[1].split(";")[0], "one cache entry whatever the filters"
 
 # ---- 2. the key is compared only in the worker; nothing in the factory names it
 assert "FACTORY_READ_KEY" in route and "conAuth(req,env.FACTORY_READ_KEY)" in route
@@ -37,12 +40,16 @@ assert "'/api/console/factory'" not in SRC.replace(route, ""), "one route, named
 sel = " ".join(re.findall(r"SELECT [^\"']+", route))
 for bad in ("text_he", "options", "recommended", "steps_he", "detail", "saves", "evlog", "famsave", "diag", "console_msgs", "pending_answers"):
     assert bad not in sel, f"the factory read must not select {bad}"
+assert not re.search(r"[ ,]answer[ ,]", sel), "the factory read must not select the answer column (answered_at is enough)"
 assert not re.search(r"\b(INSERT|UPDATE|DELETE|REPLACE)\b", route), "the route writes nothing"
 
 # ---- 3. the how-to note for Roy
 doc = (ROOT / "docs" / "agents" / "factory-read-api.md").read_text(encoding="utf-8")
 for must in ("/api/console/factory", "x-console-key", "FACTORY_READ_KEY", "hours=", "source=", "severity=", "issue=", "curl", "--revoke", "403", "never", "Roy"):
     assert must in doc, f"the note for Roy lacks: {must}"
+# the note says exactly what is kept for the 48 h and what is only the newest (it must match journal_view.py)
+import journal_view as _JV
+assert f"newest {_JV.MAX_INCIDENT_EVENTS}" in doc and f"newest {_JV.MAX_WARN_EVENTS}" in doc and "work_failed" in doc and f"~{_JV.MAX_EVENTS}" in doc and "routine_from" in doc and "x-factory-cache" in doc, "the note states the kept events with the real numbers"
 assert "text_he" not in doc and not re.search(r"fk_[A-Za-z0-9_-]{20,}", doc), "the note holds no key"
 
 # ---- 4. the owner script and its to-do item

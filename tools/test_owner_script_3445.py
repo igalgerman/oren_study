@@ -1,7 +1,7 @@
 """#3445: the owner script that makes Roy's own FACTORY_READ_KEY. Fake Cloudflare + fake live site, no network, no real key.
 --check changes nothing (reads only); a run backs up first, sets the secret, redeploys, verifies, prints the key ONCE (never in the backup, never when something fails);
 an existing key / unreadable project / no token / failed set = nothing changed; --revoke deletes the secret and redeploys; unknown flag = exit 2.
-Run: python3 tools/test_owner_script_2091.py"""
+Run: python3 tools/test_owner_script_3445.py"""
 import importlib.util, json, os, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -12,8 +12,8 @@ KEY = "fk_FAKEKEY_" + "x" * 30
 def project(names): return {"result": {"deployment_configs": {"production": {"env_vars": {n: {"type": "secret_text"} for n in names}}}}}
 class Fake:
     """A fake Cloudflare Pages API: remembers the secret names, counts calls."""
-    def __init__(self, names=(), read_ok=True, patch_ok=True, retry_ok=True, final="success"):
-        self.names, self.read_ok, self.patch_ok, self.retry_ok, self.final, self.log, self.sent = set(names), read_ok, patch_ok, retry_ok, final, [], []
+    def __init__(self, names=(), read_ok=True, patch_ok=True):
+        self.names, self.read_ok, self.patch_ok, self.log, self.sent = set(names), read_ok, patch_ok, [], []
     def __call__(self, method, path, body=None):
         self.log.append((method, path))
         if method == "GET" and path == "": return (200, project(self.names)) if self.read_ok else (403, None)
@@ -22,9 +22,6 @@ class Fake:
             self.sent.append(body); ev = body["deployment_configs"]["production"]["env_vars"]
             for k, v in ev.items(): (self.names.discard(k) if v is None else self.names.add(k))
             return 200, {}
-        if method == "GET" and path.startswith("/deployments?"): return 200, {"result": [{"id": "old1", "environment": "production", "latest_stage": {"status": "success"}}]}
-        if method == "POST" and path.endswith("/retry"): return (200, {"result": {"id": "new1"}}) if self.retry_ok else (500, None)
-        if method == "GET" and path == "/deployments/new1": return 200, {"result": {"latest_stage": {"status": self.final}}}
         return 404, None
     def writes(self): return [x for x in self.log if x[0] in ("PATCH", "POST")]
 
@@ -74,6 +71,7 @@ rc, o, _ = run(Fake(), site(read=403)); assert rc == 2 and KEY not in o, "never 
 for label, probe in (("answer not refused", site(answer=200)), ("command not refused", site(cmd=200)), ("another door opens", site(other=200)), ("key in url accepted", site(url=200))):
     rc, o, _ = run(Fake(), probe); assert rc == 2 and KEY not in o and "VERIFY FAILED" in o and "--revoke" in o, (label, o)
 p = site(); run(Fake(), p)
+assert not any(KEY in path for _, path in p.seen), "the real key is never put in a URL (a request log could keep it): the URL check uses a dummy"
 assert [x[0] for x in p.seen] == ["GET", "GET", "POST", "POST", "GET", "GET"] and p.seen[0][1] == "/api/console/factory", "verify: ready probe, read, answer, command, another door, key-in-url"
 
 # ---- --revoke: delete the secret, redeploy; already revoked = nothing to do ----
@@ -97,7 +95,7 @@ rc = m.main(call=f2, dispatch=f2.disp, probe=site(), gen=lambda: "fk_SECOND_" + 
 assert rc == 0 and o.count("fk_SECOND_") == 1 and "Verified" in o and not list((home / "pending").glob("*.pending")), o
 assert f2.sent[0]["deployment_configs"]["production"]["env_vars"]["FACTORY_READ_KEY"]["value"].startswith("fk_SECOND_")
 # the real dispatch with no token: status 0, never a network call
-os.environ.pop("GH_TOKEN", None); os.environ.pop("GITHUB_TOKEN", None); m.gh_token = lambda: ""
+os.environ.pop("GH_TOKEN", None); os.environ.pop("GITHUB_TOKEN", None); sys.path.insert(0, str(HERE / "owner_scripts")); import _deploy_dispatch; _deploy_dispatch.gh_token = lambda: ""      # the real dispatch reads its token here: no token, so no network call
 assert m.dispatch_deploy() == (0, None)
 # without the marker an existing key is still left alone
 f = Fake(["FACTORY_READ_KEY"]); rc, o, _ = run(f); assert rc == 1 and not f.writes()

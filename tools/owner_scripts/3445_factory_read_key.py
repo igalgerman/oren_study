@@ -10,7 +10,7 @@ Retry-safe (#2192): after the secret is set a pending marker (no key) is written
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages:Edit) in the environment or in <repo>/.env.
 Run from the repo root: python3 tools/owner_scripts/3445_factory_read_key.py [--check | --revoke]
 The key goes only to this terminal: never Slack, never a file, never a log, never the repo."""
-import argparse, json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.request
+import argparse, json, os, re, secrets, sys, time, urllib.error, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
@@ -48,14 +48,6 @@ def newkey(): return "fk_" + secrets.token_urlsafe(36)
 def names_of(d):
     try: return set(d["result"]["deployment_configs"]["production"].get("env_vars") or {})
     except Exception: return None
-
-def latest_prod(d):
-    """id of the newest successful production deployment of a deployments answer, else ''."""
-    try:
-        for x in d["result"]:
-            if x.get("environment") == "production" and (x.get("latest_stage") or {}).get("status") == "success": return x["id"]
-    except Exception: pass
-    return ""
 
 def main(check=False, revoke=False, call=None, probe=None, dispatch=None, gen=None, home=None, tok=None, wait=10, tries=60, out=print):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed).
@@ -144,7 +136,7 @@ def verify(live, key):
     if live("POST", "/api/console/answer", B) != 403: return "an answer with the key is not refused (403)"
     if live("POST", "/api/console/cmd", B) != 403: return "a command with the key is not refused (403)"
     if live("GET", "/api/console/questions", B) != 403: return "another read door opens with the key (not 403)"
-    if live("GET", "/api/console/factory?key=" + key) != 403: return "the key in the URL is not refused (403)"
+    if live("GET", "/api/console/factory?key=not-the-real-key-" + "x" * 16) != 403: return "a key in the URL is not refused (403)"      # a dummy: the real key is never put in a URL (it could land in a request log)
     return ""
 
 def parse(argv):

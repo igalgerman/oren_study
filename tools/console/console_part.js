@@ -218,6 +218,16 @@ async function consoleApi(req,env,u){
   const q=u.searchParams,sev=q.get('severity'),src=q.get('source'),iss=q.get('issue'),hrs=q.get('hours');
   if((sev!=null&&!/^(debug|info|warn|error|critical)$/.test(sev))||(src!=null&&!/^[\w.-]{1,64}$/.test(src))||(iss!=null&&!/^\d{1,9}$/.test(iss))||(hrs!=null&&!(/^\d{1,2}$/.test(hrs)&&+hrs>=1&&+hrs<=48)))return J({error:'bad request'},400);
   const hours=hrs==null?48:+hrs,now=Date.now();
+  /* the read is cheap to repeat (D1 is shared with the kid's saves): ONE answer (all 48 h of events, no filter) is cached 60 s, AFTER the key check (a refused key never reaches the cache), and every filter is applied to that copy,
+     so a poller that changes the query string still costs at most one D1 read a minute. Cache API when there is one, else this isolate's memory. FACTORY_CACHE_S (a plain variable, 0 = off) exists for the tests. */
+  const ttl=env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0),ck=u.origin+'/__factory-cache';
+  const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
+  const view=(b,hit)=>{const t=Date.now()/1000;b.events={...b.events,hours,from:Math.floor(t-hours*3600),filters:{source:src,severity:sev,issue:iss==null?null:+iss},
+   items:b.events.items.filter(e=>e.t>=t-hours*3600&&(src==null||e.s===src)&&(sev==null||e.v===sev)&&(iss==null||String(e.k)===iss))};
+   return new Response(JSON.stringify(b),{status:200,headers:hit?{...JH,'x-factory-cache':'hit'}:JH});};
+  if(ttl>0){
+   if(cApi){const c=await cApi.match(new Request(ck));if(c)return view(await c.json(),1);}
+   else{const m=conFactoryMem.get(ck);if(m&&now-m.at<ttl*1e3)return view(JSON.parse(m.body),1);}}
   const rows=((await env.DB.prepare("SELECT project,json,at FROM console_state WHERE project IN ('now','journal','health')").all()).results)||[],by={};
   for(const r of rows){try{by[r.project]={v:JSON.parse(r.json),at:r.at};}catch(e){}}
   const nw=by.now,jn=by.journal,hl=by.health,age=r=>r?now-r.at:null;
@@ -227,17 +237,20 @@ async function consoleApi(req,env,u){
   const workers={state:sNow,at:nw?nw.at:null,working:cn?cn.running:null,allowed:cn?cn.allowed:null,requested:lane('requested'),cap:lane('cap'),actual:lane('actual'),lanes_state:sJn,running:N?N.running:null};
   const tk=k=>N?(N.tasks||[]).filter(x=>x.s===k).map(x=>({n:x.n,t:x.t,p:x.p})):null;
   const queue=N?{startable:tk('ready'),blocked:N.blocked||[],waits_for_you:tk('needs_you'),manual:tk('waiting'),parts:(N.work&&N.work.parts)||null,total:N.work?N.work.total:null,counts:cn}:null;
-  const evs=JV?(JV.events||[]).filter(e=>e.t>=now/1000-hours*3600&&(src==null||e.s===src)&&(sev==null||e.v===sev)&&(iss==null||String(e.k)===iss)).sort((a,b)=>b.t-a.t):[];
-  const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answer,answered_at,via FROM questions ORDER BY asked_at DESC LIMIT 100').all()).results)||[];
-  const mc=await conMergeCards(env);
+  const evs=JV?(JV.events||[]).filter(e=>e.t>=now/1000-172800).sort((a,b)=>b.t-a.t):[];/* all of the 48 h: the filters are applied per request, to the cached copy */
+  const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
+  const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
    return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
     ...(m?{merge:{pr:m.pr,head:m.head,state:m.state}}:{}),card:u.origin+'/console#'+encodeURIComponent(r.key)};});/* the card link opens only with the owner's own sign-in; the text and the answer stay on the card */
-  const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 100').bind(now-864e5).all()).results)||[];
-  return J({api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
+  const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
+  const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
    tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
-   events:{state:sJn,hours,from:Math.floor(now/1000-hours*3600),routine_from:JV&&JV.store?JV.store.routine_from:null,incidents_open:JV?JV.incidents_open:null,filters:{source:src,severity:sev,issue:iss==null?null:+iss},items:evs},
-   questions,todos:ts});}
+   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:JV&&JV.store?JV.store.routine_from:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
+   questions,todos:ts};
+  const out=JSON.stringify(base);
+  if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
+  return view(base,0);}
  return J({error:'not found'},404);}
 /* #879 Web Push without a payload (nothing to encrypt, no text leaves the site): the service worker shows a fixed Hebrew line. VAPID: ES256 JWT from two Pages secrets
    (VAPID_PUBLIC_KEY = base64url of the 65-byte public point, VAPID_PRIVATE_KEY = base64url of the 32-byte private d, VAPID_SUBJECT optional mailto:/https: contact). */
@@ -511,6 +524,7 @@ function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 const CON_STATE_MAX=10240;/* bytes of one project's json */
 const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
+const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
 const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
 /* #2761 the text of an added entry: the SAME rules as the journal writer (tools/runner/factory_journal.py: secret shapes, emails, phones, short text only), a bit stricter because the cloud has no names list:
    one line of printable ASCII, 3-100 characters (a private name or a prompt cannot ride along in Hebrew or in a long text). Only these fields; the sender never sets the source, the time or the id. */
