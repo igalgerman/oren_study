@@ -1400,9 +1400,10 @@ EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0
 function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();EV.fiQ=EV.q;track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-/* #3180 the one place that counts a real attempt: the kid's FIRST answer to a question (tr 0 or no tr) of a mission (d.m) writes a = answers, w = wrong ones into save.tl[m].
-   Back, "not now" (skip) and the help button never call evAns, so they never lower a topic's rank. */
-function tlAttempt(ok,d){try{const m=d&&d.m;if(!m||typeof m!=='string'||(d.tr|0)>0)return;const t=save.tl=save.tl||{},c=t[m]||(t[m]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}catch(e){}}
+/* #3180 the one place that counts a real attempt of a mission (d.m): a = answers, w = wrong ones, into save.tl[m].
+   Every wrong answer counts (round games pass their error count as tr, so a miss can come with tr>0); a RIGHT answer counts only on a first try (tr 0 or no tr).
+   The help ladder's answer step is marked hp:1 and never counts; Back and "not now" (skip) never call evAns. So none of them lowers a topic's rank. */
+function tlAttempt(ok,d){try{const m=d&&d.m;if(!m||typeof m!=='string'||d.hp||(ok&&(d.tr|0)>0))return;const t=save.tl=save.tl||{},c=t[m]||(t[m]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}catch(e){}}
 function evAns(ok,d){tlAttempt(ok,d);if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 /* #2306 one outcome per sync attempt (sa = what+number): fail (with the HTTP status) or ok (the recovery after failed ones); the same attempt is never logged twice */
 const EV_SO=new Set();function evSyncOut(what,n,ok,st){const sa=what+n;if(EV_SO.has(sa))return;EV_SO.add(sa);if(EV_SO.size>100)EV_SO.clear();track('sout',Object.assign({sa,out:ok?'ok':'fail',n},st?{st}:{}));}

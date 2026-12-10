@@ -38,7 +38,37 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   ok('topicWeight: no attempts = accuracy 1 (not weak); wrong answers lower it', W[0][1] === 1 && W[1][1] === 1 && W[2][1] === 1 && W[3][1] === 0.5, JSON.stringify(W));
   // the one shared place (OREN.evAns, called by every activity): a first try counts, a retry (tr>0) and a call without a mission do not
   const sh = await p.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().tl = {}; O.evAns(false, { m: 'x-act', tr: 0 }); O.evAns(true, { m: 'x-act' }); O.evAns(true, { m: 'x-act', tr: 1 }); O.evAns(false, {}); const r = T.S().tl['x-act']; delete T.S().tl['x-act']; return [r.a, r.w, Object.keys(T.S().tl).length]; });
-  ok('evAns counts first tries only: 2 answers, 1 wrong; a retry and a mission-less call count nothing', sh[0] === 2 && sh[1] === 1 && sh[2] === 0, JSON.stringify(sh));
+  ok('evAns: a right answer counts on a first try only: 2 answers, 1 wrong; a right retry and a mission-less call count nothing', sh[0] === 2 && sh[1] === 1 && sh[2] === 0, JSON.stringify(sh));
+  // review fix: every wrong answer counts, also with tr>0 (round games pass their error count as tr); the help ladder's answer step (hp:1) never counts
+  const sh2 = await p.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().tl = {}; O.evAns(false, { m: 'x-act', tr: 2 }); O.evAns(false, { m: 'x-act', tr: 0, hp: 1 }); const r = T.S().tl['x-act'] || {}; delete T.S().tl['x-act']; return [r.a | 0, r.w | 0]; });
+  ok('evAns: a wrong answer with tr>0 counts (1 answer, 1 wrong); a help answer (hp:1) counts nothing', sh2[0] === 1 && sh2[1] === 1, JSON.stringify(sh2));
+  // a real round game (the planets order game, explore2 orderGame): one wrong tap, then the right order -> the round is a wrong attempt
+  const ord = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)), id = 'sky-order'; T.S().tl = {};
+    const vis = x => x && x.offsetParent && !x.disabled, its = () => [...document.querySelectorAll('#sTal .e2items .e2it')].filter(vis);
+    const names = window.EXPLORE2.DATA.PLANETS.map(x => x.n);
+    document.querySelector('#ov').hidden = true; T.ACT[id].run(() => {}); await sl(150);
+    for (let k = 0; k < 10 && !its().length; k++) { const b = [...document.querySelectorAll('#sTal .bigbtn')].find(vis); if (!b) break; b.click(); await sl(80); }
+    if (!its().length) return { fail: 'no order screen' };
+    const lbl = b => b.querySelector('b').textContent, pos = b => names.indexOf(lbl(b));
+    const want = Math.min(...its().map(pos)), wrong = its().find(b => pos(b) !== want); wrong.click(); await sl(50);
+    const wrongStill = !wrong.disabled;
+    for (let k = 0; k < 10 && its().length; k++) { const b = its().reduce((m, x) => pos(x) < pos(m) ? x : m); b.click(); await sl(40); }
+    const r = T.S().tl[id] || {}; return { a: r.a | 0, w: r.w | 0, wrongStill }; });
+  ok('a round game with one wrong tap counts a wrong attempt (planets order: w >= 1)', !ord.fail && ord.wrongStill && ord.a >= 1 && ord.w >= 1, JSON.stringify(ord));
+  // a real story game with the help ladder (pizza): pressing help up to its answer step writes no attempt; a real wrong check (fresh pizza) does
+  const pzh = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)), id = 'pizza-share'; T.S().tl = {};
+    const vis = x => x && x.offsetParent && !x.disabled, rec = () => { const r = T.S().tl[id] || {}; return [r.a | 0, r.w | 0]; };
+    const open = async () => { document.querySelector('#ov').hidden = true; window.LEARN.setLevel('a:' + id, 2); T.ACT[id].run(() => {}); await sl(250); return !!document.querySelector('#sTal .pizza'); };
+    if (!await open()) return { fail: 'no pizza' };
+    let h = 0, shown = ''; for (let k = 0; k < 3; k++) { const hb = [...document.querySelectorAll('.helpbtn')].find(vis); if (!hb) break; hb.click(); h++; await sl(200); }
+    shown = (document.querySelector('.hq-a') || {}).textContent || (window.FRIEND && window.FRIEND.hinted) || '';
+    const afterHelp = rec();
+    if (!await open()) return { fail: 'no pizza 2' };
+    const s = document.querySelector('#sTal .pizza'), e = window.__pizza.each; let cur = +s.querySelector('.pznum').textContent; const goal = e > 1 ? e - 1 : e + 1;
+    while (cur < goal) { s.querySelector('.pzplus').click(); cur++; } while (cur > goal) { s.querySelector('.pzminus').click(); cur--; }
+    s.querySelector('.pzcheck').click(); await sl(100); const afterWrong = rec();
+    return { h, shown: !!shown, afterHelp, afterWrong }; });
+  ok('pizza: help pressed to its answer step writes no attempt; a real wrong check writes one wrong attempt', !pzh.fail && pzh.h === 3 && pzh.shown && pzh.afterHelp[0] === 0 && pzh.afterHelp[1] === 0 && pzh.afterWrong[0] === 1 && pzh.afterWrong[1] === 1, JSON.stringify(pzh));
   // a real quiz: help, "not now" and Back write nothing and the topic order does not change; a real first tap does count
   const real = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const id = 'sci-animals', gr = T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)); T.S().tl = {};
     const vis = x => x && x.offsetParent && !x.disabled, qb = () => [...document.querySelectorAll('#sTal .chs .chb')].filter(x => vis(x) && !x.closest('.helpq'));
