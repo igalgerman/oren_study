@@ -11,6 +11,7 @@
     {"id":"word","levels":["pict-1-0","pict-1-1","pict-1-2","pict-2-0","pict-2-1","pict-2-2","word-0-0","word-0-1","word-0-2","word-1-0","word-1-1","word-1-2","word-2-0","word-2-1","word-2-2","word-3-0","word-3-1","word-3-2","word-4-0","word-4-1","word-4-2","word-5-0","word-5-1","word-5-2","word-6-0","word-6-1","word-6-2","word-7-0","word-7-1","word-7-2","word-8-0","word-8-1","word-8-2","word-9-0","word-9-1","word-9-2","word-boss","word-c1-0","word-c1-1","word-c1-2","word-c2-0","word-c2-1","word-c2-2"]}
   ],
   "items": [
+    {"id":"array-share","area":"think","gate":"always"},
     {"id":"art-cbn","area":"art","gate":"always"},
     {"id":"art-draw","area":"art","gate":"always"},
     {"id":"art-gal","area":"art","gate":"always"},
@@ -90,7 +91,6 @@
     {"id":"nik-mix","area":"read","gate":"always"},
     {"id":"pizza-share","area":"think","gate":"always"},
     {"id":"place-blocks","area":"think","gate":"always"},
-    {"id":"array-share","area":"think","gate":"always"},
     {"id":"read-build","area":"read","gate":"always"},
     {"id":"read-first","area":"read","gate":"always"},
     {"id":"read-flu","area":"read","gate":"always"},
@@ -189,6 +189,7 @@
     {"id":"add-8","gate":"unlock"},
     {"id":"add-9","gate":"unlock"},
     {"id":"add-boss","gate":"unlock"},
+    {"id":"array-share","gate":"always"},
     {"id":"art-cbn","gate":"always"},
     {"id":"art-draw","gate":"always"},
     {"id":"art-gal","gate":"always"},
@@ -318,7 +319,6 @@
     {"id":"pict-2","gate":"unlock"},
     {"id":"pizza-share","gate":"always"},
     {"id":"place-blocks","gate":"always"},
-    {"id":"array-share","gate":"always"},
     {"id":"read-build","gate":"always"},
     {"id":"read-first","gate":"always"},
     {"id":"read-flu","gate":"always"},
