@@ -21,6 +21,7 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
 - Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
 - Which approved PRs are not merged, and why: run `python3 tools/runner/journal_events.py prs` (one line per PR: wait, reason, who acts; reads the merge-gap snapshot, no `gh`, #3448).
+- Lane, restart, credit and task-history questions ("what is the factory doing", "what happened to task N"): run `python3 tools/runner/journal_events.py status` (at most 15 lines, read from the #3397 snapshot) or `... journal_events.py task <n>` FIRST. Open logs, state files or another session's window only when they say unknown, or when debugging (#3449).
 - Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
