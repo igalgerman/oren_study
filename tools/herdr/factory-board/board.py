@@ -275,8 +275,26 @@ def _five_h_note(runs, u, now):
         if isinstance(s.get("at"), (int, float)): since = s["at"]
     return "Claude's usage reading carries no 5-hour figure" + (f", since {when(since)} or earlier." if since is not None else "; since when is not known.")
 
-def view_stale(runs, app_home=None):
-    """#2786: the panel herdr shows is a COPY made by install.sh. -> alarm text when the copy that reads this runs folder differs from the repo, else ''."""
+PANEL_DIR = "panel"   # #3398: the view watches this small folder; it holds only the mirror of board.json
+
+def _stamp(runs, name, key):
+    """#3398: the time a local file's numbers date from: its own epoch field `key`, else its modified time, else None."""
+    d = _raw(runs, name)
+    if d is None: return None
+    at = d.get(key)
+    if isinstance(at, (int, float)) and not isinstance(at, bool): return int(at)
+    try: return int((Path(runs) / name).stat().st_mtime)
+    except OSError: return None
+
+def _input_at(runs, gh_at):
+    """#3398: when each input of the panel was last read (epoch s or None): lanes, GitHub cache, usage, CI. The view turns it into ages."""
+    ra = _read_at((_raw(runs, "usage.json") or {}).get("read_at"))
+    return {"lanes": _stamp(runs, "lanes.json", "at"), "github": gh_at, "usage": int(ra) if ra is not None else _stamp(runs, "usage.json", "ts"), "ci": _stamp(runs, "main_ci.json", "at")}
+
+def view_sync(runs, app_home=None):
+    """#3398: the panel herdr shows is a COPY made by install.sh. When it differs from the repo, copy the new files into the mod's own folder
+    (mods/factory-board) and nothing else: never app settings, keys or layouts. A copy that still reads runs/board.json is moved to read runs/panel/board.json
+    (same path form). No copy, or one that reads another folder = untouched. -> the names of the files written ([] = nothing)."""
     home = Path(app_home or os.environ.get("HERDR_APP_HOME") or Path(os.environ.get("USERPROFILE") or Path.home()) / ".config" / "herdr-app")
     dest, here = home / "mods" / "factory-board", Path(__file__).resolve().parent
     text = lambda p: p.read_text(encoding="utf-8").replace("\r\n", "\n")
@@ -284,11 +302,17 @@ def view_stale(runs, app_home=None):
     try:
         main = text(dest / "main.js")
         m = re.search(r'^const BOARD = "(.*)";$', main, re.M)
-        if not m or norm(m[1]) != norm(str(Path(runs) / "board.json")): return ""   # no copy, or one that reads another folder
-        old = [n for n in ("board.js", "mod.json") if text(dest / n) != text(here / n)]
-        if main.replace(m[0], 'const BOARD = "__BOARD_JSON__";') != text(here / "main.js"): old.append("main.js")
-    except OSError: return ""
-    return f"VIEW OLD (board): the installed Factory panel differs from the repo ({', '.join(old)}); run: sh tools/herdr/factory-board/install.sh" if old else ""
+        if not m: return []
+        cur = m[1]
+        if norm(cur) == norm(str(Path(runs) / "board.json")): want = cur[: len(cur) - len("board.json")] + PANEL_DIR + "/board.json"   # the old install: move it to the watched folder
+        elif norm(cur) == norm(str(Path(runs) / PANEL_DIR / "board.json")): want = cur
+        else: return []
+        new_main = text(here / "main.js").replace('const BOARD = "__BOARD_JSON__";', f'const BOARD = "{want}";', 1)
+        files = {"main.js": new_main, "board.js": text(here / "board.js"), "mod.json": text(here / "mod.json")}
+        todo = [n for n, body in files.items() if not (dest / n).is_file() or text(dest / n) != body]
+        for n in todo: (dest / n).write_text(files[n], encoding="utf-8")
+    except OSError: return []
+    return todo
 
 def _list_floor(gh):
     """The cache holds the 100 most recently UPDATED PRs: every PR merged after the oldest update in it is in it. -> that time, or None (list complete or unknown)."""
@@ -952,7 +976,7 @@ def build(runs, now=None, alive=None, windows=None):
     if owner_workers and owner_workers["warn"]: alarms = (alarms or []) + [{"name": "OWNER WORKERS", "since": None, "age_min": None, "why": owner_workers["warn"][:200]}]
     return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
-            "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
+            "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "input_at": _input_at(runs, gh_at), "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
             "five_h_note": _five_h_note(runs, u, now),
             "prs": prs, "merged": merged, "moving": moving,
             "queue": _queue(runs, gh, now, base),
@@ -1012,7 +1036,7 @@ def split_alarm(b):
         return f"SPLIT MISMATCH (board): {len(s['mismatch'])} open issue(s) name the game folder but have no core/game label, so they count as infra: " + ", ".join(f"#{n}" for n in s["mismatch"][:10])
     return ""
 
-def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None):
+def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None, view_log=None):
     """notify(text) -> truthy: the owner push (#1362); a topic that needs him is told once per change. None = the one-off CLI tells nobody."""
     out = Path(out); tmp = out.with_suffix(".tmp")
     try:   # #1362: the watcher step: folder topics are read (read only) and pushed as feeds before the board is built
@@ -1020,10 +1044,19 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
     b = build(runs, now, alive, windows)
-    tmp.write_text(json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False), encoding="utf-8"); os.replace(tmp, out)
+    body = json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False)
+    tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
+    try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
+        pd = out.parent / PANEL_DIR; pd.mkdir(exist_ok=True); ptmp = pd / "board.tmp"
+        ptmp.write_text(body, encoding="utf-8"); os.replace(ptmp, pd / "board.json")
+    except OSError: pass
     try:
-        for a in (names_alarm(b), split_alarm(b), view_stale(out.parent)):
+        for a in (names_alarm(b), split_alarm(b)):
             if a and alarm is not None: alarm(a)
+    except Exception: pass
+    try:   # #3398: an installed copy that differs from the repo is refreshed here (mod folder only), one log line
+        done = view_sync(out.parent)
+        if done and view_log is not None: view_log(f"panel view updated from the repo: {', '.join(done)}")
     except Exception: pass
     if notify is not None and b.get("topics"):
         try:
