@@ -5,6 +5,21 @@
 // Tones: need (amber) | run (blue) | done (green) | stuck (red) | quiet (waiting / grey pill) | unknown | plain | mute | dim.
 export const STALE_S = 600
 
+// #3470: herdr's text drawing does no bidi reordering, so the view orders Hebrew for display itself (right-to-left paragraph).
+// Words with Hebrew letters are 'H', words with Latin letters or digits only are 'L' (kept as they are), a neutral word (/ , -> ...) between two L words is L, else H.
+// The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets swapped, a vowel mark stays with its letter).
+const MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<' }
+const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) }
+  return cl.reverse().map((c) => MIRROR[c] || c).join('') }
+export function visual(text) {
+  const words = String(text == null ? '' : text).split(/\s+/).filter(Boolean)
+  const kind = words.map((w) => (/[\u0590-\u05FF]/.test(w) ? 'H' : /[A-Za-z0-9]/.test(w) ? 'L' : 'N'))
+  kind.forEach((k, i) => { if (k === 'N') { const a = kind[i - 1], b = kind.slice(i + 1).find((x) => x !== 'N'); kind[i] = a === 'L' && b === 'L' ? 'L' : 'H' } })
+  const runs = []
+  words.forEach((w, i) => { const r = runs[runs.length - 1]; if (r && r.k === kind[i]) r.t += ' ' + w; else runs.push({ k: kind[i], t: w }) })
+  return runs.reverse().map((r) => (r.k === 'H' ? flipH(r.t) : r.t)).join(' ')
+}
+
 const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
 const seg = (text, tone = 'plain', extra = {}) => ({ text, tone, ...extra })
 const unk = text => seg(text, 'unknown')
@@ -113,8 +128,9 @@ function paceLines(p) {
 }
 // #2967: under the tiles only what no tile says: where the credit pace ends. Workers and credit-left sentences repeated the Lanes and Credit tiles and are gone.
 function summaryLines(b) {
-  const c = b.credit && b.credit.pace
-  return c ? [{ text: paceLines(c)[1].text, tone: 'plain' }] : []
+  const c = b.credit && b.credit.pace   // #3470: in Hebrew
+  const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
+  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)} (הערכה)` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)} (הערכה)`, tone: 'plain' }] : []
 }
 
 // #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
