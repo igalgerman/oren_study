@@ -1776,6 +1776,24 @@ def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
 
+def requeue_limit_hit(now=None, max_age=3 * 3600):
+    """#3256: limit_hit for the requeue decision. governor_now() reads False once governor.json is older than 15 min (right for the lane count),
+    but a worker that ran for hours ends long after the last write, so here a hit up to `max_age` old counts; a hit from before the weekly
+    reset is over. Only W >= 99 sets limit_hit: a worker that dies at the #698/#700 week stop (97 to 98.9 %) is a real death and goes to BLOCKED."""
+    now = time.time() if now is None else now
+    try:
+        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        return bool(gv.get("limit_hit")) and now - gv["at"] < max_age and not (gv.get("week_reset") and gv["week_reset"] <= now)
+    except Exception: return False
+
+def requeue_on_limit(n, lane, res, limit_hit):
+    """#3256: the call site of limit_requeue. Died worker + limit hit -> label swap back to ready, one comment; returns the WAITING line, else None."""
+    if not limit_requeue(res, limit_hit): return None
+    stat(n, lane, "waiting", why="limit hit")
+    set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+    gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
+    return "WAITING: limit hit, back in the queue"
+
 def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
@@ -5204,11 +5222,8 @@ def process_locked(issue, where="local"):
             out, res = agent(f"issue-{n}", worker_prompt(n, lane, bug="bug" in issue["labels"], labels=issue["labels"]), wt, owner_order_tools(issue["labels"], lane) or (WORKER_TOOLS if lane != "review" else REVIEW_LANE_TOOLS),
                              d / "worker1.log", "RESULT:", n, "worker", wm, over=over, effort=eff)
         (d / "worker1.out").write_text(redact(out), encoding="utf-8")
-        if limit_requeue(res, governor_now().get("limit_hit")):
-            stat(n, lane, "waiting", why="limit hit")
-            set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
-            gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
-            return "WAITING: limit hit, back in the queue"
+        w_msg = requeue_on_limit(n, lane, res, requeue_limit_hit())
+        if w_msg: return w_msg
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
         relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector
