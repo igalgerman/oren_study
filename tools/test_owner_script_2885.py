@@ -18,8 +18,14 @@ assert not (Path(os.environ["OREN_HOME"]) / "backups").exists(), "--check makes 
 assert m.main(root=r) == 0, "the old wording is found exactly once in the real files"
 f, o, e = (r / "FLOW.md").read_text(encoding="utf-8"), (r / "ORCHESTRATOR.md").read_text(encoding="utf-8"), (r / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
 assert "## When to wake an agent (#2885" in f and "No `FYI:` lines" in f and "ROY REQUEST UNANSWERED, DOT NO ACK, refused" not in f and "3-hour digest (#2885)" in f
-assert "no FYI unless it needs an action from you (#1513, #2885)" in o and "no FYI to the orchestrator unless it needs an action from it (#1513, #2885)" in e
-assert len(list((Path(os.environ["OREN_HOME"]) / "backups").glob("*.md.*"))) == 3, "all three files backed up first"
+# #3343 already put the no-FYI rule into ORCHESTRATOR.md and EXECUTOR.md (link to FLOW.md 'Task and report rule'): both stay as they are
+assert all(m.RULE_3343 in x and "FYI to the orchestrator" not in x for x in (o, e)), "the #3343 wording counts as done"
+assert {n: (r / n).read_bytes() for n in FILES[1:]} == {n: before[n] for n in FILES[1:]}, "ORCHESTRATOR.md and EXECUTOR.md untouched"
+assert len(list((Path(os.environ["OREN_HOME"]) / "backups").glob("*.md.*"))) == 1, "the changed file (FLOW.md) backed up first"
+# the old wording (before #3343) still gets the #2885 text
+r3 = repo()
+for n, old, new_, *_ in m.EDITS[4:]: (r3 / n).write_text(f"x {old} y\n", encoding="utf-8")
+assert m.main(root=r3) == 0 and m.ORCH_NEW in (r3 / "ORCHESTRATOR.md").read_text(encoding="utf-8") and m.EXEC_NEW in (r3 / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
 snap = {n: (r / n).read_bytes() for n in FILES}
 assert m.main(root=r) == 0 and {n: (r / n).read_bytes() for n in FILES} == snap, "already done: untouched"
 r2 = repo(); (r2 / "ORCHESTRATOR.md").write_text("something else", encoding="utf-8"); b2 = (r2 / "FLOW.md").read_bytes()

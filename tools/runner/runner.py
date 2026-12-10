@@ -2351,7 +2351,7 @@ def report_to_relay(res, comments):
     return ""
 
 def relay_report(n, res, comments=None, send=None):
-    """#784: send the worker's report to the inspector when its cloud session had no hc. Returns True when sent. Never raises."""
+    """#784: send the worker's report to the orchestrator when its cloud session had no hc. Returns True when sent. Never raises."""
     try:
         if HC_MISSING not in (res or ""): return False          # a plain DONE sends nothing (no gh call either)
         if comments is None:
