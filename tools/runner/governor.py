@@ -89,8 +89,8 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
             "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
             "running_labels": list(running.get("labels") or []), "types": types, "rule": rule, "why_diff": why_diff, "stop": bool(gv.get("stop"))}}
 
-def change(old, new, rule, now):
-    return {"at": now, "time": _il(now), "kind": "change", "old": old, "new": new, "rule": rule}
+def change(old, new, rule, now, note=""):
+    return {"at": now, "time": _il(now), "kind": "change", "old": old, "new": new, "rule": rule, **({"note": note} if note else {})}
 
 def write(rec, runs=None):
     """append one record (None-safe, never raises)."""
@@ -104,14 +104,14 @@ def write(rec, runs=None):
         f.write_text("\n".join(lines) + "\n", encoding="utf-8")
     except Exception: pass
 
-def log_decision(gv, now, running=None, override=None, runs=None, burn=None, express_lanes=0):
+def log_decision(gv, now, running=None, override=None, runs=None, burn=None, express_lanes=0, note=""):
     """the runner's hook: the tick line, and a separate change line when the allowed lanes differ from the LAST LOGGED allowed
     (not from governor.json lanes: a stop has allowed 0 while lanes stay, which wrote a false change every pass)."""
     rec = entry(gv, now, running, override, burn=burn, express_lanes=express_lanes)
     prev = [x["allowed"] for x in read(runs) if x.get("kind") == "tick"]
     write(rec, runs)
     if prev and prev[-1] != rec["allowed"]:
-        write(change(prev[-1], rec["allowed"], rec["rule"], now), runs)
+        write(change(prev[-1], rec["allowed"], rec["rule"], now, note if rec["allowed"] == 0 else ""), runs)
 
 def read(runs=None):
     out = []
@@ -150,7 +150,7 @@ def need_formula(r):
 def plain(r):
     """pure: one record -> a plain sentence."""
     if r.get("kind") == "change":
-        return f"{r['time']}  CHANGE: allowed lanes {r['old']} -> {r['new']} because {r['rule']}"
+        return f"{r['time']}  CHANGE: allowed lanes {r['old']} -> {r['new']} because {r['rule']}" + (f" ({r['note']})" if r.get("note") else "")
     if r.get("kind") == "ask":
         return f"{r['time']}  ASK {r.get('cmd', 'ask')}: {r.get('text', '')} (owner quote: \"{r.get('quote', '')}\") -> {r['answer']}"
     f = lambda v, p="{:.1f}": "?" if v is None else p.format(v)
