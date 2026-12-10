@@ -6,7 +6,8 @@ const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the 
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};return s;};
+const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
+const paid=id=>{const b=S().bd;return b.d===O.today()&&b.ids.includes(id);};
 const today=O.today;
 /* #634 a path mission has its full length (the #394 short scenes of 4 questions are gone: "too short") */
 const L_=t=>`<span class="ltr">${t}</span>`;
@@ -103,21 +104,21 @@ addEventListener('keydown',e=>{if($('#sTal').hidden||!KEY||!$('#ov').hidden||!$(
 const hudT=(title,extra='')=>O.hud(`<div class="chip">${title}</div>${extra}`);
 const progressBar=(i,n)=>`<div class="progress">${Array.from({length:n},(_,k)=>`<i class="pb${k<i?' on':k===i?' cur':''}"></i>`).join('')}</div>`;
 const starsHTML=st=>`<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>`;
-let JUST=null;O.on('screen',()=>{JUST=null;});/* #2387 the mission recorded just now: the end card names only this one */
-function record(id,st,extra){JUST=id;const s=S();const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
+let JUST=null,QCUR=null,QDRY=false,RDRY=false;O.on('screen',()=>{JUST=null;RDRY=false;});/* #3190 QCUR = the running quest, QDRY = it was already paid today when it started, RDRY = the last finish was a same-day repeat *//* #2387 the mission recorded just now: the end card names only this one */
+function record(id,st,extra){JUST=id;const s=S();{const was=paid(id);RDRY=was;const b=s.bd;if(b.d!==O.today()){b.d=O.today();b.ids=[];}if(!b.ids.includes(id))b.ids.push(id);if(id===QCUR&&!was)setTimeout(()=>{if(QCUR===id)QDRY=true;},0);}/* #3190 the first finish today: its own end payment right after record() still pays; from the next step on (a replay through 'again') it is dry */const c=s.tl[id]||{s:0,n:0,b:0};c.s=Math.max(c.s|0,st|0);c.n=(c.n|0)+1;if(extra&&extra.b!=null)c.b=Math.max(c.b|0,extra.b|0);s.tl[id]=c;dailyMark(id);O.persist();O.emit('tlDone',id,st|0,extra&&extra.sec!=null?{sec:extra.sec|0,sc:extra.b|0}:null);}
 /* #2387 end card: ONE skill practiced (the mission just played); the one next action is the big continue button */
 function skillLine(){const id=JUST;JUST=null;const n=id&&window.TAL&&window.TAL.actName?window.TAL.actName(id):'';return n?`<div class="rskill">תִּרְגַּלְתָּ: <b>${n}</b></div>`:'';}
-function result(o){const ov=$('#ov');ov.hidden=false;
-  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}${skillLine()}</div>`;
-  O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
+function result(o){const ov=$('#ov');ov.hidden=false;const rdry=RDRY;RDRY=false;/* #3190 one result card per finish */
+  ov.innerHTML=`<div class="card">${winHTML(o.pic)}<h2>${o.title||'כָּל הַכָּבוֹד!'}</h2>${o.sub?`<div class="sub">${o.sub}</div>`:''}${o.stars!=null?starsHTML(o.stars):''}${o.gems&&!rdry?`<div class="gain">+${o.gems} ${SPR.gem}</div>`:''}${o.extra||''}${skillLine()}</div>`;
+  O.track&&O.track('res',{st:o.stars==null?-1:o.stars,gm:rdry?0:o.gems|0,ag:o.again?1:0});/* #1073 the result card: stars, gems, whether it offers "again" */
   const row=h('div','btnrow');if(o.again){const a=h('button','bigbtn plain sm',ICON.redo+'<span>שׁוּב</span>');a.dataset.act='again';a.onclick=()=>{ov.hidden=true;o.again();};row.appendChild(a);}
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.dataset.act='next';b.onclick=()=>{ov.hidden=true;if(window.TRIO)TRIO.visit(o.back);else o.back();};row.appendChild(b);ov.firstChild.appendChild(row);/* #1558 the trio may visit here */
   winRun(ov.firstChild);O.celebrate(ov.firstChild,!!(window.FRIEND&&FRIEND.chapterEnd&&FRIEND.chapterEnd()));/* #1010 the small win; #427 one fixed 2 s celebration; the big one only at a chapter end (story.js) */if(window.FRIEND)setTimeout(()=>window.FRIEND.stepCheck(),0);setTimeout(()=>b.focus(),300);}
 /* #1924 one question + one answer event for a round of an activity that is not a quiz: ids and numbers only (the key is hashed by evQ; lv = the difficulty used) */
 const evq=(id,key,lv)=>{try{if(O.evQ)O.evQ(id+'|'+key,{m:id,lv:lv|0});}catch(e){}};
 const eva=(id,ok,lv,tr)=>{try{if(O.evAns)O.evAns(ok,{m:id,lv:lv|0,tr:tr|0});}catch(e){}};
-function settleAct(id,errors,n){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);record(id,st);return {st,bonus};}/* #2969 the mission counts at once; the result card can come later */
-function finishAct(id,errors,n,gems,back,again,title,pic){const {st,bonus}=settleAct(id,errors,n);result({title,stars:st,gems:gems+bonus,back,again,pic});}
+function settleAct(id,errors,n){const st=errors<=Math.max(1,n*.1)?3:errors<=Math.max(3,n*.3)?2:1;const bonus=paid(id)?0:5+st*2;/* #3190 a repeat the same day pays nothing more */O.addGems(bonus);record(id,st);return {st,bonus};}/* #2969 the mission counts at once; the result card can come later */
+function finishAct(id,errors,n,gems,back,again,title,pic){const dry=paid(id),{st,bonus}=settleAct(id,errors,n);result({title,stars:st,gems:dry?0:gems+bonus,back,again,pic});}
 /* generic multiple-choice quiz: q = {pr, opts, ans, cls, ltr, play, auto, reveal(el), explain, key, bank, bkey}
    q.bank: the item comes from a finite bank — its first answer is recorded there (LEARN.seen, key q.bkey or q.key; #360).
    o.pool: the generator draws from a finite list — the quiz keeps its own bank 'tq-<id>' and lets the learning engine choose (wrong ones back on schedule).
@@ -223,6 +224,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
 /* ---------- buildings & activities registry ---------- */
 const BUILD=[];const ACT={};
 function building(b){BUILD.push(b);b.acts.forEach(a=>{ACT[a.id]=a;a.b=b;});}
+const dry=()=>!!QCUR&&QDRY,endQ=()=>{QCUR=null;QDRY=false;},setQ=id=>{QCUR=id;QDRY=paid(id);RDRY=false;};/* the running quest was already finished today: its gems are not paid again */
 const touchOnly=()=>matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches;
 const bState=b=>(b.needsKeys&&touchOnly())?'off':window.TAL_bState?window.TAL_bState(b):(S().set.hide[b.id]?'off':'on');
 const actOff=id=>!!(S().set.offA||{})[id];
@@ -325,7 +327,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();

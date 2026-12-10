@@ -470,6 +470,23 @@ def saved_count(screen):
         n += 1
     return n
 
+def _after_ask(screen, asks=1):
+    """#3251: the part of the screen after the last `asks`-th line that starts with HANDOFF NOW (our ask); '' when no ask is on screen."""
+    ms = list(re.finditer(r"(?m)^\W*HANDOFF NOW\b.*$", screen or ""))
+    return (screen or "")[ms[-min(asks, len(ms))].end():] if ms else ""
+
+def saved_after_ask(screen):
+    """#3251: a HANDOFF SAVED reply line AFTER the last HANDOFF NOW line = the answer to our ask (position, not a count: old identical replies scroll off)."""
+    return saved_count(_after_ask(screen)) > 0
+
+def fail_cause(screen):
+    """#3251: why no handoff was accepted, from the screen after our ask: save refused / replied but not recognised / never replied."""
+    tail = _after_ask(screen, 2)      # the retry ask comes after the first answer: look back over both asks
+    m = re.search(r"(?mi)^.*handoff save refused.*$", tail)
+    if m: return "save refused (" + m.group(0).strip()[:160] + ")"
+    if re.search(r"(?m)^\W*HANDOFF SAVED\b", tail): return "replied but the reply was not recognised"
+    return "role never replied"
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -506,6 +523,7 @@ def refresh(role, d):
         d["hc"]("send", addr, handoff_now_text(role, hpy, sd))
         d["hc"]("keys", addr, "enter")
     deadline = d["now"]() + d["wait_min"] * 60
+    retried = sent_at is not None or fresh      # #3251: ONE more HANDOFF NOW when the first window ends with nothing (never in mid_turn: its ask went out already)
     if not fresh: say("waiting for handoff")
     while not fresh:
         say("waiting for handoff", force=False)
@@ -515,10 +533,17 @@ def refresh(role, d):
         if sent_at is None:
             now_screen = d["hc"]("read", addr)[1] if addr else ""      # read once per pass
             if cur is not None and cur >= d["now"]() - SAVED_RECENT_S and saved_reply(now_screen): break   # #1311: saved just before, file not rewritten
-            if saved_count(now_screen) > saved_before: break      # #1787: idle role, nothing new to write
+            if saved_count(now_screen) > saved_before or saved_after_ask(now_screen): break      # #1787: idle role, nothing new to write; #3251: by position
         if d["now"]() >= deadline:
-            line = f"refresh {role}: no handoff written in {d['wait_min']} min, nothing killed"
-            d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff, left running")
+            if not retried:
+                retried = True; say("no handoff yet, asking once more")
+                hpy = d.get("handoff_py") or "tools/runner/handoff.py"
+                d["hc"]("send", addr, handoff_now_text(role, hpy, d.get("state_dir"))); d["hc"]("keys", addr, "enter")
+                deadline = d["now"]() + d["wait_min"] * 60
+                continue
+            cause = fail_cause(d["hc"]("read", addr)[1] if addr else "")
+            line = f"refresh {role}: no handoff written in {d['wait_min']} min (asked twice): {cause}, nothing killed"
+            d["log"](line); d["tell"]("inspector" if role != "inspector" else "orchestrator", f"REFRESH FAILED: {role} wrote no handoff ({cause}), left running")
             return 3, line
         d["sleep"](5)
     if not fresh: ot = ol() if callable(ol) else None      # #1353: the owner wrote after the handoff was saved: it is stale, nothing is killed (retry next tick)
