@@ -1239,6 +1239,8 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(B._rule_he("floor 2 (ready work): 0 -> 2 lanes; owner override cap 1"), "מינימום לעבודה מוכנה")
         self.assertEqual(B._rule_he("CI gate: main red: 2 -> 1 lanes; ready/5h cap"), "שער ה־CI: המצב הרע הוריד נתיבים")
         self.assertNotIn("הגבלה", "".join(he for _, he in B.RULE_HE))
+        self.assertIn("תקציב השבוע", B._rule_he("budget zero"))      # #3501: the week budget 0 has its own Hebrew reason, not the generic one
+        self.assertEqual(B._zero_until({"budget_zero": {"until": 1_800_000_000.5}}), 1_800_000_000); self.assertIsNone(B._zero_until({})); self.assertIsNone(B._zero_until({"budget_zero": None}))
         self.assertEqual(B._rule_he(""), "סיבת המווסת לא רשומה"); self.assertEqual(B._rule_he("xyz"), "כלל של מווסת הנתיבים")
         self.assertEqual(B._gov_rule({"line": "2 lanes | rule: floor 2 (ready work) | week 9%"}), "floor 2 (ready work)")
         self.assertEqual(B._gov_rule({"lane_rule": "credit: slow", "rule": "week pace"}), "credit: slow")

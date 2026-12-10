@@ -1,0 +1,175 @@
+"""#3501 budget 0: the governor may set 0 workers for hours when the week would run out before the reset, and restarts them by itself.
+Run: python3 tools/runner/test_budget_zero.py
+Seams (public behaviour only): budget_zero.apply (the decision), runner.budget_zero_step / governor_now / pass_choice / zero_note / gov_hold (what the pass and the
+status read), usage_alarms.evaluate, starve.check, week_fill.tick, sos.blocker + budget_zero.quiet_counts (the alarms), governor.entry / status (the log)."""
+import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-budget-zero-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
+import fakegh; fakegh.install()
+import sys, json; sys.argv.append("--dry-run")
+import budget_zero as B
+import runner as r
+import israel_time
+
+H = 3600
+RESET = 1_800_000_000
+RATES = {"base_h": 0.1, "cost": 0.3, "busy": 3.0, "source": "measured"}
+def gv(week, hours_left, **k):
+    return {"lanes": 3, "stop": False, "n_lo": 1, "n_hi": 12, "week_pct": week, "week_reset": RESET, "rates": RATES, "why": "auto", "rule": "auto lanes", "at": RESET - hours_left * H, **k}
+NOW = RESET - 100 * H          # 100 h before the reset
+TARGET = 100.0
+
+# 1. runs out early: one worker would end at 70 + 0.4 x 100 = 110 % (> 100): 0 workers, no 1 hour limit, with the restart time
+g = B.apply(gv(70.0, 100), NOW, TARGET, False)
+assert g["lanes"] == 0 and not g["stop"] and g["rule"].startswith("budget zero"), g
+z = g["budget_zero"]
+assert abs(z["forecast"] - 110.0) < 1e-6 and z["enough"] is True, z
+# restart = when one worker for the rest of the week lands on the target: (100 - 70 - 0.1 x 100) / 0.3 = 66.7 h of work -> 33.3 h from now
+assert abs((z["until"] - NOW) / H - 100 / 3) < 0.01, z
+assert z["until"] - NOW > 3600, "no 1 hour limit (the pace brake had one)"
+
+# 2. hysteresis: a forecast only just over the target does not start a zero; a zero that is running holds until the forecast is back at the target
+assert "budget_zero" not in B.apply(gv(60.5, 100), NOW, TARGET, False)          # 100.5 % (inside the 1 point band)
+assert B.apply(gv(60.5, 100), NOW, TARGET, True)["lanes"] == 0                   # already zero: stays while above 100
+assert "budget_zero" not in B.apply(gv(59.9, 100), NOW, TARGET, True)            # 99.9 %: back
+
+# 3. room again: it restarts by itself (no person): the 0 ends at the time it named, week meter moving by the base burn only
+t_end = z["until"]
+w_end = 70.0 + 0.1 * (t_end - NOW) / H
+hl = (RESET - t_end) / H
+assert "budget_zero" not in B.apply(gv(w_end, hl), t_end + 60, TARGET, True), "at the named time the forecast has room: workers start again"
+w_before = 70.0 + 0.1 * (t_end - 2 * H - NOW) / H
+assert B.apply(gv(w_before, (RESET - t_end) / H + 2), t_end - 2 * H, TARGET, True)["lanes"] == 0, "two hours before it is still 0"
+nb = B.apply(gv(40.0, 100, lanes=2), NOW, TARGET, True)
+assert nb["lanes"] == 2 and "budget_zero" not in nb, "no budget zero: the lane count of the auto plan is untouched"
+
+# 4. spare allowance near the reset is not left unused: 3 h left, 90 %: one worker ends at 91 %, so no zero, the auto plan's lanes stay
+n3 = B.apply(gv(90.0, 3, lanes=4), RESET - 3 * H, TARGET, False)
+assert n3["lanes"] == 4 and "budget_zero" not in n3, n3
+assert B.apply(gv(97.9, 3, lanes=4), RESET - 3 * H, TARGET, False)["lanes"] == 4, "a worker's 1.2 points still fit under 100"
+
+# 5. the reason and the time are shown
+text = z["text"]
+assert "week budget" in text and israel_time.fmt(z["until"])[5:] in text and "110" in text, text
+assert r.zero_note(g, NOW)["text"] == text and r.zero_note(g, NOW)["until"] == z["until"]
+line = r.decision_line(g, 0, NOW); assert "0 lanes" in line and israel_time.fmt(z["until"])[5:] in line, line
+h = r.gov_hold(g, NOW); assert h["rule"].startswith("budget zero") and h["resume"] == israel_time.fmt(z["until"])[5:], h
+assert "NO REASON" not in str(r.zero_note(g, NOW))
+# 5b. 0 workers alone is not enough: the status says reviews and control sessions go on, and it lasts until the weekly reset
+gn = B.apply(gv(99.5, 50), RESET - 50 * H, TARGET, False)
+zn = gn["budget_zero"]
+assert gn["lanes"] == 0 and zn["enough"] is False and zn["until"] == RESET, zn
+assert "reviews" in zn["text"] and "control" in zn["text"] and "weekly reset" in zn["text"] and "over its target" in zn["text"] and "near" not in zn["text"], zn["text"]
+
+# 6. never a guess and never over a stop: no measured rates, a stop, no week reading -> the decision is untouched
+assert "budget_zero" not in B.apply({**gv(70.0, 100), "rates": None}, NOW, TARGET, False)
+assert B.apply({**gv(70.0, 100), "stop": True}, NOW, TARGET, False).get("lanes") == 3
+assert "budget_zero" not in B.apply({**gv(70.0, 100), "week_pct": None}, NOW, TARGET, False)
+assert "budget_zero" not in B.apply(gv(70.0, 100), RESET + 1, TARGET, False)
+assert B.apply({**gv(70.0, 100), "owner_kept": 10.0}, NOW, TARGET, False)["budget_zero"]["forecast"] > 119, "the owner's kept points count"
+assert B.apply(None, NOW, TARGET, False) is None
+
+# 7. the runner step reads the config target and the previous governor.json (hysteresis state) and never raises
+r.CFG["auto_week_goal"] = 100; r.CFG["auto_week_reserve"] = 0
+s1 = r.budget_zero_step(gv(70.0, 100), NOW, prev_zero=False)
+assert s1["lanes"] == 0 and s1["budget_zero"]["target"] == 100.0, s1
+assert r.budget_zero_step({"junk": 1}, NOW, prev_zero=False) == {"junk": 1}
+r.CFG["budget_zero"] = False
+assert r.budget_zero_step(gv(70.0, 100), NOW, prev_zero=False)["lanes"] == 3, "owner break-glass: config budget_zero = false turns the rule off"
+r.CFG.pop("budget_zero")
+
+# 8. governor_now (what the pass and the watchdog read) carries the flag; an end that has passed makes the 0 stale at once (like the pace brake)
+fresh = {**g, "at": __import__("time").time()}
+fresh["budget_zero"] = {**z, "until": fresh["at"] + 5 * H}
+(r.RUNS / "governor.json").write_text(json.dumps(fresh), encoding="utf-8")
+gn_ = r.governor_now(); assert gn_["lanes"] == 0 and gn_["budget_zero"] is True and gn_["stop"] is False, gn_
+stale = {**fresh, "budget_zero": {**z, "until": fresh["at"] - 5}}
+(r.RUNS / "governor.json").write_text(json.dumps(stale), encoding="utf-8")
+gn2 = r.governor_now(); assert gn2["lanes"] >= 1 and not gn2.get("budget_zero"), gn2
+import watchdog as W
+now_t = fresh["at"] + 10
+assert not W.gov_stale(fresh, now_t, startable=2), "a budget 0 is a known 0: not recomputed at every tick"
+assert W.gov_stale(stale, now_t), "its end has passed: recompute now"
+assert B.over(stale, now_t) and not B.over(fresh, now_t) and B.held(fresh, now_t) and not B.held(stale, now_t)
+
+# 9. starts: a budget 0 holds new P0 and express worker starts and the fast path; runs already going finish (a tester wait keeps its run); canary and the owner's own order go on
+def iss(n, *labels): return {"number": n, "labels": ["pack", "ready-for-agent", *labels], "createdAt": "2026-12-10T10:00:00Z", "body": "## Acceptance\n1. x\n", "title": f"t{n}"}
+r.EXPRESS = 1; r.FAST_LOCAL = 0; r.CANARY_SLOT = 1; r.FAST_LANES = 2
+issues = [iss(1), iss(2, "express", "P0"), iss(3, "express"), iss(4, "fast-path"), iss(5, "owner-now"), iss(6, "canary"), iss(7)]
+none_locked = lambda n: False
+gv0 = {"lanes": 0, "stop": False, "pace_far": False, "pct": None, "week_pct": 70.0, "limit_hit": False, "shift": 0}
+def starts(g, tester=None):
+    return sorted(c["number"] for c, _ in r.pass_choice(issues, 0, g["lanes"], g, 0, none_locked, where=lambda n: "remote", off=lambda n: False, tester=tester))
+base = starts({**gv0, "lanes": 0})
+assert {2, 4, 5, 6} <= set(base) and not ({1, 3, 7} & set(base)), f"without a budget 0 the P0 extra lane, the fast path, the owner order and the canary start at 0 lanes (existing rules): {base}"
+held = starts({**gv0, "budget_zero": True})
+assert not ({1, 2, 3, 4, 7} & set(held)), f"budget 0 holds P0, express, the fast path and normal work: {held}"
+assert starts({**gv0, "lanes": 3, "budget_zero": True}) == held, "also when some lane count is still in the file"
+assert {5, 6} <= set(held), f"the owner's own order and the canary probe still start: {held}"
+# the automatic undo of a broken deploy (the issue the post-deploy tour opens) still starts during a budget 0, while it starts without one
+import tester as T
+act = T.tour_fail_actions("repro", "abc1234def", "t", "pass", game=True)
+assert act["undo"] is True
+undo = {"number": 99, "labels": act["labels"], "title": act["title"], "body": act["body"], "createdAt": "2026-12-10T10:00:00Z"}
+assert B.is_undo(undo) and not B.is_undo(iss(2, "express", "P0")) and not B.is_undo({**undo, "labels": ["P0", "bug"]})
+issues.append(undo)
+assert 99 in starts({**gv0, "lanes": 0}) and 99 in starts({**gv0, "budget_zero": True}), "the undo starts in a budget 0"
+assert not ({1, 2, 3, 4, 7} & set(starts({**gv0, "budget_zero": True}))), "others stay held"
+issues.pop()
+assert starts({**gv0, "budget_zero": True}, tester=lambda n: n == 1) == sorted(set(held) | {1}), "a run that only waits for its tester is a run already going"
+
+# 10. the alarms stay quiet during a budget 0 and work again after it
+import usage_alarms as U, starve, week_fill as WF, sos, lane_count as LC
+ug = {"week_pct": 70.0, "week_reset": NOW + 100 * H, "need": 0.0, "n_hi": 1, "lanes": 0, "b": 0.3, "b0": 0.1, "mode": "week-only"}
+hist = [{"at": NOW - i * 1200, "week": 70.0 - 0.1 * i / 3, "busy": 0} for i in range(30, -1, -1)]
+def names(f): return sorted(x[0] for x in f)
+stz = {"stopped_since": NOW - 3600, "idle_since": NOW - 3600}
+f_on, _ = U.evaluate({**ug, "budget_zero": {"until": NOW + 3 * H}}, 0, hist, NOW, dict(stz), live=(3, 0, 0))
+assert not ({"STOPPED", "IDLE", "UNDERUSE", "BEHIND", "PACE"} & set(names(f_on))), names(f_on)
+f_off, _ = U.evaluate(ug, 0, hist, NOW, dict(stz), live=(3, 0, 0))
+assert "STOPPED" in names(f_off), "after the budget 0 the stopped alarm works again"
+f_idle_on, _ = U.evaluate({**ug, "lanes": 2, "budget_zero": {"until": NOW + H}}, 1, hist, NOW, {"idle_since": NOW - 3600}, live=(3, 1, 2))
+assert "IDLE" not in names(f_idle_on)
+f_idle_off, _ = U.evaluate({**ug, "lanes": 2}, 1, hist, NOW, {"idle_since": NOW - 3600}, live=(3, 1, 2))
+assert "IDLE" in names(f_idle_off)
+# starved lanes: 0 running, 0 allowed is quiet (allowed 0); after the restart (allowed 1, ready work) it alarms again
+stv = {}
+assert starve.check(stv, 0, 0, 3, NOW) is None and starve.check(stv, 0, 0, 3, NOW + 3600) is None
+assert starve.check(stv, 0, 1, 3, NOW + 4000) is None and starve.check(stv, 0, 1, 3, NOW + 4000 + 11 * 60), "after the restart a starved lane alarms again"
+# the week-fill alarm: the forecast is under the target because the workers wait on purpose: quiet while held, works after
+fc = {"recent": 90.0, "target": 100.0}; sent = []
+stw = {}
+for k in range(5): WF.tick(NOW + k * 900, fc, 3, 0, stw, sent.append, sent.append, held=True)
+assert sent == [], sent
+for k in range(5, 9): WF.tick(NOW + k * 900, fc, 3, 0, stw, sent.append, sent.append, held=False)
+assert sent and "WEEK FILL ALARM" in sent[-1], sent
+# the SOS stall: ready work and no lane for STALL_MIN is the factory stalled, except while the budget holds it on purpose
+c = {"ready": 3, "raw": 3, "refusal": ""}
+assert B.quiet_counts(c, False) == c and B.quiet_counts(c, True)["ready"] == 0 and B.quiet_counts(c, True)["raw"] == 0
+sst = {"idle_since": NOW - 3 * 3600}
+assert sos.blocker(NOW, dict(sst), 0, c["ready"], [], None, 0, c["raw"]), "no zero: an idle factory with ready work is an SOS"
+q = B.quiet_counts(c, True)
+assert sos.blocker(NOW, dict(sst), 0, q["ready"], [], None, 0, q["raw"]) is None, "budget 0: no SOS"
+# a run already going above the allowed 0: the over-cap warning stays quiet
+assert LC.check({}, 1, 0, 3, "governor", NOW, extra=B.extra_running(1, True))[0] is None
+assert LC.check({}, 1, 0, 3, "governor", NOW, extra=B.extra_running(1, False))[0]["kind"] == "over"
+
+# 11. the decision log and the status say why and until when
+import governor as GL
+rec = GL.entry(g, NOW, {"working": 0, "labels": []})
+assert rec["allowed"] == 0 and rec["zero"] == text and rec["rule"].startswith("budget zero"), rec
+GL.write(rec, r.RUNS)
+out = GL.status(NOW + 1, r.RUNS)
+assert "0 workers" in out or "0 lanes" in out
+assert israel_time.fmt(z["until"])[5:] in out and "week budget" in out, out
+
+# 12. the whole pass (governor_pass, the real chain): it writes the 0, the one-line decision and the text the panel shows; it restarts by itself when the forecast has room
+import time
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+hist_rows = [{"at": NOW - i * 1800, "pct": None, "week": round(70.0 - 0.2 * i, 2), "busy": 3, "stages": 0, "lanes": 3} for i in range(48, -1, -1)]
+for f in ("usage.json", "usage_hist.jsonl", "governor.json"): (r.RUNS / f).unlink(missing_ok=True)
+(r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 70.0, "at": iso(NOW - 30), "week_reset": iso(RESET)}))
+(r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in hist_rows), encoding="utf-8")
+r.measured_rates = lambda hist, now: RATES
+gp = r.governor_pass(3, now=NOW, ready=5, waiting=5)
+assert gp["lanes"] == 0 and gp.get("budget_zero") and not gp["stop"], gp
+assert "0 lanes" in r.decision_line(gp, 3, NOW) and "week budget" in r.governor_text(gp), (r.decision_line(gp, 3, NOW), r.governor_text(gp))
+print("budget zero ok")
