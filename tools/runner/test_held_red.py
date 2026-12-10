@@ -18,6 +18,7 @@ assert MR.red_checks([{"name": "tools", "status": "IN_PROGRESS"}]) == []
 assert MR.red_checks(RED + [{"name": "tools", "conclusion": "SUCCESS", "startedAt": "2030-01-02T00:00:00Z"}]) == [], "a newer green run of the same check wins"
 assert MR.red_checks([{"state": "FAILURE", "name": "tests-tree"}]) == ["tests-tree"], "a commit status carries only `state`"
 assert MR.red_checks([{"conclusion": "STARTUP_FAILURE"}]) == []
+assert MR.red_checks([{"name": "merge", "workflowName": "merge", "conclusion": "FAILURE"}]) == [], "the merge workflow's own run never counts"
 
 # (2) pr_resume_info carries the red check names of the head (none when the rollup was not asked for)
 base = {"number": 7, "mergeable": "MERGEABLE", "headRefOid": H1, "commits": [{"committedDate": "2029-12-31T00:00:00Z"}], "comments": []}
@@ -46,7 +47,8 @@ assert R.open_pr_resumes(chosen, lambda n: green_info) == [], "held and green: n
 R.merge_ok_hold(5, E)
 red_info = {**green_info, "ci_red": ["tools"]}
 assert R.open_pr_resumes(chosen, lambda n: red_info) == chosen, "held and red: the issue starts"
-assert R.pr_waits(5, lambda n: red_info) is False or not R._resume_file(5, "merge_ok_hold").exists()
+assert not R._resume_file(5, "merge_ok_hold").exists(), "the hold is gone"
+assert R.pr_waits(5, lambda n: red_info) is False
 
 # (5) the orphan pass (in-progress, no live run) does not skip a held issue whose head is red
 R.merge_ok_hold(5, E)
@@ -69,6 +71,7 @@ R.gh = lambda *a, **k: (1, "boom")
 assert R.held_red(7) == [], "unreadable: no news, stays held"
 checks[0] = RED
 R.gh = lambda *a, **k: (0, json.dumps({"statusCheckRollup": checks[0]}))
+REAL_WAIT = R.merge_ok_wait
 R.merge_ok_wait = waiting
 R.carry_main_moves = lambda pr, br, wt, sha, log=None: sha
 R.remote.pr_where = lambda n, run=None: (7, "lane/5", R.REPO if hasattr(R, "REPO") else "")
@@ -77,6 +80,26 @@ assert rc == 6 and out.splitlines()[0] == "CI RED" and "tools" in out, (rc, out)
 checks[0] = GREEN
 try: R.ci_integrate(5, None, None, None, H1); raise SystemExit("a green held PR must still wait")
 except R.MergeOkWaiting: pass
+
+# (6b) the REAL merge-OK wait with an owner-merge label and a closed gate: its `update` (mech_update) merges main in and pushes a NEW head whose checks
+# are pending, so a red held PR was held again with no fix run (the incident). The red head is read BEFORE the update can move it.
+R.merge_ok_wait = REAL_WAIT
+R.effective_labels = lambda d, il, log=None: (d.get("labels"), "")
+R.with_patches = lambda pr, d, log=None: d
+R.AUTO_OK = lambda *a, **k: False; R.APPROVER_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: False
+R.APPROVER_FIRST = lambda *a, **k: ""; R._approver_code = lambda *a, **k: None
+R.time.sleep = lambda s: None
+updates = []
+R.mech_update = lambda pr, br, log=None: updates.append(pr) or (0, "", "b" * 40)       # would push a new head
+view = {"labels": [{"name": "owner-merge"}], "body": "Fixes #5", "title": "t", "files": []}
+checks[0] = RED
+R.gh = lambda *a, **k: (0, json.dumps({**view, "statusCheckRollup": checks[0]}))
+rc, out = R.ci_integrate(5, None, None, None, H1)
+assert rc == 6 and out.startswith("CI RED") and updates == [], (rc, out, updates)            # red: no update, no new head, the fix round
+checks[0] = GREEN
+try: R.ci_integrate(5, None, None, None, H1); raise SystemExit("a green held PR must still wait")
+except R.MergeOkWaiting: pass
+assert updates == [7], updates                                                                # green: the update (#1252) still runs once, as before
 
 # (7) journal_events.py prs (mergegap.snapshot): a red PR is listed with who acts, with or without a PASS for its head, held or not
 NOW = 1_800_000_000.0

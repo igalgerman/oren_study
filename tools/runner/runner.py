@@ -4826,11 +4826,15 @@ def mech_update(pr, br, log=None):
         run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
         shutil.rmtree(tmp, ignore_errors=True)
 
+class HeldRed(Exception):
+    """#3492: the head of a PR that waits for a merge-OK has failed checks (red = their names); _ci_integrate turns it into rc 6."""
+    def __init__(self, red): super().__init__(", ".join(red)); self.red = list(red)
+
 def held_red(pr, log=None):
     """#3492: the names of the checks of PR `pr`'s current head that failed ([] = none failed or unreadable: it stays held as before)."""
     try:
         rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
-        return merge_rules.red_checks(json.loads(out).get("statusCheckRollup")) if rc == 0 and (out or "").strip() else []
+        return merge_rules.red_checks(gate_checks(json.loads(out).get("statusCheckRollup"), cur_repo())) if rc == 0 and (out or "").strip() else []
     except (ValueError, TypeError, AttributeError): return []
 
 def ci_integrate(n, wt, log, over=None, sha="", since=None):
@@ -4850,13 +4854,17 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
     sha = carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
     try:
-        try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+        def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
+            red = held_red(pr, log)
+            if red: raise HeldRed(red)
+            return mech_update(pr, br, log)
+        try: merge_ok_wait(pr, sha, log, update=update_unless_red)   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
         except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
             if u.rc: return u.rc, u.out                          # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
             sha = u.new; time.sleep(20)                          # the runner's own merge-main commit is the head to ask about; let GitHub start the run
             merge_ok_wait(pr, sha, log)
-    except MergeOkWaiting:
-        red = held_red(pr, log)                                  # #3492: a held PR whose checks failed is not waiting for an OK: it goes to the fix round, like any red PR
+    except (MergeOkWaiting, HeldRed) as w:
+        red = w.red if isinstance(w, HeldRed) else held_red(pr, log)   # #3492: a held PR whose checks failed is not waiting for an OK: it goes to the fix round, like any red PR
         if not red: raise
         disable_auto(pr, log); log_to(log, f"[runner] #3492 #{pr}: waits for the merge-OK but checks failed ({', '.join(red[:5])}): to the fix round")
         return 6, "CI RED\n" + "\n".join(red)
