@@ -1,0 +1,69 @@
+"""#3289: the governor never allows 0 lanes except a pace brake (at most 1 h) or the safety stop; a used-up day budget gives 1; a core ready count of 0
+while the queue has work still gives 1; a stale 0 is recomputed at once; a boost may lift the floor; every 0 says why and until when.
+Run: python3 tools/runner/test_3289_floor.py (CI only)"""
+import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-3289-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
+import fakegh; fakegh.install()
+import sys, json, time; sys.argv.append("--dry-run")
+import runner as r
+import gov_rules as G
+import watchdog as W
+
+H = 3600
+now = time.time()
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+def reset_runs():
+    for f in ("usage.json", "usage_hist.jsonl", "governor.json", "override.json", "gov_rules.json", "pace.json"): (r.RUNS / f).unlink(missing_ok=True)
+r.CFG["auto_lanes"] = True
+r.credit_step = lambda gv, *a, **k: gv
+r.tell_orchestrator = r.log_line = lambda *a, **k: None
+
+# a day whose budget is used up (room <= 0): today's use is above the soft limit
+def used_up_pass(ready, waiting=None):
+    reset_runs()
+    reset = now + 3 * 86400
+    (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 60.0, "at": iso(now - 30), "week_reset": iso(reset)}))
+    hist = [{"at": now - 20 * H, "week": 30.0, "busy": 2, "stages": 0}, {"at": now - 2 * H, "week": 55.0, "busy": 2, "stages": 0}]
+    (r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in hist), encoding="utf-8")
+    kw = {} if waiting is None else {"waiting": waiting}
+    return r.governor_pass(2, now=now, ready=ready, models={"sonnet": 2}, **kw)
+
+# 1. daily budget exhausted + startable issues -> 1 lane, never 0; no model / effort change from the pressure
+g = used_up_pass(ready=5)
+assert g["lanes"] >= 1 and not g.get("stop"), g
+assert not g.get("shift") and not (g.get("ai") or {}).get("raise"), g      # budget pressure lowers lanes only, never the model or the reviewer effort
+
+# 2. core ready count 0 while the queue has ready-for-agent issues / PRs waiting -> still 1
+g = used_up_pass(ready=0, waiting=4)
+assert g["lanes"] == 1 and not g.get("stop"), g
+assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, 0, waiting=3)["lanes"] == 1
+assert r.floor_clamp({"lanes": 0, "stop": False, "why": "w"}, None, waiting=3)["lanes"] == 1
+nothing = {"lanes": 0, "stop": False, "why": "w"}
+assert r.floor_clamp(nothing, 0, waiting=0) == nothing and r.floor_clamp(nothing, 0) == nothing      # truly nothing waiting: nothing to start
+
+# 3. a pace brake: 0 for at most 1 h, with the reason and the until time; the safety stop: 0 with reason and until
+bu = now + 1800
+brake = {"lanes": 0, "stop": False, "pace_brake": True, "rule": "pace brake", "why": "pace brake: far ahead", "pace": {"brake_until": bu}}
+assert r.floor_clamp(brake, 9, waiting=9) == brake
+line = r.decision_line(brake, 0, now)
+assert line.startswith("0 lanes") and "0 lanes because pace brake" in line and "until" in line, line
+assert r.zero_note(brake, now)["until"] == bu and bu - now <= 3600
+stop = {"lanes": 0, "stop": True, "why": "week 99% over the stop"}
+sl = r.decision_line(stop, 0, now)
+assert "safety stop" in sl and "until the stop moves" in sl, sl
+assert "until" in r.zero_note(stop, now)["text"] and r.zero_note({"lanes": 2}, now) is None
+assert "NO REASON" in r.decision_line({"lanes": 0, "stop": False, "why": "x"}, 0, now)      # a 0 with neither brake nor stop is shown as the bug it is
+import governor as GL
+assert "until 12:00" in GL.plain(GL.change(2, 0, "pace brake", now, "until 12:00")), GL.plain(GL.change(2, 0, "pace brake", now, "until 12:00"))
+
+# 4. a cache that says 0 lanes with no stop / brake while something is startable is stale at once
+fresh = {"lanes": 0, "stop": False, "at": now - 60}
+assert W.gov_stale(fresh, now, startable=2) and not W.gov_stale(fresh, now) and not W.gov_stale(fresh, now, startable=0)
+assert not W.gov_stale({**fresh, "lanes": 1}, now, startable=2)
+assert not W.gov_stale({**fresh, "stop": True}, now, startable=2)
+assert not W.gov_stale({**fresh, "pace_brake": True, "pace": {"brake_until": bu}}, now, startable=2)
+
+# 5. a boost of 1 gives 1 when n_hi is 0 (the floor is applied after the clamp)
+st = G.add_rule({"rules": [], "params": {}} if False else G.load(r.RUNS), "boost", 1, 3, "t", G.GOVERNOR, now)[0]
+out = G.apply({"lanes": 0, "stop": False, "n_hi": 0, "why": "w"}, st, now + 1, 1, 24)
+assert out["lanes"] == 1, out
+print("ok")
