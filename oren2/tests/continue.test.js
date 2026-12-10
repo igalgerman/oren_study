@@ -105,5 +105,5 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   ok('two devices: a merge twice changes nothing (nothing doubled)', await (async () => { await A2.evaluate(c => window.OREN.mergeIn(c), cB); await A2.evaluate(c => window.OREN.mergeIn(c), cA); const s = await snap(A2); return JSON.stringify([s.t, s.done, s.gems, s.tl]) === JSON.stringify([fa.t, fa.done, fa.gems, fa.tl]); })());
 
   ok('no page errors', !errs.length, errs.join(' | '));
-  await b.close(); L.finish('continue ' + L.variant, res);
+  await b.close(); L.finish('continue', res);
 })().catch(e => { console.error(e); process.exit(1); });
