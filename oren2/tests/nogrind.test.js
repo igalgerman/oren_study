@@ -43,6 +43,18 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   const m1 = await maze(false); await sleep(100); const m2 = await maze(true);
   res.push((m1.g > 0 && m1.card.startsWith('+' + m1.g) ? 'PASS ' : 'FAIL ') + 'code-maze: the first finish today pays and its card shows what was paid — ' + JSON.stringify(m1));
   res.push((m2.g === m1.g && m2.card === '' ? 'PASS ' : 'FAIL ') + 'code-maze: a replay the same day (its "again" button) pays nothing and the card shows no gems — ' + JSON.stringify(m2));
+  // round 3: the other quests that call record() BEFORE their own end payment (mind-scan, art-draw, mind-sounds, mind-jar): the first finish today pays, a same-day replay does not
+  const runQ = (id, finish) => p.evaluate(async ([id, finish]) => { const O = window.OREN, T = window.TAL; document.querySelector('#ov').hidden = true; const g0 = O.save.gems | 0;
+    T.ACT[id].run(() => {}); await new Promise(r => setTimeout(r, 50));
+    if (finish === 'scan') { for (let k = 0; k < 30 && document.querySelector('#ov').hidden; k++) document.querySelector('#sTal .btnrow .bigbtn').click(); }
+    else if (finish === 'art') { window.__art.paint(0, 1); window.__art.save(); }
+    else if (finish === 'sounds') window.__sounds.finish();
+    else if (finish === 'jar') { document.querySelector('#sTal .thb').click(); document.querySelector('#sTal .btnrow .bigbtn').click(); }
+    await new Promise(r => setTimeout(r, 50)); return (O.save.gems | 0) - g0; }, [id, finish]);
+  await p.evaluate(() => { const O = window.OREN, s = window.TAL.S(); O.save.bd = { d: '', ids: [] }; ['mind-scan', 'art-draw', 'mind-sounds', 'mind-jar'].forEach(i => delete s.tl[i]); s.jar = []; });
+  for (const [id, fz] of [['mind-scan', 'scan'], ['art-draw', 'art'], ['mind-sounds', 'sounds'], ['mind-jar', 'jar']]) {
+    const q1 = await runQ(id, fz), q2 = await runQ(id, fz);
+    res.push((q1 > 0 && q2 === 0 ? 'PASS ' : 'FAIL ') + id + ': the first finish today pays, a replay the same day does not — ' + q1 + ' then ' + q2); }
   // round 2: a core math level replayed the same day pays nothing (per answer or level bonus); another level still pays
   const lvRun = id => p.evaluate(async id => { const O4 = window.__oren4, O = window.OREN; document.querySelector('#ov').hidden = true; const lv = O4.ALLLV.find(l => l.id === id); const g0 = O.save.gems | 0;
     const q = { k: 'bin', l: 8, op: '+', r: 5, res: 13, miss: 'res', ans: 13 }; if (window.HELP) window.HELP.cfg.idle = 600000; O4.playLevel(lv, [q]);
