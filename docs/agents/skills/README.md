@@ -5,7 +5,7 @@ Every skill copy in this folder and every plugin skill we rely on is wired into 
 Usage is checked by `tools/runner/skill_usage.py`: a local session by its transcript (Stop hook), a cloud session by its own `SKILLS-USED:` / `SKILL-LOAD-FAILED:` comment lines (the runner reads them with the RESULT / VERDICT comment). Both write `.runs/skill_usage.jsonl` (one row per session, last wins); the watchdog alarms when a session ended without a required skill.
 
 ## Loadable in cloud sessions
-The four plugin skills used in prompts also exist as project skills `.claude/skills/mp-tdd`, `mp-pr`, `mp-code-review`, `mp-triage` (copies of mattpocock-skills 1.3.2, MIT notice inside). A cloud session that cannot load `mattpocock-skills:<name>` loads `mp-<name>` instead; both count as `<name>` in the usage check. `.claude/settings.json` keeps `enabledPlugins` for the plugin.
+The four plugin skills used in prompts also exist as project skills `.claude/skills/mp-tdd`, `mp-pr`, `mp-code-review`, `mp-triage` (copies of mattpocock-skills 1.3.2, MIT notice inside). Cloud (remote) worker and reviewer prompts name the project copy `mp-<name>` first and never the plugin name (`SKILL_NOTE_CLOUD`, #3329; the plugin cannot load there); local sessions keep the plugin name first and fall back to `mp-<name>`; both count as `<name>` in the usage check. `.claude/settings.json` keeps `enabledPlugins` for the plugin.
 
 | Skill | Source | Step that uses it | Required (checked) |
 |---|---|---|---|
