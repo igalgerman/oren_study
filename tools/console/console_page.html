@@ -199,11 +199,18 @@ function drawNotices(app){
 const nowOld=()=>!nowD||Date.now()-nowD.at>18e5;
 const issueRow=(x,extra)=>'<section class="row t"><div class="ln"><bdi>#'+x.n+'</bdi> '+esc(x.t)+'</div>'+(extra?'<div class="sm">'+extra+'</div>':'')+'</section>';
 const cnt=v=>v==null?'?':v;/* #3397: an unknown count is '?', never 0 */
+/* #1982 the Dot sync state as ONE Hebrew line (the PC's text is English: 'Dot sync: last sync N min ago, <state>' + ' | STALE: <why>'); red and 'תקוע' when it is stale, never the raw English */
+function dotLine(t){
+ const m=String(t).match(/last sync (\d+) min ago/),ago=m?': לפני '+m[1]+' דק׳':'';
+ if(/STALE/.test(t))return '<p class="bad" id="dot">הסנכרון עם <bdi>Dot</bdi> תקוע'+ago+'</p>';
+ return '<p class="sm" id="dot">סנכרון עם <bdi>Dot</bdi>: '+(m?'לפני '+m[1]+' דק׳':/none yet/.test(t)?'עוד לא היה':'לא ידוע')+'</p>';
+}
 function drawWorkers(app){
  const d=nowD;
  if(!d){app.insertAdjacentHTML('beforeend','<p class="sm">עוד אין נתונים</p>');return;}
  let h=nowOld()?'<p class="old">ישן: אולי המחשב כבוי</p>':'';
  h+='<p class="grp">רצים עכשיו ('+cnt(d.counts.running)+')</p>'+(d.running.length?d.running.map(x=>issueRow(x,'<bdi>'+esc(x.step)+'</bdi>'+(x.min!=null?' · '+x.min+' דק׳':''))).join(''):'<p class="sm">אין</p>');
+ if(d.dot_sync)h+=dotLine(d.dot_sync);
  h+='<p class="grp">פריסה אחרונה</p>'+(d.deploy?'<p class="'+(d.deploy.ok?'ans':'bad')+'">'+(d.deploy.ok?'הצליחה':'נכשלה')+' · <span class="sm">לפני '+ago(Date.now()-d.deploy.at*1000)+'</span></p>':'<p class="sm">אין נתון</p>');
  app.insertAdjacentHTML('beforeend',h);
 }
@@ -338,7 +345,9 @@ function go(k){const h=k?'/'+k:'';if(linkKey()===h){onRoute();return;}pushed++;l
 function back(){if(pushed>0){pushed--;history.back();}else{history.replaceState(null,'',location.pathname+location.search);onRoute();}}
 function onRoute(){
  whyOpen='';const rk=LS.get('conRead');if(!rk)return;
- if(route()==='journal'){jLoad=true;draw();loadJournal(rk).then(()=>{if(route()==='journal')draw();});}else draw();
+ const r=route();
+ if(r==='journal'){jLoad=true;draw();loadJournal(rk).then(()=>{if(route()==='journal')draw();});}
+ else{draw();if(r==='home'&&!journal)loadJournal(rk).then(()=>{if(route()==='home')draw();});}      /* the home strip needs the journal: coming back from a card or another screen must not wait for the 30 s refresh */
 }
 /* #3403 the six tiles: ONE snapshot (the 'tiles' of the pushed json, #3397), same order and words as the panel. Each = icon + big number + label + one short second line + a '?' with its why.
    Colour is never alone (icon + word). An unknown value is grey with 'אין נתונים מאז <time>', never a number, never green or red. The second line is cut from the snapshot's own why sentence, never computed here. */

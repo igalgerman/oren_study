@@ -456,6 +456,16 @@ function fakeD1() {
     // 7. the plain screens behind the work tiles show the snapshot's lists; nothing of the old tabs is lost
     await screen(np, 'workers'); const wt = await np.locator('#app').innerText();
     ok('#3403 עובדים עכשיו: the running issue and its step, the last deploy', /#7.*משימה שרצה/s.test(wt) && /בבנייה/.test(wt) && /פריסה אחרונה/.test(wt) && /הצליחה/.test(wt) && !/ישן/.test(wt) && !/lanes|governor|Dot sync/.test(wt), wt);
+    // #1982 the Dot sync state is ONE Hebrew line on the work screen: fresh = plain, STALE = red; never the raw English text
+    { const dl = async () => ({ t: (await np.locator('#dot').innerText()).replace(/\s+/g, ' '), cls: await np.locator('#dot').getAttribute('class') });
+      const fresh = await dl();
+      ok('#1982 עובדים עכשיו: fresh Dot sync is one Hebrew line "סנכרון עם Dot: לפני 4 דק׳", not red, no raw English', fresh.t === 'סנכרון עם Dot: לפני 4 דק׳' && fresh.cls === 'sm' && !/sync|answered|STALE/.test(await np.locator('#app').innerText()), JSON.stringify(fresh));
+      await pushNow({ ...nowRow, tiles: FULL, dot_sync: 'Dot sync: last sync 40 min ago, answered | STALE: no ack for 30 min' }); freshAt(); await reopen();
+      const stale = await dl();
+      ok('#1982 עובדים עכשיו: a STALE Dot sync is one red Hebrew line "הסנכרון עם Dot תקוע: לפני 40 דק׳", the reason text is not shown raw', stale.t === 'הסנכרון עם Dot תקוע: לפני 40 דק׳' && stale.cls === 'bad' && !/sync|STALE|no ack/.test(await np.locator('#app').innerText()), JSON.stringify(stale));
+      await pushNow({ ...nowRow, tiles: FULL, dot_sync: '' }); freshAt(); await reopen();
+      ok('#1982 עובדים עכשיו: no dot_sync text, no Dot line', (await np.locator('#dot').count()) === 0);
+      await pushNow({ ...nowRow, tiles: FULL }); freshAt(); await reopen(); }
     await screen(np, 'start'); const st = await np.locator('#app').innerText();
     ok('#3403 אפשר להתחיל: ready first, then blocked, then what waits for him, then waiting; with the priority', st.indexOf('משימה מוכנה') < st.indexOf('משימה תקועה') && st.indexOf('משימה תקועה') < st.indexOf('שאלה שמחכה לך') && st.indexOf('שאלה שמחכה לך') < st.indexOf('משימה ממתינה') && /P2/.test(st), st);
     ok('#3403 the work screens fit the width', await np.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
@@ -469,7 +479,9 @@ function fakeD1() {
       const FX = JSON.parse(execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(nowS)], { encoding: 'utf8' }));
       const want = FX.events.filter(e => e.e === 'worker_up' && nowS - e.t < 86400).length;
       await fetch(BASE + '/api/console/state', { method: 'POST', headers: { 'x-console-key': 'push-k' }, body: JSON.stringify({ project: 'journal', repo: 'o/r', state: FX }) });
-      await screen(np, ''); await reopen(); await np.waitForSelector('.bars');
+      await np.evaluate(() => { location.hash = 'card3403'; }); await reopen(); await np.waitForSelector('.q[data-k="card3403"]');      // the console is loaded on a card link: no journal read yet
+      await Promise.all([np.waitForResponse(r => /api\/console\/journal/.test(r.url()), { timeout: 3000 }), screen(np, '')]); await np.waitForSelector('.bars', { timeout: 3000 });      // the route itself reads the journal: not the 30 s refresh
+      ok('#3403 the strip has its bars right after a card link and a tap on the home (no wait for the 30 s refresh)', (await np.locator('.strip .hd b').innerText()) === String(want) && (await np.locator('.bars b').count()) === 24);
       ok('#3403 the strip counts the workers that came up in the last 24 h, in 24 hourly bars', want > 0 && (await np.locator('.strip .hd b').innerText()) === String(want) && (await np.locator('.bars b').count()) === 24, want + ' / ' + await np.locator('.strip .hd b').innerText());
       D1.db.prepare("DELETE FROM console_state WHERE project='journal'").run(); await reopen();
       ok('#3403 no journal: the strip says "אין נתונים" (unknown), no bars, no count', /אין נתונים/.test(await np.locator('button.strip').innerText()) && (await np.locator('.bars').count()) === 0); }
