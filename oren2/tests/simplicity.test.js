@@ -397,8 +397,14 @@ const { chromium } = require('playwright');
     ok('#1016 never over speech: silent while the voice speaks, back after', sp.hushed === true && sp.on === false && sp2.hushed === false && sp2.on === true, JSON.stringify([sp, sp2]));
     const st = []; for (const sn of [0, 1, 2]) { await q.evaluate(sn => { window.OREN.save.snd = sn; window.OREN.setScreen('sWorld', 'forest', () => {}); window.__oren4.ambSync(); }, sn); st.push((await amb()).on); }
     ok('#1016 the existing sound button mutes it: quiet = off, effects and music = on', JSON.stringify(st) === '[false,true,true]', JSON.stringify(st));
-    const btns = await q.evaluate(() => [...document.querySelectorAll('#hud .hud-side button')].map(e => e.id).join());
-    ok('#1016 no new button: the top bar keeps back, repeat and the one sound button', /btnSay,btnMusic$/.test(btns) && !/amb/i.test(btns), btns);
+    const wn = await q.evaluate(() => [window.TAL.winHTML(null, true), window.TAL.winHTML(null, false)]);
+    ok('#3247 a card that already shows the castle piece keeps only the dancing friend (no small-win picture)', /class="wf"/.test(wn[0]) && !/win-pic/.test(wn[0]) && /win-pic/.test(wn[1]), wn[0].slice(0, 80));
+    await open('forest');
+    const lk = [];
+    for (const f of [() => document.body.classList.add('paused'), () => document.body.classList.remove('paused'), () => { const d = document.createElement('div'); d.className = 'tlock'; d.id = 'tlk3247'; document.body.appendChild(d); }, () => { document.getElementById('tlk3247').remove(); const d = document.createElement('div'); d.className = 'tlock tyay'; d.id = 'tlk3247'; document.body.appendChild(d); }, () => document.getElementById('tlk3247').remove()]) { await q.evaluate(f); await q.evaluate(() => window.__oren4.ambSync()); lk.push((await amb()).on); }
+    ok('#3247 the ambience is silent under the pause overlay and a full-screen lock, back after', JSON.stringify(lk) === '[false,true,false,true,true]', JSON.stringify(lk));
+    const btns = await q.evaluate(() => [...document.querySelectorAll('#hud .hud-side button')].map(e => e.id));
+    ok('#1016 no new button: the top bar keeps back, repeat and the one sound button', btns.includes('btnSay') && btns.includes('btnMusic') && !btns.some(b => /amb/i.test(b)), btns.join());
     const rn = await q.evaluate(async k => { const o = {}; for (const x of k) o[x] = await window.__oren4.renderAudio('amb', x, 8); return o; }, ['birds', 'waves', 'wind', 'drip', 'crickets', 'hum', 'tick']);
     ok('#1016 every ambience sound is real but quiet (not silent, peak below 0.12)', Object.values(rn).every(r => r.rms > 0.0003 && r.peak < 0.12), JSON.stringify(rn));
     await q.context().close(); }
