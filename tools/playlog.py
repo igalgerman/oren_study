@@ -160,6 +160,15 @@ def has_end(L):
     return any((e.get("k") == "vis" and not e.get("v")) or e.get("k") in ("pathend", "timeup") for e in L)
 
 
+def typing_counts(ev):
+    """#3176 per-day typing lesson counts: UNIQUE run ids that opened, started, finished (a repeated event of one run counts once). Ids and kinds only, never typed text."""
+    c = {"open": set(), "start": set(), "finish": set()}
+    for e in ev:
+        k = {"tyopen": "open", "tystart": "start", "tyfin": "finish"}.get(e.get("k"))
+        if k and e.get("rid"): c[k].add(e["rid"])
+    return {k: len(v) for k, v in c.items()}
+
+
 def summary(ev, include_auto=False):
     """Pure: the events of a day -> summary lines (sessions, missions in order with time on screen, questions,
     silent voice waits, repeats). Counts and ids only. #1455 automated sessions are left out (one line says how many) unless include_auto."""
@@ -213,6 +222,8 @@ def summary(ev, include_auto=False):
     if ends:
         lines.append("mission ends (done/skip/left)")
         for m, (d, s_, l) in sorted(ends.items()): lines.append(f"  {m}: done {d}, skip {s_}, left {l}")
+    if any(e.get("k") in ("tyopen", "tystart", "tyfin") for e in ev):   # #3176
+        t = typing_counts(ev); lines.append(f"typing lesson: opens {t['open']}, starts {t['start']}, finishes {t['finish']}")
     lv = {}   # #3122 why a mission, a chess game or an arcade round was left (mleft, cgame leave); old events with no reason = unknown
     for e in ev:
         if e.get("k") == "mleft" or (e.get("k") == "cgame" and e.get("a") == "leave"):

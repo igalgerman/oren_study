@@ -65,6 +65,36 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   await openMenuAndStart(); await sleep(1300); await typeAll(); const r1 = await snap();
   ok('after the reload: a full play is one start and one finish with a duration', cnt(r1, 'mis') === 1 && cnt(r1, 'mdone') === 1 && r1.ev.filter(e => e.k === 'mdone').pop().sec >= 1 && r1.rows.filter(r => r.o === 'c').length === 1, JSON.stringify(r1));
 
+
+  // ---- 6. #3176 counts: open / start / finish by run id; reload and re-entry add nothing; no typed text in the log ----
+  const ty = () => p.evaluate(() => window.OREN.evBuf().filter(e => /^ty(open|start|fin)$/.test(e.k) || (e.m === 'type-lessons' && e.k === 'mleft')));
+  const uniq = (L, k) => new Set(L.filter(e => e.k === k).map(e => e.rid)).size;
+  await fresh(); const y0 = (await ty()).length;
+  await openMenuAndStart(); let y = (await ty()).slice(y0);
+  ok('#3176 open only: one open, no start, no finish', uniq(y, 'tyopen') === 1 && uniq(y, 'tystart') === 0 && uniq(y, 'tyfin') === 0, JSON.stringify(y));
+  await p.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true }))); await sleep(100);
+  await p.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }))); await sleep(100); y = (await ty()).slice(y0);
+  ok('#3176 first real key: one start, a second key adds none', y.filter(e => e.k === 'tystart').length === 1, JSON.stringify(y));
+  await p.evaluate(() => document.querySelector('#btnBack').click()); await sleep(250); y = (await ty()).slice(y0);
+  ok('#3176 early exit: an exit (mleft), no finish', uniq(y, 'tyfin') === 0 && y.some(e => e.k === 'mleft'), JSON.stringify(y));
+  await openMenuAndStart(); await sleep(1300); await typeAll(); y = (await ty()).slice(y0);
+  ok('#3176 full run: 2 opens, 2 starts, 1 finish (unique run ids)', uniq(y, 'tyopen') === 2 && uniq(y, 'tystart') === 2 && uniq(y, 'tyfin') === 1 && y.filter(e => e.k === 'tyfin').length === 1, JSON.stringify(y));
+  const logTxt = JSON.stringify(y); const typed = await p.evaluate(() => (window.__type ? window.__type.seq : []).filter(c => /[א-ת]/.test(c)));
+  ok('#3176 the logged records hold only kind, time and run id: no typed letter', y.every(e => Object.keys(e).every(k => ['s', 'm', 'i', 't', 'k', 'gv', 'rid', 'sec', 'why', 'att', 'bot'].includes(k))) && !typed.some(c => logTxt.includes(c)), logTxt);
+
+  // ---- 6b. #3176 reload mid-run: the old run adds no second start and no finish; the next full play is one open + one start + one finish under a new run id ----
+  await fresh(); await openMenuAndStart(); await sleep(300);
+  await p.evaluate(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true })); window.OREN.persist(); }); await sleep(200);
+  const pre = await ty(); const oldRid = (pre.filter(e => e.k === 'tyopen').pop() || {}).rid;
+  ok('#3176 reload setup: the run had one open and one start before the reload', !!oldRid && pre.filter(e => e.rid === oldRid && e.k === 'tystart').length === 1, JSON.stringify(pre));
+  await p.reload(); await boot(); await sleep(400);
+  const post = await ty(), oldAll = pre.concat(post.filter(e => !pre.some(q => q.i === e.i && q.t === e.t)));
+  ok('#3176 reload mid-run: the old run id has no finish and still at most one start', !oldAll.some(e => e.rid === oldRid && e.k === 'tyfin') && oldAll.filter(e => e.rid === oldRid && e.k === 'tystart').length <= 1, JSON.stringify(oldAll));
+  await p.evaluate(() => { const T = window.TAL; T.S().typ.c = {}; delete T.S().typ.lv; });
+  const before = (await ty()).length; await openMenuAndStart(); await sleep(1300); await typeAll(); const fresh2 = (await ty()).slice(before);
+  const nr = new Set(fresh2.map(e => e.rid));
+  ok('#3176 after the reload: the next full play is one open, one start, one finish under a new run id', nr.size === 1 && !nr.has(oldRid) && uniq(fresh2, 'tyopen') === 1 && uniq(fresh2, 'tystart') === 1 && uniq(fresh2, 'tyfin') === 1 && fresh2.length === 3, JSON.stringify(fresh2));
+
   // ---- the rule over the whole run: never more finishes than starts, and a finish never comes before its start ----
   const all = await snap(); let open = 0, bad = 0;
   all.ev.forEach(e => { if (e.k === 'mis') open++; else if (e.k === 'mdone' || e.k === 'mleft') { if (open <= 0) bad++; else open--; } });

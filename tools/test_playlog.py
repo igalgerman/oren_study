@@ -254,6 +254,20 @@ ok("#3130 session with no end or hidden event says no end seen", "no end seen" i
 ok("#3130 session with hidden event has no no-end note", "no end seen" not in "\n".join(P.summary(play)))
 ok("#3130 parent sessions are not counted as play", "1 play" in P.summary(PAR + play)[0], P.summary(PAR + play)[0])
 
+# #3176 typing lesson counts: unique opens, starts, finishes per day (run id, no typed text); synthetic fixtures only
+def ty(k, rid, i, **x): return dict({"sid": "ty", "i": i, "t": T + i, "k": k, "m": "type-lessons", "rid": rid}, **x)
+TY = [ty("tyopen", "a", 1), ty("tyopen", "a", 2),                                   # run a: opened twice (re-entry), nothing else
+      ty("tyopen", "b", 3), ty("tystart", "b", 4), ty("tystart", "b", 5),           # run b: open + start (twice logged)
+      ty("tyopen", "c", 6), ty("tystart", "c", 7), ty("tyfin", "c", 8, sec=9), ty("tyfin", "c", 9, sec=9),   # run c: full finish
+      ty("tyopen", "d", 10), ty("tystart", "d", 11), ty("mleft", "d", 12, why="back")]                       # run d: early exit
+cnt = P.typing_counts(TY)
+ok("#3176 unique opens/starts/finishes per run id", cnt == {"open": 4, "start": 3, "finish": 1}, str(cnt))
+ok("#3176 the summary says the typing counts", "typing lesson: opens 4, starts 3, finishes 1" in "\n".join(P.summary(TY)), "\n".join(P.summary(TY)))
+RL = [ty("tyopen", "r", 1), ty("tystart", "r", 2), ty("tystart", "r", 3), ty("tyopen", "s", 4), ty("tystart", "s", 5), ty("tyfin", "s", 6)]   # run r: start logged before and after a reload, never finished
+ok("#3176 a reload mid-run: the same run id counts one start, no finish; the next run adds one of each", P.typing_counts(RL) == {"open": 2, "start": 2, "finish": 1}, str(P.typing_counts(RL)))
+ok("#3176 a day with no typing events has no typing line", "typing lesson" not in "\n".join(P.summary(sess("zz", {"k": "tap"}))))
+ok("#3176 events carry only kind, time and run id (no typed text)", all(set(e) <= {"sid", "i", "t", "k", "m", "rid", "sec", "why", "gv"} for e in TY))
+
 # #3222 (PR #692 note): playlog.py is the ONLY reader of the log read key. Any other tools/*.py that sends x-admin-key must be a writer
 # with the parent key (game_health.put_page, a PUT); a new reader must go through playlog.read_token / playlog.http_get.
 import glob
