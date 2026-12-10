@@ -241,7 +241,7 @@ def _expect(d):
     e = d.get("expect") or {}
     return f"{e.get('metric')} {e.get('op')} {e.get('value')}" if e.get("metric") else "nothing"
 
-PROMPT = """You are the usage governor of a software factory that runs on a weekly plan budget. Read the page, compare the options, decide, answer.
+PROMPT = """You are the usage governor of a software factory that runs on a weekly plan budget. Read the page, compare the options, decide, answer. FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents (docs/agents/free-to-talk.md).
 Goal: the week MUST end at the target (100 %): what is left at the reset is lost. Not used up early either (work stops). Plan before the reset and ramp
 up after it; when the forecast is under the target near the end, speed up.
 The owner's own work comes first: read their use by day; raise margin_scale when they use more than is kept, lower it only when the history
@@ -382,7 +382,8 @@ TALK = ("You are the usage governor of this factory, woken by the owner to talk 
         "(and `python3 tools/runner/governor.py status`), then answer in short plain words and propose one choice with its forecast. Change things only with "
         "`python3 tools/runner/governor.py rule cap|boost <lanes> --for <hours> --reason \"..\"`, `rule remove <id>`, `param set <name> <value> --for <hours> --reason \"..\"`, "
         "`param reset <name>`. When the owner told you to, add --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
-        "an effort, settings or permissions, never use a paid API, never park their orders, never stop running work.")
+        "an effort, settings or permissions, never use a paid API, never park their orders, never stop running work."
+        " FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents (docs/agents/free-to-talk.md).")
 
 # #2966: edits the talk tab may never make, as launch flags (not a file on disk): `.claude`, every CLAUDE.md, the runner config and its local override.
 # Only the edit tools: reading the page and running governor.py stay open. A shell command can still change a file (docs/governor.md).

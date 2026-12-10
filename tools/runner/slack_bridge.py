@@ -566,8 +566,8 @@ class Bridge:
         """#2743 write the proof for the sender; a failed write is logged with the request id and shown to the sender (the inspector), never silent."""
         try: self.result(rid, d)
         except Exception as e:
-            self.flag("out:result-write-failed"); self.outlog(f"result-write-failed {rid} {type(e).__name__}")
-            try: self.send("inspector", f"SLACK RESULT WRITE FAILED (#2743): request {rid} was handled but its result file could not be written ({type(e).__name__}); look in slack_bridge.log")
+            self.flag("out:result-write-failed"); self.outlog(f"result-write-failed {rid} {type(e).__name__} {e}")
+            try: self.send("inspector", f"SLACK RESULT WRITE FAILED (#2743): request {rid} was handled but its result file could not be written ({type(e).__name__} {e}); look in slack_bridge.log")
             except Exception: pass
 
     def _outbox(self, item):
@@ -623,7 +623,7 @@ class Bridge:
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"
                 v = _P.post_lines(self, ch, th, _P.split_parts(text, head=_P.head_of(text)))      # #2076 numbered parts, each read back
-                if self.inbox is not None and self.inbox.close(ch, th): self.outlog(f"dot inbox closed {ch}:{th} by a reply (#2588)")
+                if self.inbox is not None and self.inbox.close(ch, th, text): self.outlog(f"dot inbox closed {ch}:{th} by a reply (#2588)")
                 return "not-verified" if v.startswith("NOT VERIFIED") else "posted"
             if op == "dm":                                                      # #1905 inspector only (marker checked above): instant direct message to the owner; the id stays in the private folder
                 text = re.sub(r"[ \t]{2,}", " ", _MENTION.sub("", clean(item.get("text")))).strip()
