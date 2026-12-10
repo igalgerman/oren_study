@@ -5,13 +5,15 @@ after ALARM_AFTER_S still open -> ONE alarm naming the card in plain words, with
 Called from console_mirror.tick with the open cards of every console project."""
 import time
 import qwin as QW
+import scrub as SC
 
 PUSH_AFTER_S = 600          # 10 min
 ALARM_AFTER_S = 1800        # 30 min
 
 def card_name(q):
+    """The card headline, scrubbed (#971: nothing reaches D1 notices or an alarm unscrubbed)."""
     text, _, _ = QW.headline(q)
-    return (text or q.get("text") or "").strip()[:120]
+    return SC.scrub((text or q.get("text") or "").strip())[:120]
 
 def tick(qs, st, now=None, notify=None, alarm=None):
     """qs = open cards (notes are not cards); st = the persistent dict. -> list of ('push'|'alarm', key) done this pass."""

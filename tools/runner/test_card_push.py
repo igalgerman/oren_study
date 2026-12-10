@@ -31,6 +31,11 @@ assert CP.tick([Q], st, NOW, n2, alarm) == [] and CP.tick([Q], st, NOW + 600, n2
 # a test card is never pushed
 st.clear(); sent.clear(); T = {"key": "7e57abc", "text": "test?"}
 assert CP.tick([T], st, NOW, notify, alarm) == [] and CP.tick([T], st, NOW + 2000, notify, alarm) == [] and not sent
+# #971: a card text with the kid's name yields a notice and an alarm without it
+st.clear(); sent.clear(); alarms.clear(); K = {"key": "q9", "text": "האם Zzkidname משחק היום?"}
+CP.tick([K], st, NOW, notify, alarm); CP.tick([K], st, NOW + 1800, notify, alarm)
+assert len(sent) == 1 and "zzkidname" not in sent[0].lower() and "the kid" in sent[0], sent
+assert len(alarms) == 1 and "zzkidname" not in alarms[0][2].lower(), alarms
 # console_mirror hands card_push only the non-held cards (#1079)
 import console_mirror as CM, owner_round as ORD
 ORD.held = lambda items, *a, **k: {"q1"}; CM.http = lambda *a, **k: (200, {}); CM.QW.log = lambda m: None
