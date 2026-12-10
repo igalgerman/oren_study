@@ -583,6 +583,7 @@ assert "issue comments" in r.ACCEPT and "tools/test_projects.py" in r.ACCEPT and
 assert "real request" in r.ACCEPT and "Acceptance point" in r.ACCEPT and "(5, #2026)" in r.ACCEPT     # #2026 F6 round 2: a route/script/secret that works only against a fake is the next repeated review FIX cause
 assert "run_tool_tests.py" in r.ACCEPT and "(6, #2026)" in r.ACCEPT and "(7, #2026)" in r.ACCEPT and "real value" in r.ACCEPT     # #2026 F6 round 3: CI red from an existing tools test, and a fix shown only on an assumed input, are the next repeated review RED causes
 assert "(8, #2026)" in r.ACCEPT and "every other place" in r.ACCEPT and "(9, #2026)" in r.ACCEPT and "merge --no-edit origin/main" in r.ACCEPT     # #2026 F6 round 4: stale sibling callers/docs left unchanged, and a PR that conflicts with main, are the next repeated review FIX causes
+assert "(10, #2026)" in r.ACCEPT and "Fixes igalgerman/oren_study#" in r.ACCEPT and "mergeable" in r.ACCEPT and "stacked" in r.ACCEPT     # #2026 F6 round 5: pre-check FIX still fires for a missing Fixes line (stacked PR) and a conflict that appears after the push
 # #1591: reviewer prompt unchanged (no new worker rule leaks into it)
 for p in (r.review_prompt(7, 9), r.remote_review_prompt(7, 9)):
     assert "Before RESULT: DONE" not in p and "really called by CI" not in p
