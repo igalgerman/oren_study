@@ -1,0 +1,74 @@
+// #3178 (quest A1): every route the kid can reach is in the ORDINARY flow from the home screen, on a phone and on a desktop (suite arg: phone | desktop).
+// Walks with tests/walk.js (#745) by real taps only: home -> "something else" -> the tiles -> the buildings, the arcade hall, the world screen tools.
+// Fails with the list of routes it cannot reach. A route that is known not to be reachable yet is in KNOWN with the issue that fixes it; the walk fails
+// when a route that is not listed breaks, and when a listed one is reachable again (so the list stays true). Synthetic profile only (#786).
+const L = require('./lib'); const W = require('./walk');
+const { chromium } = require('playwright'); const sleep = L.sleep;
+const HUB = 'the city hub (every building and all its activities)', HUBONLY = 'activities only the hub menu shows (not in the daily pool)';
+const KNOWN = { [HUB]: '#3241', [HUBONLY]: '#3241' };   // route id -> issue that fixes it (A1 findings)
+(async () => {
+  const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+  const b = await chromium.launch(); const errs = [];
+  const ctx = await b.newContext(L.VIEWPORT);
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
+  await p.goto(L.URL); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; O.WORLDS.forEach(w => { O.save.story[w.id + '-in'] = 1; });
+    T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noTrio = 1; O.persist();
+    window.__ran = []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function () { window.__ran.push(id); }; }); });   // a started activity is only written down: the walk is about the way in
+  const home = async () => { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.dailyEnsure().f2 = 1; window.OREN.showMap(); window.__ran.length = 0; }); await sleep(300); };
+  const here = () => p.evaluate(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); return s ? s.id : ''; });
+  const vis = sel => p.evaluate(sel => [...document.querySelectorAll(sel)].some(e => e.offsetParent !== null && e.getBoundingClientRect().width > 0), sel);
+  const tap = async sel => { if (!await vis(sel)) throw new Error('no visible ' + sel); await p.evaluate(sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent !== null).click(), sel); await sleep(300); };
+  const ran = () => p.evaluate(() => window.__ran.slice());
+  const more = async () => { await home(); await tap('#sHome [data-act="more"]'); };
+  const tool = async name => { await more(); await tap('#sTal [data-act="o:math"]'); await sleep(500); await tap('#btnBack'); await sleep(400);   // the math tile starts the level; its back arrow is the way to the world screen
+    const ok2 = await p.evaluate(n => { const t = [...document.querySelectorAll('#sWorld .tool')].find(e => e.textContent.includes(n)); if (t) t.click(); return !!t; }, name); if (!ok2) throw new Error('no tool ' + name); await sleep(400); };
+  const on = await p.evaluate(() => window.TAL.BUILD.filter(x => window.TAL.bState(x) === 'on').map(x => x.id));
+  const poolB = await p.evaluate(() => { const pool = window.TAL.dailyPool(); return window.TAL.BUILD.map(x => x.id + ':' + x.acts.filter(a => pool.includes(a.id)).length + ':' + x.acts.filter(a => a.peer).length); });
+
+  // 1. the fixed routes, each by taps from home
+  const fixed = {
+    'path step (the big play)': async () => { await home(); await tap('#sHome [data-act="go"]'); return (await here()) !== 'sHome' || (await ran()).length > 0 || 'home did not change'; },
+    'something else (the 6 tiles)': async () => { await more(); return (await vis('#sTal [data-act^="o:"]')) || 'no tiles'; },
+    'the journey (math level, then the world screen)': async () => { await more(); await tap('#sTal [data-act="o:math"]'); await sleep(500); const lvl = await here(); await tap('#btnBack'); await sleep(400); return (await here()) === 'sWorld' && (await vis('#sWorld .tool')) || 'level ' + lvl + ' then ' + (await here()); },
+    'the kingdom and the building world (build)': async () => { await tool('הַמַּמְלָכָה'); return (await here()) === 'sKing' && (await vis('#sKing')) || 'no kingdom: ' + (await here()); },
+    'the teacher': async () => { await tool('הַמּוֹרֶה'); return (await here()) === 'sTeach' || 'no teacher: ' + (await here()); },
+    'the times table': async () => { await tool('לוּחַ הַכֶּפֶל'); return (await here()) === 'sTable' || 'no table: ' + (await here()); },
+    'the arcade hall': async () => { await more(); await tap('#sTal [data-act="o:arcade"]'); return (await vis('#sTal .cab')) || 'no cabinets'; },
+    'playing with a parent (together)': async () => { await more(); await tap('#sTal [data-act="o:tog"]'); return (await here()) !== 'sHome' && ((await ran()).length > 0 || (await here()) !== 'sTal' || (await vis('#sTal'))) || 'nothing started'; },
+    'three minutes': async () => { await more(); await tap('#sTal [data-act="o:three"]'); return (await ran()).length > 0 || 'no mission started'; },
+    [HUB]: async () => {   // any tile or home button that lands on the hub doors
+      await more(); const tiles = await p.evaluate(() => [...document.querySelectorAll('#sTal [data-act^="o:"]')].map(e => e.dataset.act));
+      for (const t of tiles) { await more(); await tap('#sTal [data-act="' + t + '"]'); if (await vis('#sTal .gdoors')) return true; }
+      return 'no tile of "something else" opens the hub'; },
+    // a menu activity of a building that no tile starts: the tile starts one random mission of the daily pool. mind-* come after the feeling check, chess has its own hub tile.
+    [HUBONLY]: async () => { const ids = await p.evaluate(() => { const T = window.TAL, pool = T.dailyPool(); return Object.keys(T.ACT).filter(id => { const a = T.ACT[id]; return T.bState(a.b) === 'on' && !a.noMenu && !a.peer && !pool.includes(id) && !/^(mind-|chess-)/.test(id); }); });
+      return ids.length === 0 || ids.join(' '); },
+  };
+  const w1 = await W.walkScreens(Object.keys(fixed), async () => {}, async id => { await sleep(0); const r = await fixed[id](); return r === true ? true : String(r); });
+  // 2. every building: its tile is on a door the kid can tap, and the tap starts one of its activities
+  const reach = {};
+  const bw = await W.walkScreens(on, async id => {
+    await more(); const g = await p.evaluate(() => [...document.querySelectorAll('#sTal [data-act^="o:g:"]')].map(e => e.dataset.act));
+    reach[id] = null;
+    for (const t of g) { await more(); await tap('#sTal [data-act="' + t + '"]');
+      const sel = '#sTal [data-act="o:b:' + id + '"]';
+      for (let pg = 0; pg < 4 && !await vis(sel); pg++) { const mo = '#sTal [data-act^="o:more:"]'; if (!await vis(mo)) break; await tap(mo); }   // #3179 the "עוֹד" tile shows the next 3 topics
+      if (await vis(sel)) { await tap(sel); reach[id] = (await ran()).map(x => x); return; }
+      const r = await ran(); if (r.length && await p.evaluate((a, id) => a.some(x => window.TAL.ACT[x] && window.TAL.ACT[x].b.id === id), r, id)) { reach[id] = r; return; } }
+  }, async id => reach[id] && reach[id].length ? true : reach[id] ? 'tile found but no activity started' : 'no door leads to this building');
+  const typing = on.includes('type'), stories = on.includes('stories');
+  ok('typing is reached on a desktop and left out on a touch-only phone (it needs a keyboard, by design); stories always', stories && typing === (L.variant !== 'phone'), 'type=' + typing + ' stories=' + stories);
+  // 3. the rule: nothing breaks that is not listed with its issue, and nothing listed is reachable again
+  const bad = [...w1.broken, ...bw.broken.map(x => 'building ' + x)];
+  const idOf = s => s.split(': ')[0];
+  const known = Object.keys(KNOWN), unlisted = bad.filter(s => !known.some(k => idOf(s) === k || idOf(s) === 'building ' + k));
+  const stale = known.filter(k => !bad.some(s => idOf(s) === k || idOf(s) === 'building ' + k));
+  res.push(W.walkLine('#3178 every route is reachable from home by taps (' + L.variant + '), not counting known gaps', { total: Object.keys(fixed).length + on.length, broken: unlisted }));
+  ok('#3178 every known gap is still a gap (else delete it from KNOWN)', stale.length === 0, stale.join(', '));
+  console.log('NOTE routes: ' + (Object.keys(fixed).length + on.length) + ' walked, known gaps: ' + known.map(k => k + ' ' + KNOWN[k]).join(' | '));
+  console.log('NOTE buildings (id:pool acts:peer acts): ' + poolB.join(' '));
+  ok('no page error', errs.length === 0, errs.slice(0, 3).join(' | '));
+  await b.close(); L.finish('routes-' + L.variant, res);
+})().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT routes-' + L.variant + ' 0 1'); process.exitCode = 1; });

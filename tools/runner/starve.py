@@ -1,6 +1,6 @@
 """#2438: lane starvation alarm. Fewer lanes running than the governor allows while ready work waits, for STARVE_MIN minutes -> ONE message
 per episode (with the reason). Pure: state is a dict the caller keeps; check() -> message text or None."""
-STARVE_MIN = 15
+STARVE_MIN = 10      # #3206: was 15
 
 def check(st, running, allowed, ready, now, why="", minutes=STARVE_MIN, blocking=None):
     if not (running < allowed and ready > 0):

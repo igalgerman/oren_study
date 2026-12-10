@@ -3,6 +3,8 @@
 default 60
 activities 195            # opens and finishes all ~47 Talents City activities one by one: 128 s even alone ; #1924 +rhythm run, +event checks (~10 s)
 loops-desktop 60            # #2388 learning loops: pure checks (< 1 s) + 6 rounds on the real page (transfer, line, puzzle, game, science again) + 6-screen walk: ~25 s
+routes-desktop 120          # #3178 walks every route from home by real taps (25 routes, one reload-free page): ~65 s
+routes-phone 120            # same file on the phone viewport
 loops-phone 60              # same file on the phone viewport
 explore2-desktop 140      # 99 checks over every explore world: ~70 s under load; #1743 +3 science tracks (9 level plays) + all 17 lessons played (~25 s) ; #1924 +event check over 13 pack games (~8 s)
 family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
@@ -99,6 +101,8 @@ chess7-desktop 90         # #2464 chess help ladder: walks every chess lesson (l
 chess7-phone 90           # same file on the phone viewport
 chess8-desktop 40          # #2466 chess game start screen: one picture, one line (once), one button, a quick leave is one event: ~12 s
 chess8-phone 40            # same file on the phone viewport
+chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
+chess9-phone 60            # same file on the phone viewport
 backgammon-desktop 60      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s
 backgammon-phone 60        # same file on the phone viewport
 hebrew-only-desktop 200      # #1818 (en-US browser locale, the owner's PC) walks all ~150 screens (home, other day, hub, groups, every activity with 3 answers; ~0.5 s each) checking visible text and clip voices for English where Hebrew is due + the translate=no checks: ~150 s alone, ~200 s under load
@@ -116,3 +120,4 @@ checkers-phone 60          # same file on the phone viewport
 flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
 flow-phone 60              # same file on the phone viewport
 famquiet 30                # #3124 quiet tab: slow family pull, no ok-pull log, tap pulls at once
+rewardbuild 60                  # #3188 reward->build walk, two viewports (~10 s)

@@ -32,6 +32,8 @@ const S={
   'ln-math':LNM,'ln-paper':LNP,
   'shop-coins':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .shop'),s=window.__shop;if(!w||!s||w.querySelector('.coins').dataset.lock)return;let n=s.price;for(const v of [10,5,2,1])while(n>=v){w.querySelector(`.cbank .coinb[data-v="${v}"]`).dispatchEvent(new MouseEvent('click',{bubbles:true}));n-=v;}w.querySelector('.shcheck').click();});await sleep(100);}},
   'bridge-measure':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .bridge'),b=window.__bridge;if(!w||!b||w.querySelector('.brcheck').disabled)return;const n=w.querySelectorAll('.brgap .brcell').length;const cur=+w.querySelector('.brnum').textContent;for(let x=cur;x<n;x++)w.querySelector('.brplus').click();w.querySelector('.brcheck').click();});await sleep(100);}},
+  'array-share':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),b=window.__arr;if(!w||!b||w.querySelector('.archeck').disabled)return;const set=(k,n)=>{const st=w.querySelector('[data-k='+k+']');let c=+st.querySelector('.arnum').textContent;while(c<n){st.querySelector('.arplus').click();c++;}while(c>n){st.querySelector('.arminus').click();c--;}};set('t',b.op==='×'?b.res:b.res);if(b.needLeft)set('o',b.left);w.querySelector('.archeck').click();});await sleep(100);}},
+  'place-blocks':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .place'),b=window.__place;if(!w||!b||w.querySelector('.plcheck').disabled)return;const set=(k,n)=>{const st=w.querySelector('[data-k='+k+']');let c=+st.querySelector('.plnum').textContent;while(c<n){st.querySelector('.plplus').click();c++;}while(c>n){st.querySelector('.plminus').click();c--;}};set('t',Math.floor(b.res/10));set('o',b.res%10);w.querySelector('.plcheck').click();});await sleep(100);}},
   'pizza-share':async()=>{for(let k=0;k<400&&!(await ovOpen());k++){await p.evaluate(()=>{const w=document.querySelector('#sTal .pizza'),b=window.__pizza;if(!w||!b||w.querySelector('.pzcheck').disabled)return;const cur=+w.querySelector('.pznum').textContent;for(let x=cur;x<b.each;x++)w.querySelector('.pzplus').click();w.querySelector('.pzcheck').click();});await sleep(100);}},
   'write-mix':OPENED,
   'write-paper':OPENED,
@@ -41,6 +43,7 @@ const S={
   'mus2-rhythm':OPENED,
   'mus3-copy':OPENED,
   'mus3-song':OPENED,
+  'mus3-inst':OPENED,   /* #3196: played in music2.test.js */
   'chess-board':OPENED,'games-hub':OPENED,   /* #2208: hub only, played in chess4.test.js */
   'chess-world':OPENED,'chess-duo':OPENED,'chess-practice':OPENED,'chess-daily':OPENED,   /* #1750: played in chess4.test.js */
   'sky-sun':OPENED,

@@ -19,12 +19,15 @@ class Fake:
     """gh state: `read` is what the check-runs call returns (None = gh failed), `open` the open main-red issues (None = unreadable)."""
     def __init__(s):
         s.read, s.open, s.filed, s.closed, s.logs, s.next = RED, [], [], [], [], 500
+        s.comments, s.reopened = [], []
         s.state = Path(tempfile.mkdtemp(prefix="mr-")) / "main_red.json"
     def io(s):
         def file(title, body, labels):
             s.filed.append((title, body, labels)); s.next += 1; s.open = [s.next]; return s.next
         def close(n, text): s.closed.append((n, text)); s.open = [x for x in (s.open or []) if x != n]; return True
-        return M.IO(read=lambda: s.read, find_open=lambda: s.open, file=file, close=close, log=s.logs.append)
+        def comment(n, text): s.comments.append((n, text)); return True
+        def reopen(n): s.reopened.append(n); s.open = [n]; return True
+        return M.IO(read=lambda: s.read, find_open=lambda: s.open, file=file, close=close, log=s.logs.append, comment=comment, reopen=reopen)
     def go(s, mins): return M.tick(T0 + mins * MIN, s.io(), s.state)
 
 # classify: failure/timed_out = red (names + first failing run link); all done = green; anything else = unknown
@@ -148,4 +151,20 @@ assert os.environ.get("OREN_TEST") == "1"
 assert M.run(_Boom, print, now=T0 + 10_000, state_file=str(Path(tempfile.mkdtemp()) / "mr.json")) is None   # no injected io, test mode: no gh call, no crash
 import watchdog as W
 assert W.main_red_tick() is None                                                                    # the real step, real runner.run: no RuntimeError
+# #3227: one red streak = one issue. A new red commit (new head sha) in the SAME streak is a comment on the open issue, never a second issue
+q = Fake(); q.go(0); assert q.go(31) == "filed" and len(q.filed) == 1
+assert q.go(40) == "exists" and not q.comments                                   # same sha: nothing to say
+q.read = {**RED, "sha": "bbbbbbb2222222"}
+assert q.go(50) == "exists" and len(q.filed) == 1 and len(q.comments) == 1, (q.filed, q.comments)
+assert q.comments[0][0] == 501 and "bbbbbbb" in q.comments[0][1], q.comments
+assert q.go(55) == "exists" and len(q.comments) == 1                            # the same new sha is not commented twice
+q.read = {**RED, "sha": "ccccccc3333333"}
+assert q.go(60) == "exists" and len(q.comments) == 2 and len(q.filed) == 1
+# the worker closed the streak's issue (its PR merged) while main is still red on a newer commit: the SAME issue is reopened, no second issue
+q.open = []; q.read = {**RED, "sha": "ddddddd4444444"}
+assert q.go(70) == "exists" and len(q.filed) == 1 and q.reopened == [501] and q.comments[-1][0] == 501 and "ddddddd" in q.comments[-1][1], (q.filed, q.reopened, q.comments)
+# only after main was green in between: a new streak files a new issue
+q.read = GREEN; assert q.go(80) == "closed"
+q.read = {**RED, "sha": "eeeeeee5555555"}
+assert q.go(100) == "waiting" and q.go(131) == "filed" and len(q.filed) == 2
 print("test_main_red: ok")
