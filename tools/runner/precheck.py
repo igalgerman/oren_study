@@ -41,8 +41,9 @@ GENERIC_HINT = "run the check's own step from .github/workflows locally, or read
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass)."""
     out = []
-    bad = sorted({c.get("name") or c.get("context") or "check" for c in pr.get("statusCheckRollup") or []
-                  if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}})
+    bad = sorted({c.get("name") or c.get("context") or c.get("workflowName") or "unnamed check" for c in pr.get("statusCheckRollup") or []
+                  if (c.get("conclusion") or c.get("state") or "").upper() in FAILED | {"ERROR"}
+                  and not (not (c.get("name") or c.get("context") or c.get("workflowName")) and (c.get("conclusion") or "").upper() == "STARTUP_FAILURE")})   # #3269: a nameless STARTUP_FAILURE cannot be fixed by the worker: skipped (review and merge gate still run)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {HINTS.get(b, GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
     if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
