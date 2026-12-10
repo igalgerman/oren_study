@@ -875,7 +875,7 @@ class TopicsT(unittest.TestCase):
         finally: W.R.RUNS = old
         self.assertEqual(json.loads((self.runs / "topics" / "console.json").read_text(encoding="utf-8"))["status"], "mirror working")
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
-        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send)", src)
+        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send, view_log=log)", src)
     def test_skill_explains_add_change_remove(self):
         s = (Path(__file__).resolve().parents[2].parent / ".claude" / "skills" / "board-topics" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(s.startswith("---\nname: board-topics"))
@@ -963,21 +963,56 @@ class Panel2786(unittest.TestCase):
         stale = mk({"usage.json": {"at": NOW - 5000, "five_h_pct": 7}})
         self.assertIn("last written", B.build(stale, NOW)["five_h_note"])
 
-    def test_old_installed_panel_raises_an_alarm(self):
-        here, home, runs = Path(B.__file__).resolve().parent, Path(tempfile.mkdtemp()), mk({})
-        self.assertEqual(B.view_stale(runs, home), "")   # not installed
+    def _install(self, runs, board_path):
+        here, home = Path(B.__file__).resolve().parent, Path(tempfile.mkdtemp())
         dest = home / "mods" / "factory-board"; dest.mkdir(parents=True)
         for n in ("board.js", "mod.json"): shutil.copy(here / n, dest / n)
-        main = (here / "main.js").read_text(encoding="utf-8").replace("__BOARD_JSON__", (runs / "board.json").as_posix())
-        (dest / "main.js").write_text(main, encoding="utf-8")
-        self.assertEqual(B.view_stale(runs, home), "")
+        (dest / "main.js").write_text((here / "main.js").read_text(encoding="utf-8").replace("__BOARD_JSON__", board_path), encoding="utf-8")
+        return here, home, dest
+
+    def test_old_installed_panel_is_copied_by_the_watchdog(self):   # #3398 (replaces the PANEL-VIEW-OLD alarm test)
+        runs = mk({}); panel = (runs / "panel" / "board.json").as_posix()
+        here = Path(B.__file__).resolve().parent
+        self.assertEqual(B.view_sync(runs, Path(tempfile.mkdtemp())), [])   # not installed: nothing written
+        _, home, dest = self._install(runs, panel)
+        self.assertEqual(B.view_sync(runs, home), [])   # same as the repo: nothing written
         (dest / "board.js").write_text("// old", encoding="utf-8")
-        self.assertIn("board.js", B.view_stale(runs, home))
-        self.assertEqual(B.view_stale(mk({}), home), "")   # a copy that reads another folder is not ours
-        told = []; os.environ["HERDR_APP_HOME"] = str(home)
-        try: B.write(runs, runs / "board.json", NOW, alarm=told.append)
+        self.assertEqual(B.view_sync(runs, home), ["board.js"])
+        self.assertEqual((dest / "board.js").read_text(encoding="utf-8"), (here / "board.js").read_text(encoding="utf-8"))
+        self.assertEqual(B.view_sync(runs, home), [])
+        _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
+        self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
+
+    def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
+        runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
+        (dest / "main.js").write_text(((dest / "main.js").read_text(encoding="utf-8")) + "\n// old", encoding="utf-8")
+        for rel in ("settings.json", "keys.json", "layouts/factory.json"):
+            f = home / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text("keep", encoding="utf-8")
+        before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file() and dest not in p.parents}
+        self.assertEqual(B.view_sync(runs, home), ["main.js"])
+        self.assertEqual({p: p.read_bytes() for p in home.rglob("*") if p.is_file() and dest not in p.parents}, before)
+        self.assertEqual(sorted(p.name for p in home.rglob("*") if p.is_file() and dest in p.parents), ["board.js", "main.js", "mod.json"])
+
+    def test_view_that_reads_the_old_file_moves_to_the_watched_folder(self):   # #3398
+        runs = mk({}); _, home, dest = self._install(runs, (runs / "board.json").as_posix())
+        self.assertEqual(B.view_sync(runs, home), ["main.js"])
+        self.assertIn(f'const BOARD = "{(runs / "panel" / "board.json").as_posix()}";', (dest / "main.js").read_text(encoding="utf-8"))
+        self.assertEqual(B.view_sync(runs, home), [])
+
+    def test_write_mirrors_the_board_and_logs_one_line_when_the_view_is_copied(self):   # #3398
+        runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
+        (dest / "board.js").write_text("// old", encoding="utf-8"); told = []; logged = []
+        os.environ["HERDR_APP_HOME"] = str(home)
+        try: B.write(runs, runs / "board.json", NOW, alarm=told.append, view_log=logged.append)
         finally: os.environ.pop("HERDR_APP_HOME")
-        self.assertTrue(told and told[-1].startswith("VIEW OLD"))
+        self.assertEqual(json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8")), json.loads((runs / "board.json").read_text(encoding="utf-8")))
+        self.assertEqual([p.name for p in (runs / "panel").iterdir()], ["board.json"])   # the watched folder holds only that file
+        self.assertEqual(len(logged), 1); self.assertIn("board.js", logged[0]); self.assertEqual(told, [])   # no alarm any more
+
+    def test_input_ages_are_in_the_board(self):   # #3398: lanes, GitHub cache, usage, CI
+        runs = mk({"lanes.json": {"at": NOW - 10, "issues": []}, "gh_cache.json": {"ts": NOW - 100, "prs": [], "open": []}, "usage.json": {"at": NOW - 5, "five_h_pct": 7, "read_at": NOW - 50}, "main_ci.json": {"at": NOW - 30, "state": "SUCCESS"}})
+        self.assertEqual(B.build(runs, NOW)["input_at"], {"lanes": NOW - 10, "github": NOW - 100, "usage": NOW - 50, "ci": NOW - 30})
+        e = B.build(mk({}), NOW)["input_at"]; self.assertEqual(e, {"lanes": None, "github": None, "usage": None, "ci": None})
 
     def test_watchdog_writes_the_board_between_the_other_steps(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")

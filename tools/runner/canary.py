@@ -6,7 +6,7 @@ ONE rolling issue (TITLE): each run reopens it, sets its body to the new line, m
 own express lane, so all normal lanes busy never delay it; it never starts on a governor STOP, and its 'start' clock waits meanwhile:
   start (in-progress or a PR) -> PR -> review (a VERDICT comment) -> merge -> issue closed.
 Each step has a deadline (STEPS, minutes), counted from the time the step before it was seen done (start: from the opening).
-A missed deadline -> ONE alarm per step to the orchestrator and the inspector naming the step, a NEEDS-ATTENTION line, and
+A missed deadline -> ONE alarm per step to the orchestrator (the inspector only via the alerts.py fallback) naming the step, a NEEDS-ATTENTION line, and
 ONE P0 issue 'Canary: step <s> of the flow is broken' (searched first, so never twice while open; owner 19:50).
 Green (closed after its PR merged) -> 'flow ok HH:MM'. Still not green GIVE_UP_H after opening -> the canary closes its own
 PR and issue (no leftovers); leftover open canary issues are closed before the next one opens.
@@ -147,7 +147,7 @@ def gov_stop():
     except Exception: return False
 
 def _say(text):
-    for w in ("orchestrator", "inspector"): R.hc("send", w, text, timeout=30)
+    R.hc("send", "orchestrator", text, timeout=30)      # #3356: orchestrator only; the inspector gets it through the alerts.py fallback (the watchdog passes alerts)
 
 def _log(msg):
     R.RUNS.mkdir(parents=True, exist_ok=True)
@@ -240,9 +240,14 @@ def _open(run, st, now, why, log):
     log(f"#{n} run started ({why})")
     return True
 
-def _blocked(run, stopped):
-    """#538: why no canary may start now (governor STOP, a P0 waiting for a lane), or '' when it may."""
+def _own_slot(): return int(R.CFG.get("canary_slot", 0)) > 0
+
+def _blocked(run, stopped, own_slot=None):
+    """#538: why no canary may start now (governor STOP, a P0 waiting for a lane), or '' when it may.
+    #3432: with its own slot (canary_slot > 0, #910) the canary takes no lane from a P0, so a waiting P0 never blocks it
+    (many P0 issues stay ready for days: the canary never started again after 3 Dec)."""
     if stopped(): return "governor STOP"
+    if _own_slot() if own_slot is None else own_slot: return ""
     rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "P0", "--limit", "100", "--json", "number,title,labels"])
     if rc: return "GitHub unreadable"
     w = p0_waiting(_json(rc, out, []))
@@ -317,7 +322,13 @@ def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_chang
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
         if st.get("run"): _check(run, st, now, say, log, stopped)
-        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())) and not _blocked(run, stopped): _open(run, st, now, why, log)
+        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())):
+            if (b := _blocked(run, stopped)):     # #3432: a due canary that cannot start says why (panel, cutover_watch)
+                if (st.get("blocked") or {}).get("why") != b: st["blocked"] = {"why": b, "at": now}
+            else:
+                st.pop("blocked", None)
+                _open(run, st, now, why, log)
+        else: st.pop("blocked", None)
     side(st, now)
     _save(st)
     return st

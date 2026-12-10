@@ -174,6 +174,6 @@ _busy = {"number": 1600, "labels": ["in-progress", "pack"], "createdAt": "0", "b
 _gv = {"lanes": 1, "stop": False, "week_pct": None, "limit_hit": False}
 _pc2 = lambda tester, gv=_gv: [c["number"] for c, _ in r.pass_choice([_busy] + _pool2, 0, 1, gv, 0, lambda n: False, where=lambda n: "remote", tester=tester)]
 assert _pc2(None) == [], "1 lane busy and no tester wait: nothing starts"
-assert _pc2(lambda n: n == 1562) == [1562], "1 lane busy + a waiting tester = the tester starts, the other ready issue still waits"
+assert _pc2(lambda n: n == 1562) == [], "#3422: 1 lane busy + a waiting tester: a full cap holds the tester too (it starts when a lane frees)"
 assert _pc2(lambda n: n == 1562, {**_gv, "stop": True}) == [], "the governor stop still holds the tester (counted in the governor)"
 print("ok tester holds no plan lane")
