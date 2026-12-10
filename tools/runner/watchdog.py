@@ -2343,7 +2343,7 @@ def week_fill_tick():
 
 _mission = {"last": 0.0}
 def mission_tick():
-    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the inspector; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
+    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the orchestrator; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
     if time.time() - _mission["last"] < 300: return
     _mission["last"] = time.time()
     import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
@@ -2364,7 +2364,7 @@ def mission_tick():
     try: credit = credit_pace.compute(R.CFG, R.RUNS, now)
     except Exception: credit = None
     f = str(R.RUNS / "mission.json"); st = MI.load_state(f)
-    MI.tick(c, now, st, lambda t: _send_to("inspector", t), owner_push.send, todo, eta_text, credit, topics=MI.topics(R.CFG), start=lambda n: R.set_labels(n, add=["express"]))   # #2021: inspector only, express start
+    MI.tick(c, now, st, lambda t: alarm("MISSION", t[:60], t), owner_push.send, todo, eta_text, credit, topics=MI.topics(R.CFG), start=lambda n: R.set_labels(n, add=["express"]))   # #2021: express start; #3356: through alerts.py (orchestrator, the inspector only as its fallback)
     MI.save_state(st, f)
 
 _goal = {"last": 0.0}

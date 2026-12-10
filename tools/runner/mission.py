@@ -3,7 +3,7 @@ Topics (the owner's three, 4 Dec): credit lane, the 3 repos, dot and Slack. TOPI
 status line = `<topic>: <pct>% (<done>/<total>), next #n, blocker <none|#n (owner)|#n>, owner <owner|orchestrator>`; written to .runs/mission.json,
 printed by `startup.py state`, and pushed to the console in the 'now' state (console_now `mission`). Read by script: `python3 tools/runner/mission.py [lines|json]`.
 #2021 stall step (decide_stall, pure): ready work exists, no lane running and no step (issue closed, PR merged, RESULT/VERDICT comment) for STALL_MIN (60) min -> the
-watchdog starts the next ready issue of the topic itself (label express) and sends ONE line to the inspector (never the owner); a merge or lane re-arms it. A merged topic issue -> ONE progress line to the inspector. No route (the only open work waits for the owner)
+watchdog starts the next ready issue of the topic itself (label express) and sends ONE line to the orchestrator (never the owner, #3356); a merge or lane re-arms it. A merged topic issue -> ONE progress line to the orchestrator. No route (the only open work waits for the owner)
 -> ONE owner to-do item with a script (the callback `todo`), never a free-text question. A new step re-arms the alarm.
 Daily owner line (once per Israel day): done today, next, ETA from eta.py (with its basis; no data -> 'no ETA').
 Topic 1 target: spend of the last 24 h within 15 percent of the needed daily pace, 3 days in a row (credit_target, one record a day in the state)."""
@@ -86,11 +86,11 @@ def decide_stall(now, s, st, min_=STALL_MIN):
     return "no"
 
 def stall_text(s, minutes, n):
-    """#2021: the ONE line to the inspector when a stalled topic's next ready issue was started by the watchdog (express)."""
+    """#2021: the ONE line to the orchestrator when a stalled topic's next ready issue was started by the watchdog (express)."""
     return f"MISSION STALL ({s['name']}): no merge and no lane for {minutes} min; started the next ready issue #{n} itself (express)."
 
 def progress_text(s, n):
-    """#2021: ONE line to the inspector per merged topic issue."""
+    """#2021: ONE line to the orchestrator per merged topic issue."""
     nx = f"#{s['next']}" if s["next"] else "-"
     return f"MISSION PROGRESS ({s['name']}): #{n} merged, {s['pct']}% ({s['done']}/{s['total']}), next {nx}."
 
@@ -141,7 +141,7 @@ def il_day(now):
 
 # ---------- the tick ----------
 def tick(cache, now, st, tell_insp, tell_owner, todo, eta_text=None, credit_info=None, topics=None, start=None):
-    """One pass. cache = gh cache dict; st = the state dict (changed in place; the caller saves it); callbacks: tell_insp(text) (inspector only, #2021),
+    """One pass. cache = gh cache dict; st = the state dict (changed in place; the caller saves it); callbacks: tell_insp(text) (orchestrator only, #2021/#3356),
     tell_owner(text) (the daily line only), todo(key, text), eta_text(n) -> str, start(n) (label the issue express so the runner picks it first).
     -> the list of status dicts. A callback that raises leaves the step armed (retried next tick)."""
     ss = all_status(cache, now, topics); per = st.setdefault("topics", {}); out = []

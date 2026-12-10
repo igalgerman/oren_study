@@ -6,7 +6,7 @@ ONE rolling issue (TITLE): each run reopens it, sets its body to the new line, m
 own express lane, so all normal lanes busy never delay it; it never starts on a governor STOP, and its 'start' clock waits meanwhile:
   start (in-progress or a PR) -> PR -> review (a VERDICT comment) -> merge -> issue closed.
 Each step has a deadline (STEPS, minutes), counted from the time the step before it was seen done (start: from the opening).
-A missed deadline -> ONE alarm per step to the orchestrator and the inspector naming the step, a NEEDS-ATTENTION line, and
+A missed deadline -> ONE alarm per step to the orchestrator (the inspector only via the alerts.py fallback) naming the step, a NEEDS-ATTENTION line, and
 ONE P0 issue 'Canary: step <s> of the flow is broken' (searched first, so never twice while open; owner 19:50).
 Green (closed after its PR merged) -> 'flow ok HH:MM'. Still not green GIVE_UP_H after opening -> the canary closes its own
 PR and issue (no leftovers); leftover open canary issues are closed before the next one opens.
@@ -148,7 +148,7 @@ def gov_stop():
     except Exception: return False
 
 def _say(text):
-    for w in ("orchestrator", "inspector"): R.hc("send", w, text, timeout=30)
+    R.hc("send", "orchestrator", text, timeout=30)      # #3356: orchestrator only; the inspector gets it through the alerts.py fallback (the watchdog passes alerts)
 
 def _log(msg):
     R.RUNS.mkdir(parents=True, exist_ok=True)

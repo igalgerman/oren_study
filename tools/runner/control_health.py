@@ -129,8 +129,8 @@ def _one(role, addr, io, now, r, sent, pats, dlg, appr_s, frozen_s):
 def _alert(role, bad, ep, tail, io, now, sent, suffix):
     ep.update(alerted=True, last=now); sent[f"{role}|{bad}"] = now
     if not io.tg(f"{WHO[role]} ({role}) נתקע: {WHAT[bad]}. צריך לבדוק.{suffix}"): io.log(f"control_health: owner push not sent ({role} {bad})")
-    to = "orchestrator" if role == "inspector" else "inspector"
-    io.tell(to, f"WATCHDOG (#890): control session {role} is stuck: {bad}{suffix}. Last screen lines:\n" + "\n".join(tail[-3:]))
+    if role != "orchestrator":          # #3356: the orchestrator only (a stuck orchestrator has the owner push above; the inspector only via the alerts.py fallback)
+        io.tell("orchestrator", f"WATCHDOG (#890): control session {role} is stuck: {bad}{suffix}. Last screen lines:\n" + "\n".join(tail[-3:]))
     io.log(f"control_health: {role} {bad}{suffix}")
 
 def restart_gate(role, now, tg, st=None):

@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory() as t:
     e.refreshed.clear(); e.run(NOW + 60); assert not e.refreshed, "after a failed save: backoff, no loop"
     # #2831: two failed saves turned the auto refresh off for good, so a 244k session stayed (the alarm named no cause). Over the hard size it is only held by the backoff; the failure reason is kept and shown
     e = hard_env(rc=3); e.sf = runs / "h2831.json"; e.run(NOW); e.run(NOW + 3700)
-    assert e.refreshed == ["inspector", "inspector"] and any("auto refresh of inspector failed" in t for _, t in e.told), "two failures: the off-alarm is sent"
+    assert e.refreshed == ["inspector", "inspector"] and any(to == "orchestrator" and "auto refresh of inspector failed" in t for to, t in e.told) and not any(to == "inspector" for to, _ in e.told), "two failures: the off-alarm is sent to the orchestrator only (#3356)"
     assert any("refresh inspector" in t for _, t in e.told), "#2831: the alarm names the last failure reason"
     e.refreshed.clear(); e.run(NOW + 3700 + 60); assert not e.refreshed, "#2831: still in backoff (no loop)"
     e.run(NOW + 3700 + 7300); assert e.refreshed == ["inspector"], "#2831: over the hard size a disabled refresh is tried again after its backoff"

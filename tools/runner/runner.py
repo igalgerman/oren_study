@@ -2326,10 +2326,10 @@ def owner_gate(n, py="python3"):
 NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
-PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n"
+PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the orchestrator message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"<report>\"` "
-          "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `hc send orchestrator \"<report>\"` "
+          "(by name; it forwards it to the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
 REVIEW_REPORT = ("Owner-reported bug (issue labelled `owner-reported`, #1626): FIX unless the worker listed ALL causes in a `CAUSES:` issue comment line and the reported symptom itself is shown gone. "
@@ -3679,11 +3679,6 @@ def tell_orchestrator(text):
         import notes                                           # #1216: urgent at once, the rest batched (watchdog flushes)
         notes.note(text, lambda t: hc("send", "orchestrator", t, timeout=30)[0])
 
-def tell_all(text):
-    """#889: orchestrator + inspector."""
-    tell_orchestrator(text)
-    if USE_HERDR: hc("send", "inspector", text, timeout=30)
-
 def live(name):
     return USE_HERDR and hc_json("get", name, "--json").get("state") == "live"
 
@@ -4554,7 +4549,7 @@ def block(n, why, log):
     tail = log_tail(log)
     why = block_reason(why, tail)   # #2859
     log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
-    gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_all, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
+    gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_orchestrator, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
     try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True); (RUNS / str(n) / "rung.blocked").write_text("1")   # #716: the next start goes one rung up
@@ -4750,7 +4745,7 @@ def update_lane(wt, br, log):
     """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model).
     -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
     rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
-    if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
+    if rc == 5: out = gitid.alarm(out, RUNS, tell_orchestrator) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
     return rc, out, new
 
 def mech_root():

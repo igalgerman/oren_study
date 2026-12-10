@@ -933,11 +933,9 @@ def answers_tick(tell, gh=None):
         tell(f"ALARM: owner question not posted after {ALARM_TRIES} ticks: " + "; ".join(f"{p['window']}" for p in stuck))
     now = time.time(); s = _state(); late = [p for p in s.get("pending_answers", []) if now - p.get("at", now) >= ALARM_S and not p.get("alarmed")]
     for p in s.get("pending_answers", []): p.setdefault("at", now)          # records queued by an older runner get their clock now
-    if late:                                         # #897: ONE alarm per record, to the orchestrator and the inspector
+    if late:                                         # #897: ONE alarm per record, to the orchestrator
         msg = f"ALARM: an owner answer record has waited {ALARM_S // 60}+ min in the queue ({len(late)}): the GitHub App cannot write ({app_why()}). The answer already counts (the gate reads the local chat record, #2634). Nothing is posted under the owner login (#800, #897); the question is not asked again."
-        tell(msg)
-        try: R.hc("send", "inspector", msg, timeout=30)
-        except Exception: pass
+        tell(msg)                                    # #3356: orchestrator only (tell); the inspector only via the alerts.py fallback
         for p in late: p["alarmed"] = True
     _save(s)
     with ghcache.quick(LONG_S):

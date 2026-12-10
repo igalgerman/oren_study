@@ -28,11 +28,14 @@ def run(f, ts, mins, st, start=0, every=1, cfg=None):
 
 # usage-limit screen -> 1 owner push (Hebrew, no screen text) + 1 inspector note with the last lines
 f, st = Fake(), {}; f.state, f.screen = "idle", LIMIT
-ts = [ROW("orchestrator")]
+ts = [ROW("inbox")]
 run(f, ts, 5, st)
-assert len(f.tg_out) == 1 and "orchestrator" in f.tg_out[0] and "המנהל" in f.tg_out[0], f.tg_out
+assert len(f.tg_out) == 1 and "inbox" in f.tg_out[0] and "תיבת הפניות" in f.tg_out[0], f.tg_out
 assert "limit reached" not in f.tg_out[0]
-assert [r for r, _ in f.notes] == ["inspector"] and "limit reached" in f.notes[0][1] and "error" in f.notes[0][1], f.notes
+assert [r for r, _ in f.notes] == ["orchestrator"] and "limit reached" in f.notes[0][1] and "error" in f.notes[0][1], f.notes      # #3356: the orchestrator only, never the inspector
+# #3356: a stuck orchestrator: the owner push only (the inspector gets it through the alerts.py fallback, not from here)
+fo, sto = Fake(), {}; fo.state, fo.screen = "idle", LIMIT
+run(fo, [ROW("orchestrator")], 5, sto); assert len(fo.tg_out) == 1 and fo.notes == [], (fo.tg_out, fo.notes)
 # same again within 59 min -> nothing; at 3 h -> reminder x2
 run(f, ts, 59, st, start=6, every=1); assert len(f.tg_out) == 1, f.tg_out
 run(f, ts, 179, st, start=60, every=5); assert len(f.tg_out) == 1
@@ -96,7 +99,7 @@ run(f, ts, 8, st, start=4); assert len(f.tg_out) == 1
 
 # owner push off -> logged only, the inspector note still goes
 f, st = Fake(), {}; f.tg_on = False; f.state, f.screen = "idle", LIMIT
-run(f, ts, 3, st); assert f.tg_out == [] and len(f.notes) == 1
+run(f, ts, 3, st); assert f.tg_out == [] and [r for r, _ in f.notes] == ["orchestrator"]
 
 # control_health = false -> nothing, no reads
 f, st = Fake(), {}; f.state, f.screen = "idle", LIMIT
@@ -104,7 +107,7 @@ run(f, ts, 5, st, cfg={"control_health": False}); assert f.tg_out == [] and f.re
 
 # dashboard line while it lasts, empty after
 f, st = Fake(), {}; f.state, f.screen = "idle", LIMIT
-run(f, ts, 3, st); assert C.line(st).startswith("NEEDS-ATTENTION:") and "orchestrator" in C.line(st) and "error" in C.line(st)
+run(f, ts, 3, st); assert C.line(st).startswith("NEEDS-ATTENTION:") and "inbox" in C.line(st) and "error" in C.line(st)
 f.state, f.screen, f.sms = "working", "ok\n", 9; run(f, ts, 6, st, start=4); assert C.line(st) == ""
 
 # the 3-restarts rule: 3 restarts in 30 min, the 4th is refused with ONE message, then nothing for 30 min

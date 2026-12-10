@@ -463,7 +463,7 @@ def _tick(d):
         a["retry_at"] = now + BACKOFF_H[min(a["fails"] - 1, len(BACKOFF_H) - 1)] * 3600
         if a["fails"] >= MAX_FAILS and not a.get("disabled"):
             a["disabled"], a["disabled_at"] = True, now
-            d["tell"]("orchestrator" if role == "inspector" else "inspector", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); off until `python tools/runner/recover.py refresh {role}` works")
+            d["tell"]("orchestrator", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); off until `python tools/runner/recover.py refresh {role}` works")
         msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
