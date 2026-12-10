@@ -18,7 +18,8 @@ K = S.user_key(SID); P = (S.POLICY_KEY, S.POLICY_NAME)
 def run(reg, bk, **kw):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        rc = S.main(reg=reg, sid=SID, admin=kw.pop("admin", True), backup_dir=bk, **kw)
+        kw.setdefault("elevated", ("PC\\user1", SID)); kw.setdefault("interactive", ("PC\\user1", SID))
+        rc = S.main(reg=reg, admin=kw.pop("admin", True), backup_dir=bk, **kw)
     return rc, out.getvalue()
 bk = Path(tempfile.mkdtemp(prefix="t3385-"))
 
@@ -29,7 +30,7 @@ r = Fake({(K, S.NAME): 0}); rc, o = run(r, bk, check=True); assert " on" in o an
 r = Fake({P: 1}); rc, o = run(r, bk, check=True); assert "DisableAutomaticRestartSignOn" in o and r.writes == 0
 
 r = Fake(); rc, o = run(r, bk, admin=False); assert rc == 1 and r.writes == 0 and "administrator" in o
-r = Fake({P: 1}); rc, o = run(r, bk); assert rc == 1 and r.writes == 0, "a blocking policy: nothing changed"
+r = Fake({P: 1}); rc, o = run(r, bk); assert rc == 1 and r.writes == 0 and "Blocked by policy" in o and "Turn it on by hand" not in o, o
 r = Fake({(K, S.NAME): 0}); rc, o = run(r, bk); assert rc == 0 and r.writes == 0 and "Already" in o
 
 r = Fake({(K, S.NAME): 1, ("other", "x"): 5}); rc, o = run(r, bk)
@@ -40,6 +41,27 @@ bk2 = Path(tempfile.mkdtemp(prefix="t3385-"))
 r = Fake(); rc, o = run(r, bk2); assert rc == 0 and r.d == {(K, S.NAME): 0}
 rc, o = run(r, bk2, undo=True); assert rc == 0 and r.d == {}, "absent before = removed again"
 r = Fake(); rc, o = run(r, Path(tempfile.mkdtemp(prefix="t3385-")), undo=True); assert rc == 1 and r.writes == 0, "no backup: nothing changed"
+
+# #3385 fix round: account checks
+r = Fake(); rc, o = run(r, bk, check=True); assert "PC\\user1" in o and SID in o and r.writes == 0, "--check prints the user name and SID"
+r = Fake(); rc, o = run(r, bk, elevated=("PC\\otheradmin", "S-1-5-21-2"))
+assert rc == 1 and r.d == {} and r.writes == 0 and "not the signed-in user" in o, o
+r = Fake(); rc, o = run(r, bk, check=True, elevated=("PC\\otheradmin", "S-1-5-21-2")); assert rc == 1 and r.writes == 0
+r = Fake(); rc, o = run(r, bk, interactive=None); assert rc == 1 and r.d == {} and "Cannot tell which user" in o
+def boom(): raise OSError("no powershell")
+r = Fake(); S.interactive_user = boom; rc, o = run(r, bk, interactive="lookup"); assert rc == 1 and r.d == {} and "Cannot read" in o, o
+# --undo restores the saved account and key, never the current SID
+bk3 = Path(tempfile.mkdtemp(prefix="t3385-")); OTHER = "S-1-5-21-9"
+r = Fake({(K, S.NAME): 1}); rc, o = run(r, bk3); assert rc == 0
+r.d[(S.user_key(OTHER), S.NAME)] = 1
+rc, o = run(r, bk3, undo=True, elevated=("PC\\otheradmin", OTHER), interactive=("PC\\x", OTHER))
+assert rc == 0 and r.d[(K, S.NAME)] == 1 and r.d[(S.user_key(OTHER), S.NAME)] == 1 and SID in o, (r.d, o)
+import json
+for bad in ("not json{", "[]", json.dumps({"key": K, "name": S.NAME, "old": 1}),
+            json.dumps({"key": S.user_key(OTHER), "name": S.NAME, "old": 1, "sid": SID}),
+            json.dumps({"key": K, "name": "Other", "old": 1, "sid": SID}), json.dumps({"key": K, "name": S.NAME, "old": 7, "sid": SID})):
+    b = Path(tempfile.mkdtemp(prefix="t3385-")); (b / "3319_signin_after_update.json").write_text(bad, encoding="utf-8")
+    r = Fake({(K, S.NAME): 0}); rc, o = run(r, b, undo=True); assert rc == 1 and r.writes == 0 and r.d == {(K, S.NAME): 0}, (bad, o)
 
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = S.main(reg=None, check=False)
