@@ -278,5 +278,17 @@ ok("#3222 only playlog.py and the parent-key writer game_health.py send the x-ad
 ok("#3222 game_health.put_page is a PUT with the parent key (diag.key), never the read token",
    'method="PUT"' in open(str(Path(__file__).resolve().parent / "game_health.py"), encoding="utf-8").read() and "read_token" not in open(str(Path(__file__).resolve().parent / "game_health.py"), encoding="utf-8").read().split("def put_page")[1].split("def ")[0])
 
+# #3387 a zoomed-out desktop browser is a real PC; probes stay automated
+for z in (0.5, 0.67, 0.8):
+    for tpc in (0, 1):
+        ok(f"#3387 zoom {z} touch {tpc}: page larger than screen -> PC", P.device_class(row(os="Windows", plat="Win32", scw=1280, sch=720, vw=int(1280/z*0.95), vh=int(720/z*0.9), dpr=z, tpc=tpc)) == "PC")
+ok("#3387 probe row alone (dpr 1) stays automated", P.device_class(row(os="Linux", plat="Linux x86_64", scw=800, sch=600, vw=1280, vh=720)) == "automated")
+ok("#3387 page larger than screen with a mission is a real PC", P.device_class(row(os="Linux", plat="Linux x86_64", scw=800, sch=600, vw=1280, vh=720), True) == "PC")
+ZS = sess("zs", {"k": "mis", "m": "m1"})
+ZS[0].update(scw=800, sch=600, vw=1280, vh=720, dpr=1)
+ok("#3387 automated(): a played oversize session is not flagged", P.automated(ZS) == set())
+ok("#3387 summary says zoomed out", "zoomed out" in "\n".join(P.summary([dict(ZS[0], dpr=0.5)] + ZS[1:])))
+ok("#3387 summary says zoom normal", "zoom normal" in "\n".join(P.summary(sess("zn", {"k": "mis", "m": "m1"}))))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
