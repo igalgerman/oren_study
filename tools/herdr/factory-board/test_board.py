@@ -88,13 +88,13 @@ class T(unittest.TestCase):
         self.assertEqual((b["merged"]["last24"], b["merged"]["prev24"]), (1, None))
         self.assertEqual(b["issues_closed"], {"last24": 1, "prev24": None})
     def test_owner_q_counts_all_open_questions_not_only_the_five_listed(self):
-        """#2967: the Needs-you tile = the open owner cards (modcache owner_q); the file's qs is already cut to 5, so 7 open -> 7, 5 listed."""
+        """#2967: the Needs-you tile = the open owner cards (modcache owner_q); #3277: the file lists every open card, so 7 open -> 7, 7 listed."""
         from modcache import write
         p = Path(mk({})) / "inspector_mod.json"
         write(p, NOW, 7, [], [{"text": f"q{i}", "url": "https://x/%d" % i} for i in range(7)])
-        d = json.loads(p.read_text()); self.assertEqual((d["owner_q"], len(d["qs"])), (7, 5), "the real writer's shape")
+        d = json.loads(p.read_text()); self.assertEqual((d["owner_q"], len(d["qs"])), (7, 7), "the real writer's shape")
         b = B.build(p.parent, NOW)
-        self.assertEqual((b["owner_q"], len(b["owner_qs"])), (7, 5))
+        self.assertEqual((b["owner_q"], len(b["owner_qs"])), (7, 7))
     def test_issues_closed_counts_24h_and_the_day_before(self):
         """#2862: the Issues tile: closed in 24 h and in the 24 h before, from the cache's closed list; no cache = None."""
         b = B.build(mk({"gh_cache.json": {"ts": NOW, "rate": {"graphql": [50, 200]}, "prs": [], "closed": [{"number": i, "closedAt": iso(s)} for i, s in enumerate((100, 3600, 90000, 200000))]}}), NOW)
@@ -152,7 +152,7 @@ class T(unittest.TestCase):
     def test_owner_questions_need_the_qs_key(self):
         q = [{"text": f"q{i}", "en": f"question {i}?", "window": "#1", "url": f"https://github.com/x/y/issues/1#c{i}"} for i in range(7)]
         b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
-        self.assertEqual(b["owner_q"], 7); self.assertEqual([{k: x[k] for k in ("text", "en", "window", "url")} for x in b["owner_qs"]], q[:5])   # #1233 review: the English original (en) rides along
+        self.assertEqual(b["owner_q"], 7); self.assertEqual([{k: x[k] for k in ("text", "en", "window", "url")} for x in b["owner_qs"]], q)   # #1233 review: the English original (en) rides along
         no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
         self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": "", "title": "", "merge": False}])   # an old file without en: '' (the board then uses text)
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
