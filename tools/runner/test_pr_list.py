@@ -60,4 +60,20 @@ for f in ("mergegap.py", "automerge_check.py", "conflicts.py", "name_redo.py", "
     src = (HERE / f).read_text(encoding="utf-8")
     assert not re.search(r'"pr", "list"[^\n]*"--json", (FIELDS|mergegap\.FIELDS|red_stale\.FIELDS|"number,files")', src), f
     assert "pr_list" in src, f
+# 6. no open-PR list in any runner module asks for a heavy connection outside the helper (the watchdog reads too: check_lanes, Tier R sweep, review gap)
+HEAVY = set(PL.HEAVY)
+bad = []
+for f in sorted(HERE.glob("*.py")):
+    if f.name.startswith("test_") or f.name == "pr_list.py": continue
+    for i, l in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+        if not re.search(r'"pr",\s*"list"', l) or "closed" in l or "merged" in l: continue
+        m = re.search(r'"--json",\s*"([^"]+)"', l)
+        names = set(m[1].split(",")) if m else set()
+        if names & HEAVY or re.search(r'--json",\s*[A-Za-z_.]*FIELDS', l): bad.append(f"{f.name}:{i}")
+assert not bad, ("open-PR list reads with heavy fields outside pr_list.read", bad)
+
+# 7. repo= : exactly one --repo on the list and on every per-PR view
+calls = []; PL._small["until"] = 0
+assert PL.read(fake_gh(100, calls), mergegap.FIELDS, repo="o/r") is not None
+assert all(c.count("--repo") == 1 for c in calls if c[:2] in (("pr", "list"), ("pr", "view"))), calls
 print("ok #3274 PR list read: refused -> small form, unreadable != empty")

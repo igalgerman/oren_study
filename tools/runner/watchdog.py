@@ -56,6 +56,12 @@ import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
 
+def _pl_read(fields):
+    """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list."""
+    import pr_list
+    prs = pr_list.read(_gh_read, fields)
+    return (1, "") if prs is None else (0, json.dumps(prs))
+
 def _gh_read(*a):
     """#2271: a list read REST can answer goes by REST (own rate limit, no GraphQL); anything else (or a REST failure) R.gh as before."""
     try:
@@ -1549,7 +1555,7 @@ def lock_alarm(info, alive, now, waiting=()):
     return None
 
 def green_waiting():
-    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,statusCheckRollup")
+    rc, out = _pl_read("number,isDraft,statusCheckRollup")
     if rc: return []
     ok = lambda p: p.get("statusCheckRollup") and merge_rules.rollup_green(p["statusCheckRollup"])
     return [p["number"] for p in json.loads(out) if not p.get("isDraft") and ok(p)]
@@ -1646,7 +1652,7 @@ def merge_ok_sweep_tick():
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
     if not sweep_due(_sweep_last[0], time.time()): return
     _sweep_last[0] = time.time()
-    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
+    rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files")
     if rc: return
     for n in R.merge_ok_sweep(json.loads(out)): log(f"#1769: merge-OK card asked for PR #{n}")
 
@@ -1706,7 +1712,7 @@ def orch_idle_tick(now=None, ts=None):
     d = R.hc_json("get", "orchestrator", "--json") or {}
     stt = d.get("status") or {}
     state = stt.get("state") if isinstance(stt, dict) else stt
-    rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
+    rc, out = _pl_read("number,title,labels,isDraft,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files")
     if rc: return
     prs = json.loads(out)
     # #904: no 12 h 'PR waits for your merge' note any more: the merge-ok card item + the daily to-do reminder replace it
@@ -1791,7 +1797,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     now = now or time.time()
     launch = launch or remote.launch
     path = seen_path or REVIEW_GAP_SEEN
-    try: rc, out = _gh_read("pr", "list", "--state", "open", "--json", "number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    try: rc, out = _pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
     except RuntimeError as e:
         if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
         raise
@@ -2317,11 +2323,12 @@ def _bulk_refuse(issues):
     import repos
     prs = {}
     for rp in repos.both(R.remote.REPO):
-        a = ["pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt,body"]
-        rc, out = R.remote.rest1(R.run, *a)
-        if rc != 0: rc, out = R.run(["gh", *a])      # these fields (commits, comments) are not REST-listable: one plain gh call, still exactly one --repo
-        try: prs[rp] = json.loads(out) if rc == 0 else None
-        except ValueError: prs[rp] = None
+        def one(*a):                                  # exactly one --repo (pr_list adds it); REST first, then one plain gh call
+            rc, out = R.remote.rest1(R.run, *a)
+            return (rc, out) if rc == 0 else R.run(["gh", *a])
+        import pr_list
+        prs[rp] = pr_list.read(one, "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt,body", repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable
+        out = ""
         if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
             def refused(n, err=err): raise err
