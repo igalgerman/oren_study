@@ -139,7 +139,7 @@ export default class FactoryBoard extends View {
       const line1 = S(hrow(), ["items_center"], ["gap", 8], ["child", mark(p.mark)],
         ["child", S(hrow(), ["items_center"], ["gap", 6], ["flex_1"], ["min_w", 0], ["child", text(p.name, "plain", { bold: true, cut: true })], ...(p.kind && p.kind !== p.name ? [["child", text(p.kind, "mute", { size: 12.5 })]] : []))],
         ["child", p.tip ? S(pill(p.pill), ["tooltip", visual(p.tip)]) : pill(p.pill)]);
-      const line2 = S(hflex(), ["flex_wrap"], ["pl", 23], ["gap_x", 12], ["gap_y", 2],
+      const line2 = S(hrow(), ["flex_wrap"], ["pr", 23], ["gap_x", 12], ["gap_y", 2],
         ["children", p.meta.map((m) => text(m.text, m.tone === "plain" ? "mute" : m.tone, { size: 13, bold: m.bold }))]);
       return S(vflex(), ["w_full"], ["py", 8], ["px", 4], ["gap", 4], ["border_b_1"], ["border_color", t.border], ["child", line1], ["child", line2], ["children", (p.rows || []).map(runRow)], ...(p.more ? [["child", text(p.more, "mute", { size: 12.5 })]] : []));
     };

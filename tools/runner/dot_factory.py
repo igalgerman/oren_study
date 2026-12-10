@@ -97,6 +97,15 @@ class FactoryTasks:
         """#2701 a `ROY ACK|NACK <id>` line posted as a thread reply (not top-level) still closes that request; dq- ids are the DotLink's and keep their own top-level rule."""
         m = ACK_RE.fullmatch((text or "").strip())
         return bool(m) and not m.group(2).startswith("dq-")
+    def relay_ack(self, ev, owner_id):
+        """#2701 the dot's `ROY ACK|NACK <id>` can reach us as a message of the OWNER account sent through an app (Slack shows "Sent using"; no client_msg_id, an app_id).
+        If it is exactly that line for a request we are waiting on, it closes the ACKNOWLEDGEMENT only (same as _ack): never an owner answer, approval or merge OK.
+        A line the owner typed by hand (client_msg_id) is not touched. -> True when it was handled."""
+        if not owner_id or ev.get("user") != owner_id or ev.get("client_msg_id") or not (ev.get("app_id") or ev.get("bot_profile")): return False
+        if ev.get("edited") or ev.get("subtype") not in (None, "bot_message"): return False
+        m = ACK_RE.fullmatch((ev.get("text") or "").strip())
+        if not m or m.group(2).startswith("dq-") or m.group(2) not in self.acks: return False
+        return self._ack(ev.get("text"))
     def _ack(self, text):
         m = ACK_RE.fullmatch((text or "").strip())
         if not m: return False
