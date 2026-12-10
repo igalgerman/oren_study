@@ -16,6 +16,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
+  ask-page-off (#3303: the PC's tools/runner/config.local.toml sets ask_page = false)
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
 CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
@@ -138,6 +139,9 @@ def run_check(check, repo, ctx):
             return not login_watch.active()
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 (the owner script ran); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop") == 99
+            except (OSError, ValueError): return None
+        if name == "ask-page-off":  # #3303: config.local.toml in the PC's main checkout sets ask_page = false (the owner script ran); unreadable = stays open
+            try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("ask_page") is False
             except (OSError, ValueError): return None
         if name == "slack-prefix":  # #1900: every allow-listed topic has its factory- channel (the owner's rename ran); no token / Slack unreadable = stays open
             import slack_bridge as SB, slack_io as SIO
