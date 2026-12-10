@@ -161,7 +161,7 @@ function hidePic(n,keep){const pi=keep&&HID[keep.p]?keep.p:(()=>{let k;do{k=Math
    then the kid goes on with the one 'continue' tap. It is the card itself, not a screen added before it. A quiz mission shows the picture it uncovered
    (#1008, already whole: it only pops); any other mission opens a random original picture piece by piece. */
 const WIN={MS:2000,n:0,last:-1};window.__win=WIN;
-function winHTML(pi){const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
+function winHTML(pi,noPic){if(noPic)return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span></div>`;/* #3247 a card that already shows the castle piece keeps only the dancing friend */const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
   return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span><div class="hid win-pic${quiz?' whole':''}" style="--c:3;--r:2"><svg viewBox="0 0 120 90">${HID[i].s}</svg>${quiz?'':'<div class="hg">'+'<i class="hp">?</i>'.repeat(6)+'</div>'}</div></div>`;}
 function winRun(card){const w=card&&card.querySelector('.win');if(!w)return;WIN.n++;const pic=w.querySelector('.hid'),ps=shuffle([...w.querySelectorAll('.hp')]);
   ps.forEach((p,k)=>setTimeout(()=>{if(!w.isConnected)return;p.classList.add('gone');if(k===ps.length-1)pic.classList.add('whole');},D(300+k*220)));}
@@ -1175,6 +1175,8 @@ function gradInfo(){const st=SET(),g=st.grad;const ord=order().filter(id=>!st.hi
   return {ord,open:ord.slice(0,cnt),next:ord[cnt]||null,left:ev-(days%ev)};}
 window.TAL_bState=b=>{const st=SET();if(st.hide[b.id])return 'off';const gi=gradInfo();if(gi.open.includes(b.id))return 'on';
   return {lock:b.id===gi.next?(gi.left===1?'נִפְתָּח בַּיּוֹם הַבָּא':`נִפְתָּח בְּעוֹד ${gi.left} יְמֵי מִשְׂחָק`):'בְּקָרוֹב'};};
+/* #3194 the fraction bridge opens the next closed building, once ever (st.grad.fbOpen); returns its name ('' when nothing was closed) */
+T.openNextArea=()=>{const st=SET();if(st.grad.fbOpen)return null;st.grad.fbOpen=1;const nx=gradInfo().next;if(nx)st.grad.extra=(st.grad.extra|0)+1;O.persist();const b=nx&&BUILD.find(x=>x.id===nx);return b?b.name:'';};
 window.TAL_locked=b=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card"><div class="callp">🔒</div><h2>${b.name}</h2><div class="sub">הַבִּנְיָן הַזֶּה עוֹד סָגוּר. הוּא יִפָּתַח בְּקָרוֹב!<br>רוֹצֶה לִפְתֹּחַ אוֹתוֹ עַכְשָׁו? בַּקֵּשׁ מֵאַבָּא אוֹ מֵאִמָּא.</div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>בְּסֵדֶר</span>');no.onclick=()=>{ov.hidden=true;};
   const pb=h('button','bigbtn sm','🔒 <span>הוֹרֶה פּוֹתֵחַ</span>');pb.onclick=()=>login(()=>{const g=SET().grad;const o=order();o.splice(o.indexOf(b.id),1);const gi=gradInfo();o.splice(Math.max(0,gi.open.length),0,b.id);g.order=o;g.extra=(g.extra|0)+1;O.persist();parentOn=false;T.openHub();});
@@ -1440,7 +1442,8 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
 /* enforcement on the kid side */
 let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
-function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
+const amb3247=()=>{try{window.__oren4&&window.__oren4.ambSync();}catch(e){}};
+function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');amb3247();if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
@@ -1449,7 +1452,7 @@ function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 pl
       if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
       else[[10,PAB.limits.g10],[20,PAB.limits.g20],[30,PAB.limits.g30]].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
-  row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}! נִתְרָאֶה מָחָר.'));}
+  row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');amb3247();O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}! נִתְרָאֶה מָחָר.'));}
 /* "finish what you started": a gentle banner, then the lock when the activity ends (at most 5 minutes) */
 const inAct=()=>!$('#sPlay').hidden||(!$('#sTal').hidden&&!!(T.health&&T.health.current()));
 function endGrace(){grace=0;if(graceEl){graceEl.remove();graceEl=null;}}
@@ -1771,9 +1774,12 @@ const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים או
 const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 /* #3179 a subject shows at most 3 topics (big pictures), never a long list: only buildings that exist and are reachable (a mission in the daily pool, or a peer hub that is on),
-   the ones he has played least first (the adaptive state: plays, then stars; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+   the ones he has played least first, then the weaker by real attempts (#3180: plays, then accuracy of his first answers; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+/* #3180 [plays, accuracy] of a topic from its missions' records: a topic with no attempts has accuracy 1 (not weak: the default order decides); wrong answers lower it, the weaker comes first */
+function topicWeight(recs){let n=0,a=0,w=0;recs.forEach(r=>{r=r||{};n+=r.n|0;a+=r.a|0;w+=r.w|0;});return [n,a?1-w/a:1];}
+T.topicWeight=topicWeight;
 function topicsFor(gr,pg){const ok=b=>b&&T.bState(b)==='on'&&(poolOf([b.id]).length||(b.acts.length>0&&b.acts.every(a=>a.peer)&&!(T.S().set.offA||{})[b.acts[0].id]));
-  const tl=T.S().tl||{},w=b=>b.acts.reduce((a,x)=>[a[0]+((tl[x.id]||{}).n|0),a[1]+((tl[x.id]||{}).s|0)],[0,0]);
+  const tl=T.S().tl||{},w=b=>topicWeight(b.acts.map(x=>tl[x.id]));
   const all=gr.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(ok).map((b,i)=>({b,i,w:w(b)})).sort((x,y)=>x.w[0]-y.w[0]||x.w[1]-y.w[1]||x.i-y.i).map(x=>x.b);
   const pages=Math.ceil(all.length/3),p=pages>1?(pg|0)%pages:0;return Object.assign(all.slice(p*3,p*3+3),{more:pages>1?p+1:0});}/* .more = the page the "עוֹד" tile opens (only when there are more than 3 topics; it wraps to the first 3 again, so every building stays reachable, #1002 #3178) */
 T.topicsFor=topicsFor;

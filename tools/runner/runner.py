@@ -295,7 +295,7 @@ def pending_nums(issues, waiting=None):
     (code merged, only a live/owner check left, #453; #652: 'later' is the owner-held state) counts as done. Shared by select() and the dashboard.
     #3047: so does an open issue whose PR only waits for the owner's merge-OK (owner_waiting): waiting for the owner is not work and must not stop
     the issues behind it; they start stacked on its PR head (note_stack) and cannot merge before it (stack_refusal)."""
-    waiting = owner_waiting() if waiting is None else waiting
+    waiting = _unchained(owner_waiting() if waiting is None else waiting)
     return {i["number"] for i in issues if "later" not in i["labels"] and i["number"] not in waiting}   # #2633: ["labels"] like select()
 
 def owner_waiting():
@@ -308,6 +308,11 @@ def owner_waiting():
         except (OSError, ValueError): continue
         if isinstance(h, dict) and h.get("pr") and h.get("sha") and not h.get("model"): out[int(d.name)] = {"pr": h["pr"], "sha": h["sha"]}
     return out
+
+def _unchained(waiting):
+    """#3264: the owner-waiting issues a child may stack on. One that is itself stacked on a still-open issue (its own parent PR is unmerged)
+    is left out: a worker stacked on it finds an unmerged chain and blocks at once, so the child waits like for a plain open blocker."""
+    return {b: v for b, v in waiting.items() if not any(g != b and blocker_open(g) for g in stacked_on(b))}
 
 def note_stack(issue, waiting=None):
     """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
@@ -1775,6 +1780,24 @@ def governor_now(now=None):
 def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
     return bool(limit_hit) and (not res or res.startswith("RESULT: STUCK cloud worker died"))
+
+def requeue_limit_hit(now=None, max_age=3 * 3600):
+    """#3256: limit_hit for the requeue decision. governor_now() reads False once governor.json is older than 15 min (right for the lane count),
+    but a worker that ran for hours ends long after the last write, so here a hit up to `max_age` old counts; a hit from before the weekly
+    reset is over. Only W >= 99 sets limit_hit: a worker that dies at the #698/#700 week stop (97 to 98.9 %) is a real death and goes to BLOCKED."""
+    now = time.time() if now is None else now
+    try:
+        gv = json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))
+        return bool(gv.get("limit_hit")) and now - gv["at"] < max_age and not (gv.get("week_reset") and gv["week_reset"] <= now)
+    except Exception: return False
+
+def requeue_on_limit(n, lane, res, limit_hit):
+    """#3256: the call site of limit_requeue. Died worker + limit hit -> label swap back to ready, one comment; returns the WAITING line, else None."""
+    if not limit_requeue(res, limit_hit): return None
+    stat(n, lane, "waiting", why="limit hit")
+    set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
+    gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
+    return "WAITING: limit hit, back in the queue"
 
 def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
@@ -4386,6 +4409,10 @@ def post_polish(n, lane, pr, notes):
         rc, out = gh("issue", "list", "--state", "open", "--search", f'"{title}" in:title', "--json", "number,title,labels")
         try: found = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): found = None
+        rcl, outl = gh("issue", "list", "--state", "open", "--label", lane, "--limit", "100", "--json", "number,title,labels")   # #3229: the label list is live, the search index lags
+        try: live = json.loads(outl) if rcl == 0 else []
+        except (ValueError, TypeError): live = []
+        if isinstance(found, list) and isinstance(live, list): found = found + [x for x in live if isinstance(x, dict) and x.get("title") == title]
         if not isinstance(found, list):                   # #978: a failed or unreadable search is not 'none found'
             log_line(f"post_polish: search for '{title}' unreadable (rc {rc}); no issue created, notes: {body[:300]}"); return
         open_ = lambda x: x.get("title") == title and not {"ready-for-agent", "in-progress"} & {l["name"] if isinstance(l, dict) else l for l in x.get("labels") or []}
@@ -4999,7 +5026,7 @@ def guard_refused(n, now=None):
 def open_uncovered_blockers(n, body):
     """#3109: the ONE rule for 'blocked by an open issue' at every start (select's pending_nums, start_waits, run_issue): a blocker whose PR waits for the owner
     (owner_waiting) or that the issue is already stacked on (stacked_on) does not block; the rest must be open."""
-    covered = set(owner_waiting()) | set(stacked_on(n))
+    covered = set(_unchained(owner_waiting())) | set(stacked_on(n))   # #3264: a parent stacked on an unmerged grandparent does not cover
     return [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
 
 def start_waits(issue):
@@ -5016,7 +5043,7 @@ def start_waits(issue):
     if not bl or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
         if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
-            waiting = owner_waiting()
+            waiting = _unchained(owner_waiting())
             if any(b in waiting for b in blockers(body)) and not find_pr(n): note_stack({**issue, "body": body}, waiting)   # PR lookup only when there is something to stack
         return ""
     set_labels(n, remove=["in-progress"])
@@ -5200,11 +5227,8 @@ def process_locked(issue, where="local"):
             out, res = agent(f"issue-{n}", worker_prompt(n, lane, bug="bug" in issue["labels"], labels=issue["labels"]), wt, owner_order_tools(issue["labels"], lane) or (WORKER_TOOLS if lane != "review" else REVIEW_LANE_TOOLS),
                              d / "worker1.log", "RESULT:", n, "worker", wm, over=over, effort=eff)
         (d / "worker1.out").write_text(redact(out), encoding="utf-8")
-        if limit_requeue(res, governor_now().get("limit_hit")):
-            stat(n, lane, "waiting", why="limit hit")
-            set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
-            gh("issue", "comment", str(n), "--body", "Runner: limit hit, back in the queue (the worker died without a RESULT line while the usage limit was hit).")
-            return "WAITING: limit hit, back in the queue"
+        w_msg = requeue_on_limit(n, lane, res, requeue_limit_hit())
+        if w_msg: return w_msg
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
         relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector

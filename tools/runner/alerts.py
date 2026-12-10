@@ -89,9 +89,25 @@ def flush_digest(tell, now=None, path=None, digest_h=None):
     st = load(path); d = st.get("digest") or {}; items = d.get("items") or []
     now = time.time() if now is None else now
     if not items or (h > 0 and now - d.get("first", now) < h * 3600): return 0
-    if tell(f"ALARM DIGEST ({len(items)}, #1334):\n- " + "\n- ".join(items)) not in (0, None): return 0
-    st["digest"] = {}; _save(st, path)
+    un = st.get("unchanged") or {}
+    extra = ("\n- UNCHANGED REPEATS counted only (#3255): " + ", ".join(f"{k} x{n}" for k, n in sorted(un.items()))) if un else ""
+    if tell(f"ALARM DIGEST ({len(items)}, #1334):\n- " + "\n- ".join(items) + extra) not in (0, None): return 0
+    st["digest"] = {}; st["unchanged"] = {}; _save(st, path)
     return len(items)
+
+# ---------- #3255: an unchanged alarm that was already answered gives no new turn ----------
+OWNER_WAIT_RE = re.compile(r"owner scripts? pending|owner worker #\d+.*stale|OWNER ORDER #?\d+.*open|no owner merge-OK|waits? (?:for|on) the owner|owner card", re.I)
+DUE_RE = re.compile(r"DUE REACHED", re.I)
+
+def unchanged_hold_h():
+    """#3255: `alarm_unchanged_hold_h` (24): the same key with the same cause is sent again only after this many hours; 0 = off (the old 180 min repeat)."""
+    return float(R.CFG.get("alarm_unchanged_hold_h", 24))
+
+def fingerprint(text):
+    """#3255: the cause of an alarm: the text with plain numbers (counts, minutes, hours) masked; #n ids, words and head shas stay, so a new cause or head differs."""
+    return re.sub(r"\s+", " ", re.sub(r"(?<![#\w])\d+(?:[.,:]\d+)*(?!\w)", "N", (text or "").lower())).strip()
+
+def owner_wait(text): return bool(OWNER_WAIT_RE.search(text or ""))
 
 def decide(st, key, now, every=None):
     """-> (send now?, count, since, new entry). n = repeats held back since the last send; a send reports n+1 and the time of the first held-back one."""
@@ -136,9 +152,26 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     st = load(path)
     counts = st.setdefault("counts", {}); counts[rule] = counts.get(rule, 0) + 1
     items = st.setdefault("items", {})
+    prev = items.get(key); fp = fingerprint(text); hold = unchanged_hold_h()
     send, count, since, e = decide(items, key, now, every)
+    reach = True
+    if prev and hold > 0 and prev.get("fp") == fp:      # the hold is for a reachable orchestrator only: the owner push fallback keeps its repeats
+        if orch_state is None: orch_state = state_of("orchestrator")
+        if health is None: health = load(R.RUNS / "control_health.json")
+        reach = orch_reachable(orch_state, health)
+    if prev and hold > 0 and reach and prev.get("fp") == fp and not DUE_RE.search(text or ""):     # #3255: same key, same cause: counted only, until it changes or the hold passes
+        if now - prev.get("last", 0) < hold * 3600:
+            e = dict(prev); e["n"] = e.get("n", 0) + 1; e.setdefault("first", now); send = False
+            u = st.setdefault("unchanged", {}); u[key] = u.get(key, 0) + 1
+    elif prev and hold > 0 and not send and prev.get("fp") != fp and rule not in INSPECTOR_ONLY: send, count, since, e = True, prev.get("n", 0) + 1, prev.get("first", now), {"last": now, "n": 0}     # a new cause passes inside the repeat window too
+    e["fp"] = fp
     items[key] = e
     if not send: _save(st, path); return "suppressed"
+    if prev and hold > 0 and reach and owner_wait(text) and prev.get("fp") == fp:     # #3255: waits on the owner: after the first line only the inspector (the owner list has it)
+        _save(st, path)
+        try: (inspector or (lambda t: R.hc("send", "inspector", t, timeout=30)[0]))(text)
+        except Exception: pass
+        return "inspector"
     suffix = f" x{count} since {hm(since)}" if count > 1 else ""
     if rule in INSPECTOR_ONLY:     # #1587: never wakes the orchestrator
         _save(st, path)
@@ -215,6 +248,11 @@ def night_line(path=None, reset=True):
     return "ALARMS (since last report): " + (" · ".join(f"{r} {n}" for r, n in sorted(c.items())) if c else "none")
 
 # ---------- #2885: how many alarms of which rule, from the watchdog log ----------
+def wakeups(lines, now, hours=12):
+    """#3255 pure: watchdog log lines -> how many alarms woke the orchestrator (outcome told or fallback) in the last `hours` h."""
+    rep = alarm_report(lines, now, hours)
+    return sum(n for d in rep.values() for o, n in d.items() if o in ("told", "fallback"))
+
 def alarm_report(lines, now, hours=48):
     """pure: watchdog log lines (`YYYY-MM-DD HH:MM:SS alarm RULE SUBJECT: OUTCOME: text`) -> {rule: {outcome: count}} for the last `hours` h."""
     out = {}

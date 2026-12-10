@@ -11,7 +11,7 @@ State .runs/mergegap.json {pr: {head, told}}. Pure parts: stalled(); tick() take
 import json, re, time
 from pathlib import Path
 
-import conflicts, tester, trust
+import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
 
@@ -155,10 +155,8 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     #862: where == "actions" (config merge_where): the merge workflow merges, this pass never merges.
     #2272: it still names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
-    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
-    if rc: return []
-    try: prs = json.loads(out)
-    except ValueError: return []
+    prs = pr_list.read(gh, FIELDS)                                                # #3274: a refused (too large) read retries on the small form
+    if prs is None: return []
     rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
     try: issue_labels = {i["number"]: {l["name"] for l in i["labels"]} for i in json.loads(out2)} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError): issue_labels = {}

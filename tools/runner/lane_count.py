@@ -111,10 +111,23 @@ def read_working(runs, now):
     if r.get("unknown") or now - r.get("at", 0) > WORKING_MAX_AGE_S: return None
     return r
 
-def running_for_governor(runs, now, fallback_n):
-    """#2614: what governor.tick / over_alarm get as `running`: the working count (reviewers and CI excluded); the old figure only when unknown."""
+def running_for_governor(runs, now, fallback_n, issues=None):
+    """#2614: what governor.tick / over_alarm get as `running`: the working count (reviewers and CI excluded).
+    #3273: when working.json is unknown / stale, count the in-progress issues (`issues` = the gh cache's open issues with label names) instead of falling to 0;
+    only with no issues either, the old figure."""
     r = read_working(runs, now)
-    return {"n": r["n"], "labels": r["labels"]} if r else {"n": fallback_n, "labels": []}
+    if r: return {"n": r["n"], "labels": r["labels"]}
+    if issues is not None:
+        nums = working(issues)
+        return {"n": len(nums), "labels": nums}
+    return {"n": fallback_n, "labels": []}
+
+RECENT_START_S = 360              # #3273: a start in the last 6 min = the lane count may lag: no STARVED alarm
+
+def recent_start(runs, now, limit_s=RECENT_START_S):
+    """#3273: True when a run started within limit_s (newest .runs/issue-<n>.lock mtime). Never raises."""
+    try: return any(now - f.stat().st_mtime < limit_s for f in Path(runs).glob("issue-*.lock"))
+    except OSError: return False
 
 def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""

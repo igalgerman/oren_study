@@ -25,8 +25,10 @@ assert len(f.told) == 1 and f.tg == [], (f.told, f.tg)
 go(f, "STUCK", "run-4", T0 + 61 * M); assert len(f.told) == 2
 # after 180 min the next one carries the count and the time of the first held-back one
 go(f, "STUCK", "run-3", T0 + 181 * M)
-assert len(f.told) == 3 and " x10 since " in f.told[-1], f.told[-1]
-go(f, "STUCK", "run-3", T0 + 400 * M); assert f.told[-1].endswith("blah"), f.told[-1]       # one repeat only: no count
+assert len(f.told) == 2, f.told       # #3255: same key, same cause: no new turn before the hold (24 h)
+go(f, "STUCK", "run-3", T0 + 25 * 60 * M)
+assert len(f.told) == 3 and " x11 since " in f.told[-1], f.told[-1]
+go(f, "STUCK", "run-3", T0 + 60 * 60 * M); assert f.told[-1].endswith("blah"), f.told[-1]       # one repeat only: no count
 
 # orchestrator down -> exactly 1 owner push (Hebrew, rule + subject only), the inspector too, nothing else; repeats suppressed
 f = Fake()
@@ -203,3 +205,49 @@ for i in range(30):
     if i == 20: W.alarm("LANES-COUNT", "lanes", "ALARM (lanes): WARN under-use: working 1, allowed 3")
 assert sum("STARVE" in t for t in told) == 1 and sum("under-use" in t for t in told) == 1 and len(told) < 30, told
 print("test_alerts: ok (#2748 keyed idle alarms)")
+
+# ---------- #3255: unchanged, already answered alarms give no new turn ----------
+def fresh(): return Path(tempfile.mkdtemp()) / "a.json"
+def raise_(f, p, rule, subj, text, now, hold=None):
+    if hold is not None: A.R.CFG["alarm_unchanged_hold_h"] = hold
+    return A.raise_alarm(rule, subj, text, False, now=now, path=p, orch_state="live", health={}, tell=f.tell, inspector=f.inspector, push=f.push, inspector_state="live")
+A.R.CFG.pop("alarm_unchanged_hold_h", None)
+# (a) same key + same cause with only numbers changing: counted, no turn; the digest carries the count
+f = Fake(); p = fresh()
+assert raise_(f, p, "STUCK", "i7", "STUCK #7: waits 10 min on CI", T0) == "told"
+for k in range(1, 20): assert raise_(f, p, "STUCK", "i7", f"STUCK #7: waits {10 + 5 * k} min on CI", T0 + k * 60 * M) == "suppressed"
+assert len(f.told) == 1, f.told
+# (d) a new cause passes at once, also inside the repeat window; a new head too
+assert raise_(f, p, "STUCK", "i7", "STUCK #7: tests red on head 3a9f12c", T0 + 4000 * M) == "told" and len(f.told) == 2
+assert raise_(f, p, "STUCK", "i7", "STUCK #7: tests red on head 9b8e77d", T0 + 4001 * M) == "told" and len(f.told) == 3
+# a Due always passes
+assert raise_(f, p, "STUCK", "i7", "STUCK #7: DUE REACHED", T0 + 4002 * M) == "told"
+assert raise_(f, p, "STUCK", "i7", "STUCK #7: DUE REACHED", T0 + 4003 * M + 200 * M) == "told"
+# after the hold even an unchanged alarm comes once again
+assert raise_(f, p, "STUCK", "i8", "STUCK #8: x", T0) == "told" and raise_(f, p, "STUCK", "i8", "STUCK #8: x", T0 + 25 * 60 * M) == "told"
+# (b) owner waits: first line normal, later (after the hold) the inspector only, never the orchestrator; a new cause passes
+f = Fake(); p = fresh()
+assert raise_(f, p, "SCRIPTS", "s", "18 owner scripts pending", T0) == "told" and len(f.told) == 1
+assert raise_(f, p, "SCRIPTS", "s", "17 owner scripts pending", T0 + 300 * M) == "suppressed"
+assert raise_(f, p, "SCRIPTS", "s", "17 owner scripts pending", T0 + 25 * 60 * M) == "inspector" and len(f.told) == 1 and len(f.ins) == 1, (f.told, f.ins)
+assert raise_(f, p, "OWNER-WORKER", "2886", "owner worker #2886 stale: tab gone", T0) == "told"
+assert raise_(f, p, "OWNER-WORKER", "2886", "owner worker #2886 stale: tab gone", T0 + 26 * 60 * M) == "inspector"
+assert raise_(f, p, "SCRIPTS", "s", "owner scripts pending: one is REFUSED by the gate", T0 + 26 * 60 * M) == "told"
+# (c) before/after on a fixture night: ~150 repeated lines, wake-ups counted from the watchdog log lines
+import random; random.seed(3)
+night = []
+for k in range(150):
+    rule, subj, txt = [("SCRIPTS", "s", "{} owner scripts pending"), ("OWNER-WORKER", "2886", "owner worker #2886 stale ({} min)"),
+                       ("LANES-COUNT", "lanes", "ALARM (lanes): over-cap {} of 3"), ("IDLE", "pr5", "PR #5 waits on an owner card for {} min"),
+                       ("STUCK", "i9", "STUCK #9: no marker for {} min")][k % 5]
+    night.append((T0 + k * 8 * M, rule, subj, txt.format(10 + k)))
+def run_night(hold):
+    f = Fake(); p = fresh(); log = []
+    for t, r, s_, x in night:
+        o = raise_(f, p, r, s_, x, t, hold=hold); log.append(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f" alarm {r} {s_}: {o}: {x}")
+    return A.wakeups(log, T0 + 150 * 8 * M + 60, hours=24)
+before, after = run_night(0), run_night(24)
+print(f"test_alerts: #3255 orchestrator wake-ups on the fixture night: before {before}, after {after}")
+assert before >= 30 and after <= 8 and after < before / 4, (before, after)
+A.R.CFG.pop("alarm_unchanged_hold_h", None)
+print("test_alerts: ok (#3255 unchanged alarms)")
