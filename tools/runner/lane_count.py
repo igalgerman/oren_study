@@ -154,10 +154,11 @@ def plan(gv, nums, extra=0):
 def state_line(nums, allowed, extra=0):
     return f"lanes: working {len(nums)} ({', '.join('#%d' % n for n in nums) or 'none'}), allowed {allowed}" + (f" (+{extra} express)" if extra else "")
 
-def factor(gv, n_ready, poller_ok):
-    """Pure: the plain limiting factor. Order: poller down, no ready work, CI gate, day limit, governor."""
+def factor(gv, n_ready, poller_ok, paused=""):
+    """Pure: the plain limiting factor. Order: poller down, no ready work, cloud starts paused (#3334: the E kind of the scoreboard), CI gate, day limit, governor."""
     if not poller_ok: return "poller down"
     if not n_ready: return "no ready work"
+    if paused: return "cloud starts paused"
     cg = (gv or {}).get("ci_gate") or {}
     if cg.get("reason") and "CI gate" in str((gv or {}).get("why")): return "CI gate: " + str(cg["reason"])      # only when the gate really lowered the lanes (ci_gate.apply writes it on every pass)
     a = (gv or {}).get("auto") or {}
@@ -201,7 +202,7 @@ def running(issues, runs, now, off_lane=None, canary_slot=False, heads=None):
     """#3136: THE running count (sorted issue numbers) for the lane line (tick) and the LANES STARVED alarm (watchdog.live_idle_full): one definition, one input."""
     return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n))
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None):
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None):
     """The minute step. ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
@@ -222,7 +223,9 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         except Exception: rsp = None
         rd = ready(issues, rsp)
         ex = express_extra(issues, nums, express_limit)
-        why = factor(gv, rd, True)
+        try: pz = paused() if paused else ""
+        except Exception: pz = ""
+        why = factor(gv, rd, True, pz)
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl)
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
