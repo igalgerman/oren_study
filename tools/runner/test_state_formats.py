@@ -153,6 +153,7 @@ STATE_FILES = {
     "mission.json": call("mission", "load_state"),
     "goals.json": call("goal", "load_state"),
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
+    "mergegap_prs.json": lambda: m("journal_events").prs_lines(RUNS, NOW),      # #3448
     "red_stale.json": lambda: m("red_stale")._load(RUNS / "red_stale.json"),
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
     "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
