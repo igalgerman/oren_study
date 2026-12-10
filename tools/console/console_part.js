@@ -1,5 +1,6 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
-   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
+   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door.
+   #866 exception, on purpose: /api/console/pc-watch takes the READ key and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
@@ -243,21 +244,21 @@ async function conPushAll(env,origin){
 /* #866 the silent-PC alarm, run from OUTSIDE the PC. The PC pushes its state here at least every 10 min while it works (console_mirror, EVERY_S), so the newest `console_state.at` is its beat.
    ONE pure function (tested alone with a fake clock): now, last push (ms or null), the newest pc-watch notice {kind:'silent'|'back', at} or null, the limit (ms) -> 'send' | 'back' | 'no'.
    No state of its own: an episode = a 'silent' notice with no later 'back'. No repeat inside an episode; a PC that restarted and pushes nothing (nobody signed in) is the same as any silence. */
-function conPcSilence(now,last,ev,min){
+function conPcSilence(now,last,ev,limitMs){
  if(last==null)return 'no';
  if(ev&&ev.kind==='silent')return last>ev.at?'back':'no';
- return now-last>=min?'send':'no';}
+ return now-last>=limitMs?'send':'no';}
 /* end conPcSilence */
 const CON_PC_SILENT_MS=30*6e4;
 /* the tick: any clock outside the PC may call it (GET or POST, the read key). The notice row is the episode record AND what the console page lists; it is inserted only if no other
    pc-watch row appeared since this call read the table, so two callers at once give ONE notice (and one push). */
 async function conPcWatch(env,u){
- const last=await env.DB.prepare("SELECT MAX(at) AS at FROM console_state").first(),lastAt=last&&last.at!=null?Number(last.at):null,now=Date.now();
+ const last=await env.DB.prepare('SELECT MAX(at) AS at,(SELECT repo FROM console_state ORDER BY at DESC LIMIT 1) AS repo FROM console_state').first(),lastAt=last&&last.at!=null?Number(last.at):null,now=Date.now();
  const row=await env.DB.prepare("SELECT id,project,at,repo FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back') ORDER BY id DESC LIMIT 1").first();
  const act=conPcSilence(now,lastAt,row?{kind:row.project==='pcwatch-silent'?'silent':'back',at:row.at}:null,CON_PC_SILENT_MS);
  const age=lastAt==null?null:Math.max(0,Math.floor((now-lastAt)/6e4));
  if(act==='no')return J({action:'no',age_min:age});
- const repo=((await env.DB.prepare('SELECT repo FROM console_state ORDER BY at DESC LIMIT 1').first())||{}).repo||'unknown/unknown';
+ const repo=(last&&last.repo)||'unknown/unknown';
  const text=act==='send'?'המחשב לא שלח כלום כבר 30 דקות — ייתכן שהוא כבוי או שאף אחד לא מחובר אליו':'המחשב חזר ושולח';
  const r=await env.DB.prepare("INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,NULL WHERE (SELECT COALESCE(MAX(id),0) FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back'))=?").bind(repo,act==='send'?'pcwatch-silent':'pcwatch-back',now,text,row?row.id:0).run();
  if(!r||!r.meta||!r.meta.changes)return J({action:'no',age_min:age,raced:true});

@@ -38,8 +38,10 @@ The PC pushes its state to the owner console (D1 `console_state`) at least every
 - `no`: fresh beat, no push ever seen yet, or already told. Never an owner question (#899); it only tells him.
 It does not care WHY the PC is silent: off, asleep, restarted and nobody signed in (9 Dec 2026: a Windows Update restart at 01:29, nobody signed in until 13:16), or a dead watchdog.
 The decision is `conPcSilence` in `tools/console/console_part.js` (one pure function, fake clock in `tools/console/tests/api.test.js`); the episode record is the notice row itself, no new table, no new service.
-Any clock outside the PC can call it; a cloud scheduled task calls it as one step (`curl -s -X POST -H "x-console-key: $CONSOLE_READ_KEY" https://oren-game.pages.dev/api/console/pc-watch`, the key is a network secret of the cloud environment, never printed).
-The AI observer run above does this as its first step; the worst delay between the 30 min silence and the notice is then one observer period.
+Any clock outside the PC can call it. A cloud scheduled task calls it as one step with NO key header: the key is a network secret of the cloud environment (host `oren-game.pages.dev`, header `x-console-key`, value = the console READ key; same way as the log key, docs/agents/remote.md) and the proxy adds it. It is never an environment variable.
+`curl -s -o /dev/null -w '%{http_code}' -X POST https://oren-game.pages.dev/api/console/pc-watch` prints 200 = checked (the notice, if any, went out by itself), 403 = no key yet: skip silently, post nothing, ask nothing (the owner to-do card is the reminder). Any other code: skip, one line in the run's own notes.
+The AI observer run above does this as its first step; the worst delay between the 30 min silence and the notice is then one observer period (3 h today, `ai_observer_period_h`). A scheduled task cannot run more often than hourly, so 30 min is not reachable with the clocks that exist (#2482 retired the GitHub cron); an hourly task of its own costs paid usage = an owner money item, not decided here.
+Test: `tools/console/tests/api.test.js` ('pc-watch'); the push line the phone shows for it is the neutral console line of `oren2/cf/public/sw.js` (a neutral line, no word about a question), the notice says what happened.
 
 ## Play log (#715, #1567)
 Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
@@ -48,10 +50,11 @@ Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a net
 
 ## AI observer
 You are the AI OBSERVER of the Oren study automatic flow: a read-only auditor. Change NOTHING except the one comment below.
+Exception (#866): the one pc-watch POST of the first step below is allowed; it is the only other write.
 Rules: FLOW.md, ORCHESTRATOR.md, docs/agents/triage-labels.md. Labels: `ready-for-human` = the owner must answer;
 `blocked` + `needs-orchestrator` = the orchestrator handles it; `in-progress` = a lane runs it; `later` = held only when the owner asks (#652).
 Play log (optional): the same "Play log" section applies; one aggregate line at most, never the key.
-First (#866, section 'PC silence alarm'): if `CONSOLE_READ_KEY` is set, run the one `curl` of that section; it tells the owner by itself, post nothing about it. No key = skip.
+First (#866, section 'PC silence alarm'): run the one `curl` of that section (no key header; 403 = skip silently). This one POST is the ONLY write you may make besides the comment below: it tells the owner by itself, post nothing about it.
 Check, with a few REST calls only:
 1. Open issues (`gh api 'repos/igalgerman/oren_study/issues?state=open&per_page=100'`): labels that contradict each other or
    the `Blocked by: #n` lines; in-progress with no runner comment for hours; an owner-lane issue an agent could do.

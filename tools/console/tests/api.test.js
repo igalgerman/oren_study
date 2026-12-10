@@ -690,6 +690,12 @@ const path = require('path');
       ok('pc-watch pure: inside one episode there is no repeat (5 min, 3 h, 24 h later)', [5 * MIN, 180 * MIN, 1440 * MIN].every(d => PW(T + d, T - 31 * MIN, sil, M30) === 'no'));
       ok('pc-watch pure: the PC pushes again after the notice -> ONE back', PW(T + 50 * MIN, T + 49 * MIN, sil, M30) === 'back');
       ok('pc-watch pure: after back, fresh pushes -> nothing; silent again 30 min later -> a new send', PW(T + 60 * MIN, T + 59 * MIN, { kind: 'back', at: T + 50 * MIN }, M30) === 'no' && PW(T + 120 * MIN, T + 89 * MIN, { kind: 'back', at: T + 50 * MIN }, M30) === 'send'); }
+    // #866 the push has no text, so the phone shows the service worker's fallback: for 'PC silent' / 'PC back' it must NOT say a question waits
+    { const vm = require('vm'), ev = {}, shown = [];
+      const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async () => {} }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
+      vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
+      let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
+      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
     { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
@@ -712,7 +718,12 @@ const path = require('path');
       ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('read-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
       sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
       const race = await Promise.all([wd('read-k'), wd('read-k')]);
-      ok('pc-watch api: two callers at once still give ONE notice', notes().length === 1, String(notes().length));
+      const rj = await Promise.all(race.map(x => x.json()));
+      ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
+      // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
+      { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
+        const rr = await (await wd('read-k', { ...penv, DB: sdb })).json();
+        ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
       ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
       sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
       ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('read-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
