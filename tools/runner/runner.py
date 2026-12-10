@@ -1855,10 +1855,20 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
+    chosen = cap_hold(chosen, len(busy), local_lanes + remote_lanes, tester)      # #3422: tester-wait, fast-path and canary starts take no slot, but a full cap still holds them (P0 / main-red excepted)
     free = [c for c in chosen if (tester and tester(c["number"])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
     rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
     return [(c, "remote") for c in free] + rest
+
+def cap_hold(chosen, busy_n, cap, tester=None):
+    """Pure (#3422): the bypass starts (tester wait, fast path) hold no lane, so the governor cap never slowed them (21 cloud starts in 3 h at cap 1).
+    With the lanes full (busy_n >= cap) they wait like normal work; only P0 / main-red and an owner-now task (the owner asked for it) go past.
+    The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one)."""
+    if busy_n < max(cap, 1): return chosen      # the owner floor (rule 1516): at least 1 lane
+    byp = lambda c: (tester and tester(c["number"])) or fast_ok(c.get("labels", []))
+    free_ok = lambda c: {"P0", "main-red", fast_path.NOW} & set(c.get("labels", [])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))
+    return [c for c in chosen if not byp(c) or free_ok(c)]
 
 def lane_issues(issues):
     """#910: the issues that count as lanes (governor busy count, lane assignment): with a canary slot the running canary is outside them."""
