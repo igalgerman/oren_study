@@ -91,7 +91,7 @@ print("ok auto_resume cap 2")
 pj = {"number": 251, "mergeable": "CONFLICTING", "headRefOid": "abc",
       "commits": [{"committedDate": "2026-11-26T10:00:00Z"}, {"committedDate": "2026-11-26T11:00:00Z"}],
       "comments": [{"body": "VERDICT: PASS", "createdAt": "2026-11-26T12:00:00Z"}]}
-assert r.pr_resume_info(pj) == {"pr": 251, "mergeable": "CONFLICTING", "verdict": "VERDICT: PASS", "sha": "abc", "review": "VERDICT: PASS", "test": ""}
+assert r.pr_resume_info(pj) == {"pr": 251, "mergeable": "CONFLICTING", "verdict": "VERDICT: PASS", "sha": "abc", "review": "VERDICT: PASS", "test": "", "ci_red": []}
 print("ok pr_resume_info")
 
 # #618: the tester's result for the head counts in the resume: TEST: FAIL after a PASS -> fix with the repro, never merge
