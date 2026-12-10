@@ -18,8 +18,7 @@ assert first.startswith(M.PREFIX) and "PASS" in first and M.OK in first and M.LA
 assert f"merge-ok PR #7 head {H1}" in q and "https://github.com/o/r/pull/7" in q
 assert M.is_merge_ok(q) and not M.is_merge_ok("PR #7 waits for your merge")
 assert QW.headline({"text": q})[1] == [M.OK, M.LATER], QW.headline({"text": q})        # two buttons on the card
-assert QW.is_merge_ok({"text": q}) and OQ.hebrew_of(q) is None                           # no page / push / translation
-assert QW.plan([{"key": "k1", "text": q, "source": "#5", "window": "#5"}], [], {}, 0)[0] == []   # card only: no page, no push window
+assert QW.is_merge_ok({"text": q}) and OQ.hebrew_of(q) is None                           # no translation
 
 # ---- the gate: answer records vs heads ----
 def qcomment(pr, head, issues=(5,)):
@@ -124,13 +123,11 @@ import review_log as RL
 R.REVIEW_OK = R._review_ok; RL.record(7, H1, "opus", "medium", "review", "pass", R.RUNS)       # real log: Opus PASS on H1; the runner's main sync makes H2
 assert "Opus medium+" in block("closed", head=H2, sha=H2); RL.carry(7, H1, H2, R.RUNS); assert block("closed", head=H2, sha=H2) == "", "main-only sync keeps the review"
 R.REVIEW_OK = lambda *a, **k: True; assert block("closed") == ""; PR["labels"] = [{"name": "no-automerge"}]
-# #1301: the refusal for the Tier R label says where the owner answers (card, or the PC page while the console is unavailable); other refusals stay as they are
-msg = block("closed"); assert "console card" in msg and "PC question page" in msg and msg.startswith("PR has label no-automerge"), msg
+# #875: the refusal for the Tier R label says where the owner answers (card, or the inspector chat while the console is down; no PC page any more); other refusals stay as they are
+msg = block("closed"); assert "console card" in msg and "chat with the inspector" in msg and "PC question page" not in msg and msg.startswith("PR has label no-automerge"), msg
 PR["labels"] = [{"name": "blocked"}]; assert "question" not in block("closed"); PR["labels"] = [{"name": "no-automerge"}]
-# #1301: console_down (pure): the three cases, and nothing else
-assert M.console_down(False, True, True, 0, 10) and M.console_down(True, False, True, 0, 10), "no conf file / answers off"
-assert M.console_down(True, True, False, 0, M.CARD_WAIT_S - 1) == "" and M.console_down(True, True, False, 0, M.CARD_WAIT_S), "30 min not on the card"
-assert M.console_down(True, True, True, 0, 10 ** 6) == "" and M.console_down(True, True, False, None, 10 ** 6) == "", "on the card / age unknown = available"
+# #875: the page fallback of #1301 is gone: no console_down rule, no page wait
+assert not hasattr(M, "console_down") and not hasattr(M, "CARD_WAIT_S"), "no 'console down -> PC page' rule any more"
 # the gate is read for the reviewed head: the real gate_state with the real gate
 heads = []
 R.MERGE_OK = lambda pr, head, issues: heads.append(head) or "open"

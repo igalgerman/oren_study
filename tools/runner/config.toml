@@ -84,7 +84,7 @@ cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
 ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
-ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
+ai_observer_where = "cloud"     # #289: "cloud" = a cloud scheduled task (every ai_observer_period_h) posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)

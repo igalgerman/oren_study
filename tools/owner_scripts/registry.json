@@ -353,10 +353,11 @@
   {
    "id": "3303",
    "file": "3303_ask_page_off.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-10T08:00:00Z"
+   "added": "2026-12-10T08:00:00Z",
+   "retired": "#875: the PC question page is deleted, nothing to switch off"
   }
  ]
 }

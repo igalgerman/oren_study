@@ -42,7 +42,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 
 ## Dispatching (owner 28 Nov, #953; amended #1096)
 - Code, PRs and runner work for any session go through you, and so does every task from the inbox or any sender other than the inspector. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor makes no PRs.
-- Exception (#1096): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor and gives you a one-line FYI to the orchestrator. You do not re-route them; the executor still reports to you.
+- Exception: the inspector sends non-code tasks straight to the executor with no copy to you; the executor answers the inspector. You do not re-route them. Rule: FLOW.md, **Task and report rule**.
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.

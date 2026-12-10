@@ -169,12 +169,18 @@ assert sent == ["✓ אחד"], sent
 assert fk.rows[a["key"]]["status"] == "done" and fk.rows[a["key"]]["done_by"] == "check"
 assert fk.rows[b["key"]]["status"] == "open" and fk.rows[c3["key"]]["status"] == "open"          # error / owner-confirm items stay open
 assert T.tick(now=NOW + 60, send=sent.append, ctx=ctx(G), c=C) is False and sent == ["✓ אחד"]     # not again
+# #875: the retired check "ask-page-off" passes at once: a card still open from #3303 closes with NO '✓' notice, and the seed no longer makes it
+rt = T.build("infra", "o/i", 3303, "לכבות את דף השאלות", "x", "ask-page-off"); T.push(C, rt); sent.clear()
+assert T.run_check("ask-page-off", "o/i", ctx(G)) is True
+T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C)
+assert fk.rows[rt["key"]]["status"] == "done" and fk.rows[rt["key"]]["done_by"] == "retired" and not [x for x in sent if "✓" in x], (fk.rows[rt["key"]], sent)
+assert "ask-page-off" not in REAL_SEED.read_text(encoding="utf-8"), "the seed no longer makes the card"
 # a new item after the first pass raises ONE count ping
 T.push(C, T.build("data", "o/d", 4, "ארבע", "", "")); sent.clear()
-T.tick(now=NOW + 120, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
+T.tick(now=NOW + 180, send=sent.append, ctx=ctx(G), c=C); assert sent == ["➕ מחכה לך (3)"], sent
 # a tapped item whose check still fails says what is missing
 fk.rows[b["key"]]["tap_at"] = NOW * 1000; sent.clear()
-T.tick(now=NOW + 180, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
+T.tick(now=NOW + 240, send=sent.append, ctx=ctx({"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": []})}), c=C)
 assert fk.rows[b["key"]].get("missing") and fk.rows[b["key"]]["status"] == "open"
 
 # ---- #2116: the tick seeds by itself: a new slug in the seed file appears, once, never again, with ONE ping ----

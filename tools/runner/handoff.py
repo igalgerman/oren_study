@@ -261,13 +261,10 @@ def refresh_line(events, now):
 
 
 def over_alarm(role, text, tell, log):
-    """#3350: a session stays over the limit / unreadable: ONE line to the agent channel (orchestrator/inspector, watchdog red()); the OWNER is not notified (owner rule 3311).
-    tell(text) -> truthy when sent; a failed send is logged."""
-    msg = f"CONTEXT-OVER {role}: NEEDS-ATTENTION: {text}"
-    try: sent = tell(msg)
-    except Exception: sent = 0
-    log(f"handoff: CONTEXT-OVER {role} agent notice " + ("sent" if sent else "NOT sent"))
-    return sent
+    """#3374: a session stays over the limit / unreadable: ONE line in the handoff log, nobody is told (the alarm CONTEXT-OVER had no recorded action in 7 days; the
+    handoff / restart acts on its own, #3350). `tell` is kept for the caller's signature and never called. -> 0."""
+    log(f"handoff: CONTEXT-OVER {role} (not sent, #3374): {text}")
+    return 0
 
 HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
 

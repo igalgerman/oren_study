@@ -517,19 +517,6 @@
   "kind": "step"
  },
  {
-  "slug": "ask-page-off",
-  "project": "infra",
-  "issue": 3303,
-  "title_he": "לכבות את דף השאלות במחשב (חלונות הדפדפן שנפתחים לבד)",
-  "steps_he": [
-   "להריץ במחשב, מתיקיית הפרויקט: python3 tools/owner_scripts/3303_ask_page_off.py --check ואז בלי --check",
-   "השאלות ממשיכות לבוא בקונסולה ובצ'אט; לביטול: אותה פקודה עם --restore",
-   "בדיקה: הכרטיס נסגר לבד כשההגדרה ask_page = false נמצאת ב-config.local.toml"
-  ],
-  "check": "ask-page-off",
-  "kind": "step"
- },
- {
   "slug": "claude-md-owner-merge-3295",
   "project": "infra",
   "issue": 3295,

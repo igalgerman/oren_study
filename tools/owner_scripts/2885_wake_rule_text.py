@@ -36,9 +36,12 @@ ORCH_OLD = "straight to the executor and gives you a one-line FYI to the orchest
 ORCH_NEW = "straight to the executor and sends you no FYI unless it needs an action from you (#1513, #2885)."
 EXEC_OLD = "directly, with a one-line FYI to the orchestrator;"
 EXEC_NEW = "directly, with no FYI to the orchestrator unless it needs an action from it (#1513, #2885);"
-# (file, old, new, marker that says it is already done)
+# #3343 put the same rule (no FYI, link to FLOW.md 'Task and report rule') into ORCHESTRATOR.md and EXECUTOR.md: that wording counts as done.
+RULE_3343 = "FLOW.md, **Task and report rule**"
+# (file, old, new[, other text that says it is already done])
 EDITS = (("FLOW.md", FLOW_OLD1, FLOW_NEW1), ("FLOW.md", FLOW_OLD2, FLOW_NEW2), ("FLOW.md", FLOW_OLD3, FLOW_NEW3),
-         ("FLOW.md", FLOW_ANCHOR, WAKE_SECTION + FLOW_ANCHOR), ("ORCHESTRATOR.md", ORCH_OLD, ORCH_NEW), ("docs/roles/EXECUTOR.md", EXEC_OLD, EXEC_NEW))
+         ("FLOW.md", FLOW_ANCHOR, WAKE_SECTION + FLOW_ANCHOR), ("ORCHESTRATOR.md", ORCH_OLD, ORCH_NEW, RULE_3343),
+         ("docs/roles/EXECUTOR.md", EXEC_OLD, EXEC_NEW, RULE_3343))
 
 def _home():
     """The private folder of tools/playlog.py (its HOME; outside the repo): the backups go there."""
@@ -49,13 +52,13 @@ def _home():
 def main(check=False, root=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     root = Path(root or Path(__file__).resolve().parents[2]); texts, todo = {}, []
-    for name, old, new in EDITS:
+    for name, old, new, *done in EDITS:
         f = root / name
         if name not in texts:
             try: texts[name] = f.read_text(encoding="utf-8")
             except OSError: print(f"{f} not found. Nothing changed."); return 1
         cur = texts[name]
-        if new in cur: continue
+        if new in cur or any(d in cur for d in done): continue
         if cur.count(old) != 1: print(f"{name}: the old wording ({old[:40]!r}...) was not found exactly once. Nothing changed."); return 1
         texts[name] = cur.replace(old, new); todo.append(name)
     if not todo: print("Already done. Nothing changed."); return 0
