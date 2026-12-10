@@ -5,8 +5,8 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   const b = await chromium.launch(); const errs = [], broken = [], res = [];
   const step = (name, cond, info) => { if (!cond) broken.push(name + (info ? ' (' + info + ')' : '')); };
   const ctx = await b.newContext(L.VIEWPORT);
-  // storage is cleared only on the very first load of this tab, so the refresh keeps what the walk saved
-  await ctx.addInitScript(() => { try { if (!sessionStorage.getItem('__q6')) { localStorage.clear(); sessionStorage.setItem('__q6', '1'); } } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  // a new browser context starts with empty storage: nothing is cleared by a script, so the refresh cannot wipe the walk's save
+  await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
   await p.goto(L.URL); await L.noCoach(p);
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noTrio = 1; O.save.gems = 0; O.persist(); });
@@ -15,7 +15,7 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   // step 1: finish a quest -> it pays its bonus
   const q1 = 'think-maze'; await fin(q1); const g1 = await gems();
   step('1 finish a quest: the bonus is paid', g1 > 0, 'gems ' + g1);
-  // step 2 (A2): the subject of that quest offers 2-3 topics; pick the next quest from them
+  // step 2 (A2): the subject of that quest offers 1-3 topics; pick the next quest from them
   const next = await p.evaluate(q => { const T = window.TAL, gr = T.GROUPS.find(g => g.ids.includes(T.ACT[q].b.id)); const tp = gr ? T.topicsFor(gr) : [];
     const acts = tp.map(bd => Object.keys(T.ACT).filter(id => T.ACT[id].b.id === bd.id && id !== q)).filter(a => a.length);
     return { n: tp.length, pick: acts.length ? acts[0][0] : null }; }, q1);
@@ -24,7 +24,7 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   const q2 = next.pick || 'think-mem'; await fin(q2); const g2 = await gems();
   step('2 the next quest is new and pays (no grinding on the first)', g2 > g1, g1 + ' -> ' + g2);
   await fin(q1); step('3 progress: repeating a finished quest the same day pays nothing', (await gems()) === g2);
-  // step 3 (C2): use the reward in the build: a block spends gems, tapping it gives the exact gems back
+  // step 4 (C2): use the reward in the build: a block spends gems, tapping it gives the exact gems back
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.kingdom(); }); await sleep(300);
   const placed = await p.evaluate(() => { const cells = [...document.querySelectorAll('#sKing .bwc')], had = new Set(cells.filter(e => e.dataset.b).map(e => e.dataset.x + ',' + e.dataset.y));
     const c = cells.find(e => !e.dataset.b); if (!c) return { key: null }; c.click();
@@ -32,7 +32,9 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   step('4 use the reward: a placed block spends gems', !!placed.key && placed.g < g2, JSON.stringify(placed));
   const spent = placed.g, blocks = await p.evaluate(() => document.querySelectorAll('#sKing .bwc[data-b]').length);
   // refresh: the real page reload keeps the save
-  await p.evaluate(() => window.OREN.persist()); await sleep(300);
+  // the save must be in storage before the reload (read the key directly), so a test fault cannot pass for a game bug
+  let stored = false; for (let k = 0; k < 100 && !stored; k++) { stored = await p.evaluate(g => { window.OREN.persist(); try { return (JSON.parse(localStorage.getItem('oren4-v1') || '{}').gems | 0) === g; } catch (e) { return false; } }, spent); if (!stored) await sleep(100); }
+  step('5 before the refresh: the save in storage holds the gems', stored, 'oren4-v1 gems differ from ' + spent);
   const before = await p.evaluate(() => ({ g: window.OREN.save.gems | 0, bd: JSON.stringify((window.OREN.save.bd || {}).ids || []), tl: Object.keys(window.TAL.S().tl || {}).sort().join() }));
   await p.reload(); await L.noCoach(p);
   for (let k = 0; k < 100; k++) { if (await p.evaluate(() => !!(window.OREN && window.TAL && window.TAL.S && window.TAL.S().tl)).catch(() => false)) break; await sleep(100); }
