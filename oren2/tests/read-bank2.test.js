@@ -240,6 +240,11 @@ async function browser() {
       ok(after.dn === 1 && after.up === 0, '#3186 rung ' + r + ': a first-try miss is counted');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
     }
+    /* #3197 the detective in the page: a wrong guess shows the next clue, a right one finishes the question */
+    { await p.evaluate(() => { window.TAL.ACT['read-detective'].run(() => { }); }); await sleep(250);
+      const g = await p.evaluate(() => { const q = window.__quiz, w = q.wrap; const n0 = w.querySelectorAll('.tqc .sent').length; const c = w.querySelector('.chs'); c.children[(q.ans + 1) % 3].click(); return { n0, n1: w.querySelectorAll('.tqc .sent').length, n3: w.querySelectorAll('.chs button').length }; });
+      ok(g.n0 === 1 && g.n1 === 2 && g.n3 === 3, '#3197 detective: one clue at first, a wrong guess adds the second (' + g.n0 + '->' + g.n1 + ')');
+      await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); }
     /* #3186 fix: at rung 3 the picture answers ('@dog') are pictures, never the raw '@' text */
     { let raw = [], pics = 0;
       for (let k = 0; k < 12; k++) {
@@ -387,6 +392,31 @@ async function browser() {
   const d = L.item(0, 7, 3, () => 0.3);
   ok(L.item(1, 7, 3, () => 0.3).opts.every(o => /[א-ת]/.test(o)), '#3186 word rung options are written words');
   ok(d.opts.indexOf(d.opts[d.ans]) === d.ans, '#3186 decode answer index points at an option');
+}
+/* ---- #3197 D4 the reading detective: sentence clues, a wrong guess shows the next clue; synthetic fixtures only ---- */
+{
+  const Dt = R.detective;
+  ok(Dt && Dt.cases.length >= 4, '#3197 the detective has cases');
+  for (const c of Dt.cases) {
+    chk(c.clues.length === 3 && c.opts.length === 3 && c.ans >= 0 && c.ans < 3, 'case shape ' + c.id);
+    chk(c.clues.every(x => NIK.test(x.t) && x.p && !NIK.test(x.p)), 'clues have nikud and a plain copy ' + c.id);
+    chk(c.clues.every(x => x.out.every(i => i !== c.ans)), 'a clue never rules out the answer ' + c.id);
+    const gone = new Set(c.clues.flatMap(x => x.out));
+    chk(gone.size === 2 && !gone.has(c.ans), 'after the last clue only the answer is left ' + c.id);
+    chk(c.clues.slice(0, 1).every(x => new Set(x.out).size < 2), 'the first clue alone does not solve it ' + c.id);
+  }
+  flush('#3197 clue fixtures lead to the right answer');
+  const c0 = Dt.cases[0];
+  const it = Dt.item(Dt.cases.indexOf(c0));
+  ok(it.pr.includes(c0.clues[0].t) && !it.pr.includes(c0.clues[1].t), '#3197 only the first clue shows at the start');
+  ok(it.opts[it.ans] === '@' + c0.opts[c0.ans], '#3197 the answer option is the right picture');
+  ok(Dt.clueAfter(it, 0) === c0.clues[0].t && Dt.clueAfter(it, 1) === c0.clues[1].t && Dt.clueAfter(it, 2) === c0.clues[2].t, '#3197 each wrong guess shows the next clue');
+  ok(Dt.clueAfter(it, 9) === c0.clues[2].t, '#3197 after the last clue it stays on the last');
+  ok(it.say === R.UI.detQ && it.key === 'dt:' + c0.id, '#3197 only the question is said by itself');
+  for (let k = 0; k < 30; k++) { const x = Dt.item(); chk(x.opts.length === 3 && x.opts[x.ans][0] === '@', 'random item shape'); }
+  flush('#3197 random items');
+  const src = fs.readFileSync(path.join(ROOT, 'read-bank2.js'), 'utf8');
+  ok(/read-detective/.test(src), '#3197 the detective is a library card');
 }
 (async () => {
   if (!process.env.NOBROWSER) await browser();
