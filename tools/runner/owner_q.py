@@ -7,7 +7,7 @@ Usage:
                                                                 # #3399: --keep = money|secret|privacy|delete|account-click|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
-  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>"   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
+  python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind>   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
   python tools/runner/owner_q.py open                           # open questions: key, window, text, url
   python tools/runner/owner_q.py answered <KEY> "<answer>"       # mark answered (after relaying the answer)
   python tools/runner/owner_q.py replace <KEY> "<question>"      # #2589: retire an open card (ANSWERED record) and post a new one for its window, same gates
@@ -631,7 +631,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep=""):
 def _note_why(key, question, gates, why, keep):
     """#3399: remember the card's fields in the private state: given why/keep, plus the tasks behind its gate, plus (merge card) why / why-you read from its own text."""
     import owner_why as OW
-    blocks = OW.blocks_of(gates, _issue_title) if gates else {}
+    blocks = (meta_of(key).get("blocks") or OW.blocks_of(gates, _issue_title)) if gates else {}      # a repeat post reads no GitHub again
     mw, my = OW.merge_fields(question)
     meta = OW.make(mw or why, "merge-system" if mw else keep, my, blocks) if (mw or why or keep) else OW.make(blocks=blocks)
     if meta: _set_meta(key, meta)

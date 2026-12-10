@@ -1,7 +1,7 @@
 """#3399 every owner question says WHY it is asked and WHY IT NEEDS THE OWNER (the 'Owner load' rule of CLAUDE.md in code).
 Fields of a card (all Hebrew, shown right to left): why (one or two sentences), keep (the KEEP kind that makes it his), why_you (the rule that sent it to him), blocks (the count and
 titles of the tasks behind its gate). They live in the PRIVATE owner_q state (never in the public pinned issue), go to the console side table `question_why` and into board.json, scrubbed.
-A card or to-do that has none shows NO_REASON; nothing is invented. Pure functions + two small state helpers (owner_q state key `why`)."""
+A card or to-do that has none shows NO_REASON; nothing is invented. Pure functions only; the state helpers (meta_of, _set_meta, owner_q state key `why`) live in owner_q.py."""
 import re
 
 KEEP = {                                                  # the KEEP kinds of CLAUDE.md 'Owner load' -> the plain Hebrew reason shown on the card
@@ -34,13 +34,18 @@ MERGE_WHY_RE = re.compile(r"בדיקה עצמאית: (.*?)\. בדיקות אוט
 MERGE_YOU_RE = re.compile(r"אצלך כי: (.*?)\. 1\)", re.S)
 MERGE_YOU_DEFAULT = "קובץ של מנגנון המיזוג או תהליכי העבודה"      # the same plain sentence as merge_ok.card_reason when its rule is unreadable
 
+def verdict_he(v):
+    """Pure: the reviewer's verdict word in Hebrew (PASS = עברה, PASS-NOTES = עברה עם הערות); any other text stays as written."""
+    v = plain(re.sub(r"^VERDICT:\s*", "", v or ""), 120)
+    return "עברה עם הערות" if v.upper().startswith("PASS-NOTES") else "עברה" if v.upper() == "PASS" else v
+
 def merge_fields(text):
     """Pure: the why and why-you of a merge card, read from its own text: why = the review result and the test state, why_you = the rule that sent it to him
     (owner_cards.reason in Hebrew, the 'אצלך כי' part of the card). Not a merge card -> ('', '')."""
     import merge_ok
     if not merge_ok.is_merge_ok(text): return "", ""
     w, y = MERGE_WHY_RE.search(text or ""), MERGE_YOU_RE.search(text or "")
-    why = f"הבדיקה העצמאית: {plain(w[1], 120)}; הבדיקות האוטומטיות: {plain(w[2], 40)}" if w else ""
+    why = f"הבדיקה העצמאית: {verdict_he(w[1])}; הבדיקות האוטומטיות: {plain(w[2], 40)}" if w else ""
     return why, plain(y[1], 160) if y else MERGE_YOU_DEFAULT
 
 def blocks_of(gates, title_of=None):
@@ -67,7 +72,7 @@ def lines_he(meta):
     if m.get("why"): out.append(f"{WHY_LABEL}: {m['why']}")
     if m.get("why_you"): out.append(f"{YOU_LABEL}: {m['why_you']}")
     b = m.get("blocks") or {}
-    if b.get("n"): out.append(f"{BLOCKS_LABEL}: {b['n']} משימות" + (": " + "; ".join(b.get("titles") or []) if b.get("titles") else ""))
+    if b.get("n"): out.append(f"{BLOCKS_LABEL}: " + ("משימה אחת" if b["n"] == 1 else f"{b['n']} משימות") + (": " + "; ".join(b.get("titles") or []) if b.get("titles") else ""))
     return out or [NO_REASON]
 
 def scrubbed(meta):

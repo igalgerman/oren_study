@@ -69,14 +69,14 @@ assert oq["why"] == "המפתח עולה כסף" and oq["keep"] == "money" and o
 
 # ---- 2) a merge card gets both by itself ----
 H = "c" * 40
-mc = M.question(11, H, "Gate rule", "VERDICT: PASS", "o/r", "קובץ של מנגנון המיזוג או תהליכי העבודה")
+mc = M.question(11, H, "Gate rule", "VERDICT: PASS", "o/r", "קובץ סודות של המערכת")
 why, you = OW.merge_fields(mc)
-assert "PASS" in why and "עברו" in why and you == "קובץ של מנגנון המיזוג או תהליכי העבודה", (why, you)
+assert "עברה" in why and "PASS" not in why and "עברו" in why and you == "קובץ סודות של המערכת", (why, you)        # read from the card, not the default
 assert OW.merge_fields("שאלה רגילה? 1) כן 2) לא") == ("", ""), "a plain question gets nothing by itself"
 assert OW.merge_fields(M.question(12, H, "t", "VERDICT: PASS", "o/r"))[1] == OW.MERGE_YOU_DEFAULT, "an unreadable rule gets the plain default, never an empty line"
 OQ.post("review-11", mc, gates=[64])
 mk = OQ.meta_of(OQ.key_of("review-11", mc))
-assert "PASS" in mk["why"] and mk["why_you"] == "קובץ של מנגנון המיזוג או תהליכי העבודה" and mk["keep"] == "merge-system" and mk["blocks"]["n"] == 1, mk
+assert "עברה" in mk["why"] and mk["why_you"] == "קובץ סודות של המערכת" and mk["keep"] == "merge-system" and mk["blocks"]["n"] == 1, mk
 
 # ---- 4) the console payload and board.json: scrubbed, private ----
 pl = CM.question_payload({"key": key, "text": Q, "gates": [64, 65], **{k: oq[k] for k in ("why", "keep", "why_you", "blocks")}}, "infra", "o/r")
@@ -95,7 +95,7 @@ it = T.build("infra", "o/r", 7, "לאשר את המפתח", ["שלב"], why="כ�
 assert it["why"] == {"why": "כי צריך מפתח", "why_you": "סוד שרק אצלו"}, it
 assert "why" not in T.build("infra", "o/r", 7, "ישן", ["שלב"]), "an old to-do has no fields"
 assert OW.lines_he({}) == [OW.NO_REASON] == ["אין סיבה רשומה"] and OW.lines_he(None) == ["אין סיבה רשומה"]
-ls = OW.lines_he(oq); assert ls[0].startswith("למה: ") and ls[1].startswith("למה אצלך: ") and ls[2].startswith("חוסם: 2 משימות") and "#64 Fix the build" in ls[2], ls
+ls = OW.lines_he(oq); assert ls[0].startswith("למה: ") and ls[1].startswith("למה אצלך: ") and ls[2].startswith("חוסם: 2 משימות") and OW.lines_he({"blocks": {"n": 1}})[0] == "חוסם: משימה אחת" and "#64 Fix the build" in ls[2], ls
 
 # ---- 6) every recorded answer: one owner_answer journal event, key and channel only ----
 import factory_journal as J
@@ -108,11 +108,36 @@ QW.answer(key, "כן", via="chat-card")
 ev = [e for e in J.read(event="owner_answer", runs=R.RUNS)][before:]
 assert len(ev) == 2 and ev[1]["detail"] == {"key": key, "via": "chat-card"} and "כן" not in json.dumps(ev, ensure_ascii=False), "no answer text in the journal"
 
-# ---- 1b) every existing caller under tools/ passes the fields (no real owner question starts to be refused) ----
-for f, needle in (("tools/move_to_data.py", "--keep"), ("tools/privacy_cleanup.py", "--keep"), ("tools/runner/dot_ops.py", "--keep")):
-    assert needle in (ROOT / f).read_text(encoding="utf-8"), f"{f}: its owner_q ask passes --why/--keep"
-for f in ("runner.py", "remote.py", "due.py", "logkey_check.py"):
-    assert re.search(r"keep=", (HERE / f).read_text(encoding="utf-8")), f"{f}: its owner_q.post passes keep="
+# ---- 6b) the inspector chat answer writes its event too ----
+QW.is_inspector = lambda *a, **k: True; QW._chain = lambda: []; QW.live_terminals = lambda: []; QW._inspector_dir = lambda: ""
+QW.finalize = lambda *a, **k: None; QW.save_chat = lambda *a, **k: None; QW.load_chat = lambda: {}; QW.load = lambda: {}
+n_before = len(J.read(event="owner_answer", runs=R.RUNS))
+rc, msg = QW.chat_answer(key, "כן", "כן, אשר")
+ev = J.read(event="owner_answer", runs=R.RUNS)[n_before:]
+assert rc == 0 and len(ev) == 1 and ev[0]["detail"] == {"key": key, "via": "inspector-chat"}, (rc, msg, ev)
+
+# ---- 1b) every caller under tools/ (found by scanning, not a fixed list) and every command line in the docs passes the fields ----
+CALL_RE = re.compile(r"\b(owner_q|OQ|oq)\.post\(|owner_q\.py\W.{0,30}\bask\b")
+callers, missed = [], []
+for f in sorted((ROOT / "tools").rglob("*")):
+    if f.suffix not in (".py", ".sh") or f.name.startswith("test_") or f.name in ("owner_q.py", "owner_why.py") or any(x in f.parts for x in (".runs", "node_modules", "__pycache__")): continue
+    for n, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        if CALL_RE.search(line) and not line.lstrip().startswith(("#", '"""')) and "(owner_q.py ask --round" not in line:
+            callers.append(f"{f.relative_to(ROOT)}:{n}")
+            if not re.search(r"\bkeep=|--keep", line): missed.append(f"{f.relative_to(ROOT)}:{n}")
+assert len(callers) >= 9, ("the scan finds the known callers", callers)
+assert not missed, "a caller of owner_q ask/post passes no keep (it would be refused): " + ", ".join(missed)
+docs = [ROOT / "ORCHESTRATOR.md", ROOT / "CLAUDE.md", ROOT / "FLOW.md", *sorted((ROOT / "docs/agents").glob("*.md")), *sorted((ROOT / ".claude/skills").rglob("*.md"))]
+bad_docs = [f"{d.relative_to(ROOT)}:{n}" for d in docs if d.is_file() for n, l in enumerate(d.read_text(encoding="utf-8").splitlines(), 1)
+            if re.search(r"owner_q\.py ask\b", l) and "--keep" not in l and "--why" not in l]
+assert not bad_docs, "a doc tells the reader to ask without --keep: " + ", ".join(bad_docs)
+# the dot: ask_owner needs why + keep in the allow-list, owner_todo_add may carry its why fields
+tj = json.loads((HERE / "tiers.json").read_text(encoding="utf-8"))["dot_ops"]
+assert {"why", "keep"} <= set(tj["ask_owner"]["args"]) and {"why", "why_you"} <= set(tj["owner_todo_add"]["optional"]), tj["ask_owner"]
+import tiers as TI
+ok_args = {"window": "orchestrator", "question": "q?", "why": "x", "keep": "account-click"}
+assert all(TI._typed(tj["ask_owner"]["args"][k], v) for k, v in ok_args.items()), "the dot's ask_owner arguments pass the allow-list types"
+assert not TI._typed(tj["ask_owner"]["args"]["keep"], "Not A Word"), "the allow-list still checks the kind"
 
 # ---- 7) the docs ----
 doc = (ROOT / "docs/agents/flow-owner-questions.md").read_text(encoding="utf-8")

@@ -269,7 +269,7 @@ const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof 
 async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();}
 async function conWhyMap(env){const m={};for(const x of(((await env.DB.prepare('SELECT repo,key,why,keep,why_you,blocks FROM question_why LIMIT 800').all()).results)||[])){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}return m;}
 /* the lines a card shows (pure; also in the page and the chat card): why, why it is his, what it blocks; none = 'אין סיבה רשומה' (nothing invented) */
-function conWhyLines(q){const w=(q&&q.why)||{},o=[];if(w.why)o.push('למה: '+w.why);if(w.why_you)o.push('למה אצלך: '+w.why_you);const b=w.blocks;if(b&&b.n)o.push('חוסם: '+b.n+' משימות'+((b.titles||[]).length?': '+b.titles.join('; '):''));return o.length?o:['אין סיבה רשומה'];}
+function conWhyLines(q){const w=(q&&q.why)||{},o=[];if(w.why)o.push('למה: '+w.why);if(w.why_you)o.push('למה אצלך: '+w.why_you);const b=w.blocks;if(b&&b.n)o.push('חוסם: '+(b.n===1?'משימה אחת':b.n+' משימות')+((b.titles||[]).length?': '+b.titles.join('; '):''));return o.length?o:['אין סיבה רשומה'];}
 /* ---- ONE pure function: which questions show, in which order, what collapses (also for #873's page) ---- */
 function conSortCollapse(qs,now,keepMs){
  keepMs=keepMs||864e5;now=now||Date.now();
