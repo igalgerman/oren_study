@@ -826,7 +826,8 @@ def _health(runs, now, c, prev=None):
     rows = {}
     def put(key, state, text, begin=None):
         p = prev.get(key) or {}
-        since = begin if begin is not None else p["since"] if p.get("state") == state and _num_of(p.get("since")) is not None and p["since"] <= now else now
+        kept = p["since"] if p.get("state") == state and _num_of(p.get("since")) is not None and p["since"] <= now else None   # the same condition went on since the previous snapshot
+        since = now if begin is None and kept is None else min(x for x in (begin, kept) if x is not None)   # the OLDEST start wins: a newer failing commit or deploy never moves "since" forward
         rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _hhmm(since)}
     # main tests
     ci, st = c["ci"], c["ci_state"]
@@ -846,9 +847,10 @@ def _health(runs, now, c, prev=None):
     except (OSError, ValueError): beat = None
     if beat is None or now - beat > LOOP_STALE_S: put("this_pc", "unknown", "אין דופק עדכני מהשומר של המחשב הזה")
     else: put("this_pc", "ok", "המחשב הזה פעיל, השומר דופק")
-    # game site: the live check (live_check.json: `checked` = last check, `told` = problems found, by first time)
+    # game site: the live check (live_check.json: `checked` = last check, `read` = the live page was fetched, `told` = problems found, by first time)
     lc = _raw(runs, "live_check.json"); chk = _num_of((lc or {}).get("checked"))
     if lc is None or chk is None or now - chk > LIVE_STALE_S: put("game_site", "unknown", "אין בדיקת אתר עדכנית")
+    elif lc.get("read") is False: put("game_site", "unknown", "אתר המשחק לא נקרא בבדיקה האחרונה")      # the live page could not be fetched: no evidence either way
     else:
         told = [t for t in (lc.get("told") or {}).values() if _num_of(t) is not None] if isinstance(lc.get("told"), dict) else []
         if told: put("game_site", "failing", "האתר באוויר לא תואם לפריסה האחרונה", min(told))

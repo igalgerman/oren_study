@@ -1233,6 +1233,37 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual({r["key"]: r for r in B.build(d2, NOW, prev_health=prev)["health"]}["no_worker"]["since"], NOW)   # it was ok before: it began now
         self.assertEqual({r["key"]: r for r in B.build(d2, NOW)["health"]}["no_worker"]["since"], NOW)
 
+    def test_3401_since_stays_at_the_first_failure_over_consecutive_failures(self):
+        """Main red over two commits, or two failed deploys in a row: since is the FIRST one, never the newest."""
+        d = self.ok_fixture()
+        ci = lambda at, commit: json.dumps({"state": "FAILURE", "oid": commit, "committedDate": iso(NOW - at)[:19] + "Z", "at": NOW, "run": "tests"})
+        (d / "main_ci.json").write_text(ci(NOW - 3600, "a"), encoding="utf-8")
+        (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 3000, "event": "deploy", "ok": False, "issue": 0}) + "\n", encoding="utf-8")
+        b1 = B.build(d, NOW); r1 = {r["key"]: r for r in b1["health"]}
+        self.assertEqual((r1["main_tests"]["since"], r1["deploy"]["since"]), (NOW - 3600, NOW - 3000))
+        T2 = NOW + 600   # a newer commit, still red, and a second failed deploy
+        (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(-300)[:19] + "Z", "at": T2, "run": "tests"}), encoding="utf-8")
+        (d / "stats.jsonl").write_text("\n".join(json.dumps({"ts": t, "event": "deploy", "ok": False, "issue": 0}) for t in (NOW - 3000, NOW + 300)) + "\n", encoding="utf-8")
+        (d / "watchdog.beat").write_text(str(T2), encoding="utf-8")
+        r2 = {r["key"]: r for r in B.build(d, T2, prev_health=b1["health"])["health"]}
+        self.assertEqual((r2["main_tests"]["state"], r2["main_tests"]["since"]), ("failing", NOW - 3600))
+        self.assertEqual((r2["deploy"]["state"], r2["deploy"]["since"]), ("failing", NOW - 3000))
+        # it went green in between: the next failure is a NEW condition and starts again
+        green = [dict(r, state="ok") if r["key"] == "main_tests" else r for r in b1["health"]]
+        r3 = {r["key"]: r for r in B.build(d, T2, prev_health=green)["health"]}
+        self.assertGreater(r3["main_tests"]["since"], NOW - 3600)
+
+    def test_3401_game_site_is_unknown_when_the_live_page_could_not_be_read(self):
+        d = self.ok_fixture()
+        gs = lambda: {r["key"]: r for r in B.build(d, NOW)["health"]}["game_site"]
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": True, "told": {}}), encoding="utf-8")
+        self.assertEqual(gs()["state"], "ok")
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "read": False, "told": {}}), encoding="utf-8")   # fetch failed: a fresh check, no problem, no evidence
+        g = gs(); self.assertEqual(g["state"], "unknown"); self.assertIn("לא נקרא", g["text"])
+        h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]; self.assertTrue(h["unknown"])   # never a green tile on it
+        (d / "live_check.json").write_text(json.dumps({"checked": NOW - 60, "told": {}}), encoding="utf-8")   # an older file without `read`: as before
+        self.assertEqual(gs()["state"], "ok")
+
     def test_3401_a_condition_that_ended_is_gone_at_the_next_snapshot(self):
         d = self.ok_fixture()
         (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "at": NOW, "run": "tests"}), encoding="utf-8")
