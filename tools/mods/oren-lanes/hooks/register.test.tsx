@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from 'claude-code/testing'
 
 import {
-  finishedRuns, parseBlockers, parseWindows, usageJson, planJson, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
+  finishedRuns, parseBlockers, parseWindows, usageJson, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, statusLine, laneStep, eta, quietArgv,
 } from './lanes'
 import type { PanelIn, Pr } from './lanes'
 
@@ -269,4 +269,13 @@ test('#712 the panel shows the owner mode and the Mode button cycles normal -> f
   expect(panel(base({ gov: g as never })).modeNext).toBe('save')
   expect(panel(base({ gov: { override: { mode: 'save' } } as never })).modeNext).toBe('normal')
   expect(modeRecord('fast', 1000)).toEqual({ mode: 'fast', set: 1000, until: 1000 + 10800, until_reset: false })
+})
+
+test('#3256 plan read: once a day, and after a failed read at most once an hour (not every 60 s)', () => {
+  const H = 3600e3, now = 100 * 24 * H
+  expect(planReadDue(0, 0, now)).toBe(true)                      // never read, never tried
+  expect(planReadDue(now - 2 * H, 0, now)).toBe(false)           // read 2 h ago: not due
+  expect(planReadDue(now - 25 * H, 0, now)).toBe(true)           // read 25 h ago: due
+  expect(planReadDue(now - 25 * H, now - 60e3, now)).toBe(false) // tried and failed 60 s ago: wait
+  expect(planReadDue(now - 25 * H, now - 2 * H, now)).toBe(true) // failed 2 h ago: try again
 })

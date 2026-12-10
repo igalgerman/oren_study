@@ -112,6 +112,7 @@
   "usage_tick": 0,
   "use_it_tick": 0,
   "wakeup_tick": 0,
+  "answer_tick": 0,
   "windows": 0
  }
 }

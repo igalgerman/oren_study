@@ -1181,7 +1181,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
-  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
+  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if((c.a|0)||(v.a|0)){const x=save.tl[k],big=(v.a|0)>(c.a|0)?v:c;x.a=big.a|0;x.w=big.w|0;/* #3180 answers and wrong ones stay together */}if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
   /* #2382 the chess saved game (cz.rs): cz.rg counts the games finished or dropped by "new game"; a copy from a device that saw fewer of them is an old game and never comes back, a device behind drops its own; same count: the further copy (larger move count) wins */
   const rsA=(save.cz||{}).rs,rsB=(o.cz||{}).rs,rgA=(save.cz||{}).rg|0,rgB=(o.cz||{}).rg|0,isRs=x=>!!x&&typeof x==='object';
   const rsW=rgB>rgA?rsB:rgB<rgA?rsA:isRs(rsB)&&(!isRs(rsA)||(rsB.n|0)>(rsA.n|0))?rsB:rsA;
@@ -1245,7 +1245,7 @@ function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: 
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
   if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
   else if(i>=0){/* #2708 left fast on the other device: swapped like quick() does locally, never a star for a mission he did not play */
-    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.dailyPool&&T.fitPick){const alt=T.dailyPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
+    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.pathPool&&T.fitPick){const alt=T.pathPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
   if(!d.q.includes(x))d.q.push(x);});}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
@@ -1340,11 +1340,11 @@ function hereResume(){const r=HERE.boot;HERE.boot=null;if(!r||!r.id||kidSave)ret
 /* the pause button: one big "continue" button over the game; play time does not count; a reload comes back paused */
 const paused=()=>document.body.classList.contains('paused');
 /* #659 remote=1: the parent paused from the panel: the friend and no button (the parent resumes), nothing written to HERE */
-function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
+function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');ambSync();const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
   if(rm){document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.');return;}   /* #1528 a child who does not read yet hears why the game stopped */
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע.');   /* #2242 the kid's own pause says its line once on open (a child who does not read yet), not in a loop; a reload while paused opens it again */
   const r=hereGet();if(r){r.pz=1;herePut(r);}setTimeout(()=>b.focus(),50);}
-function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
+function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');ambSync();const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
 function pzSync(){const b=$('#btnPause');if(!b)return;b.hidden=!(hereGet()&&ACTIVE_S.some(id=>{const x=$('#'+id);return x&&!x.hidden;}));document.body.classList.toggle('pzon',!b.hidden);}
 addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();if(e.key!=='Enter'&&e.key!==' ')e.preventDefault();},true);/* only the focused continue button gets Enter / Space */
 /* #348 event log: track(kind,data) records what the kid does as short events (ids and numbers, never text the kid typed). They wait in a
@@ -1400,7 +1400,11 @@ EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0
 function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();EV.fiQ=EV.q;track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
+/* #3180 the one place that counts a real attempt of a mission (d.m): a = answers, w = wrong ones, into save.tl[m].
+   Every wrong answer counts (round games pass their error count as tr, so a miss can come with tr>0); a RIGHT answer counts only on a first try (tr 0 or no tr).
+   The help ladder's answer step is marked hp:1 and never counts; Back and "not now" (skip) never call evAns. So none of them lowers a topic's rank. */
+function tlAttempt(ok,d){try{const m=d&&d.m;if(!m||typeof m!=='string'||d.hp||(ok&&(d.tr|0)>0))return;const t=save.tl=save.tl||{},c=t[m]||(t[m]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}catch(e){}}
+function evAns(ok,d){tlAttempt(ok,d);if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 /* #2306 one outcome per sync attempt (sa = what+number): fail (with the HTTP status) or ok (the recovery after failed ones); the same attempt is never logged twice */
 const EV_SO=new Set();function evSyncOut(what,n,ok,st){const sa=what+n;if(EV_SO.has(sa))return;EV_SO.add(sa);if(EV_SO.size>100)EV_SO.clear();track('sout',Object.assign({sa,out:ok?'ok':'fail',n},st?{st}:{}));}
 /* #2306 a coaching prompt: logged when it is shown (what = its kind), no delay, no wait */
@@ -1730,7 +1734,9 @@ const AMBS={/* each returns the gap (s) to the next sound */
   drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
-function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden;amb.on=want;
+/* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
+const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock,.pzov');
+function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
 function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
@@ -2042,7 +2048,7 @@ const CELEB={MS:2000,calm:0,big:0,rain:0,chime:0};window.__celeb=CELEB;
 function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));if(!noChime){CELEB.chime++;sfx.calm();}/* #1421 chapter end: the big celebration plays its own music */
   if(card){card.classList.remove('celeb');void card.offsetWidth;card.classList.add('celeb');clearTimeout(card._celT);card._celT=setTimeout(()=>card.classList.remove('celeb'),CELEB.MS);}}
 /* #1010 the small win (talents.js): the friend dances + a picture opens inside the result card; the math level, the daily training and the speed end use it too */
-const winHTML=()=>window.TAL&&TAL.winHTML?TAL.winHTML():'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
+const winHTML=(pi,noPic)=>window.TAL&&TAL.winHTML?TAL.winHTML(pi,noPic):'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
 function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
@@ -2720,7 +2726,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='boss'){const g=$('#giant');if(g)g.classList.add('down');}
   setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
     const title=u.final?'נִצַּחְתָּ אֶת הַמְּבַלְבֵּל!':lv.type==='boss'?'נִצַּחְתָּ אֶת הָעֲנָק!':'כָּל הַכָּבוֹד!';
-    ov.innerHTML=`<div class="card">${winHTML()}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
+    ov.innerHTML=`<div class="card">${winHTML(null,r1>r0)}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
     const cont=()=>{walkFrom=lv.i;

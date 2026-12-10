@@ -2251,6 +2251,36 @@ g = r.governor(_uw, [], _now, _Gw); assert g["stop"] and g["limit_hit"], g
 g = r.governor({**_uw, "week_pct": 50}, [], _now, _Gw, prev=4); assert not g["stop"] and not g["limit_hit"] and g["lanes"] > 0, g
 assert r.limit_requeue("RESULT: STUCK cloud worker died twice without a RESULT line (a, b)", True)
 assert r.limit_requeue("", True) and not r.limit_requeue("RESULT: STUCK cloud worker died twice x", False) and not r.limit_requeue("RESULT: DONE", True)
+# #3256 (BLUE notes of PR #725): the call site, a governor.json older than 15 min, and week_stop 97 vs limit_hit 99
+import tempfile as _tf3256
+_runs3256, _t3256 = r.RUNS, 1_800_000_000
+import pathlib as _pl3256; r.RUNS = _pl3256.Path(_tf3256.mkdtemp())
+_calls3256 = []
+_o3256 = (r.stat, r.set_labels, r.gh)
+r.stat = lambda *a, **k: _calls3256.append(("stat", a, k)); r.set_labels = lambda n, add=(), remove=(): _calls3256.append(("labels", n, list(add), list(remove)))
+r.gh = lambda *a, **k: _calls3256.append(("gh", a))
+try:
+    # the call site: limit hit + a died worker -> back in the queue (label swap + comment + WAITING), nothing raised
+    msg = r.requeue_on_limit(7, "pack", "RESULT: STUCK cloud worker died twice x", True)
+    assert msg and msg.startswith("WAITING: limit hit"), msg
+    assert ("labels", 7, ["ready-for-agent"], ["in-progress"]) in _calls3256 and any(c[0] == "gh" and c[1][:2] == ("issue", "comment") for c in _calls3256), _calls3256
+    _calls3256.clear()
+    assert r.requeue_on_limit(7, "pack", "RESULT: DONE x", True) is None and r.requeue_on_limit(7, "pack", "", False) is None and not _calls3256   # a normal result / no limit: untouched
+    # limit_hit must survive a governor.json older than 15 min (a long worker): governor_now() reads False then, requeue_limit_hit() does not
+    _gv = {"at": _t3256 - 3600, "lanes": 0, "stop": True, "hard": True, "limit_hit": True, "week_pct": 99.5}
+    (r.RUNS / "governor.json").write_text(json.dumps(_gv), encoding="utf-8")
+    assert r.governor_now(_t3256)["limit_hit"] is False                       # the 15 min rule stays for the lane count
+    assert r.requeue_limit_hit(_t3256) is True                                # 1 h old: still a limit-hit death
+    (r.RUNS / "governor.json").write_text(json.dumps({**_gv, "at": _t3256 - 5 * 3600}), encoding="utf-8")
+    assert r.requeue_limit_hit(_t3256) is False                               # 5 h old: forgotten
+    (r.RUNS / "governor.json").write_text(json.dumps({**_gv, "week_reset": _t3256 - 10}), encoding="utf-8")
+    assert r.requeue_limit_hit(_t3256) is False                               # the week already reset: the limit is over
+    (r.RUNS / "governor.json").write_text("{bad", encoding="utf-8"); assert r.requeue_limit_hit(_t3256) is False
+    # #700 week_stop 97 vs limit_hit 99: a worker that dies at 97-98.9 % is a real death (BLOCKED), only >= 99 requeues
+    for _w, _want in ((96.9, False), (97.5, False), (98.9, False), (99, True)):
+        _g = r.governor(_u(10, 3, week=_w), [], _now, _Gw); assert bool(_g["limit_hit"]) is _want, (_w, _g["limit_hit"])
+finally:
+    r.stat, r.set_labels, r.gh = _o3256; r.RUNS = _runs3256
 print("ok #703 governor: week hard bounds, limit_hit, week-only usage, died run goes back in the queue")
 
 # #713: PURPLE hold/merge-safe stat events (a hold must not crash, must say "parked")
@@ -2481,6 +2511,24 @@ try:
     assert len(_made) == 1, _made                            # four runs at once, one issue
 finally: r.gh = _g0
 print("ok #978 post_polish")
+# --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
+_g0, _rd0 = r.gh, r.RUNS
+import tempfile as _tf3229, pathlib as _pl3229
+_issues, _made = [{"number": 3166, "title": "Polish backlog (core)", "labels": [{"name": "in-progress"}, {"name": "ready-for-agent"}]}], []
+_stale = [dict(_issues[0])]                                  # what the lagging search index still shows
+def _gh3229(*a, **k):
+    if a[:2] == ("issue", "list"):
+        return 0, json.dumps(_stale if "--search" in a else list(_issues))   # search lags, a label list is live
+    if a[:2] == ("issue", "create"):
+        _made.append(a); n = 3200 + len(_made)
+        _issues.append({"number": n, "title": a[a.index("--title") + 1], "labels": [{"name": "core"}]}); return 0, f"https://github.com/x/y/issues/{n}"
+    return 0, ""
+r.gh = _gh3229; r.RUNS = _pl3229.Path(_tf3229.mkdtemp())
+try:
+    r.post_polish(1, "core", 5, "a"); r.post_polish(2, "core", 6, "b"); r.post_polish(3, "core", 7, "c")
+    assert len(_made) == 1, f"one carry-over list per lane, got {len(_made)}"
+finally: r.gh = _g0; r.RUNS = _rd0
+print("ok #3229 one carry-over list")
 # #1036: merge.py merges a PR GitHub refuses to auto-merge ('clean status'); prints merged vs armed truthfully; head pinned
 import merge as _M
 _SHA = "a" * 40

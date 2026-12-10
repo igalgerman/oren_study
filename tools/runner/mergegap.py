@@ -11,7 +11,7 @@ State .runs/mergegap.json {pr: {head, told}}. Pure parts: stalled(); tick() take
 import json, re, time
 from pathlib import Path
 
-import conflicts, tester, trust
+import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
 
@@ -63,7 +63,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         needs_test = tester.needs_test(level_of(p, info["review"]))
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
-                    "auto": p.get("autoMergeRequest") is not None, "untested": needs_test and not passed,
+                    "auto": p.get("autoMergeRequest") is not None, "labels": sorted(L), "untested": needs_test and not passed,
                     "title": p.get("title") or "", "verdict": info["verdict"], "body": p.get("body") or ""})
     return sorted(out, key=lambda r: (not r["p0"], r["since"], r["pr"]))
 
@@ -101,18 +101,20 @@ def _default_card_open(r):
     import merge_ok
     return merge_ok.open_card(r["pr"], r["sha"])
 
-def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, rejected=None, card_open=None, escalate=None):
+def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=TIER_R_ALARM_MIN, first=None, stuck=None, approved=None, rejected=None, card_open=None, escalate=None):
     """#2132: a Tier R PR with PASS + green on its head: (1) its merge-OK card exists (one per head, made through ensure_item);
     (2) the gate is OPEN (owner_q answer record for exactly this head) -> merge.merge_pr (its own guard decides again); closed/unreadable -> nothing;
     (3) waiting wait_min+ since PASS/head -> ONE alarm per head. Never a merge without the record. Mutates state.
-    #3015: a head the Opus approver REJECTED gets no PASS card and no 'waiting' alarm here, but never parks silently (#2644): when no card is open for it, `escalate` posts the
-    deliberate card that says the approver rejected. The alarm says the card is on the
-    owner's list only when an open card for this head exists (card_open: True), else it says there is none."""
+    #3015: a head the Opus approver REJECTED gets no PASS card and no 'waiting' alarm here, but never parks silently (#2644): when no card is open for it, `escalate` posts the deliberate card that says so.
+    #3049: a moved kind the Opus approver APPROVED for this head (no lane hold: a cloud or manual PR, a lane that ended) is merged here
+    (merge_block lets it through via APPROVER_OK); a refusal alarms once per head and the wait_min alarm still holds."""
     card, gate = card or _default_card, gate or _default_gate
+    approved = approved or (lambda r: R._approved_for(r["pr"], r["sha"], R.pr_issues(r["body"])))
+    first, stuck = first or (lambda r: R.APPROVER_FIRST(r["pr"], [{"name": x} for x in r.get("labels", ())])), stuck or (lambda r: R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}))
     rejected, card_open, escalate = rejected or _default_rejected, card_open or _default_card_open, escalate or _default_escalate
     for r in rows:
         if r["held"] != "tier-r" or r["untested"] or not r["sha"]: continue
-        k = str(r["pr"])
+        k, ok = str(r["pr"]), False
         state[k] = {**state.get(k, {}), "owner": r["sha"]}          # #2855: the idle alarm skips a PR that only waits for the owner (its head)
         if not R.pr_issues(r["body"]):                              # #3060: no readable issue = no card can be made: ONE alarm per head, never a silent skip
             if state.get(k, {}).get("nhead") != r["sha"]:
@@ -129,7 +131,15 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             if rejected(r):                                           # #3015
                 if card_open(r) is not True: escalate(r)
                 continue
-            card(r)
+            kind = first(r)
+            if kind and approved(r):                                # #3049: the Opus approver approved this head: merge it here (no lane hold may be left to do it)
+                code, line, ok = *merge(k), True
+                if not code: continue
+                if state.get(k, {}).get("ahead") != r["sha"]:
+                    state[k] = {**state.get(k, {}), "ahead": r["sha"]}
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#3049): PR #{r['pr']} ({kind}) has the Opus approver's approval for this head but the merge was refused: {line.strip()[:300]}")
+            elif kind and not stuck(r): continue                    # #3049: one of the moved kinds: the Opus approver decides, no owner card and no 2 h alarm while it works (a card once it rejected / never started / never answered)
+            else: card(r)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
                 state[k] = {**state.get(k, {}), "chead": r["sha"]}
@@ -142,7 +152,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             except Exception: op = None
             state[k] = {**state.get(k, {}), "rhead": r["sha"]}
             where = "the card is on the owner's list" if op else "no open card for this head could be confirmed on the owner's list: the orchestrator checks it" if op is None else "no open card for this head: the orchestrator reissues it"
-            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and still has no owner merge-OK ({where}).")
+            alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2132): Tier R PR #{r['pr']} is green with PASS for {wait_min // 60}+ h and " + ("the Opus approver approved it, yet it is not merged (look at the merge refusal above)." if ok else f"still has no owner merge-OK ({where})."))
 
 def owner_refusal(line):
     """Pure (#2855): True when the merge guard's refusal only means the owner's merge-OK is missing (a Tier R label from the PR, its issue or
@@ -155,10 +165,8 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     #862: where == "actions" (config merge_where): the merge workflow merges, this pass never merges.
     #2272: it still names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
-    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
-    if rc: return []
-    try: prs = json.loads(out)
-    except ValueError: return []
+    prs = pr_list.read(gh, FIELDS)                                                # #3274: a refused (too large) read retries on the small form
+    if prs is None: return []
     rc2, out2 = gh("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
     try: issue_labels = {i["number"]: {l["name"] for l in i["labels"]} for i in json.loads(out2)} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError): issue_labels = {}

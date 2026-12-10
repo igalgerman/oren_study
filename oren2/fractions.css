@@ -1,0 +1,44 @@
+/* #3185 one fraction in three pictures: circle, bar, number line; the written fraction; a - / + counter and one check button */
+.fr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
+.fr .frq{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+.fr .frsym,.fb .frsym{display:inline-flex;flex-direction:column;align-items:center;font-size:34px;font-weight:900;line-height:1.05}
+.fr .frsym i,.fb .frsym i{display:block;width:100%;height:3px;background:#333;border-radius:2px}
+.fr .frname{font-weight:800;font-size:20px}
+.fr .frref,.fr .frmine{display:flex;justify-content:center;align-items:center;min-height:90px;padding:8px 14px;border-radius:14px;direction:ltr}
+.fr .frref{background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.14)}
+.fr .frmine{background:#eef6fc}
+.fr .frsvg{display:block}
+.fr .frcircle{width:min(36vw,150px);height:auto}
+.fr .frbar{width:min(80vw,320px);height:auto}
+.fr .frline{width:min(84vw,340px);height:auto}
+.fr .frpart{fill:#fff;stroke:#c0702a;stroke-width:2;stroke-linejoin:round;transition:fill .2s}
+.fr .frpart.on{fill:#f5c451}
+.fr .frrule{stroke:#7a4a2a;stroke-width:3;stroke-linecap:round}
+.fr .frfill{stroke:#f5c451;stroke-width:8;stroke-linecap:round}
+.fr .frtick{stroke:#7a4a2a;stroke-width:2.5}
+.fr .frlab{font-size:12px;font-weight:800;text-anchor:middle;fill:#333}
+.fr .frpoint{fill:#d9443a;stroke:#fff;stroke-width:2}
+.fr .frall{display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}
+.fr .frall .frcircle{width:min(22vw,100px)}.fr .frall .frbar{width:min(40vw,150px)}.fr .frall .frline{width:min(44vw,170px)}
+.fr .frsw{min-height:44px;font-size:18px;padding:0 18px}
+.fr .frsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
+.fr .frstep{display:flex;align-items:center;gap:16px;direction:ltr}
+.fr .frstep .bigbtn{min-width:56px;min-height:56px;font-size:30px;padding:0 14px}
+.fr .frnum{min-width:64px;text-align:center;font-size:40px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 10px;box-shadow:inset 0 0 0 2px #b8860b}
+.fr .frcheck{min-width:140px;min-height:48px}
+@media (max-width:480px){.fr .frsay{font-size:18px}.fr .frsym{font-size:30px}}
+@media (prefers-reduced-motion:reduce){.fr .frpart{transition:none}}
+/* #3194 the fraction bridge: planks (pieces) fill a river gap of one whole */
+.fb{display:flex;flex-direction:column;align-items:center;gap:14px;padding:10px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto;direction:ltr}
+.fb .fbscene{display:flex;align-items:center;width:100%}
+.fb .fbbank{flex:0 0 12%;height:64px;background:#6fae5a;border-radius:10px}
+.fb .fbgap{flex:1;height:64px;display:flex;background:#8ecbe8;border:3px dashed #2f8fb0;box-sizing:border-box;border-radius:6px}
+.fb.built .fbgap{border-style:solid;border-color:#8a5a2b;background:#8a5a2b}
+.fb .fbp{background:#d9a15b;border:2px solid #8a5a2b;border-radius:8px;min-height:56px;padding:0;margin:0;font:inherit;cursor:pointer;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#3b2410}
+.fb .fbgap .fbp{border-radius:0;min-height:0;height:100%}
+.fb .fbtray{display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:100%}
+.fb .fbtray .fbp{min-width:64px}
+.fb .fbp .frsym{font-size:22px}
+.fb .fbp.fbx{background:#f3c5b4;animation:fbwob .4s 2}
+@keyframes fbwob{50%{transform:translateX(6px)}}
+.fb .fbsay{min-height:28px;font-weight:800;text-align:center;direction:rtl}

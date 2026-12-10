@@ -68,6 +68,8 @@ assert M.reload_plan(["tools/runner/recover.py"], "same", "same") == {}, "recove
 # inbox prompt read from a recover.py source
 src = 'X = 1\nINBOX_PROMPT = ("You are the INBOX. "\n                "Wait.")\n'
 assert M.inbox_prompt(src) == "You are the INBOX. Wait."
+assert M.inbox_prompt('R = " rule."\nINBOX_PROMPT = "Inbox."\nINBOX_PROMPT += R\n') == "Inbox. rule."      # #3205: a later += with an earlier name is part of the prompt
+assert M.inbox_prompt('INBOX_PROMPT = "a"\nINBOX_PROMPT += make()\n') is None
 assert M.inbox_prompt("x = 1") == "" and M.inbox_prompt("nothing here") is None and M.inbox_prompt("def (") is None
 # #1043: the real recover.py source renders exactly as a fresh inbox gets it (repo name filled in, no source text)
 import recover as RC, repos

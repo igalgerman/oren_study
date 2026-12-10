@@ -172,12 +172,19 @@ def _flag(why):
     try: FLAGS.parent.mkdir(parents=True, exist_ok=True); FLAGS.open("a", encoding="utf-8").write(f"{int(time.time())} dropped {why}\n")
     except OSError: pass
 
+RESULT_TRIES, RESULT_WAIT = 8, 0.25    # #3240 about 2 s in all
+
 def _write_result(rid, d):
     """#2074 the bridge's proof for the CLI that queued item `rid`."""
     rid = re.sub(r"[^A-Za-z0-9_-]", "", str(rid))[:40]
     if not rid: return
     RESULTS.mkdir(parents=True, exist_ok=True)
-    tmp = RESULTS / (rid + ".tmp"); tmp.write_text(json.dumps(d), encoding="utf-8"); tmp.replace(RESULTS / (rid + ".json"))
+    tmp = RESULTS / (rid + ".tmp"); tmp.write_text(json.dumps(d), encoding="utf-8")
+    for i in range(RESULT_TRIES):    # #3240 a second reader may lock the file for a moment (Windows): wait a little and try again
+        try: tmp.replace(RESULTS / (rid + ".json")); break
+        except PermissionError:
+            if i == RESULT_TRIES - 1: raise PermissionError(f"{RESULTS / (rid + '.json')}")
+            time.sleep(RESULT_WAIT)
     try:      # old results go away
         for f in RESULTS.glob("*.json"):
             if time.time() - f.stat().st_mtime > 3600: f.unlink()

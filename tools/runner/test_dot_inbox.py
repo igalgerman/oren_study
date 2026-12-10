@@ -93,4 +93,53 @@ now[0] += 11; n0 = len(slack.posts); br.flush()
 old = [p for p in slack.posts[n0:] if p[1].startswith("FACTORY NOTED")]
 assert len(old) == 1 and "old-nack1" in old[0][1] and "old-nack2" in old[0][1], "the older nacks get one combined reply"
 now[0] += 11; n0 = len(slack.posts); br.flush(); assert not [p for p in slack.posts[n0:] if p[1].startswith("FACTORY NOTED")], "and not again"
+
+# 8 #3203 a relayed idea with no issue after 60 min alarms ONCE (inspector + dot channel in Slack); a reply naming #issue or NO ISSUE: files it; the report lists each
+br, hc, slack, flags = wired()
+import intake_trace as IT; br.intake_home = tempfile.mkdtemp(prefix="intake-")
+IT.record("reqA1", "https://x/issues/3300", home=br.intake_home); IT.record("reqA4", "https://x/issues/3301", home=br.intake_home)
+br.handle(dot("idea from the owner: map every quest on one page (reqA1)", "400.1")); br.handle(dot("idea: make the lanes explain why they stuck", "400.2")); br.handle(dot("idea: a third thing nobody files", "400.3"))
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.1", "text": "FACTORY OK filed as #3300"}) in ("posted", "not-verified")
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.2", "text": "FACTORY NO NO ISSUE: duplicate of an open one"}) in ("posted", "not-verified")
+now[0] += 59 * 60; br.flush(); assert not to_inspector(hc, "RELAYED IDEA UNFILED"), "no alarm before 60 min"
+n0 = len(slack.posts); now[0] += 2 * 60; br.flush()
+al = to_inspector(hc, "RELAYED IDEA UNFILED")
+assert len(al) == 1 and "400.3" in al[0] and "400.1" not in al[0] and "400.2" not in al[0] and "third thing" not in al[0], f"one alarm names only the unfiled idea (got {al})"
+assert [p for p in slack.posts[n0:] if "RELAYED IDEA UNFILED" in p[1]], "the alarm is also posted in Slack"
+now[0] += 3600; br.flush(); assert len(to_inspector(hc, "RELAYED IDEA UNFILED")) == 1, "never a second alarm"
+rep = br.inbox.report(); assert any("400.1: #3300" in l for l in rep) and any("400.2: no issue: duplicate" in l for l in rep) and any("400.3: NOT FILED" in l for l in rep), rep
+n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); rt = [t for t in to_inspector(hc, "INBOX IDEAS")]
+assert rt and "400.1: #3300" in rt[-1] and "400.2: no issue: duplicate" in rt[-1] and "400.3: NOT FILED" in rt[-1] and "third thing" not in rt[-1], f"the inbox report text reaches the inspector (got {rt})"
+br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "unchanged report is not resent"
+# 9 #3203 FLOW #2356: the INBOX IDEAS message is short; an idea already reported as filed is not sent again when a new idea arrives; at most 10 lines + "+N more"
+n = len(to_inspector(hc, "INBOX IDEAS")); br.handle(dot("idea: one more thing (reqA4)", "400.4")); br.flush()
+rt = to_inspector(hc, "INBOX IDEAS"); assert len(rt) == n + 1, "a new idea sends one short report"
+assert "400.4: NOT FILED" in rt[-1] and "400.1" not in rt[-1] and "400.2" not in rt[-1], f"already-reported filed ideas are not re-sent (got {rt[-1]})"
+assert "400.3: NOT FILED" in rt[-1], "an open idea of the last 24 h rides along"
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "400.4", "text": "FACTORY OK filed as #3301"}) in ("posted", "not-verified")
+br.flush(); rt = to_inspector(hc, "INBOX IDEAS"); assert "400.4: #3301" in rt[-1] and "400.1" not in rt[-1], f"a newly filed idea is reported once (got {rt[-1]})"
+br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == len(rt), "and not again"
+now[0] += 25 * 3600; br.handle(dot("idea: a later thing", "400.5")); br.flush()
+assert "400.3" not in to_inspector(hc, "INBOX IDEAS")[-1], "an open idea older than 24 h no longer rides along"
+for i in range(15): br.handle(dot(f"idea: batch item {i}", f"500.{i + 1}"))
+br.flush(); rt = to_inspector(hc, "INBOX IDEAS")[-1].splitlines()
+assert len(rt) == 1 + 10 + 1 and rt[-1].startswith("+") and rt[-1].endswith("more"), f"capped at 10 lines + '+N more' (got {rt})"
+assert rt[-1] == "+6 more", rt[-1]      # 15 new + 1 open idea (400.5), 10 shown
+br.flush(); rt2 = to_inspector(hc, "INBOX IDEAS")[-1].splitlines(); assert rt2[1].endswith("500.11: NOT FILED yet") and "batch item" not in "\n".join(rt2), f"the next report starts with the lines the cap held back (got {rt2})"
+br.flush(); br.flush(); n = len(to_inspector(hc, "INBOX IDEAS")); br.flush(); assert len(to_inspector(hc, "INBOX IDEAS")) == n, "once all is reported, nothing more is sent"
+# 10 #3203 review: an unrelated issue number cited in the reply never counts as the idea filed; the missing-intake alarm still fires
+br, hc, slack, flags = wired(); br.intake_home = tempfile.mkdtemp(prefix="intake-")
+IT.record("reqB1", "https://x/issues/4100", home=br.intake_home)
+br.handle(dot("idea: let the kid pick the hero colour (reqB2)", "600.1"))
+br.handle(dot("idea: let the kid pick the hero hat (reqB1)", "600.3"))
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "600.1", "text": "FACTORY OK same area as #2356 and #4100"}) in ("posted", "not-verified")
+assert br.outbox({"by": "inspector", "op": "reply", "channel": FROM, "thread": "600.3", "text": "FACTORY OK filed as #4100"}) in ("posted", "not-verified")
+now[0] += 61 * 60; br.flush()
+al = to_inspector(hc, "RELAYED IDEA UNFILED")
+assert len(al) == 1 and "600.1" in al[0] and "600.3" not in al[0], f"an unrelated cited issue does not silence the alarm; the linked one does (got {al})"
+assert any("600.1: NOT FILED" in l for l in br.inbox.report()) and any("600.3: #4100" in l for l in br.inbox.report()), br.inbox.report()
+# 11 #3203 review: a request written as a question is an idea too (flagged, alarmed when unfiled)
+br, hc, slack, flags = wired()
+br.handle(dot("can you add a quest map page for the kid?", "700.1")); now[0] += 61 * 60; br.flush()
+al = to_inspector(hc, "RELAYED IDEA UNFILED"); assert len(al) == 1 and "700.1" in al[0], f"a question-mark request is caught (got {al})"
 print("ok test_dot_inbox")

@@ -1289,7 +1289,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
-  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
+  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if((c.a|0)||(v.a|0)){const x=save.tl[k],big=(v.a|0)>(c.a|0)?v:c;x.a=big.a|0;x.w=big.w|0;/* #3180 answers and wrong ones stay together */}if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
   /* #2382 the chess saved game (cz.rs): cz.rg counts the games finished or dropped by "new game"; a copy from a device that saw fewer of them is an old game and never comes back, a device behind drops its own; same count: the further copy (larger move count) wins */
   const rsA=(save.cz||{}).rs,rsB=(o.cz||{}).rs,rgA=(save.cz||{}).rg|0,rgB=(o.cz||{}).rg|0,isRs=x=>!!x&&typeof x==='object';
   const rsW=rgB>rgA?rsB:rgB<rgA?rsA:isRs(rsB)&&(!isRs(rsA)||(rsB.n|0)>(rsA.n|0))?rsB:rsA;
@@ -1353,7 +1353,7 @@ function dailyFinished(a,b){const ids=new Set();ids.fin=new Set();/* #2708 fin: 
 function dailyApply(d,ids){if(!d||!ids.size||!Array.isArray(d.t)||!Array.isArray(d.done))return;const fin=ids.fin||ids;ids.forEach(x=>{const i=d.t.findIndex((y,k)=>y===x&&!d.done[k]);d.q=d.q||[];
   if(i>=0&&(fin.has(x)||x==='math'))d.done[i]=1;
   else if(i>=0){/* #2708 left fast on the other device: swapped like quick() does locally, never a star for a mission he did not play */
-    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.dailyPool&&T.fitPick){const alt=T.dailyPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
+    if(!d.q.includes(x))d.q.push(x);const T=window.TAL;if(T&&T.pathPool&&T.fitPick){const alt=T.pathPool().filter(a=>!d.t.includes(a)&&!d.q.includes(a));if(alt.length)d.t[i]=T.fitPick(d.t.slice(0,i),alt);}}
   if(!d.q.includes(x))d.q.push(x);});}
 /* #426: hats are gone; a hat bought earlier gives its gems back, once per hat (save.hb, synced like the other max-merged maps) */
 function hatsBack(){const P={helmet:20,crown:60,wizard:120};let g=0;for(const [k,v] of Object.entries(P))if(save.owned&&save.owned[k]&&!(save.hb&&save.hb[k])){save.hb=save.hb||{};save.hb[k]=1;g+=v;}
@@ -1448,11 +1448,11 @@ function hereResume(){const r=HERE.boot;HERE.boot=null;if(!r||!r.id||kidSave)ret
 /* the pause button: one big "continue" button over the game; play time does not count; a reload comes back paused */
 const paused=()=>document.body.classList.contains('paused');
 /* #659 remote=1: the parent paused from the panel: the friend and no button (the parent resumes), nothing written to HERE */
-function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
+function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');ambSync();const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
   if(rm){document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.');return;}   /* #1528 a child who does not read yet hears why the game stopped */
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע.');   /* #2242 the kid's own pause says its line once on open (a child who does not read yet), not in a loop; a reload while paused opens it again */
   const r=hereGet();if(r){r.pz=1;herePut(r);}setTimeout(()=>b.focus(),50);}
-function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
+function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');ambSync();const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
 function pzSync(){const b=$('#btnPause');if(!b)return;b.hidden=!(hereGet()&&ACTIVE_S.some(id=>{const x=$('#'+id);return x&&!x.hidden;}));document.body.classList.toggle('pzon',!b.hidden);}
 addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();if(e.key!=='Enter'&&e.key!==' ')e.preventDefault();},true);/* only the focused continue button gets Enter / Space */
 /* #348 event log: track(kind,data) records what the kid does as short events (ids and numbers, never text the kid typed). They wait in a
@@ -1508,7 +1508,11 @@ EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0
 function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();EV.fiQ=EV.q;track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
+/* #3180 the one place that counts a real attempt of a mission (d.m): a = answers, w = wrong ones, into save.tl[m].
+   Every wrong answer counts (round games pass their error count as tr, so a miss can come with tr>0); a RIGHT answer counts only on a first try (tr 0 or no tr).
+   The help ladder's answer step is marked hp:1 and never counts; Back and "not now" (skip) never call evAns. So none of them lowers a topic's rank. */
+function tlAttempt(ok,d){try{const m=d&&d.m;if(!m||typeof m!=='string'||d.hp||(ok&&(d.tr|0)>0))return;const t=save.tl=save.tl||{},c=t[m]||(t[m]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}catch(e){}}
+function evAns(ok,d){tlAttempt(ok,d);if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 /* #2306 one outcome per sync attempt (sa = what+number): fail (with the HTTP status) or ok (the recovery after failed ones); the same attempt is never logged twice */
 const EV_SO=new Set();function evSyncOut(what,n,ok,st){const sa=what+n;if(EV_SO.has(sa))return;EV_SO.add(sa);if(EV_SO.size>100)EV_SO.clear();track('sout',Object.assign({sa,out:ok?'ok':'fail',n},st?{st}:{}));}
 /* #2306 a coaching prompt: logged when it is shown (what = its kind), no delay, no wait */
@@ -1838,7 +1842,9 @@ const AMBS={/* each returns the gap (s) to the next sound */
   drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
-function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden;amb.on=want;
+/* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
+const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock,.pzov');
+function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
 function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
@@ -2150,7 +2156,7 @@ const CELEB={MS:2000,calm:0,big:0,rain:0,chime:0};window.__celeb=CELEB;
 function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));if(!noChime){CELEB.chime++;sfx.calm();}/* #1421 chapter end: the big celebration plays its own music */
   if(card){card.classList.remove('celeb');void card.offsetWidth;card.classList.add('celeb');clearTimeout(card._celT);card._celT=setTimeout(()=>card.classList.remove('celeb'),CELEB.MS);}}
 /* #1010 the small win (talents.js): the friend dances + a picture opens inside the result card; the math level, the daily training and the speed end use it too */
-const winHTML=()=>window.TAL&&TAL.winHTML?TAL.winHTML():'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
+const winHTML=(pi,noPic)=>window.TAL&&TAL.winHTML?TAL.winHTML(pi,noPic):'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
 function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
@@ -2828,7 +2834,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='boss'){const g=$('#giant');if(g)g.classList.add('down');}
   setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
     const title=u.final?'נִצַּחְתָּ אֶת הַמְּבַלְבֵּל!':lv.type==='boss'?'נִצַּחְתָּ אֶת הָעֲנָק!':'כָּל הַכָּבוֹד!';
-    ov.innerHTML=`<div class="card">${winHTML()}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
+    ov.innerHTML=`<div class="card">${winHTML(null,r1>r0)}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
     const cont=()=>{walkFrom=lv.i;
@@ -3504,7 +3510,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .pbld{flex-direction:row;flex-wrap:wrap;align-items:center}.pbn{flex:1;text-align:start;background:none;border:0;font:inherit;font-weight:800;font-size:16px;color:inherit;cursor:pointer;min-height:44px;padding:0}
 .pbn:disabled{cursor:default;opacity:.55}.pbld .pacts{display:none;width:100%}.pbld.open .pacts{display:flex}
 .prow .pmore{min-width:44px;min-height:36px;font-weight:900}.prow .practs{display:none;gap:6px;flex-wrap:wrap}.prow.open .practs{display:flex}.prow:has(.pmore){flex-wrap:wrap}
-.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
+.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:10px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
 .dnh{animation:pulse 1.6s infinite}
 
 /* G3 (#96): options in balanced rows, never 3+1 — four options on a phone are 2x2; letter tiles (read-bank2 tiles) use --c columns */
@@ -4900,6 +4906,51 @@ svg.tl{width:60px;height:60px;display:block}
 .arr .archeck{min-width:140px;min-height:48px}
 @media (max-width:480px){.arr .arsay{font-size:18px}.arr .arsteps{gap:10px}.arr .arlab{min-width:52px;font-size:14px}}
 
+/* #3185 one fraction in three pictures: circle, bar, number line; the written fraction; a - / + counter and one check button */
+.fr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
+.fr .frq{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+.fr .frsym,.fb .frsym{display:inline-flex;flex-direction:column;align-items:center;font-size:34px;font-weight:900;line-height:1.05}
+.fr .frsym i,.fb .frsym i{display:block;width:100%;height:3px;background:#333;border-radius:2px}
+.fr .frname{font-weight:800;font-size:20px}
+.fr .frref,.fr .frmine{display:flex;justify-content:center;align-items:center;min-height:90px;padding:8px 14px;border-radius:14px;direction:ltr}
+.fr .frref{background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.14)}
+.fr .frmine{background:#eef6fc}
+.fr .frsvg{display:block}
+.fr .frcircle{width:min(36vw,150px);height:auto}
+.fr .frbar{width:min(80vw,320px);height:auto}
+.fr .frline{width:min(84vw,340px);height:auto}
+.fr .frpart{fill:#fff;stroke:#c0702a;stroke-width:2;stroke-linejoin:round;transition:fill .2s}
+.fr .frpart.on{fill:#f5c451}
+.fr .frrule{stroke:#7a4a2a;stroke-width:3;stroke-linecap:round}
+.fr .frfill{stroke:#f5c451;stroke-width:8;stroke-linecap:round}
+.fr .frtick{stroke:#7a4a2a;stroke-width:2.5}
+.fr .frlab{font-size:12px;font-weight:800;text-anchor:middle;fill:#333}
+.fr .frpoint{fill:#d9443a;stroke:#fff;stroke-width:2}
+.fr .frall{display:flex;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap}
+.fr .frall .frcircle{width:min(22vw,100px)}.fr .frall .frbar{width:min(40vw,150px)}.fr .frall .frline{width:min(44vw,170px)}
+.fr .frsw{min-height:44px;font-size:18px;padding:0 18px}
+.fr .frsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
+.fr .frstep{display:flex;align-items:center;gap:16px;direction:ltr}
+.fr .frstep .bigbtn{min-width:56px;min-height:56px;font-size:30px;padding:0 14px}
+.fr .frnum{min-width:64px;text-align:center;font-size:40px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 10px;box-shadow:inset 0 0 0 2px #b8860b}
+.fr .frcheck{min-width:140px;min-height:48px}
+@media (max-width:480px){.fr .frsay{font-size:18px}.fr .frsym{font-size:30px}}
+@media (prefers-reduced-motion:reduce){.fr .frpart{transition:none}}
+/* #3194 the fraction bridge: planks (pieces) fill a river gap of one whole */
+.fb{display:flex;flex-direction:column;align-items:center;gap:14px;padding:10px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto;direction:ltr}
+.fb .fbscene{display:flex;align-items:center;width:100%}
+.fb .fbbank{flex:0 0 12%;height:64px;background:#6fae5a;border-radius:10px}
+.fb .fbgap{flex:1;height:64px;display:flex;background:#8ecbe8;border:3px dashed #2f8fb0;box-sizing:border-box;border-radius:6px}
+.fb.built .fbgap{border-style:solid;border-color:#8a5a2b;background:#8a5a2b}
+.fb .fbp{background:#d9a15b;border:2px solid #8a5a2b;border-radius:8px;min-height:56px;padding:0;margin:0;font:inherit;cursor:pointer;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#3b2410}
+.fb .fbgap .fbp{border-radius:0;min-height:0;height:100%}
+.fb .fbtray{display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:100%}
+.fb .fbtray .fbp{min-width:64px}
+.fb .fbp .frsym{font-size:22px}
+.fb .fbp.fbx{background:#f3c5b4;animation:fbwob .4s 2}
+@keyframes fbwob{50%{transform:translateX(6px)}}
+.fb .fbsay{min-height:28px;font-weight:800;text-align:center;direction:rtl}
+
 /* ===== help ladder (help.js) ===== */
 .hlp{width:100%;max-width:740px;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:rgba(255,255,255,.92);box-shadow:0 5px 0 rgba(0,0,0,.14),inset 0 0 0 3px #ffcf4d;direction:rtl}
 .hlp.in{animation:hlpIn .35s ease-out}
@@ -5208,7 +5259,7 @@ function hidePic(n,keep){const pi=keep&&HID[keep.p]?keep.p:(()=>{let k;do{k=Math
    then the kid goes on with the one 'continue' tap. It is the card itself, not a screen added before it. A quiz mission shows the picture it uncovered
    (#1008, already whole: it only pops); any other mission opens a random original picture piece by piece. */
 const WIN={MS:2000,n:0,last:-1};window.__win=WIN;
-function winHTML(pi){const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
+function winHTML(pi,noPic){if(noPic)return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span></div>`;/* #3247 a card that already shows the castle piece keeps only the dancing friend */const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
   return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span><div class="hid win-pic${quiz?' whole':''}" style="--c:3;--r:2"><svg viewBox="0 0 120 90">${HID[i].s}</svg>${quiz?'':'<div class="hg">'+'<i class="hp">?</i>'.repeat(6)+'</div>'}</div></div>`;}
 function winRun(card){const w=card&&card.querySelector('.win');if(!w)return;WIN.n++;const pic=w.querySelector('.hid'),ps=shuffle([...w.querySelectorAll('.hp')]);
   ps.forEach((p,k)=>setTimeout(()=>{if(!w.isConnected)return;p.classList.add('gone');if(k===ps.length-1)pic.classList.add('whole');},D(300+k*220)));}
@@ -5333,17 +5384,31 @@ function vary(seq,st,more){const out=[],left=st.slice();let extra=null;
     extra=extra||(more?more():[]).slice();const k=extra.findIndex(x=>!cur.includes(x)&&!left.includes(x)&&fits(cur,x));
     out.push(k>=0?extra.splice(k,1)[0]:left[0]);left.shift();}
   return out;}
+/* #3127 a step he backs out of within QUICK_BACK_MS counts as not now: it moves to the end of today's path; after two such quick backs of one kind, that kind is not offered by the path again today */
+const QUICK_BACK_MS=5000;
+const kindHidden=id=>{const c=S().daily;return !!(c&&c.d===today()&&(c.quickKinds||[]).includes(kindOf(id)));};
+function quickBack(id,ms){const dd=dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||ms>=QUICK_BACK_MS)return false;
+  if(/:/.test(id)){dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);return true;}/* a parent step (rw:, tog:, ask:) only moves to the end: never counted, never hidden, never swapped against a mission (twoNext rule) */
+  const k=kindOf(id);dd.quickN=dd.quickN||{};dd.quickN[k]=(dd.quickN[k]|0)+1;
+  if(dd.quickN[k]>=2){dd.quickKinds=dd.quickKinds||[];if(!dd.quickKinds.includes(k))dd.quickKinds.push(k);dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
+    /* every open step of the hidden kind goes, not only this one (a second story already in the path is swapped too) */
+    for(let i=dd.t.length-1;i>=0;i--){if(dd.done[i]||kindOf(dd.t[i])!==k||/:/.test(dd.t[i]))continue;if(dd.t[i]!==id&&!dd.q.includes(dd.t[i]))dd.q.push(dd.t[i]);
+      const alt=pathPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[i]=fitPick(dd.t.slice(0,i),alt);else{dd.t.splice(i,1);dd.done.splice(i,1);}}}
+  else{dd.t.push(dd.t.splice(j,1)[0]);dd.done.push(dd.done.splice(j,1)[0]);}
+  return true;}
 /* #2214 a swap (left fast, limit hit, parent plan slot) takes a never-played mission before a finished one (like the path engine, #1601); only finished ones left: one of them */
 const fitPick=(seq,pool)=>{const tl=S().tl||{},fresh=pool.filter(x=>!((tl[x]||{}).n|0)),ff=fresh.filter(x=>fits(seq,x));if(ff.length)return pick(ff);/* the variety rule (#358) still goes before "new" */const f=pool.filter(x=>fits(seq,x));return pick(f.length?f:fresh.length?fresh:pool);};
+/* #3127 what the path picks by itself: the pool minus a kind he backed out of twice; "something else" and a step he picked himself keep the full dailyPool */
+const pathPool=()=>dailyPool().filter(id=>!kindHidden(id));
 /* #394 long: open-ended, can't be a short scene (free drawing, a full chess game): building only, never on the path */
 const dailyPool=()=>Object.keys(ACT).filter(id=>bState(ACT[id].b)==='on'&&!actOff(id)&&!ACT[id].noDaily&&!ACT[id].long&&(!ACT[id].avail||ACT[id].avail())&&!(ACT[id].offPath&&ACT[id].offPath()));/* offPath: kept in his own menu, only the path does not offer it (#1729) */
 /* the day's path: t = steps ('math', an activity id, 'tog:<k>' together, 'rw:<k>' real-world), ch = how it was formed (a domain the kid chose, or 'plan').
    No path until the kid answers "what do you feel like today?" (or the parent's template builds it). cr = real-world missions waiting for the path. */
-function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.daily,pool=dailyPool();d.cr=d.cr||[];for(let i=0;i<d.t.length;i++)if(d.t[i]!=='math'&&!/:/.test(d.t[i])&&!d.done[i]&&!pool.includes(d.t[i])&&!(ACT[d.t[i]]&&ACT[d.t[i]].inPath&&ACT[d.t[i]].inPath())){const hasEn=d.t.some(x=>ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),alt=pool.filter(x=>!d.t.includes(x)&&!(hasEn&&ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'));if(alt.length)d.t[i]=fitPick(d.t.slice(0,i),alt);}return d;}
+function dailyEnsure(){const s=S();if(s.daily&&s.daily.d===today()){const d=s.daily,pool=dailyPool();d.cr=d.cr||[];for(let i=0;i<d.t.length;i++)if(d.t[i]!=='math'&&!/:/.test(d.t[i])&&!d.done[i]&&!pool.includes(d.t[i])&&!(ACT[d.t[i]]&&ACT[d.t[i]].inPath&&ACT[d.t[i]].inPath())){const hasEn=d.t.some(x=>ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),alt=pool.filter(x=>!kindHidden(x)&&!d.t.includes(x)&&!(hasEn&&ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'));if(alt.length)d.t[i]=fitPick(d.t.slice(0,i),alt);}return d;}
   window.GARDEN&&window.GARDEN.sync();/* #1009 the old path's finished steps count before it is replaced */
   const prev=s.daily;const cr=prev?[...(prev.cr||[]),...prev.t.filter((x,i)=>/^rw:/.test(x)&&!prev.done[i]),...(prev.tm||[]).filter(x=>x==='math'||ACT[x])]:[];   /* #359: tm = missions of a topic the parent put off to tomorrow */
   const plan=S().set.plan;let t=[];
-  if(plan&&plan.length){const used=new Set(),hist=[];const slot=sp=>{if(sp==='math')return 'math';if(String(sp).startsWith('act:')){const aid=sp.slice(4);if(ACT[aid]&&dailyPool().includes(aid)&&!used.has(aid)){used.add(aid);return aid;}sp='any';}const pool=dailyPool().filter(id=>!used.has(id)&&(sp==='any'||ACT[id].b.id===sp));const id=pool.length?fitPick(hist,pool):pick(dailyPool().filter(x=>!used.has(x)));used.add(id);return id||'math';};/* the history of the variety rule holds every earlier slot, 'math' too */t=plan.map(sp=>{const r=slot(sp);hist.push(r);return r;}).concat(cr);}
+  if(plan&&plan.length){const used=new Set(),hist=[];const slot=sp=>{if(sp==='math'&&!kindHidden('math'))return 'math';if(sp==='math')sp='any';if(String(sp).startsWith('act:')){const aid=sp.slice(4);if(ACT[aid]&&pathPool().includes(aid)&&!used.has(aid)){used.add(aid);return aid;}sp='any';}const pool=pathPool().filter(id=>!used.has(id)&&(sp==='any'||ACT[id].b.id===sp));const id=pool.length?fitPick(hist,pool):pick(pathPool().filter(x=>!used.has(x)));used.add(id);return id||'math';};/* the history of the variety rule holds every earlier slot, 'math' too */t=plan.map(sp=>{const r=slot(sp);hist.push(r);return r;}).concat(cr);}
   s.daily={d:today(),t,done:t.map(()=>0),claimed:0,ch:t.length?'plan':0,cr:t.length?[]:cr};O.persist();return s.daily;}
 /* the finished mission is marked first: dailyEnsure may swap an open mission whose domain just hit its limit, and a played one must not be swapped out (it would repeat) */
 function dailyMark(id){const c=S().daily;if(c&&c.d===today()){const j=c.t.indexOf(id);if(j>=0)c.done[j]=1;}const d=dailyEnsure();(d.q=d.q||[]).includes(id)||d.q.push(id);/* #634 #811 q = missions not to offer again today: played (also outside the path) or quit fast */const i=d.t.indexOf(id);if(i>=0&&!d.done[i]){d.done[i]=1;}}
@@ -5360,7 +5425,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={dry,endQ,setQ,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -5603,11 +5668,11 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
     hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
   draw();O.sayNow=say1(seq[0]);takeFocus();
   window.__type={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},get err(){return err;},get level(){return n;}};
-  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1;
-    const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
+  const finish=()=>{T.setKey(null);if(done)return;done=1;if(!tyF){tyF=1;O.track('tyfin',{rid});}const acc=Math.round(100*seq.length/(seq.length+err)),st=acc>=95?3:acc>=85?2:1,secs=Math.max(1,(Date.now()-t0)/1000),wpm=L.speed?Math.round(seq.length/5/(secs/60)):0;
+    const ty=tySt();ty.c[n]=Math.max(ty.c[n]|0,st);ty.acc=acc;if(wpm)ty.wpm=Math.max(ty.wpm|0,wpm);const dd=ty.days[O.today()]=ty.days[O.today()]||{};dd.l=n+1;dd.a=acc;dd.n=(dd.n|0)+1;
     Object.keys(ty.days).sort().slice(0,-14).forEach(k=>delete ty.days[k]);O.addGems(5+st*2);T.record('type-lessons',st);
     const up=st>=2&&n+1<COURSE.length;
-    T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`,stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
+    T.result({title:up?'עָלִינוּ שָׁלָב!':'כׇּל הַכָּבוֹד!',sub:`דִּיּוּק ${acc}%`+(wpm?` · ${wpm} מִלִּים בְּדַקָּה`:''),stars:st,gems:5+st*2,back,again:()=>playLevel(up?n+1:n,back)});};
   T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();if(!tyS){tyS=1;O.track('tystart',{rid});}
     if(k===seq[i]){i++;sfx.key();if(i%4===0&&O.floatText)O.floatText(stage,pick(['יוֹפִי!','מְצֻיָּן!','כׇּל הַכָּבוֹד!']));if(i>=seq.length){finish();return;}draw();O.say&&O.say(say1(seq[i]));}
     else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
@@ -6248,6 +6313,8 @@ function gradInfo(){const st=SET(),g=st.grad;const ord=order().filter(id=>!st.hi
   return {ord,open:ord.slice(0,cnt),next:ord[cnt]||null,left:ev-(days%ev)};}
 window.TAL_bState=b=>{const st=SET();if(st.hide[b.id])return 'off';const gi=gradInfo();if(gi.open.includes(b.id))return 'on';
   return {lock:b.id===gi.next?(gi.left===1?'נִפְתָּח בַּיּוֹם הַבָּא':`נִפְתָּח בְּעוֹד ${gi.left} יְמֵי מִשְׂחָק`):'בְּקָרוֹב'};};
+/* #3194 the fraction bridge opens the next closed building, once ever (st.grad.fbOpen); returns its name ('' when nothing was closed) */
+T.openNextArea=()=>{const st=SET();if(st.grad.fbOpen)return null;st.grad.fbOpen=1;const nx=gradInfo().next;if(nx)st.grad.extra=(st.grad.extra|0)+1;O.persist();const b=nx&&BUILD.find(x=>x.id===nx);return b?b.name:'';};
 window.TAL_locked=b=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card"><div class="callp">🔒</div><h2>${b.name}</h2><div class="sub">הַבִּנְיָן הַזֶּה עוֹד סָגוּר. הוּא יִפָּתַח בְּקָרוֹב!<br>רוֹצֶה לִפְתֹּחַ אוֹתוֹ עַכְשָׁו? בַּקֵּשׁ מֵאַבָּא אוֹ מֵאִמָּא.</div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>בְּסֵדֶר</span>');no.onclick=()=>{ov.hidden=true;};
   const pb=h('button','bigbtn sm','🔒 <span>הוֹרֶה פּוֹתֵחַ</span>');pb.onclick=()=>login(()=>{const g=SET().grad;const o=order();o.splice(o.indexOf(b.id),1);const gi=gradInfo();o.splice(Math.max(0,gi.open.length),0,b.id);g.order=o;g.extra=(g.extra|0)+1;O.persist();parentOn=false;T.openHub();});
@@ -6513,7 +6580,8 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
 /* enforcement on the kid side */
 let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
-function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
+const amb3247=()=>{try{window.__oren4&&window.__oren4.ambSync();}catch(e){}};
+function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');amb3247();if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
@@ -6522,7 +6590,7 @@ function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 pl
       if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
       else[[10,PAB.limits.g10],[20,PAB.limits.g20],[30,PAB.limits.g30]].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
-  row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם! נִתְרָאֶה מָחָר.'));}
+  row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');amb3247();O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם! נִתְרָאֶה מָחָר.'));}
 /* "finish what you started": a gentle banner, then the lock when the activity ends (at most 5 minutes) */
 const inAct=()=>!$('#sPlay').hidden||(!$('#sTal').hidden&&!!(T.health&&T.health.current()));
 function endGrace(){grace=0;if(graceEl){graceEl.remove();graceEl=null;}}
@@ -6776,18 +6844,20 @@ const poolOf=bids=>T.dailyPool().filter(id=>bids.includes(ACT[id].b.id));
 const grpOf=bid=>T.GROUPS.find(g=>g.ids.includes(bid))||{};
 const gid=dm=>String(dm).startsWith('b:')?grpOf(dm.slice(2)).id:dm;
 const domOf=id=>id==='math'?'math':ACT[id]?grpOf(ACT[id].b.id).id:null;
-function doms(){const out=[];if(nextLevel())out.push(MATH);T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
+function doms(){const out=[];if(nextLevel()&&!T.kindHidden('math'))out.push(MATH);/* #3127 math quick-backed twice today: the path does not pick it (a pick in something else still opens it via choose) */T.GROUPS.forEach(g=>{if(poolOf(g.ids).length)out.push(g);});return out;}
 /* "what next?": the learning engine (learn.js) picks the steps of a domain by his level, due reviews and what he has not seen; the old random pick fills what it leaves */
 /* #839 PSRC: which rule gave each pick (engine = the learning engine, random = the old random fill), read by choose() for the path event */
 let PSRC={};
-function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used,{noReview:!!noRev})||[]).filter(x=>x&&(ACT[x]||x==='math')).slice(0,n);}catch(e){out=[];}}
+/* #3127 a kind he quick-backed twice today is not offered by a new path, unless he picked that building himself */
+const pickedB=(dm,x)=>String(dm).startsWith('b:')&&!!ACT[x]&&dm==='b:'+ACT[x].b.id;
+function stepsOf(dm,n,used,noRev){let out=[];if(window.LEARN&&LEARN.plan&&!String(dm).startsWith('b:')&&dm!=='tog'){try{out=(LEARN.plan(dm,n,used,{noReview:!!noRev})||[]).filter(x=>x&&(ACT[x]||x==='math')&&(!T.kindHidden(x)||pickedB(dm,x))).slice(0,n);}catch(e){out=[];}}
   out.forEach(x=>{PSRC[x]='engine';});
   if(out.length>=n)return out;const rest=stepsOfRnd(dm,n-out.length,new Set([...used,...out.filter(x=>x!=='math')]));rest.forEach(x=>{PSRC[x]=PSRC[x]||'random';});return out.concat(rest);}
 function stepsOfRnd(dm,n,used){if(dm==='math')return Array(n).fill('math');const bid=String(dm).startsWith('b:')?dm.slice(2):null;
   /* #1601 the random fill too: a mission never played goes before one finished on an earlier day (stable: the shuffle order holds inside each part) */
   const pl=id=>((T.S().tl[id]||{}).n|0)>0,fresh1st=a=>a.filter(x=>!pl(x)).concat(bid?a.filter(pl):[]);/* #3192 C5: a path nobody named never takes a finished mission; a building the kid picked himself (b:) is his choice, so it may replay after the fresh ones; else the "again" list (#39) */
-  let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x))));
-  if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)))));return pool.slice(0,n);}
+  const okK=x=>!T.kindHidden(x)||pickedB(dm,x);let pool=fresh1st(shuffle(poolOf(bid?[bid]:(T.GROUPS.find(g=>g.id===dm)||{ids:[]}).ids).filter(x=>!used.has(x)&&okK(x))));
+  if(bid&&pool.length<n)pool=pool.concat(fresh1st(shuffle(poolOf(grpOf(bid).ids||[]).filter(x=>!used.has(x)&&!pool.includes(x)&&okK(x)))));return pool.slice(0,n);}
 T.stepsOf=stepsOf;T.stepsOfRnd=stepsOfRnd;
 /* #1601 a mission whose questions are a fixed set (a story's questions; tl fx = its last round could draw no other question): a review would repeat it word for word */
 T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
@@ -6831,26 +6901,36 @@ function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);i
   const mine=id=>dm==='math'?id==='math':dm==='tog'?/^tog:/.test(id):ACT[id]&&(String(dm).startsWith('b:')?ACT[id].b.id===dm.slice(2):domOf(id)===dm);
   let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
-  O.persist();sfx.yes(2);runStep(k);}
+  O.persist();sfx.yes(2);runStep(k,1);}
 /* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
 function pathFirst(id){const d=T.dailyEnsure();if(id!=='math'&&!ACT[id])return;
   let at=d.done.findIndex((x,i)=>!x&&i>=(d.bs|0));if(at<0)at=d.t.length;
   const k=d.t.findIndex((x,i)=>x===id&&!d.done[i]);if(k>=0){d.t.splice(k,1);d.done.splice(k,1);if(k<at)at--;}
-  d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at);}
+  d.t.splice(at,0,id);d.done.splice(at,0,0);O.persist();runStep(at,1);}
 T.pathFirst=pathFirst;
 /* "something else": a few big tiles (math, the doors, together time); a door drills down to its buildings */
 const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים אוֹתוֹ מִיָּד!';
 /* #1002 at most 6 tiles: the calm door joins the create tile (its building is one tap inside); journey, city, kingdom and the jump world are no round buttons here any more (city: every building is behind a tile; jump world: a cabinet in the arcade; journey/kingdom: the math tile, then the world screen) */
 const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
-function other(gr){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
+/* #3179 a subject shows at most 3 topics (big pictures), never a long list: only buildings that exist and are reachable (a mission in the daily pool, or a peer hub that is on),
+   the ones he has played least first, then the weaker by real attempts (#3180: plays, then accuracy of his first answers; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+/* #3180 [plays, accuracy] of a topic from its missions' records: a topic with no attempts has accuracy 1 (not weak: the default order decides); wrong answers lower it, the weaker comes first */
+function topicWeight(recs){let n=0,a=0,w=0;recs.forEach(r=>{r=r||{};n+=r.n|0;a+=r.a|0;w+=r.w|0;});return [n,a?1-w/a:1];}
+T.topicWeight=topicWeight;
+function topicsFor(gr,pg){const ok=b=>b&&T.bState(b)==='on'&&(poolOf([b.id]).length||(b.acts.length>0&&b.acts.every(a=>a.peer)&&!(T.S().set.offA||{})[b.acts[0].id]));
+  const tl=T.S().tl||{},w=b=>topicWeight(b.acts.map(x=>tl[x.id]));
+  const all=gr.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(ok).map((b,i)=>({b,i,w:w(b)})).sort((x,y)=>x.w[0]-y.w[0]||x.w[1]-y.w[1]||x.i-y.i).map(x=>x.b);
+  const pages=Math.ceil(all.length/3),p=pages>1?(pg|0)%pages:0;return Object.assign(all.slice(p*3,p*3+3),{more:pages>1?p+1:0});}/* .more = the page the "עוֹד" tile opens (only when there are more than 3 topics; it wraps to the first 3 again, so every building stays reachable, #1002 #3178) */
+T.topicsFor=topicsFor;
+function other(gr,pg){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap());/* #356: a plain function, so the top bar shows the back arrow (not the home icon), like every screen */O.hud('');const say=SAYOTHER;const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${gr?gr.e:'🔍'}</span><h1>${gr?gr.n:'מָה בָּא לְךָ?'}</h1>`));s.appendChild(h('div','sub',SAYOTHER));const g=h('div','dall');
   const add=(ic,n,c,fn,key)=>{const b=h('button','dcard',`<span class="dic">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.dataset.act='o:'+key;b.onclick=()=>{sfx.pop(3);fn();};g.appendChild(b);};
   /* #2208 a peer building (only a hub, no path missions) is not in the daily pool but is still a way in: it opens its hub straight away, back returns here */
   const peer=b=>b.acts.length>0&&b.acts.every(a=>a.peer&&T.bState(b)==='on'&&!(T.S().set.offA||{})[a.id]),openPeer=(b,g)=>b.acts[0].run(()=>other(g));
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
   const pickB=(b,g)=>peer(b)?openPeer(b,g):pickOther('b:'+b.id);
-  if(gr)blds(gr).forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));
+  if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more)add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
     otherGroups().forEach(x=>{const bs=blds(x);if(bs.length)add(`<span>${x.e}</span>`,x.n,x.c,()=>bs.length>1?other(x):pickB(bs[0],x),'g:'+x.id);});
@@ -6873,10 +6953,10 @@ function twoPick(opts,back){O.setScreen('sTal','meadow',back);O.hud('');const s=
 const mOpt=id=>({ic:ACT[id].icon(),n:ACT[id].name,c:ACT[id].b.color});
 /* #678 after a finished mission: the next mission of the path or another one. The other one is a real mission that fits (#358: not the kind just played,
    the path mission still fits after it, a different building, never a second English a day); it takes the place of the path mission, so the path does not
-   grow. A parent's step (real-world, together, break) and the math level are never offered against another mission. false = no choice, the caller goes on as before. */
-function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* the math level is the journey's own step: never swapped */
+   grow. A parent's step (rw:, tog:, ask:; real-world, together, break) is never offered against another mission (ACT has no entry for it). Math is a kind like the others for the quick-back rule (#3127), but its step is not in ACT either, so twoNext does not swap it. false = no choice, the caller goes on as before. */
+function twoNext(k){const d=T.dailyEnsure(),A=d.t[k];if(!A||!ACT[A]||A==='en-day')return false;/* no ACT entry (math, rw:, tog:, ask:) = no swap */
   const pre=d.t.slice(0,k),en=x=>!!(ACT[x]&&ACT[x].b&&ACT[x].b.id==='eng'),hasEn=d.t.some(en),pl=id=>((T.S().tl[id]||{}).n|0)>0;
-  let c=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
+  let c=T.pathPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x)&&!(hasEn&&en(x))&&T.fits(pre,x)&&(k+1>=d.t.length||T.fits(pre.concat(x),d.t[k+1])));/* B takes the place of A, so the step after B is d.t[k+1] */
   const far=c.filter(x=>ACT[x].b.id!==ACT[A].b.id);if(far.length)c=far;const fresh=c.filter(x=>!pl(x));if(fresh.length)c=fresh;
   if(!c.length)return false;const B=pick(c);
   twoPick([{...mOpt(A),key:'nx:'+A,fn:()=>runStep(k)},{...mOpt(B),key:'nx:'+B,fn:()=>{const dd=T.dailyEnsure();if(dd.t[k]===A&&!dd.done[k]){dd.t[k]=B;O.persist();}runStep(k);}}],O.showMap);return true;}
@@ -6895,15 +6975,16 @@ function special(i,id){const [kind,k]=id.split(':');if(kind==='ask'){askScreen(i
   const box=h('div','tspec'+(isT?' tog':''),`<div class="tse bob">${a.e}</div><h1>${isT?a.n:'מְשִׂימָה בַּבַּיִת'}</h1><div class="lsent">${kid}</div>${isT?`<div class="tpar">להורה: ${par}</div>`:''}`);
   const row=h('div','btnrow');const b=h('button','bigbtn huge',`<span>${isT?'סִיַּמְנוּ':'סִיַּמְתִּי'} ✓</span>`);b.onclick=()=>{fin();O.celebrate();O.showMap();};row.appendChild(b);box.appendChild(row);s.appendChild(box);
   O.sayNow=T.spk(kid);O.later(D(400),()=>{if(box.isConnected)O.say(T.spk(kid));},'q');}
-function runStep(i){const d=T.dailyEnsure();const id=d.t[i];if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id);}
+/* #3127 (a step he picked himself, chosen=1, is never a refusal) math and ask:/tog:/rw: steps have no mission runner: leaving them for home within QUICK_BACK_MS counts as a quick back, too */
+let pathGo=null;function pathLeft(){const g=pathGo;pathGo=null;if(g&&T.quickBack(g.id,Date.now()-g.t0))O.persist();}
+function runStep(i,chosen){const d=T.dailyEnsure();const id=d.t[i];pathGo=!chosen&&(id==='math'||/:/.test(id))?{id,t0:Date.now()}:null;if(window.FRIEND&&window.FRIEND.stepStart(i,()=>runBody(i,id)))return;/* #1571 the Mixer's opening holds the mission back until its button */runBody(i,id);}
 function runBody(i,id){if(/:/.test(id)){special(i,id);return;}
   if(id==='math'){const lv=(window.FRIEND&&window.FRIEND.ezRep&&window.FRIEND.ezRep())||nextLevel();/* #411 'hard' -> that level again */if(!lv){O.showJourney();return;}if(O.pathLevel)O.pathLevel(lv.id);
     if(!O.save.story[lv.w.id+'-in'])O.showWorld(lv.w);else O.startLevel(lv);return;}
   /* #388: the result card's "continue" goes on to the next path mission; leaving before it is done goes home */
-  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now(),QUICK_MS=10000;/* #732/#811: leaving a mission in under this is a quick exit, not offered again today */
-  /* #732 left in under 10 s (a tap that closed it, not play): it is not offered again today; the step is swapped for another mission */
-  const quick=()=>{const dd=T.dailyEnsure(),j=dd.t.indexOf(id);if(j<0||dd.done[j]||Date.now()-t0>=QUICK_MS)return;dd.q=dd.q||[];if(!dd.q.includes(id))dd.q.push(id);
-    const alt=T.dailyPool().filter(x=>!dd.t.includes(x)&&!dd.q.includes(x));if(alt.length)dd.t[j]=T.fitPick(dd.t.slice(0,j),alt);O.persist();};
+  const a=ACT[id];if(!a)return;const nDone=()=>T.dailyEnsure().done.filter(Boolean).length,n0=nDone(),t0=Date.now();
+  /* #3127 (was #732) left in under QUICK_BACK_MS: moved to the end of the path, twice = the kind is hidden today */
+  const quick=()=>{if(T.quickBack(id,Date.now()-t0))O.persist();};
   /* #833 the ‹ button / back gesture (O.navBack) after a finished mission goes home; only the result card's continue goes on */
   const back=()=>{if(nDone()>n0&&!O.navBack)nextStep(true);else{quick();O.showMap();}};back.home=1;a.run(back);}
 window.TAL_step=runStep;
@@ -6920,7 +7001,7 @@ T.nextStep=nextStep;
 /* the day's story is the Mixer chase of story.js (#386): the save keeps chapter + scene, not the date */
 const quest=()=>T.quest?T.quest():{e:'⛵',k:'⛵',a:'',z:''};
 /* #266 the fixed clips of home and "something else" (for pregen) */
-T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד',MIXED_CREATE,'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
+T.addChoices([MATH.n,'מַסָּע','עִיר','מַמְלָכָה','אַרְקֵייד',MIXED_CREATE,'מְשַׂחֲקִים עִם אַבָּא אוֹ אִמָּא','מַשֶּׁהוּ אַחֵר','עוֹד פַּעַם','עוֹד','הַמְשֵׁךְ','סוֹף הַסִּפּוּר']);
 T.addSay(['בֹּקֶר טוֹב','צָהֳרַיִם טוֹבִים','עֶרֶב טוֹב'].map(x=>x+', נוֹעַם! בְּמָה נְשַׂחֵק?').concat(['שָׁלוֹם נוֹעַם! בּוֹא נַמְשִׁיךְ!','כָּל הַכָּבוֹד! עַכְשָׁו זְמַן חוֹפְשִׁי 🎈','סִיַּמְתָּ אֶת הַשְּׁבִיל! בּוֹא נִרְאֶה אֵיךְ נִגְמַר הַסִּפּוּר.',SAYOTHER,TWO_SAY]));
 /* for the parent panel (no nikud) */
 T.stepName=id=>{const P=T.plainHe;if(id==='math')return '🧮 שלב בחשבון';const [k,v]=String(id).split(':');
@@ -6993,7 +7074,7 @@ function resumeLast(){const id=lastLeft();if(!id)return false;const d=T.dailyEns
      nothing is resumed: the path goes on. A deliberate replay is its own button. */
   const other=k=>{const op=d.t.map((x,i)=>i).filter(i=>!d.done[i]&&i!==k&&i>=(d.bs|0)),j=op.find(i=>i<k)!==undefined?op.find(i=>i<k):(op.find(i=>T.fits(d.t.slice(0,k),d.t[i]))??op[0]);
     if(j!==undefined){if(j>k){const x=d.t.splice(j,1)[0];d.done.splice(j,1);d.t.splice(k,0,x);d.done.splice(k,0,0);O.persist();runStep(k);}else runStep(j);return true;}
-    const alt=T.dailyPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x));
+    const alt=T.pathPool().filter(x=>!d.t.includes(x)&&!(d.q||[]).includes(x));
     if(alt.length){const x=T.fitPick(d.t.slice(0,k),alt);if(d.t[k]==='math'){d.t.splice(k,0,x);d.done.splice(k,0,0);}else d.t[k]=x;O.persist();}runStep(k);return true;};
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));if(!lv||(T.S().set.offW||{})[lv.w.id])return false;const k=d.t.findIndex((x,i)=>x==='math'&&!d.done[i]);return k>=0?other(k):false;}
   const a=ACT[id];if(!a||T.bState(a.b)!=='on'||(T.S().set.offA||{})[id])return false;
@@ -7036,7 +7117,7 @@ function doorsEl(){const doors=h('div','doors2');
   if(window.TAL_jump)DOORS.push(['jump','עוֹלָם הַקְּפִיצוֹת','<span style="font-size:46px;line-height:1">🌳</span>','#4fae4f',()=>window.TAL_jump(O.showMap)]);   /* #669 */
   DOORS.forEach(([k,n,ic,c,fn])=>{const b=h('button','door '+k,`<span class="dico">${ic}</span><b>${n}</b>`);b.style.setProperty('--dc',c);b.dataset.act='d:'+k;b.onclick=()=>{sfx.pop(2);fn();};doors.appendChild(b);});
   return doors;}
-window.TAL_home=function(g){const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
+window.TAL_home=function(g){pathLeft();const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
 function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
@@ -15505,7 +15586,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
@@ -15576,7 +15657,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
@@ -15659,7 +15740,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
@@ -15868,6 +15949,144 @@ const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])re
 addAct('think',act);
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
 window.ARR={says,gen,stages,arrayH,shareH,LEVELS};
+})();
+
+/* ===== ONE FRACTION, THREE PICTURES (#3185, slice B3 of #3175): a circle, a bar and a point on a number line =====
+   Extends the pizza party (#999) and does not replace it. The kid sets how many parts are coloured with - / + and presses "check".
+   One round button switches the picture between the circle, the bar and the number line: it is the same amount in each (the coloured parts
+   keep their number), so he sees that a fraction is one thing in three pictures. The written fraction (n over d) is shown with its name
+   (one half, two quarters) and is linked to the picture.
+   Levels 1-3: the fraction is given and he colours it (halves and quarters, then thirds, fifths, sixths, eighths).
+   Levels 4-5: equivalence: the given fraction is drawn above, and he colours a different number of parts so that the amount is the same
+   (one half = two quarters). Right: all three pictures show the same amount side by side. Wrong: no failure sound, he looks again and retries
+   (no limit, only the first check is marked). Three fractions = one mission (a mission of the thinking tower). Skill 'a:fraction-forms', levels 1-5. No timer.
+     FR.gen(l,rand)       three tasks {n,d,n2,d2,form} of level l (rand(min,max) injectable: synthetic tests); n2/d2 is what he colours
+     FR.picture(form,n,d) the html of one picture; forms: 'circle' | 'bar' | 'line'
+     FR.says()            every kid sentence (registered with T.addSay for the voice pregen) */
+(()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
+const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar','line'];
+const INTRO='אוֹתוֹ שֶׁבֶר, בְּשָׁלוֹשׁ צוּרוֹת!',TITLE='שֶׁבֶר בְּשָׁלוֹשׁ צוּרוֹת',BTN='בְּדֹק';
+const OF='מִתּוֹךְ',PARTS='חֲלָקִים שָׁוִים',SAME='כַּמָּה חֲלָקִים צְבוּעִים כְּדֵי שֶׁיִּהְיֶה אוֹתוֹ דָּבָר?';
+const ASK='צְבַע אֶת הַחֲלָקִים, וְאַחַר כָּךְ בְּדֹק.';
+const NAMEF={circle:'עִגּוּל',bar:'פַּס',line:'יְשַׁר הַמִּסְפָּרִים'};
+const LOOK='כִּמְעַט! נִסְפֹּר אֶת הַחֲלָקִים וּנְנַסֶּה שׁוּב.',LOOKE='כִּמְעַט! נִסְתַּכֵּל עַל הַתְּמוּנָה שֶׁלְּמַעְלָה וּנְנַסֶּה שׁוּב.';
+const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צוּרוֹת.';
+const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
+const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
+const HCE='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNE='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE]);
+/* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
+const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
+const nameOf=(n,d)=>NAME[n+'/'+d]||'';
+const sayN=n=>n+'.';
+const rand=(a,b)=>O.rand(a,b);
+const clamp=l=>Math.max(1,Math.min(LEVELS,l|0||1));
+/* equivalence pairs [n,d,n2,d2]: the same amount with a different number of parts */
+const EQ=[[1,2,2,4],[1,2,3,6],[1,3,2,6],[2,4,1,2],[2,3,4,6],[1,2,4,8],[3,4,6,8],[1,4,2,8],[2,4,4,8],[3,6,1,2]];
+const EQ4=EQ.slice(0,5);
+const pick=(a,r)=>a[r(0,a.length-1)];
+function one(lv,r){
+  if(lv>=4){const p=pick(lv===4?EQ4:EQ,r);return {n:p[0],d:p[1],n2:p[2],d2:p[3]};}
+  const d=pick(lv===1?[2,4]:lv===2?[2,3,4]:[3,4,5,6,8],r),n=r(1,d-1);return {n,d,n2:n,d2:d};}
+function gen(l,r){r=r||rand;const lv=clamp(l),out=[],key=x=>x.n+'/'+x.d+'>'+x.n2+'/'+x.d2;
+  for(let t=0;t<400&&out.length<N;t++){const s=one(lv,r);if(!out.some(q=>key(q)===key(s)))out.push(s);}
+  for(let k=0;out.length<N;k++)out.push(one(lv,()=>1));
+  out.forEach((x,k)=>{x.form=FORMS[k%3];});return out;}
+/* ---- the three pictures: n of the d equal parts are coloured; the number line has d equal steps and the point sits on step n ---- */
+function circle(n,d){const R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Math.sin(a)).toFixed(1);let s='';
+  for(let k=0;k<d;k++){const a0=-Math.PI/2+k*2*Math.PI/d,a1=-Math.PI/2+(k+1)*2*Math.PI/d;
+    s+=`<path class="frpart${k<n?' on':''}" d="M50 50L${P(a0)}A${R} ${R} 0 0 1 ${P(a1)}Z"/>`;}
+  return `<svg class="frsvg frcircle" viewBox="0 0 100 100" aria-hidden="true">${s}</svg>`;}
+function bar(n,d){const W=200,w=W/d;let s='';
+  for(let k=0;k<d;k++)s+=`<rect class="frpart${k<n?' on':''}" x="${(2+k*(W-4)/d).toFixed(1)}" y="4" width="${((W-4)/d).toFixed(1)}" height="32"/>`;
+  return `<svg class="frsvg frbar" viewBox="0 0 200 40" aria-hidden="true">${s}</svg>`;}
+function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill" x1="${X(0)}" y1="30" x2="${X(n)}" y2="30"/><line class="frrule" x1="${X(0)}" y1="30" x2="${X(d)}" y2="30"/>`;
+  for(let k=0;k<=d;k++)s+=`<line class="frtick" x1="${X(k)}" y1="24" x2="${X(k)}" y2="36"/>`;
+  s+=`<text class="frlab" x="${X(0)}" y="54">0</text><text class="frlab" x="${X(d)}" y="54">1</text>`;
+  s+=`<circle class="frpoint" data-n="${n}" data-d="${d}" cx="${X(n)}" cy="30" r="6"/>`;
+  return `<svg class="frsvg frline" viewBox="0 0 220 60" aria-hidden="true">${s}</svg>`;}
+const picture=(form,n,d)=>form==='bar'?bar(n,d):form==='line'?line(n,d):circle(n,d);
+const symH=(n,d)=>`<span class="frsym ltr"><b>${n}</b><i></i><b>${d}</b></span>`;
+const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
+function run(back){const LN=window.LEARN;let lv=1;
+  if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
+  let HB=null;const tasks=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,form=tasks[0].form;
+  O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
+  const wrap=h('div','fr');s.appendChild(wrap);
+  wrap.innerHTML=`<div class="frq"></div><div class="frref"></div><div class="frmine"></div><button class="bigbtn frsw"></button><div class="frsay"></div><div class="frstep"><button class="bigbtn frminus" aria-label="-">−</button><b class="frnum ltr">0</b><button class="bigbtn frplus" aria-label="+">+</button></div><button class="bigbtn frcheck">${BTN}</button>`;
+  const q=c=>wrap.querySelector(c),qq=q('.frq'),ref=q('.frref'),mine=q('.frmine'),sw=q('.frsw'),say=q('.frsay'),num=q('.frnum'),chk=q('.frcheck');
+  const cur=()=>tasks[i],eq=()=>cur().d!==cur().d2||cur().n!==cur().n2&&lv>=4;
+  const paint=()=>{const c=cur();mine.innerHTML=picture(form,val,c.d2);ref.innerHTML=eq()?picture(form,c.n,c.d):'';ref.style.display=eq()?'':'none';
+    sw.textContent=NAMEF[form];num.textContent=val;};
+  const setV=v=>{val=Math.max(0,Math.min(cur().d2,v));paint();};
+  const hook=()=>{const c=cur();window.__fr={n:c.n,d:c.d,n2:c.n2,d2:c.d2,eq:eq(),form,round:i,level:lv,tasks:tasks.map(x=>({n:x.n,d:x.d,n2:x.n2,d2:x.d2}))};};
+  const sayLine=m=>{say.textContent=m;O.say(T.spk(m));};
+  const note=ok=>{if(!ok){if(missed)return;missed=true;err++;}else if(missed)return;if(LN&&LN.record)try{(O.evAns&&O.evAns(ok?1:0,{m:ID,lv,tr:0}),LN.record(SK,!!ok,true,Date.now()-t0));}catch(x){}};
+  const showQ=first=>{const c=cur(),nm=nameOf(c.n,c.d);lock=false;missed=false;misses=0;t0=Date.now();form=c.form;if(O.evQ)O.evQ(ID+'|'+i+':'+c.n+'/'+c.d+'>'+c.n2+'/'+c.d2,{m:ID,lv});
+    qq.innerHTML=symH(c.n,c.d)+`<span class="frname">${nm||c.n+' '+OF+' '+c.d+' '+PARTS}</span>`;
+    setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
+    O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
+  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
+    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  /* the same amount in all three pictures, side by side */
+  const allThree=()=>{const c=cur();ref.style.display='';ref.innerHTML=`<span class="frall">${FORMS.map(f=>picture(f,c.n2,c.d2)).join('')}</span>`;};
+  sw.onclick=()=>{if(lock)return;form=FORMS[(FORMS.indexOf(form)+1)%3];if(window.__fr)window.__fr.form=form;paint();};
+  q('.frminus').onclick=()=>{if(!lock)setV(val-1);};q('.frplus').onclick=()=>{if(!lock)setV(val+1);};
+  chk.onclick=()=>{if(lock||!wrap.isConnected)return;const c=cur();
+    if(val*c.d!==c.n*c.d2){note(false);O.sfx.pop&&O.sfx.pop(1);/* a wrong answer never plays a failure sound */
+      if(HB&&HB.offer&&++misses>=2)HB.offer();sayLine(eq()?LOOKE:LOOK);return;}
+    lock=true;chk.disabled=true;note(true);
+    const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
+    allThree();sayLine(OK);
+    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else showQ(false);},O.D(3200));};
+  showQ(true);}
+const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🍰</span>',run};
+const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
+addAct('think',act);
+T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
+/* ===== THE FRACTION BRIDGE (#3194, slice D1 of #3175): fraction pieces build a bridge over a gap of one whole; a built bridge opens a new area =====
+   The gap is one whole. The kid taps pieces in the tray: a piece that fits lands in the gap; a piece that does not fit is shown (marked) and swapped back
+   to the tray after a moment, never punished (no failure sound, no error count). A tap on a placed piece takes it back. When the pieces fill the gap exactly
+   the bridge is built (no check button) and the next closed building of the hub opens (T.openNextArea, saved once).
+     FB.gen(rand)  {sol,tray}: the pieces {n,d} that fill the gap and the tray (those plus decoys); FB.units(p) = size of a piece, FB.WHOLE = the gap */
+const FID='fraction-bridge',WHOLE=120,FTITLE='גֶּשֶׁר שֶׁל שְׁבָרִים';
+const FINTRO='הַגֶּשֶׁר שָׁבוּר! נְמַלֵּא אֶת הָרֶוַח בִּשְׁבָרִים, עַד שֶׁיִּהְיֶה שָׁלֵם.';
+const FNO='הַחֵלֶק הַזֶּה לֹא מַתְאִים. נַחֲלִיף אוֹתוֹ!',FBACK='אֶפְשָׁר גַּם לָקַחַת חֵלֶק בַּחֲזָרָה.';
+const FOK='בָּנִינוּ גֶּשֶׁר שָׁלֵם! עָבַרְנוּ לַצַּד הַשֵּׁנִי.',FOPEN='נִפְתַּח מָקוֹם חָדָשׁ!';
+const SOLS=[[[1,2],[1,4],[1,4]],[[1,3],[2,3]],[[1,2],[1,3],[1,6]],[[3,4],[1,4]],[[1,2],[1,2]],[[2,3],[1,6],[1,6]],[[1,4],[1,4],[1,2]]];
+const DECOYS=[[1,5],[3,4],[2,3],[1,8],[3,8],[1,6],[2,5]];
+const units=x=>x.n*WHOLE/x.d,pc=a=>({n:a[0],d:a[1]});
+function genB(r){r=r||rand;const sol=pick(SOLS,r).map(pc),tray=sol.slice(),ds=DECOYS.map(pc).filter(x=>units(x)<WHOLE);
+  for(let k=0;k<2&&ds.length;k++)tray.push(ds.splice(r(0,ds.length-1),1)[0]);
+  for(let k=tray.length-1;k>0;k--){const j=r(0,k),t=tray[k];tray[k]=tray[j];tray[j]=t;}return {sol,tray};}
+const fsays=()=>[FINTRO,FNO,FBACK,FOK,FOPEN,FTITLE];
+const fsym=x=>`<span class="frsym ltr"><b>${x.n}</b><i></i><b>${x.d}</b></span>`;
+function runB(back){const GB=genB();window.__fb={sol:GB.sol};let tray=GB.tray,placed=[],lock=false,miss=0;
+  O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
+  const wrap=h('div','fb');s.appendChild(wrap);
+  wrap.innerHTML='<div class="fbscene"><div class="fbbank"></div><div class="fbgap"></div><div class="fbbank"></div></div><div class="fbsay"></div><div class="fbtray"></div>';
+  const q=c=>wrap.querySelector(c),gap=q('.fbgap'),tr=q('.fbtray'),say=q('.fbsay');
+  const sayLine=m=>{say.textContent=m;O.say(T.spk(m));};
+  const piece=(x,i,w)=>{const b=h('button','fbp'+(w?' fbw':''),fsym(x));b.style.width=(units(x)*100/WHOLE)+'%';b.dataset.n=x.n;b.dataset.d=x.d;b.setAttribute('aria-label',x.n+'/'+x.d);return b;};
+  const paint=()=>{gap.innerHTML='';placed.forEach((x,i)=>{const b=piece(x,i);b.onclick=()=>{if(lock)return;tray.push(placed.splice(i,1)[0]);paint();};gap.appendChild(b);});
+    tr.innerHTML='';tray.forEach((x,i)=>{const b=piece(x,i,1);b.onclick=()=>tap(i);tr.appendChild(b);});};
+  const sum=()=>placed.reduce((a,x)=>a+units(x),0);
+  const tap=i=>{if(lock)return;const x=tray[i];
+    if(sum()+units(x)>WHOLE){lock=true;miss++;const b=tr.children[i];b.classList.add('fbx');sayLine(miss>1?FBACK:FNO);/* shown, then swapped back: no failure sound */
+      setTimeout(()=>{if(!wrap.isConnected)return;lock=false;paint();},O.D(900));return;}
+    placed.push(tray.splice(i,1)[0]);paint();if(sum()===WHOLE)built();};
+  const built=()=>{lock=true;wrap.classList.add('built');O.sfx.ok(0);const g=miss?1:2;O.addGems(g,gap);if(O.evAns)O.evAns(miss?0:1,{m:FID,lv:1,tr:0});
+    const nm=T.openNextArea?T.openNextArea():null;sayLine(FOK+(nm?' '+FOPEN:''));
+    setTimeout(()=>{if(!wrap.isConnected)return;if(O.persist)O.persist();T.finishAct(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE);},O.D(2500));};
+  window.__fbSet=a=>{tray=a;placed=[];lock=false;wrap.classList.remove('built');paint();};
+  if(O.evQ)O.evQ(FID+'|0:'+GB.sol.map(x=>x.n+'/'+x.d).join('+'),{m:FID,lv:1});
+  paint();sayLine(FINTRO);O.sayNow=FINTRO;T.hudT(FTITLE,'');}
+const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span>',run:runB};
+addAct('think',actB);
+T.addSay&&T.addSay(fsays());T.addChoices&&T.addChoices([FTITLE]);
+window.FB={says:fsays,gen:genB,units,WHOLE};
+window.FR={says,gen,picture,LEVELS,FORMS};
 })();
 
 /* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
@@ -16535,7 +16754,7 @@ const G={T:{
  'games-hub':'לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ','think-maze':'לְתַכְנֵן דֶּרֶךְ בְּמָבוֹךְ','think-mem':'לִזְכֹּר אֵיפֹה כָּל תְּמוּנָה','think-pat':'מָה בָּא אַחַר כָּךְ בְּסִדְרָה',
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
- 'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד רֶוַח וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','place-blocks':'לְחַבֵּר וּלְחַסֵּר עִם מוֹטוֹת וְקֻבִּיּוֹת','array-share':'לְסַדֵּר שׁוּרוֹת וּלְחַלֵּק בְּשָׁוֶה','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
+ 'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד רֶוַח וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','place-blocks':'לְחַבֵּר וּלְחַסֵּר עִם מוֹטוֹת וְקֻבִּיּוֹת','array-share':'לְסַדֵּר שׁוּרוֹת וּלְחַלֵּק בְּשָׁוֶה','fraction-bridge':'לִבְנוֹת גֶּשֶׁר מִשְּׁבָרִים','fraction-forms':'לִרְאוֹת שֶׁבֶר בְּשָׁלוֹשׁ צוּרוֹת','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
  'games-hub':'לְבַחֵר מִשְׂחָק שֶׁל חֲשִׁיבָה וְלִשְׂחֹק בּוֹ',
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',

@@ -58,7 +58,7 @@ const { chromium } = require('playwright');
   r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); const title = () => (document.querySelector('#sTal .whead h1') || {}).textContent;
     const cards = () => [...document.querySelectorAll('#sTal .dall .dcard')]; T.otherDay(); const n = cards().length; const reach = new Set();
     for (let i = 0; i < n; i++) { T.otherDay(); await sl(30); const t0 = title(); cards()[i].click(); await sl(80);
-      if (title() !== t0 && document.querySelector('#sTal .dall')) { const m = cards().length; for (let j = 0; j < m; j++) { T.otherDay(); await sl(30); cards()[i].click(); await sl(80); cards()[j].click(); await sl(80); reach.add((T.S().daily || {}).ch); } }
+      if (title() !== t0 && document.querySelector('#sTal .dall')) { /* #3179 a subject shows 3 topics and an "עוֹד" tile for the next 3: walk every page */ for (let pg = 0; pg < 4; pg++) { const m = cards().length; for (let j = 0; j < m; j++) { T.otherDay(); await sl(30); cards()[i].click(); await sl(80); for (let q = 0; q < pg; q++) { document.querySelector('#sTal [data-act^="o:more:"]').click(); await sl(60); } const c = cards()[j]; if (!c || /^o:more:/.test(c.dataset.act)) continue; c.click(); await sl(80); reach.add((T.S().daily || {}).ch); } T.otherDay(); await sl(30); cards()[i].click(); await sl(80); for (let q = 0; q <= pg; q++) { const mo = document.querySelector('#sTal [data-act^="o:more:"]'); if (!mo) break; mo.click(); await sl(60); } } }
       else reach.add((T.S().daily || {}).ch); }
     const need = T.BUILD.filter(b => T.dailyPool().some(a => T.ACT[a].b.id === b.id)).map(b => b.id);
     const have = id => reach.has('b:' + id) || [...reach].some(c => /^[a-z]/.test(c) && !/^b:|^math$|^tog$/.test(c) && T.GROUPS.find(g => g.id === c && g.ids.includes(id)));
@@ -74,7 +74,7 @@ const { chromium } = require('playwright');
   ok('#1002 something else -> math: the world screen shows a kingdom button that opens the kingdom (hero inside)', r.math && r.path > 0 && r.world && r.vis && r.king && r.hero, JSON.stringify(r));
   await p.evaluate(() => { const T = window.TAL; delete T.S().daily; T.otherDay(); }); await L.sleep(100);
   await p.evaluate(() => { const c = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חוֹקְרִים')); if (c) c.click(); }); await L.sleep(200);
-  r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
+  r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard:not([data-act^="o:more:"]) b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
   ok('P1.2 a door drills down to its buildings', r.names.length >= 2 && r.names.every(n => r.ids.includes(n)), JSON.stringify(r));
   await p.evaluate(() => { const c = document.querySelector('#sTal .dall .dcard'); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => String((window.TAL.S().daily || {}).ch));
@@ -397,8 +397,14 @@ const { chromium } = require('playwright');
     ok('#1016 never over speech: silent while the voice speaks, back after', sp.hushed === true && sp.on === false && sp2.hushed === false && sp2.on === true, JSON.stringify([sp, sp2]));
     const st = []; for (const sn of [0, 1, 2]) { await q.evaluate(sn => { window.OREN.save.snd = sn; window.OREN.setScreen('sWorld', 'forest', () => {}); window.__oren4.ambSync(); }, sn); st.push((await amb()).on); }
     ok('#1016 the existing sound button mutes it: quiet = off, effects and music = on', JSON.stringify(st) === '[false,true,true]', JSON.stringify(st));
-    const btns = await q.evaluate(() => [...document.querySelectorAll('#hud .hud-side button')].map(e => e.id).join());
-    ok('#1016 no new button: the top bar keeps back, repeat and the one sound button', /btnSay,btnMusic$/.test(btns) && !/amb/i.test(btns), btns);
+    const wn = await q.evaluate(() => [window.TAL.winHTML(null, true), window.TAL.winHTML(null, false)]);
+    ok('#3247 a card that already shows the castle piece keeps only the dancing friend (no small-win picture)', /class="wf"/.test(wn[0]) && !/win-pic/.test(wn[0]) && /win-pic/.test(wn[1]), wn[0].slice(0, 80));
+    await open('forest');
+    const lk = [];
+    for (const f of [() => document.body.classList.add('paused'), () => document.body.classList.remove('paused'), () => { const d = document.createElement('div'); d.className = 'tlock'; d.id = 'tlk3247'; document.body.appendChild(d); }, () => { document.getElementById('tlk3247').remove(); const d = document.createElement('div'); d.className = 'tlock tyay'; d.id = 'tlk3247'; document.body.appendChild(d); }, () => document.getElementById('tlk3247').remove()]) { await q.evaluate(f); await q.evaluate(() => window.__oren4.ambSync()); lk.push((await amb()).on); }
+    ok('#3247 the ambience is silent under the pause overlay and a full-screen lock, back after', JSON.stringify(lk) === '[false,true,false,true,true]', JSON.stringify(lk));
+    const btns = await q.evaluate(() => [...document.querySelectorAll('#hud .hud-side button')].map(e => e.id));
+    ok('#1016 no new button: the top bar keeps back, repeat and the one sound button', btns.includes('btnSay') && btns.includes('btnMusic') && !btns.some(b => /amb/i.test(b)), btns.join());
     const rn = await q.evaluate(async k => { const o = {}; for (const x of k) o[x] = await window.__oren4.renderAudio('amb', x, 8); return o; }, ['birds', 'waves', 'wind', 'drip', 'crickets', 'hum', 'tick']);
     ok('#1016 every ambience sound is real but quiet (not silent, peak below 0.12)', Object.values(rn).every(r => r.rms > 0.0003 && r.peak < 0.12), JSON.stringify(rn));
     await q.context().close(); }

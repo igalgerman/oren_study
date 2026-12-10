@@ -5,4 +5,11 @@ routes desktop
 routes phone
 chess9 desktop
 chess9 phone
+topics desktop
+topics phone
 nogrind
+questflow
+fractions
+fracbridge
+continue desktop
+continue phone

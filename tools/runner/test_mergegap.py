@@ -7,6 +7,9 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 import json
 from pathlib import Path
 import mergegap as MG
+MG.R.APPROVER_FIRST = lambda pr, labels, log=None: ""      # #3049: no real gh in these tests; the moved kinds have their own section below
+MG.R.APPROVER_STUCK = lambda pr, sha, issues: ""
+APPROVED = [False]; MG.R._approved_for = lambda pr, sha, issues: APPROVED[0]      # #3049: no real gh; the approved case has its own lines below
 
 NOW = 1_800_000_000.0
 def iso(min_ago): return time_iso(NOW - min_ago * 60)
@@ -92,12 +95,14 @@ assert "R.merge_block" in inspect.getsource(M.merge_pr)
 src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
 # ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----
+MERGE_RES = [(0, "merged")]
+MG._default_rejected = lambda r: False; MG._default_card_open = lambda r: True   # #3060: test PRs now name an issue, so the default would read the real gh
 def tr_tick(prs, gate, state_keep=False):
     cards, calls, alarms = [], [], []
     path = Path(os.environ["RUNNER_RUNS"]) / "mergegap.json"
     if not state_keep and path.exists(): path.unlink()
     gh = lambda *a, **k: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
-    MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW,
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or MERGE_RES[0], lambda *a, **k: alarms.append(a), path, now=NOW,
             card=lambda r: cards.append(r["pr"]), gate=lambda r: gate[0])
     return cards, calls, alarms
 g = ["closed"]
@@ -121,6 +126,38 @@ assert len(alarms) == 1, alarms
 cards, calls, alarms = tr_tick([tp(100)], g)                                     # 100 min: no alarm yet
 assert alarms == [], alarms
 print("ok #1472 merge gap")
+# ---- #3049: a Tier R PR of a moved kind waits for the Opus approver: no owner card, no 2 h alarm; stuck approver -> the card and the alarm again ----
+KIND, STUCK = ["slack-notify"], [""]
+MG.R.APPROVER_FIRST = lambda pr, labels, log=None: KIND[0]
+MG.R.APPROVER_STUCK = lambda pr, sha, issues: STUCK[0]
+ASKED, ASK_WRITES = [], [False]          # fix round 4: the step starts the approver for a head it never saw; no approver code for the head = stuck (card + alarm)
+def fake_ask(pr_, sha, issues, d, log=None):
+    ASKED.append(pr_)
+    if ASK_WRITES[0]: m = MG.R._approver_mark(pr_, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text("0123456789abcdef", encoding="utf-8")
+MG.R.APPROVER_ASK = fake_ask
+g[0] = "closed"
+cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [9] and len(alarms) == 1, (ASKED, cards, alarms)   # a cloud PR / failed read: no code -> the card and the 2 h alarm, never silent
+ASKED.clear(); ASK_WRITES[0] = True
+cards, calls, alarms = tr_tick([tp(5)], g); assert ASKED == [9] and cards == [], (ASKED, cards)                                    # a head the lane never asked: the approver is started here, no card
+cards, calls, alarms = tr_tick([tp(5)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)           # waits for the approver: no card
+cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)         # 3 h: still no card and NO 2 h alarm
+g[0] = "open"; cards, calls, alarms = tr_tick([tp(5)], g); assert calls == ["9"] and cards == [], (calls, cards)                  # an owner OK on the card still merges
+g[0] = "closed"; STUCK[0] = "rejected"
+cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [9] and len(alarms) == 1 and "2+ h" in alarms[0][2], (cards, alarms)  # the approver rejected: card + alarm as before
+STUCK[0] = ""; APPROVED[0] = True          # fix round 5: approved, no lane hold (cloud / manual PR, ended lane): the step merges it, never a silent wait
+cards, calls, alarms = tr_tick([tp(5)], g); assert calls == ["9"] and cards == [] and alarms == [], (calls, cards, alarms)        # approved -> merged here (merge_block lets it through via APPROVER_OK)
+MERGE_RES[0] = (1, "REFUSED: PR #9: conflict")
+cards, calls, alarms = tr_tick([tp(5)], g); assert calls == ["9"] and cards == [] and len(alarms) == 1 and "Opus approver's approval" in alarms[0][2], (calls, cards, alarms)   # approved, not merged: ONE alarm per head
+cards, calls, alarms = tr_tick([tp(5)], g, state_keep=True); assert calls == ["9"] and alarms == [], alarms                         # same head: no second alarm
+cards, calls, alarms = tr_tick([tp(180)], g, state_keep=True); assert cards == [] and len(alarms) == 1 and "2+ h" in alarms[0][2] and "approved" in alarms[0][2], alarms   # the 2 h alarm still holds once approved
+cards, calls, alarms = tr_tick([tp(180)], g); assert len(alarms) == 2, alarms                                                       # fresh state: refusal alarm + 2 h alarm, never silent
+MERGE_RES[0] = (0, "merged"); APPROVED[0] = False
+KIND[0] = ""
+cards, calls, alarms = tr_tick([tp(180)], g); assert cards == [9] and len(alarms) == 1, (cards, alarms)                            # an ordinary Tier R PR: unchanged
+APPROVED[0] = True; cards, calls, alarms = tr_tick([tp(5)], g); assert calls == [] and cards == [9], (calls, cards)                 # not a moved kind: the approval alone never merges a Tier R PR here
+APPROVED[0] = False
+assert MG.stalled([pr(9, labels=["owner-merge"])], NOW)[0]["labels"] == ["owner-merge"]                                           # the row carries the labels (keep-owner reaches approver_first)
+print("ok #3049 merge gap: moved kinds wait for the approver")
 # ---- #2855: a PR that only waits for the owner's merge-OK takes the Tier R path, never the orchestrator alarm ----
 GATE_REF = "REFUSED: PR #1: the owner gate of #1 is CLOSED (`owner_q.py gate #1`: no owner_q answer yet)"
 assert ids(MG.stalled([pr(1, files=("tools/runner/merge.py",))], NOW)) == [(1, "tier-r")]       # path-derived hold (merge gate path)
@@ -159,7 +196,7 @@ def actions_tick(prs, state=False):
     calls, alarms = [], []
     path = Path(tempfile.mkdtemp(prefix="mg-")) / "mergegap.json"
     gh = lambda *a: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
-    MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW, where="actions")
+    MG.tick(gh, lambda p_, **k: calls.append(p_) or MERGE_RES[0], lambda *a, **k: alarms.append(a), path, now=NOW, where="actions")
     MG.tick(gh, lambda p_, **k: calls.append(p_) or (0, "merged"), lambda *a, **k: alarms.append(a), path, now=NOW + 300, where="actions")   # next tick: no repeat
     return calls, alarms
 calls, alarms = actions_tick([pr(1, ago=45)])

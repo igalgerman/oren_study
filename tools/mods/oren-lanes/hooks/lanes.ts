@@ -60,7 +60,7 @@ export type Usage = {
 }
 
 /** #239/#706: the reading the runner's usage governor needs (.runs/usage.json); every bucket is kept, five_h_pct is null without a five_hour bucket.
- *  read_at moves only when a value changes (prev = the last written reading); at = write time. null only when there is no bucket at all. */
+ *  read_at moves only when a value changes (prev = the last written reading); at = write time. NOTE (#3256): the comparison covers `buckets` only (kind, pct, reset), never the five_h_ and week_ fields or `at`, which are derived from the buckets or are the write time. null only when there is no bucket at all. */
 export function usageJson(limits: Limit[], nowMs: number, prev?: Partial<Usage> | null): Usage | null {
   if (!limits.length) return null
   const f = limits.find(x => x.kind === 'five_hour'), w = limits.find(x => x.kind === 'seven_day')
@@ -71,6 +71,11 @@ export function usageJson(limits: Limit[], nowMs: number, prev?: Partial<Usage> 
     five_h_pct: f ? f.percentUsed : null, five_h_reset: f?.resetsAt ?? null, week_pct: w ? w.percentUsed : null, week_reset: w?.resetsAt ?? null,
     buckets, read_at: same ? prev!.read_at! : at, at,
   }
+}
+
+/** #3256: is the plan read due? Once a day after a good read (lastAtMs = plan.json `at`); after a FAILED try (lastTryMs, kept in memory) at most once an hour, never on every 60 s refresh. */
+export function planReadDue(lastAtMs: number, lastTryMs: number, nowMs: number): boolean {
+  return nowMs - lastAtMs > 24 * 3600e3 && nowMs - lastTryMs > 3600e3
 }
 
 /** #706: .runs/plan.json from `claude auth status` output: ONLY subscriptionType is kept (nothing else is stored or logged). */
