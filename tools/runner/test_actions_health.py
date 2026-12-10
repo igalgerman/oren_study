@@ -14,12 +14,18 @@ assert A.missing_suites([pr(1, 600)], lambda sha: False, T) == []
 assert A.missing_suites([pr(1, 901)], lambda sha: False, T) == [1]
 assert A.missing_suites([pr(1, 901)], lambda sha: True, T) == []                      # has a suite: fine
 # 2) startup_failure run
-runs = [{"id": 1, "conclusion": "success"}, {"id": 2, "conclusion": "startup_failure"}]
-assert A.startup_failures(runs) == [2]
+runs = [{"id": 1, "name": "tests", "conclusion": "success"}, {"id": 2, "name": "disarm-stale", "conclusion": "startup_failure"}]
+assert A.startup_failures(runs) == [[2, "disarm-stale"]]
 assert A.startup_failures([]) == []
 # 3) alarm text says nothing can merge; healthy -> no text
-t = A.alarm_text([1, 2], [5])
-assert "nothing can merge" in t and "#1" in t and "startup_failure" in t, t
+t = A.alarm_text([1, 2], [[5, "merge"]])
+assert "nothing can merge" in t and "#1" in t and "startup_failure" in t and "merge x1" in t, t
+# 3b) #3177: only a workflow fails to start while others ran green -> names it, no "nothing can merge"
+assert A.others_ran_ok(runs) and not A.others_ran_ok([runs[1]])
+t = A.alarm_text([], A.startup_failures(runs), True)
+assert "disarm-stale x1" in t and "nothing can merge" not in t and "other workflows run fine" in t, t
+assert "nothing can merge" in A.alarm_text([], A.startup_failures(runs), False)       # nothing else ran green: still the big alarm
+assert "nothing can merge" in A.alarm_text([3], A.startup_failures(runs), True)       # a PR head with no suite: still the big alarm
 assert A.alarm_text([], []) == ""
 # 4) state file + runner reason for a waiting PR (verdict none)
 A.write_state([7], [], T, R.RUNS)
@@ -39,12 +45,12 @@ def fake(path):
     if path.startswith("commits/") and "check-suites" in path: return {"check_suites": []}
     if path.startswith("commits/"): return {"commit": {"committer": {"date": old}}}
     if path.startswith("actions/runs"): return {"workflow_runs": []}
-ns, sf = A.read(T, fake); assert ns == [2, 3] and sf == [], (ns, sf)
+ns, sf, ok = A.read(T, fake); assert ns == [2, 3] and sf == [] and ok is False, (ns, sf)
 # 6) an old commit pushed just now (PR updated_at is recent) is not an alarm yet: push time = the later of commit date and updated_at
 fresh = datetime.datetime.fromtimestamp(T - 60, datetime.timezone.utc).isoformat()
 def fake2(path):
     if path.startswith("pulls?"): return [{"number": 4, "head": {"sha": "d"}}]
     if path == "pulls/4": return {"mergeable_state": "clean", "mergeable": True, "updated_at": fresh}
     return fake(path)
-ns, sf = A.read(T, fake2); assert ns == [], ns
+ns, sf, ok = A.read(T, fake2); assert ns == [], ns
 print("ok")
