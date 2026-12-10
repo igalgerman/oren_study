@@ -1065,7 +1065,7 @@ def nowork_tick(now=None):
         d = live_idle_full()
         if not d: return
         ready, busy, lanes, held = d
-        msg = nowork.check(_nowork, busy, R.governor_now(now)["lanes"], ready, int(held.get("owner", 0)) + int(held.get("owner_prs", 0)), now)
+        msg = nowork.check(_nowork, busy, R.governor_now(now)["lanes"], ready, int(held.get("owner", 0)) + int(held.get("owner_prs", 0)), now, cards=int(held.get("owner_prs", 0)), tasks=int(held.get("owner", 0)))
         if msg:
             alarm("STARVE", "nowork", msg); push_idle_slack([msg])
     except Exception as e: log(f"nowork tick failed: {e!r}")
@@ -2230,7 +2230,9 @@ def findwork_tick():
         return credit_jobs.tick(R.CFG, R.RUNS, time.time(), pace_status="behind", prs_waiting=0, lane_state=credit_lane.sample(R.CFG, R.RUNS, time.time()).get("state"))
     import ghcache
     groom_open = any(str(i.get("title", "")).startswith("Find work: groom") for i in (ghcache.load() or {}).get("open") or [])
-    r = FW.tick(time.time(), R.RUNS, R.CFG, owner_push.send, file_issue, alarms, live_idle_data(), credit_pace.compute(R.CFG, R.RUNS, time.time()), start_credit_job, log=log, groom_open=groom_open)
+    full = live_idle_full()      # #3294: the 4th value says how many ready issues the owner cards hold (0 startable because of them = refill the backlog)
+    r = FW.tick(time.time(), R.RUNS, R.CFG, owner_push.send, file_issue, alarms, full[:3] if full else None, credit_pace.compute(R.CFG, R.RUNS, time.time()), start_credit_job, log=log, groom_open=groom_open,
+                owner_held=int(full[3].get("owner", 0)) if full else 0)
     if r: log(f"findwork_tick: queued ({'; '.join(r['why'])})")
 
 _bwatch = {"last": 0.0}
