@@ -123,6 +123,11 @@ tree = ast.parse(src); mods = set()
 for n in ast.walk(tree):
     if isinstance(n, ast.Import): mods |= {a.name.split(".")[0] for a in n.names}
     if isinstance(n, ast.ImportFrom): mods.add((n.module or "").split(".")[0])
+_local = [m for m in mods if (HERE / (m + ".py")).exists()]      # #3286 the bridge's own local imports are checked too (no side door to subprocess)
+for m in _local:
+    for n in ast.walk(ast.parse((HERE / (m + ".py")).read_text(encoding="utf-8"))):
+        if isinstance(n, ast.Import): assert "subprocess" not in {a.name.split(".")[0] for a in n.names}, f"{m}.py (imported by slack_bridge.py) must not import subprocess"
+        if isinstance(n, ast.ImportFrom): assert (n.module or "").split(".")[0] != "subprocess", f"{m}.py (imported by slack_bridge.py) must not import subprocess"
 for forbidden in ("subprocess", "runner", "owner_q", "ghcache", "merge", "merge_ok", "console_mirror", "shlex", "ctypes"):
     assert forbidden not in mods, f"slack_bridge.py must not import {forbidden}"
 for token in ("shell=", "os.system", "os.popen", "exec(", "eval(", "__import__", "gh pr merge", "owner-answer", "chat_answer_body"):
@@ -246,21 +251,10 @@ br.handle({"envelope_id": "F1", "type": "events_api", "payload": {"event": ev("f
 assert "C0DOTCH:1800.1" in br.state.get("dot_threads", []), "#3286 a dot message INSIDE a thread remembers the thread root, so the inspector may reply there"
 n0 = len(replies)
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 done", rid="f1")) == "posted" and len(replies) == n0 + 1, "#3286 a reply to a dot follow-up thread posts"
-import subprocess as _sp, commit_check as _CC
-SHA = _sp.run(["git", "-C", str(_CC.REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-assert len(SHA) == 40, "a real commit sha of this repo"
-RAND = "0123456789abcdef0123456789abcdef01234567"
-assert B.scan("FACTORY OK 3 merged " + SHA) is None, "#3286 a lone 40-hex that is a real commit passes"
-assert B.scan("merged " + RAND) == "secret", "#3286 a random 40-hex that is no commit is dropped"
-_run = _CC.subprocess.run
-def _boom(*a, **k): raise OSError("no git")
-_CC.subprocess.run = _boom
-try: assert B.scan("merged " + SHA) == "secret", "#3286 a failed lookup is dropped (fail closed)"
-finally: _CC.subprocess.run = _run
-assert B.scan("token: " + SHA) == "secret" and B.scan("api_key=" + SHA) == "secret", "#3286 a labelled token is dropped even for a real commit"
-assert B.scan("xoxb-123456789") == "secret" and B.scan("ghp_" + "a1" * 15) == "secret" and B.scan("Zk3" + "9aB" * 12) == "secret", "#3286 other secret shapes are still blocked"
-assert B.redact("sha " + SHA) == "sha " + SHA and B.redact("sha " + RAND) == "sha [REDACTED]", "#3286 redact follows the same rule"
-assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "posted" and replies[-1][2].endswith(SHA), "#3286 a reply with a real commit sha posts"
+SHA = "0123456789abcdef0123456789abcdef01234567"
+assert B.scan("FACTORY OK 3 merged " + SHA) == "secret", "#3286 a 40-hex string is dropped by the named secret rule (the bridge runs no git)"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "dropped" and res3286["f2"]["status"] == "DROPPED" and res3286["f2"]["rule"] == "secret" and "secret" in res3286["f2"]["why"], "#3286 a reply with a 40-hex sha fails naming the secret rule"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA[:12], rid="f2b")) == "posted", "#3286 the short sha form posts"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.99", text="FACTORY OK 3", rid="f3")) == "refused" and "reply-not-allowed" in res3286["f3"]["why"] and "1800.99" in res3286["f3"]["why"], "#3286 an unknown thread is refused with the reason and the thread id"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="hello", rid="f4")) == "refused" and "reply-form" in res3286["f4"]["why"], "#3286 a wrong form is refused naming reply-form"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 token: abcdefgh12345", rid="f5")) == "dropped" and res3286["f5"]["status"] == "DROPPED" and "secret" in res3286["f5"]["why"], "#3286 a filtered text names the filter"

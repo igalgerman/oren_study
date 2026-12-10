@@ -47,25 +47,13 @@ _SECRET = [re.compile(p) for p in (
     r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
-_HEX40 = re.compile(r"[0-9a-f]{40}")
-import commit_check as _cc      # #3286 read-only git lookup (this file may not import subprocess)
-
-def _is_commit(sha): return _cc.is_commit(sha)
-
-def _is_secret_hit(m):
-    """A pattern hit is a secret, except a lone 40-hex string that is a verified commit of the project repo (#3286)."""
-    return not (_HEX40.fullmatch(m.group(0)) and _is_commit(m.group(0)))
-
-def _hits(t):
-    return any(_is_secret_hit(m) for p in _SECRET for m in p.finditer(t))
-
 def _norm(s): return _NIKUD.sub("", s or "").lower()
 
 def scan(text, names=(), private=False):
     """-> a reason word ('secret' | 'name' | 'playdata') when the text must be dropped, else None. Fail closed: substring match.
     #2425 private=True (the target is a verified private channel on the allow-list): name and play data pass; a secret never does."""
     t = text or ""
-    if _hits(t): return "secret"
+    if any(p.search(t) for p in _SECRET): return "secret"
     if private: return None
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
@@ -75,7 +63,7 @@ def scan(text, names=(), private=False):
 def redact(text):
     """#2588 only real secrets (tokens/keys) are replaced by [REDACTED]; names and play data stay (the target is the inspector chat, #2425)."""
     t = text or ""
-    for p in _SECRET: t = p.sub(lambda m: "[REDACTED]" if _is_secret_hit(m) else m.group(0), t)
+    for p in _SECRET: t = p.sub("[REDACTED]", t)
     return t
 
 def clean(text, cap=MAXLEN):
@@ -563,7 +551,7 @@ class Bridge:
                     want = _flat(text); msgs = self.readback(ch, ts, th) or []      # th = the thread ts for a reply (conversations.replies), None for a top-level post
                     if any(want and want in _flat(m.get("text")) for m in msgs if isinstance(m, dict) and str(m.get("ts") or ts) == ts):      # only the message at THIS ts counts
                         d = {"status": "FOUND", "channel": ch, "ts": ts, "link": f"https://slack.com/app_redirect?channel={_id(ch)}&message_ts={_ts(ts)}"}
-            except Exception as e: d["why"] = str(e)[:120]      # api() errors carry only the method and the Slack error word
+            except Exception as e: d["why"] = f"read-back failed (channel {_id(ch)}, " + (f"thread {_ts(th)}" if th else "history") + f", ts {_ts(ts)}): " + str(e)[:120]      # api() errors carry only the method and the Slack error word
         self.outlog(f"proof {rid} {d['status']}" + (f" ts={d.get('ts')}" if d.get("ts") else ""))
         self._result_safe(rid, d)
 
