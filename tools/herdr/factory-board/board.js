@@ -139,7 +139,7 @@ function paceLines(p) {
 function summaryLines(b) {
   const c = b.credit && b.credit.pace   // #3470: in Hebrew
   const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
-  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)} (הערכה)` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)} (הערכה)`, tone: 'plain' }] : []
+  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)}, הערכה` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)}, הערכה`, tone: 'plain' }] : []
 }
 
 // #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
