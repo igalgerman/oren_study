@@ -2481,6 +2481,24 @@ try:
     assert len(_made) == 1, _made                            # four runs at once, one issue
 finally: r.gh = _g0
 print("ok #978 post_polish")
+# --- #3229: a list is in progress; new notes go to ONE carry-over list; the search index lags and no cache file exists (cloud) ---
+_g0, _rd0 = r.gh, r.RUNS
+import tempfile as _tf3229, pathlib as _pl3229
+_issues, _made = [{"number": 3166, "title": "Polish backlog (core)", "labels": [{"name": "in-progress"}, {"name": "ready-for-agent"}]}], []
+_stale = [dict(_issues[0])]                                  # what the lagging search index still shows
+def _gh3229(*a, **k):
+    if a[:2] == ("issue", "list"):
+        return 0, json.dumps(_stale if "--search" in a else list(_issues))   # search lags, a label list is live
+    if a[:2] == ("issue", "create"):
+        _made.append(a); n = 3200 + len(_made)
+        _issues.append({"number": n, "title": a[a.index("--title") + 1], "labels": [{"name": "core"}]}); return 0, f"https://github.com/x/y/issues/{n}"
+    return 0, ""
+r.gh = _gh3229; r.RUNS = _pl3229.Path(_tf3229.mkdtemp())
+try:
+    r.post_polish(1, "core", 5, "a"); r.post_polish(2, "core", 6, "b"); r.post_polish(3, "core", 7, "c")
+    assert len(_made) == 1, f"one carry-over list per lane, got {len(_made)}"
+finally: r.gh = _g0; r.RUNS = _rd0
+print("ok #3229 one carry-over list")
 # #1036: merge.py merges a PR GitHub refuses to auto-merge ('clean status'); prints merged vs armed truthfully; head pinned
 import merge as _M
 _SHA = "a" * 40
