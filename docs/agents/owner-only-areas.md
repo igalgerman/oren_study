@@ -88,3 +88,6 @@ Code: `approver.moved_kinds` (by path), `approver.approver_kinds` / `approver_fi
 Open merge cards of these kinds are retired by `merge_ok.retire_stale(rerouted=merge_ok.approver_working)` (the watchdog's `owner_q.retire_merge_ok`) once the approver works on the head; a REJECT or an approver that never started
 keeps / posts the one owner card as before. Unchanged: the rules about what agents may do themselves (external posts, owner-run scripts: `script_gate.py`, CLAUDE.md owner-load). Any CLAUDE.md line goes to the owner as a ready script.
 Test: `tools/runner/test_owner_four_kinds.py` (a test per kept kind and per removed kind, the notice, the re-route).
+
+## Tier R exception (#1945)
+Tier R exception (#1945): a `.github/workflows/*.yml` diff that changes ONLY `timeout-minutes` values and retry/attempt caps (numbers; no other changed line, new step, secret, trigger or permission, no file outside the workflows; a cap only removed does not count) is not owner-merge; it still needs the review PASS (`runner.caps_only_patch`).

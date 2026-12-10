@@ -178,6 +178,7 @@ STATE_FILES = {
     "usage_monitor.json": call("usage_monitor", "_read", "usage_monitor.json", {}),
     "usage_alarms.json": _read_json("usage_alarms.json"),
     "usage_report.json": _read_json("usage_report.json"),
+    "usage_prompt_last.json": _read_json("usage_prompt_last.json"),      # #3331
     "progress_alarm.json": _read_json("progress_alarm.json"),
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121
     "remote_refused.json": _refused,
@@ -282,6 +283,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl sessions.jsonl silence.jsonl skill_usage.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
+_other("rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)", "gov_route.json")
 _other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
 _other("rotation memory (issue -> last intake open time); unreadable = empty, every issue counts as never tried (#3296)", "intake_tried.json")
 _other("set of finding keys; an unreadable file means an empty set (the finding is reported once more) (#3068)", "models_seen.json")

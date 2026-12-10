@@ -38,6 +38,20 @@ def context_size(path):
     except OSError: pass
     return int(last)
 
+def start_ctx(path):
+    """#3331 numeric only: input + cache tokens of the FIRST assistant turn of the session (not a sub-agent's): the real start-up prompt (system prompt,
+    tools, skill list, CLAUDE.md, memory, first message). A SessionStart line cannot carry it (no turn yet; a resumed session's transcript is the OLD one)."""
+    try:
+        for l in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+            try: d = json.loads(l)
+            except ValueError: continue
+            if not isinstance(d, dict) or d.get("type") != "assistant" or d.get("isSidechain"): continue
+            u = (d.get("message") or {}).get("usage") or {}
+            n = sum(v for k, v in u.items() if k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens") and isinstance(v, (int, float)))
+            if n: return int(n)
+    except OSError: pass
+    return 0
+
 def record(ev, now=None):
     """one event dict (the hook's stdin JSON) -> the line written (None when switched off)."""
     if os.environ.get("OREN_USAGE_HOOKS") == "0" or (RUNS / "usage_hooks.off").exists(): return None
@@ -50,7 +64,7 @@ def record(ev, now=None):
     last = rows[-1] if rows else {}
     line = {"ts": int(now or time.time()), "event": ev.get("hook_event_name") or "", "session": sid, "role": role,
             "model": last.get("model", ""), "effort": last.get("effort", ""), "tokens": int(sum(r["tokens"] for r in rows)),
-            "context": context_size(tp) if tp else 0, "origin": origin(), "source": str(ev.get("source") or "")[:20]}
+            "context": context_size(tp) if tp else 0, "first_ctx": start_ctx(tp) if tp else 0, "origin": origin(), "source": str(ev.get("source") or "")[:20]}
     RUNS.mkdir(parents=True, exist_ok=True)
     with open(RUNS / "usage_sessions.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(line) + "\n")
     if line["event"] in ("Stop", "SubagentStop") and tp:      # #1597: which skills did a worker/reviewer really load (names only)
