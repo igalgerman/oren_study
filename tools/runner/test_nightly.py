@@ -158,6 +158,7 @@ import health as _H
 _st0 = N.STATE; N.STATE = tmp / "flaky.state.json"
 _t = N.night_report_if_due([].append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set()))
 assert "Q6 flaky causes: 2x shard (2) / Run suites" in _t, _t
+assert "SCOREBOARD:" in _t, _t      # #3334
 (_H.hdir() / "state.json").unlink(); N.STATE = _st0
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")

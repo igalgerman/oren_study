@@ -2221,7 +2221,9 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "`python3 tools/test_no_gh_bypass.py` (gh write outside R.run/R.gh), `python3 tools/runner/test_quiet.py` (subprocess without no_window), "
           "`python3 tools/test_utf8run.py` (text subprocess without encoding), `python3 tools/test_owner_scripts_flags.py` (owner script flags); (3) write `Fixes` only for an issue the PR fully closes, otherwise `Refs`; (4, #2455) once the PR is open and CI has run, run `python3 tools/runner/precheck.py --pr <PR> <issue>`: it is the same pre-check the runner runs before the review (CI failed, `Fixes` line, built copies together, size, forbidden files), fix every line it prints before RESULT: DONE; (5, #2026) a script, route or workflow step must work on the real path, not only against a fake: send a real request shape (headers, body, method) to your fake and make the fake refuse what the real service refuses, and name every secret or env var the code reads in the workflow or owner to-do that sets it; walk each Acceptance point once more against the diff before RESULT: DONE; "
           "(6, #2026) run `python3 tools/run_tool_tests.py` (or the whole suite the files you changed belong to) and fix every red test, also one that only your pin or config change broke; "
-          "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one. "
+          "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one; "
+          "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
+          "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -2328,7 +2330,7 @@ NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
 PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"<report>\"` "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
           "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
@@ -4949,10 +4951,24 @@ FREE_AT_PASS = bool(CFG.get("free_lane_at_pass", True))    # #1219: false = a ru
 
 def _pass_file(n): return RUNS / str(n) / "post_pass"
 
-def mark_pass(n):
-    """#1219: the run got a review PASS: until merged it holds no lane (.runs/<n>/post_pass = its pid)."""
+def kick_pass():
+    """#3371: a lane just freed: start a runner pass at once (the same call the poller makes when a lane thread ends), never wait for the watchdog loop. Never raises."""
+    try:
+        if USE_HERDR and TERM: spawn([])
+    except Exception: pass
+
+def mark_pass(n, kick=None):
+    """#1219: the run got a review PASS: until merged it holds no lane (.runs/<n>/post_pass = its pid).
+    #3371: the FIRST mark (no file yet) frees the lane, so a pass starts now (kick, default kick_pass): the freed slot used to wait for the watchdog's loop (2-3 min)."""
+    new = not _pass_file(n).exists()
     try: _pass_file(n).parent.mkdir(parents=True, exist_ok=True); _pass_file(n).write_text(str(os.getpid()))
-    except OSError: pass
+    except OSError: return
+    if new: (kick or kick_pass)()
+
+def lane_freed_since(ts, runs=None):
+    """#3371: True when a run went past review PASS (gave up its lane) after time ts: some .runs/<n>/post_pass is newer. The watchdog's same-issues backoff never holds a start after this."""
+    try: return any((d / "post_pass").stat().st_mtime > ts for d in (runs or RUNS).iterdir() if d.is_dir() and (d / "post_pass").exists())
+    except OSError: return False
 
 def clear_pass(n):
     """#1219: FIX after a PASS, or the run ended: the run holds its lane again."""
