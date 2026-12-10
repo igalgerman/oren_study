@@ -240,9 +240,14 @@ def _open(run, st, now, why, log):
     log(f"#{n} run started ({why})")
     return True
 
-def _blocked(run, stopped):
-    """#538: why no canary may start now (governor STOP, a P0 waiting for a lane), or '' when it may."""
+def _own_slot(): return int(R.CFG.get("canary_slot", 0)) > 0
+
+def _blocked(run, stopped, own_slot=None):
+    """#538: why no canary may start now (governor STOP, a P0 waiting for a lane), or '' when it may.
+    #3432: with its own slot (canary_slot > 0, #910) the canary takes no lane from a P0, so a waiting P0 never blocks it
+    (many P0 issues stay ready for days: the canary never started again after 3 Dec)."""
     if stopped(): return "governor STOP"
+    if _own_slot() if own_slot is None else own_slot: return ""
     rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "P0", "--limit", "100", "--json", "number,title,labels"])
     if rc: return "GitHub unreadable"
     w = p0_waiting(_json(rc, out, []))
@@ -317,7 +322,13 @@ def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_chang
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
         if st.get("run"): _check(run, st, now, say, log, stopped)
-        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())) and not _blocked(run, stopped): _open(run, st, now, why, log)
+        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())):
+            if (b := _blocked(run, stopped)):     # #3432: a due canary that cannot start says why (panel, cutover_watch)
+                if (st.get("blocked") or {}).get("why") != b: st["blocked"] = {"why": b, "at": now}
+            else:
+                st.pop("blocked", None)
+                _open(run, st, now, why, log)
+        else: st.pop("blocked", None)
     side(st, now)
     _save(st)
     return st
