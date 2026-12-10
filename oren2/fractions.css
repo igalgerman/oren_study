@@ -1,8 +1,8 @@
 /* #3185 one fraction in three pictures: circle, bar, number line; the written fraction; a - / + counter and one check button */
 .fr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
 .fr .frq{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
-.fr .frsym{display:inline-flex;flex-direction:column;align-items:center;font-size:34px;font-weight:900;line-height:1.05}
-.fr .frsym i{display:block;width:100%;height:3px;background:#333;border-radius:2px}
+.fr .frsym,.fb .frsym{display:inline-flex;flex-direction:column;align-items:center;font-size:34px;font-weight:900;line-height:1.05}
+.fr .frsym i,.fb .frsym i{display:block;width:100%;height:3px;background:#333;border-radius:2px}
 .fr .frname{font-weight:800;font-size:20px}
 .fr .frref,.fr .frmine{display:flex;justify-content:center;align-items:center;min-height:90px;padding:8px 14px;border-radius:14px;direction:ltr}
 .fr .frref{background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.14)}
@@ -28,3 +28,17 @@
 .fr .frcheck{min-width:140px;min-height:48px}
 @media (max-width:480px){.fr .frsay{font-size:18px}.fr .frsym{font-size:30px}}
 @media (prefers-reduced-motion:reduce){.fr .frpart{transition:none}}
+/* #3194 the fraction bridge: planks (pieces) fill a river gap of one whole */
+.fb{display:flex;flex-direction:column;align-items:center;gap:14px;padding:10px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto;direction:ltr}
+.fb .fbscene{display:flex;align-items:center;width:100%}
+.fb .fbbank{flex:0 0 12%;height:64px;background:#6fae5a;border-radius:10px}
+.fb .fbgap{flex:1;height:64px;display:flex;background:#8ecbe8;border:3px dashed #2f8fb0;box-sizing:border-box;border-radius:6px}
+.fb.built .fbgap{border-style:solid;border-color:#8a5a2b;background:#8a5a2b}
+.fb .fbp{background:#d9a15b;border:2px solid #8a5a2b;border-radius:8px;min-height:56px;padding:0;margin:0;font:inherit;cursor:pointer;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#3b2410}
+.fb .fbgap .fbp{border-radius:0;min-height:0;height:100%}
+.fb .fbtray{display:flex;flex-direction:column;align-items:flex-start;gap:10px;width:100%}
+.fb .fbtray .fbp{min-width:64px}
+.fb .fbp .frsym{font-size:22px}
+.fb .fbp.fbx{background:#f3c5b4;animation:fbwob .4s 2}
+@keyframes fbwob{50%{transform:translateX(6px)}}
+.fb .fbsay{min-height:28px;font-weight:800;text-align:center;direction:rtl}

@@ -92,5 +92,46 @@ const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🍰</span>',
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
 addAct('think',act);
 T.addSay&&T.addSay(says());T.addChoices&&T.addChoices([TITLE]);
+/* ===== THE FRACTION BRIDGE (#3194, slice D1 of #3175): fraction pieces build a bridge over a gap of one whole; a built bridge opens a new area =====
+   The gap is one whole. The kid taps pieces in the tray: a piece that fits lands in the gap; a piece that does not fit is shown (marked) and swapped back
+   to the tray after a moment, never punished (no failure sound, no error count). A tap on a placed piece takes it back. When the pieces fill the gap exactly
+   the bridge is built (no check button) and the next closed building of the hub opens (T.openNextArea, saved once).
+     FB.gen(rand)  {sol,tray}: the pieces {n,d} that fill the gap and the tray (those plus decoys); FB.units(p) = size of a piece, FB.WHOLE = the gap */
+const FID='fraction-bridge',WHOLE=120,FTITLE='גֶּשֶׁר שֶׁל שְׁבָרִים';
+const FINTRO='הַגֶּשֶׁר שָׁבוּר! נְמַלֵּא אֶת הָרֶוַח בִּשְׁבָרִים, עַד שֶׁיִּהְיֶה שָׁלֵם.';
+const FNO='הַחֵלֶק הַזֶּה לֹא מַתְאִים. נַחֲלִיף אוֹתוֹ!',FBACK='אֶפְשָׁר גַּם לָקַחַת חֵלֶק בַּחֲזָרָה.';
+const FOK='בָּנִינוּ גֶּשֶׁר שָׁלֵם! עָבַרְנוּ לַצַּד הַשֵּׁנִי.',FOPEN='נִפְתַּח מָקוֹם חָדָשׁ!';
+const SOLS=[[[1,2],[1,4],[1,4]],[[1,3],[2,3]],[[1,2],[1,3],[1,6]],[[3,4],[1,4]],[[1,2],[1,2]],[[2,3],[1,6],[1,6]],[[1,4],[1,4],[1,2]]];
+const DECOYS=[[1,5],[3,4],[2,3],[1,8],[3,8],[1,6],[2,5]];
+const units=x=>x.n*WHOLE/x.d,pc=a=>({n:a[0],d:a[1]});
+function genB(r){r=r||rand;const sol=pick(SOLS,r).map(pc),tray=sol.slice(),ds=DECOYS.map(pc).filter(x=>units(x)<WHOLE);
+  for(let k=0;k<2&&ds.length;k++)tray.push(ds.splice(r(0,ds.length-1),1)[0]);
+  for(let k=tray.length-1;k>0;k--){const j=r(0,k),t=tray[k];tray[k]=tray[j];tray[j]=t;}return {sol,tray};}
+const fsays=()=>[FINTRO,FNO,FBACK,FOK,FOPEN,FTITLE];
+const fsym=x=>`<span class="frsym ltr"><b>${x.n}</b><i></i><b>${x.d}</b></span>`;
+function runB(back){const GB=genB();window.__fb={sol:GB.sol};let tray=GB.tray,placed=[],lock=false,miss=0;
+  O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
+  const wrap=h('div','fb');s.appendChild(wrap);
+  wrap.innerHTML='<div class="fbscene"><div class="fbbank"></div><div class="fbgap"></div><div class="fbbank"></div></div><div class="fbsay"></div><div class="fbtray"></div>';
+  const q=c=>wrap.querySelector(c),gap=q('.fbgap'),tr=q('.fbtray'),say=q('.fbsay');
+  const sayLine=m=>{say.textContent=m;O.say(T.spk(m));};
+  const piece=(x,i,w)=>{const b=h('button','fbp'+(w?' fbw':''),fsym(x));b.style.width=(units(x)*100/WHOLE)+'%';b.dataset.n=x.n;b.dataset.d=x.d;b.setAttribute('aria-label',x.n+'/'+x.d);return b;};
+  const paint=()=>{gap.innerHTML='';placed.forEach((x,i)=>{const b=piece(x,i);b.onclick=()=>{if(lock)return;tray.push(placed.splice(i,1)[0]);paint();};gap.appendChild(b);});
+    tr.innerHTML='';tray.forEach((x,i)=>{const b=piece(x,i,1);b.onclick=()=>tap(i);tr.appendChild(b);});};
+  const sum=()=>placed.reduce((a,x)=>a+units(x),0);
+  const tap=i=>{if(lock)return;const x=tray[i];
+    if(sum()+units(x)>WHOLE){lock=true;miss++;const b=tr.children[i];b.classList.add('fbx');sayLine(miss>1?FBACK:FNO);/* shown, then swapped back: no failure sound */
+      setTimeout(()=>{if(!wrap.isConnected)return;lock=false;paint();},O.D(900));return;}
+    placed.push(tray.splice(i,1)[0]);paint();if(sum()===WHOLE)built();};
+  const built=()=>{lock=true;wrap.classList.add('built');O.sfx.ok(0);const g=miss?1:2;O.addGems(g,gap);if(O.evAns)O.evAns(miss?0:1,{m:FID,lv:1,tr:0});
+    const nm=T.openNextArea?T.openNextArea():null;sayLine(FOK+(nm?' '+FOPEN:''));
+    setTimeout(()=>{if(!wrap.isConnected)return;if(O.persist)O.persist();T.finishAct(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE);},O.D(2500));};
+  window.__fbSet=a=>{tray=a;placed=[];lock=false;wrap.classList.remove('built');paint();};
+  if(O.evQ)O.evQ(FID+'|0:'+GB.sol.map(x=>x.n+'/'+x.d).join('+'),{m:FID,lv:1});
+  paint();sayLine(FINTRO);O.sayNow=FINTRO;T.hudT(FTITLE,'');}
+const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span>',run:runB};
+addAct('think',actB);
+T.addSay&&T.addSay(fsays());T.addChoices&&T.addChoices([FTITLE]);
+window.FB={says:fsays,gen:genB,units,WHOLE};
 window.FR={says,gen,picture,LEVELS,FORMS};
 })();
