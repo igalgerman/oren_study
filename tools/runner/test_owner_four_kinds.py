@@ -74,6 +74,7 @@ assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [1, 5]
 H = "a" * 40
 def card(n, key): return {"key": key, "text": MO.question(n, H, "t", "VERDICT: PASS", "r/x"), "gates": [n]}
 done = []
+mark = lambda key, text="": done.append((key, text)) or True
 live = lambda pr, repo=None: ("OPEN", H)
 open_qs = [card(11, "k11"), card(12, "k12"), card(13, "k13")]
 out = MO.retire_stale(open_qs, live, mark, carried={}, rerouted=lambda pr, head, issues: pr in (11, 13))

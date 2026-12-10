@@ -2441,7 +2441,7 @@ def _pr(files, body="Fixes #50", head="lane/50", labels=()):
     return _j.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": body, "headRefName": head, "files": [{"path": f} for f in files]})
 _saved = (r.gh, r.GATE); r.GATE = lambda n: "none"
 def _mb(js): r.gh = lambda *a, **k: (0, js); return r.merge_block(50)
-GAMEF, INFRAF = ["oren2/talents.js", "FLOW.md"], ["FLOW.md", "tools/runner/runner.py"]
+GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/runner.py"]      # #3295: FLOW.md is a moved (Tier R) path now
 # 1 before the flip: INFRA is the source, game-tree PRs merge
 assert _mb(_pr(GAMEF)) == "" and _mb(_pr(INFRAF)) == ""
 # 2 during the flip: game-tree merges are held, infra-only PRs are not
