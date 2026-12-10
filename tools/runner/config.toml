@@ -107,7 +107,7 @@ handoff_alarm_min = 30             # #1213: over the limit or unreadable this lo
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
-handoff_context_tokens_role = { orchestrator = 70000, inspector = 70000, executor = 70000, inbox = 90000 }   # #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_context_tokens_role = { orchestrator = 60000, inspector = 70000, executor = 70000, inbox = 90000 }   # #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
 handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
@@ -125,7 +125,7 @@ handoff_never_idle_after_min = 5   # #1654: over the limit this long and still w
 handoff_never_idle_wait_s = 120   # #1654: time the session gets to write its handoff after HANDOFF NOW
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
-handoff_every_h_role = { orchestrator = 1.5 }   # #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)
+handoff_every_h_role = { orchestrator = 1.0 }   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)
 handoff_request_min_tokens = 120000   # #1482: a usage alarm never refreshes a session smaller than this many tokens (0 = no minimum)
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
