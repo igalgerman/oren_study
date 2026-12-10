@@ -106,7 +106,7 @@ const S={
     let r='scribble-> '+f;await click('#sTal .bigbtn.plain');
     for(let k=0;k<4;k++){const sc=await p.evaluate(()=>{window.__wr.fill();return window.__wr.score();});r+=` | cov ${sc.cov.toFixed(2)} out ${sc.out.toFixed(2)}`;await p.evaluate(()=>window.__wr.ok());await sleep(300);}return r;},
  };
- for(const id of ids){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.openHub();});await sleep(80);const e0=errs.length;const ev0=await p.evaluate(()=>window.__EV.n);
+ for(const id of ids){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.openHub();});await sleep(80);const e0=errs.length;/* #3259 an empty event buffer per activity: nobody sends it here, so after ~100 activities it sits at EV.max (600) full of answers/missions (tier 2) and evTrim cuts the q events (tier 1) of the next one */const ev0=await p.evaluate(()=>{window.__EV.buf=[];return window.__EV.n;});
    const avail=await p.evaluate(id=>{const a=window.TAL.ACT[id];return !a.avail||a.avail();},id);if(!avail){res.push(`---- ${id}: unavailable here (dictation)`);continue;}
    if(id==='write-trace'){await p.evaluate(()=>window.TAL.ACT['write-trace'].run(()=>{}));await sleep(100);await click('#sTal .btnrow .bigbtn');}
    else if(id.startsWith('story-')){await p.evaluate(id=>window.TAL.ACT[id].run(()=>{}),id);await sleep(100);for(let k=0;k<6&&await p.evaluate(()=>!!document.querySelector('#sTal .stgo'));k++){await click('#sTal .btnrow .bigbtn:last-child');await sleep(150);}}
