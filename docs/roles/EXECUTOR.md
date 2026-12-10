@@ -34,3 +34,5 @@ At a milestone (a task done, an owner decision received, before a long wait) upd
 
 ## Usage deep dives (#1336)
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
+
+- Lane, restart, credit, task-history questions: run `python3 tools/runner/journal_events.py status` or `task <n>` FIRST; open logs only if it says unknown (#3449).
