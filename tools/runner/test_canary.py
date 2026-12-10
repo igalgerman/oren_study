@@ -170,9 +170,12 @@ assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "govern
 gh.p0 = [{"number": 9, "title": "real P0", "labels": [{"name": "P0"}, {"name": "ready-for-agent"}]}]
 tick(gh, st, T0 + 5 * M)
 assert not gh.writes("gh", "issue", "create") and st.get("run") is None, "a P0 waits: no canary"
+assert st.get("blocked", {}).get("why") == "P0 #9 waiting", st.get("blocked")   # #3363: the reason a due canary does not start is kept, the watch item names it
+assert "P0 #9 waiting" in C.line(st), C.line(st)
 gh.p0 = []
 tick(gh, st, T0 + 10 * M)
 assert gh.writes("gh", "issue", "create") and st["run"]["n"] == 401
+assert "blocked" not in st, "started: the reason is cleared"
 
 # a missed deadline: ONE alarm naming the step (to orchestrator + inspector), NEEDS-ATTENTION on the panel
 gh, st, said[:] = GH(), {}, []

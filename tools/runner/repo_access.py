@@ -55,7 +55,7 @@ def _probe(now):
     except Exception: return None
     return d.get("repos") if now - d.get("at", 0) < PROBE_H * 3600 else None
 
-def check_repo(kind, repo, gh, claude, cloud, mode):
+def check_repo(kind, repo, gh, claude, cloud, mode, gh_owner=None):
     """-> (missing [item text], report dict). Pure over the injected readers."""
     miss, rep = [], {"repo": repo}
     raw = gh
@@ -99,6 +99,9 @@ def check_repo(kind, repo, gh, claude, cloud, mode):
         rep["secrets"] = {n: (n in have) for n in need} if have is not None else "unverified"
         if have is not None: miss += [f"secret: {n} missing" for n in need if n not in have]
     v = raw(f"repos/{repo}/actions/variables/DEPLOY_ENABLED")   # not set (404) = off; any other failed read = unknown (None)
+    if v == FORBIDDEN and gh_owner:                            # #3363: the App token cannot read Actions variables; the owner token can
+        v2 = gh_owner(f"repos/{repo}/actions/variables/DEPLOY_ENABLED")
+        if isinstance(v2, dict) or v2 == NF: v, rep["deploy_read"] = v2, "owner"
     rep["deploy"] = (str(v.get("value", "")).strip() == "1") if isinstance(v, dict) else (False if v == NF else None)   # the workflow's rule (deploy_ci.switch): only '1' is on
     if v == FORBIDDEN: rep["deploy_read"] = "cannot read"      # #1346: reported by name, never as fine (and never as off or on)
     rep["ok"] = not miss
@@ -113,7 +116,7 @@ def run_check(gh=None, now=None, installation=None, probe=None, gh_owner=None):
     mode = "all" if claude == "all" else ("selected" if isinstance(claude, set) else "unknown")
     out = {}
     for kind, repo in plan():
-        m, r = check_repo(kind, repo, gh, claude, cloud, mode)
+        m, r = check_repo(kind, repo, gh, claude, cloud, mode, owner_reader)
         out[repo] = {"missing": m, "report": r}
     item = switch_alarm({r: out[r]["report"].get("deploy") for r in (repos.INFRA, repos.GAME) if r in out})
     if item: out[repos.INFRA]["missing"].append(item)

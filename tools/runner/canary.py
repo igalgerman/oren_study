@@ -106,6 +106,7 @@ def line(st):
     elif st.get("fail"):
         f = st["fail"]
         bad.append(f"canary #{f['n']} stuck at {f['step']}, closed {hhmm(f['at'])}")
+    if st.get("blocked") and not run: bad.append(f"canary due but not started: {st['blocked']['why']} since {hhmm(st['blocked']['at'])}")   # #3363
     bad += st.get("side", [])
     ok = f"flow ok {hhmm(st['last_ok'])}" if st.get("last_ok") else (f"flow: canary #{run['n']} running" if run else "flow: no canary yet")
     return ("NEEDS-ATTENTION: " + " · ".join(bad) + " · " + ok) if bad and st.get("last_ok") else \
@@ -348,7 +349,9 @@ def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_chang
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
         if st.get("run"): _check(run, st, now, say, log, stopped)
-        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())) and not _blocked(run, stopped): _open(run, st, now, why, log)
+        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())):
+            if block := _blocked(run, stopped): st["blocked"] = {"why": block, "at": now}   # #3363: a due canary that does not start says why
+            elif _open(run, st, now, why, log): st.pop("blocked", None)
     side(st, now)
     _save(st)
     return st

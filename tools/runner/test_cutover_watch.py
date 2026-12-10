@@ -26,6 +26,9 @@ assert W.game_canary([run(3 * H, "failure")], S, True)[0] == FAIL
 assert W.game_canary([], S, False)[0] == PENDING and W.game_canary([], S, True)[0] == FAIL
 assert W.game_canary(None, S, True)[0] == UNKNOWN
 
+# #3363: a canary that does not start says why (canary.py "blocked"), and the item shows it
+_s, _d = W.infra_canary({"last_ok": 1, "blocked": {"why": "governor STOP", "at": S + 10}}, S + 100, False)
+assert _s == PENDING and "governor STOP" in _d, (_s, _d)
 # ---- item 3: the infra canary (.runs/canary.json) ----
 assert W.infra_canary({"last_ok": NOW - H}, S, False)[0] == OK
 assert W.infra_canary({"last_ok": NOW - H, "fail": {"n": 7, "step": "pr", "at": NOW - 2 * H}}, S, False)[0] == FAIL
@@ -48,6 +51,9 @@ assert W.access(None)[0] == UNKNOWN
 assert W.deploy_switch({I: False, G: True})[0] == OK and W.deploy_switch({I: True, G: False})[0] == OK
 assert W.deploy_switch({I: True, G: True})[0] == FAIL and W.deploy_switch({I: False, G: False})[0] == FAIL
 assert W.deploy_switch({I: False, G: None})[0] == UNKNOWN
+# #3363: an unreadable switch says in one line which repo and why (no token with the right can read Actions variables)
+st_, d_ = W.deploy_switch({I: None, G: True}, {I: "cannot read"})
+assert st_ == UNKNOWN and I in d_ and "Actions variables" in d_ and "\n" not in d_, d_
 
 # ---- item 7: no open `Deploy failed` issue ----
 assert W.deploy_failed(["Something else"])[0] == OK
