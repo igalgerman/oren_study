@@ -152,15 +152,18 @@ def reload_plan(files, old_inbox, new_inbox):
         else: plan["inbox"] = [text]
     return plan
 
-def _ev(node):
-    """Pure: evaluate a string expression made of literals, '+' and repos.<NAME> (the only forms INBOX_PROMPT uses); anything else raises ValueError."""
+def _ev(node, env=None):
+    """Pure: evaluate a string expression made of literals, '+', repos.<NAME> and names of earlier module-level strings (`env`, #3205 FREE_RULE)
+    (the only forms INBOX_PROMPT uses); anything else raises ValueError."""
+    env = env or {}
     if isinstance(node, ast.Constant) and isinstance(node.value, str): return node.value
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add): return _ev(node.left) + _ev(node.right)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add): return _ev(node.left, env) + _ev(node.right, env)
+    if isinstance(node, ast.Name) and node.id in env: return env[node.id]
     if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "repos"
             and node.attr in ("INFRA", "GAME", "DATA")):
         return str(getattr(repos, node.attr))
     if isinstance(node, ast.JoinedStr):
-        return "".join(_ev(v.value) if isinstance(v, ast.FormattedValue) and v.format_spec is None and v.conversion == -1 else _ev(v) for v in node.values)
+        return "".join(_ev(v.value, env) if isinstance(v, ast.FormattedValue) and v.format_spec is None and v.conversion == -1 else _ev(v, env) for v in node.values)
     raise ValueError("not evaluable")
 
 def inbox_prompt(src):
@@ -168,11 +171,17 @@ def inbox_prompt(src):
     '' = no INBOX_PROMPT in the source; None = cannot be evaluated (never fall back to the source text)."""
     try: tree = ast.parse(src)
     except (SyntaxError, ValueError): return None
+    env, bad = {}, set()                 # module-level names -> their string; a later `INBOX_PROMPT += X` is part of the prompt (#3205)
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "INBOX_PROMPT" for t in node.targets):
-            try: return _ev(node.value)
-            except ValueError: return None
-    return ""
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            n = node.targets[0].id
+            try: env[n] = _ev(node.value, env); bad.discard(n)
+            except ValueError: env.pop(n, None); bad.add(n)
+        elif isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add) and isinstance(node.target, ast.Name) and node.target.id in env:
+            try: env[node.target.id] += _ev(node.value, env)
+            except ValueError: env.pop(node.target.id); bad.add(node.target.id)
+    if "INBOX_PROMPT" in bad: return None
+    return env.get("INBOX_PROMPT", "")
 
 def deliver(pending, status_of, send):
     """-> pending left. Per session at most ONE message per call, only while it is idle; a failed send stays."""

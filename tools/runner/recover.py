@@ -15,6 +15,8 @@ from pathlib import Path
 
 TASK = "Oren recover"
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")    # the 4 Claude sessions on the PC, tabs of 'oren' in this order
+FREE_RULE = (" FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents "
+             "(docs/agents/free-to-talk.md).")
 INBOX_PROMPT = ("You are the INBOX of the Oren game multi-agent system (repo " + repos.INFRA + "). Read CLAUDE.md and FLOW.md. "
                 "The owner talks to you: a new idea -> /idea, a clear task -> /task, a bug -> /bug, a status question -> /status. "
                 "Write every new issue the way docs/agents/skills/writing-for-agents.md says. Set both the model: and the effort: label on every new issue from the table in docs/agents/models.md (you decide, the owner can override), and split a task estimated above ~600 lines or a batch of 8+ items first. "
@@ -24,9 +26,12 @@ TRIAGE_STEPS = ("Run the mattpocock-skills:triage steps on every new ticket (#29
                 "labels per docs/agents/triage-labels.md, a P-level, an Acceptance list, one lane label (core/pack/review), 'Blocked by: #n' lines.")
 ORCH_PROMPT = ("Read ORCHESTRATOR.md and continue as the orchestrator. Open the Oren lanes panel (/lanes). "
               "Review PRs with the mp-code-review skill (the project skill, .claude/skills/mp-code-review); group small ready issues with the batch skill (.claude/skills/batch).")
+ORCH_PROMPT += FREE_RULE
 EXECUTOR_PROMPT = "Read docs/roles/EXECUTOR.md and follow it."   # cwd = the main checkout
 INSPECTOR_PROMPT = ("You are the INSPECTOR of the Oren game multi-agent system. Run `python tools/runner/handoff.py show inspector` first, "
                     "then read C:/work/Oren_study/INSPECTOR_HANDOFF.md and follow it. Your skills live in the repo (.claude/skills/batch, owner-round; diagnosing-bugs in docs/agents/skills): read the SKILL.md or doc directly when you need one. INSPECTOR RULE: you do only the talking, 1-2 command look-ups, filing issues, chat-answer and your handoff; code, PRs and runner work go to the orchestrator; non-code tasks (checks, reports, investigations) go straight to the executor as TASK <id> [mode]: ... with no FYI to the orchestrator unless it needs an action (#1096, #1513). OWNER ORDERS (#1860): label `owner-order`; triage each into lane A (read-only investigation: + label review), B (owner script: + label manual, to the executor) or C (repo code) in ONE message with the ETA and its basis from `python3 tools/runner/eta.py <issue>` (docs/agents/flow-runner.md 'Owner orders').")
+INBOX_PROMPT += FREE_RULE
+INSPECTOR_PROMPT += FREE_RULE
 WAIT_PROMPT = ("Read your handoff (python {handoff} show {role}), reply READY in one line, and then do NOTHING until you are told you are the {role} now: "
                "no dispatching, no merging, no owner questions, no tasks from the queue, no work on issues or PRs.")   # #1382: the fresh copy of an overlap hand-over starts passive
 HANDOFF_LINE = "Read your handoff (python {handoff} show {role}), say in one line that you restarted from it, and continue as the {role}."   # #923: first words of every fresh-start prompt
