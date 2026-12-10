@@ -1,4 +1,4 @@
-"""#3422: the governor lane cap also holds the bypass starts (tester wait, fast path, canary slot) of a pass; only P0 / main-red go past a full cap.
+"""#3422: the governor lane cap also holds the bypass starts (tester wait, fast path) of a pass; only P0 / main-red / owner-now go past a full cap (the canary keeps its own slot, #910).
 Run: python3 tools/runner/test_3422_cap_bypass.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import runner as R
@@ -20,5 +20,10 @@ assert pick([it(2)], tester=lambda n: n == 2) == [2]
 assert pick([it(4, "fast-path", "tooling")]) == [4]
 # 4. main-red goes past a full cap
 assert pick([busy, it(5, "main-red", "fast-path", "tooling")]) == [5]
-print("ok: test_3422_cap_bypass")
 assert pick([busy, it(6, "owner-now", "tooling")]) == [6]   # the owner asked for it
+# 5. a run past PASS (off lane) holds no lane: its tester merge starts, and the normal worker takes the lane the off-lane run left free
+off1 = lambda n: n == 1
+def pick_off(issues, tester): return [c["number"] for c, _ in R.pass_choice(issues, 0, 1, GV, 0, lambda n: False, tester=tester, off=off1)]
+assert pick_off([busy, it(2)], lambda n: n == 2) == [2], "tester merge held by an off-lane run"
+assert sorted(pick_off([busy, it(2), it(3)], lambda n: n == 2)) == [2, 3], "the tester merge and the normal worker (the free lane) both start"
+print("ok: test_3422_cap_bypass")

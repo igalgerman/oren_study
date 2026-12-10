@@ -1855,7 +1855,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
-    chosen = cap_hold(chosen, len(busy), local_lanes + remote_lanes, tester)      # #3422: tester-wait, fast-path and canary starts take no slot, but a full cap still holds them (P0 / main-red excepted)
+    chosen = cap_hold(chosen, sum(1 for b in busy if not off(b)), local_lanes + remote_lanes, tester)      # #3422: tester-wait and fast-path starts take no slot, but a full cap still holds them (P0 / main-red excepted)
     free = [c for c in chosen if (tester and tester(c["number"])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
     rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
