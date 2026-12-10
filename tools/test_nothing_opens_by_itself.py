@@ -14,14 +14,14 @@ OWNER_STARTED = {
     "tools/setup/setup.ps1": "PC setup (#865): the owner runs it by hand; it starts the herdr app once, never for a question",
 }
 OPENERS = re.compile(r"webbrowser|os\.startfile|Start-Process|winsound|MessageBeep|notify-send|osascript|BurntToast|ToastNotification|NotifyIcon|ShowBalloonTip|xdg-open"
-                     r"|ASK_NO_BROWSER|tools/ask|\bask\.py\b|terminal\.new")
+                     r"|msedge|chrome\.exe|cmd /c start|Invoke-Item|explorer\.exe|ASK_NO_BROWSER|tools/ask|\bask\.py\b|terminal\.new")
 SKIP_DIRS = {"__pycache__", "node_modules", ".runs", "console", "skill_eval"}   # tools/console is the web console (its own JS), not an opener of the PC
 
 def scan():
     """-> {repo-relative path: [first matching opener words]} for every non-test source file under tools/."""
     out = {}
     for p in sorted(TOOLS.rglob("*")):
-        if not p.is_file() or p.suffix not in (".py", ".ps1", ".cmd", ".bat", ".sh") or SKIP_DIRS & set(p.relative_to(TOOLS).parts): continue
+        if not p.is_file() or p.suffix not in (".py", ".ps1", ".cmd", ".bat", ".sh", ".js") or SKIP_DIRS & set(p.relative_to(TOOLS).parts): continue
         if p.name.startswith("test_") or p.name.endswith("_test.py"): continue
         if p == Path(__file__).resolve(): continue
         hits = sorted({m.group(0) for m in OPENERS.finditer(p.read_text(encoding="utf-8", errors="replace"))})

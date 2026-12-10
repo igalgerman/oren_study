@@ -96,7 +96,7 @@ def question_back(text, q_text):
 def relay_question_back(key, q_text, text, src=""):
     """#894: not an answer: no record, no gate; the orchestrator/inspector get it as a follow-up question; the question stays open."""
     for who in ("orchestrator", "inspector"):
-        _hc("send", who, R.one_line(f"OWNER FOLLOW-UP QUESTION (not an answer; the question {src or key} stays open, it stays open): "
+        _hc("send", who, R.one_line(f"OWNER FOLLOW-UP QUESTION (not an answer; the question {src or key} stays open): "
             f"{(q_text or '')[:200]} -> owner asks back: {text}"), timeout=30)
     log(f"{key}: the reply is a question back, not an answer (relayed, question stays open)")
 
@@ -346,7 +346,7 @@ def _find_chat(e):
     return out
 
 def finalize(key, e, c, now):
-    """The chat answer is in force: final marker, then what answer() does (ANSWERED, relay, page stopped), `✓ נכנסה לתוקף`."""
+    """The chat answer is in force: final marker, then what answer() does (ANSWERED, relay), `✓ נכנסה לתוקף`."""
     _post_all(e, f"<!-- owner-answer-final:{key} -->")
     answer(key, c["answer"], records=False); e["answered"] = True
     c["final"] = True
