@@ -311,6 +311,8 @@ class Bridge:
             if (self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and (not ev.get("thread_ts") or self.factory.is_thread_ack(ev.get("text"))) and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 a result/need for a factory task from the verified dot id (data only)
+            if self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev) and self.factory.relay_ack(ev, self.owner_id):
+                self.save(); return ack                            # #2701 the dot's ROY ACK|NACK sent through an app as the owner account: closes the ack only, never an owner answer
             if (self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.approvals.message(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 approval protocol line (verified dot id only, audited)

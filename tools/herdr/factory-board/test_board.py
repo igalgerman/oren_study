@@ -875,7 +875,7 @@ class TopicsT(unittest.TestCase):
         finally: W.R.RUNS = old
         self.assertEqual(json.loads((self.runs / "topics" / "console.json").read_text(encoding="utf-8"))["status"], "mirror working")
         src = (Path(__file__).resolve().parents[2] / "runner" / "watchdog.py").read_text(encoding="utf-8")
-        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send)", src)
+        self.assertIn("board.write(R.RUNS, R.RUNS / \"board.json\", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send, view_log=log)", src)
     def test_skill_explains_add_change_remove(self):
         s = (Path(__file__).resolve().parents[2].parent / ".claude" / "skills" / "board-topics" / "SKILL.md").read_text(encoding="utf-8")
         self.assertTrue(s.startswith("---\nname: board-topics"))
@@ -963,21 +963,56 @@ class Panel2786(unittest.TestCase):
         stale = mk({"usage.json": {"at": NOW - 5000, "five_h_pct": 7}})
         self.assertIn("last written", B.build(stale, NOW)["five_h_note"])
 
-    def test_old_installed_panel_raises_an_alarm(self):
-        here, home, runs = Path(B.__file__).resolve().parent, Path(tempfile.mkdtemp()), mk({})
-        self.assertEqual(B.view_stale(runs, home), "")   # not installed
+    def _install(self, runs, board_path):
+        here, home = Path(B.__file__).resolve().parent, Path(tempfile.mkdtemp())
         dest = home / "mods" / "factory-board"; dest.mkdir(parents=True)
         for n in ("board.js", "mod.json"): shutil.copy(here / n, dest / n)
-        main = (here / "main.js").read_text(encoding="utf-8").replace("__BOARD_JSON__", (runs / "board.json").as_posix())
-        (dest / "main.js").write_text(main, encoding="utf-8")
-        self.assertEqual(B.view_stale(runs, home), "")
+        (dest / "main.js").write_text((here / "main.js").read_text(encoding="utf-8").replace("__BOARD_JSON__", board_path), encoding="utf-8")
+        return here, home, dest
+
+    def test_old_installed_panel_is_copied_by_the_watchdog(self):   # #3398 (replaces the PANEL-VIEW-OLD alarm test)
+        runs = mk({}); panel = (runs / "panel" / "board.json").as_posix()
+        here = Path(B.__file__).resolve().parent
+        self.assertEqual(B.view_sync(runs, Path(tempfile.mkdtemp())), [])   # not installed: nothing written
+        _, home, dest = self._install(runs, panel)
+        self.assertEqual(B.view_sync(runs, home), [])   # same as the repo: nothing written
         (dest / "board.js").write_text("// old", encoding="utf-8")
-        self.assertIn("board.js", B.view_stale(runs, home))
-        self.assertEqual(B.view_stale(mk({}), home), "")   # a copy that reads another folder is not ours
-        told = []; os.environ["HERDR_APP_HOME"] = str(home)
-        try: B.write(runs, runs / "board.json", NOW, alarm=told.append)
+        self.assertEqual(B.view_sync(runs, home), ["board.js"])
+        self.assertEqual((dest / "board.js").read_text(encoding="utf-8"), (here / "board.js").read_text(encoding="utf-8"))
+        self.assertEqual(B.view_sync(runs, home), [])
+        _, home2, _d = self._install(mk({}), (mk({}) / "panel" / "board.json").as_posix())
+        self.assertEqual(B.view_sync(runs, home2), [])   # a copy that reads another folder is not ours
+
+    def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
+        runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
+        (dest / "main.js").write_text(((dest / "main.js").read_text(encoding="utf-8")) + "\n// old", encoding="utf-8")
+        for rel in ("settings.json", "keys.json", "layouts/factory.json"):
+            f = home / rel; f.parent.mkdir(parents=True, exist_ok=True); f.write_text("keep", encoding="utf-8")
+        before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file() and dest not in p.parents}
+        self.assertEqual(B.view_sync(runs, home), ["main.js"])
+        self.assertEqual({p: p.read_bytes() for p in home.rglob("*") if p.is_file() and dest not in p.parents}, before)
+        self.assertEqual(sorted(p.name for p in home.rglob("*") if p.is_file() and dest in p.parents), ["board.js", "main.js", "mod.json"])
+
+    def test_view_that_reads_the_old_file_moves_to_the_watched_folder(self):   # #3398
+        runs = mk({}); _, home, dest = self._install(runs, (runs / "board.json").as_posix())
+        self.assertEqual(B.view_sync(runs, home), ["main.js"])
+        self.assertIn(f'const BOARD = "{(runs / "panel" / "board.json").as_posix()}";', (dest / "main.js").read_text(encoding="utf-8"))
+        self.assertEqual(B.view_sync(runs, home), [])
+
+    def test_write_mirrors_the_board_and_logs_one_line_when_the_view_is_copied(self):   # #3398
+        runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
+        (dest / "board.js").write_text("// old", encoding="utf-8"); told = []; logged = []
+        os.environ["HERDR_APP_HOME"] = str(home)
+        try: B.write(runs, runs / "board.json", NOW, alarm=told.append, view_log=logged.append)
         finally: os.environ.pop("HERDR_APP_HOME")
-        self.assertTrue(told and told[-1].startswith("VIEW OLD"))
+        self.assertEqual(json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8")), json.loads((runs / "board.json").read_text(encoding="utf-8")))
+        self.assertEqual([p.name for p in (runs / "panel").iterdir()], ["board.json"])   # the watched folder holds only that file
+        self.assertEqual(len(logged), 1); self.assertIn("board.js", logged[0]); self.assertEqual(told, [])   # no alarm any more
+
+    def test_input_ages_are_in_the_board(self):   # #3398: lanes, GitHub cache, usage, CI
+        runs = mk({"lanes.json": {"at": NOW - 10, "issues": []}, "gh_cache.json": {"ts": NOW - 100, "prs": [], "open": []}, "usage.json": {"at": NOW - 5, "five_h_pct": 7, "read_at": NOW - 50}, "main_ci.json": {"at": NOW - 30, "state": "SUCCESS"}})
+        self.assertEqual(B.build(runs, NOW)["input_at"], {"lanes": NOW - 10, "github": NOW - 100, "usage": NOW - 50, "ci": NOW - 30})
+        e = B.build(mk({}), NOW)["input_at"]; self.assertEqual(e, {"lanes": None, "github": None, "usage": None, "ci": None})
 
     def test_watchdog_writes_the_board_between_the_other_steps(self):
         runs = tempfile.mkdtemp(prefix="runs-test-")
@@ -1049,5 +1084,174 @@ class Stuck2786(unittest.TestCase):
         self.assertEqual(B.build(mk(gh(NOW)), NOW)["moving"], "red")           # a fresh read: really 1400 s
         d = mk(gh(NOW)); (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 60, "issue": 3, "event": "merged"}), encoding="utf-8")
         self.assertEqual(B.build(d, NOW)["moving"], "ok")                     # the runner merged a minute ago
+
+class Snapshot3397(unittest.TestCase):
+    """#3397: ONE snapshot (board.build) feeds the lane line, board.json and the console: counts, six tiles (value + why + source time), one work breakdown."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
+    import lane_count as LC
+
+    @staticmethod
+    def issue(n, labels=(), body="", title=None):
+        return {"number": n, "title": title or f"task {n}", "body": body, "labels": [{"name": l} for l in labels]}
+
+    def fixture(self, finished=True, extra=()):
+        """The 10 Dec case: #1 and #2 are in-progress but their worker is over (RESULT line out): the lane line says 0 working, lanes.json still lists both."""
+        op = [self.issue(1, ["in-progress"]), self.issue(2, ["in-progress"]), self.issue(3, ["ready-for-agent"]), self.issue(4, ["ready-for-agent"]),
+              self.issue(5, ["ready-for-agent"]), self.issue(6, ["ready-for-human"]), self.issue(7, ["blocked"], "Blocked by: #3"),
+              self.issue(8, ["later"]), self.issue(9, ["needs-triage"])] + list(extra)
+        files = {"gh_cache.json": {"ts": NOW, "open_complete": True, "open": op, "prs": [], "closed": []},
+                 "governor.json": {"at": NOW, "lanes": 1, "stop": False, "line": "1 lane | rule: week pace", "week_projected": 70},
+                 "queue.json": {"at": NOW, "order": [3, 4, 5] + [i["number"] for i in extra if "ready-for-agent" in [l["name"] for l in i["labels"]]]}, "lanes.json": {"at": NOW, "issues": [1, 2]},
+                 "pass.json": {"at": NOW, "ready": 3, "idle_cause": "core limit reached"},
+                 "inspector_mod.json": {"at": NOW, "owner_q": 2, "prs_waiting": 0, "qs": [{"text": "אישור מיזוג #4", "en": "merge ok", "window": "#4", "url": "", "at": iso(7200)[:19] + "Z"}, {"text": "שאלה", "en": "q", "window": "#6", "url": ""}]},
+                 "usage.json": {"at": NOW, "buckets": [{"kind": "five_hour", "pct": 20}, {"kind": "seven_day", "pct": 41}]},
+                 "usage_alarms.json": {"at": NOW, "active": [], "sent": {}},
+                 "main_ci.json": {"state": "SUCCESS", "oid": "a", "committedDate": iso(300), "at": NOW}}
+        d = mk(files)
+        if finished:
+            for n in (1, 2):
+                (d / str(n)).mkdir(); (d / str(n) / "worker1.out").write_text("RESULT: DONE https://x/pull/1\n", encoding="utf-8")
+        (d / "stats.jsonl").write_text(json.dumps({"ts": NOW - 600, "event": "deploy", "ok": True, "issue": 0}) + "\n", encoding="utf-8")
+        return d
+
+    def lane_line(self, d):
+        logs = []
+        issues = [{"number": i["number"], "labels": [l["name"] for l in i["labels"]]} for i in json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))["open"]]
+        self.LC.tick(NOW, issues, d, logs.append, lambda *a: None)
+        return logs[0]
+
+    def test_one_fixture_same_numbers_in_lane_line_and_board(self):
+        d = self.fixture()
+        line = self.lane_line(d)
+        self.assertIn("working 0", line); self.assertIn("allowed 1", line); self.assertIn("ready 3", line)
+        b = B.build(d, NOW)
+        self.assertEqual(b["counts"], {"working": 0, "allowed": 1, "can_start": 3})
+        self.assertEqual(b["lanes"]["issues"], [], "the 10 Dec case: the board no longer says 2 working when the lane line says 0")
+        self.assertEqual(b["plan"]["busy"], 0)
+        self.assertEqual(b["work"]["parts"]["working"]["n"], 0)
+        self.assertEqual(b["work"]["parts"]["can_start"]["n"], 3)
+
+    def test_working_lane_is_counted_once_everywhere(self):
+        d = self.fixture(finished=False)
+        line = self.lane_line(d)
+        self.assertIn("working 2", line)
+        b = B.build(d, NOW)
+        self.assertEqual((b["counts"]["working"], b["counts"]["allowed"]), (2, 1))
+        self.assertEqual(b["lanes"]["issues"], [1, 2]); self.assertEqual(b["work"]["parts"]["working"]["n"], 2)
+
+    def test_without_a_lane_line_the_board_counts_by_the_same_rule(self):
+        d = self.fixture(finished=False)    # no working.json yet: the board counts the in-progress issues itself
+        b = B.build(d, NOW)
+        self.assertEqual(b["counts"]["working"], 2); self.assertEqual(b["counts"]["can_start"], 3)
+
+    def test_work_breakdown_sums_to_open_count_with_reasons_and_blockers(self):
+        d = self.fixture(); self.lane_line(d)
+        w = B.build(d, NOW)["work"]
+        p = w["parts"]
+        self.assertEqual(w["total"], 9)
+        self.assertEqual(set(p), {"working", "can_start", "waits_for_you", "blocked", "parked"})
+        self.assertEqual(sum(x["n"] for x in p.values()), w["total"])
+        self.assertEqual((p["can_start"]["n"], p["waits_for_you"]["n"], p["blocked"]["n"], p["parked"]["n"]), (3, 1, 1, 4))
+        for k, x in p.items():
+            self.assertEqual(sum(r["n"] for r in x["reasons"]), x["n"], k)
+        self.assertEqual(p["blocked"]["items"][0]["n"], 7)
+        self.assertIn("#3", p["blocked"]["items"][0]["why"]); self.assertIn("task 3", p["blocked"]["items"][0]["why"]); self.assertTrue(p["blocked"]["items"][0]["why"].startswith("מחכה ל-"))   # the blocker in words
+        reasons = {r["why"] for r in p["parked"]["reasons"]}
+        self.assertTrue(any("later" in r for r in reasons) and any("מיון" in r for r in reasons), reasons)
+
+    def test_a_batch_member_is_parked_as_part_of_a_batch(self):
+        d = self.fixture()
+        gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+        gh["open"].append(self.issue(20, ["ready-for-agent"], "Members: #9 #5\n", title="Batch: small things"))   # #9 needs triage, #5 is READY and a member
+        (d / "gh_cache.json").write_text(json.dumps(gh), encoding="utf-8")
+        self.lane_line(d)
+        b = B.build(d, NOW); w = b["work"]
+        self.assertEqual(sum(x["n"] for x in w["parts"].values()), w["total"])
+        self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["parked"]["reasons"]), "the not-ready member is parked as part of a batch")
+        self.assertEqual(w["parts"]["can_start"]["n"], b["counts"]["can_start"], "a ready batch member is still can start: ONE number in one snapshot")
+        self.assertIn(5, [x["n"] for x in w["parts"]["can_start"]["items"]])
+
+    def test_six_tiles_value_why_and_source_time(self):
+        d = self.fixture(); self.lane_line(d)
+        t = B.build(d, NOW)["tiles"]
+        self.assertEqual([x["key"] for x in t], ["needs_you", "workers", "can_start", "done_today", "health", "week"])
+        for x in t:
+            self.assertIsInstance(x["why"], str); self.assertTrue(x["why"], x["key"]); self.assertEqual(x["at"], NOW, x["key"]); self.assertFalse(x["unknown"], x["key"]); self.assertIsNotNone(x["value"], x["key"])
+        by = {x["key"]: x for x in t}
+        self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("אישורי מיזוג", by["needs_you"]["why"]); self.assertIn("2 שעות", by["needs_you"]["why"])
+        self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("(לפי תקציב השבוע)", by["workers"]["why"]); self.assertNotIn("rule", by["workers"]["why"]); self.assertIn("core limit reached", by["workers"]["why"])
+        self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 חסומות", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
+        self.assertEqual(by["health"]["value"], "תקין"); self.assertEqual(by["week"]["value"], 41); self.assertIn("בקצב", by["week"]["why"])
+        self.assertIn("אתמול", by["done_today"]["why"]); self.assertIn("באוויר", by["done_today"]["why"])
+
+    def test_every_visible_text_is_hebrew(self):
+        """All the why texts, the unknown-since texts and the work reasons are written in Hebrew at the source (the only Latin left are issue numbers, titles, alarm names, times)."""
+        import re
+        d = self.fixture(); self.lane_line(d)
+        (d / "usage.json").unlink(); (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests"}), encoding="utf-8")
+        b = B.build(d, NOW)
+        texts = [t["why"] for t in b["tiles"]] + [r["why"] for p in b["work"]["parts"].values() for r in p["reasons"]] + [i["why"] for p in b["work"]["parts"].values() for i in p["items"]]
+        for t in texts:
+            words = re.findall(r"[A-Za-z]{3,}", re.sub(r"#\d+ task \d+|task \d+|tests|ready-for-agent|later|core limit reached", "", t))
+            self.assertTrue(re.search("[\u0590-\u05ff]", t) and not words, (t, words))
+        self.assertTrue(all(isinstance(t["value"], (int, type(None))) or re.search("[\u0590-\u05ff]", t["value"]) for t in b["tiles"]))
+
+    def test_missing_or_old_source_is_unknown_since_never_a_number(self):
+        d = self.fixture(); self.lane_line(d)
+        (d / "inspector_mod.json").write_text(json.dumps({"at": NOW - 5000, "owner_q": 2, "qs": []}), encoding="utf-8")   # old
+        (d / "usage.json").unlink()                                                                                       # missing
+        (d / "gh_cache.json").write_text(json.dumps({"ts": NOW - 5000, "open": [], "prs": []}), encoding="utf-8")         # old: can start, done today, work
+        (d / "governor.json").write_text(json.dumps({"at": NOW - 5000, "lanes": 3}), encoding="utf-8")
+        (d / "queue.json").write_text(json.dumps({"at": NOW - 5000, "order": [3]}), encoding="utf-8")
+        os.utime(d / "working.json", (NOW - 5000, NOW - 5000)); w = json.loads((d / "working.json").read_text(encoding="utf-8")); w["at"] = NOW - 5000; (d / "working.json").write_text(json.dumps(w), encoding="utf-8")
+        b = B.build(d, NOW); by = {x["key"]: x for x in b["tiles"]}
+        for k in ("needs_you", "week", "workers", "can_start", "done_today"):
+            self.assertIsNone(by[k]["value"], k); self.assertTrue(by[k]["unknown"], k); self.assertTrue(by[k]["why"].startswith("לא ידוע"), (k, by[k]["why"]))
+        self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 5000)), by["needs_you"]["why"])
+        self.assertIn("אין נתון עדכני מ", by["workers"]["why"]); self.assertNotIn("ישן מדי", by["workers"]["why"])   # #3397 review: no gender agreement with the label
+        self.assertEqual(by["week"]["why"], "לא ידוע: עוד אין נתון מקובץ השימוש")
+        self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": None, "allowed": None, "can_start": None})
+
+    def test_governor_rule_is_a_short_hebrew_phrase(self):
+        """#3397 review: the workers tile names the governor rule in Hebrew, never the English decision line."""
+        tails = ("; override cap 1; week pace; ready/5h cap; floor 2; stop; efficiency; night; pace; behind; CI gate; owner override; governor rule; auto lanes", "")
+        for rule, he in (("CI gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind +1", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("pace brake", "בלם הקצב היומי"),
+                         ("use it or lose it", "ניצול התקציב שנשאר"), ("owner override", "הגדרה ידנית של הבעלים"), ("floor", "מינימום לעבודה מוכנה"),
+                         ("governor rule", "כלל זמני של המווסת"), ("floor 2 (ready work)", "מינימום לעבודה מוכנה"), ("night floor 0 (over the week budget)", "לילה, מעל תקציב השבוע"),
+                         ("stop", "המווסת עצר עבודה חדשה"), ("efficiency hold", "עצירת יעילות"), ("ready/5h cap", "תקרת 5 השעות"), ("week pace", "לפי תקציב השבוע"),
+                         ("auto lanes", "מספר הנתיבים האוטומטי"), ("measured cost", "לפי העלות שנמדדה")):
+            self.assertEqual(B._rule_he(rule), he, rule)
+            if rule.split()[0] in ("CI", "behind", "pace", "use", "owner", "floor", "governor") and rule not in ("pace brake", "floor 2 (ready work)"):
+                self.assertEqual(B._rule_he(rule + ": 0 -> 2 lanes" + tails[0]), he, rule)   # a later step's word in the tail never changes the reason
+        self.assertEqual(B._rule_he("floor 2 (ready work): 0 -> 2 lanes; owner override cap 1"), "מינימום לעבודה מוכנה")
+        self.assertEqual(B._rule_he("CI gate: main red: 2 -> 1 lanes; ready/5h cap"), "שער ה־CI: המצב הרע הוריד נתיבים")
+        self.assertNotIn("הגבלה", "".join(he for _, he in B.RULE_HE))
+        self.assertEqual(B._rule_he(""), "סיבת המווסת לא רשומה"); self.assertEqual(B._rule_he("xyz"), "כלל של מווסת הנתיבים")
+        self.assertEqual(B._gov_rule({"line": "2 lanes | rule: floor 2 (ready work) | week 9%"}), "floor 2 (ready work)")
+        self.assertEqual(B._gov_rule({"lane_rule": "credit: slow", "rule": "week pace"}), "credit: slow")
+        self.assertEqual(B._gov_rule({"stop": True, "rule": "week pace"}), "stop")
+
+    def test_red_main_ci_names_the_check_since_when_and_the_fix_issue_with_its_state(self):
+        fix = self.issue(30, ["ready-for-agent", "bug"], "main CI is red: tests / game fails", title="Fix main CI: tests / game is red")
+        d = self.fixture(extra=[fix]); self.lane_line(d)
+        gh = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+        (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests / game"}), encoding="utf-8")
+        h = {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]
+        self.assertEqual(h["value"], 1)
+        self.assertIn("tests / game", h["why"]); self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 3600)), h["why"])
+        self.assertIn("#30", h["why"]); self.assertIn("יכולה להתחיל", h["why"])
+        (d / "gh_cache.json").write_text(json.dumps({**gh, "open": [i for i in gh["open"] if i["number"] != 30]}), encoding="utf-8")
+        self.assertIn("אין משימת תיקון", {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]["why"])
+
+    def test_fix_issue_state_is_known_when_its_part_has_more_than_ITEMS_MAX_items(self):
+        """#3397 review: part_of is built before the ITEMS_MAX cut, so a fix issue late in a long part still has its state."""
+        more = [self.issue(100 + k, ["later"]) for k in range(B.ITEMS_MAX + 3)]
+        fix = self.issue(200, ["later"], "", title="Fix main CI: tests / game is red")
+        d = self.fixture(extra=more + [fix]); self.lane_line(d)
+        (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests / game"}), encoding="utf-8")
+        b = B.build(d, NOW)
+        self.assertGreater(b["work"]["parts"]["parked"]["n"], B.ITEMS_MAX); self.assertNotIn(200, [x["n"] for x in b["work"]["parts"]["parked"]["items"]])
+        h = {x["key"]: x for x in b["tiles"]}["health"]["why"]
+        self.assertIn("משימת תיקון #200 (מושהית)", h); self.assertNotIn("מצב לא ידוע", h)
 
 if __name__ == "__main__": unittest.main()

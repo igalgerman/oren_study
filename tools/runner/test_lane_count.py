@@ -83,7 +83,7 @@ import governor as G
 wc = L.read_working(d, T + 90 * M + 10); assert wc is None, wc            # poller down: unknown, never a stale number
 for n_, w_ in ((1, "local"), (2, "remote"), (3, "remote")): (d / str(n_)).mkdir(exist_ok=True); (d / str(n_) / "where").write_text(w_, encoding="utf-8")      # #2961: the run's record, no label
 L.tick(T + 100 * M, [iss(1, "in-progress"), iss(2, "in-progress"), iss(3, "in-progress", "manual"), iss(4, "ready-for-agent")], d, logs.append, lambda *a: None)
-wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M}, wc
+wc = L.read_working(d, T + 100 * M + 30); assert wc == {"n": 2, "local": 1, "cloud": 1, "labels": [1, 2], "at": T + 100 * M, "ready": 1, "ready_nums": [4], "held": {}}, wc   # #3397: the can-start list is in the same record
 assert L.read_working(d, T + 100 * M + 1000) is None                      # stale = unknown
 assert "cloud 1" in logs[-1] and "local 1" in logs[-1], logs[-1]
 e = G.entry(gate | {"lanes": 3}, T, {"n": wc["n"], "labels": wc["labels"]}); assert e["running"] == 2
