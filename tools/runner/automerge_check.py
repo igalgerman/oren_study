@@ -9,7 +9,7 @@ tester, waited 90+ min while the switch is on). Once a day ONE log line says how
 import json, time
 from pathlib import Path
 
-import mergegap
+import mergegap, pr_list
 
 WORKFLOW = "merge.yml"
 RUN_SILENT_MIN, STALL_MIN, FAIL_RUNS, REPEAT_H = 120, 90, 3, 24
@@ -62,7 +62,7 @@ def tick(gh, alarm, path, now=None, where="pc", log=print, gap_min=30):
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     runs = read("run", "list", "--workflow", WORKFLOW, "--limit", "10", "--json", "createdAt,conclusion,status,event")
-    prs = read("pr", "list", "--state", "open", "--limit", "100", "--json", mergegap.FIELDS)
+    prs = pr_list.read(gh, mergegap.FIELDS)                                      # #3274: retried on the small form when refused; unreadable = None
     merged = read("pr", "list", "--state", "merged", "--limit", "10", "--json", "number,mergedAt,mergedBy")
     il = read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels")
     if runs is None or prs is None or merged is None: return None             # unreadable: nothing changes (checked is not set: retried next tick)
