@@ -6,7 +6,7 @@ import runner as R, recover as C
 
 REQUIRED = {   # role -> (prompt text, skills it must name)
     "worker local": (R.worker_prompt(1, "pack"), ["mattpocock-skills:tdd", "mattpocock-skills:pr"]),
-    "worker cloud": (R.remote_worker_prompt(1, "pack"), ["mattpocock-skills:tdd", "mattpocock-skills:pr"]),
+    "worker cloud": (R.remote_worker_prompt(1, "pack"), ["mp-tdd", "mp-pr"]),
     "worker bug": (R.remote_worker_prompt(1, "pack", bug=True), ["diagnosing-bugs"]),
     "reviewer local": (R.review_prompt(1, 2), ["mp-code-review"]),
     "reviewer cloud": (R.remote_review_prompt(1, 2), ["mp-code-review"]),
@@ -24,4 +24,14 @@ for name, text in (("review_prompt", R.review_prompt(1, 2)), ("remote_review_pro
                    ("ORCH_PROMPT", C.ORCH_PROMPT)):
     assert "mattpocock-skills:code-review" not in text, name + " still names the plugin skill mattpocock-skills:code-review"
 assert "Skip the code-review skill" in R.LIGHT_REVIEW
+# #3329: cloud sessions cannot load the plugin: the cloud prompts name the project copy first and never the plugin name before it
+import re
+for name, text in (("remote_worker_prompt", R.remote_worker_prompt(1, "pack")), ("remote_worker_prompt bug", R.remote_worker_prompt(1, "pack", bug=True)),
+                   ("remote_review_prompt", R.remote_review_prompt(1, 2)), ("api_review_prompt", R.api_review_prompt(1, 2))):
+    assert "mattpocock-skills:" not in text, name + " still tells the cloud session to load a plugin name"
+    for sk in re.findall(r"\.claude/skills/(mp-[a-z-]+)", text):
+        assert os.path.exists(os.path.join(ROOT, ".claude", "skills", sk, "SKILL.md")), sk
+assert "mp-tdd" in R.remote_worker_prompt(1, "pack") and "mp-pr" in R.remote_worker_prompt(1, "pack")
+assert "SKILL-LOAD-FAILED" in R.SKILL_NOTE_CLOUD and "mattpocock-skills:" not in R.SKILL_NOTE_CLOUD
+assert "mattpocock-skills:tdd" in R.worker_prompt(1, "pack")   # local sessions keep the plugin name first
 print("OK role skills")
