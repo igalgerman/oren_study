@@ -52,6 +52,20 @@ ok('#615 color memory: the melody grows by one each time', E.memSeqs && (() => {
 ok('#615 every note keeps its own color (the same in every octave), 7 different colors', E.colOf && E.colOf(0) === E.colOf(7) && E.colOf(2) === E.colOf(-5) && new Set([0, 1, 2, 3, 4, 5, 6].map(E.colOf)).size === 7);
 ok('#615 my song: played back in order, starting at once, pauses kept but never too long or too short', E.songPlan && (() => { const pl = E.songPlan([{ m: 60, t: 1000 }, { m: 64, t: 1400 }, { m: 67, t: 5000 }, { m: 62, t: 5010 }]); return pl.map(x => x.m).join() === '60,64,67,62' && pl[0].at === 0 && Math.abs(pl[1].at - .4) < 1e-9 && pl[2].at - pl[1].at <= .9 + 1e-9 && pl[3].at - pl[2].at >= .25 - 1e-9; })());
 
+// ---- #3196 wow quest D3: build an instrument that plays the rhythm he made (synthetic fixture only) ----
+{ const fix = [{ m: 60, t: 1000 }, { m: 64, t: 1400 }, { m: 67, t: 1700 }, { m: 62, t: 2600 }];
+  const r = E.rhythmOf && E.rhythmOf(fix);
+  ok('#3196 my rhythm = the start times (seconds) of the notes he played, first at 0, in order', r && JSON.stringify(r) === '[0,0.4,0.7,1.6]', JSON.stringify(r));
+  ok('#3196 my rhythm keeps at most 16 beats', E.rhythmOf && E.rhythmOf(Array.from({ length: 30 }, (_, k) => ({ m: 60, t: k * 500 }))).length === 16);
+  ok('#3196 the instrument has a few parts, each with a few pictured choices', E.INSTR && E.INSTR.parts.length >= 2 && E.INSTR.parts.every(p => p.opts.length >= 2 && p.opts.every(o => o.pic && o.name)));
+  const built = E.INSTR && E.INSTR.parts.map(p => p.opts[0].id), built2 = E.INSTR && E.INSTR.parts.map(p => p.opts[p.opts.length - 1].id);
+  const plan = E.instrPlan && E.instrPlan(fix.length ? r : [], built);
+  ok('#3196 a fixture rhythm plays in the right order on the built instrument (times = the rhythm, ascending, one hit each)', plan && plan.length === 4 && plan.map(x => x.at).join() === r.join() && plan.every((x, k) => !k || x.at > plan[k - 1].at), JSON.stringify(plan));
+  const v1 = E.instrVoice && E.instrVoice(built), v2 = E.instrVoice && E.instrVoice(built2);
+  ok('#3196 every hit uses the built instrument\'s voice, and different parts sound different', plan && plan.every(x => JSON.stringify(x.voice) === JSON.stringify(v1)) && JSON.stringify(v1) !== JSON.stringify(v2));
+  ok('#3196 no rhythm saved yet: a plain default rhythm plays instead', E.instrPlan && E.instrPlan([], built).length >= 3 && E.instrPlan(null, built).length >= 3);
+  ok('#3196 a damaged saved rhythm is ignored (not numbers, not ascending, too long)', E.cleanRhythm && E.cleanRhythm(['a', 1]) === null && E.cleanRhythm([0, 2, 1]) === null && E.cleanRhythm(Array.from({ length: 40 }, (_, k) => k)) === null && JSON.stringify(E.cleanRhythm([0, .5, 1])) === '[0,0.5,1]'); }
+
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__micAsked = 0; try { const md = navigator.mediaDevices; if (md) md.getUserMedia = () => { window.__micAsked++; return Promise.reject(new Error('no mic')); }; } catch (e) {} const MR = window.MediaRecorder; window.MediaRecorder = function () { window.__micAsked++; throw new Error('no recorder'); }; });
@@ -165,6 +179,21 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   ok('#615 my song: "listen" plays his song back', sg1.n >= 5, JSON.stringify(sg1));
   for (let k = 0; k < 40 && !(await ovOpen()); k++) await L.sleep(60);
   ok('#615 my song ends on the result card', await ovOpen());
+
+  // #3196 build an instrument: it plays the rhythm of "my song" (5 notes just played) in the same order
+  const mine = await p.evaluate(() => window.MUSIC2.ST().mine);
+  ok('#3196 listening to my song saved its rhythm (5 beats, first at 0)', Array.isArray(mine) && mine.length === 5 && mine[0] === 0, JSON.stringify(mine));
+  await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['mus3-inst'].run(() => {}); }); await L.sleep(150);
+  const in0 = await p.evaluate(() => ({ rows: document.querySelectorAll('#sTal .m2irow').length, btns: document.querySelectorAll('#sTal .m2irow button').length, go: !!document.querySelector('#sTal .m2listen') }));
+  ok('#3196 the build screen: a few parts with big pictured choices and one play button', in0.rows >= 2 && in0.btns >= 4 && in0.go, JSON.stringify(in0));
+  await p.evaluate(() => { document.querySelectorAll('#sTal .m2irow')[0].children[1].click(); });
+  const in1 = await p.evaluate(async () => { document.querySelector('#sTal .m2listen').click(); await new Promise(r => setTimeout(r, 900)); const i = window.__instr; return { pick: i.pick, played: i.played, plan: i.plan.map(x => x.at), mine: window.MUSIC2.ST().mine, ov: !document.querySelector('#ov').hidden }; });
+  ok('#3196 the built instrument plays his rhythm in the right order', JSON.stringify(in1.played) === JSON.stringify(in1.mine) && in1.pick[0] === 'metal', JSON.stringify(in1));
+  ok('#3196 playback is the reward: no score card', !in1.ov);
+  // #3196 fix: a merge with a copy whose mine is null (or a stale 0) keeps his rhythm; a copy that has it fills an empty one
+  const mg = await p.evaluate(() => { const O = window.OREN, keep = JSON.stringify(window.MUSIC2.ST().mine); O.mergeIn({ t: Date.now() + 5000, m2: { mine: null } }); const a = JSON.stringify(window.MUSIC2.ST().mine);
+    O.mergeIn({ t: Date.now() + 6000, m2: { mine: 0 } }); const b = JSON.stringify(window.MUSIC2.ST().mine); O.save.m2.mine = null; O.mergeIn({ t: Date.now() + 7000, m2: { mine: [0, .5, 1] } }); return { keep, a, b, c: JSON.stringify(window.MUSIC2.ST().mine) }; });
+  ok('#3196 mergeIn: a copy with mine null or 0 does not wipe it; a copy with a rhythm fills an empty one', mg.a === mg.keep && mg.b === mg.keep && mg.c === '[0,0.5,1]', JSON.stringify(mg));
 
   // ---- theory is open now: later levels, with the same colors ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === 'music')); }); await L.sleep(200);
