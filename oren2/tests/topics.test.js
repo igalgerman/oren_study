@@ -27,36 +27,40 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
     const t = await topics(g.id); ok(`switched-off topic never offered, ${g.id}`, !t.includes(g.reach[0]) && t.length === 3, t.join());
     await p.evaluate(([id]) => { delete window.TAL.S().set.hide[id]; }, [g.reach[0]]); }
   // #3180 (A3): rank by real attempts. Back, "not now" and help never lower a topic; wrong answers do; no attempts = default order, not weak
-  for (const g of multi) { const [x, y] = g.reach; const mk = (rx, ry) => p.evaluate(([gid, x, y, rx, ry]) => { const T = window.TAL, gr = T.GROUPS.find(z => z.id === gid); T.S().tl = {};
-      const put = (bid, r) => { const a = T.BUILD.find(b => b.id === bid).acts[0]; if (r) T.S().tl[a.id] = Object.assign({ s: 0, n: 1, b: 0 }, r); };
-      put(x, rx); put(y, ry); return T.topicsFor(gr).map(b => b.id); }, [g.id, x, y, rx, ry]);
-    const base = await mk(null, null);
-    ok(`no attempts anywhere = default order, ${g.id}`, JSON.stringify(base) === JSON.stringify((await p.evaluate(gid => { window.TAL.S().tl = {}; return window.TAL.topicsFor(window.TAL.GROUPS.find(z => z.id === gid)).map(b => b.id); }, g.id))));
-    // same plays, only right answers vs one wrong answer: the topic with a wrong answer comes first (weaker), never the other way
-    const all = rx => p.evaluate(([gid, ids, x, rx]) => { const T = window.TAL, gr = T.GROUPS.find(z => z.id === gid); T.S().tl = {};
-      ids.forEach(bid => { const a = T.BUILD.find(b => b.id === bid).acts[0]; T.S().tl[a.id] = { s: 0, n: 1, b: 0, a: rx < 0 ? 0 : 4, w: bid === x && rx > 0 ? rx : 0 }; }); return T.topicsFor(gr).map(b => b.id); }, [g.id, g.reach, x, rx]);
-    const right = await all(0), wrong = await all(2);
-    ok(`wrong attempts lower a topic (it comes first), ${g.id}`, wrong[0] === x, wrong.join() + ' / ' + right.join());
-    ok(`only right answers leave the order as with no attempts (same plays), ${g.id}`, JSON.stringify(right) === JSON.stringify(await all(-1)), right.join() + ' / ' + (await all(-1)).join());
-  }
-  // the weight function itself: help / skip / back write nothing, so a record without a/w weighs the same as none
+  const setTl = (gid, ids, wrongOn, wrongN, noA) => p.evaluate(([gid, ids, x, wn, noA]) => { const T = window.TAL, gr = T.GROUPS.find(z => z.id === gid); T.S().tl = {};
+    ids.forEach(bid => { const a = T.BUILD.find(b => b.id === bid).acts[0]; T.S().tl[a.id] = { s: 0, n: 1, b: 0, a: noA ? 0 : 4, w: bid === x ? wn : 0 }; }); return T.topicsFor(gr).map(b => b.id); }, [gid, ids, wrongOn, wrongN, noA]);
+  for (const g of multi) { const last = g.reach[g.reach.length - 1];
+    const ref = await setTl(g.id, g.reach, last, 0, false), none = await setTl(g.id, g.reach, last, 0, true), wrong = await setTl(g.id, g.reach, last, 3, false);
+    ok(`fixture: the last topic is not first by default, ${g.id}`, ref[0] !== last, ref.join());
+    ok(`only right answers (or none) keep the default order, ${g.id}`, JSON.stringify(ref) === JSON.stringify(none), ref.join() + ' / ' + none.join());
+    ok(`wrong attempts lower a topic: the last one moves to first, ${g.id}`, wrong[0] === last, wrong.join()); }
   const W = await p.evaluate(() => { const f = window.TAL.topicWeight; return [f([]), f([{ n: 1, s: 3 }]), f([{ n: 1, a: 4, w: 0 }]), f([{ n: 1, a: 4, w: 2 }])]; });
   ok('topicWeight: no attempts = accuracy 1 (not weak); wrong answers lower it', W[0][1] === 1 && W[1][1] === 1 && W[2][1] === 1 && W[3][1] === 0.5, JSON.stringify(W));
-  // a real quiz: a wrong first tap and a right first tap are counted (a, w); then the help button's reveal on the next question counts nothing
-  const att = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const id = 'sci-animals'; T.S().tl = {};
-    document.querySelector('#ov').hidden = true; T.ACT[id].run(() => {});
-    const vis = x => x.offsetParent && !x.disabled && !x.closest('.helpq'), qb = () => [...document.querySelectorAll('#sTal .chs .chb')].filter(vis);
-    for (let k = 0; k < 10 && qb().length < 2; k++) { const b = [...document.querySelectorAll('#sTal .bigbtn')].find(vis) || (qb().length === 1 ? qb()[0] : null); if (!b) break; b.click(); await sl(80); }
-    const rec = () => { const r = T.S().tl[id] || {}; return [r.a | 0, r.w | 0]; };
-    if (qb().length < 2) return { fail: 'no question screen' };
-    const first = qb()[0]; first.click(); await sl(50); const afterTap = rec();
-    for (let k = 0; k < 6 && !document.querySelector('#sTal .chb.ok'); k++) { const o = qb(); if (o.length) o[0].click(); await sl(40); }
-    await sl(1500); const afterQ = rec();
-    // next question: help button 3 times (clue, narrow, answer), no tap on an option
-    let h = 0; for (let k = 0; k < 4; k++) { const hb = [...document.querySelectorAll('.helpbtn')].find(vis); if (hb) { hb.click(); h++; await sl(120); } }
-    const afterHelp = rec(); return { afterTap, afterQ, afterHelp, h }; });
-  ok('a real first tap is counted as an attempt', att.afterTap && att.afterTap[0] === 1, JSON.stringify(att));
-  ok('help presses add no attempt and no wrong answer', att.afterQ && att.afterHelp && att.afterHelp[0] === att.afterQ[0] && att.afterHelp[1] === att.afterQ[1], JSON.stringify(att));
+  // the one shared place (OREN.evAns, called by every activity): a first try counts, a retry (tr>0) and a call without a mission do not
+  const sh = await p.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().tl = {}; O.evAns(false, { m: 'x-act', tr: 0 }); O.evAns(true, { m: 'x-act' }); O.evAns(true, { m: 'x-act', tr: 1 }); O.evAns(false, {}); const r = T.S().tl['x-act']; delete T.S().tl['x-act']; return [r.a, r.w, Object.keys(T.S().tl).length]; });
+  ok('evAns counts first tries only: 2 answers, 1 wrong; a retry and a mission-less call count nothing', sh[0] === 2 && sh[1] === 1 && sh[2] === 0, JSON.stringify(sh));
+  // a real quiz: help, "not now" and Back write nothing and the topic order does not change; a real first tap does count
+  const real = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const id = 'sci-animals', gr = T.GROUPS.find(g => g.ids.includes(T.ACT[id].b.id)); T.S().tl = {};
+    const vis = x => x && x.offsetParent && !x.disabled, qb = () => [...document.querySelectorAll('#sTal .chs .chb')].filter(x => vis(x) && !x.closest('.helpq'));
+    const rec = () => { const r = T.S().tl[id] || {}; return [r.a | 0, r.w | 0]; }, order = () => T.topicsFor(gr).map(b => b.id).join();
+    const open = async () => { document.querySelector('#ov').hidden = true; T.ACT[id].run(() => {}); await sl(150); for (let k = 0; k < 10 && qb().length < 2; k++) { const b = [...document.querySelectorAll('#sTal .bigbtn')].find(vis) || (qb().length === 1 ? qb()[0] : null); if (!b) break; b.click(); await sl(80); } return qb().length >= 2; };
+    if (!await open()) return { fail: 'no question screen' };
+    const r0 = rec(), o0 = order(); await sl(600);
+    let h = 0, shown = 0; for (let k = 0; k < 3; k++) { const hb = [...document.querySelectorAll('.helpbtn')].find(vis); if (!hb) break; hb.click(); h++; await sl(150); }
+    shown = document.querySelectorAll('.helpbox:not([hidden]),.hintbox:not([hidden]),#sTal .chb.show').length + (window.FRIEND && window.FRIEND.hinted ? 1 : 0);
+    const afterHelp = [rec(), order()];
+    const sk = [...document.querySelectorAll('.skipbtn')].find(vis); if (sk) { sk.click(); await sl(200); }
+    const afterSkip = [rec(), order()];
+    const bk = document.querySelector('#btnBack'); if (bk) { bk.click(); await sl(200); }
+    const afterBack = [rec(), order()];
+    await open(); await sl(600); qb()[0].click(); await sl(100); const afterTap = rec();
+    return { r0, o0, h, shown, hasSkip: !!sk, hasBack: !!bk, afterHelp, afterSkip, afterBack, afterTap }; });
+  const same = a => a && JSON.stringify(a[0]) === JSON.stringify(real.r0) && a[1] === real.o0;
+  ok('quiz fixture: help pressed at least once and something shown', real.h >= 1 && real.shown >= 1, JSON.stringify(real));
+  ok('help writes no attempt, wrong answer or rank change', same(real.afterHelp), JSON.stringify(real.afterHelp));
+  ok('"not now" (skip) was really pressed and writes nothing', real.hasSkip && same(real.afterSkip), JSON.stringify(real.afterSkip));
+  ok('Back was really pressed and writes nothing', real.hasBack && same(real.afterBack), JSON.stringify(real.afterBack));
+  ok('a real first tap is counted as an attempt', real.afterTap && real.afterTap[0] === 1, JSON.stringify(real.afterTap));
   // every page of "עוֹד" together covers every reachable topic (nothing becomes unreachable), each page has at most 3
   for (const g of multi) { const pg = await p.evaluate(gid => { const T = window.TAL, gr = T.GROUPS.find(x => x.id === gid); T.S().tl = {}; const out = []; for (let i = 0; i < 4; i++) { const t = T.topicsFor(gr, i); out.push(t.map(b => b.id)); } return out; }, g.id);
     ok(`the "more" pages cover all topics of ${g.id}, at most 3 each`, pg.every(x => x.length <= 3) && g.reach.every(id => pg.some(x => x.includes(id))), JSON.stringify(pg)); }
