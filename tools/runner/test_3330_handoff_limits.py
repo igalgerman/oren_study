@@ -1,5 +1,6 @@
 """#3330: every control role has a handoff context limit in config.toml and it is not too high; the orchestrator's soft limit/gap are the lowered values.
 Run: python3 tools/runner/test_3330_handoff_limits.py (CI only)"""
+import os; os.environ["OREN_TEST"] = "1"
 import tomllib
 from pathlib import Path
 
