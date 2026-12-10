@@ -295,7 +295,7 @@ def pending_nums(issues, waiting=None):
     (code merged, only a live/owner check left, #453; #652: 'later' is the owner-held state) counts as done. Shared by select() and the dashboard.
     #3047: so does an open issue whose PR only waits for the owner's merge-OK (owner_waiting): waiting for the owner is not work and must not stop
     the issues behind it; they start stacked on its PR head (note_stack) and cannot merge before it (stack_refusal)."""
-    waiting = owner_waiting() if waiting is None else waiting
+    waiting = _unchained(owner_waiting() if waiting is None else waiting)
     return {i["number"] for i in issues if "later" not in i["labels"] and i["number"] not in waiting}   # #2633: ["labels"] like select()
 
 def owner_waiting():
@@ -308,6 +308,11 @@ def owner_waiting():
         except (OSError, ValueError): continue
         if isinstance(h, dict) and h.get("pr") and h.get("sha") and not h.get("model"): out[int(d.name)] = {"pr": h["pr"], "sha": h["sha"]}
     return out
+
+def _unchained(waiting):
+    """#3264: the owner-waiting issues a child may stack on. One that is itself stacked on a still-open issue (its own parent PR is unmerged)
+    is left out: a worker stacked on it finds an unmerged chain and blocks at once, so the child waits like for a plain open blocker."""
+    return {b: v for b, v in waiting.items() if not any(g != b and blocker_open(g) for g in stacked_on(b))}
 
 def note_stack(issue, waiting=None):
     """#3047: a ready issue that starts only because its blockers' PRs wait for the owner is STACKED on them: writes RUNS/<n>/stacked_on
@@ -5021,7 +5026,7 @@ def guard_refused(n, now=None):
 def open_uncovered_blockers(n, body):
     """#3109: the ONE rule for 'blocked by an open issue' at every start (select's pending_nums, start_waits, run_issue): a blocker whose PR waits for the owner
     (owner_waiting) or that the issue is already stacked on (stacked_on) does not block; the rest must be open."""
-    covered = set(owner_waiting()) | set(stacked_on(n))
+    covered = set(_unchained(owner_waiting())) | set(stacked_on(n))   # #3264: a parent stacked on an unmerged grandparent does not cover
     return [b for b in dict.fromkeys(blockers(body)) if b != n and b not in covered and blocker_open(b)]
 
 def start_waits(issue):
@@ -5038,7 +5043,7 @@ def start_waits(issue):
     if not bl or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
         if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
-            waiting = owner_waiting()
+            waiting = _unchained(owner_waiting())
             if any(b in waiting for b in blockers(body)) and not find_pr(n): note_stack({**issue, "body": body}, waiting)   # PR lookup only when there is something to stack
         return ""
     set_labels(n, remove=["in-progress"])
