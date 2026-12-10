@@ -182,9 +182,8 @@ with tempfile.TemporaryDirectory() as t:
     for r in ("inspector", "inbox", "executor"):
         e = owner_env(r); assert not e.tgs and set(e.refreshed) == {r}, f"{r}: refreshed, the owner is not told"
     al, lg = [], []
-    assert H.over_alarm("inspector", "inspector context over 70k for 31 min", lambda text: al.append(text) or 1, lg.append) == 1 and "inspector" in al[0] and lg == ["handoff: CONTEXT-OVER inspector agent notice sent"]
-    def boom(text): raise OSError("x")
-    assert H.over_alarm("inspector", "x", boom, lg.append) == 0 and lg[-1].endswith("NOT sent"), "a failed send is logged"
+    # #3374: CONTEXT-OVER had no recorded action (only quiet closes): the line goes to the handoff log, nobody is told
+    assert H.over_alarm("inspector", "inspector context over 70k for 31 min", lambda text: al.append(text) or 1, lg.append) == 0 and al == [] and lg == ["handoff: CONTEXT-OVER inspector (not sent, #3374): inspector context over 70k for 31 min"], (al, lg)
 
     e = Env(setup())
     d = e.d(NOW); d["cfg"] = {"handoff_auto": False}; assert H.tick(d) == "" and not e.refreshed, "handoff_auto=false"

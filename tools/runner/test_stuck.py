@@ -84,7 +84,7 @@ marked = []
 owned = []
 mem = {}
 S.tick(gh=gh, tell=told.append, log=lambda *_: None, now=now, questions=lambda: qlist, st=mem,
-       mark=lambda k, t: marked.append(k) or True, push=lambda q, t: False, owner=lambda t, silent=False: owned.append((t, silent)) or 1)
+       mark=lambda k, t: marked.append(k) or True, owner=lambda t, silent=False: owned.append((t, silent)) or 1)
 assert any(t.startswith("STUCK ISSUES (watchdog, #280)") and "#15" in t for t in told), told
 assert not any("STUCK ISSUES" in t and "push" in t.lower() for t in told), \
     "#1287: the stuck note goes to the orchestrator alone: no owner push (owner rule: the orchestrator handles watchdog findings)"
@@ -92,11 +92,11 @@ assert marked == ["c" * 12], marked
 assert any(c[:3] == ("issue", "comment", "20") and "red" in c[-1] for c in calls), calls
 assert not any("REMINDER" in t for t in told), told                # #1587: never to the orchestrator (it has no push tool) ...
 assert any("#14" in o[0] for o in owned) and all(o[1] is True for o in owned), owned   # ... the console notice takes it
-lg = []; S.tick(gh=gh, tell=told.append, log=lg.append, now=now, questions=lambda: qlist, st={"x": 1}, mark=lambda k, t: True, push=lambda q, t: False, owner=lambda t, silent=False: 0)
+lg = []; S.tick(gh=gh, tell=told.append, log=lg.append, now=now, questions=lambda: qlist, st={"x": 1}, mark=lambda k, t: True, owner=lambda t, silent=False: 0)
 assert any("NOT DELIVERED" in l and "no push exists" in l for l in lg), lg      # no console: says so plainly
 n = len(told)
 S.tick(gh=gh, tell=told.append, log=lambda *_: None, now=now + 700, questions=lambda: qlist, st=mem,
-       mark=lambda k, t: True, push=lambda q, t: True)
+       mark=lambda k, t: True)
 assert len(told) == n, told[n:]                            # next cycle: nothing new
 saved = json.loads(S.STATE.read_text(encoding="utf-8"))
 assert [r["n"] for r in saved["stuck"]] == [15, 16, 18] and saved["waiting"] == [["#21", 30]], saved

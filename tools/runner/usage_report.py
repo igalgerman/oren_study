@@ -94,7 +94,6 @@ def line(m, now):
             + " | " + prompt_text(m, now)
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
             + ("" if m.get("empty_wakeups") is None else f" | empty orchestrator wake-ups {m['empty_wakeups']} (last 24 h)")      # #1751
-            + ("" if m.get("page_answers") is None else f" | question page answers {m['page_answers']} (last 24 h)")      # #2562
             + ("" if m.get("waiting") is None else " | " + __import__("waitcp").line(m["waiting"]))      # #2471
             + ("" if "wasted" not in m else " | " + __import__("wasted").text(m["wasted"])))      # #1756: dead / stuck / restarted runs
 
@@ -122,9 +121,6 @@ def tick(tell=print, now=None, enabled=True, report=None):
         except (OSError, ValueError, KeyError): pass
         try:
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
-        except Exception: pass
-        try:
-            import qwin; m["page_answers"] = qwin.page_answers(now, 24, RUNS)      # #2562
         except Exception: pass
         try:
             import waitcp, stats; ev = stats.read_events()      # #2471: tokens burned inside a wait window, per kind (last 24 h)

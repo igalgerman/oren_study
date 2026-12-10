@@ -34,7 +34,7 @@ Files: `board.py` (writer -> `board.json`), `board.js` (pure `layout(board, now,
 - **Freshness:** files written once per watchdog loop are trusted for 20 min (`LOOP_STALE_S`), others 10 min; the footer and the PR tile say how old the GitHub read is.
 - **One state word** per item in every section. **Days** are Israel days. **Credit** is the runner's own figure (`credit_pace.compute`); the hand-kept grant files show only when it is not configured.
 - **No 5-hour figure:** the Usage fold says why and since when.
-- **The installed panel is a copy.** When it differs from the repo the watchdog raises `PANEL-VIEW-OLD`; reinstall with `install.sh` (an executor step). Do this after merging any change to `board.js` / `main.js`.
+- **The installed panel is a copy.** When it differs from the repo the board shows it (the `PANEL-VIEW-OLD` alarm was removed, #3374); reinstall with `install.sh` (an executor step). Do this after merging any change to `board.js` / `main.js`.
 
 
 #2871 (factory panel batch):

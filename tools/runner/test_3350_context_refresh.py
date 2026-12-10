@@ -72,9 +72,9 @@ with tempfile.TemporaryDirectory() as t:
     for i in range(0, 1200, 60): e.screen = f"redraw2 {i}"; e.run(NOW - 2400 + i)
     assert e.refreshed and set(e.refreshed) == {"inspector"}, "after the maximum wait the redrawing screen no longer holds the refresh"
 
-    # the owner is not notified: the alarm goes to the agent channel only
-    al = []; r = H.over_alarm("inspector", "inspector context over 70k for 31 min, not refreshed", lambda text: al.append(text), [].append)
-    assert al and "inspector" in al[0], "the notice goes to the agent channel"
+    # the owner is not notified; #3374: nobody is, the CONTEXT-OVER line only goes to the handoff log
+    al, lg = [], []; r = H.over_alarm("inspector", "inspector context over 70k for 31 min, not refreshed", lambda text: al.append(text), lg.append)
+    assert not al and lg and "inspector" in lg[0], "the line goes to the handoff log, no message"
     e = make([user("go", NOW - 3600), asst(400000)]); e.cfg["handoff_alarm_min"] = 1
     for i in range(0, 4000, 60): e.screen = f"r{i}"; e.state = "working"; e.run(NOW - 4000 + i)
     assert not e.tgs, "an over-limit session never produces an owner push"
