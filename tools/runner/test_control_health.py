@@ -1,3 +1,4 @@
+from pathlib import Path
 """#890 control-session heartbeat: fake hc, fake clock, fake owner push, fake screens. Run: python3 tools/runner/test_control_health.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
@@ -36,6 +37,13 @@ assert [r for r, _ in f.notes] == ["orchestrator"] and "limit reached" in f.note
 # #3356: a stuck orchestrator: the owner push only (the inspector gets it through the alerts.py fallback, not from here)
 fo, sto = Fake(), {}; fo.state, fo.screen = "idle", LIMIT
 run(fo, [ROW("orchestrator")], 5, sto); assert len(fo.tg_out) == 1 and fo.notes == [], (fo.tg_out, fo.notes)
+# #3356: through alerts.py (io.alarm): the orchestrator unreachable (its send fails) -> the inspector gets the note; also when the orchestrator is the stuck role
+import alerts as AL, tempfile
+for role in ("inbox", "orchestrator"):
+    got = []; fa = Fake(); fa.state, fa.screen = "idle", LIMIT
+    ioa = C.IO(get=fa.get, read=fa.read, tell=fa.tell, tg=fa.tg, log=fa.log, alarm=lambda r, t: AL.raise_alarm("CONTROL", r, t, tell=lambda x: 1, inspector=got.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=Path(tempfile.mkdtemp()) / "al.json"))
+    for m in range(0, 6): C.tick([ROW(role)], ioa, T0 + m * M, {}, {})
+    assert len(got) >= 1 and "limit reached" in got[0] and role in got[0] and fa.notes == [], (role, got, fa.notes)
 # same again within 59 min -> nothing; at 3 h -> reminder x2
 run(f, ts, 59, st, start=6, every=1); assert len(f.tg_out) == 1, f.tg_out
 run(f, ts, 179, st, start=60, every=5); assert len(f.tg_out) == 1

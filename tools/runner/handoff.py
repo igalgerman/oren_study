@@ -325,7 +325,7 @@ def _watch(d, ctx):
 
 def _tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
-    busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), log(msg), state_file, mem (dict kept by the caller).
+    busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), orch_alarm(role, text) (optional: alerts.py route), log(msg), state_file, mem (dict kept by the caller).
     At most ONE role is refreshed per tick. -> the line logged or ''."""
     cfg, now = d["cfg"], d["now"]
     if cfg.get("handoff_auto", True) is False: return ""
@@ -469,7 +469,7 @@ def _tick(d):
         a["retry_at"] = now + BACKOFF_H[min(a["fails"] - 1, len(BACKOFF_H) - 1)] * 3600
         if a["fails"] >= MAX_FAILS and not a.get("alarmed"):
             a["alarmed"] = now      # #3350: ONE named alarm (agents only, never the owner); the auto refresh keeps retrying with the backoff
-            d["tell"]("orchestrator", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); it keeps retrying (backoff up to {BACKOFF_H[-1]} h); by hand: `python tools/runner/recover.py refresh {role}`")
+            (d.get("orch_alarm") or (lambda r, t: d["tell"]("orchestrator", t)))(role, f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); it keeps retrying (backoff up to {BACKOFF_H[-1]} h); by hand: `python tools/runner/recover.py refresh {role}`")
         msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
