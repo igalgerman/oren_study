@@ -452,68 +452,81 @@
   "check": "",
   "kind": "step"
  },
-  {
-    "slug": "week-stop-99",
-    "project": "infra",
-    "issue": 2251,
-    "title_he": "להעלות את עצירת השבוע ל-99% עד האיפוס ב-17:00",
-    "steps_he": [
-      "בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/2251_week_stop.py > ../2251.py",
-      "python3 ../2251.py --check ואם בסדר: python3 ../2251.py. אחרי האיפוס (כ-17:05): python3 ../2251.py --restore"
-    ],
-    "check": "week-stop",
-    "kind": "step"
-  },
-{
- "slug": "cf-read-token",
- "project": "infra",
- "issue": 2635,
- "title_he": "לשמור את טוקן הקריאה בלבד של Cloudflare במחשב (מד D1)",
- "steps_he": [
-  "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2635_cf_read_token.py --check",
-  "אם נראה בסדר: להריץ בלי --check ולהדביק את הטוקן (לא מוצג)",
-  "בדיקה: C:\\Users\\97254\\miniforge3\\python.exe tools/d1_meter.py מדפיס שורה אחת; ללחוץ עשיתי"
- ],
- "check": "cf-read-token",
- "kind": "step"
-},
-{
- "slug": "app-key-present",
- "project": "infra",
- "issue": 2634,
- "title_he": "לשים את מפתח ה-App של GitHub במחשב (כדי שתשובות שלך ייכתבו ל-GitHub)",
- "steps_he": [
-  "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2634_app_token.py --check",
-  "אם נראה בסדר: להריץ בלי --check ולתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג)",
-  "בדיקה: הפריט נסגר לבד כשהקובץ במקום; ללחוץ עשיתי"
- ],
- "check": "app-key-present",
- "kind": "step"
-},
-{
- "slug": "fam-switch-on",
- "project": "game",
- "issue": 2785,
- "title_he": "להפעיל את מתג מכשירי המשפחה (אחרי שמכשיר הורה מחובר)",
- "steps_he": [
-  "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2785_fam_switch.py --check",
-  "אם כתוב שיש מכשיר מחובר: להריץ בלי --check (ביטול: עם --off)",
-  "בדיקה: ה-check מדפיס ON; ללחוץ עשיתי"
- ],
- "check": "fam-switch-on",
- "kind": "step"
-},
-{
- "slug": "canary-cookie",
- "project": "infra",
- "issue": 3151,
- "title_he": "לשמור את עוגיית מכשיר הבדיקה של הבדיקה היומית (בריאות המשחק)",
- "steps_he": [
-  "לחבר דפדפן בדיקה כמכשיר הורה ולהעתיק את ערך העוגייה __Host-fam (לא מוצג בשום מקום)",
-  "לשמור אותו כשורה אחת בקובץ canary_cookie בתיקיית הנתונים הפרטית (ליד cf_read.token)",
-  "בדיקה: הכרטיס נסגר לבד כשהקובץ קיים; ללחוץ עשיתי"
- ],
- "check": "canary-cookie",
- "kind": "step"
-}
+ {
+  "slug": "week-stop-99",
+  "project": "infra",
+  "issue": 2251,
+  "title_he": "להעלות את עצירת השבוע ל-99% עד האיפוס ב-17:00",
+  "steps_he": [
+   "בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/2251_week_stop.py > ../2251.py",
+   "python3 ../2251.py --check ואם בסדר: python3 ../2251.py. אחרי האיפוס (כ-17:05): python3 ../2251.py --restore"
+  ],
+  "check": "week-stop",
+  "kind": "step"
+ },
+ {
+  "slug": "cf-read-token",
+  "project": "infra",
+  "issue": 2635,
+  "title_he": "לשמור את טוקן הקריאה בלבד של Cloudflare במחשב (מד D1)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2635_cf_read_token.py --check",
+   "אם נראה בסדר: להריץ בלי --check ולהדביק את הטוקן (לא מוצג)",
+   "בדיקה: C:\\Users\\97254\\miniforge3\\python.exe tools/d1_meter.py מדפיס שורה אחת; ללחוץ עשיתי"
+  ],
+  "check": "cf-read-token",
+  "kind": "step"
+ },
+ {
+  "slug": "app-key-present",
+  "project": "infra",
+  "issue": 2634,
+  "title_he": "לשים את מפתח ה-App של GitHub במחשב (כדי שתשובות שלך ייכתבו ל-GitHub)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2634_app_token.py --check",
+   "אם נראה בסדר: להריץ בלי --check ולתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג)",
+   "בדיקה: הפריט נסגר לבד כשהקובץ במקום; ללחוץ עשיתי"
+  ],
+  "check": "app-key-present",
+  "kind": "step"
+ },
+ {
+  "slug": "fam-switch-on",
+  "project": "game",
+  "issue": 2785,
+  "title_he": "להפעיל את מתג מכשירי המשפחה (אחרי שמכשיר הורה מחובר)",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/2785_fam_switch.py --check",
+   "אם כתוב שיש מכשיר מחובר: להריץ בלי --check (ביטול: עם --off)",
+   "בדיקה: ה-check מדפיס ON; ללחוץ עשיתי"
+  ],
+  "check": "fam-switch-on",
+  "kind": "step"
+ },
+ {
+  "slug": "canary-cookie",
+  "project": "infra",
+  "issue": 3151,
+  "title_he": "לשמור את עוגיית מכשיר הבדיקה של הבדיקה היומית (בריאות המשחק)",
+  "steps_he": [
+   "לחבר דפדפן בדיקה כמכשיר הורה ולהעתיק את ערך העוגייה __Host-fam (לא מוצג בשום מקום)",
+   "לשמור אותו כשורה אחת בקובץ canary_cookie בתיקיית הנתונים הפרטית (ליד cf_read.token)",
+   "בדיקה: הכרטיס נסגר לבד כשהקובץ קיים; ללחוץ עשיתי"
+  ],
+  "check": "canary-cookie",
+  "kind": "step"
+ },
+ {
+  "slug": "ask-page-off",
+  "project": "infra",
+  "issue": 3303,
+  "title_he": "לכבות את דף השאלות במחשב (חלונות הדפדפן שנפתחים לבד)",
+  "steps_he": [
+   "להריץ במחשב, מתיקיית הפרויקט: python3 tools/owner_scripts/3303_ask_page_off.py --check ואז בלי --check",
+   "השאלות ממשיכות לבוא בקונסולה ובצ'אט; לביטול: אותה פקודה עם --restore",
+   "בדיקה: הכרטיס נסגר לבד כשההגדרה ask_page = false נמצאת ב-config.local.toml"
+  ],
+  "check": "ask-page-off",
+  "kind": "step"
+ }
 ]

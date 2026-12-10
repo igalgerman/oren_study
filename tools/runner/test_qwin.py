@@ -48,9 +48,9 @@ win = lambda: sorted(n for n, t in h.t.items() if t["state"] == "live" and n.sta
 
 class FakeSpawn:
     """#368: ask.py started by qwin.tick itself (no LLM): records the command, hands back a pid."""
-    def __init__(self): self.cmds, self.killed, self.live = [], [], set()
-    def spawn(self, cmd, out, err):
-        self.cmds.append(cmd); self.live.add(4000 + len(self.cmds)); return 4000 + len(self.cmds)
+    def __init__(self): self.cmds, self.killed, self.live, self.envs = [], [], set(), []
+    def spawn(self, cmd, out, err, env=None):
+        self.cmds.append(cmd); self.envs.append(env); self.live.add(4000 + len(self.cmds)); return 4000 + len(self.cmds)
     def kill(self, pid): self.killed.append(pid); self.live.discard(pid)
     def alive(self, pid): return pid in self.live          # #894: the fake pid check
 sp = FakeSpawn()
@@ -909,3 +909,29 @@ T(100); assert QW.page_answers(now=200) == 1 and QW.page_answers(now=200 + 90000
 import usage_report as _U
 assert "question page answers 3 (last 24 h)" in _U.line({"page_answers": 3}, 0) and "question page answers" not in _U.line({}, 0)
 print("ok qwin #2562 ask_page switch and page-answer count")
+
+# ---------- #3303: no automatic page restart with ask_page=false; never a browser tab on a restart; the page survives a watchdog restart ----------
+QW.save_chat({}); sp.envs.clear()
+# (1) ask_page = true: the first page may open a tab; an automatic restart (dead page) opens none
+R.CFG["ask_page"] = True
+fresh(1); T(0); assert asked() == ["p0"] and not (sp.envs[0] or {}).get("ASK_NO_BROWSER"), sp.envs
+sp.live.clear(); T(61); assert len(sp.cmds) == 2 and sp.envs[1] == {"ASK_NO_BROWSER": "1"}, ("restart must not open a tab", sp.envs)
+# a question opens at most one tab: more ticks start nothing new
+T(62); T(63); assert len(sp.cmds) == 2
+# by hand the page comes back with a tab
+sp.live.clear(); assert QW.page_cmd("p0", now=500)[0] == 0 and not (sp.envs[-1] or {}).get("ASK_NO_BROWSER"), sp.envs
+# (2) ask_page = true: a running page survives a watchdog self-restart (new process, same state file): nothing started, nothing killed
+n = len(sp.cmds); killed = len(sp.killed); T(600); T(700)
+assert len(sp.cmds) == n and len(sp.killed) == killed and sp.live, "a live page is left alone"
+import slack_io as _SIO
+assert _SIO.detach_flags("nt")[0] & 0x01000000, "page process breaks away from the watchdog job on Windows"
+# (3) ask_page = false: an existing entry (dead page) is never started or restarted, by any path
+R.CFG["ask_page"] = True; fresh(1); T(0); assert len(sp.cmds) >= 1
+R.CFG["ask_page"] = False; n = len(sp.cmds); sp.live.clear()
+for t in (61, 400, 2000, 90000): T(t)
+assert len(sp.cmds) == n, "ask_page=false: no restart"
+e = QW.load()["p0"]; e["answered"] = True; e["answered_at"] = 0; QW.save({"p0": e}); T(100000)
+assert len(sp.cmds) == n, "ask_page=false: no 'answered but still open' restart"
+assert QW.answer("p0", "כן").get("answered"), "console/chat answer still works"
+R.CFG["ask_page"] = True
+print("ok qwin #3303 ask_page=false never restarts; restart opens no tab")
