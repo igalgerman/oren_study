@@ -30,12 +30,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const SY=await p.evaluate(()=>{const e=document.querySelector('#sTal .fb .fbtray .frsym'),i=e.querySelector('i');return {fd:getComputedStyle(e).flexDirection,disp:getComputedStyle(e).display,bar:i.getBoundingClientRect().height,top:e.children[0].getBoundingClientRect().bottom<=e.children[2].getBoundingClientRect().top};});
  ok('a piece shows a stacked fraction with a bar (not a flat row of digits)',SY.disp==='flex'&&SY.fd==='column'&&SY.bar>=2&&SY.top,JSON.stringify(SY));
  // (c) the right pieces build the bridge once; the area opens once
- await p.evaluate(()=>{const s=window.TAL.S().set;s.grad={on:1,every:99,base:0,extra:0,order:null,seen:99};delete s.fbOpen;});
+ await p.evaluate(()=>{const s=window.TAL.S().set;s.grad={on:1,every:99,base:0,extra:0,order:null,seen:99};delete s.grad.fbOpen;});
  await tap(1);await sleep(50);// remaining tray: 3/4,1/2,1/4 -> the second 1/2
  const s2=await st();
  ok('the right pieces fill the gap: the bridge is built',s2.done&&s2.placed===2,JSON.stringify(s2));
  await sleep(4500);
- const U=await p.evaluate(()=>{const s=window.TAL.S().set;return {extra:s.grad.extra,flag:s.fbOpen,open:window.TAL.BUILD.filter(b=>window.TAL.bState(b)==='on').length};});
+ const U=await p.evaluate(()=>{const s=window.TAL.S().set;return {extra:s.grad.extra,flag:s.grad.fbOpen,open:window.TAL.BUILD.filter(b=>window.TAL.bState(b)==='on').length};});
  ok('the area opens: one more building is open and it is saved',U.flag===1&&U.extra===1,JSON.stringify(U));
  await p.evaluate(()=>{window.TAL.openNextArea();window.TAL.openNextArea();});
  const U2=await p.evaluate(()=>window.TAL.S().set.grad.extra);
