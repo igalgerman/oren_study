@@ -11,7 +11,11 @@ assert G.decide({"model": "sonnet", "prompt": "x"}) == "" and G.decide({"prompt"
 assert G.decide({"model": "opus", "prompt": "usage analysis"}), "opus without the marker is denied"
 assert G.decide({"model": "claude-opus-5-5", "description": "task"}), "an Opus id is denied too"
 assert G.decide({"model": "opus", "description": "TASK 7 owner-opus: deep analysis"}) == "", "owner asked for Opus: allowed"
-assert G.decide({"model": "fable", "prompt": "owner-opus"}) and G.decide({"model": "claude-fable-5-2"}), "Fable is never allowed"
+assert G.decide({"model": "fable", "prompt": "owner-opus"}) and G.decide({"model": "claude-fable-5-2"}), "Fable is denied without owner-fable"
+assert G.decide({"model": "fable", "description": "plan owner-fable"}) == "", "owner-fable allows Fable (#3333)"
+assert G.decide({"model": "claude-fable-5-2", "prompt": "Owner-Fable: write the plan"}) == "", "owner-fable in the prompt allows Fable"
+assert G.decide({"model": "fable", "description": "owner-opus"}), "owner-opus does not allow Fable"
+assert G.decide({"model": "opus", "description": "owner-fable"}), "owner-fable does not allow Opus"
 assert G.decide(None) == "" and G.decide("x") == ""
 
 def call(d):
