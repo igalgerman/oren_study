@@ -78,7 +78,7 @@ assert "Yes" not in by["#6"] and "tell Claude" not in by["#6"]
 _tx = {q["window"]: q["text"] for q in OQ.open_list(g)}                      # the text comes from the private local store
 assert "PR #5: להוסיף מפתח סודי? המלצה: כן (כן / לא)" in _tx["#5"] and OQ.FALLBACK_HE in _tx["#7"], _tx
 assert clock[0] - start <= 240 and all(any(f"#{n}" in t or f"-{n}" in t for t in told) for n in (5, 7, 9, 6)), told
-assert all("NEW OWNER QUESTION" in t and "PushNotification" in t for t in told), told
+assert all("NEW OWNER QUESTION" in t and "console card" in t and "PushNotification" not in t for t in told), told
 assert sum("issue-5" in t for t in told) == 1                  # the orchestrator is told once per question
 # blocked menu seen for under 90 s: nothing posted yet (the runner answers short menus at once)
 g2 = FakeGH(); OQ.STATE = tmp / "b.json"

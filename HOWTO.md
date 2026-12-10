@@ -35,6 +35,12 @@ Check once with the PC off (#1127): send the inbox a short Hebrew task from the 
 
 Short control session contexts (#923): to give a control session a fresh start, run `python tools/runner/recover.py refresh <role>` (orchestrator, inbox, inspector or executor). It refuses while the role is busy.
 
+## Answering questions (#875)
+Nothing pops up on the PC by itself any more: no browser page, no window, no sound. A question waits until you look. Three ways to answer:
+- **The console** (the project in the Claude chat; type "שאלות"): the card 'מחכה לך'. The way for every question.
+- **The panel**: a dialog on the PC that you open yourself. Not built yet (a later task of #3313).
+- **The chat with the inspector**: tell it your answer in your own words; it records it with `qwin.py chat-answer` (only it can). A merge OK while the console is down is answered only here.
+
 ## Console in the Claude chat (#885)
 Project 'קונסולה' instructions (claude.ai): "זו הקונסולה שלי. בפתיחת כל שיחה, וכל פעם שאני כותב 'שאלות', הפעל את הכלי show_questions והצג את הכרטיס. אל תענה על שאלה במקומי, אל תנחש תשובה ואל תקרא ל-answer_question. כתוב עברית קצרה."
 כרטיס 'מה קורה' (#888): כתוב 'מה קורה' והכלי show_status יציג לכל פרויקט מה פתוח, מה חסום, מה מחכה לך, PRs ירוקים/אדומים והפריסה האחרונה. כשכתוב 'ישן: אולי המחשב כבוי' הנתונים בני יותר מ-30 דקות (המחשב מעדכן כל 10 דקות). הכרטיס רק מראה, לא משנה כלום.
