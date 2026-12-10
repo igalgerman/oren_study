@@ -126,6 +126,7 @@ def alarm(rule, subject, text, info=False, every=None):
 
 def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
+    if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
     out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
