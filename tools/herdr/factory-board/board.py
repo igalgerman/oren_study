@@ -763,14 +763,17 @@ def _why_no_worker(runs, now, plan, counts, work):
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
 
-RULE_HE = (("override", "הגבלה ידנית"), ("stop", "המווסת עצר עבודה חדשה"), ("efficiency", "עצירת יעילות"), ("night", "לילה, מעל תקציב השבוע"),
-           ("floor", "מינימום לעבודה מוכנה"), ("5h", "תקרת 5 השעות"), ("credit", "קצב הקרדיט"), ("core", "מכסת הליבה"), ("week", "לפי תקציב השבוע"))
+RULE_HE = (("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
+           ("owner override", "הגדרה ידנית של הבעלים"), ("governor rule", "כלל זמני של המווסת"), ("night floor", "לילה, מעל תקציב השבוע"), ("floor", "מינימום לעבודה מוכנה"),
+           ("stop", "המווסת עצר עבודה חדשה"), ("efficiency", "עצירת יעילות"), ("ready/5h cap", "תקרת 5 השעות"), ("week pace", "לפי תקציב השבוע"),
+           ("auto lanes", "מספר הנתיבים האוטומטי"), ("measured cost", "לפי העלות שנמדדה"))
 
 def _rule_he(rule):
-    """#3397: the governor's rule (English, governor.json) -> a short Hebrew phrase for the workers tile; never the English line itself."""
-    r = str(rule or "").lower()
+    """#3397: the governor's rule (English, governor.json) -> a short Hebrew phrase for the workers tile; never the English line itself.
+    Only the step name counts: the text before the first ':' (a core rule has none, so it is the whole rule). The text after it carries earlier steps' words."""
+    r = str(rule or "").split(":", 1)[0].strip().lower()
     if not r: return "סיבת המווסת לא רשומה"
-    return next((he for key, he in RULE_HE if key in r), "כלל של מווסת הנתיבים")
+    return next((he for key, he in RULE_HE if r.startswith(key)), "כלל של מווסת הנתיבים")
 
 def _age_text(s):
     s = max(0, int(s))

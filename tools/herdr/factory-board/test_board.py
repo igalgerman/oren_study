@@ -1065,7 +1065,7 @@ class Snapshot3397(unittest.TestCase):
               self.issue(5, ["ready-for-agent"]), self.issue(6, ["ready-for-human"]), self.issue(7, ["blocked"], "Blocked by: #3"),
               self.issue(8, ["later"]), self.issue(9, ["needs-triage"])] + list(extra)
         files = {"gh_cache.json": {"ts": NOW, "open_complete": True, "open": op, "prs": [], "closed": []},
-                 "governor.json": {"at": NOW, "lanes": 1, "stop": False, "line": "1 lane | rule: week budget", "week_projected": 70},
+                 "governor.json": {"at": NOW, "lanes": 1, "stop": False, "line": "1 lane | rule: week pace", "week_projected": 70},
                  "queue.json": {"at": NOW, "order": [3, 4, 5] + [i["number"] for i in extra if "ready-for-agent" in [l["name"] for l in i["labels"]]]}, "lanes.json": {"at": NOW, "issues": [1, 2]},
                  "pass.json": {"at": NOW, "ready": 3, "idle_cause": "core limit reached"},
                  "inspector_mod.json": {"at": NOW, "owner_q": 2, "prs_waiting": 0, "qs": [{"text": "אישור מיזוג #4", "en": "merge ok", "window": "#4", "url": "", "at": iso(7200)[:19] + "Z"}, {"text": "שאלה", "en": "q", "window": "#6", "url": ""}]},
@@ -1179,9 +1179,19 @@ class Snapshot3397(unittest.TestCase):
 
     def test_governor_rule_is_a_short_hebrew_phrase(self):
         """#3397 review: the workers tile names the governor rule in Hebrew, never the English decision line."""
-        for rule, he in (("week pace", "לפי תקציב השבוע"), ("floor 2 (ready work)", "מינימום לעבודה מוכנה"), ("night floor 0 (over the week budget)", "לילה, מעל תקציב השבוע"),
-                         ("ready/5h cap", "תקרת 5 השעות"), ("efficiency hold", "עצירת יעילות"), ("week pace after override cap 1", "הגבלה ידנית"), ("", "סיבת המווסת לא רשומה"), ("xyz", "כלל של מווסת הנתיבים")):
+        tails = ("; override cap 1; week pace; ready/5h cap; floor 2; stop; efficiency; night; pace; behind; CI gate; owner override; governor rule; auto lanes", "")
+        for rule, he in (("CI gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind +1", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("pace brake", "בלם הקצב היומי"),
+                         ("use it or lose it", "ניצול התקציב שנשאר"), ("owner override", "הגדרה ידנית של הבעלים"), ("floor", "מינימום לעבודה מוכנה"),
+                         ("governor rule", "כלל זמני של המווסת"), ("floor 2 (ready work)", "מינימום לעבודה מוכנה"), ("night floor 0 (over the week budget)", "לילה, מעל תקציב השבוע"),
+                         ("stop", "המווסת עצר עבודה חדשה"), ("efficiency hold", "עצירת יעילות"), ("ready/5h cap", "תקרת 5 השעות"), ("week pace", "לפי תקציב השבוע"),
+                         ("auto lanes", "מספר הנתיבים האוטומטי"), ("measured cost", "לפי העלות שנמדדה")):
             self.assertEqual(B._rule_he(rule), he, rule)
+            if rule.split()[0] in ("CI", "behind", "pace", "use", "owner", "floor", "governor") and rule not in ("pace brake", "floor 2 (ready work)"):
+                self.assertEqual(B._rule_he(rule + ": 0 -> 2 lanes" + tails[0]), he, rule)   # a later step's word in the tail never changes the reason
+        self.assertEqual(B._rule_he("floor 2 (ready work): 0 -> 2 lanes; owner override cap 1"), "מינימום לעבודה מוכנה")
+        self.assertEqual(B._rule_he("CI gate: main red: 2 -> 1 lanes; ready/5h cap"), "שער ה־CI: המצב הרע הוריד נתיבים")
+        self.assertNotIn("הגבלה", "".join(he for _, he in B.RULE_HE))
+        self.assertEqual(B._rule_he(""), "סיבת המווסת לא רשומה"); self.assertEqual(B._rule_he("xyz"), "כלל של מווסת הנתיבים")
         self.assertEqual(B._gov_rule({"line": "2 lanes | rule: floor 2 (ready work) | week 9%"}), "floor 2 (ready work)")
         self.assertEqual(B._gov_rule({"lane_rule": "credit: slow", "rule": "week pace"}), "credit: slow")
         self.assertEqual(B._gov_rule({"stop": True, "rule": "week pace"}), "stop")
