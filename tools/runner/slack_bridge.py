@@ -566,8 +566,8 @@ class Bridge:
         """#2743 write the proof for the sender; a failed write is logged with the request id and shown to the sender (the inspector), never silent."""
         try: self.result(rid, d)
         except Exception as e:
-            self.flag("out:result-write-failed"); self.outlog(f"result-write-failed {rid} {type(e).__name__}")
-            try: self.send("inspector", f"SLACK RESULT WRITE FAILED (#2743): request {rid} was handled but its result file could not be written ({type(e).__name__}); look in slack_bridge.log")
+            self.flag("out:result-write-failed"); self.outlog(f"result-write-failed {rid} {type(e).__name__} {e}")
+            try: self.send("inspector", f"SLACK RESULT WRITE FAILED (#2743): request {rid} was handled but its result file could not be written ({type(e).__name__} {e}); look in slack_bridge.log")
             except Exception: pass
 
     def _outbox(self, item):
