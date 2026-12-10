@@ -15,12 +15,13 @@ const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar
 const INTRO='אוֹתוֹ שֶׁבֶר, בְּשָׁלוֹשׁ צוּרוֹת!',TITLE='שֶׁבֶר בְּשָׁלוֹשׁ צוּרוֹת',BTN='בְּדֹק';
 const OF='מִתּוֹךְ',PARTS='חֲלָקִים שָׁוִים',SAME='כַּמָּה חֲלָקִים צְבוּעִים כְּדֵי שֶׁיִּהְיֶה אוֹתוֹ דָּבָר?';
 const ASK='צְבַע אֶת הַחֲלָקִים, וְאַחַר כָּךְ בְּדֹק.';
-const NAMEF={circle:'עִגּוּל',bar:'פַּס',line:'יָשָׁר הַמִּסְפָּרִים'};
+const NAMEF={circle:'עִגּוּל',bar:'פַּס',line:'יְשַׁר הַמִּסְפָּרִים'};
 const LOOK='כִּמְעַט! נִסְפֹּר אֶת הַחֲלָקִים וּנְנַסֶּה שׁוּב.',LOOKE='כִּמְעַט! נִסְתַּכֵּל עַל הַתְּמוּנָה שֶׁלְּמַעְלָה וּנְנַסֶּה שׁוּב.';
 const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צוּרוֹת.';
 const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
 const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN]);
+const HCE='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNE='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE]);
 /* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
 const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
 const nameOf=(n,d)=>NAME[n+'/'+d]||'';
@@ -36,7 +37,7 @@ function one(lv,r){
   const d=pick(lv===1?[2,4]:lv===2?[2,3,4]:[3,4,5,6,8],r),n=r(1,d-1);return {n,d,n2:n,d2:d};}
 function gen(l,r){r=r||rand;const lv=clamp(l),out=[],key=x=>x.n+'/'+x.d+'>'+x.n2+'/'+x.d2;
   for(let t=0;t<400&&out.length<N;t++){const s=one(lv,r);if(!out.some(q=>key(q)===key(s)))out.push(s);}
-  for(let k=0;out.length<N;k++)out.push(one(lv,()=>k%2));
+  for(let k=0;out.length<N;k++)out.push(one(lv,()=>1));
   out.forEach((x,k)=>{x.form=FORMS[k%3];});return out;}
 /* ---- the three pictures: n of the d equal parts are coloured; the number line has d equal steps and the point sits on step n ---- */
 function circle(n,d){const R=46,P=a=>(50+R*Math.cos(a)).toFixed(1)+' '+(50+R*Math.sin(a)).toFixed(1);let s='';
@@ -53,7 +54,7 @@ function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill
   return `<svg class="frsvg frline" viewBox="0 0 220 60" aria-hidden="true">${s}</svg>`;}
 const picture=(form,n,d)=>form==='bar'?bar(n,d):form==='line'?line(n,d):circle(n,d);
 const symH=(n,d)=>`<span class="frsym ltr"><b>${n}</b><i></i><b>${d}</b></span>`;
-const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
+const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const tasks=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,form=tasks[0].form;
@@ -72,12 +73,12 @@ function run(back){const LN=window.LEARN;let lv=1;
     qq.innerHTML=symH(c.n,c.d)+`<span class="frname">${nm||c.n+' '+OF+' '+c.d+' '+PARTS}</span>`;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   /* the same amount in all three pictures, side by side */
   const allThree=()=>{const c=cur();ref.style.display='';ref.innerHTML=`<span class="frall">${FORMS.map(f=>picture(f,c.n2,c.d2)).join('')}</span>`;};
-  sw.onclick=()=>{form=FORMS[(FORMS.indexOf(form)+1)%3];if(window.__fr)window.__fr.form=form;paint();};
+  sw.onclick=()=>{if(lock)return;form=FORMS[(FORMS.indexOf(form)+1)%3];if(window.__fr)window.__fr.form=form;paint();};
   q('.frminus').onclick=()=>{if(!lock)setV(val-1);};q('.frplus').onclick=()=>{if(!lock)setV(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const c=cur();
     if(val*c.d!==c.n*c.d2){note(false);O.sfx.pop&&O.sfx.pop(1);/* a wrong answer never plays a failure sound */
