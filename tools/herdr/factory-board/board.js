@@ -348,6 +348,19 @@ function ciRow(b) {
     todo: `What to do: open the run (${b.repo_url ? b.repo_url + '/actions' : 'the Actions page of the repository'}) and read the failed check's log for the reason. An outside cause (a quota, an outage) clears by itself on the next run; a code failure gets a fix issue from the orchestrator. Nothing for you.` }
 }
 const ageMin = (now, at) => Math.round((now - at) / 60)
+// #3398: how old each input is (board.input_at: epoch s or null). Hebrew; targets at the 90th percentile: local 60 s, GitHub-based 180 s (#3313).
+const TARGET_S = { lanes: 60, usage: 60, github: 180, ci: 180 }
+const TILE_INPUT = { needs: 'github', week: 'usage', lanes: 'lanes', prs: 'github', issues: 'github', credit: 'usage', ci: 'ci' }
+export const ageHe = s => s < 90 ? `לפני ${Math.max(0, Math.round(s))} שניות` : `לפני ${Math.round(s / 60)} דקות`
+function freshness(b, now) {   // -> { text: 'טרי' | 'הנתון הישן ביותר: לפני N', age: {input: seconds|null} }
+  const at = b && b.input_at && typeof b.input_at === 'object' ? b.input_at : {}
+  const age = {}
+  for (const k of Object.keys(TARGET_S)) age[k] = isN(at[k]) ? Math.max(0, now - at[k]) : null
+  const known = Object.values(age).filter(x => x != null)
+  const oldest = known.length ? Math.max(...known) : null
+  const over = Object.keys(TARGET_S).some(k => age[k] != null && age[k] > TARGET_S[k])
+  return { age, text: oldest == null ? 'גיל הנתונים לא ידוע' : over ? `הנתון הישן ביותר: ${ageHe(oldest)}` : 'טרי' }
+}
 
 export function layout(board, now = Date.now() / 1000, agents = null, ui = null) {
   const header = { title: 'Factory' }
@@ -368,6 +381,8 @@ export function layout(board, now = Date.now() / 1000, agents = null, ui = null)
   const gh = isN(b.gh_at) ? `. GitHub read ${b.gh_at_local}, ${Math.max(0, ageMin(now, b.gh_at))} min ago` : ''
   const leave = isN(b.leave_min) ? `. Merged work leaves within ${b.leave_min} min of the GitHub read that shows it` : ''
   const run = runningOf(b, states), all = run.all || [], owners = run.owners || []
-  return { ...base, view: 'fresh', headline: headlineOf(b), tiles: tilesOf(b), lines: summaryLines(b), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
+  const fr = freshness(b, now)
+  const tiles = tilesOf(b).map(x => { const a = fr.age[TILE_INPUT[x.key]]; return { ...x, age: a == null ? 'גיל לא ידוע' : `גיל: ${ageHe(a)}` } })
+  return { ...base, header: { ...header, fresh: fr.text }, view: 'fresh', headline: headlineOf(b), tiles, lines: summaryLines(b), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
     footer: { text: `${typeof b.at_local === 'string' ? `Data from ${b.at_local}` : 'Data time unknown'}, ${Math.max(0, ageMin(now, b.at))} min ago, local files${gh}${leave}`, tone: 'mute', icon: 'clock' } }
 }

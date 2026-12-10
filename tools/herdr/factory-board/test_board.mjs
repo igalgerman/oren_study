@@ -417,6 +417,19 @@ t('no bare "?" anywhere: the whole layout, every degraded board, fails with the 
 })
 
 
+{ // #3398: freshness in the header and an age on every tile (Hebrew); targets at the 90th percentile: local 60 s, GitHub-based 180 s
+  const at = (o = {}) => ({ lanes: now - 10, github: now - 100, usage: now - 20, ci: now - 30, ...o })
+  const l = layout({ ...full, input_at: at() }, now, agentsLive)
+  assert.equal(l.header.fresh, 'טרי')
+  assert.deepEqual(l.tiles.map(x => [x.key, x.age]), [['needs', 'גיל: לפני 2 דקות'], ['week', 'גיל: לפני 20 שניות'], ['lanes', 'גיל: לפני 10 שניות'], ['prs', 'גיל: לפני 2 דקות'], ['issues', 'גיל: לפני 2 דקות'], ['credit', 'גיל: לפני 20 שניות'], ['ci', 'גיל: לפני 30 שניות']])
+  const old = layout({ ...full, input_at: at({ github: now - 540 }) }, now, agentsLive)   // GitHub 9 min old: over the 3 min target
+  assert.equal(old.header.fresh, 'הנתון הישן ביותר: לפני 9 דקות'); assert.equal(old.tiles.find(x => x.key === 'prs').age, 'גיל: לפני 9 דקות')
+  assert.equal(layout({ ...full, input_at: at({ lanes: now - 61 }) }, now, agentsLive).header.fresh, 'הנתון הישן ביותר: לפני 2 דקות')   // a local input over 60 s
+  const unk = layout({ ...full, input_at: at({ ci: null }) }, now, agentsLive)
+  assert.equal(unk.tiles.find(x => x.key === 'ci').age, 'גיל לא ידוע'); assert.equal(unk.header.fresh, 'טרי')
+  assert.equal(layout(full, now, agentsLive).header.fresh, 'גיל הנתונים לא ידוע')
+  console.log('ok 3398 layout: freshness and tile ages'); n++
+}
 // ---- main.js against a recording stub of the herdr-app modules (#1233). The stub cannot know the real API (that is checked on the PC with herdr-app check + shot);
 // it proves main.js loads, draws the layout's texts, wires the clicks, and only calls what a read-only board may call.
 const STUB_PKG = JSON.stringify({ type: 'module', main: 'index.js' })
@@ -438,6 +451,7 @@ const mkApp = ({ link = true, board, agents = agentsLive, shared } = {}) => {
   stub('herdr', `export const theme = () => ({ surface: '#101010', foreground: '#eeeeee', muted: '#aaaaaa', dim: '#666666', border: '#333333', hover: '#222222', ansi1: '#ff0001', ansi2: '#00ff02', ansi3: '#ffff03', ansi4: '#0004ff', unknown: '#999999', solid: '#000001', solid_foreground: '#fffffe', done: '#bad001', blocked: '#bad002' })
 export const readTextFile = async () => globalThis.__boardText ?? null
 export const agents = () => globalThis.__agents
+export const watchFolder = (d, f) => { globalThis.__watch = [d, f] }
 export const setShared = (k, v) => { globalThis.__shared = [k, JSON.parse(JSON.stringify(v))] }
 ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return globalThis.__sharedIn }\n' : ''}`)
   const bfile = path.join(dir, 'board.json')
@@ -476,8 +490,26 @@ await (async () => {
     for (const w of ['Factory', '⋯', 'Needs you', '2', 'Week', '34%', 'Lanes', 'PRs', 'Issues', 'Credit', 'CI main', 'pass', 'proj-a', 'proj-b', 'needs you', 'Needs you', 'Agents', 'Work', 'Usage', 'Today', 'Data from 14:05, 0 min ago, local files', 'worker #101', 'Calm the board', 'desk-1']) assert.ok(s.includes(w), w)
     assert.ok(!s.includes('Pull requests'), 'Work is folded by default'); assert.ok(s.includes('tab-x'), 'Agents is open by default')
     assert.equal(anyLink(v.render()).calls.find(c => c[0] === 'href')[1], 'https://github.com/x/y/issues/1#c1'); assert.equal(anyLink(v.render()).linkId, 'factory-answer'); assert.ok(!s.includes('1 question waits'), 'no sentence on top')
-    assert.deepEqual(timers.map(x => x[0]), [60000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
+    assert.deepEqual(timers.map(x => x[0]), [20000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
     assert.ok(find(v.render(), 'fold-agents') && find(v.render(), 'fold-work') && find(v.render(), 'factory-menu'))
+  })
+  await run('3398 main.js: the board file is read when its folder changes (watchFolder on the folder, 20 s timer is the fallback)', async () => {
+    globalThis.__watch = null
+    const { v, cx, timers, dir } = await mount()
+    assert.ok(globalThis.__watch, 'watchFolder is called'); assert.equal(globalThis.__watch[0], dir.replaceAll('\\', '/'))   // the folder of the board file
+    assert.deepEqual(timers.map(x => x[0]), [20000])
+    globalThis.__boardText = JSON.stringify({ ...full, owner_q: 7 }); const n0 = cx.n
+    globalThis.__watch[1](); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r))
+    assert.ok(cx.n > n0, 'a change redraws'); assert.ok(shown(v).includes('7'))
+  })
+  await run('3398 main.js: header says fresh / the age, every tile carries its age as a tooltip, in Hebrew', async () => {
+    const real = Math.floor(Date.now() / 1000), at = { lanes: real - 10, github: real - 100, usage: real - 20, ci: real - 30 }   // the view draws with the real clock
+    const { v } = await mount({ board: JSON.stringify({ ...full, at: real, input_at: at }) })
+    const s = shown(v)
+    assert.ok(s.includes('טרי'), s)
+    const tips = calls(v.render(), 'tooltip').map(c => c[1])
+    assert.ok(tips.includes('גיל: לפני 2 דקות') && tips.some(x => /^גיל: לפני 1[01] שניות$/.test(x)), tips.join(' | '))   // the clock may tick once
+    assert.equal(tips.filter(x => x.startsWith('גיל:')).length, 7, 'one age tooltip per tile')
   })
   await run('main.js: running tasks drawn under their project card, no Running now list, and tasks, PRs, issues, questions and agents are links (Link href)', async () => {
     const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } }); const s = shown(v)
@@ -596,7 +628,7 @@ t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/
   assert.equal(mod.place, 'none', 'the layout docks it, not place (#1233)'); assert.equal(typeof mod.size, 'number'); assert.ok(!('palette' in mod), 'no palette: mod.open only makes a popup')
   const main = readFileSync(path.join(d, 'main.js'), 'utf8')
   assert.match(main, /export default class \w+ extends View/); assert.match(main, /from "\.\/board\.js"/)
-  assert.ok(main.includes('"C:/x/runs/board.json"')); assert.ok(!main.includes('__BOARD_JSON__'))
+  assert.ok(main.includes('"C:/x/runs/panel/board.json"')); assert.ok(!main.includes('__BOARD_JSON__'))
   for (const bad of ['process.env', 'exec(', 'fetch(', 'writeTextFile', 'setTimeout', 'register(']) assert.ok(!main.includes(bad), bad)
   assert.ok(!existsSync(path.join(old, 'factory-board')), 'stale hooks copy removed')
   execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname, 'remove'], { env: { ...process.env, HERDR_APP_HOME: home, HERDR_OLD_MODS: old } })

@@ -1,4 +1,4 @@
-// factory board herdr-app view (#1119, #1233): read-only 'Calm rows'. Reads the local board.json (the watchdog writes it) every 60 s and herdr's live agents().
+// factory board herdr-app view (#1119, #1233): read-only 'Calm rows'. Reads the local board.json (the watchdog writes it) when it changes (file watch on its own small folder, #3398) and every 20 s as a fallback, and herdr's live agents().
 // board.js layout() decides WHAT is shown (text + tone); this file only maps tones to theme tokens and draws. Nothing here writes, runs or fetches anything;
 // links (#1233: tasks, PRs, issues, questions, agents) and the Answer button open an https address in the browser, the only action; no Link API = plain text.
 // BOARD is the board.json path; install.sh replaces the placeholder (C:/... form on Windows). Unreplaced = file absent = '? No board data'.
@@ -8,6 +8,7 @@ import * as base from "gpui-base";
 import * as H from "herdr";
 import { layout } from "./board.js";
 const BOARD = "__BOARD_JSON__";
+const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
 const ICONS = "mods/workspace-chrome/";
@@ -36,7 +37,8 @@ export default class FactoryBoard extends View {
         if (v && typeof v === "object") { this.ui = { open: v.open || {}, hidden: v.hidden || {} }; cx.notify(); }
       }).catch(() => {});
     } catch { /* kept in memory */ }
-    cx.timer.every(60000, (cx) => this.refresh(cx));
+    cx.timer.every(20000, (cx) => this.refresh(cx));   // fallback; the file watch below wakes it at once
+    try { if (typeof H.watchFolder === "function") H.watchFolder(BOARD_DIR, () => this.refresh(cx)); } catch { /* the timer still runs */ }
     this.refresh(cx);
   }
   refresh(cx) {
@@ -91,7 +93,7 @@ export default class FactoryBoard extends View {
     const menuBtn = clickable(S(div(), ["flex"], ["items_center"], ["justify_center"], ["h", 28], ["min_w", 32], ["rounded", 8], ["text_color", col("mute")], ["text_size", 16], ["child", "⋯"]),
       "factory-menu", () => { this.menu = !this.menu; this.cx.notify(); });
     const header = S(hflex(), ["w_full"], ["h", 36], ["flex_none"], ["items_center"], ["justify_between"], ["pl", 12], ["pr", 6], ["border_b_1"], ["border_color", t.border],
-      ["child", text(L.header.title, "mute", { size: 13 })], ["child", menuBtn]);
+      ["child", text(L.header.title, "mute", { size: 13 })], ...(L.header.fresh ? [["child", text(L.header.fresh, "mute", { size: 12 })]] : []), ["child", menuBtn]);
     const menu = S(vflex(), ["w_full"], ["p", 8], ["gap", 2], ["bg", t.surface], ["border_b_1"], ["border_color", t.border],
       ["child", text("Sections", "mute", { size: 13, bold: true })],
       ["children", L.sections.map((s) => clickable(S(div(), ["flex"], ["gap", 8], ["py", 4], ["child", text(s.mark || " ", "plain", { size: 13.5 })], ["child", text(s.title, s.shown ? "plain" : "dim")]),
@@ -108,8 +110,9 @@ export default class FactoryBoard extends View {
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", x.pct != null ? bar(x.pct, 76, 4) : div()],
         ["child", S(vflex(), ["gap", 1], ...(x.sub ? [["child", text(x.sub, x.subTone === "mute" ? "mute" : x.subTone, { size: 11.5 })]] : []), ...(x.trend ? [["child", text(x.trend, "mute", { size: 11.5 })]] : []), ...(x.spark ? [["child", spark(x.spark)]] : []))]);
-      if (x.url && Link && typeof Link.new === "function") return S(Link.new("factory-answer"), ["href", x.url], ["child", inner]);
-      return x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner;
+      const withTip = (el) => (x.age ? S(el, ["tooltip", x.age]) : el);   // #3398: hover says how old the number is
+      if (x.url && Link && typeof Link.new === "function") return withTip(S(Link.new("factory-answer"), ["href", x.url], ["child", inner]));
+      return withTip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner);
     };
     const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
