@@ -260,15 +260,16 @@ function openHub(){KEY=null;O.setScreen('sTal','valley',O.showMap);O.hud(`<div c
 function openGroup(g){KEY=null;O.setScreen('sTal','valley',openHub);O.hud('');const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${g.e}</span><h1>${g.n}</h1>`));const grid=h('div','hub gsub');visB(g).forEach(b=>grid.appendChild(bldCard(b)));s.appendChild(grid);O.sayNow=spk(g.n)+'.'+choiceSay(grid,'.nm');chLog(s);O.emit('group',s,g);}
 /* the activities a building shows: the ones already tried + new ones up to 4 (at least one new), so the rest open gradually; the parent's "all open" shows them all */
+const FREE_B=['art','blocks'];/* #3241 buildings whose menu holds free activities outside the daily pool (free drawing, gallery, free build): always listed there */
 function menuActs(b){const list=b.acts.filter(a=>(!a.avail||a.avail())&&!actOff(a.id)&&!a.noMenu);if(S().set.all)return list;
-  const tried=a=>!!(S().tl[a.id]||{}).n;let k=Math.max(1,4-list.filter(tried).length);return list.filter(a=>tried(a)||k-->0);}
-function openBuilding(b){KEY=null;const gg=groupOf(b);const up=visB(gg).length>1?()=>openGroup(gg):openHub;const ma=menuActs(b);markVisit('v:b:'+b.id);
+  const tried=a=>!!(S().tl[a.id]||{}).n;let k=Math.max(1,4-list.filter(tried).length);const fr=a=>FREE_B.includes(b.id)&&!dailyPool().includes(a.id);return list.filter(a=>tried(a)||fr(a)||k-->0);}
+function openBuilding(b,back){KEY=null;const gg=groupOf(b);const up=back||(visB(gg).length>1?()=>openGroup(gg):openHub);const ma=menuActs(b);markVisit('v:b:'+b.id);
   if(ma.length===1){markVisit('v:'+ma[0].id);ma[0].run(up);return;}/* #8: a building with one activity opens it straight away (no extra tap) */
   O.setScreen('sTal',b.bg,up);O.hud('');const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<span class="gd">${b.icon()}</span><h1>${b.name}</h1>`));
   const grid=h('div','acts');
   ma.forEach(a=>{const st=actStars(a.id);const c=h('button','actc',`<span class="ai">${a.icon()}</span><span class="an">${a.name}</span><span class="st">${[0,1,2].map(k=>k<st?SPR.star:SPR.starOff).join('')}</span>`);newDot(c,actTried(a.id));c.dataset.act='a:'+a.id;
-    c.onclick=()=>{sfx.pop(2);markVisit('v:'+a.id);a.run(()=>openBuilding(b));};grid.appendChild(c);});
+    c.onclick=()=>{sfx.pop(2);markVisit('v:'+a.id);a.run(()=>openBuilding(b,back));};grid.appendChild(c);});
   s.appendChild(grid);const say=spk(b.name+(b.blurb?'. '+b.blurb:''))+choiceSay(grid,'.an');O.sayNow=say;chLog(s);if(b.blurb)O.later(D(400),()=>{if(grid.isConnected)O.say(say);},'q');}
 
 /* ---------- daily missions ---------- */
@@ -327,7 +328,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={FREE_B,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -1805,7 +1806,8 @@ function other(gr,pg){O.setScreen('sTal','meadow',gr?()=>other():()=>O.showMap()
   /* #2208 a peer building (only a hub, no path missions) is not in the daily pool but is still a way in: it opens its hub straight away, back returns here */
   const peer=b=>b.acts.length>0&&b.acts.every(a=>a.peer&&T.bState(b)==='on'&&!(T.S().set.offA||{})[a.id]),openPeer=(b,g)=>b.acts[0].run(()=>other(g));
   const blds=x=>x.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(b=>b&&(poolOf([b.id]).length||peer(b)));
-  const pickB=(b,g)=>peer(b)?openPeer(b,g):pickOther('b:'+b.id);
+  /* #3241 free drawing, the gallery and free build are not in the daily pool: the tile of art / blocks opens that building's own menu, back returns here */
+  const pickB=(b,g)=>peer(b)?openPeer(b,g):T.FREE_B.includes(b.id)?T.openBuilding(b,()=>other(g)):pickOther('b:'+b.id);
   if(gr){const tp=topicsFor(gr,pg);tp.forEach(b=>add(b.icon(),b.name,b.color,()=>pickB(b,gr),'b:'+b.id));if(tp.more)add('<span>➕</span>','עוֹד','#8a8f98',()=>other(gr,tp.more),'more:'+gr.id);}
   else{if(nextLevel())add(`<span>${MATH.e}</span>`,MATH.n,MATH.c,()=>pickOther('math'),'math');
     else add(SPR.mount||SPR.tree,'מַסָּע','#d99a2b',()=>O.showJourney(),'journey');/* #1002 the world screen holds the kingdom, the times table and the teacher: its way in when there is no math level left */
