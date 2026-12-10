@@ -27,6 +27,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const wr=await p.evaluate(()=>{const w=document.querySelector('#sTal .fb');return {x:w.querySelectorAll('.fbp.fbx').length,no:window.__no};});
  await sleep(1500);const s1=await st();
  ok('a wrong piece is shown (marked), then swapped back to the tray; nothing is punished (no failure sound), no extra button',s0.checks===0&&wr.x===1&&wr.no===0&&s1.placed===1&&s1.tray===3&&!s1.done,JSON.stringify([s0,wr,s1]));
+ const SY=await p.evaluate(()=>{const e=document.querySelector('#sTal .fb .fbtray .frsym'),i=e.querySelector('i');return {fd:getComputedStyle(e).flexDirection,disp:getComputedStyle(e).display,bar:i.getBoundingClientRect().height,top:e.children[0].getBoundingClientRect().bottom<=e.children[2].getBoundingClientRect().top};});
+ ok('a piece shows a stacked fraction with a bar (not a flat row of digits)',SY.disp==='flex'&&SY.fd==='column'&&SY.bar>=2&&SY.top,JSON.stringify(SY));
  // (c) the right pieces build the bridge once; the area opens once
  await p.evaluate(()=>{const s=window.TAL.S().set;s.grad={on:1,every:99,base:0,extra:0,order:null,seen:99};delete s.fbOpen;});
  await tap(1);await sleep(50);// remaining tray: 3/4,1/2,1/4 -> the second 1/2
