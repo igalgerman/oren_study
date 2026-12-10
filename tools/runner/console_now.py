@@ -55,7 +55,8 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     cn = b.get("counts") or {}
     t = lambda x, n=100: CS.cut(scrub((x.get("title") if isinstance(x, dict) else x) or ""), n)
     n_of = lambda k: (parts.get(k) or {}).get("n", 0) if parts else None     # #3397: an unknown work breakdown is None, never 0
-    running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
+                "lane": r["lane"] if r.get("lane") in ("core", "pack", "review") else None, "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
     for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-"} for x in (parts.get(part) or {}).get("items", [])]
@@ -67,7 +68,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
     s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
-         "counts": {"running": cn.get("working"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
+         "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work,
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS],
          "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}

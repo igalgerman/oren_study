@@ -53,15 +53,19 @@ s = JV.build(TMP, NOW, None, None, {})
 assert s["events"] == [] and s["store"]["state"] == "unknown" and s["store"]["newest_age_s"] is None, "an empty store is UNKNOWN, not 'all quiet'"
 assert s["workers"]["state"] == "unknown" and s["lanes"]["requested"]["state"] == "unknown" and s["lanes"]["cap"]["v"] is None, "no data = unknown, never 0"
 assert s["forecast"]["state"] == "unknown" and s["forecast"]["items"] == [] and s["forecast"]["updated_at"] is None, "no scheduler data: the forecast says unknown"
-ev(1, task=10)                                              # one event 30 h ago
+ev(1, task=10)                                              # one event 50 h ago
+s = JV.build(TMP, NOW + 50 * 3600, None, None, {})
+assert s["store"]["state"] == "stale" and s["store"]["newest_age_s"] > 49 * 3600, "a store whose newest event is over 24 h old is STALE"
+assert s["events"] == [], "only the last 48 h are pushed (#3445), the old one is not repeated as if it were now"
+reset(); ev(1, task=10)                                     # #3445 an event 30 h ago is inside the 48 h window: shown, and the store is stale (newest over 24 h)
 s = JV.build(TMP, NOW + 30 * 3600, None, None, {})
-assert s["store"]["state"] == "stale" and s["store"]["newest_age_s"] > 29 * 3600, "a store whose newest event is over 24 h old is STALE"
-assert s["events"] == [], "only the last 24 h are pushed, the old one is not repeated as if it were now"
+assert s["store"]["state"] == "stale" and [e["k"] for e in s["events"]] == [10], "the last 48 h of events are pushed (Roy reads them), stale still means over 24 h"
 
-reset(); ev(1, task=10); J.append(source="runner", event="old_event", ts=NOW - 30 * 3600, runs=TMP)    # written LAST but stamped 30 h ago
+reset(); ev(1, task=10); J.append(source="runner", event="old_event", ts=NOW - 60 * 3600, runs=TMP)    # written LAST but stamped 60 h ago
 s = JV.build(TMP, NOW, None, None, {})
 assert s["store"]["state"] == "ok" and s["store"]["newest_age_s"] == 599, "newest = the latest event TIME, not the last line written"
 assert [e["e"] for e in s["events"]] == ["work_started"]
+assert JV.EVENTS_S == 48 * 3600 and JV.WINDOW_S == 24 * 3600, "#3445 events: 48 h; the forecast horizon and 'stale' stay 24 h"
 
 # ---- 3. the forecast: apart from the events, priority order, blockers, windows, ETA with source and last-updated time
 reset()
@@ -256,7 +260,7 @@ reset()
 for d in range(90):
     for k in range(40): J.append(runs=TMP, source="runner", event="work_started", task=d * 100 + k, ts=NOW - d * 86400 - k * 600 - 60, now=NOW - d * 86400 - k * 600 - 60)
 b = JV.build(TMP, NOW, None, None, {})
-assert b["store"]["state"] == "ok" and len(b["events"]) <= JV.MAX_EVENTS and all(e["t"] >= NOW - JV.WINDOW_S for e in b["events"]), "only the last 24 h reach the console, whatever the store holds"
+assert b["store"]["state"] == "ok" and len(b["events"]) <= JV.MAX_EVENTS and all(e["t"] >= NOW - JV.EVENTS_S for e in b["events"]), "only the last 48 h reach the console, whatever the store holds"
 assert JV._size(JV.payload("r", b)["state"]) <= JV.MAX_BYTES, "the page stays inside the console size limit with 90 days stored"
 assert len(J.read(runs=TMP)) == 90 * 40, "the store itself holds all 90 days (the page is cut, the history is not)"
 

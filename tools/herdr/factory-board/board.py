@@ -428,6 +428,8 @@ def _side(r, names):
     game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
     return game if game and names & GAME_LABELS else d or ""
 
+LANES = ("core", "pack", "review")   # #3445 the lane labels (CLAUDE.md "Lanes")
+
 def _running(lanes, gh, base, prs_raw, proj=None):
     """#1233 owner round: the cloud lanes as rows {n, title, url, state, pr}: state = 'running', or the word of its open PR (pr_why) once there is one; the link is the issue.
     lanes None (unknown) -> None; no lane process -> []."""
@@ -440,7 +442,8 @@ def _running(lanes, gh, base, prs_raw, proj=None):
     for n in lanes.get("issues") or []:
         p = open_pr.get(n)
         out.append({"n": n, "project": _side(proj, _names(by.get(n))), "title": str(by.get(n, {}).get("title") or ""), "url": _url(by.get(n), base, "issues", n),
-                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None})
+                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None,
+                    "lane": next((x for x in LANES if x in _names(by.get(n))), None)})      # #3445 the lane label of the issue (core / pack / review), None when it has none
     return out
 
 def _epoch(iso):

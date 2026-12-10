@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  events    the last 24 h of the ONE journal (factory_journal.read, #2757-#2759), every incident event (incident_*, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
+  events    the last 48 h (#3445) of the ONE journal (factory_journal.read, #2757-#2759), every incident event (incident_*, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
             worker, task, event). Fields are short: t time, s source, v severity, e event, w worker, k task, c correlation id, d detail line.
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
@@ -29,7 +29,8 @@ import journal_items as JI
 PROJECT = "journal"
 PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
 MIN_GAP_S = 300               # a CHANGE is pushed at most this often: at most 12 row writes an hour (a new event every minute must not mean a write every minute)
-WINDOW_S = 86400              # the events shown and the forecast horizon
+WINDOW_S = 86400              # the forecast horizon, and "stale" = the newest event is older than this
+EVENTS_S = 172800             # #3445 the events pushed: the last 48 h (Roy reads them through the factory API; the console tab filters to 1 h / 6 h / 24 h)
 MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
 FORECAST_STALE_S = 1800
@@ -131,8 +132,8 @@ def build(runs, now, model, model_at, windows):
     else:
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    allev = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])
-    inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 24 h first, routine events fill the rest
+    allev = sorted(J.read(since=now - EVENTS_S, runs=runs), key=lambda e: e["ts"])
+    inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 48 h first, routine events fill the rest
     rou = [e for e in allev if not _is_incident(e)][-MAX_EVENTS:]
     evs = sorted(inc + rou, key=lambda e: e["ts"])
     st["n"] = len(evs)

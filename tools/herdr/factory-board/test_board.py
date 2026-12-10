@@ -311,14 +311,14 @@ class T(unittest.TestCase):
         self.assertEqual(B.MERGE_OK, merge_ok.PREFIX)
     def test_running_tasks_have_number_title_state_and_link(self):
         """#1233 owner round: the cloud lanes as rows: issue number, title, a state word, a link (the issue, or its PR once there is one)."""
-        gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 8, "title": "Closed one", "labels": []}],
+        gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": [{"name": "pack"}, {"name": "P2"}]}], "closed": [{"number": 8, "title": "Closed one", "labels": []}],
               "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
         b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7, 8]}}), NOW)
         b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]   # the project field has its own test
         self.assertEqual(b["running"], [
-            {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None},
-            {"n": 6, "title": "", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}},
-            {"n": 7, "title": "", "url": U + "/issues/7", "state": "running", "pr": None}])
+            {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None, "lane": "pack"},   # #3445 the lane label
+            {"n": 6, "title": "", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}, "lane": None},
+            {"n": 7, "title": "", "url": U + "/issues/7", "state": "running", "pr": None, "lane": None}])
         self.assertEqual(B.build(mk({}), NOW)["running"], [])                                                   # no lane process: a real nothing
         d = mk({}); (d / "lanes.json").write_text("{bad", encoding="utf-8"); self.assertIsNone(B.build(d, NOW)["running"])   # unreadable: unknown
         self.assertEqual(b["repo_url"], U)
@@ -331,7 +331,7 @@ class T(unittest.TestCase):
         b = B.build(d, NOW, alive)
         self.assertEqual(b["lanes"], {"issues": [8]})
         b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]
-        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None}])
+        self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None, "lane": None}])
         (d / "lanes.json").write_text(json.dumps({"at": NOW - 5, "issues": [3, 8]}), encoding="utf-8")   # lanes + locks: each issue once, sorted
         self.assertEqual(B.build(d, NOW, alive)["lanes"], {"issues": [3, 8]})
         self.assertEqual(B.build(d, NOW)["lanes"], {"issues": [3, 8]})        # no liveness check given: locks are not counted (nothing guessed)
