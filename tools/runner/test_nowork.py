@@ -11,3 +11,7 @@ st = {}; N.check(st, 1, 3, 1, 0, 0); m = N.check(st, 1, 3, 1, 0, 16 * 60); asser
 st = {}; N.check(st, 0, 3, 0, 2, 0); assert N.check(st, 3, 3, 0, 2, 20 * 60) is None and st == {}   # lanes full: no alarm, episode reset
 st = {}; N.check(st, 0, 3, 3, 0, 0); assert N.check(st, 0, 3, 3, 0, 20 * 60) is None   # enough work: starve alarm's job
 print("ok #3200 nowork")
+# #3294: the one alarm says how many cards block how many tasks
+st = {}; N.check(st, 0, 3, 0, 5, 0, cards=2, tasks=3); m = N.check(st, 0, 3, 0, 5, 20 * 60, cards=2, tasks=3)
+assert m and "(2 card(s) block 3 task(s))" in m, m
+print("ok #3294 nowork counts")

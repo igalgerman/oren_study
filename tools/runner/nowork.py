@@ -7,7 +7,7 @@ def cause(startable, owner_wait):
     if startable == 0: return "no ready work"
     return "other (some startable work, fewer than free lanes)"
 
-def check(st, running, allowed, startable, owner_wait, now, minutes=NOWORK_MIN):
+def check(st, running, allowed, startable, owner_wait, now, minutes=NOWORK_MIN, cards=None, tasks=None):
     free = allowed - running
     if not (free > 0 and startable < free):
         st.clear(); return None
@@ -15,5 +15,5 @@ def check(st, running, allowed, startable, owner_wait, now, minutes=NOWORK_MIN):
     if st.get("alarmed") or now - st["since"] < minutes * 60: return None
     st["alarmed"] = True
     return (f"LANES IDLE, NO WORK: {running} running, {allowed} allowed for {int((now - st['since']) // 60)} min · cause: {cause(startable, owner_wait)}"
-            f" · {owner_wait} item(s) wait on owner cards · {startable} independent startable item(s)"
+            f" · {owner_wait} item(s) wait on owner cards" + (f" ({cards} card(s) block {tasks} task(s))" if cards is not None and tasks is not None else "") + f" · {startable} independent startable item(s)"
             " · orchestrator: file or promote independent ready work from the open trackers now")
