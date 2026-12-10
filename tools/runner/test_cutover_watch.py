@@ -26,15 +26,15 @@ assert W.game_canary([run(3 * H, "failure")], S, True)[0] == FAIL
 assert W.game_canary([], S, False)[0] == PENDING and W.game_canary([], S, True)[0] == FAIL
 assert W.game_canary(None, S, True)[0] == UNKNOWN
 
-# #3363: a canary that does not start says why (canary.py "blocked"), and the item shows it
-_s, _d = W.infra_canary({"last_ok": 1, "blocked": {"why": "governor STOP", "at": S + 10}}, S + 100, False)
-assert _s == PENDING and "governor STOP" in _d, (_s, _d)
 # ---- item 3: the infra canary (.runs/canary.json) ----
 assert W.infra_canary({"last_ok": NOW - H}, S, False)[0] == OK
 assert W.infra_canary({"last_ok": NOW - H, "fail": {"n": 7, "step": "pr", "at": NOW - 2 * H}}, S, False)[0] == FAIL
 assert W.infra_canary({"last_ok": NOW - H, "run": {"n": 7, "alarmed": ["pr"]}}, S, False)[0] == FAIL
 assert W.infra_canary({"last_ok": NOW - 30 * H}, S, False)[0] == PENDING and W.infra_canary({"last_ok": NOW - 30 * H}, S, True)[0] == FAIL
 assert W.infra_canary(None, S, False)[0] == UNKNOWN
+# #3363: a canary that does not start says why (canary.py "blocked"), and the item shows it
+_s, _d = W.infra_canary({"last_ok": 1, "blocked": {"why": "governor STOP", "at": S + 10}}, S + 100, False)
+assert _s == PENDING and "governor STOP" in _d, (_s, _d)
 
 # ---- item 4: merges in both repos ----
 assert W.merges({I: 3, G: 1}, False)[0] == OK
