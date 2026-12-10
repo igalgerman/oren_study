@@ -1855,10 +1855,21 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
+    chosen = cap_hold(chosen, sum(1 for b in busy if not off(b)), local_lanes + remote_lanes, tester)      # #3422: tester-wait and fast-path starts take no slot, but a full cap still holds them (P0 / main-red excepted)
     free = [c for c in chosen if (tester and tester(c["number"])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
     rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
     return [(c, "remote") for c in free] + rest
+
+def cap_hold(chosen, busy_n, cap, tester=None):
+    """Pure (#3422): the bypass starts (tester wait, fast path) hold no lane, so the governor cap never slowed them (21 cloud starts in 3 h at cap 1).
+    With the lanes full (busy_n >= cap) they wait like normal work; only P0 / main-red and an owner-now task (the owner asked for it) go past.
+    The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one).
+    Which path the real 21 starts took (canary, express, past-PASS rounds, review) is #3478 (needs stats.jsonl on the PC)."""
+    if busy_n < max(cap, 1): return chosen      # the owner floor (rule 1516): at least 1 lane
+    byp = lambda c: (tester and tester(c["number"])) or fast_ok(c.get("labels", []))
+    free_ok = lambda c: {"P0", "main-red", fast_path.NOW} & set(c.get("labels", [])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))
+    return [c for c in chosen if not byp(c) or free_ok(c)]
 
 def lane_issues(issues):
     """#910: the issues that count as lanes (governor busy count, lane assignment): with a canary slot the running canary is outside them."""
@@ -2224,6 +2235,7 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one; "
           "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
           "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
+          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's); after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -2328,10 +2340,10 @@ def owner_gate(n, py="python3"):
 NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
-PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n"
+PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the orchestrator message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
-          "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `hc send orchestrator \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
+          "(by name; it forwards it to the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
 REVIEW_REPORT = ("Owner-reported bug (issue labelled `owner-reported`, #1626): FIX unless the worker listed ALL causes in a `CAUSES:` issue comment line and the reported symptom itself is shown gone. "
@@ -3347,6 +3359,15 @@ def is_transient(e):
 # raises), a rate limit is not slept on (ghcache), and after one gh timeout the tick's other gh calls fail at once. Threads keep their own rules.
 TICK_TIMEOUT_S = int(CFG.get("tick_timeout_seconds", 60))
 
+# #3153: GitHub answering 502/503/504 or timing out in one tick step is an outage for every step (they run in parallel threads with their own
+# tick state): inside a tick all gh calls fail at once for OUTAGE_S, so a slow GitHub cannot stretch one loop over its 120 s limit.
+OUTAGE_S = int(CFG.get("gh_outage_seconds", 60))
+OUTAGE = {"until": 0.0}
+_GATEWAY_RE = re.compile(r"HTTP 50[234]\b|\b50[234] (Bad Gateway|Service Unavailable|Gateway Time-?out)", re.I)
+def gh_outage_note(rc, out):
+    """A gh answer that is a timeout (rc 124) or a gateway error starts the shared outage window."""
+    if rc == 124 or (rc != 0 and _GATEWAY_RE.search(out or "")): OUTAGE["until"] = time.time() + OUTAGE_S
+
 class tick_mode:
     def __init__(self, cap=None): self.cap = cap
     def __enter__(self): ghcache._TICK.cap, ghcache._TICK.gh_down, ghcache._TICK.hc_down = self.cap or TICK_TIMEOUT_S, False, False; return self
@@ -3393,6 +3414,7 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
     alt_env = orig if is_gh and e.get("GH_TOKEN") and e.get("GH_TOKEN") != orig.get("GH_TOKEN") else None   # #469: same call as the owner
     def raw(env_=e):
         if cap and is_gh and ghcache._TICK.gh_down: return 124, "skipped: gh timed out earlier in this watchdog tick"
+        if cap and is_gh and time.time() < OUTAGE["until"]: return 124, "skipped: GitHub is failing (timeout or 502/503/504), tick calls wait for it to recover"
         left = ghcache.quick_left() if is_gh else None   # #469: owner questions: every gh wait ends within quick()'s budget
         if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"
         to = min(timeout or left, left) if left is not None else timeout
@@ -3404,9 +3426,11 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
                                    encoding="utf-8", errors="replace", timeout=to, creationflags=no_window())
             except subprocess.TimeoutExpired:
                 if not cap and left is None: raise
-                if is_gh and cap: ghcache._TICK.gh_down = True
+                if is_gh and cap: ghcache._TICK.gh_down = True; OUTAGE["until"] = time.time() + OUTAGE_S
                 return 124, f"timed out after {to:.0f} s: {' '.join(map(str, cmd_))[:120]}"
-            return p.returncode, redact((p.stdout or "") + (p.stderr or ""))
+            out_ = redact((p.stdout or "") + (p.stderr or ""))
+            if is_gh and cap: gh_outage_note(p.returncode, out_)
+            return p.returncode, out_
         def _cond_rest(c_):
             l_ = list(c_)                                  # ONE list: call() puts -i / -H on it and one() runs it as it is
             return ghcache.call(l_, lambda: one(l_), who="owner")
@@ -3680,11 +3704,6 @@ def tell_orchestrator(text):
     if USE_HERDR:
         import notes                                           # #1216: urgent at once, the rest batched (watchdog flushes)
         notes.note(text, lambda t: hc("send", "orchestrator", t, timeout=30)[0])
-
-def tell_all(text):
-    """#889: orchestrator + inspector."""
-    tell_orchestrator(text)
-    if USE_HERDR: hc("send", "inspector", text, timeout=30)
 
 def live(name):
     return USE_HERDR and hc_json("get", name, "--json").get("state") == "live"
@@ -4561,7 +4580,7 @@ def block(n, why, log):
     tail = log_tail(log)
     why = block_reason(why, tail)   # #2859
     log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
-    gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_all, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
+    gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_orchestrator, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
     try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True); (RUNS / str(n) / "rung.blocked").write_text("1")   # #716: the next start goes one rung up
@@ -4757,7 +4776,7 @@ def update_lane(wt, br, log):
     """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model).
     -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
     rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
-    if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
+    if rc == 5: out = gitid.alarm(out, RUNS, tell_orchestrator) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
     return rc, out, new
 
 def mech_root():

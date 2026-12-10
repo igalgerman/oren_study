@@ -5,6 +5,7 @@
 Run: python3 tools/runner/test_d1_budget.py"""
 import json, os, re, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="d1b-"); os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = os.environ["RUNNER_RUNS"]; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(os.environ["RUNNER_RUNS"], "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"   # #3397: console_now scrubs with SC, which needs a dummy name list (like test_console_now.py)
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -53,6 +54,31 @@ def test_over_budget_fails_and_game_health_passes():                  # (2) (4)
     assert not over_budget("game_health_tick", rows_per_hour_game_health())          # hourly gate, 24 h window
     assert over_budget("game_health_tick", rows_per_hour_game_health(step_s=300))     # the old 5-min tick (#2623) breaches the budget
     assert over_budget("game_health_tick", rows_per_hour_game_health(window_ms=10**13))   # reads the whole log (the other half of the #2623 cause) breaches it
+
+def test_console_now_reads_and_writes_inside_its_budget():            # #3397
+    """The state push goes on change (at most once a minute) and at least every 5 min; the command pull reads at most 20 queued rows a minute. Fake API counts both."""
+    import console_now as CN
+    seen = {"read": 0, "push": 0}
+    def http(method, url, key, body=None):
+        p = url.split("/api/console/")[1]
+        if p == "state": seen["push"] += 1; return 200, {"ok": True}
+        if p.startswith("cmds"):
+            rows = [{"id": i, "cmd": "noop", "status": "queued", "created_at": 1} for i in range(20)]     # the worst case: the page's full 20 queued rows every minute
+            seen["read"] += len(rows); return 200, {"cmds": rows}
+        return 200, {"ok": True}
+    class Ctl:
+        frozen = False
+    board = {"tiles": [{"key": "needs_you", "value": 0, "why": "w", "unknown": False, "at": 1}], "counts": {"working": 1, "allowed": 2, "can_start": 3}}
+    for change in (True, False):
+        seen.update(read=0, push=0)
+        try: os.remove(CN.STATE)
+        except OSError: pass
+        for i in range(60):
+            b = json.loads(json.dumps(board)); b["tiles"][0]["why"] = f"w{i}" if change else "w"
+            assert CN.tick(now=1_800_000_000 + i * 60, c={"url": "https://x.test", "push_key": "p", "read_key": "r"}, http=http, model_fn=lambda: {}, board_fn=lambda t, b=b: b, gov_fn=lambda: "", repo="o/x", ctl=Ctl()) is False
+        assert seen["read"] <= BUDGET["console_now_tick"], (seen, BUDGET["console_now_tick"])
+        assert seen["push"] == (60 if change else 12), seen
+    assert BUDGET["console_now_tick"] > 0, "the step is measured now, no longer declared as 0"
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):

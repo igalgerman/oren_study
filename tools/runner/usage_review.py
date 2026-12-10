@@ -64,8 +64,9 @@ def owner_report(comments):
         if b and not b.startswith(("RESULT:", "Runner:", "VERDICT:", "TEST:", "QUESTION:", "SUMMARY:")): return b
     return ""
 
-def send_inspector(text):
-    if getattr(R, "USE_HERDR", False): return R.hc("send", "inspector", text, timeout=30)[0]
+def send_report(text):
+    """#3356: report texts go to the orchestrator (it forwards them to the reports page), not to the inspector."""
+    if getattr(R, "USE_HERDR", False): return R.hc("send", "orchestrator", text, timeout=30)[0]
     return None
 
 def tick(tell, log, alarm=None, now=None, launch=None, gh=None, inspector=None):
@@ -90,7 +91,7 @@ def tick(tell, log, alarm=None, now=None, launch=None, gh=None, inspector=None):
             if text:
                 rec["relayed"] = True; st[slot] = rec; save(st); tell(text)
                 rep = owner_report(found.get("comments"))
-                if rep: (inspector or send_inspector)(f"REPORT usage review {slot} {url}:\n{rep}")   # #784: reaches the owner's reports page
+                if rep: (inspector or send_report)(f"REPORT usage review {slot} {url}:\n{rep}")   # #784: reaches the owner's reports page
                 return True
             return False
         if launches and now - rec.get("launched_at", 0) >= MISSING_H * 3600 and rec.get("alarms", 0) < launches:

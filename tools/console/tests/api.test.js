@@ -474,7 +474,10 @@ const path = require('path');
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
       const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },
         running: [{ n: 7, t: 'רץ', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'חסום' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2' }, { n: 10, t: 'שלך', s: 'needs_you', p: '-' }],
-        deploy: { at: Math.floor(Date.now() / 1000) - 600, ok: true }, junk: 'x' };
+        deploy: { at: Math.floor(Date.now() / 1000) - 600, ok: true }, junk: 'x',
+        tiles: [{ key: 'needs_you', value: 2, why: '2 open: 1 merge OK, 1 question(s); the oldest waits 2 h', unknown: false, at: 1800000000 }, { key: 'workers', value: '1 of 2', why: '1 working, 2 allowed', unknown: false, at: 1800000000 }, { key: 'week', value: null, why: 'unknown since 08:00: the usage file is too old', unknown: true, at: 1799990000 }],
+        work: { total: 4, parts: { working: { n: 1, reasons: [{ w: 'a worker is running it', n: 1 }] }, can_start: { n: 1, reasons: [] }, waits_for_you: { n: 1, reasons: [] }, blocked: { n: 1, reasons: [{ w: 'waits for #7 x', n: 1 }] }, parked: { n: 0, reasons: [] } } } };
+      NOW.blocked = [{ n: 8, t: 'חסום', w: 'waits for #7 רץ' }];
       ok('now api: the push key stores the row, junk is dropped', (await api({ project: 'now', repo: 'o/r', state: NOW }, 'pk')).status === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='now'").get().json.includes('junk'));
       ok('now api: the project cards never list the now row, but /now reads it (read key only)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'now')
         && (await w('/api/console/now', { headers: { 'x-console-key': 'pk' } }, senv)).status === 403
@@ -482,6 +485,15 @@ const path = require('path');
       const badNow = async st => (await api({ project: 'now', repo: 'o/r', state: st }, 'pk')).status;
       ok('now api: bad shapes are refused (400), more than 10 KB is refused (413)', (await badNow({ ...NOW, frozen: 'no' })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 1, t: 'x', s: 'running', p: 'P1' }] })) === 400
         && (await badNow({ ...NOW, running: new Array(13).fill({ n: 1, t: 'x', step: 's' }) })) === 400 && (await badNow({ ...NOW, junk: 'x'.repeat(11000) })) === 413);
+      ok('now api #3397: the six tiles and the work breakdown are stored (value + why + time) and read back; an unknown tile carries no number', (t => t.tiles.length === 3 && t.tiles[0].value === 2 && t.tiles[1].value === '1 of 2' && t.tiles[2].value === null && t.tiles[2].unknown === true && t.tiles[0].at === 1800000000
+        && t.work.total === 4 && t.work.parts.blocked.reasons[0].w === 'waits for #7 x' && t.blocked[0].w === 'waits for #7 רץ')(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
+      ok('now api #3397: a tile that is unknown but shows a number (or the reverse), an unknown key, a 7th tile or a work part that is missing are refused (400)',
+        (await badNow({ ...NOW, tiles: [{ key: 'week', value: 5, why: 'x', unknown: true, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: [{ key: 'week', value: null, why: 'x', unknown: false, at: 1 }] })) === 400
+        && (await badNow({ ...NOW, tiles: [{ key: 'other', value: 1, why: 'x', unknown: false, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: new Array(7).fill(NOW.tiles[0]) })) === 400
+        && (await badNow({ ...NOW, work: { total: 1, parts: { working: { n: 1, reasons: [] } } } })) === 400 && (await badNow({ ...NOW, tiles: undefined, work: undefined })) === 200);
+      ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
+        (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
+        && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);

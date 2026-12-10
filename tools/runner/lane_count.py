@@ -101,9 +101,12 @@ def split(runs, nums, fix=()):
 
 WORKING_MAX_AGE_S = 300
 
-def write_working(runs, now, nums=None, local=0, cloud=0):
-    """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it."""
+def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None):
+    """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it.
+    #3397: also the can-start list the lane line counted (`ready` = the startable numbers, `held` = {owner: [n], core: [n]}): board.build() reads the working AND the can-start
+    number from here, so the lane line, board.json and the console cannot count them three ways."""
     rec = {"at": now, "unknown": True} if nums is None else {"at": now, "n": len(nums), "local": local, "cloud": cloud, "labels": list(nums)}
+    if nums is not None and ready is not None: rec["ready"] = len(ready); rec["ready_nums"] = sorted(ready); rec["held"] = {k: sorted(v) for k, v in (held or {}).items()}
     try: (Path(runs) / "working.json").write_text(json.dumps(rec), encoding="utf-8")
     except OSError: pass
 
@@ -137,10 +140,14 @@ def express_extra(issues, nums, express_limit):
     lab = {i["number"]: i["labels"] for i in issues or []}
     return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
 
+def ready_nums(issues, sp=None):
+    """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
+    if sp is not None: return sorted(sp.get("startable", []))
+    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]))
+
 def ready(issues, sp=None):
     """#2752: with a ready_hold split `sp` only the startable issues count (held ones are not ready work)."""
-    if sp is not None: return len(sp.get("startable", []))
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]) for i in issues or [])
+    return len(ready_nums(issues, sp))
 
 def allowed_of(gv):
     return 0 if gv.get("stop") else int(gv.get("lanes") or 0)
@@ -225,7 +232,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         try: pz = paused() if paused else ""
         except Exception: pz = ""
         why = factor(gv, rd, True, pz)
-        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl)
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st

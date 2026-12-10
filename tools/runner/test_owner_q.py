@@ -399,7 +399,16 @@ OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited")); assert told2 == [
 time.time = lambda: 1000.0 + OQ.ALARM_S + 1
 OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited")); OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited"))
 time.time = _t; R.hc = _hc_real
-assert len(told2) == 1 and told2[0].startswith("ALARM") and len(sent2) == 1 and sent2[0][:2] == ("send", "inspector"), (told2, sent2)
+assert len(told2) == 1 and told2[0].startswith("ALARM") and sent2 == [], (told2, sent2)      # #3356: the orchestrator only (told2); no direct inspector send
+# #3356: through alerts.py: the orchestrator unreachable (its send fails) -> the inspector gets the late-answer alarm
+import alerts as AL, tempfile
+_st = OQ._state()
+for _p in _st.get("pending_answers", []): _p.pop("alarmed", None)
+OQ._save(_st); got3 = []
+time.time = lambda: 1000.0 + OQ.ALARM_S + 1
+OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited"), alarm=lambda t: AL.raise_alarm("OWNER-ANSWER", "late", t, tell=lambda x: 1, inspector=got3.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=Path(tempfile.mkdtemp()) / "al.json"))
+time.time = _t
+assert len(got3) == 1 and got3[0].startswith("ALARM") and len(told2) == 1, (got3, told2)
 # the next flush (App can write) posts the records, the queue empties
 OQ.flush_pending(lambda *a, **k: (0, "")); assert OQ._state()["pending_answers"] == [] and OQ.queued_keys() == set()
 # one-time repair: the owner-login record is posted again by the App, only for the given key; never twice
