@@ -268,9 +268,10 @@ def daily_text(items, now):
     for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
     return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
 
-def weekly_text(items, notices):
-    """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items."""
+def weekly_text(items, notices, unseen=""):
+    """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items + (#3390) ONE idle line "N changes still unseen in play" (`unseen`, from tools/seen_in_play.py)."""
     lines = ["📋 סיכום שבועי"]
+    if unseen: lines += [unseen]
     if notices: lines += ["החלטות שהסוכנים קיבלו לפי כלל (לשנות: ענה 'לשנות <מספר>'):"] + [f"{n}. {x.get('text_he', '')}" for n, x in enumerate(notices, 1)]
     keep = [i for i in items if i.get("status") == "open" and i.get("kind") in KEEP_KINDS]
     if keep: lines += ["פתוח אצלך:"] + [f"• [{i['project']}] {i['title_he']}" for i in keep]
@@ -372,7 +373,7 @@ def push_dot(items, st, post):
             if post(it): done.append(it["key"])
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
-def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None):
+def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
     the daily reminder, the Sunday 20:00 (Israel) weekly round,
     new items to the dot (#2968; only with the real sender or an explicit `dot`). -> True when something failed. Never raises."""
@@ -432,7 +433,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None):
             if notices is None:
                 code, d = CM.http("GET", _u(c, "/api/console/notices"), c.get("read_key") or "")
                 notices = [n for n in d.get("notices", []) if n.get("at", 0) / 1000 > now - 7 * DAY] if code == 200 else []
-            t = weekly_text(items, notices)
+            if unseen is None:   # #3390: lines of docs/agents/seen-in-play.md waiting more than 7 days with no real play (the weekly gate above = once a week)
+                try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
+                except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
+            t = weekly_text(items, notices, unseen)
             if t: send(t)
             st["weekly"] = week
         _save(st)

@@ -61,6 +61,65 @@ def test_zoomed_out_pc_session_is_real():  # #3387
     r = GP.presence([ss, {"sid": "z", "i": 2, "t": t + 5000, "k": "scr", "s": "sHome"}], NOW)
     assert r["c"] == "g" and r["last_real_day"] == "2026-12-09" and r["probes_arriving"] is False, r
 
+# ---- #3390: ONE "real play is back" note per episode (fake clock, fake send) ----
+def at(now, sid, auto=False):
+    """a session that starts at the fake clock `now` (ms)"""
+    ss = {"sid": sid, "i": 1, "t": now, "k": "ss", "os": "Android", "dpr": 3, "scw": 390, "sch": 844}
+    if auto: ss["auto"] = 1
+    return [ss, {"sid": sid, "i": 2, "t": now + 5000, "k": "scr", "s": "sHome"}]
+
+def _tick(home, ev, now, sent, ok=True):
+    def tell(t): sent.append(t); return ok
+    return GP.update(home, ev, now, tell=tell)
+
+def test_back_note_once_per_episode_with_fake_clock():
+    import tempfile
+    sent = []; T = NOW - 10 * DAY
+    with tempfile.TemporaryDirectory() as h:
+        _tick(h, at(T, "a"), T, sent)                                                  # day 0: real play, green
+        _tick(h, [], T + DAY, sent)                                                    # day 1: one day gap, green
+        _tick(h, [], T + 2 * DAY, sent)                                                # day 2: two days without real play: red, episode opens
+        _tick(h, at(T + 3 * DAY, "p", auto=True), T + 3 * DAY, sent)                   # day 3: probes only, still red
+        assert sent == []
+        r = _tick(h, at(T + 4 * DAY, "c"), T + 4 * DAY, sent)                          # day 4: real play is back: ONE note
+        assert r["c"] == "g" and sent == [GP.BACK_NOTE], (r, sent)
+        _tick(h, at(T + 4 * DAY + 3600_000, "d"), T + 4 * DAY + 3600_000, sent)
+        _tick(h, [], T + 4 * DAY + 7200_000, sent)
+        assert len(sent) == 1, "the same episode never notes twice"
+        _tick(h, [], T + 6 * DAY, sent); assert len(sent) == 1                         # a new gap: red again, still no note
+        _tick(h, at(T + 7 * DAY, "e"), T + 7 * DAY, sent)
+        assert len(sent) == 2, "a second episode notes once more"
+
+def test_one_day_gap_never_notes():
+    import tempfile
+    sent = []; T = NOW - 5 * DAY
+    with tempfile.TemporaryDirectory() as h:
+        _tick(h, at(T, "a"), T, sent); _tick(h, at(T + DAY, "b"), T + DAY, sent); _tick(h, at(T + 2 * DAY + 2 * DAY // 3, "c"), T + 2 * DAY + 2 * DAY // 3, sent)
+        assert sent == []
+
+def test_young_install_is_grey_and_does_not_open_an_episode():
+    import tempfile
+    sent = []
+    with tempfile.TemporaryDirectory() as h:
+        r = _tick(h, [], NOW, sent); assert r["c"] == "n"
+        _tick(h, at(NOW + 3600_000, "a"), NOW + 3600_000, sent); assert sent == []
+
+def test_failed_send_is_retried_next_tick_then_once():
+    import tempfile
+    sent = []; T = NOW - 10 * DAY
+    with tempfile.TemporaryDirectory() as h:
+        _tick(h, at(T, "a"), T, sent); _tick(h, [], T + 2 * DAY, sent)
+        _tick(h, at(T + 3 * DAY, "c"), T + 3 * DAY, sent, ok=False); assert len(sent) == 1       # tried, not delivered
+        _tick(h, [], T + 3 * DAY + 3600_000, sent, ok=True); assert len(sent) == 2              # delivered on the next tick
+        _tick(h, [], T + 3 * DAY + 7200_000, sent); assert len(sent) == 2
+
+def test_note_text_and_state_hold_dates_and_flags_only():
+    import tempfile, json
+    assert GP.BACK_NOTE == "real play is back, run the play review with the seen-in-play list"
+    with tempfile.TemporaryDirectory() as h:
+        _tick(h, at(NOW, "a"), NOW, []); st = json.loads((Path(h) / "game_health" / "presence.json").read_text())
+        assert set(st) <= {"first_seen", "last_real_day", "last_probe_day", "gap"} and all(v is None or len(str(v)) == 10 for v in st.values()), st
+
 if __name__ == "__main__":
     n = 0
     for k, f in sorted(globals().items()):

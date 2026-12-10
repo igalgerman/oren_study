@@ -350,6 +350,15 @@
    "reason": "settings",
    "added": "2026-12-10T08:00:00Z",
    "retired": "#875: the PC question page is deleted, nothing to switch off"
+  },
+  {
+   "id": "3390",
+   "file": "3390_canary_cookie.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-10T18:58:00Z"
   }
  ]
 }

@@ -198,7 +198,7 @@ def test_p1_red_after_two_days_only_bots_and_the_date_is_kept_across_ticks():
         T.tick(now=NOW / 1000, home=h, get=get_of(probe_events(0)), uni=UNI, put=lambda *a, **k: 200)
         assert p1(h) == ("r", ["P1"])
         pres = json.loads((Path(h) / "game_health" / "presence.json").read_text())
-        assert set(pres) == {"first_seen", "last_real_day", "last_probe_day"} and all(len(str(v)) == 10 for v in pres.values())   # dates only
+        assert set(pres) == {"first_seen", "last_real_day", "last_probe_day", "gap"} and all(len(str(v)) == 10 for v in pres.values())   # dates only (gap = the day the red episode opened, #3390)
 
 def test_p1_grey_not_red_on_a_young_store_with_no_real_session():
     with tempfile.TemporaryDirectory() as h:
@@ -214,6 +214,13 @@ def test_p1_reaches_the_alarm_ladder():
         got = []
         ACT.run(now=NOW / 1000, home=h, alarm=lambda rule, subject, text, **kw: got.append(text), filer=lambda c: ("created", None), actions={})
         assert got == ["game health P1 red; no automatic action and nothing to file"], got
+
+def test_back_note_goes_to_the_orchestrator_once_per_episode_through_the_tick():   # #3390
+    sent = []; tell = lambda t: sent.append(t) or True
+    with tempfile.TemporaryDirectory() as h:
+        for k, ev in ((4, real_events(4)), (2, probe_events(2)), (1, probe_events(1)), (0, real_events(0)), (0.5, probe_events(0))):
+            T.tick(now=(NOW - k * DAYMS) / 1000, home=h, get=get_of(ev), uni=UNI, put=lambda *a, **k2: 200, tell=tell, force=True)
+        assert sent == ["real play is back, run the play review with the seen-in-play list"], sent
 
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):

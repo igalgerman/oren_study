@@ -6,7 +6,8 @@
 presence(ev, now) -> {c: g|r, days_since, last_real_day (a date or None), probes_arriving, verdict}.
 Real = a session that playlog.automated() does not flag (auto:1, bot:1, spoofed agent: the rule of #1455/#1604/#2173; unflagged probes are #3130).
 Red from 2 days without a real session. `probes_arriving` = an automated session in the last 2 days: red + probes arriving = no play (verdict no_play);
-red + no probe = logging may be broken (verdict logging_broken). The result holds a date and flags only, never a count or play data."""
+red + no probe = logging may be broken (verdict logging_broken). The result holds a date and flags only, never a count or play data.
+#3390: update() also sends the orchestrator ONE note per episode when a real day is back after a red (BACK_NOTE: run the play review with docs/agents/seen-in-play.md)."""
 import json, sys, time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import playlog
 
 RED_DAYS = 2
+BACK_NOTE = "real play is back, run the play review with the seen-in-play list"   # #3390: the ONE note to the orchestrator per episode (docs/agents/seen-in-play.md)
 
 def day_of(ms): return time.strftime("%Y-%m-%d", time.localtime(ms / 1000))
 
@@ -41,8 +43,16 @@ def presence(ev, now, prior=None):
     return {"c": c, "days_since": since, "last_real_day": last, "probes_arriving": probes,
             "verdict": "ok" if c != "r" else "no_play" if probes else "logging_broken"}
 
-def update(home, ev, now):
-    """The tick's entry (#3123): merge this window into HOME/game_health/presence.json (dates only) and return presence()."""
+def back_due(prior, r, today):
+    """#3390: an episode opens when the check is red (2+ days without a real session) and ends when a real day is back (green): True exactly then, once.
+    Grey (a young install) changes nothing. prior['gap'] = the DATE the episode opened (a date, like the other kept values); mutated only to open it,
+    the caller clears it once the note is delivered."""
+    if r["c"] == "r": prior.setdefault("gap", today); return False
+    return r["c"] == "g" and bool(prior.get("gap"))
+
+def update(home, ev, now, tell=None):
+    """The tick's entry (#3123): merge this window into HOME/game_health/presence.json (dates only) and return presence() + `back` (#3390).
+    `tell(text) -> truthy` delivers the ONE 'real play is back' note per episode; a failed delivery keeps the episode open, so the next tick retries it."""
     pj = Path(home) / "game_health" / "presence.json"
     try: prior = json.loads(pj.read_text(encoding="utf-8"))
     except (OSError, ValueError): prior = {}
@@ -52,6 +62,8 @@ def update(home, ev, now):
     prior["last_real_day"] = r["last_real_day"]
     probe = [day_of(L[0].get("t", 0)) for sid, L in playlog.sessions(ev).items() if sid in playlog.automated(ev)]
     prior["last_probe_day"] = max(probe + ([prior["last_probe_day"]] if prior.get("last_probe_day") else [])) if probe or prior.get("last_probe_day") else None
+    r["back"] = back_due(prior, r, day_of(now))
+    if r["back"] and (tell is None or tell(BACK_NOTE)): prior.pop("gap", None)
     pj.parent.mkdir(parents=True, exist_ok=True)
     pj.write_text(json.dumps(prior), encoding="utf-8", newline="\n")
     return r

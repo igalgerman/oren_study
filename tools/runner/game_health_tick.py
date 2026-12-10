@@ -5,7 +5,7 @@ Every 5 minutes (own watchdog step, so a failing tick never skips the others, #4
 (playlog.fetch_all), run the engine (tools/game_health.py: finished sessions -> rows, checks, private files), PUT the weekly page json to the Worker
 at most once an hour (parent key; `?week=` once on Sunday from 20:00 Israel), and write HOME/game_health/game_health.beat at the END of a successful tick.
 A failed fetch writes no beat, so a silent job shows as a stale beat (the 15-minute dead-man rule of #1068 H5 reads it).
-It files NOTHING: the red ladder and the neutral issues are tools/runner/game_health_act.py (G11), which the watchdog step runs after this tick and which sees ids only.
+It files NOTHING (it only sends the orchestrator the fixed 'real play is back' note once per episode, #3390): the red ladder and the neutral issues are tools/runner/game_health_act.py (G11), which the watchdog step runs after this tick and which sees ids only.
 Usage: python3 tools/runner/game_health_tick.py [--force]"""
 import json, os, re, sys, time
 from pathlib import Path
@@ -54,7 +54,15 @@ def weekly_due(now_s, last_week):
     wk = il.strftime("%G-W%V")
     return wk if il.weekday() == 6 and il.hour >= 20 and last_week != wk else None
 
-def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=None, s5=...):
+def tell_orchestrator(text):
+    """#3390: the ONE 'real play is back' note (a fixed sentence, no play data) to the orchestrator; True when delivered. Never raises; silent in tests."""
+    if os.environ.get("OREN_TEST"): return False
+    try:
+        import runner as R
+        return R.hc("send", "orchestrator", text, timeout=30)[0] == 0
+    except Exception: return False
+
+def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=None, s5=..., tell=None):
     """-> {ok, skipped?, new_sessions?, error?}. Never raises (a failing step must not stop the watchdog)."""
     now = time.time() if now is None else now
     home = home or GH.HOME
@@ -72,7 +80,7 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
     try:
         ms = int(now * 1000)
         ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
-        pr = GP.update(home, ev, ms)   # #3123 P1: days since a real (non-automated) session, red at 2; dates only
+        pr = GP.update(home, ev, ms, tell=tell or tell_orchestrator)   # #3123 P1: days since a real (non-automated) session, red at 2; dates only. #3390: ONE note per episode when real play is back
         res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms, s5_failed=read_s5() if s5 is ... else s5, site=read_site() if site is None else site, extra=[GH.R("P1", pr["c"], note=pr["verdict"])])
         try: TR.run(home, TR.load(), TR.today_il(now))   # #1082 a trial whose window is over is concluded once (private numbers, ids-only conclusion)
         except Exception as e: print("game health: trials skipped:", type(e).__name__, file=sys.stderr)   # a bad registry never stops the page upload
