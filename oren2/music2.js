@@ -72,10 +72,22 @@ function memSeqs(lv,rnd=Math.random){const n0=1+Math.min(3,Math.max(1,lv)),out=[
   for(let k=0;k<4;k++){let x;do x=rint(rnd,0,MEMKEYS.length-1);while(s.length&&x===s[s.length-1]&&rnd()<.7);s=s.concat(x);out.push(s);}return out;}
 /* my song played back: notes [{m, t (ms)}] -> [{m, at (s from the start)}], pauses kept between 0.25 and 0.9 s */
 function songPlan(notes){let at=0;return notes.map((n,k)=>{if(k)at+=Math.min(.9,Math.max(.25,(n.t-notes[k-1].t)/1000));return {m:n.m,at};});}
+/* #3196 my rhythm: the start times (s) of the notes he played, 16 at most; saved when he listens to his song, played again by the instrument he builds */
+const RMAX=16;
+const rhythmOf=notes=>songPlan(notes).slice(0,RMAX).map(x=>Math.round(x.at*100)/100);
+const cleanRhythm=r=>Array.isArray(r)&&r.length>=1&&r.length<=RMAX&&r.every((x,k)=>typeof x==='number'&&isFinite(x)&&x>=0&&x<=30&&(!k||x>r[k-1]))?r.slice():null;
+const DEFAULT_RHYTHM=[0,.5,1,1.25,1.5,2.25];   /* nothing saved yet: a plain beat */
+/* the parts of the instrument: what it is made of and how big; each pair of choices has its own sound */
+const INSTR={parts:[
+  {id:'body',opts:[{id:'wood',name:'עֵץ',pic:'🪵',type:'square',lp:1800,dur:.14},{id:'metal',name:'מַתֶּכֶת',pic:'🔔',type:'sine',lp:6000,dur:.6},{id:'skin',name:'עוֹר',pic:'🥁',type:'triangle',lp:900,dur:.28}]},
+  {id:'size',opts:[{id:'small',name:'קָטָן',pic:'🐦',freq:520},{id:'big',name:'גָּדוֹל',pic:'🐻',freq:170}]}]};
+function instrVoice(ids){const o=INSTR.parts.map((p,k)=>p.opts.find(x=>x.id===(ids||[])[k])||p.opts[0]);return {type:o[0].type,lp:o[0].lp,dur:o[0].dur,freq:o[1].freq};}
+/* the rhythm played on the built instrument: one hit per beat, in the order of the rhythm */
+const instrPlan=(rhythm,ids)=>{const v=instrVoice(ids);return (cleanRhythm(rhythm)||DEFAULT_RHYTHM).map(at=>({at,voice:v}));};
 /* #1078 ear training, the high/low levels: the pitch gap (semitones) of the second sound; the first level is the easiest (nearly an octave), the later one is fine */
 const EARGAP={'hl-big':[10,12],'hl-small':[2,4]};
 const GOOD=3;   /* good play rounds that open the theory */
-const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,copyFeel,MEMKEYS,memCheck,memSeqs,songPlan,GOOD};
+const ENG={SOL,SC,midiOf,freq,nameOf,yOf,stemUp,ledgers,CLEF,BEATS,staffSVG,parseMel,barBeats,onsets,TOP,BOT,GAP,NCOL,colOf,HLGAP,hlPair,EARGAP,COPY,copyJudge,copyFeel,MEMKEYS,memCheck,memSeqs,songPlan,GOOD,rhythmOf,cleanRhythm,INSTR,instrVoice,instrPlan,DEFAULT_RHYTHM};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.MUSIC2={ENG};
@@ -105,7 +117,7 @@ const VALN={w:'שָׁלֵם',h:'חֲצִי',q:'רֶבַע',e:'שְׁמִינִי
 const PLAY={hl:['mus3-hl','גָּבוֹהַּ אוֹ נָמוּךְ?',HLGAP.length],cp:['mus3-copy','חַקֵּה אֶת הַקֶּצֶב',COPY.length],mem:['mus3-mem','זִכְרוֹן הַצְּבָעִים',3],song:['mus3-song','הַשִּׁיר שֶׁלִּי',1]};
 const ACTS={read:['mus2-read','קְרִיאַת תָּוִים',READ.length],ear:['mus2-ear','שְׁמִיעָה',EAR.length],rhy:['mus2-rhythm','קוֹרְאִים קֶצֶב',RHY.length],mel:['mus2-melody','מְנַגְּנִים מֵהַתָּוִים',MEL.length]};
 const ALL=Object.assign({},PLAY,ACTS);
-const ST=()=>{const s=T.S();s.m2=s.m2||{};for(const k in ALL)s.m2[k]=Math.min(ALL[k][2],Math.max(1,s.m2[k]|0));s.m2.good=s.m2.good|0;return s.m2;};
+const ST=()=>{const s=T.S();s.m2=s.m2||{};for(const k in ALL)s.m2[k]=Math.min(ALL[k][2],Math.max(1,s.m2[k]|0));s.m2.good=s.m2.good|0;s.m2.mine=cleanRhythm(s.m2.mine);return s.m2;};
 const theoryOpen=()=>ST().good>=GOOD;
 
 /* ---------- sound (exact pitch through the game's own synth: O.NT = 440·2^((n-69)/12)) ---------- */
@@ -248,7 +260,7 @@ const KIND={
     const go=h('button','bigbtn m2listen',ICON.play+'<span>הַשִּׁיר שֶׁלִּי</span>');go.hidden=true;wrap.append(pads,go);
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');setTimeout(()=>b.classList.remove('lit'),D(300));};
     function tap(k){if(lock)return;light(k);const m=midiOf(KS[k]);play(m,.5);notes.push({m,t:performance.now(),k});if(notes.length>=4)go.hidden=false;if(notes.length>=16)listen();}
-    function listen(){if(lock||!notes.length)return;lock=true;go.hidden=true;const pl=songPlan(notes),sp=window.__fast?1/15:1;
+    function listen(){if(lock||!notes.length)return;lock=true;go.hidden=true;const pl=songPlan(notes),sp=window.__fast?1/15:1;ST().mine=rhythmOf(notes);O.persist();
       pl.forEach((x,j)=>{play(x.m,.5,1,x.at*sp);setTimeout(()=>{if(wrap.isConnected)light(notes[j].k);},x.at*sp*1000);});
       setTimeout(()=>{if(wrap.isConnected){sfx.ok(2);done(0,true,go);}},(pl[pl.length-1].at*sp+.6*sp)*1000);}
     go.onclick=listen;T.setKey(e=>{const k='ASDFG'.indexOf((e.code||'').replace('Key',''));if(k>=0&&!e.repeat){e.preventDefault();tap(k);}});
@@ -342,11 +354,27 @@ const rhyLessons=()=>['mus-len',...(RHY[ST().rhy-1].vals.includes('e')?['mus-len
 const rhyRun=back=>lesson('rhy',rhyQs(),back);
 const readRun=back=>lesson('read',readQs(),back);
 const THEORY=['mus2-read','mus2-ear','mus2-rhythm','mus2-melody','mus-rhythm'];   /* mus-rhythm: the older drum round reads note symbols */
-const START={hl:back=>lesson('hl',hlQs(),back),cp:back=>lesson('cp',cpQs(),back),mem:back=>lesson('mem',memQs(),back),song:back=>lesson('song',[{k:'song'}],back),read:back=>LN?LN.first('mus-staff',back,()=>readRun(back)):readRun(back),ear:back=>LN&&/^hl-/.test(EAR[ST().ear-1])?LN.first('mus-ear',back,()=>lesson('ear',earQs(),back)):lesson('ear',earQs(),back)/* #1078 the explanation is about high / low: only on those levels */,rhy:back=>LN?LN.first(rhyLessons(),back,()=>rhyRun(back)):rhyRun(back),mel:back=>lesson('mel',melQs(),back)};
+const START={inst:instrument,hl:back=>lesson('hl',hlQs(),back),cp:back=>lesson('cp',cpQs(),back),mem:back=>lesson('mem',memQs(),back),song:back=>lesson('song',[{k:'song'}],back),read:back=>LN?LN.first('mus-staff',back,()=>readRun(back)):readRun(back),ear:back=>LN&&/^hl-/.test(EAR[ST().ear-1])?LN.first('mus-ear',back,()=>lesson('ear',earQs(),back)):lesson('ear',earQs(),back)/* #1078 the explanation is about high / low: only on those levels */,rhy:back=>LN?LN.first(rhyLessons(),back,()=>rhyRun(back)):rhyRun(back),mel:back=>lesson('mel',melQs(),back)};
 
+/* #3196 build an instrument from a few parts; it plays back the rhythm he made in "my song" (no score: hearing it is the reward) */
+function instrument(back){O.setScreen('sTal','final',back);const s=$('#sTal');s.innerHTML='';T.hudT('כְּלִי הַנִּגּוּן שֶׁלִּי');T.setKey(null);
+  const wrap=h('div','tq m2');s.appendChild(wrap);O.sayNow='בְּחַר חֲלָקִים וּבְנֵה כְּלִי. אַחַר כָּךְ לְחַץ נַגֵּן וְתִשְׁמַע אֶת הַקֶּצֶב שֶׁלְּךָ.';
+  const pick=INSTR.parts.map(p=>p.opts[0].id);const view=h('div','m2ipic','');const rows=h('div','m2irows');const go=h('button','bigbtn m2listen',ICON.play+'<span>נַגֵּן</span>');wrap.append(view,rows,go);
+  const here=O.sameScr(),sp=window.__fast?1/15:1;let busy=false,played=false;
+  const hit=v=>{if((O.save.snd|0)<1||!O.audio())return;O.tone(v.freq,O.A.ctx.currentTime,v.dur,{type:v.type,vol:.25,rel:.1,lp:v.lp});};
+  const draw=()=>{view.innerHTML=INSTR.parts.map((p,k)=>`<span>${p.opts.find(o=>o.id===pick[k]).pic}</span>`).join('');
+    [...rows.children].forEach((r,k)=>[...r.children].forEach(b=>b.classList.toggle('sel',b.dataset.id===pick[k])));};
+  INSTR.parts.forEach((p,k)=>{const r=h('div','m2irow');p.opts.forEach(o=>{const b=h('button','bigbtn blue sm',`<span aria-hidden="true">${o.pic}</span><span>${o.name}</span>`);b.dataset.id=o.id;
+    b.onclick=()=>{if(busy)return;pick[k]=o.id;draw();hit(instrVoice(pick));};r.appendChild(b);});rows.appendChild(r);});
+  const bump=()=>{view.classList.remove('hit');void view.offsetWidth;view.classList.add('hit');};
+  go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),mine=window.__instr;window.__instr.plan=pl;
+    pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();mine.played.push(x.at);},x.at*sp*1000));
+    setTimeout(()=>{if(!wrap.isConnected)return;busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
+  draw();window.__instr={pick,plan:null,played:[],go:()=>go.click()};}
 /* ---------- registration + parent info ---------- */
-const ICONS={hl:()=>'<span style="font-size:34px">🐦🐻</span>',cp:()=>'<span style="font-size:34px">🥁</span>',mem:()=>`<span class="m2ico">${MEMKEYS.map(st=>`<i style="background:${NCOL[st]}"></i>`).join('')}</span>`,song:()=>'<span style="font-size:34px">🎹</span>',read:()=>staffSVG([{i:4,d:'q'}],{minW:96,cls:'mini'}),ear:()=>'<span style="font-size:34px">👂</span>',rhy:()=>staffSVG([{i:0,d:'e',beam:'s'},{i:0,d:'e',beam:'e'},{i:0,d:'q'}],{one:true,cls:'mini'}),mel:()=>staffSVG([{i:0,d:'q'},{i:2,d:'q'},{i:4,d:'q'}],{cls:'mini'})};
-const actList=()=>Object.keys(ALL).map(k=>({id:ALL[k][0],name:ALL[k][1],icon:ICONS[k],run:START[k],avail:k==='mel'?()=>theoryOpen()&&((T.S().tl['mus2-read']||{}).s|0)>0:ACTS[k]?theoryOpen:undefined}));
+const INST_ACT=['mus3-inst','בּוֹנִים כְּלִי נִגּוּן'];
+const ICONS={inst:()=>'<span style="font-size:34px">🪘</span>',hl:()=>'<span style="font-size:34px">🐦🐻</span>',cp:()=>'<span style="font-size:34px">🥁</span>',mem:()=>`<span class="m2ico">${MEMKEYS.map(st=>`<i style="background:${NCOL[st]}"></i>`).join('')}</span>`,song:()=>'<span style="font-size:34px">🎹</span>',read:()=>staffSVG([{i:4,d:'q'}],{minW:96,cls:'mini'}),ear:()=>'<span style="font-size:34px">👂</span>',rhy:()=>staffSVG([{i:0,d:'e',beam:'s'},{i:0,d:'e',beam:'e'},{i:0,d:'q'}],{one:true,cls:'mini'}),mel:()=>staffSVG([{i:0,d:'q'},{i:2,d:'q'},{i:4,d:'q'}],{cls:'mini'})};
+const actList=()=>[...Object.keys(ALL),'inst'].map(k=>({id:(ALL[k]||INST_ACT)[0],name:(ALL[k]||INST_ACT)[1],icon:ICONS[k],run:START[k],avail:k==='mel'?()=>theoryOpen()&&((T.S().tl['mus2-read']||{}).s|0)>0:ACTS[k]?theoryOpen:undefined}));
 const SKILLS={'קריאת תווים':['mus2-read','mus2-melody'],'שמיעה':['mus2-ear'],'קצב':['mus2-rhythm']};
 let reg=false;
 /* the new activities replace the hall's older note-name / note-length / ear quizzes (they stay in T.ACT, so old records still count) */
