@@ -246,9 +246,21 @@ br.handle({"envelope_id": "F1", "type": "events_api", "payload": {"event": ev("f
 assert "C0DOTCH:1800.1" in br.state.get("dot_threads", []), "#3286 a dot message INSIDE a thread remembers the thread root, so the inspector may reply there"
 n0 = len(replies)
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 done", rid="f1")) == "posted" and len(replies) == n0 + 1, "#3286 a reply to a dot follow-up thread posts"
-SHA = "0123456789abcdef0123456789abcdef01234567"
-assert B.scan("FACTORY OK 3 merged " + SHA) is None and B.scan("token: " + SHA) == "secret", "#3286 a plain 40-hex sha is no secret; a labelled token still is"
-assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "posted" and replies[-1][2].endswith(SHA), "#3286 a reply with a 40-hex sha posts"
+import subprocess as _sp, commit_check as _CC
+SHA = _sp.run(["git", "-C", str(_CC.REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+assert len(SHA) == 40, "a real commit sha of this repo"
+RAND = "0123456789abcdef0123456789abcdef01234567"
+assert B.scan("FACTORY OK 3 merged " + SHA) is None, "#3286 a lone 40-hex that is a real commit passes"
+assert B.scan("merged " + RAND) == "secret", "#3286 a random 40-hex that is no commit is dropped"
+_run = _CC.subprocess.run
+def _boom(*a, **k): raise OSError("no git")
+_CC.subprocess.run = _boom
+try: assert B.scan("merged " + SHA) == "secret", "#3286 a failed lookup is dropped (fail closed)"
+finally: _CC.subprocess.run = _run
+assert B.scan("token: " + SHA) == "secret" and B.scan("api_key=" + SHA) == "secret", "#3286 a labelled token is dropped even for a real commit"
+assert B.scan("xoxb-123456789") == "secret" and B.scan("ghp_" + "a1" * 15) == "secret" and B.scan("Zk3" + "9aB" * 12) == "secret", "#3286 other secret shapes are still blocked"
+assert B.redact("sha " + SHA) == "sha " + SHA and B.redact("sha " + RAND) == "sha [REDACTED]", "#3286 redact follows the same rule"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "posted" and replies[-1][2].endswith(SHA), "#3286 a reply with a real commit sha posts"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.99", text="FACTORY OK 3", rid="f3")) == "refused" and "reply-not-allowed" in res3286["f3"]["why"] and "1800.99" in res3286["f3"]["why"], "#3286 an unknown thread is refused with the reason and the thread id"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="hello", rid="f4")) == "refused" and "reply-form" in res3286["f4"]["why"], "#3286 a wrong form is refused naming reply-form"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 token: abcdefgh12345", rid="f5")) == "dropped" and res3286["f5"]["status"] == "DROPPED" and "secret" in res3286["f5"]["why"], "#3286 a filtered text names the filter"

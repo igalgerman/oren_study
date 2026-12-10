@@ -44,8 +44,20 @@ _SECRET = [re.compile(p) for p in (
     r"xox[abprs]-\w", r"xapp-\d", r"\bgh[pousr]_[A-Za-z0-9]{20,}", r"github_pat_\w{20,}", r"\bsk-[A-Za-z0-9_-]{16,}", r"\bAKIA[0-9A-Z]{16}\b",
     r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}",
     r"(?i)\b(pass(word)?|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S{6,}",
-    r"(?<![A-Za-z0-9+/_-])(?![0-9a-f]{40}(?![A-Za-z0-9+/_-]))(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
+    r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
+
+_HEX40 = re.compile(r"[0-9a-f]{40}")
+import commit_check as _cc      # #3286 read-only git lookup (this file may not import subprocess)
+
+def _is_commit(sha): return _cc.is_commit(sha)
+
+def _is_secret_hit(m):
+    """A pattern hit is a secret, except a lone 40-hex string that is a verified commit of the project repo (#3286)."""
+    return not (_HEX40.fullmatch(m.group(0)) and _is_commit(m.group(0)))
+
+def _hits(t):
+    return any(_is_secret_hit(m) for p in _SECRET for m in p.finditer(t))
 
 def _norm(s): return _NIKUD.sub("", s or "").lower()
 
@@ -53,7 +65,7 @@ def scan(text, names=(), private=False):
     """-> a reason word ('secret' | 'name' | 'playdata') when the text must be dropped, else None. Fail closed: substring match.
     #2425 private=True (the target is a verified private channel on the allow-list): name and play data pass; a secret never does."""
     t = text or ""
-    if any(p.search(t) for p in _SECRET): return "secret"
+    if _hits(t): return "secret"
     if private: return None
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
@@ -63,7 +75,7 @@ def scan(text, names=(), private=False):
 def redact(text):
     """#2588 only real secrets (tokens/keys) are replaced by [REDACTED]; names and play data stay (the target is the inspector chat, #2425)."""
     t = text or ""
-    for p in _SECRET: t = p.sub("[REDACTED]", t)
+    for p in _SECRET: t = p.sub(lambda m: "[REDACTED]" if _is_secret_hit(m) else m.group(0), t)
     return t
 
 def clean(text, cap=MAXLEN):
