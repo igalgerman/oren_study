@@ -27,22 +27,33 @@ PAGE, MAX_PAGES = 5000, 400
 
 LABEL_FROM = "2026-12-02"   # #1677 rows before this date keep their old stored label; the class below is computed on read, no row is rewritten
 
-def spoofed(ss):
+def zoomed_out(ss):
+    """#3387 a page bigger than its screen, or a pixel ratio under 1: the browser is zoomed out (zoom normal otherwise)."""
+    n = lambda k: ss.get(k) if isinstance(ss.get(k), (int, float)) else 0
+    return bool((n("dpr") and n("dpr") < 1) or (n("scw") and n("vw") > n("scw")) or (n("sch") and n("vh") > n("sch")))
+
+def played(L):
+    """#3387 a session with a mission, question or answer is a real person (a probe is a handful of events with none)."""
+    return any(e.get("k") in ("mis", "q", "ans") for e in L)
+
+def spoofed(ss, real=False):
     """#2173 a session start whose user agent says Windows or Mac while navigator.platform says Linux: a scripted browser with a made-up user agent
     (no auto flag), never a family device. Android and a real Linux PC (os Linux) are not matched; an old row with no platform is not matched."""
     if not ss: return False
     plat, os_ = str(ss.get("plat") or ""), ss.get("os")
     if os_ in ("Windows", "Mac") and plat.startswith("Linux"): return True
     if os_ in ("Android", "iOS") and "x86" in plat: return True   # #3130 a monitoring probe: a phone user agent on an x86 platform (a real phone is arm, an iPhone says iPhone)
-    if os_ in ("Windows", "Linux", "ChromeOS", "Mac"):   # #3130 a scripted browser: the viewport is larger than the screen (a real window never is)
+    if os_ in ("Windows", "Linux", "ChromeOS", "Mac") and not real:   # #3130 a scripted browser: the viewport is larger than the screen; #3387 not when the session played (real) or a zoom explains it (pixel ratio under 1, touch screen or not)
+        dpr = ss.get("dpr")
+        if isinstance(dpr, (int, float)) and 0 < dpr < 1: return False
         n = lambda k: ss.get(k) if isinstance(ss.get(k), (int, float)) else 0
         if (n("scw") and n("vw") > n("scw")) or (n("sch") and n("vh") > n("sch")): return True
     return False
 
-def device_class(ss):
+def device_class(ss, real=False):
     """#1677 one rule for the device kind of a session-start row: automated | PC | phone | tablet | unknown."""
     if not ss: return "unknown"
-    if ss.get("auto") or spoofed(ss): return "automated"
+    if ss.get("auto") or spoofed(ss, real): return "automated"
     os_ = ss.get("os", "")
     sc = [x for x in (ss.get("scw"), ss.get("sch")) if isinstance(x, (int, float)) and x > 0]
     short = min(sc) if sc else 0
@@ -106,7 +117,8 @@ def automated(ev):
     #1604 also any session with an event marked bot:1 (every event of an automated page has it), so a lost session start cannot unmark it.
     (auto:1 on a mission event only means the game picked the mission, so it is not looked at here.)"""
     #2173 also a session start with a spoofed user agent (spoofed()).
-    return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and (e.get("auto") or spoofed(e))) or e.get("bot")}
+    real = {sid for sid, L in sessions(ev).items() if played(L)}   # #3387
+    return {e.get("sid", "?") for e in ev if (e.get("k") == "ss" and (e.get("auto") or spoofed(e, e.get("sid", "?") in real))) or e.get("bot")}
 
 
 LATE_WAIT_MS = 2000    # #1187 a clip that started this long (or longer) after it was asked for is late
@@ -182,8 +194,8 @@ def summary(ev, include_auto=False):
     waits, qn, right, wrong = [], 0, 0, 0
     for sid, L in sorted(S.items(), key=lambda x: x[1][0].get("t", 0)):
         ss = next((e for e in L if e.get("k") == "ss"), None)
-        dev = (f"{device_class(ss)} {ss.get('os', '?')} {ss.get('br', '?')} screen {ss.get('scw', '?')}x{ss.get('sch', '?')} "
-               f"view {ss.get('vw', '?')}x{ss.get('vh', '?')}") if ss else "no device event"
+        dev = (f"{device_class(ss, played(L))} {ss.get('os', '?')} {ss.get('br', '?')} screen {ss.get('scw', '?')}x{ss.get('sch', '?')} "
+               f"view {ss.get('vw', '?')}x{ss.get('vh', '?')} " + ("zoomed out" if zoomed_out(ss) else "zoom normal")) if ss else "no device event"
         if parent_only(L): dev += " parent only (not play)"   # #3130
         if not has_end(L): dev += " no end seen"   # #3130
         lines.append(f"session {sid} {hm(L[0]['t'])}-{hm(L[-1]['t'])}, {len(L)} events, {dev}")
