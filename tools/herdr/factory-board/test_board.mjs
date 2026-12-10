@@ -886,8 +886,19 @@ t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay r
   assert.equal(visual('לפני 2 דקות'), 'תוקד 2 ינפל')
   assert.equal(visual('שלום, GitHub API'), 'GitHub API ,םולש')
   assert.equal(visual('(בדיקה)'), '(הקידב)')   // brackets mirror
+  // #3470 review: a number joined to a Hebrew prefix keeps its digits in reading order
+  assert.equal(visual('כ-$19'), '$19-כ'); assert.equal(visual('ב-29.1'), '29.1-ב'); assert.equal(visual('כ-4.2'), '4.2-כ'); assert.equal(visual('מ-14:05, לפני'), 'ינפל ,14:05-מ')
+  assert.equal(visual('בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1 (הערכה)'), '(הכרעה) 29.1-ב םויסב םילצונמ אל $19-כ וראשיי הזה בצקב')
+  assert.equal(visual('$66 ו-12%'), '12%-ו $66')
   assert.equal(visual('hello world'), 'hello world'); assert.equal(visual(''), ''); assert.equal(visual(null), '')
   assert.equal(visual('שָׁלוֹם'), 'םוֹלשָׁ')   // a vowel mark stays with its letter
+})
+t('3470 the line under the tiles keeps its numbers readable through the view, and visual() is its own inverse on every layout string', async () => {
+  const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
+  const l = L({ ...full, credit: { lane: 'on', why: '', reviews: 5, spent: 10, grants: [], balance: 99, cap: 229, spent_of_cap: 100, pace } })
+  const drawn = visual(l.lines[0].text)
+  assert.ok(drawn.includes('29.1') && drawn.includes('$19') && !drawn.includes('1.92') && !drawn.includes('91$'), drawn)
+  for (const x of [l.lines[0].text, l.header.title, l.footer.text, ...l.tiles.flatMap(x => [x.label, x.value, x.sub, x.trend, x.age])]) assert.equal(visual(visual(x)), x, x)
 })
 console.log(`${n} board tests passed`)
 

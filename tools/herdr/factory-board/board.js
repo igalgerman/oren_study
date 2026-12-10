@@ -11,13 +11,23 @@ export const STALE_S = 600
 const MIRROR = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<' }
 const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) }
   return cl.reverse().map((c) => MIRROR[c] || c).join('') }
+// A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
+const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 export function visual(text) {
-  const words = String(text == null ? '' : text).split(/\s+/).filter(Boolean)
-  const kind = words.map((w) => (/[\u0590-\u05FF]/.test(w) ? 'H' : /[A-Za-z0-9]/.test(w) ? 'L' : 'N'))
-  kind.forEach((k, i) => { if (k === 'N') { const a = kind[i - 1], b = kind.slice(i + 1).find((x) => x !== 'N'); kind[i] = a === 'L' && b === 'L' ? 'L' : 'H' } })
+  const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
+  for (const w of String(text == null ? '' : text).split(/\s+/).filter(Boolean)) {
+    if (!/[\u0590-\u05FF]/.test(w)) { items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+    let at = 0, first = true
+    const put = (t, k) => { if (t) { items.push({ t, k, glue: !first }); first = false } }
+    for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
+    put(w.slice(at), 'H')
+  }
+  items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k, b = (items.slice(i + 1).find((x) => x.k !== 'N') || {}).k; it.k = a === 'L' && b === 'L' ? 'L' : 'H' } })
   const runs = []
-  words.forEach((w, i) => { const r = runs[runs.length - 1]; if (r && r.k === kind[i]) r.t += ' ' + w; else runs.push({ k: kind[i], t: w }) })
-  return runs.reverse().map((r) => (r.k === 'H' ? flipH(r.t) : r.t)).join(' ')
+  for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
+  let out = ''
+  for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flipH(r.t) : r.t) }
+  return out
 }
 
 const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
