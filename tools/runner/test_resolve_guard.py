@@ -21,6 +21,10 @@ assert any("playthrough-desktop" in b for b in bad) and any("lost main's FULL=1 
 # a branch whose issue is about run.sh keeps its own change (no main comparison; budget names still checked)
 own = OLD.replace("c)", "c d)"); assert G.about_run_sh("change oren2/tests/run.sh to add suite d") and not G.about_run_sh("fix a button")
 assert G.problems(own, "default 60\nd 5\n", MAIN, about_run_sh=True) == []
+# 3b) #2455: suites in tests/suites-extra.txt (one per line, merge=union so lane PRs do not conflict) count as run.sh suites
+assert G.suite_names(MAIN, "new-one\n# note\nsecond suite\n\n") == {"a", "b-desktop", "c", "playthrough-desktop", "new-one", "second-suite"}
+assert G.problems(MAIN, BUD + "new-one 5\n", MAIN, extra="new-one\n") == []
+assert any("new-one" in b for b in G.problems(MAIN, BUD + "new-one 5\n", MAIN))
 # 4) the CLI on the real repo files is green and refuses unknown flags
 assert G.main(["--check"]) == 0
 assert G.main(["--bogus"]) == 2 and G.main(["--issue-file"]) == 2
