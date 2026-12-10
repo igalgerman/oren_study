@@ -199,7 +199,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -569,6 +569,10 @@ function conJournalClean(o){conJWhy='';
    if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return conJW('items.fields');
    li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
   out.items={at:it.at==null?null:it.at,list:li};}
+ /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag], null = no data. Optional (an older push has none). */
+ for(const [k,max] of [['day',96],['week',168]]){const a=o[k];if(a==null)continue;
+  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&b.length===7&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)))return conJW('buckets.'+k);
+  out[k]=a.map(b=>b.slice());}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

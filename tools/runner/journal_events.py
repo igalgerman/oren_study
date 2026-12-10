@@ -398,6 +398,55 @@ def incidents_view(runs, now=None):
         return {"open": out}
     except Exception: return {"open": []}
 
+# ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
+SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems")
+SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "governor": "governor"}
+
+def why_kind(why):
+    """#3402: the plain limiting factor (lane_count.factor) as ONE short id; anything else = unknown."""
+    w = str(why or "")
+    for k, v in SAMPLE_WHY.items():
+        if w.startswith(k): return v
+    return "unknown"
+
+def record_sample(runs, now, why="unknown", **vals):
+    """#3402: ONE `sample` event: workers, allowed, can_start, waits_you, blocked, prs, merged (since the last sample), problems, why. A count that is not known is the word
+    `unknown` (never the last value, never 0). Counts and one short id only. Never raises. -> the event or None."""
+    d = {k: (v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else "unknown") for k, v in ((k, vals.get(k)) for k in SAMPLE_FIELDS)}
+    d["why"] = _short(why, 20)
+    return _emit(runs, "watchdog", "sample", "info", ts=now, detail=d)
+
+def merged_between(runs, since, now):
+    """#3402: PRs GitHub merged after `since` up to `now` (the journal's own pr_merged events)."""
+    try: return len([e for e in J.read(since=since, runs=_runs(runs), event="pr_merged") if since < e["ts"] <= now])
+    except Exception: return None
+
+def buckets(runs, now, span_s, step_s):
+    """#3402: the samples of the last span_s seconds in step_s buckets, oldest first, the newest bucket ends at `now`. One bucket = [most workers, allowed, can start, blocked,
+    merges, problem flag 0|1, unknown flag 0|1]. A bucket with no sample is [None x6, 1] (PC off = no data; nothing is filled in backwards); a value that was unknown in every
+    sample of the bucket is None; the unknown flag is 1 when any sample of the bucket had an unknown count."""
+    n = int(span_s // step_s); last = int(now // step_s); first = last - n + 1
+    acc = [{"w": [], "a": [], "r": [], "b": [], "m": [], "p": 0, "u": 0, "n": 0} for _ in range(n)]
+    try: evs = J.read(since=first * step_s, until=(last + 1) * step_s, runs=_runs(runs), event="sample")
+    except Exception: evs = []
+    for e in evs:
+        i = int(e["ts"] // step_s) - first
+        if not 0 <= i < n: continue
+        d = e.get("detail") or {}; a = acc[i]; a["n"] += 1
+        for k, f in (("w", "workers"), ("a", "allowed"), ("r", "can_start"), ("b", "blocked"), ("m", "merged")):
+            v = d.get(f)
+            if isinstance(v, int) and not isinstance(v, bool): a[k].append(v)
+            else: a["u"] = 1
+        pr = d.get("problems")
+        if isinstance(pr, int) and not isinstance(pr, bool): a["p"] = int(a["p"] or pr > 0)
+        else: a["u"] = 1
+    out = []
+    for a in acc:
+        if not a["n"]: out.append([None] * 6 + [1]); continue
+        out.append([max(a["w"]) if a["w"] else None, max(a["a"]) if a["a"] else None, max(a["r"]) if a["r"] else None, max(a["b"]) if a["b"] else None,
+                    sum(a["m"]) if a["m"] else None, a["p"], a["u"]])
+    return out
+
 # ---------------------------------------------------------------- #3448: the approved PRs that are not merged (what the merge-gap tick saved)
 PRS_STALE_S = 900                # a snapshot older than this is "unknown", never an empty list
 
