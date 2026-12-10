@@ -1,5 +1,6 @@
 """#3356: the inspector talks with the owner; alarms and reports go to the orchestrator (the inspector only through the alerts.py fallback).
 1) a test per moved sender, 2) the REPORT prompt and usage_review target, 3) a scan that fails with file:line on any other direct send to the inspector."""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
 import re, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
