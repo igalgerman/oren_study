@@ -22,6 +22,7 @@ import guards as G
 STATE_FILE = ".mirror-state"          # in GAME: the last mirrored INFRA sha
 LABEL = "mirror"
 LAG_ALARM_MIN = 30
+DAY_S = 86400
 IDLE_FETCH_S = 300                    # #2450: nothing changed in INFRA -> re-check GAME at most this often
 
 def runs_dir(): return G.runs_dir()
@@ -31,7 +32,7 @@ def load():
     try: d = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     return {"seen": d.get("seen", ""), "pr": d.get("pr"), "paused": d.get("paused", ""), "stopped": bool(d.get("stopped")),
-            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "fetched": d.get("fetched", 0)}
+            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "red": d.get("red", ""), "fetched": d.get("fetched", 0)}
 
 def save(st):
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -117,15 +118,27 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None):
     if st["stopped"]: return "stopped"
     head = infra_head(src)
     if st["pr"]:                                                  # one PR in flight: its state is the ONE call of this tick
-        rc, out = run(["gh", "pr", "view", str(st["pr"]), "--repo", game_repo, "--json", "state,autoMergeRequest"])
+        rc, out = run(["gh", "pr", "view", str(st["pr"]), "--repo", game_repo, "--json", "state,autoMergeRequest,statusCheckRollup"])
         if rc: return f"cannot read PR #{st['pr']} ({out[:80]})"
         d = json.loads(out) if out.strip().startswith("{") else {}
         s = d.get("state") or ""
+        replaced = False
         if s == "OPEN":
-            note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
-            return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
-        pr = st["pr"]; st["pr"] = None; st["seen"] = ""
-        if s != "MERGED": save(st); return pause(st, f"PR #{pr} was closed without merging", say, head[:12]) or "paused"
+            red = red_checks(d.get("statusCheckRollup"))
+            st["red"] = ", ".join(n for n, _ in red); save(st)
+            if red and st["rerun"] != st["pr"]:                   # #3362: a red check gets ONE rerun
+                st["rerun"] = st["pr"]; save(st)
+                for rid in sorted({r for _, r in red if r}): run(["gh", "api", "-X", "POST", f"repos/{game_repo}/actions/runs/{rid}/rerun-failed-jobs"])
+                return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun once"
+            if not red:
+                note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
+                return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
+            # still red after the rerun: close it; a fresh PR at the current head follows in this same tick
+            run(["gh", "pr", "close", str(st["pr"]), "--repo", game_repo, "--delete-branch", "--comment", "Mirror: a check is still red after one rerun; replaced by a fresh mirror PR."])
+            say(f"MIRROR PR #{st['pr']} closed: {st['red']} still red after one rerun; opening a new one")
+            replaced = True
+        pr = st["pr"]; st.update(pr=None, seen="", rerun=None, red="")
+        if s != "MERGED" and not replaced: save(st); return pause(st, f"PR #{pr} was closed without merging", say, head[:12]) or "paused"
         save(st)
     if st["paused"]: return lag_check(st, say, now) or "paused"
     if st["seen"] == head and not st["behind_since"] and now - st["fetched"] < IDLE_FETCH_S: return "nothing to mirror"   # #2450: idle tick = no fetch; GAME is fetched at most every 5 min
@@ -196,11 +209,24 @@ def arm_auto_merge(num, run, game_repo):
     rc, out = run(["gh", "pr", "merge", str(num), "--repo", game_repo, "--auto", "--squash"])
     return "" if not rc else f" (auto-merge arm refused: {(out or '')[:60]}; retry next tick)"
 
+def red_checks(rollup):
+    """#3362: [(check name, run id)] of the finished-red checks of a PR (a pending rerun is not red)."""
+    out = []
+    for c in rollup or []:
+        if (c.get("conclusion") or "").upper() in ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE") or (c.get("state") or "").upper() in ("FAILURE", "ERROR"):
+            m = re.search(r"/actions/runs/(\d+)", c.get("detailsUrl") or c.get("targetUrl") or "")
+            out.append((c.get("name") or c.get("context") or "check", m[1] if m else ""))
+    return out
+
 def lag_check(st, say, now):
-    """ONE alarm per episode when the lag is over 30 min, whatever the cause: no PR, paused, or a mirror PR open and stuck (#2273). -> '' (keeps the caller's text)."""
-    if st["behind_since"] and not st["lag_alarmed"] and now - st["behind_since"] > LAG_ALARM_MIN * 60:
-        st["lag_alarmed"] = True; save(st)
-        say(f"MIRROR lag over {LAG_ALARM_MIN} min" + (f": mirror PR #{st['pr']} is open and stuck" if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"))
+    """ONE alarm per episode when the lag is over 30 min, whatever the cause (#2273); behind for over 24 h it repeats once a day and names the red check (#3362). -> '' (keeps the caller's text)."""
+    if not st["behind_since"]: return ""
+    late = now - st["behind_since"] > LAG_ALARM_MIN * 60
+    daily = st["lag_alarmed"] and now - st["behind_since"] > DAY_S and now - (st.get("lag_alarm_at") or 0) >= DAY_S
+    if late and (not st["lag_alarmed"] or daily):
+        st["lag_alarmed"] = True; st["lag_alarm_at"] = now; save(st)
+        why = (f": mirror PR #{st['pr']} is open and stuck" + (f", red check: {st['red']}" if st.get("red") else "")) if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"
+        say(f"MIRROR lag over {LAG_ALARM_MIN} min" + why + (" (daily repeat)" if daily else ""))
     return ""
 
 def resume():
