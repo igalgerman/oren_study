@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as t:
             return dict(roles=list(RC.CONTROL), live={r: "addr-" + r for r in self.roles}, cfg=self.cfg, now=now, sessions=self.sess, root=root, cwd=lambda r: cwd[r],
                         known={}, classify=lambda p, k: "other", get=lambda a: {"status": {"state": self.state}, "status_ms": now * 1000 - self.ms}, read=lambda a: self.screen,
                         busy=lambda *a: self.busy, frozen=self.frozen, locked=self.locked, refresh=self.refresh, tell=lambda to, x: self.told.append((to, x)),
-                        log=self.logs.append, state_file=self.sf, mem=self.mem,
+                        log=self.logs.append, state_file=self.sf, mem=self.mem, **({"orch_alarm": self.orch_alarm} if getattr(self, "orch_alarm", None) else {}),
                         send=lambda addr, text: self.sent.append((addr, text)), alarm=lambda role, text: self.alarms.append((role, text)))
         def refresh(self, role, force=False, **kw): self.refreshed.append(role); return self.rc, f"refresh {role}"
         def run(self, now): return H.tick(self.d(now))
@@ -121,7 +121,14 @@ with tempfile.TemporaryDirectory() as t:
     e = hard_env(rc=3); e.sf = runs / "h2831.json"; e.run(NOW); e.run(NOW + 3700)
     assert e.refreshed == ["inspector", "inspector"] and not e.told, "two failures: no off-alarm yet (3 needed), not switched off"
     e.run(NOW + 3700 + 7300)
-    assert len(e.refreshed) == 3 and any("auto refresh of inspector failed 3 times" in t and "refresh inspector" in t for _, t in e.told), "3rd failure: ONE alarm naming the last reason"
+    assert len(e.refreshed) == 3 and any(to == "orchestrator" and "auto refresh of inspector failed 3 times" in t and "refresh inspector" in t for to, t in e.told) and not any(to == "inspector" for to, _ in e.told), "3rd failure: ONE alarm naming the last reason"
+    # #3356: through alerts.py: the orchestrator unreachable (its send fails) -> the inspector gets the alarm (also when the orchestrator is the role that cannot be refreshed)
+    import alerts as AL
+    for role in ("inspector", "orchestrator"):
+        got = []; e2 = hard_env(rc=3, roles=(role,)); e2.sess = {role: {"session": "s-" + role, "cwd": cwd[role], "started": 1}}; write(H.transcript_path(root, cwd[role], "s-" + role), [user("go", NOW - 300), asst(300000)]); e2.sf = runs / f"h3356-{role}.json"
+        e2.orch_alarm = lambda r, t: AL.raise_alarm("HANDOFF", r, t, tell=lambda x: 1, inspector=got.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=runs / f"al-{role}.json")
+        e2.run(NOW); e2.run(NOW + 3700); e2.run(NOW + 3700 + 7300)
+        assert len(got) == 1 and f"auto refresh of {role} failed 3 times" in got[0] and not e2.told, (role, got, e2.told, e2.refreshed, e2.logs[-3:])
     e.refreshed.clear(); e.run(NOW + 3700 + 7300 + 60); assert not e.refreshed, "still in backoff (no loop)"
     e.run(NOW + 3700 + 7300 + 3 * 7200); assert e.refreshed == ["inspector"], "tried again after the backoff"
     e = hard_env(rc=3); e.sf = runs / "h2831b.json"; e.cfg = {"handoff_hard_tokens": 0}; e.run(NOW - 400)

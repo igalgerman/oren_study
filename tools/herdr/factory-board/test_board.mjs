@@ -533,7 +533,29 @@ await (async () => {
     const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
     assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(L.header.title)], 'title on the right (last)')
     const tilesRow = calls(v.render(), 'flex_wrap').length && (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length >= 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
-    assert.deepEqual(tilesRow.kids.map(k => texts(k)[0]), L.tiles.map(x => visual(x.label)).reverse(), 'tiles start from the right')
+    assert.deepEqual(tilesRow.kids.map(k => texts(k)[0]), L.tiles.map(x => visual(x.label)), 'tiles in source order')
+    assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse') && !tilesRow.calls.some(c => c[0] === 'justify_end'), '#3474: tiles use flex_row_reverse, so the first two stay on the first row when they wrap')
+  })
+  await run('3474 main.js: rows are right to left (flex_row_reverse), fold summary reads in source order with the comma space kept', async () => {
+    const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } })
+    const rev = (e) => !!e && e.calls.some(c => c[0] === 'flex_row_reverse')
+    const walk = (e, f) => { if (e && typeof e === 'object') { f(e); (e.kids || []).forEach(k => walk(k, f)) } }
+    const fl = find(v.render(), 'fold-agents'); assert.ok(rev(fl), 'fold header row'); assert.deepEqual(texts(fl.kids[0]), [visual('סוכנים')], 'title first = on the right')
+    assert.ok(/chevron/.test(String(fl.kids[fl.kids.length - 1].svgPath)) || texts(fl.kids[fl.kids.length - 1]).length, 'chevron last = on the left')
+    const sumRow = fl.kids[1]; assert.ok(rev(sumRow), 'summary segments run right to left')
+    const L = layout(JSON.parse(globalThis.__boardText), Date.now() / 1000, agentsLive), ag = L.folds.find(f => f.id === 'agents').summary
+    const words = ag.filter(s => s.text.trim() !== ',').map(s => visual(s.text)); const drawn = sumRow.kids.map(k => texts(k).join(''))
+    assert.deepEqual(drawn.filter(x => x !== ','), words, 'source order: first segment first (rightmost)'); assert.ok(drawn.includes(','), 'the comma is drawn')
+    const comma = sumRow.kids.find(k => texts(k).join('') === ','); assert.ok(comma.calls.some(c => c[0] === 'ml' && c[1] > 0), 'a space after the comma')
+    let proj = 0, run = 0, q = 0
+    walk(v.render(), (e) => { const ts = texts(e).join('|'); if (rev(e) && e.kids.length >= 2) { if (ts.includes('proj-a')) proj++; if (ts.includes('Calm the board')) run++; if (ts.includes('1#c1') || e.kids.some(k => k.tag === 'div' && k.calls.some(c => c[0] === 'w' && c[1] === 7))) q++ } })
+    assert.ok(proj >= 1, 'project row'); assert.ok(run >= 1, 'running-task row'); assert.ok(q >= 1, 'dot-first rows')
+    const pr = (function f(e) { return e && typeof e === 'object' ? (e.kids || []).length >= 2 && rev(e) && e.kids[0].calls && e.kids[0].calls.some(c => c[0] === 'w' && c[1] === 7) && e.kids.length >= 2 ? e : (e.kids || []).map(f).find(Boolean) : undefined })(v.render())
+    assert.ok(pr, 'a dot row: the dot is first = on the right'); 
+    const proj1 = (function f(e) { return e && typeof e === 'object' ? (rev(e) && texts(e.kids[1] || '').join('').includes(visual('proj-a')) ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.ok(proj1 && proj1.kids.length === 3, 'project line: mark, name, pill')
+    const cnt = (function f(e) { return e && typeof e === 'object' ? (rev(e) && e.calls.some(c => c[0] === 'flex_wrap') && texts(e).join(' ').includes('running') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.ok(cnt, '#3474: the counts line under a project name is right to left'); assert.ok(cnt.calls.some(c => c[0] === 'pr' && c[1] > 0) && !cnt.calls.some(c => c[0] === 'pl'), 'padding on the right')
   })
   await run('3398 main.js: header says fresh / the age, every tile carries its age as a tooltip, in Hebrew', async () => {
     const real = Math.floor(Date.now() / 1000), at = { lanes: real - 10, github: real - 100, usage: real - 20, ci: real - 30 }   // the view draws with the real clock
@@ -812,10 +834,11 @@ t('2786: the credit pace and its estimate are on the first screen and are the on
   const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
   const credit = { lane: 'on', why: '', reviews: 5, spent: 10, grants: [{ usd: 129, left: 129, expires: '2027-01-28 11:30', days_left: 21 }], balance: 99, cap: 229, spent_of_cap: 100, pace }
   const l = L({ ...full, credit }), txt = l.lines.map(x => x.text).join(' ')
-  assert.equal(txt, 'בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1 (הערכה)'); assert.ok(!/[A-Za-z]/.test(txt.replace(/\$/g, '')), 'the line under the tiles is Hebrew')
+  assert.equal(txt, 'בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1, הערכה'); assert.ok(!/[A-Za-z]/.test(txt.replace(/\$/g, '')), 'the line under the tiles is Hebrew')
   assert.equal(tile(l, 'credit').value, '$66'); assert.equal(tile(l, 'credit').sub, '$2 ליום')
   const f = flat(fold(l, 'credit').body); assert.ok(!f.includes('Balance left') && !f.includes('129'), f)
-  assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text === 'בקצב הזה הקרדיט נגמר בעוד כ-4.2 ימים, לפני 29.1 (הערכה)'))
+  assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text === 'בקצב הזה הקרדיט נגמר בעוד כ-4.2 ימים, לפני 29.1, הערכה'))
+  assert.ok(!/[()]/.test(txt), '#3474: no brackets in the Hebrew pace line (herdr mirrors only some of them)')
   assert.deepEqual(L(full).lines, [])
 })
 t('2786: ready to start and held are said apart', () => {
@@ -864,10 +887,10 @@ t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay r
   assert.equal(visual('3 / 4'), '3 / 4'); assert.equal(visual('$66 ליום'), 'םויל $66')
   assert.equal(visual('לפני 2 דקות'), 'תוקד 2 ינפל')
   assert.equal(visual('שלום, GitHub API'), 'GitHub API ,םולש')
-  assert.equal(visual('(בדיקה)'), '(הקידב)')   // brackets mirror
+  assert.equal(visual('(בדיקה)'), ')הקידב(')   // #3474: herdr mirrors brackets itself in right-to-left text, so they are NOT swapped here
   // #3470 review: a number joined to a Hebrew prefix keeps its digits in reading order
   assert.equal(visual('כ-$19'), '$19-כ'); assert.equal(visual('ב-29.1'), '29.1-ב'); assert.equal(visual('כ-4.2'), '4.2-כ'); assert.equal(visual('מ-14:05, לפני'), 'ינפל ,14:05-מ')
-  assert.equal(visual('בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1 (הערכה)'), '(הכרעה) 29.1-ב םויסב םילצונמ אל $19-כ וראשיי הזה בצקב')
+  assert.equal(visual('בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1, הערכה'), 'הכרעה ,29.1-ב םויסב םילצונמ אל $19-כ וראשיי הזה בצקב')
   assert.equal(visual('$66 ו-12%'), '12%-ו $66')
   assert.equal(visual('hello world'), 'hello world'); assert.equal(visual(''), ''); assert.equal(visual(null), '')
   assert.equal(visual('שָׁלוֹם'), 'םוֹלשָׁ')   // a vowel mark stays with its letter

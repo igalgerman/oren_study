@@ -375,6 +375,15 @@ function fakeD1() {
   { await p.evaluate(() => { window.__logGap = 60000; window.OREN.evFlush('hide'); }); await sleep(300); const n0 = posts;
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);
     ok('batching: saves and ticks within a minute make no extra send', posts === n0, String(posts - n0)); }
+  // #3249 a fast burst (synthetic taps, more than 200 and up to the 600 buffer limit, then past it) inside one 60 s gap: nothing is cut, EV.drop stays 0
+  { const r = await p.evaluate(async () => { const O = window.OREN, E = window.__EV, sl = ms => new Promise(r => setTimeout(r, ms)); window.__logGap = 0; for (let k = 0; k < 20 && (E.buf.length || E.busy); k++) { O.evFlush('tick'); await sl(150); }
+      window.__logGap = 60000; E.last = Date.now(); const d0 = E.drop, n0 = E.n;
+      for (let k = 0; k < 560; k++) O.track('tap', { s: 'x', tg: '#z' + k }); await sl(400);   // 560 events in one minute, no tick yet
+      const mid = { d: E.drop - d0, b: E.buf.length };
+      for (let k = 0; k < 300; k++) O.track('tap', { s: 'x', tg: '#y' + k }); await sl(400);   // 860 in the minute: more than the buffer holds
+      for (let k = 0; k < 20 && (E.buf.length || E.busy); k++) { window.__logGap = 0; O.evFlush('tick'); await sl(150); }
+      return { mid, drop: E.drop - d0, sent: E.n - n0, buf: E.buf.length }; });
+    ok('#3249 a burst of 860 events in one minute (past the 600 buffer): none cut, EV.drop stays 0, the buffer empties', r.mid.d === 0 && r.drop === 0 && r.buf === 0 && r.sent >= 860, JSON.stringify(r)); }
   // offline: capped buffer, oldest dropped, no retry loop
   { FAIL = true; const p0 = posts; await p.evaluate(() => { window.__logGap = 0; for (let k = 0; k < 700; k++) window.OREN.track('tap', { s: 'x', tg: '#b' + k }); window.OREN.evFlush('tick'); });
     for (let k = 0; k < 50 && posts === p0; k++) await sleep(100);   // wait for the first (failing) send to reach the server: under load a fixed sleep counted it as a retry
