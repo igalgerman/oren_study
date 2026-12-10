@@ -477,6 +477,9 @@ const path = require('path');
         (await badNow({ ...NOW, tiles: [{ key: 'week', value: 5, why: 'x', unknown: true, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: [{ key: 'week', value: null, why: 'x', unknown: false, at: 1 }] })) === 400
         && (await badNow({ ...NOW, tiles: [{ key: 'other', value: 1, why: 'x', unknown: false, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: new Array(7).fill(NOW.tiles[0]) })) === 400
         && (await badNow({ ...NOW, work: { total: 1, parts: { working: { n: 1, reasons: [] } } } })) === 400 && (await badNow({ ...NOW, tiles: undefined, work: undefined })) === 200);
+      ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
+        (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
+        && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);

@@ -5,6 +5,7 @@
 Run: python3 tools/runner/test_d1_budget.py"""
 import json, os, re, sys, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="d1b-"); os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = os.environ["RUNNER_RUNS"]; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(os.environ["RUNNER_RUNS"], "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"   # #3397: console_now scrubs with SC, which needs a dummy name list (like test_console_now.py)
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))

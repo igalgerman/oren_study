@@ -1144,7 +1144,7 @@ class Snapshot3397(unittest.TestCase):
             self.assertIsInstance(x["why"], str); self.assertTrue(x["why"], x["key"]); self.assertEqual(x["at"], NOW, x["key"]); self.assertFalse(x["unknown"], x["key"]); self.assertIsNotNone(x["value"], x["key"])
         by = {x["key"]: x for x in t}
         self.assertEqual(by["needs_you"]["value"], 2); self.assertIn("אישורי מיזוג", by["needs_you"]["why"]); self.assertIn("2 שעות", by["needs_you"]["why"])
-        self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("1 lane | rule: week budget", by["workers"]["why"]); self.assertIn("core limit reached", by["workers"]["why"])
+        self.assertEqual(by["workers"]["value"], "0 מתוך 1"); self.assertIn("(לפי תקציב השבוע)", by["workers"]["why"]); self.assertNotIn("rule", by["workers"]["why"]); self.assertIn("core limit reached", by["workers"]["why"])
         self.assertEqual(by["can_start"]["value"], 3); self.assertIn("1 חסומות", by["can_start"]["why"]); self.assertIn("1 מחכות לך", by["can_start"]["why"])
         self.assertEqual(by["health"]["value"], "תקין"); self.assertEqual(by["week"]["value"], 41); self.assertIn("בקצב", by["week"]["why"])
         self.assertIn("אתמול", by["done_today"]["why"]); self.assertIn("באוויר", by["done_today"]["why"])
@@ -1157,7 +1157,7 @@ class Snapshot3397(unittest.TestCase):
         b = B.build(d, NOW)
         texts = [t["why"] for t in b["tiles"]] + [r["why"] for p in b["work"]["parts"].values() for r in p["reasons"]] + [i["why"] for p in b["work"]["parts"].values() for i in p["items"]]
         for t in texts:
-            words = re.findall(r"[A-Za-z]{3,}", re.sub(r"#\d+ task \d+|task \d+|tests|ready-for-agent|later|week budget|core limit reached|rule|lane", "", t))
+            words = re.findall(r"[A-Za-z]{3,}", re.sub(r"#\d+ task \d+|task \d+|tests|ready-for-agent|later|core limit reached", "", t))
             self.assertTrue(re.search("[\u0590-\u05ff]", t) and not words, (t, words))
         self.assertTrue(all(isinstance(t["value"], (int, type(None))) or re.search("[\u0590-\u05ff]", t["value"]) for t in b["tiles"]))
 
@@ -1173,7 +1173,18 @@ class Snapshot3397(unittest.TestCase):
         for k in ("needs_you", "week", "workers", "can_start", "done_today"):
             self.assertIsNone(by[k]["value"], k); self.assertTrue(by[k]["unknown"], k); self.assertTrue(by[k]["why"].startswith("לא ידוע"), (k, by[k]["why"]))
         self.assertIn("מאז " + time.strftime("%H:%M", time.localtime(NOW - 5000)), by["needs_you"]["why"])
+        self.assertIn("אין נתון עדכני מ", by["workers"]["why"]); self.assertNotIn("ישן מדי", by["workers"]["why"])   # #3397 review: no gender agreement with the label
+        self.assertEqual(by["week"]["why"], "לא ידוע: עוד אין נתון מקובץ השימוש")
         self.assertIn("קובץ השימוש", by["week"]["why"]); self.assertEqual(b["counts"], {"working": None, "allowed": None, "can_start": None})
+
+    def test_governor_rule_is_a_short_hebrew_phrase(self):
+        """#3397 review: the workers tile names the governor rule in Hebrew, never the English decision line."""
+        for rule, he in (("week pace", "לפי תקציב השבוע"), ("floor 2 (ready work)", "מינימום לעבודה מוכנה"), ("night floor 0 (over the week budget)", "לילה, מעל תקציב השבוע"),
+                         ("ready/5h cap", "תקרת 5 השעות"), ("efficiency hold", "עצירת יעילות"), ("week pace after override cap 1", "הגבלה ידנית"), ("", "סיבת המווסת לא רשומה"), ("xyz", "כלל של מווסת הנתיבים")):
+            self.assertEqual(B._rule_he(rule), he, rule)
+        self.assertEqual(B._gov_rule({"line": "2 lanes | rule: floor 2 (ready work) | week 9%"}), "floor 2 (ready work)")
+        self.assertEqual(B._gov_rule({"lane_rule": "credit: slow", "rule": "week pace"}), "credit: slow")
+        self.assertEqual(B._gov_rule({"stop": True, "rule": "week pace"}), "stop")
 
     def test_red_main_ci_names_the_check_since_when_and_the_fix_issue_with_its_state(self):
         fix = self.issue(30, ["ready-for-agent", "bug"], "main CI is red: tests / game fails", title="Fix main CI: tests / game is red")
@@ -1186,5 +1197,16 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("#30", h["why"]); self.assertIn("יכולה להתחיל", h["why"])
         (d / "gh_cache.json").write_text(json.dumps({**gh, "open": [i for i in gh["open"] if i["number"] != 30]}), encoding="utf-8")
         self.assertIn("אין משימת תיקון", {x["key"]: x for x in B.build(d, NOW)["tiles"]}["health"]["why"])
+
+    def test_fix_issue_state_is_known_when_its_part_has_more_than_ITEMS_MAX_items(self):
+        """#3397 review: part_of is built before the ITEMS_MAX cut, so a fix issue late in a long part still has its state."""
+        more = [self.issue(100 + k, ["later"]) for k in range(B.ITEMS_MAX + 3)]
+        fix = self.issue(200, ["later"], "", title="Fix main CI: tests / game is red")
+        d = self.fixture(extra=more + [fix]); self.lane_line(d)
+        (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests / game"}), encoding="utf-8")
+        b = B.build(d, NOW)
+        self.assertGreater(b["work"]["parts"]["parked"]["n"], B.ITEMS_MAX); self.assertNotIn(200, [x["n"] for x in b["work"]["parts"]["parked"]["items"]])
+        h = {x["key"]: x for x in b["tiles"]}["health"]["why"]
+        self.assertIn("משימת תיקון #200 (מושהית)", h); self.assertNotIn("מצב לא ידוע", h)
 
 if __name__ == "__main__": unittest.main()

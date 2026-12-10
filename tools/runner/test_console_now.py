@@ -81,10 +81,16 @@ assert (lw, la, lr) == (0, 2, 2), ln
 assert (bd["counts"]["working"], bd["counts"]["allowed"], bd["counts"]["can_start"]) == (lw, la, lr), (ln, bd["counts"])
 assert bd["lanes"]["issues"] == [] and bd["plan"]["busy"] == lw, "board.json lanes and plan.busy follow the lane line"
 cs = CN.payload("o/x", m1, "", False, "")["state"]
-assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lanes"] == f"עובדים {lw} מתוך {la} מותרים, {lr} יכולים להתחיל", cs["lanes"]
+assert (cs["counts"]["running"], cs["counts"]["ready"]) == (lw, lr) and cs["lanes"] == f"עובדים {lw} מתוך {la} מותרים, {lr} משימות יכולות להתחיל", cs["lanes"]
 wt = {x["key"]: x for x in cs["tiles"]}
 assert wt["workers"]["value"] == f"{lw} מתוך {la}" and wt["can_start"]["value"] == lr, wt
 assert cs["work"]["parts"]["working"]["n"] == lw and cs["work"]["parts"]["can_start"]["n"] == lr
+# a stale lane line (working.json older than 5 min) sends None for running / ready, never 0 (#3397 review)
+d3, _ = mkruns(1); w3 = json.loads((d3 / "working.json").read_text(encoding="utf-8")); w3["at"] = NOW - 9000; (d3 / "working.json").write_text(json.dumps(w3), encoding="utf-8")
+c3 = CN.payload("o/x", BD.build(d3, NOW), "", False, "")["state"]
+assert c3["counts"]["running"] is None and c3["counts"]["ready"] is None, c3["counts"]
+assert c3["lanes"].startswith("עובדים ? מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
+assert CN.payload("o/x", {}, "", False, "")["state"]["counts"] == {"running": None, "needs_you": None, "blocked": None, "waiting": None, "ready": None}, "no snapshot: every count unknown"
 # a source that is old is 'unknown since <time>' in the payload too, never a number
 d2, _ = mkruns(1); (d2 / "usage.json").write_text(json.dumps({"at": NOW - 9000}), encoding="utf-8")
 wk = {x["key"]: x for x in CN.payload("o/x", BD.build(d2, NOW), "", False, "")["state"]["tiles"]}["week"]

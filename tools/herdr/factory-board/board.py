@@ -207,7 +207,15 @@ def _plan(runs, now, lanes, gh=None, running=None):
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
             "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
-            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "rule": _gov_rule(g), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+
+def _gov_rule(g):
+    """#3397: the governor's rule name: lane_rule (the step that moved the count), else rule, else the 'rule: X' part of its decision line; '' when none."""
+    if g.get("stop"): return "stop"
+    r = g.get("lane_rule") or g.get("rule")
+    if r: return str(r)
+    m = re.search(r"rule:\s*([^|]+)", str(g.get("line") or ""))
+    return m.group(1).strip() if m else ""
 
 def _pass(runs):
     """#2276: .runs/pass.json (the runner pass: ready count, why nothing started) -> {at, ready, idle_cause}; None = missing. The age is the `at` inside, said by the reader."""
@@ -714,8 +722,9 @@ def _work(gh, working, ready, held):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
     issue, named in words), parked (put aside on purpose: later, manual, part of a batch, held; plus the rest that is not ready). Each part: n, its top reasons with counts, and the first items.
-    None when the open list is not complete (unknown, never a partial sum)."""
-    if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None
+    None when the open list is not complete (unknown, never a partial sum). -> (breakdown, part_of): part_of maps EVERY open issue to its part, built before the
+    ITEMS_MAX cut (the fix-issue state must not be unknown because its part has more than ITEMS_MAX items)."""
+    if not gh or not isinstance(gh.get("open"), list) or not gh.get("open_complete"): return None, {}
     op = [i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)]
     by = {i["number"]: i for i in op}; batch = _batch_of(op); held = held or {}
     parts = {k: [] for k in PARTS}
@@ -738,12 +747,12 @@ def _work(gh, working, ready, held):
         elif "in-progress" in L: k, why = "parked", "הריצה שלה נגמרה, מחכה למיזוג"
         else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
         parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i)})
-    out = {}
+    out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
         out[k] = {"n": len(items), "reasons": [{"why": w, "n": c} for w, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))[:REASONS_MAX]], "items": items[:ITEMS_MAX]}
-    return {"total": len(op), "parts": out}
+    return {"total": len(op), "parts": out}, part_of
 
 def _why_no_worker(runs, now, plan, counts, work):
     """#3397: the ONE call site of 'why no more workers' (#3373 writes the real reason and replaces the body of this function). Today: the runner pass's idle cause."""
@@ -754,12 +763,21 @@ def _why_no_worker(runs, now, plan, counts, work):
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
 
+RULE_HE = (("override", "הגבלה ידנית"), ("stop", "המווסת עצר עבודה חדשה"), ("efficiency", "עצירת יעילות"), ("night", "לילה, מעל תקציב השבוע"),
+           ("floor", "מינימום לעבודה מוכנה"), ("5h", "תקרת 5 השעות"), ("credit", "קצב הקרדיט"), ("core", "מכסת הליבה"), ("week", "לפי תקציב השבוע"))
+
+def _rule_he(rule):
+    """#3397: the governor's rule (English, governor.json) -> a short Hebrew phrase for the workers tile; never the English line itself."""
+    r = str(rule or "").lower()
+    if not r: return "סיבת המווסת לא רשומה"
+    return next((he for key, he in RULE_HE if key in r), "כלל של מווסת הנתיבים")
+
 def _age_text(s):
     s = max(0, int(s))
     return f"{round(s / 60)} דקות" if s < 5400 else f"{round(s / 3600)} שעות"
 
 def _unknown(key, label, last):
-    why = f"לא ידוע מאז {_hhmm(last)}: {label} ישן מדי" if last else f"לא ידוע: {label} עדיין לא נכתב"
+    why = f"לא ידוע מאז {_hhmm(last)}: אין נתון עדכני מ{label}" if last else f"לא ידוע: עוד אין נתון מ{label}"
     return {"key": key, "value": None, "why": why, "at": None if last is None else int(last), "at_local": None if last is None else _hhmm(last), "unknown": True}
 
 def _known(key, value, why, at):
@@ -782,7 +800,7 @@ def _tiles(runs, now, c):
     """#3397: the six tiles, same order and meaning on the panel and the console. Each is value + why (one plain sentence) + source time (`at`).
     A missing or old source gives value None and 'unknown since <time>', never a number. `c` = the facts build() already read."""
     out = []
-    part_of = {x["n"]: k for k, p in ((c["work"] or {}).get("parts") or {}).items() for x in p["items"]}
+    part_of = c.get("part_of") or {}
     # 1 needs you
     d = (c["insp"].get("data") or c["insp"]) if c["insp"] is not None else None
     oq = d.get("owner_q") if d else None
@@ -799,7 +817,7 @@ def _tiles(runs, now, c):
     if cn["working"] is None or cn["allowed"] is None:
         out.append(_unknown("workers", "קובץ מגבלת הנתיבים" if cn["allowed"] is None else "שורת הנתיבים", _last_at(runs, "governor.json") if cn["allowed"] is None else c["at_working"]))
     else:
-        reason = (c["plan"] or {}).get("reason") or "אין שורת ממשל"
+        reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
@@ -916,10 +934,10 @@ def build(runs, now=None, alive=None, windows=None):
     at_working = ll["at"] if ll_mode == "ok" else _last_at(runs, "working.json") if ll_mode == "stale" else _last_at(runs, "lanes.json") or now
     at_gov = _last_at(runs, "governor.json")
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start}
-    wk = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
-    tiles = _tiles(runs, now, {"dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+    tiles = _tiles(runs, now, {"part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "at_ci": _last_at(runs, "main_ci.json"),
