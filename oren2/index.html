@@ -1843,7 +1843,7 @@ const AMBS={/* each returns the gap (s) to the next sound */
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
 /* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
-const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock,.hlock,.pzov');
+const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock,.pzov');
 function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
