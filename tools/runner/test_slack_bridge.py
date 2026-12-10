@@ -31,7 +31,7 @@ assert len(big) <= B.SEEN_MAX, "the dedupe list is bounded"
 
 # ---------- secret / kid-name filter ----------
 for bad in ("my token xoxb-123456789012-abcdefabcdef", "xapp-1-A0123-4567-abcdef0123456789", "ghp_" + "a" * 36, "password: hunter2hunter2",
-            "-----BEGIN PRIVATE KEY-----", "api_key=abcdef1234567890", "Bearer " + "A" * 30, "AKIA" + "B" * 16, "x" * 10 + " " + "a1" * 20,
+            "-----BEGIN PRIVATE KEY-----", "api_key=abcdef1234567890", "Bearer " + "A" * 30, "AKIA" + "B" * 16, "x" * 10 + " " + "q1" * 20,
             f"hi {KID} how are you", f"לְ{KID}", "dummykid played", "see ~/.oren/play/log.jsonl"):
     assert B.scan(bad, NAMES), f"must be dropped: {bad[:25]}"
 for ok in ("merge the PR please", "מה המצב של הבדיקות?", "what is the status of 1831"):
@@ -238,6 +238,22 @@ assert br.outbox(ins_r(channel="C0DOTCH", thread="1700.5", text="FACTORY NO 1 " 
 assert len(replies) == 1
 br.handle({"envelope_id": "R2", "type": "events_api", "payload": {"event": ev("owner says hi", user=OWNER, ts="1701.1", channel="C0DOTCH")}})
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1701.1", text="FACTORY OK 2")) == "refused", "an owner post is no dot thread"
+# ---------- #3286: a reply to a dot FOLLOW-UP thread, a sha in the text, and every failure names its reason ----------
+res3286 = {}
+br, out = mkr(); br.result = lambda rid, d: res3286.__setitem__(rid, d)
+br.readback = lambda ch, ts, th=None: [{"ts": ts, "text": replies[-1][2]}]
+br.handle({"envelope_id": "F1", "type": "events_api", "payload": {"event": ev("follow-up question", user=DOT, bot_id="B0DOT", ts="1800.7", thread_ts="1800.1", channel="C0DOTCH")}})
+assert "C0DOTCH:1800.1" in br.state.get("dot_threads", []), "#3286 a dot message INSIDE a thread remembers the thread root, so the inspector may reply there"
+n0 = len(replies)
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 done", rid="f1")) == "posted" and len(replies) == n0 + 1, "#3286 a reply to a dot follow-up thread posts"
+SHA = "0123456789abcdef0123456789abcdef01234567"
+assert B.scan("FACTORY OK 3 merged " + SHA) is None and B.scan("token: " + SHA) == "secret", "#3286 a plain 40-hex sha is no secret; a labelled token still is"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "posted" and replies[-1][2].endswith(SHA), "#3286 a reply with a 40-hex sha posts"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.99", text="FACTORY OK 3", rid="f3")) == "refused" and "reply-not-allowed" in res3286["f3"]["why"] and "1800.99" in res3286["f3"]["why"], "#3286 an unknown thread is refused with the reason and the thread id"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="hello", rid="f4")) == "refused" and "reply-form" in res3286["f4"]["why"], "#3286 a wrong form is refused naming reply-form"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 token: abcdefgh12345", rid="f5")) == "dropped" and res3286["f5"]["status"] == "DROPPED" and "secret" in res3286["f5"]["why"], "#3286 a filtered text names the filter"
+br.readback = lambda ch, ts, th=None: []
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 again", rid="f6")) == "posted" and res3286["f6"]["status"] == "NOT VERIFIED" and "thread 1800.1" in res3286["f6"]["why"], "#3286 a read-back miss names the lookup (channel, thread)"
 br.bot_id = "B0BRIDGE"; n = len(out.flags)
 br.handle({"envelope_id": "R3", "type": "events_api", "payload": {"event": ev("digest", user="U0BOT", bot_id="B0BRIDGE", ts="1702.1")}})
 assert len(out.flags) == n, "the bridge's own bot posts are not flagged"
