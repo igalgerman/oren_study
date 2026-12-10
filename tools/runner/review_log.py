@@ -16,7 +16,7 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False):
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None):
     """Append one line. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them."""
     try:
@@ -25,7 +25,7 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
-        try: import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"])      # #2895: every review in the factory journal; never raises
+        try: import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises
         except Exception: pass
         return True
     except (OSError, ValueError, TypeError): return False

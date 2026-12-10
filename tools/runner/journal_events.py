@@ -40,6 +40,7 @@ MORE EVENTS (#2895, every one through `note`, never raises, neutral text only: i
 Nothing is ever filled in backwards: an unknown stays unknown until a real reading replaces it. Privacy (#786): ids, counts and a short reason only; the journal writer refuses
 anything that looks like a prompt, credential or personal data, and a refused reason is stored as `withheld`.
   python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)
+  python3 tools/runner/journal_events.py status | task <n>   (#3449: what the factory does now / what happened to task n; snapshot + journal only)
   python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
 import json, os, sys, time, uuid
 from pathlib import Path
@@ -143,10 +144,10 @@ def note(runs, source, event, severity="info", task=None, worker=None, detail=No
                      ts=time.time() if ts is None else ts)
     except Exception: return None
 
-def on_review(runs, pr, head, model, effort, kind, verdict, now=None):
+def on_review(runs, pr, head, model, effort, kind, verdict, now=None, task=None):
     """review_log.record -> a review (or re-review, or approver run) finished. verdict pass|notes|purple|fix|approve|reject|''."""
     sev = "warn" if verdict in ("fix", "reject") else "info"
-    return note(runs, "review", "review_done", sev, detail={"pr": pr, "head": (head or "")[:12], "kind": kind, "verdict": verdict or "none", "model": model, "effort": effort}, ts=now)
+    return note(runs, "review", "review_done", sev, task=task, detail={"pr": pr, "head": (head or "")[:12], "kind": kind, "verdict": verdict or "none", "model": model, "effort": effort}, ts=now)
 
 def on_ci(runs, n, rc, rnd=None, now=None):
     """The CI of the PR of task n at the merge step: rc 0 green (merged), 6 red, 5 timeout / push rejected, 2 conflict, anything else failed."""
@@ -469,12 +470,84 @@ def prs_lines(runs=None, now=None):
     if not rows: return [f"no approved PR is open (as of {_clock(at)})"]
     return [f"PR #{r.get('pr')} | issue #{r.get('n')} | waits {_wait(now - (_num(r.get('since')) or now))} | {r.get('reason')} | acts: {r.get('who')}" for r in rows]
 
+# ---- #3449: `status` = what the factory is doing now, `task <n>` = what happened to one task. Both read ONLY the #3397 snapshot (.runs/board.json), the journal and
+# the merge-gap file: no GitHub call, no model, no own count (the numbers are the snapshot's).
+STATUS_STALE_S = 900             # a snapshot older than this is "unknown since <time>"
+PROBLEM_WINDOW_S = 2 * 3600
+MERGE_WINDOW_S = 3 * 3600
+
+def _snapshot(runs, now):
+    """-> (board dict or None, the 'unknown ...' line when it is missing or old)."""
+    try: d = json.loads((_runs(runs) / "board.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = None
+    at = _num(d.get("at")) if isinstance(d, dict) else None
+    if at is None: return None, "unknown: no factory snapshot yet (board.json is missing)"
+    if now - at > STATUS_STALE_S: return None, f"unknown since {_clock(at)}: the factory snapshot is older than {STATUS_STALE_S // 60} min"
+    return d, None
+
+def _n(v): return "unknown" if v is None else v
+
+def status_lines(runs=None, now=None):
+    now = time.time() if now is None else now
+    b, bad = _snapshot(runs, now)
+    if b is None: return [bad]
+    c = b.get("counts") or {}; w = b.get("work") or {}
+    out = [f"factory at {_clock(b['at'])} (snapshot)",
+           f"working {_n(c.get('working'))} / allowed {_n(c.get('allowed'))} / can start {_n(c.get('can_start'))}"]
+    for t in b.get("tiles") or []:
+        if isinstance(t, dict) and t.get("key") == "workers" and t.get("why"): out.append(f"why: {t['why']}")
+    for k, label in (("blocked", "blocked"), ("waits_for_you", "waits for the owner")):
+        p = w.get(k) or {}
+        if p.get("n"):
+            why = "; ".join(f"{r.get('why')} x{r.get('n')}" for r in (p.get("reasons") or [])[:3] if isinstance(r, dict))
+            out.append(f"{label} {p['n']}" + (f": {why}" if why else ""))
+            if k == "blocked":
+                for it in (p.get("items") or [])[:2]:
+                    if isinstance(it, dict): out.append(f"  #{it.get('n')}: {it.get('why')}")
+    cr = b.get("credit") or {}
+    out.append(f"credit lane: {cr.get('lane') or 'unknown'}" + (f" ({cr['why']})" if cr.get("why") else ""))
+    probs = [i for i in incidents_view(runs, now)["open"] if i["last_age_s"] <= PROBLEM_WINDOW_S]
+    out.append("open problems (last 2 h): " + ("; ".join(f"{i['key']} ({i['kind']}, owner {i['owner']}, {_wait(i['last_age_s'])} ago)" for i in probs[:3]) if probs else "none recorded"))
+    wd = next((e for e in reversed(J.read(event="restarted", source="watchdog", runs=_runs(runs))) if (e.get("detail") or {}).get("what") == "watchdog"), None)
+    pl = next(iter(sorted((e for ev in ("poller_replaced", "poller_exit") for e in J.read(event=ev, runs=_runs(runs))), key=lambda e: e["ts"], reverse=True)), None)
+    out.append("last watchdog restart: " + (f"{_clock(wd['ts'])} ({(wd.get('detail') or {}).get('why')})" if wd else "none recorded"))
+    out.append("last poller restart: " + (f"{_clock(pl['ts'])} ({pl['event'][7:]}: {(pl.get('detail') or {}).get('reason')})" if pl else "none recorded"))
+    seen = set()
+    for e in J.read(since=now - MERGE_WINDOW_S, runs=_runs(runs)):
+        if e.get("event") in ("pr_merged", "work_merged"): seen.add(e.get("task") if e.get("task") is not None else (e.get("detail") or {}).get("pr"))
+    out.append(f"merges in the last 3 h: {len(seen)}")
+    return out[:15]
+
+def task_lines(runs, n, now=None):
+    """One line per event of task n (oldest first, Israel time), the reviews of its PR, and the last hold reason."""
+    now = time.time() if now is None else now
+    rd = _runs(runs)
+    evs = J.read(task=n, runs=rd)
+    prs = {int(e["detail"]["pr"]) for e in evs if isinstance((e.get("detail") or {}).get("pr"), int)}
+    try:
+        g = json.loads((rd / "mergegap_prs.json").read_text(encoding="utf-8"))
+        prs |= {int(r["pr"]) for r in g.get("rows") or [] if isinstance(r, dict) and r.get("n") == n and isinstance(r.get("pr"), int)}
+    except (OSError, ValueError, TypeError, AttributeError): pass
+    seen = {id(e) for e in evs}
+    evs = evs + [e for e in J.read(event="review_done", runs=rd) if (e.get("detail") or {}).get("pr") in prs and e.get("task") != n and id(e) not in seen]
+    if not evs: return [f"unknown: the journal has no event for task #{n}"]
+    evs.sort(key=lambda e: e["ts"])
+    def txt(e):
+        d = e.get("detail") or {}
+        return " ".join(f"{k}={v}" for k, v in d.items())
+    out = [f"{_clock(e['ts'])} {e.get('event')} {txt(e)}".rstrip() for e in evs]
+    hold = next((e for e in reversed(evs) if e.get("event") == "work_held"), None)
+    out.append("last hold reason: " + (str((hold.get("detail") or {}).get("reason")) if hold else "none recorded"))
+    return out[-40:]
+
 def main(argv=None):
     a = (argv if argv is not None else sys.argv[1:])
     if a[:1] == ["workers"]: print(json.dumps(workers_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["lanes"]: print(json.dumps(lanes_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["incidents"]: print(json.dumps(incidents_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
-    print("usage: journal_events.py workers|lanes|incidents|prs", file=sys.stderr); return 2
+    if a[:1] == ["status"]: print("\n".join(status_lines(None))); return 0
+    if len(a) == 2 and a[0] == "task" and a[1].isdigit(): print("\n".join(task_lines(None, int(a[1])))); return 0
+    print("usage: journal_events.py workers|lanes|incidents|prs|status|task <n>", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())
