@@ -377,6 +377,12 @@ const path = require('path');
       ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
       ok('journal api #2782: bad item shapes are refused (a body, a long title, an unknown state) and extra item fields are dropped', (await jb(x => { x.items.list[0].t = 'x'.repeat(81); })) === 400 && (await jb(x => { x.items.list[0].st = 'weird'; })) === 400 && (await jb(x => { x.items.list[0].f = 'fresh'; })) === 400 && (await jb(x => { x.items.list[0].lb = ['a', 'b', 'c', 'd', 'e', 'f']; })) === 400 && (await jb(x => { x.items.list[0].body = 'SECRET BODY'; })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('SECRET BODY') && (await jb(x => { delete x.items; })) === 200);
       ok('journal api: store.routine_from is kept (a number or null), a string is refused', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === 1799990000 && (await jb(x => { x.store.routine_from = 'a'; })) === 400);
+      { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
+        ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
+          && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
+        ok('journal api #3402: bad buckets are refused (97 day buckets, a short bucket, a negative count, a flag of 2)', (await jb(x => { x.day = new Array(97).fill(day[0]); })) === 400 && (await jb(x => { x.day = [[1, 2, 3]]; })) === 400
+          && (await jb(x => { x.day = [[-1, 0, 0, 0, 0, 0, 0]]; })) === 400 && (await jb(x => { x.week = [[0, 0, 0, 0, 0, 2, 0]]; })) === 400);
+        ok('journal api #3402: a push with no buckets (an older sender) is still accepted', (await jb(x => {})) === 200); }
       const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
       ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
       ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
@@ -691,6 +697,54 @@ const path = require('path');
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);
     ok('push: the migration file creates the table and is idempotent', (() => { const f = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0008_push_subs.sql'), 'utf8'); sq.exec(f); sq.exec(f); return /push_subs/.test(f); })());
+    // #866 the silent-PC alarm: the console push age is the PC's beat; ONE notice + push when it is 30 min old, ONE 'back' when it pushes again, nothing in between (fake clock)
+    { const PW = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conPcSilence[\s\S]*?(?=\n\/\* end conPcSilence)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
+      const MIN = 6e4, T = 1e12, M30 = 30 * MIN;
+      ok('pc-watch pure: no push ever seen -> nothing (unknown is not silent)', PW(T, null, null, M30) === 'no');
+      ok('pc-watch pure: a push 10 min ago -> nothing', PW(T, T - 10 * MIN, null, M30) === 'no');
+      ok('pc-watch pure: 29 min 59 s -> nothing, 30 min -> send', PW(T, T - M30 + 1000, null, M30) === 'no' && PW(T, T - M30, null, M30) === 'send');
+      ok('pc-watch pure: a PC that restarted and pushes nothing for 12 h (nobody signed in) -> send', PW(T, T - 12 * 60 * MIN, null, M30) === 'send');
+      const sil = { kind: 'silent', at: T };
+      ok('pc-watch pure: inside one episode there is no repeat (5 min, 3 h, 24 h later)', [5 * MIN, 180 * MIN, 1440 * MIN].every(d => PW(T + d, T - 31 * MIN, sil, M30) === 'no'));
+      ok('pc-watch pure: the PC pushes again after the notice -> ONE back', PW(T + 50 * MIN, T + 49 * MIN, sil, M30) === 'back');
+      ok('pc-watch pure: after back, fresh pushes -> nothing; silent again 30 min later -> a new send', PW(T + 60 * MIN, T + 59 * MIN, { kind: 'back', at: T + 50 * MIN }, M30) === 'no' && PW(T + 120 * MIN, T + 89 * MIN, { kind: 'back', at: T + 50 * MIN }, M30) === 'send'); }
+    // #866 the push has no text, so the phone shows the service worker's fallback: for 'PC silent' / 'PC back' it must NOT say a question waits
+    { const vm = require('vm'), ev = {}, shown = [];
+      const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async () => {} }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
+      vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
+      let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
+      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
+    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2)); sent.length = 0; pushStatus = 201;
+      const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
+      const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
+      ok('pc-watch api: only the read key opens it', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403);
+      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0);
+      sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
+      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+      setAt(Date.now() - 31 * 6e4);
+      const r1 = await (await wd('read-k')).json();
+      ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
+      sent.length = 0; setAt(Date.now() - 5 * 36e5);
+      const again = [await (await wd('read-k')).json(), await (await wd('read-k')).json()];
+      ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
+      setAt(Date.now()); sent.length = 0;
+      const r2 = await (await wd('read-k')).json();
+      ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
+      sent.length = 0; const r3 = await (await wd('read-k')).json();
+      ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
+      setAt(Date.now() - 40 * 6e4); sent.length = 0;
+      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('read-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+      sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
+      const race = await Promise.all([wd('read-k'), wd('read-k')]);
+      const rj = await Promise.all(race.map(x => x.json()));
+      ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
+      // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
+      { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
+        const rr = await (await wd('read-k', { ...penv, DB: sdb })).json();
+        ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
+      ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
+      sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
+      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('read-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the console
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };

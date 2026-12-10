@@ -8,8 +8,8 @@ from pathlib import Path
 
 STALE_S = 600            # a source older than 10 min is unknown
 LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
-HIST_EVERY_S = 600       # #1413: one history point at most every 10 min, the last HIST_MAX are kept (8 h)
-HIST_MAX = 48
+STRIP_STEP_S = 900       # #3402: the 24 h strip = the journal's samples in 15-min buckets (96); the board keeps no history points of its own
+STRIP_SPAN_S = 86400
 MOVING_RED_S = 1200      # last merge older than 20 min while PRs are ready -> red
 RUNNER_CAN_MERGE = ("review", "ci", "merging")   # a PR in any other state (draft, blocked, ci-red, conflict, owner) is not ready for the runner
 # #2786: work the runner merged or ended leaves Running now and Agents within LEAVE_S: one board write between watchdog steps (60 s + the longest step) + one panel read (60 s).
@@ -994,17 +994,18 @@ def build(runs, now=None, alive=None, windows=None):
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
 
-def _history(out, b):
-    """#1413: the kept history points of the last board.json plus this one when the last is HIST_EVERY_S old; small facts only, no play data."""
-    try: h = json.loads(Path(out).read_text(encoding="utf-8")).get("history") or []
-    except Exception: h = []
-    h = [x for x in h if isinstance(x, dict) and isinstance(x.get("at"), (int, float))]
-    if not h or b["at"] - h[-1]["at"] >= HIST_EVERY_S:
-        pl = b.get("plan") or {}
-        h.append({"at": b["at"], "at_local": b["at_local"], "running": None if b["running"] is None else len(b["running"]), "allowed": pl.get("allowed"),
-                  "prs": b.get("open_prs"), "week": (b["usage"] or {}).get("week"), "alarms": None if b["alarms"] is None else len(b["alarms"]),
-                  "merged_today": ((b["today"] or {}).get("merged") or [None])[0]})
-    b["history"] = h[-HIST_MAX:]
+def _strip(runs, b):
+    """#3402: b["history"] = the 24 h strip, drawn from the journal's `sample` events (journal_events.buckets, one per 5 min since #3402): 96 buckets of 15 min, oldest first. A point = {at (bucket start),
+    at_local, running (most workers), allowed, can_start, blocked, merges, problem (0|1|None), unknown (0|1)}; a bucket with no sample is all None with unknown 1 (PC off = no data, never filled in).
+    The board writes no history points of its own. Unreadable journal = None (the board says 'no history data')."""
+    try:
+        p = str(Path(__file__).resolve().parents[2] / "runner")
+        if p not in sys.path: sys.path.insert(0, p)
+        import journal_events as JE
+        now = b["at"]; bk = JE.buckets(runs, now, STRIP_SPAN_S, STRIP_STEP_S); first = (int(now) // STRIP_STEP_S - len(bk) + 1) * STRIP_STEP_S
+        b["history"] = [{"at": first + i * STRIP_STEP_S, "at_local": _hhmm(first + i * STRIP_STEP_S), "running": x[0], "allowed": x[1], "can_start": x[2], "blocked": x[3],
+                         "merges": x[4], "problem": x[5], "unknown": x[6]} for i, x in enumerate(bk)]
+    except Exception: b["history"] = None
     return b
 
 NAMES_ALARM_S = 30 * 60   # #2413: a title missing from the cached snapshot this long raises an alarm
@@ -1044,7 +1045,7 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
     b = build(runs, now, alive, windows)
-    body = json.dumps(_history(out, _name_gap(out, b)), ensure_ascii=False)
+    body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
         pd = out.parent / PANEL_DIR; pd.mkdir(exist_ok=True); ptmp = pd / "board.tmp"

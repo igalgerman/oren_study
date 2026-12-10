@@ -59,7 +59,7 @@ Kind 3 needs `"kind": "owner-only"` on every NEW registry entry (`owner_run.py` 
 (`APPROVER_FIRST`) and post the owner card only when `APPROVER_STUCK` says the approver rejected, never started or never answered. All four skips (also `mergegap.tier_r_step` and `held_merge_ok`) use the
 one check `runner.approver_first_stuck`: a head with no approver code of this runner (moved after the lane, a cloud or manual PR, a failed file read) gets the approver started there, and if there is still no code
 it counts as "never started" (the card and the 2 h alarm), never a silent wait. Tests: `test_approver_first_wait.py`, `test_mergegap.py`.
-These stay owner cards (unchanged): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
+These stayed owner cards in #3049 (the list is narrower since #3295, see the last section): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
 or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
 Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure;
 REJECT, no start or no answer = the usual one owner card. The notice names the kind (`approver.notice_text`). The floor is a patch-text check, so a doubtful change falls back to the owner, never the other way.
@@ -77,6 +77,17 @@ An issue that requires the owner's merge-OK in its own words carries the label `
 its PR (`runner.effective_labels`), so `merge_rules.owner_reason` returns "labelled keep-owner" and the no-card rule (#1910/#2018) does not merge it:
 only the merge-OK card of the exact head opens it. A Tier R PR whose issue also has an owner question (any state of its gate) is not merged by the
 no-card rule either: an answer to a different question is never the merge approval, only the merge-OK card of this head is.
+
+## The owner's merge OK: four kinds only (#3295)
+Owner decision, 10 Dec 2026 ("yes, reduce the approval"). The owner's merge OK (the card) stays ONLY for: money or paid limits, secrets / keys / logins, irreversible deletes, and the merge system itself
+(the approval rules, the merge gate, the approver, `.claude/hooks`, `.claude/settings` / permissions, `merge_rules.py` / `tester.py`, CLAUDE.md and the workflows that touch secrets, permissions or the merge gate), so agents cannot loosen their own checks.
+Also still his: the label `keep-owner` (his own mark) and a file list nobody can read (nothing can be judged).
+Everything else goes to the separate Opus approver (#1607) on the exact head, with ONE notice after the merge that he can override (an override is a new issue; the weekly round lists it):
+`privacy` (kid-privacy-named files: playlog, scrub, ...), `working-rules` (FLOW.md), `stable-release`, `hardware`, `outward-sends`, `cutover` (the three-repos tools), and every owner-script change the plain kind 3 floor does not clear.
+Code: `approver.moved_kinds` (by path), `approver.approver_kinds` / `approver_first`, `approver.KIND_RULES` (the approver's rule per kind, REJECT when unsure), `runner.tier_r_path` (these paths still carry the Tier R label so the approver machinery handles them).
+Open merge cards of these kinds are retired by `merge_ok.retire_stale(rerouted=merge_ok.approver_working)` (the watchdog's `owner_q.retire_merge_ok`) once the approver works on the head; a REJECT or an approver that never started
+keeps / posts the one owner card as before. Unchanged: the rules about what agents may do themselves (external posts, owner-run scripts: `script_gate.py`, CLAUDE.md owner-load). Any CLAUDE.md line goes to the owner as a ready script.
+Test: `tools/runner/test_owner_four_kinds.py` (a test per kept kind and per removed kind, the notice, the re-route).
 
 ## Tier R exception (#1945)
 Tier R exception (#1945): a `.github/workflows/*.yml` diff that changes ONLY `timeout-minutes` values and retry/attempt caps (numbers; no other changed line, new step, secret, trigger or permission, no file outside the workflows; a cap only removed does not count) is not owner-merge; it still needs the review PASS (`runner.caps_only_patch`).
