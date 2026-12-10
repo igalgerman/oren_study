@@ -67,6 +67,17 @@ assert any("CLEAR" in l for l in logs) and alarms[-1][1].startswith("CLEARED"), 
 logs.clear(); L.tick(T + 60 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress"), iss(4, "in-progress")], d, logs.append, lambda *a: alarms.append(a), off_lane=lambda n: n == 4); assert "working 3" in logs[0], logs
 # reading them failed (None) = poller down, no warning, logged
 logs.clear(); tick(T + 90 * M, None); assert len(logs) == 1 and "poller down" in logs[0], logs
+# #3374: tell once per change of state: no "STILL" repeat every 30 min while nothing changed, one line when the limiting factor changes
+d_keep, alarms_keep = d, alarms; logs, alarms = [], []
+d = Path(tempfile.mkdtemp()); (d / "governor.json").write_text(json.dumps(gate | {"lanes": 3}), encoding="utf-8")
+tick(T); tick(T + 10 * M); assert len(alarms) == 1 and alarms[0][1].startswith("WARN under-use"), alarms
+for k in (11, 45, 90, 400): tick(T + k * M)
+assert len(alarms) == 1 and not any("STILL" in a[1] for a in alarms), alarms
+(d / "governor.json").write_text(json.dumps(gate | {"lanes": 3, "ci_gate": {"reason": "9 PRs waiting"}}), encoding="utf-8")
+tick(T + 401 * M); assert len(alarms) == 2 and alarms[-1][1].startswith("CHANGED") and "9 PRs waiting" in alarms[-1][1], alarms[-1]
+tick(T + 402 * M); tick(T + 500 * M); assert len(alarms) == 2, alarms
+tick(T + 501 * M, issues + [iss(2, "in-progress"), iss(3, "in-progress")]); assert len(alarms) == 3 and alarms[-1][1].startswith("CLEARED"), alarms[-1]
+d, alarms = d_keep, alarms_keep; logs = []
 # 5) #2614: ONE count for the governor log, alarm and panel: tick writes working.json (local + cloud split), governor.tick reads it
 import governor as G
 wc = L.read_working(d, T + 90 * M + 10); assert wc is None, wc            # poller down: unknown, never a stale number
