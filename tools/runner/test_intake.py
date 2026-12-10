@@ -43,3 +43,28 @@ for f in ("task.md", "bug.md", "idea.md"):
     for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "Blocked by", "One backlog, no duplicates"):
         assert step in t, (f, step)
 print("ok intake")
+
+# #3296: a live intake window that is done/idle does not block the next pick, and is in the close list at once
+done = [{"name": "intake-3", "state": "live", "status": "done"}]
+assert W.pick_intake(issues, done, tried={3: 100})["number"] == 4
+assert W.pick_intake(issues, [{"name": "intake-3", "state": "live", "status": "idle"}], tried={3: 100})["number"] == 4
+assert W.pick_intake(issues, [{"name": "intake-3", "state": "live", "status": "working"}]) is None
+assert W.leftovers([{**done[0], "address": "a", "marker": False}], set(), set()) == ["intake-3"]
+assert W.leftovers([{"name": "intake-3", "state": "live", "status": "working"}], set(), set()) == []
+assert W.leftovers([{**done[0]}], set(), {3}) == ["intake-3"]   # even a parked issue: the window ended its turn
+# rotation: the first issue was already tried and is still labelled -> the second is picked; then the first again
+assert W.pick_intake(issues, [], tried={3: 100})["number"] == 4
+assert W.pick_intake(issues, [], tried={3: 100, 4: 200})["number"] == 5
+assert W.pick_intake(issues, [], tried={3: 100, 4: 200, 5: 300})["number"] == 3
+# idle alarm: needs-triage older than 60 min with no intake window; not before
+import time as _t
+NOW = __import__('calendar').timegm(_t.strptime("2026-11-06T12:00:00", "%Y-%m-%dT%H:%M:%S"))
+def at(mins): return _t.strftime("%Y-%m-%dT%H:%M:%S", _t.gmtime(NOW - mins * 60))
+def Z(n, mins): return {**I(n, ["needs-triage"], at(mins))}
+import calendar
+def lst(m): return [i["number"] for i in W.stale_triage(m, [], NOW)]
+assert lst([Z(7, 61)]) == [7]
+assert lst([Z(7, 59)]) == []
+assert W.stale_triage([Z(7, 120)], [{"name": "intake-7", "state": "live", "status": "working"}], NOW) == []
+assert W.stale_triage([I(7, ["ready-for-agent"], at(500))], [], NOW) == []
+print("test_intake ok")
