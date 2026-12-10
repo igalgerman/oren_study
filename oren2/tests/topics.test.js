@@ -26,9 +26,12 @@ const L = require('./lib'); const { chromium } = require('playwright'); const sl
   for (const g of multi) { await p.evaluate(([id]) => { const T = window.TAL; T.S().tl = {}; T.S().set.hide[id] = 1; }, [g.reach[0]]);
     const t = await topics(g.id); ok(`switched-off topic never offered, ${g.id}`, !t.includes(g.reach[0]) && t.length === 3, t.join());
     await p.evaluate(([id]) => { delete window.TAL.S().set.hide[id]; }, [g.reach[0]]); }
+  // every page of "עוֹד" together covers every reachable topic (nothing becomes unreachable), each page has at most 3
+  for (const g of multi) { const pg = await p.evaluate(gid => { const T = window.TAL, gr = T.GROUPS.find(x => x.id === gid); T.S().tl = {}; const out = []; for (let i = 0; i < 4; i++) { const t = T.topicsFor(gr, i); out.push(t.map(b => b.id)); } return out; }, g.id);
+    ok(`the "more" pages cover all topics of ${g.id}, at most 3 each`, pg.every(x => x.length <= 3) && g.reach.every(id => pg.some(x => x.includes(id))), JSON.stringify(pg)); }
   // on screen: a subject with many topics shows 3 big pictures
   if (multi.length) { const g = multi[0]; await p.evaluate(gid => { window.TAL.S().tl = {}; window.TAL.otherDay(window.TAL.GROUPS.find(x => x.id === gid)); }, g.id); await sleep(300);
-    const n = await p.locator('#sTal .dall .dcard').count(); ok('the subject screen shows 3 big pictures, not a long list', n === 3, String(n)); }
+    const n = await p.locator('#sTal .dall .dcard').count(); ok('the subject screen shows 3 big pictures and one "more" tile, not a long list', n === 4 && await p.locator('#sTal [data-act^="o:more:"]').count() === 1, String(n)); }
   ok('no page errors', errs.length === 0, errs.join(';'));
   res.forEach(r => console.log(r)); const f = res.filter(r => r.startsWith('FAIL')).length; console.log(`RESULT topics ${res.length - f} ${f}`); await b.close(); process.exit(f ? 1 : 0);
 })();

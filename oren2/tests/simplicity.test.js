@@ -58,7 +58,7 @@ const { chromium } = require('playwright');
   r = await p.evaluate(async () => { const T = window.TAL, sl = ms => new Promise(x => setTimeout(x, ms)); const title = () => (document.querySelector('#sTal .whead h1') || {}).textContent;
     const cards = () => [...document.querySelectorAll('#sTal .dall .dcard')]; T.otherDay(); const n = cards().length; const reach = new Set();
     for (let i = 0; i < n; i++) { T.otherDay(); await sl(30); const t0 = title(); cards()[i].click(); await sl(80);
-      if (title() !== t0 && document.querySelector('#sTal .dall')) { const m = cards().length; for (let j = 0; j < m; j++) { T.otherDay(); await sl(30); cards()[i].click(); await sl(80); cards()[j].click(); await sl(80); reach.add((T.S().daily || {}).ch); } }
+      if (title() !== t0 && document.querySelector('#sTal .dall')) { /* #3179 a subject shows 3 topics and an "עוֹד" tile for the next 3: walk every page */ for (let pg = 0; pg < 4; pg++) { const m = cards().length; for (let j = 0; j < m; j++) { T.otherDay(); await sl(30); cards()[i].click(); await sl(80); for (let q = 0; q < pg; q++) { document.querySelector('#sTal [data-act^="o:more:"]').click(); await sl(60); } const c = cards()[j]; if (!c || /^o:more:/.test(c.dataset.act)) continue; c.click(); await sl(80); reach.add((T.S().daily || {}).ch); } T.otherDay(); await sl(30); cards()[i].click(); await sl(80); for (let q = 0; q <= pg; q++) { const mo = document.querySelector('#sTal [data-act^="o:more:"]'); if (!mo) break; mo.click(); await sl(60); } } }
       else reach.add((T.S().daily || {}).ch); }
     const need = T.BUILD.filter(b => T.dailyPool().some(a => T.ACT[a].b.id === b.id)).map(b => b.id);
     const have = id => reach.has('b:' + id) || [...reach].some(c => /^[a-z]/.test(c) && !/^b:|^math$|^tog$/.test(c) && T.GROUPS.find(g => g.id === c && g.ids.includes(id)));
@@ -74,7 +74,7 @@ const { chromium } = require('playwright');
   ok('#1002 something else -> math: the world screen shows a kingdom button that opens the kingdom (hero inside)', r.math && r.path > 0 && r.world && r.vis && r.king && r.hero, JSON.stringify(r));
   await p.evaluate(() => { const T = window.TAL; delete T.S().daily; T.otherDay(); }); await L.sleep(100);
   await p.evaluate(() => { const c = [...document.querySelectorAll('#sTal .dall .dcard')].find(x => x.textContent.includes('חוֹקְרִים')); if (c) c.click(); }); await L.sleep(200);
-  r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
+  r = await p.evaluate(() => { const T = window.TAL; const g = T.GROUPS.find(x => x.id === 'explore'); return { names: [...document.querySelectorAll('#sTal .dall .dcard:not([data-act^="o:more:"]) b')].map(x => x.textContent), ids: g.ids.map(id => (T.BUILD.find(b => b.id === id) || {}).name) }; });
   ok('P1.2 a door drills down to its buildings', r.names.length >= 2 && r.names.every(n => r.ids.includes(n)), JSON.stringify(r));
   await p.evaluate(() => { const c = document.querySelector('#sTal .dall .dcard'); if (c) c.click(); }); await L.sleep(200);
   r = await p.evaluate(() => String((window.TAL.S().daily || {}).ch));
