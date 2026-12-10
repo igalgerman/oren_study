@@ -10,12 +10,17 @@ H = 3600
 hist = [{"at": NOW - 24 * H + i * H, "week": 40 + i * 0.5, "busy": 2} for i in range(25)]   # +12 pts in 24 h, 2 busy for 24 h
 sess = [{"ts": NOW - H, "event": "Stop", "session": "a", "role": "orchestrator", "tokens": 300, "context": 50, "origin": "local"},
         {"ts": NOW - H, "event": "Stop", "session": "b", "role": "#7", "tokens": 700, "context": 80, "origin": "cloud"},
-        {"ts": NOW - H, "event": "SessionStart", "session": "a", "role": "orchestrator", "tokens": 0, "context": 20000, "origin": "local"},
-        {"ts": NOW - H, "event": "SessionStart", "session": "b", "role": "#7", "tokens": 0, "context": 10000, "origin": "cloud"}]
+        # #3331: the start-up prompt is the FIRST assistant turn of a session (first_ctx on its records); a SessionStart `context` is the old transcript of a
+        # resumed or compacted session (314k-367k) or 0 for a new one (the old 'unknown'), so it is never counted
+        {"ts": NOW - H, "event": "SessionStart", "session": "a", "role": "orchestrator", "tokens": 0, "context": 320000, "origin": "local", "source": "resume"},
+        {"ts": NOW - H, "event": "SessionStart", "session": "b", "role": "#7", "tokens": 0, "context": 0, "origin": "cloud", "source": "startup"}]
+sess[0]["first_ctx"] = 20000; sess[1]["first_ctx"] = 10000      # the two Stop lines carry the first-turn size; a session with several lines counts once
 m = U.measures(hist, sess, NOW)
 assert m["week_pts"] == 12 and m["pts_per_busy_h"] == 0.25 and m["control_share"] == 30.0 and m["prompt_size"] == 15000 and m["local_per_pt"] == 25.0, m
 l = U.line(m, NOW)
-assert "12.0/14" in l and "0.25" in l and "30%" in l and "15k" in l and "unknown" not in l, l
+assert "12.0/14" in l and "0.25" in l and "30%" in l and "start-up prompt 15k" in l and "unknown" not in l and "first turn" in l, l
+assert U.measures(hist, sess + [dict(sess[0], ts=NOW - 60)], NOW)["prompt_size"] == 15000      # a second line of the same session does not count twice
+assert U.measures(hist, sess[2:], NOW)["prompt_size"] is None      # SessionStart `context` alone (resume 320k / new 0) is never a reading
 
 # #1338: the inspector's own share of the recorded tokens is in the line (target <= 10%); unknown without records, never 0
 assert m["inspector_share"] == 0.0 and "inspector 0%" in l, (m, l)
@@ -28,8 +33,24 @@ assert "## EVENTS (#1338)" in doc and "no event = no check round" in doc and "ow
 
 # missing sources: unknown, never zero
 m0 = U.measures([], [], NOW); l0 = U.line(m0, NOW)
-assert all(v is None for k, v in m0.items() if k != "window") and l0.count("unknown") == 5 and " 0" not in l0.replace("0:00", ""), l0
+assert all(v is None for k, v in m0.items() if k not in ("window", "sessions", "prompt_n")) and m0["sessions"] == 0 and l0.count("unknown") == 4 and " 0" not in l0.replace("0:00", ""), l0
+# #3331 never unknown: no reading shows the last known value with its age, or a named reason (no sessions / sessions without a first-turn record)
+assert "start-up prompt unknown" not in l0 and "no reading" in l0 and "no session" in l0, l0
+m0["prompt_last"] = (52000, NOW - 2 * 86400 - 60); l0b = U.line(m0, NOW)
+assert "start-up prompt 52k (last reading 2 days ago" in l0b and "unknown" not in l0b.split("local tokens")[0].split("start-up prompt")[1], l0b
+m0["prompt_last"] = (52000, NOW - 3 * H); assert "last reading 3 h ago" in U.line(m0, NOW)
+ms = U.measures(hist, [{"ts": NOW - H, "event": "Stop", "session": "z", "role": "inbox", "tokens": 5, "context": 9, "origin": "local"}], NOW); ls_ = U.line(ms, NOW)
+assert ms["sessions"] == 1 and ms["prompt_size"] is None and "ALARM" in ls_ and "1 session" in ls_ and "first-turn" in ls_, (ms, ls_)
 mh = U.measures(hist, [], NOW); assert mh["week_pts"] == 12 and mh["control_share"] is None and mh["prompt_size"] is None and mh["local_per_pt"] is None
+
+# the tick keeps the last reading (own file) and reuses it with its age on a day without one
+import usage_monitor as M_
+rr = Path(tempfile.mkdtemp(prefix="runs-keep-")); U.RUNS = M_.RUNS = rr; (rr / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist))
+(rr / "usage_sessions.jsonl").write_text("".join(json.dumps(r) + "\n" for r in sess)); out1 = []
+t_a = U.tick(out1.append, now=NOW, report=lambda i, t: 0); assert "start-up prompt 15k" in t_a and json.loads((rr / "usage_prompt_last.json").read_text())["value"] == 15000, t_a
+(rr / "usage_sessions.jsonl").write_text(""); t_b = U.tick(out1.append, now=NOW + 3 * 86400, report=lambda i, t: 0)
+assert "start-up prompt 15k (last reading 3 days ago" in t_b and "no session" in t_b and "start-up prompt unknown" not in t_b, t_b
+U.RUNS = M_.RUNS = Path(RUNS)
 
 # frozen runner: busy 0 in samples -> per busy hour unknown, the rest still reported
 fz = [{"at": h["at"], "week": h["week"], "busy": 0} for h in hist]
