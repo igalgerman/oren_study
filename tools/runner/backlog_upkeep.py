@@ -8,7 +8,7 @@ import calendar, json, re, time
 import nightly as N
 
 UPKEEP_HOUR, PER_LANE, IDLE_H, TRIAGE_MIN_H, STALE_H = 7, 2, 26, 1, 24
-PROTECTED = {"owner-order", "owner-decision", "ready-for-human", "in-progress", "core", "game"}
+PROTECTED = {"owner-order", "owner-decision", "ready-for-human", "in-progress", "core", "game", "owner-reported", "retro", "health"}
 GH = N.gh   # tests swap in a fake
 
 def _ts(iso):
@@ -20,15 +20,21 @@ def _labels(i): return {l["name"] if isinstance(l, dict) else l for l in i.get("
 def triage_list(issues, now):
     return sorted(i["number"] for i in issues if "needs-triage" in _labels(i) and now - _ts(i.get("createdAt")) > TRIAGE_MIN_H * 3600)
 
-def merged_fixes(issues, prs, now):
-    """-> [(issue, pr)]: an open, unprotected issue named by 'Fixes/Closes #n' of a PR merged more than STALE_H ago."""
+def merged_fixes(issues, prs, now, reopened=lambda n, merged_at: False):
+    """-> [(issue, pr)]: an open, unprotected issue named by 'Fixes/Closes #n' (bare, or this repo's own ref) of a PR merged more than
+    STALE_H ago. An issue reopened after the merge is skipped: the runner reopens on purpose (no CAUSES #1626, no LIVE proof #1343)."""
     open_ok = {i["number"] for i in issues if not _labels(i) & PROTECTED}
     out = {}
     for p in prs:
         if not p.get("mergedAt") or now - _ts(p["mergedAt"]) < STALE_H * 3600: continue
-        for n in re.findall(r"(?i)\b(?:fixes|closes)\s+(?:[\w./-]+)?#(\d+)", p.get("body") or ""):
-            if int(n) in open_ok: out.setdefault(int(n), p["number"])
+        for n in re.findall(r"(?i)\b(?:fixes|closes)\s+(?:" + re.escape(N.R.REPO) + r")?#(\d+)", p.get("body") or ""):
+            if int(n) in open_ok and int(n) not in out and not reopened(int(n), _ts(p["mergedAt"])): out[int(n)] = p["number"]
     return sorted(out.items())
+
+def reopened_after(n, merged_at):
+    """True when the issue has a 'reopened' event after the merge (unreadable events count as reopened: do not close)."""
+    ev = _json("api", f"repos/{N.R.REPO}/issues/{n}/events?per_page=100")
+    return ev is None or any(e.get("event") == "reopened" and _ts(e.get("created_at")) > merged_at for e in ev)
 
 def duplicates(issues):
     """-> [(newer, older)] for an exact (case/space-insensitive) title match; owner-labelled issues are never closed."""
@@ -64,6 +70,7 @@ def tick(now, send, alarm, log, lanes=6, hour=UPKEEP_HOUR):
     """Watchdog step. send(who, text) -> rc. -> the summary line, or None when nothing ran. Never raises."""
     try:
         st = N.load_state()
+        if not st.get("upkeep_at"): st["upkeep_at"] = now; N.save_state(st)      # first sight: the 26 h clock starts, a hook that never runs still alarms
         if missed(now, st) and st.get("upkeep_alarm") != st.get("upkeep_at"):
             st["upkeep_alarm"] = st["upkeep_at"]; N.save_state(st)
             alarm("BACKLOG-UPKEEP-IDLE", "backlog-upkeep", f"BACKLOG UPKEEP: no run for {IDLE_H} h (watchdog.log has the reason). The orchestrator checks it. No owner step.")
@@ -74,7 +81,7 @@ def tick(now, send, alarm, log, lanes=6, hour=UPKEEP_HOUR):
         tri = triage_list(issues, now)
         if tri: send("inbox", "WATCHDOG: triage now (needs-triage > 1 h): " + " ".join(f"#{n}" for n in tri) + ". Give each a P-level, an Acceptance list and a lane.")
         ns = nd = 0
-        for n, pr in merged_fixes(issues, prs, now):
+        for n, pr in merged_fixes(issues, prs, now, reopened_after):
             if GH("issue", "close", str(n), "--comment", f"Closed by the daily backlog upkeep (#3293): PR #{pr} merged with a Fixes line for this issue, more than {STALE_H} h ago.")[0] == 0: ns += 1
         for n, old in duplicates(issues):
             if GH("issue", "close", str(n), "--comment", f"Closed by the daily backlog upkeep (#3293): duplicate of #{old} (same title).")[0] == 0: nd += 1

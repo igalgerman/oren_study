@@ -17,15 +17,28 @@ iss = [I(1, ["needs-triage"], age_h=3), I(2, ["needs-triage"], age_h=0.2), I(3, 
 assert U.triage_list(iss, NOW) == [1], U.triage_list(iss, NOW)
 
 # stale: a merged PR that says Fixes #n (>24 h ago) closes a plain open issue, never owner/game/in-progress ones
-prs = [{"number": 90, "mergedAt": iso(30), "body": "Fixes other/repo#4\nCloses #5, fixes #6 and Fixes #7"},
-       {"number": 91, "mergedAt": iso(2), "body": "Fixes #8"}]
-iss = [I(4), I(5, ["owner-order"]), I(6, ["core"]), I(7, ["ready-for-human"]), I(8)]
-got = U.merged_fixes(iss, prs, NOW)
-assert got == [(4, 90)], got
+REPO = N.R.REPO
+prs = [{"number": 90, "mergedAt": iso(30), "body": f"Fixes {REPO}#4\nCloses #5, fixes #6 and Fixes #7 and Fixes #9"},
+       {"number": 91, "mergedAt": iso(2), "body": "Fixes #8"},
+       {"number": 92, "mergedAt": iso(30), "body": "Fixes other/repo#14 and Closes #15 and Fixes #16"}]
+iss = [I(4), I(5, ["owner-order"]), I(6, ["core"]), I(7, ["ready-for-human"]), I(8), I(9, ["owner-reported"]), I(14), I(15), I(16)]
+got = U.merged_fixes(iss, prs, NOW, reopened=lambda n, at: n == 16)
+assert got == [(4, 90), (15, 92)], got           # own-repo ref ok; other/repo#14 is NOT local #14; #9 owner-reported and #16 reopened are kept open
 
 # duplicates: the same normalized title, the newer one closes (never owner-labelled)
 iss = [I(10, title="Fix  the Login", age_h=9), I(11, title="fix the login", age_h=2), I(12, ["owner-order"], title="fix the login", age_h=1), I(13, title="other")]
 assert U.duplicates(iss) == [(11, 10)], U.duplicates(iss)
+
+# recurring trackers (retro / health) share titles and are never closed as duplicates
+assert U.duplicates([I(40, ["retro"], title="Daily retro", age_h=9), I(41, ["retro"], title="Daily retro", age_h=2)]) == []
+
+# reopened_after: a reopened event after the merge, or unreadable events, means do not close
+_j = U._json
+U._json = lambda *a: [{"event": "closed", "created_at": iso(40)}, {"event": "reopened", "created_at": iso(10)}]
+assert U.reopened_after(1, NOW - 20 * 3600) is True and U.reopened_after(1, NOW - 5 * 3600) is False
+U._json = lambda *a: None
+assert U.reopened_after(1, NOW) is True
+U._json = _j
 
 # ready shortage: below lanes * PER_LANE
 ready = [I(20, ["ready-for-agent"]), I(21, ["ready-for-agent", "blocked"]), I(22, ["ready-for-agent", "in-progress"])]
@@ -54,6 +67,7 @@ def fake_gh(*a):
         import json; return 0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in ISS])
     if list(a[:2]) == ["pr", "list"]:
         import json; return 0, json.dumps(PRS)
+    if a[0] == "api": return 0, "[]"
     if list(a[:2]) == ["issue", "close"]: closed.append(a[2]); return 0, ""
     return 0, ""
 U.GH = fake_gh
@@ -70,4 +84,10 @@ assert alarms == []
 N.save_state({"upkeep_at": NOW - 27 * 3600})
 U.tick(NOW, send, lambda *a: alarms.append(a), logs.append, lanes=6, hour=23)             # before the hour, but 26 h missed
 assert len(alarms) == 1 and alarms[0][0] == "BACKLOG-UPKEEP-IDLE", alarms
+# never ran: the first tick seeds the 26 h clock, so a hook that never gets due still alarms later
+N.save_state({}); al = []
+U.tick(NOW, send, lambda *a: al.append(a), logs.append, lanes=6, hour=23)
+assert N.load_state()["upkeep_at"] == NOW and al == []
+U.tick(NOW + 27 * 3600, send, lambda *a: al.append(a), logs.append, lanes=6, hour=30)
+assert len(al) == 1, al
 print("test_backlog_upkeep: OK")
