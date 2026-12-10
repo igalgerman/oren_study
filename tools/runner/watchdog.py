@@ -317,19 +317,60 @@ def check_lanes(ts):
     log(f"free lane + ready issue -> started {name} (rc {rc})" + (f": {tail}" if rc else ""))
     if rc: R.log_line(f"{R.now()} run-pass start {name} FAILED rc {rc}: {tail or 'no output'}")   # #1504: runner.log had no error line
 
-def pick_intake(issues, ts):
-    """Pure: the OLDEST open needs-triage / needs-info issue, unless an intake-* window is live (never two). issues: labels as names."""
-    if any((t.get("name") or "").startswith("intake") and t.get("state") == "live" for t in ts): return None
-    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"])]
-    return min(cand, key=lambda i: (i.get("createdAt") or "", i["number"])) if cand else None
+INTAKE_DONE = ("done", "idle")      # #3296: a live intake window in these states has ended its turn: it holds no slot
+INTAKE_STALE_MIN = 60               # #3296: a needs-triage issue this old with no intake window goes to the orchestrator
+INTAKE_TRIED = R.RUNS / "intake_tried.json"   # issue number -> last time its window was opened (rotation)
+INTAKE_COOLDOWN_MIN = 30            # #3296: an issue whose window was opened less than this ago is not opened again
+
+def _intake_busy(ts):
+    return any((t.get("name") or "").startswith("intake") and t.get("state") == "live" and (t.get("status") not in INTAKE_DONE or t.get("waiting")) for t in ts)   # a done window that waits for the owner's answer (QUESTION:) still holds the slot
+
+def pick_intake(issues, ts, tried=None, now=None):
+    """Pure (pass now): the needs-triage / needs-info issue whose window was opened longest ago (never-tried first, then oldest),
+    unless a working intake-* window is live (never two). A done/idle window does not block (#3296), but its own issue is
+    skipped, and so is an issue tried less than INTAKE_COOLDOWN_MIN ago (no reopen every tick). issues: labels as names."""
+    if _intake_busy(ts): return None
+    tried = tried or {}
+    now = time.time() if now is None else now
+    live = {t.get("name") for t in ts if t.get("state") == "live"}
+    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and f"intake-{i['number']}" not in live
+            and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60]
+    return min(cand, key=lambda i: (tried.get(i["number"], 0), i.get("createdAt") or "", i["number"])) if cand else None
+
+def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
+    """Pure (#3296): needs-triage issues older than min_age minutes (createdAt, UTC) with no intake-<n> window."""
+    import calendar
+    have = {t.get("name") for t in ts}
+    out = []
+    for i in issues:
+        if "needs-triage" not in i["labels"] or f"intake-{i['number']}" in have: continue
+        try: t0 = calendar.timegm(time.strptime((i.get("createdAt") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
+        except ValueError: continue
+        if now - t0 >= min_age * 60: out.append(i)
+    return out
+
+def mark_waiting(ts):
+    """Copy of ts: live done/idle intake windows get waiting = R.waiting_now(...) (their screen ends in a QUESTION: for the owner)."""
+    return [{**t, "waiting": R.waiting_now(t.get("status"), screen_text(t["name"]))}
+            if (t.get("name") or "").startswith("intake") and t.get("state") == "live" and t.get("status") in INTAKE_DONE else t for t in ts]
 
 def check_intake(ts):
     """Owner lane: open ONE `intake-<n>` window (grill-me) for the oldest issue that needs the owner; tell the orchestrator."""
-    if any((t.get("name") or "").startswith("intake") and t.get("state") == "live" for t in ts): return
+    ts = mark_waiting(ts)
+    if _intake_busy(ts): return
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,title")
     if rc: return
-    i = pick_intake([{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)], ts)
+    issues = [{**x, "labels": [l["name"] for l in x["labels"]]} for x in json.loads(out)]
+    try: tried = {int(k): v for k, v in json.loads(INTAKE_TRIED.read_text(encoding="utf-8")).items()}
+    except (OSError, ValueError): tried = {}
+    stale = stale_triage(issues, ts, time.time())
+    if stale: alarm("INTAKE-IDLE", "needs-triage", "needs-triage older than %d min with no intake window: %s" % (INTAKE_STALE_MIN, ", ".join(f"#{x['number']}" for x in stale)), info=True)
+    now = time.time()
+    i = pick_intake(issues, ts, tried, now)
     if not i: return
+    tried[i["number"]] = now
+    try: INTAKE_TRIED.parent.mkdir(parents=True, exist_ok=True); INTAKE_TRIED.write_text(json.dumps(tried), encoding="utf-8")
+    except OSError: pass
     n, name = i["number"], f"intake-{i['number']}"
     import recover
     prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then /to-tickets for what comes out of it, "
@@ -368,6 +409,7 @@ def leftovers(ts, closed, blocked, human=frozenset(), stale=frozenset(), busy=fr
         if n in passed and role in ("issue", "review") and not suffix.startswith("-resolve") and t.get("status") in ("done", "idle"):
             out.append(name); continue                                      # #164: review passed, runner only merges now
         if n in busy: continue                                              # #113: runner still deploying/closing it
+        if role == "intake" and t.get("status") in INTAKE_DONE and (not t.get("waiting") or name in old): out.append(name); continue   # #3296: a finished intake window goes at once, unless it waits for the owner's answer (until PARKED_MIN)
         if n in closed: out.append(name); continue                          # issue done: everything for it goes (#123: even if labelled blocked)
         if n in blocked:                                                    # parked: the owner may look, for PARKED_MIN
             if name in old: out.append(name)
@@ -415,7 +457,8 @@ def cleanup(ts):
         if t.get("state") == "live" and not re.match(r"^(issue|review|run|intake)-\d+", name): continue   # never touch live watchdog etc.
         mk = "VERDICT:" if name.startswith("review-") else "RESULT:"
         marker = t.get("state") == "live" and t.get("status") in ("done", "idle") and bool(R.find_marker(screen_tail(name, 40), mk))
-        rows.append({**t, "name": name, "marker": marker})
+        waiting = t.get("state") == "live" and name.startswith("intake-") and R.waiting_now(t.get("status"), screen_tail(name, 40))
+        rows.append({**t, "name": name, "marker": marker, "waiting": waiting})
     nums = {int(m.group(1)) for t in rows for m in [re.match(r"^\w+-(\d+)", t["name"])] if m}
     busy = {n for n in nums if R.FileLock(f"issue-{n}").held_by_other()}
     for name in leftovers(rows, closed, blocked, human, stale, busy, old, review_passed(nums)):
@@ -753,6 +796,7 @@ def nightly_tick():
     nightly.playlog_if_due(log)   # #641: yesterday's play events -> ~/.oren/playlog/<day>.json (private)
     nightly.worktrees_if_due(log)   # #326: helper worktrees whose branch is pushed and merged/closed
     nightly.night_report_if_due(tell, log)   # #282
+    import backlog_upkeep; backlog_upkeep.tick(time.time(), lambda who, t: R.hc('send', who, t, timeout=30)[0], alarm, log, lanes=int(R.CFG.get('remote_lanes', 6)))   # #3293: daily backlog upkeep
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
 
