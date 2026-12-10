@@ -516,16 +516,16 @@ const HOME=['ש','ד','ג','כ','ע','י','ח','ל','ך','ף'];
 const plainK=s=>String(s).replace(/[֑-ׇ]/g,'').replace(/[^א-ת ]/g,' ').replace(/\s+/g,' ').trim();
 const mixSet=(set,n,rev)=>{const out=[];let pool=[];while(out.length<n){if(!pool.length)pool=O.shuffle(set.concat(set,set));let c=pool.pop();if(rev&&rev.length&&out.length>2&&Math.random()<.25)c=pick(rev);if(c===out[out.length-1])continue;out.push(c);}return out;};
 const wordsFrom=n=>O.shuffle(WL.filter(x=>x.length<=4)).slice(0,n).join(' ').split('');
-const sentences=()=>{let out=[];try{(T.STORIES||[]).forEach(st=>(st.s||[]).forEach(l=>{if(typeof l!=='string')return;const p=plainK(l);const wc=p.split(' ').length;if(p.length>=8&&p.length<=22&&wc>=2&&wc<=4)out.push(p);}));}catch(e){}
-  if(out.length<3)out=['הכלב רץ בגן','אני אוהב ספרים','השמש עולה בבוקר'];return O.shuffle(out).slice(0,3).join(' ').split('');};
-const nameSeq=()=>{const nm=plainK('{{KID_NAME}}')||'ילד';return (nm+' '+nm+' '+nm).split('');};
+const sentences=(n=3)=>{let out=[];try{(T.STORIES||[]).forEach(st=>(st.s||[]).forEach(l=>{if(typeof l!=='string')return;const p=plainK(l);const wc=p.split(' ').length;if(p.length>=8&&p.length<=22&&wc>=2&&wc<=4)out.push(p);}));}catch(e){}
+  if(out.length<3)out=['הכלב רץ בגן','אני אוהב ספרים','השמש עולה בבוקר'];return O.shuffle(out).slice(0,n).join(' ').split('');};
+const nameSeq=(n=3)=>{const nm=plainK('{{KID_NAME}}')||'ילד';return Array(n).fill(nm).join(' ').split('');};
 const C=(t,set,extra)=>Object.assign({t,k:'blocks',set,mk:()=>mixSet(set,12,extra&&extra.rev)},extra||{});
 const COURSE=[
   {t:'הַמִּקְלֶדֶת',k:'keys',mk:()=>[' ','Enter','Backspace','כ','ח']},   /* the big keys, then the two bumps: on a Hebrew layout they are on כ and ח (the F and J keys) */
   C('ש ד ג כ',['ש','ד','ג','כ']),C('ע י ח ל',['ע','י','ח','ל'],{rev:['ש','ד','ג','כ']}),C('ך ף',['ך','ף','כ','ח','ל'],{rev:HOME}),
   C('ק ר א ט',['ק','ר','א','ט'],{rev:HOME}),C('ו ן ם פ',['ו','ן','ם','פ'],{rev:HOME}),
   C('ז ס ב ה',['ז','ס','ב','ה'],{rev:HOME}),C('נ מ צ ת ץ',['נ','מ','צ','ת','ץ'],{rev:HOME}),
-  {t:'מִלִּים',k:'words',mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',mk:nameSeq},{t:'מִשְׁפָּטִים',k:'words',mk:sentences}];
+  {t:'מִלִּים',k:'words',mk:()=>wordsFrom(5)},{t:'הַשֵּׁם שֶׁלִּי',k:'words',mk:nameSeq,mk1:()=>nameSeq(1)},{t:'מִשְׁפָּטִים',k:'words',mk:sentences,mk1:()=>sentences(1)}];
 const learnedAt=n=>{const s=new Set();COURSE.slice(0,n+1).forEach(L=>(L.set||[]).forEach(c=>s.add(c)));if(n>=8)ROWS.flat().forEach(c=>s.add(c));return [...s];};
 const tySt=()=>{const ty=T.S().typ;if(!ty.c||typeof ty.c!=='object')ty.c={};if(!ty.days||typeof ty.days!=='object')ty.days={};return ty;};
 const curLevel=()=>{const c=tySt().c;const n=COURSE.findIndex((_,k)=>(c[k]|0)<2);return n<0?COURSE.length-1:n;};   /* level-up after 2+ stars */
@@ -567,7 +567,10 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
 const SHOP_PARTS=['#e4572e','#f28c28','#e9b949','#4fae4f','#3a8fc4','#b065c9'],SHOP_AGAIN='נְנַסֶּה עוֹד פַּעַם, לְאַט וּבְדִיּוּק!',SHOP_WIN='תִּקַּנְתָּ אֶת הָעֲפִיפוֹן!';
 const SHOP_PATHS=['M100 10 L100 100 L30 100 Z','M100 10 L170 100 L100 100 Z','M30 100 L100 100 L100 150 Z','M100 100 L170 100 L100 150 Z','M100 150 C80 170 120 180 100 200 L106 200 C124 180 84 170 106 150 Z','M92 188 L72 180 L72 200 Z M108 188 L128 180 L128 200 Z'];
 const shopSvg=f=>`<svg class="wkite" viewBox="0 0 200 210" aria-hidden="true">${SHOP_PATHS.map((d,k)=>`<path class="wpart${k<f?' fixed':''}" d="${d}" fill="${SHOP_PARTS[k]}"/>`).join('')}</svg>`;
-function shopLevel(){const n=curLevel(),L=COURSE[n];return {n,seq:L.mk().slice(0,L.k==='words'?12:8)};}
+/* #3198 a words step gives whole words only: the name or one sentence (mk1), else whole words up to 12 letters; never a word cut in the middle */
+const wholeWords=(seq,max)=>{if(seq.length<=max)return seq;const cut=seq.slice(0,max+1).lastIndexOf(' ');return cut>0?seq.slice(0,cut):seq.slice(0,max);};
+function shopSeq(L){return L.k!=='words'?L.mk().slice(0,8):L.mk1?L.mk1():wholeWords(L.mk(),12);}
+function shopLevel(n){n=n==null?curLevel():n;return {n,seq:shopSeq(COURSE[n])};}
 function workshop(back){const {n,seq}=shopLevel(),L=COURSE[n],allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,done=0;
   O.setScreen('sTal','city',()=>{T.setKey(null);back();});T.hudT('סַדְנַת הַתִּקּוּנִים');const s=$('#sTal');s.innerHTML='';
   const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
@@ -611,7 +614,7 @@ building({id:'type',needsKeys:true,name:'מִגְדַּל הַמִּקְלֶדֶ
   {id:'type-lessons',name:'לוֹמְדִים לְהַקְלִיד',icon:()=>X.keys,run:lessonsMenu,offPath:leftTwice},
   {id:'type-workshop',name:'סַדְנַת הַתִּקּוּנִים',icon:()=>X.keys,run:workshop},
   {id:'type-rain',name:'גֶּשֶׁם אוֹתִיּוֹת',icon:()=>X.cloud,run:rainGame}]});
-T.TYPE={CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
+T.TYPE={shopLevel,CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
 })();
 
 /* ===== MUSIC: notes, durations, ear, rhythm, piano ===== */

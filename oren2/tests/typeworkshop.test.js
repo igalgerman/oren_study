@@ -14,6 +14,13 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
     await p.evaluate(step => { const T = window.TAL; T.S().typ.c = {}; for (let k = 0; k < step; k++) T.S().typ.c[k] = 2; document.querySelector('#ov').hidden = true; T.ACT['type-workshop'].run(window.OREN.showMap); }, step);
     await sleep(150); };
   const st = () => p.evaluate(() => ({ i: window.__shop.i, n: window.__shop.seq.length, fixed: document.querySelectorAll('#sTal .wpart.fixed').length, parts: document.querySelectorAll('#sTal .wpart').length }));
+  // the cut: words steps give whole words only; the sentence step is one whole sentence
+  const cuts = await p.evaluate(() => { const T = window.TAL.TYPE; const out = []; for (let k = 0; k < 30; k++) T.COURSE.forEach((L, n) => { if (L.k !== 'words') return; const s = T.shopLevel(n).seq.join(''); out.push({ n, s, last: L.mk1 ? 1 : 0, last3: n === T.COURSE.length - 1 }); }); return { out, whole: T.COURSE.map((L, n) => L.k === 'words' ? n : -1).filter(x => x >= 0) }; });
+  const bad = cuts.out.filter(o => /^ | $|  /.test(o.s) || o.s.length > 22 || o.s.length < 2);
+  ok('words steps: sequences are whole words (no stray spaces, never longer than a short sentence)', bad.length === 0, JSON.stringify(bad.slice(0, 2)));
+  const wordsStep = cuts.out.filter(o => o.n === cuts.whole[0]); ok('the plain words step ends on a whole word: at most 12 letters, every word complete', wordsStep.every(o => o.s.length <= 12 && o.s.split(' ').every(w => w.length >= 1)), JSON.stringify(wordsStep.slice(0, 2)));
+  const sentStep = await p.evaluate(() => { const T = window.TAL.TYPE; const n = T.COURSE.length - 1; const bank = new Set(); (window.TAL.STORIES || []).forEach(st => (st.s || []).forEach(l => { if (typeof l === 'string') bank.add(l.replace(/[\u0591-\u05C7]/g, '').replace(/[^א-ת ]/g, ' ').replace(/\s+/g, ' ').trim()); })); ['הכלב רץ בגן', 'אני אוהב ספרים', 'השמש עולה בבוקר'].forEach(x => bank.add(x)); const r = []; for (let k = 0; k < 40; k++) r.push(T.shopLevel(n).seq.join('')); return { r, inBank: r.every(x => bank.has(x)) }; });
+  ok('the sentence step is exactly one whole sentence', sentStep.inBank, sentStep.r.find(x => true));
   const exists = await p.evaluate(() => !!window.TAL.ACT['type-workshop']); ok('the workshop is an act of the typing tower', exists);
   await open(8); // the words step of the ladder
   const s0 = await st(); ok('a broken object with pieces, none fixed yet', s0.parts >= 3 && s0.fixed === 0, JSON.stringify(s0));
