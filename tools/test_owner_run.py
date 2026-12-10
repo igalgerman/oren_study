@@ -72,6 +72,11 @@ bad = R.problems([dict(reg[0], secret=True)] + reg[1:], sd); assert any("secret 
 bad = R.problems([dict(reg[0], status="maybe")] + reg[1:], sd); assert any("status" in b for b in bad), bad
 bad = R.problems([dict(reg[0], file="nope.py")] + reg[1:], sd); assert any("does not exist" in b for b in bad), bad
 assert R.problems(reg, sd) == []
+# #875: a retired script is registered but never pending: not checked, not run, no 2 h alarm
+rt = [dict(e, id="r1", file=e["file"], status="retired") for e in reg[:1]]
+assert R.problems(rt + reg[1:], sd) == [] and not [e for e in R.effective(rt, set(), None) if e["status"] == "pending"]
+assert R.stale_pending(rt, set(), R.epoch(rt[0]["added"]) + 10 ** 7) == [], "a retired script raises no alarm"
+assert {e["id"]: e["status"] for e in R.load_registry()}["3303"] == "retired", "the script of #3303 is retired (#875)"
 
 # the 2 h alarm: only pending (not blocked / done) older than 2 h; one call to the alarm; agent and owner-only both named
 T0 = R.epoch("2026-12-06T00:00:00Z"); reg = R.load_registry(sd / "registry.json")

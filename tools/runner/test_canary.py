@@ -305,29 +305,24 @@ assert C.desks_problems('cloud desks: inbox ok · ask ok') == []
 assert C.desks_problems('cloud desks: inbox ok · ask down') == ["cloud desks: inbox ok · ask down"]
 assert C.desks_problems(None) == ["cloud desks: no status (.runs/desks.json)"]
 
-# the question popup: the real tools/ask page, answered by the test itself (no browser, no GitHub, no owner prompt)
-assert C.popup_check() == "", C.popup_check()
+# #875: no daily question-popup check any more (the PC question page is gone): a canary state that still holds its old fields drops them
+assert not hasattr(C, "popup_check") and not hasattr(C, "POPUP_EVERY_S")
 
-# side checks: hourly, popup once a day, problems on the NEEDS-ATTENTION line, each told once until it is fixed
-calls = {"popup": 0}
-def popup():
-    calls["popup"] += 1; return calls.get("pop_err", "")
-st, said[:] = {"last_ok": T0}, []
+# side checks: hourly, problems on the NEEDS-ATTENTION line, each told once until it is fixed
+st, said[:] = {"last_ok": T0, "popup_at": 1, "popup_err": "old"}, []
 probs = C.side_tick(st, T0, say=said.append, log=lambda m: None, cache=lambda: {"rate": {"core": [100, 5000]}},
-                    desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
-assert probs == ["GitHub budget core 2% < 20%"] and calls["popup"] == 1, (probs, calls)
+                    desks=lambda: "cloud desks: inbox ok · ask ok")
+assert probs == ["GitHub budget core 2% < 20%"] and "popup_err" not in st and "popup_at" not in st, (probs, st)
 assert len(said) == 1 and "GitHub budget" in said[0]
 assert C.line(st) == "NEEDS-ATTENTION: GitHub budget core 2% < 20% · flow ok 14:00", C.line(st)
-C.side_tick(st, T0 + 30 * M, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "x", popup=popup)
+C.side_tick(st, T0 + 30 * M, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "x")
 assert st["side"] == ["GitHub budget core 2% < 20%"], "not again within the hour"
-calls["pop_err"] = "page did not answer"
 C.side_tick(st, T0 + 61 * M, say=said.append, log=lambda m: None, cache=lambda: {"rate": {"core": [100, 5000]}},
-            desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
-assert calls["popup"] == 1, "the popup test runs once a day"
+            desks=lambda: "cloud desks: inbox ok · ask ok")
 assert len(said) == 1, "an unchanged problem is not told again"
-C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "cloud desks: inbox ok · ask ok", popup=popup)
-assert calls["popup"] == 2 and st["side"] == ["question popup: page did not answer"] and len(said) == 2, (st, said)
-assert C.line(st) == "NEEDS-ATTENTION: question popup: page did not answer · flow ok 14:00"
+C.side_tick(st, T0 + 25 * 3600, say=said.append, log=lambda m: None, cache=lambda: {}, desks=lambda: "cloud desks: inbox ok · ask down")
+assert st["side"] == ["cloud desks: inbox ok · ask down"] and len(said) == 2, (st, said)
+assert C.line(st) == "NEEDS-ATTENTION: cloud desks: inbox ok · ask down · flow ok 14:00"
 
 # #989: a reopened canary with no 'Runner: started' yet has the old run's RESULT line in its comments; that old merged PR is not this run's
 import remote as _R

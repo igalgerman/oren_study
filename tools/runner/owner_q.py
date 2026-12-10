@@ -671,7 +671,7 @@ def _flush_one(gh=None):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s)
 
 def answered_elsewhere(key):
-    """#902: True when an answer to this key exists in another channel (page, console, chat) whose GitHub record is not there."""
+    """#902: True when an answer to this key exists in another channel (console, chat) whose GitHub record is not there."""
     try: st = json.loads((R.RUNS / "qwin.json").read_text(encoding="utf-8"))
     except Exception: st = {}
     try: chat = json.loads(CHAT_STATE.read_text(encoding="utf-8"))

@@ -4497,7 +4497,7 @@ def ask_owner(n, pr, question, flag):
     try:                                                  # #220: into the questions issue -> a question window asks the owner
         import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question)
     except Exception: pass
-    tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - ask the owner in Hebrew (tools/ask), post his answer on the issue")
+    tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
 
 def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
