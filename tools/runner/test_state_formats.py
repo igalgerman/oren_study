@@ -153,6 +153,7 @@ STATE_FILES = {
     "mission.json": call("mission", "load_state"),
     "goals.json": call("goal", "load_state"),
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
+    "mergegap_prs.json": lambda: m("journal_events").prs_lines(RUNS, NOW),      # #3448
     "red_stale.json": lambda: m("red_stale")._load(RUNS / "red_stale.json"),
     "live_check.json": lambda: m("live_check")._load(RUNS / "live_check.json"),
     "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
@@ -301,7 +302,7 @@ GAP = {}         # #2566: every state file has a reader call; a new file with no
 GAP_MAX = 0
 
 _other("another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
-       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
+       "cases.json conclusions.json trial_conclusions.json trials.json state.json privacy_cleanup_plan.json vapid_backup.json owner_run_state.json owner_run_alarm.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
 
 NAME_RE = re.compile(r"""["']([A-Za-z0-9_\-.]+\.(?:json|jsonl|lock|beat|blocked))["']""")
 

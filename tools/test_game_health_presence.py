@@ -55,6 +55,12 @@ def test_main_missing_day_files_are_unknown_not_logging_broken(monkeypatch=None)
         with contextlib.redirect_stdout(buf): rc = GP.main([])
         assert rc == 0 and "P1 n" in buf.getvalue() and "logging_broken" not in buf.getvalue()
 
+def test_zoomed_out_pc_session_is_real():  # #3387
+    t = NOW
+    ss = {"sid": "z", "i": 1, "t": t, "k": "ss", "os": "Windows", "plat": "Win32", "dpr": 0.5, "scw": 1280, "sch": 720, "vw": 2400, "vh": 1300}
+    r = GP.presence([ss, {"sid": "z", "i": 2, "t": t + 5000, "k": "scr", "s": "sHome"}], NOW)
+    assert r["c"] == "g" and r["last_real_day"] == "2026-12-09" and r["probes_arriving"] is False, r
+
 if __name__ == "__main__":
     n = 0
     for k, f in sorted(globals().items()):

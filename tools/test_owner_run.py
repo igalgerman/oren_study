@@ -89,6 +89,18 @@ try: txt = R.alarm_tick(alarm, registry=sd / "registry.json", backup_root=t / "b
 finally: _t.time = real
 assert len(sent) == 1 and sent[0][0] == "OWNER-RUN-PENDING" and "script_gate.py" in txt and "owner-only: secret" in txt, (sent, txt)
 assert R.alarm_tick(alarm, now=T0 + 60, registry=sd / "registry.json", backup_root=t / "bak") == "" and len(sent) == 1
+# #3374: told once per change of state: the same pending set is not told again (the watchdog calls this every pass), a changed set is, and a cleared set re-arms it
+def tick_at(now, reg=None):
+    real = _t.time; _t.time = lambda: now
+    try: return R.alarm_tick(alarm, registry=reg or sd / "registry.json", backup_root=t / "bak")
+    finally: _t.time = real
+assert tick_at(T0 + 7400) and len(sent) == 2                                                       # the quiet call above cleared the set: a new one is told again
+for k in range(5): assert tick_at(T0 + 7400 + k * 600) == ""
+assert len(sent) == 2, sent                                                                         # the same set: nothing more
+rp2 = sd / "registry2.json"; reg2 = json.loads((sd / "registry.json").read_text(encoding="utf-8")); (reg2 if isinstance(reg2, list) else reg2["scripts"])[0]["status"] = "done"
+rp2.write_text(json.dumps(reg2), encoding="utf-8")
+tick_at(T0 + 9000, rp2); assert len(sent) == 3, sent                                              # the pending set changed: told once
+tick_at(T0 + 9600, rp2); assert len(sent) == 3, sent
 
 # REAL registry: valid, every script registered, the owner-only list of the owner (CLAUDE.md/settings edits + secrets)
 reg = R.load_registry(); assert R.problems(reg) == [], R.problems(reg)

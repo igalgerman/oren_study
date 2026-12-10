@@ -3,7 +3,7 @@
 It reads issues/PRs/cloud lanes/logs/the merge lock and reports at most 5 lines `OBSERVER: <what is wrong, #n> -> <fix, who>`
 (or 'no problems'). Python then: writes .runs/ai_observer.last, sends NEW findings to the orchestrator (the same item, first #n, not again within 6 h), and never posts to the owner questions (#899): findings go to the orchestrator only.
 The AI observer never edits, merges, labels or comments by itself.
-#289: `ai_observer_where = "cloud"` (default): the check runs as an hourly CLOUD scheduled task (docs/agents/cloud-tasks.md, the
+#289: `ai_observer_where = "cloud"` (default): the check runs as a CLOUD scheduled task every 3 h (docs/agents/cloud-tasks.md, the
 subscription, no claude on the PC). It posts its lines as a comment on the open issue labelled `ai-observer` ('AI observer (cloud)');
 the watchdog only relays the newest comment (REST `gh api .../comments?since=`) when unseen, through the same path (.last file, 6 h repeat filter, orchestrator, #193).
 Silent for SILENT_H h -> one note to the orchestrator.
@@ -192,7 +192,7 @@ def relay(tell, log, now, gh=None, api=None):
     st = load_state()
     if last and (last.get("created_at") or "") > st.get("cloud_seen", ""):
         st["cloud_seen"] = last["created_at"]; save_state(st)
-        found = report(True, last.get("body"), tell, log, now, head="AI OBSERVER (hourly cloud task, read-only):")
+        found = report(True, last.get("body"), tell, log, now, head="AI OBSERVER (cloud task every 3 h, read-only):")
         st = load_state()
     newest = max(_epoch(last.get("created_at")) if last else 0, _epoch(st.get("cloud_seen")))
     st.setdefault("relay_since", now)                               # the first relay is no 'silent' alarm

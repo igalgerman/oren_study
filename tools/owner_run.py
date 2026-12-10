@@ -212,10 +212,18 @@ def alarm_text(stale):
     return t
 
 def alarm_tick(alarm, now=None, registry=None, backup_root=None):
-    """Watchdog hook: ONE alarm (alerts.py repeats it only every alert_repeat_minutes) while a script is pending over 2 h. -> the text or ''."""
+    """Watchdog hook: ONE alarm per change of state (#3374): told when the set of scripts pending over 2 h changes (and the first time), never repeated while it stays
+    the same; an empty set re-arms it. The told set is kept in owner_run_alarm.json next to the backups. -> the text when told, else ''."""
     try: reg = load_registry(registry); hd = home_dir(backup_root=backup_root); done = read_state(hd); refused = read_refused(hd)
     except (OSError, ValueError, KeyError): return ""
     st = stale_pending(reg, done, now or time.time(), refused=refused)
+    key = ",".join(sorted(str(e["id"]) for e in st))
+    sp = Path(hd) / "owner_run_alarm.json"
+    try: told = json.loads(sp.read_text(encoding="utf-8")).get("told", "")
+    except (OSError, ValueError, AttributeError): told = ""
+    if key == told: return ""
+    try: Path(hd).mkdir(parents=True, exist_ok=True); sp.write_text(json.dumps({"told": key}), encoding="utf-8")
+    except OSError: pass
     if not st: return ""
     text = alarm_text(st); alarm("OWNER-RUN-PENDING", "owner_run", text); return text
 

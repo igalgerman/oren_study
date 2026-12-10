@@ -84,7 +84,7 @@ cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
 ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
-ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
+ai_observer_where = "cloud"     # #289: "cloud" = a cloud scheduled task (every ai_observer_period_h) posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
@@ -108,9 +108,11 @@ handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
 handoff_context_tokens_role = { orchestrator = 60000, inspector = 70000, executor = 70000, inbox = 90000 }   # #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_screen_max_min = 10     # #3350: "screen changed lately" holds a refresh at most this long after the session went over its limit
+handoff_bytes_per_token = 4     # #3350: fallback when the context cannot be read: transcript file size / this = the estimated tokens (the alarm line names "transcript size")
+handoff_blind_h = 6             # #3350: fallback when there is no transcript at all: this many hours since the last refresh = counts as over the limit
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
-handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
 handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)

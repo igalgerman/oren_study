@@ -39,7 +39,8 @@ MORE EVENTS (#2895, every one through `note`, never raises, neutral text only: i
 
 Nothing is ever filled in backwards: an unknown stays unknown until a real reading replaces it. Privacy (#786): ids, counts and a short reason only; the journal writer refuses
 anything that looks like a prompt, credential or personal data, and a refused reason is stored as `withheld`.
-  python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)"""
+  python3 tools/runner/journal_events.py workers|lanes|incidents   (prints the view as JSON, read only)
+  python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
 import json, os, sys, time, uuid
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -401,11 +402,34 @@ def incidents_view(runs, now=None):
         return {"open": out}
     except Exception: return {"open": []}
 
+# ---------------------------------------------------------------- #3448: the approved PRs that are not merged (what the merge-gap tick saved)
+PRS_STALE_S = 900                # a snapshot older than this is "unknown", never an empty list
+
+def _clock(t):
+    import israel_time; return israel_time.fmt(t)
+
+def _wait(s):
+    m = int(max(0, s) // 60)
+    return f"{m // 60}h{m % 60:02d}" if m >= 60 else f"{m}min"
+
+def prs_lines(runs=None, now=None):
+    """The lines `prs` prints; reads ONLY .runs/mergegap_prs.json (written by mergegap.tick every 5 min), no GitHub call."""
+    now = time.time() if now is None else now
+    try: d = json.loads((_runs(runs) / "mergegap_prs.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = None
+    at = _num(d.get("at")) if isinstance(d, dict) else None
+    if at is None or not isinstance(d.get("rows"), list): return ["unknown (the merge-gap tick has saved nothing yet)"]
+    if now - at > PRS_STALE_S: return [f"unknown since {_clock(at)} (the merge-gap tick saved nothing newer)"]
+    rows = [r for r in d["rows"] if isinstance(r, dict)]
+    if not rows: return [f"no approved PR is open (as of {_clock(at)})"]
+    return [f"PR #{r.get('pr')} | issue #{r.get('n')} | waits {_wait(now - (_num(r.get('since')) or now))} | {r.get('reason')} | acts: {r.get('who')}" for r in rows]
+
 def main(argv=None):
     a = (argv if argv is not None else sys.argv[1:])
     if a[:1] == ["workers"]: print(json.dumps(workers_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["lanes"]: print(json.dumps(lanes_view(None), ensure_ascii=False)); return 0
     if a[:1] == ["incidents"]: print(json.dumps(incidents_view(None), ensure_ascii=False)); return 0
-    print("usage: journal_events.py workers|lanes|incidents", file=sys.stderr); return 2
+    if a[:1] == ["prs"]: print("\n".join(prs_lines(None))); return 0
+    print("usage: journal_events.py workers|lanes|incidents|prs", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main())

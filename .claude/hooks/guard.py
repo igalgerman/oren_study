@@ -111,10 +111,23 @@ def _owner_order():
 def _mark(session):
     return MARKS / re.sub(r"[^A-Za-z0-9_.-]", "_", str(session or "none"))
 
+AUTO_HEAD = re.compile(r"^(?:[A-Z][A-Z0-9 #:()_/-]{5,}|[\[<])")   # an automatic message: an alarm or report head (REPORT #n:), a `[for X] ...` alarm, a `<task-notification>` block; not typed by the owner here
+
+def record_ask(d):
+    """#3310 an owner message typed into the inspector session is recorded in the ask ledger by code (Slack messages are recorded by the bridge). Never blocks, never raises."""
+    try:
+        p = d.get("prompt") or ""
+        if not p.strip() or AUTO_HEAD.match(p.strip()) or "SLACK-OWNER-TEXT" in p[:200]: return
+        sys.path.insert(0, str(Path(__file__).resolve().parent)); import ask_gate
+        if ask_gate.role_of(d) != "inspector": return
+        sys.path.insert(0, str(ask_gate.RUNNER)); import ask_ledger; ask_ledger.add(p)
+    except Exception: pass
+
 def lane_a(d):
     """None = not a lane A event. Otherwise the reason to block ('' = allowed). A UserPromptSubmit with the mark sets the session mark."""
     ev, session = d.get("hook_event_name") or "", d.get("session_id") or ""
     if ev == "UserPromptSubmit":
+        record_ask(d)
         try: oo = _owner_order()
         except Exception: return None
         if oo.is_lane_a_task(d.get("prompt") or ""):
