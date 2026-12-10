@@ -198,6 +198,7 @@ STATE_FILES = {
     "alerts.json": call("alerts", "load"),
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
     "asks.json": call("ask_registry", "load", RUNS),
+    "owner_requests.json": call("owner_ledger", "tick", lambda *a: 0, RUNS, NOW),
     "dot_tasks.json": call("dot_reminder", "load", RUNS),
     "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "intake_trace.json": lambda: m("intake_trace").due({"open": [{"number": 5, "labels": []}, {"number": 6, "labels": []}]}, m("intake_trace").load(RUNS), {}, NOW),
