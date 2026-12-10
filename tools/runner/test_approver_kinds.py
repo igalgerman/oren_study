@@ -77,7 +77,7 @@ for pt in (patch("+    shutil.rmtree(d)"), patch("+    os.remove(f)"), patch("+ 
     assert "owner scripts" in owner(OS, pt), pt
     assert A.relaxed_kinds(F(OS), {OS: pt}) == {}, pt
 for st in ("removed", "renamed"): assert A.needs_owner([{"path": OS, "previous": "tools/owner_scripts/a.py" if st == "renamed" else "", "status": st}], (), {OS: sc}), st
-assert A.needs_owner(F("tools/owner_scripts/3000_playlog_reset.py"), (), {"tools/owner_scripts/3000_playlog_reset.py": sc}), "keyword name stays owner"
+assert A.needs_owner(F("tools/owner_scripts/3000_billing_reset.py"), (), {"tools/owner_scripts/3000_billing_reset.py": sc}), "keyword name stays owner"
 assert A.needs_owner(F(OS), [{"name": "keep-owner"}], {OS: sc}) == "labelled keep-owner"
 # scripts' gate is not part of kind 3: script_gate.py and the approval rules stay as they were
 assert A.relaxed_kinds(F("tools/runner/script_gate.py"), {"tools/runner/script_gate.py": sc}) == {}
@@ -114,12 +114,13 @@ for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    bypa
 for st in ("removed",): stays_owner("tools/runner/some_tool.py", None, "deletes a file", st)
 # a money-named file (keyword path) next to a moved kind, and a money-named owner script / send file: the owner
 for other in ("tools/runner/api_credit.py", "tools/runner/billing.py", "tools/runner/d1_budget.json", "tools/runner/paid_limits.py"):
-    stays_owner(other, neutral, "secrets, money")
+    stays_owner(other, neutral, "secrets or money")
 for named in ("tools/owner_scripts/3000_billing_fix.py", "tools/owner_scripts/3001_api_credit.py", "tools/owner_scripts/3002_paid_limit.py"):
-    assert "secrets, money" in owner(named, sc), named
+    assert "secrets or money" in owner(named, sc), named
     assert A.approver_first(F(named), (), {named: sc}) == ""
-# the kid's privacy: a privacy-named file next to a moved kind
-stays_owner("tools/playlog.py", neutral, "secrets, money")
+# #3290: the kid's privacy is no owner reason any more: a privacy-named file next to a moved kind is not owner-only
+fl, pt = mixed("tools/playlog.py", neutral, "modified")
+assert A.needs_owner(fl, (), pt) == "", A.needs_owner(fl, (), pt)
 # several kinds in one PR: the approver gets every kind's rule, not only the first
 two = [{"path": SL, "status": "modified"}, {"path": OS, "status": "modified"}]
 assert A.approver_kinds(two, (), {SL: fix, OS: sc}) == ["slack-notify", "owner-scripts"] and A.approver_first(two, (), {SL: fix, OS: sc}) == "slack-notify"

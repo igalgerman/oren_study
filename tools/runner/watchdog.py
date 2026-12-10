@@ -202,11 +202,11 @@ def check_windows(ts):
 
 PASS_BACKOFF_S = 300   # #284: the same ready issues as the last start -> no new pass for 5 min (the pass started nothing for them)
 
-def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S):
+def pass_decision(pass_held, key, last, now, backoff=PASS_BACKOFF_S, freed=False):
     """Pure (#284): (start?, why). pass_held: a runner pass holds the 'pass' lock; key: the ready issue numbers;
-    last: {'ts', 'key'} of the watchdog's last start or None."""
+    last: {'ts', 'key'} of the watchdog's last start or None. #3371 freed: a lane freed after that start: the same-issues backoff never holds a start then."""
     if pass_held: return False, "a runner pass is running"
-    if last and list(last.get("key") or []) == list(key) and now - float(last.get("ts", 0)) < backoff:
+    if not freed and last and list(last.get("key") or []) == list(key) and now - float(last.get("ts", 0)) < backoff:
         return False, f"back off: same ready issues {list(key)} as the pass started {int(now - float(last['ts']))}s ago"
     return True, ""
 
@@ -299,10 +299,11 @@ def check_lanes(ts):
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(lambda n: R.pr_waits(n)))]     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
-    ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last_pass_start(), now)   # #284/#250: one pass alive at a time
-    if not ok: return
     last = last_pass_start()
-    again = bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
+    freed = bool(last and R.lane_freed_since(float(last.get("ts") or 0)))   # #3371: a lane freed after the last start: no same-key backoff (a new situation, not a repeat of a pass that started nothing)
+    ok, why = pass_decision(R.FileLock("pass").held_by_other(), key, last, now, freed=freed)   # #284/#250: one pass alive at a time
+    if not ok: return
+    again = not freed and bool(last and list(last.get("key") or []) == list(key))   # #842: same ready issues as the last start = that pass started nothing
     if again and pass_worked(last, __import__("stats").read_events(R.RUNS / "stats.jsonl")[-500:]): again = False   # #1808: unless its window was live / an issue started
     if again and not BO.due("run-pass", now): return
     if pass_failed(again, R.night_zero_held(_gov_file(), now) or R.pace_brake_held(_gov_file(), now)):   # a new ready issue resets the wait; #1491: a pass held at 0 lanes is no failure
@@ -2600,6 +2601,12 @@ def slack_bridge_tick():
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
              code_ts=code_ts(), self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
     if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
+    try:   # #3368: one alarm to the orchestrator when a `*:failed` flag repeats; cap the flags log at 1 MB
+        import slack_flags_watch as SFW
+        fa = st.setdefault("flag_alarm", {})
+        SFW.alarms(SI.FLAGS, time.time(), fa, lambda t: (log("slack flag alarm: " + t[:120]), _send_orch(t)))
+        SFW.rotate(SI.FLAGS, time.time())
+    except Exception as e: log(f"slack flags watch failed: {e}")
     try: sp.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
