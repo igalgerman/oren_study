@@ -35,7 +35,7 @@ def window(week_reset, now):
     start = pace.day_bounds(week_reset, now)[0]
     return start, "since " + time.strftime("%m-%d %H:%M", time.localtime(start))
 
-def measures(hist, sess, now, week_reset=None):
+def measures(hist, sess, now, week_reset=None, roles=None):
     """pure: usage_hist samples + usage_sessions records -> the five numbers (None = unknown) + `window` (the label of the week-points window)."""
     start, label = window(week_reset, now)
     pts = M.week_burn(hist, now, now - start)
@@ -47,10 +47,18 @@ def measures(hist, sess, now, week_reset=None):
     origin = {}
     for r in day: origin[r.get("session") or "?"] = r.get("origin") or origin.get(r.get("session") or "?", "")
     local = sum(t for s, (_, t) in by.items() if origin.get(s) == "local")
-    return {"week_pts": pts, "window": label,
+    cs, ins, note = 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None, \
+        100.0 * sum(t for r, t in by.values() if r == "inspector") / total if total else None, None
+    w = __import__("usage_roles").week(roles or {})      # #3332: the hook records miss the inspector; the per-role tokens (the ROLES line) are the better source
+    tot = sum(a["tokens"] for a in w.values())
+    if tot > 0:
+        cr = sorted(r for r in w if r in CONTROL and w[r]["tokens"] > 0)
+        cs, ins = 100.0 * sum(w[r]["tokens"] for r in cr) / tot, 100.0 * w.get("inspector", {}).get("tokens", 0) / tot
+        note = f"{len(roles['days'])}d role tokens, counted: " + ", ".join(cr or ["none"])
+    return {"week_pts": pts, "window": label, "control_note": note,
             "pts_per_busy_h": burn_per_agent_h(hist, now, now - start),
-            "control_share": 100.0 * sum(t for r, t in by.values() if r in CONTROL) / total if total else None,
-            "inspector_share": 100.0 * sum(t for r, t in by.values() if r == "inspector") / total if total else None,   # #1338: target <= 10%
+            "control_share": cs,
+            "inspector_share": ins,   # #1338: target <= 10%
             "prompt_size": sum(ctx) / len(ctx) if ctx else None,
             "local_per_pt": local / pts if pts and pts > 0 and total else None}
 
@@ -58,7 +66,7 @@ def line(m, now):
     f = lambda k, fmt: "unknown" if m.get(k) is None else fmt(m[k])
     return (f"USAGE {time.strftime('%Y-%m-%d', time.localtime(now))}: week points " + m.get("window", "last 24 h") + " " + f("week_pts", lambda v: f"{v:.1f}/{DAILY_BUDGET:g}")
             + " | per busy agent-hour " + f("pts_per_busy_h", lambda v: f"{v:.2f}")
-            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of recorded tokens incl. cloud estimate (#1285)")      # #1387/#1285
+            + " | control share " + f("control_share", lambda v: f"{v:.0f}% of " + (f"{m['control_note']}" if m.get("control_note") else "recorded tokens incl. cloud estimate (#1285)"))      # #1387/#1285
             + ("" if m.get("control_share") is None or m.get("inspector_share") is None else f" (inspector {m['inspector_share']:.0f}%)")   # #1338
             + " | start-up prompt " + f("prompt_size", lambda v: f"{v / 1000:.0f}k")
             + " | local tokens per point " + f("local_per_pt", lambda v: f"{v:.0f}")
@@ -82,7 +90,7 @@ def tick(tell=print, now=None, enabled=True, report=None):
         if now - st.get("at", 0) < DAY: return None
         try: wr = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("week_reset")
         except (OSError, ValueError, AttributeError): wr = None
-        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, wr)
+        m = measures(M.jsonl("usage_hist.jsonl", now - DAY), M.records_with_cloud(now - DAY), now, wr, __import__("usage_roles").load(RUNS))
         try:
             import wakeups; m["empty_wakeups"] = wakeups.count(now, 24, RUNS)      # #1751
         except Exception: pass
@@ -115,4 +123,4 @@ def tick(tell=print, now=None, enabled=True, report=None):
     except Exception: return None
 
 if __name__ == "__main__":
-    t = time.time(); print(line(measures(M.jsonl("usage_hist.jsonl", t - DAY), M.records_with_cloud(t - DAY), t), t))
+    t = time.time(); print(line(measures(M.jsonl("usage_hist.jsonl", t - DAY), M.records_with_cloud(t - DAY), t, roles=__import__("usage_roles").load(RUNS)), t))
