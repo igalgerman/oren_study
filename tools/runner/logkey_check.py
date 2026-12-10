@@ -112,7 +112,7 @@ def run(get=None, ask=None, state=None, now=None, gh=None, plain=None):
     if now - last >= DAY_S:
         if gh or not os.environ.get("OREN_TEST"): keep_open(g)
         if ask is None:
-            import owner_q; ask = lambda q: owner_q.post("#" + ISSUE, q)
+            import owner_q; ask = lambda q: owner_q.post("#" + ISSUE, q, why="מפתח הקריאה של יומן המשחק דורש בדיקה שרק החשבון שלו יכול לעשות", keep="secret")   # #3399
         ask(question(now))
         sp.parent.mkdir(parents=True, exist_ok=True); sp.write_text(json.dumps({"asked": now}))
     return 1, MSG

@@ -139,7 +139,8 @@ def _questions(insp, by=None):
     s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
     title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
     out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
-            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK)}
+            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK),
+            **({"why": q["why"]} if isinstance(q.get("why"), dict) and q["why"] else {})}      # #3399: why / why-you / keep / blocks, already scrubbed by modcache.qs_of
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out[:5]
 

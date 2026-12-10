@@ -4393,7 +4393,7 @@ def park_remote(n, line):
     gh("issue", "comment", str(n), "--body", "Parked (cloud): the cloud session waits for the owner (its question is above). The lane is free.\n\n"
        "Answer here on the issue (or through the question window / the orchestrator): the runner sends the answer to the same session and the issue resumes.")
     try:
-        import owner_q; owner_q.post(f"remote-{n}", line)          # 'needs you': questions issue -> question window, panel, dashboard
+        import owner_q; owner_q.post(f"remote-{n}", line, why="סשן העבודה בענן נעצר ומחכה לתשובה שלך כדי להמשיך", keep="judgment")          # #3399: 'needs you': questions issue -> question window, panel, dashboard
     except Exception: pass
     if waitcp.should_stop({"state": "waiting", "kind": "parked_question"}, True):      # #2471: the parked session only waits for the owner: checkpoint, the lane ends
         wait_note(n, "parked_question", "owner_answer", {"question": line[:200]})
@@ -4493,7 +4493,7 @@ def ask_owner(n, pr, question, flag):
     if flag == "hold":
         set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
     try:                                                  # #220: into the questions issue -> a question window asks the owner
-        import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question)
+        import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question, why=f"הבדיקה של PR #{pr} מצאה החלטה שרק הבעלים מכריע בה (שאלה סגולה)", keep="judgment")   # #3399
     except Exception: pass
     tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
 

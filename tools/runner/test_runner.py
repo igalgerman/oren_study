@@ -1790,7 +1790,7 @@ r.set_labels = lambda n, add=(), remove=(): _lab.append((n, tuple(add), tuple(re
 r.tell_orchestrator = _told.append
 import owner_q as _oq
 _posted, _oq_post = [], _oq.post
-_oq.post = lambda w, q, tail="", gh=None: _posted.append((w, q)) or "https://q"
+_oq.post = lambda w, q, tail="", gh=None, **kw: _posted.append((w, q)) or "https://q"
 try:
     try: r.park_remote(7, "QUESTION: red or green?"); assert False, "no Parked"
     except r.Parked: pass

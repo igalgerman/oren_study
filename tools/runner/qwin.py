@@ -152,6 +152,9 @@ def _answer(key, text, records, via):
                                       "gates": q.get("gates", [])}
                                      for q in OQ.open_list() or [] if q["key"] == key), {})
     n, src, done = info.get("issue", 0), info.get("source", ""), {}
+    if records:                                          # #3399: every recorded answer is ONE owner_answer journal event: key + channel only (never the text)
+        try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)
+        except Exception: pass
     if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via))      # #800: the record is written only by the App bot; queued when it cannot
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
         done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
