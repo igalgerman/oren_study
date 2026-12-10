@@ -2600,6 +2600,12 @@ def slack_bridge_tick():
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
              code_ts=code_ts(), self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
     if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
+    try:   # #3368: one alarm to the orchestrator when a `*:failed` flag repeats; cap the flags log at 1 MB
+        import slack_flags_watch as SFW
+        fa = st.setdefault("flag_alarm", {})
+        SFW.alarms(SI.FLAGS, time.time(), fa, lambda t: (log("slack flag alarm: " + t[:120]), _send_orch(t)))
+        SFW.rotate(SI.FLAGS, time.time())
+    except Exception as e: log(f"slack flags watch failed: {e}")
     try: sp.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
