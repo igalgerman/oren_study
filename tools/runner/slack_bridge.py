@@ -341,7 +341,7 @@ class Bridge:
                 why = scan(clean(ev["text"]), self.names)
                 if why: self.flag("in:" + why)
                 elif self.send("inspector", forward_text(ev, role)) != 0: self.flag("in:send-failed")
-                elif role == "roy" and not ev.get("thread_ts") and ev.get("channel") and ev.get("ts"): self.note_thread(ev["channel"], ev["ts"])
+                elif role == "roy" and ev.get("channel") and (ev.get("thread_ts") or ev.get("ts")): self.note_thread(ev["channel"], ev.get("thread_ts") or ev["ts"])      # #3286 a follow-up INSIDE a thread remembers the thread root too
             else:
                 why = drop_reason(ev, self.owner_id, self.roy_id)      # #1873: every drop is flagged (a redelivered ts is a duplicate, not a drop)
                 if why and not self._own(ev): self.flag("in:" + why)      # the bridge's own posts are no drop worth a line
@@ -526,7 +526,7 @@ class Bridge:
             def note(ch, th, text, ts): rec.append((ch, ts, text, th)); return ts      # (channel, ts, text, thread ts or None)
             if o_post: self.post = lambda ch, text: note(ch, None, text, o_post(ch, text))
             if o_reply: self.reply = lambda ch, th, text: note(ch, th, text, o_reply(ch, th, text))
-        self._dot_rid = ""; self._rid = rid; self._rule = ""
+        self._dot_rid = ""; self._rid = rid; self._rule = ""; self._refused = ""
         try: r = self._outbox(item)
         except Exception as e:
             self.outlog(f"out {op} {topic} failed {type(e).__name__}")
@@ -537,6 +537,7 @@ class Bridge:
         if rid and r == "dropped" and self._rule:      # #2743 the sender is told which rule dropped it; nothing is resent past the filter
             self._result_safe(rid, {"status": "DROPPED", "rule": self._rule, "why": f"dropped, rule '{self._rule}'; the text was NOT posted and is not retried"}); return r
         if rid and op == "dot": self._prove_dot(rid, self._dot_rid); return r      # #2626 proof = the read-back of every part
+        if rid and r == "refused" and self._refused: self._prove(rid, [], f"not posted, refused: {self._refused}"); return r      # #3286
         if rid: self._prove(rid, [] if r == "queued" else rec, f"not posted ({r}: waiting for a rate-limit token, nothing sent yet)" if r == "queued" else f"not posted ({r})")      # a queued item sent nothing: an older waiting post may have gone out, it is not proof for this one
         return r
 
@@ -554,20 +555,24 @@ class Bridge:
         if not rec: d = {"status": "NOT VERIFIED", "why": why_none}
         else:
             ch, ts, text, th = rec[-1]; ts = str(ts or "")
-            d = {"status": "NOT VERIFIED", "channel": ch, "ts": ts, "why": "text not found when read back"}
+            d = {"status": "NOT VERIFIED", "channel": ch, "ts": ts, "why": f"text not found when read back (channel {_id(ch)}, " + (f"thread {_ts(th)} via conversations.replies" if th else "history") + f", ts {_ts(ts)})"}
             try:
                 if self.readback is None: d["why"] = "no read-back configured"
                 else:
                     want = _flat(text); msgs = self.readback(ch, ts, th) or []      # th = the thread ts for a reply (conversations.replies), None for a top-level post
                     if any(want and want in _flat(m.get("text")) for m in msgs if isinstance(m, dict) and str(m.get("ts") or ts) == ts):      # only the message at THIS ts counts
                         d = {"status": "FOUND", "channel": ch, "ts": ts, "link": f"https://slack.com/app_redirect?channel={_id(ch)}&message_ts={_ts(ts)}"}
-            except Exception as e: d["why"] = str(e)[:120]      # api() errors carry only the method and the Slack error word
+            except Exception as e: d["why"] = f"read-back failed (channel {_id(ch)}, " + (f"thread {_ts(th)}" if th else "history") + f", ts {_ts(ts)}): " + str(e)[:120]      # api() errors carry only the method and the Slack error word
         self.outlog(f"proof {rid} {d['status']}" + (f" ts={d.get('ts')}" if d.get("ts") else ""))
         self._result_safe(rid, d)
 
     def _why(self, word):
         """#2801 a dropped answer/correction: remember the reason word (never the text) for the log line and the sender's result. -> "dropped"."""
         self._rule = word; return "dropped"
+
+    def _refuse(self, why):
+        """#3286 a refused item: remember the exact reason (a rule word + ids, never the text) for the sender's result."""
+        self._refused = str(why)
 
     def _drop(self, why):
         """#2743 a post dropped by the outgoing filter: flag it and remember WHICH rule (a word, never the matched text) for the log line and the sender's result."""
@@ -629,8 +634,8 @@ class Bridge:
                 self.save(); return r["status"]
             if op == "reply":                                                   # #1873 FACTORY OK|NO in the thread of a forwarded roy_id post: at once, no digest
                 ch, th, text = _id(item.get("channel")), _ts(item.get("thread")), _P.tidy(item.get("text"))
-                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); return "refused"
-                if not REPLY_RE.match(text): self.flag("out:reply-form"); return "refused"
+                if self.reply is None or f"{ch}:{th}" not in self.state.get("dot_threads", []): self.flag("out:reply-not-allowed"); self._refuse(f"out:reply-not-allowed (thread {th} in {ch} was never seen as a dot post)" if self.reply else "out:reply-not-allowed (no reply post configured)"); return "refused"      # #3286 the exact reason goes to the sender
+                if not REPLY_RE.match(text): self.flag("out:reply-form"); self._refuse("out:reply-form (the text must start with FACTORY OK, NO, ACK, INFO, ETA or BLOCKED)"); return "refused"
                 why = scan(text, self.names, private=self.data_ok(ch))
                 if why: self._drop(why); return "dropped"
                 v = _P.post_lines(self, ch, th, _P.split_parts(text, head=_P.head_of(text)))      # #2076 numbered parts, each read back
