@@ -101,6 +101,8 @@ chess7-desktop 90         # #2464 chess help ladder: walks every chess lesson (l
 chess7-phone 90           # same file on the phone viewport
 chess8-desktop 40          # #2466 chess game start screen: one picture, one line (once), one button, a quick leave is one event: ~12 s
 chess8-phone 40            # same file on the phone viewport
+chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
+chess9-phone 60            # same file on the phone viewport
 backgammon-desktop 60      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s
 backgammon-phone 60        # same file on the phone viewport
 hebrew-only-desktop 200      # #1818 (en-US browser locale, the owner's PC) walks all ~150 screens (home, other day, hub, groups, every activity with 3 answers; ~0.5 s each) checking visible text and clip voices for English where Hebrew is due + the translate=no checks: ~150 s alone, ~200 s under load
