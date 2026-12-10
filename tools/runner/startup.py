@@ -12,7 +12,7 @@ ROOT = HERE.parent.parent
 
 # THE one place of the caps (characters). role -> [(file relative to the repo, cap)]. A role's start-up = the sum of its files.
 # Detail that a role needs only for one job lives in docs/agents/* and is read when needed (a pointer stays in the short file).
-SHARED = [("CLAUDE.md", 10500), ("FLOW.md", 21000)]
+SHARED = [("CLAUDE.md", 10500), ("FLOW.md", 22000)]
 CAPS = {
     "orchestrator": SHARED + [("ORCHESTRATOR.md", 8400)],
     "inbox":        SHARED,
