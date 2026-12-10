@@ -7,6 +7,8 @@ in the worker suite (tools/console/tests/api.test.js, 'factory api #3445'); here
  (4) the owner script that makes the key: registered, one owner to-do item with --check as its first step and a done check; it has --check, a backup, an undo and refuses unknown flags;
  (5) the pushed 'now' row carries what Roy asked for (lane and PR of every worker, allowed), and the journal push covers 48 h.
 Run: python3 tools/runner/test_factory_read.py"""
+import os, tempfile
+TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = TMP
 import json, re, subprocess, sys
 from pathlib import Path
 
@@ -60,8 +62,6 @@ assert not re.search(r"fk_[A-Za-z0-9_-]{20,}", json.dumps(t, ensure_ascii=False)
 
 # ---- 5. the pushed rows carry what Roy asked for
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
-import os, tempfile
-os.environ.setdefault("OREN_TEST", "1")
 import journal_view as JV
 assert JV.EVENTS_S == 48 * 3600, "the journal push covers 48 h of events"
 print("ok test_factory_read")
