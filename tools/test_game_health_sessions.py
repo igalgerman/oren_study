@@ -42,6 +42,13 @@ def test_row_counts_and_fields():
     assert (x["q"], x["ans_ok"], x["ans_wrong"], x["help"], x["errs"], x["retries"]) == (2, 1, 1, 1, 1, 1)
     assert set(x) >= {"sid", "day", "dev", "os", "br", "net", "dur_s", "screens", "mis_started", "mis_done", "mis_skip", "mis_left", "q", "ans_ok", "ans_wrong", "help", "idle", "silent_waits", "errs", "retries", "flags"}
 
+def test_zoomed_out_pc_session_counts_as_real():  # #3387
+    d = Day("zo")
+    d.ev[0].update(dev="desktop", os="Windows", plat="Win32", scw=1280, sch=720, vw=2400, vh=1300, dpr=0.5)
+    d.add("mis", m="m1").end()
+    r = rows_of(d)
+    assert len(r["sessions"]) == 1 and r["sessions"][0]["dev"] == "PC", r
+
 def test_flags_each():
     a = Day("err").add("scr", s="sHome").add("mis", m="m1").add("err", msg="x", at="f:1:1", s="sHome").end()
     b = Day("voice").add("scr", s="sHome").add("mis", m="m1").add("au", ev="missing", src="google", sn="s1").end()
