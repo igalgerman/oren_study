@@ -148,10 +148,11 @@ const NIK = /[ְ-ׇּׁׂ]/;
     const pick = alt2.find(a => a !== 'nx:' + ids[2]).slice(3);
     await p.locator('#sTal .two .dcard[data-act="nx:' + pick + '"]').click(); await sleep(300);
     const r2 = await p.evaluate(() => ({ ran: window.__ran.slice(-1)[0], t: window.TAL.S().daily.t.slice(), done: window.TAL.S().daily.done.slice() }));
-    ok('one tap on the other one starts it, in the place of the path mission (the path does not grow)', r2.ran === pick && r2.t.length === 3 && r2.t[2] === pick && !r2.t.includes(ids[2]) && r2.done.join() === '1,1,1', JSON.stringify(r2));
+    ok('one tap on the other one starts it, in the place of the path mission (the missions of the path do not grow; an English mission may add its own parent step (rw:eng), so only mission ids are counted, flake fix)', r2.ran === pick && r2.t.filter(x => !/:/.test(x)).length === 3 && r2.t[2] === pick && !r2.t.includes(ids[2]) && r2.done.slice(0, 3).join() === '1,1,1', JSON.stringify(r2));
     await cont();
     { const st = await p.evaluate(() => ({ two: [...document.querySelectorAll('.two')].filter(x => x.offsetParent !== null).length, home: !document.querySelector('#sHome').hidden, ov: !document.querySelector('#ov').hidden, done: window.TAL.S().daily.done, t: window.TAL.S().daily.t }));
-      ok('the last mission of the path: no choice, the path ends as before (home)', st.two === 0 && st.home, JSON.stringify(st)); }
+      const tail = st.t.slice(3).length > 0 && st.t.slice(3).every(x => /:/.test(x)) && st.done.slice(3).some(x => !x);   /* a parent step added by an English mission is the next step: it shows without a choice */
+      ok('the last mission of the path: no choice, the path ends as before (home)', st.two === 0 && (st.home || tail), JSON.stringify(st)); }
     // a parent's real-world step or a together step is never offered against another mission
     await p.evaluate(ids => { const T = window.TAL, d = T.dailyEnsure(); d.t = [ids[0], 'rw:add', ids[1]]; d.done = [0, 0, 0]; d.q = []; window.TAL_step(0); }, ids); await sleep(300); await cont();
     ok('the next step is a parent mission: it goes on without a choice', await p.locator('#sTal .two:visible').count() === 0 && await p.locator('#sTal .tspec').count() === 1);

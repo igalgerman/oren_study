@@ -54,6 +54,7 @@ const KNOWN = { [HUB]: '#3241', [HUBONLY]: '#3241' };   // route id -> issue tha
     reach[id] = null;
     for (const t of g) { await more(); await tap('#sTal [data-act="' + t + '"]');
       const sel = '#sTal [data-act="o:b:' + id + '"]';
+      for (let pg = 0; pg < 4 && !await vis(sel); pg++) { const mo = '#sTal [data-act^="o:more:"]'; if (!await vis(mo)) break; await tap(mo); }   // #3179 the "עוֹד" tile shows the next 3 topics
       if (await vis(sel)) { await tap(sel); reach[id] = (await ran()).map(x => x); return; }
       const r = await ran(); if (r.length && await p.evaluate((a, id) => a.some(x => window.TAL.ACT[x] && window.TAL.ACT[x].b.id === id), r, id)) { reach[id] = r; return; } }
   }, async id => reach[id] && reach[id].length ? true : reach[id] ? 'tile found but no activity started' : 'no door leads to this building');
