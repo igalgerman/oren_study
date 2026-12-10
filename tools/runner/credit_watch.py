@@ -68,6 +68,10 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
     c = (cfg or {}).get("credit_review") or {}
     if not (c.get("enabled") and c.get("autoreload_off_confirmed")): return []
     st = _state(runs); out = []; rows = live_rows(runs)
+    import credit_review as CR
+    try: CR.stop_tick(now, runs, send)                                         # #3447: retry an undelivered stop alert
+    except Exception: pass
+    stopped = CR.stop_open(runs)                                              # an open stop: the two silence notes below say the same, so they stay quiet
     # 1. two unread (not ok) live lines in a row; the streak is named by the ts of its first line, so one alarm per streak
     streak = []
     for r in reversed(rows):
@@ -85,7 +89,7 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
     last = rows[-1]["ts"] if rows else st.setdefault("since", now)
     if rows: st.pop("since", None)
     if now - last < DAY: st.pop("silent_told", None)
-    elif not st.get("silent_told") and reviewed and reviewed(now - DAY) > 0:
+    elif not stopped and not st.get("silent_told") and reviewed and reviewed(now - DAY) > 0:
         st["silent_told"] = now
         send(f"API credit review lane is ON but has no live review for 24 hours while PRs were reviewed (they ran the normal way on the plan). "
              f"Check the key and credit. {UNDO} {cost_line(runs, now, cfg)}")
@@ -109,7 +113,7 @@ def tick(now, send, cfg, runs=None, reviewed=None, log=print, behind=None):
     if spent: st.pop("spend_since", None)
     if now - lastspend < SIX: st.pop("nospend_told", None)
     elif "silent24" in out: st["nospend_told"] = now                          # the 24 h note was just sent and says the same: no second note for this stretch
-    elif not st.get("nospend_told"):
+    elif not stopped and not st.get("nospend_told"):
         due = bool(reviewed and reviewed(now - SIX) > 0)
         try: due = due or bool(behind and behind())
         except Exception: pass

@@ -111,9 +111,9 @@ for q in [AUTH(), stream(AssistantMessage("x"), ResultMessage("", True, errors=[
     kf2.write_text(KEY + "-new", encoding="utf-8")                              # the owner renewed the key file: tried again, works, clean state
     assert A.review(3, 7, "P", ".", "opus", "high", ON, env=env2, now=T0 + 100000, runs=r, query_fn=q2, alert=alerts.append) == (GOOD, "VERDICT: PASS")
     assert len(q2.calls) == 1 and "key_bad" not in A.load_state(r) and len(alerts) == 1
-# credit used up sends no alert at all (a normal switch)
+# credit used up: ONE alert per stop since #3447 (was none)
 r = runs(); alerts = []
-assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=T0, runs=r, alert=alerts.append, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("", True))) is None and not alerts
+assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=T0, runs=r, alert=alerts.append, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("", True))) is None and len(alerts) == 1
 # a finished review that only mentions billing / a 401 in its text is a normal verdict, not an error
 r = runs(); assert go(stream(AssistantMessage("x"), ResultMessage("We saw billing_error and HTTP 401 handling.\nREAD: diff=ok issue=ok gate=ok\nVERDICT: PASS")), r)[1] == "VERDICT: PASS"
 # owner-set expiry date on the key: past it the lane is off, the review runs on the plan, ONE alert; on/before the date it runs
@@ -314,5 +314,34 @@ r = runs(); alerts = []; q = stream(AssistantMessage("x"), ResultMessage("someth
 assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=T0, runs=r, query_fn=q, alert=alerts.append) is None and not A.limit_active(ON, T0 + 1, r) and not alerts
 r = runs(); alerts = []; q = stream(boom=RuntimeError(LIM))          # an exception with the limit text pauses too
 assert A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=q, alert=alerts.append) is None and A.limit_active(ON, NOW + 1, r) and len(alerts) == 1
+
+# #3447: every stop (usage limit, credit used up, key bad) raises ONE alert through raise_stop: journal alarm + orchestrator + owner card + phone push; retried until delivered
+class Hooks:
+    def __init__(s, push_ok=True): s.alarm, s.card, s.push, s.ok, s.closed = [], [], [], push_ok, []
+    def p(s, t): s.push.append(t); return 1 if s.ok else 0
+def hook(h): A.ALARM = lambda cause, text, now, runs: h.alarm.append((cause, text)); A.CARD = lambda cause, he: h.card.append((cause, he)) or True; A.CLOSE = lambda cause, now, runs: h.closed.append(cause)
+for cause, mk in (("limit", lambda r, al: A.note_limit(LIM, NOW, r, al)),
+                  ("credit", lambda r, al: A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=al)),
+                  ("key", lambda r, al: A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=al))):
+    h = Hooks(); hook(h); r = runs(); mk(r, h.p)
+    assert [c for c, _ in h.alarm] == [cause] and [c for c, _ in h.card] == [cause] and len(h.push) == 1, (cause, h.alarm, h.card, h.push)
+    assert re.search("[\u05d0-\u05ea]", h.card[0][1]) and not re.search(r"\$|USD|sk-ant|\d+\.\d\d", h.card[0][1] + h.push[0] + h.alarm[0][1]), (h.card, h.push)   # plain Hebrew, no money, no key
+    A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p)           # exactly one alert per stop: ticks repeat nothing
+    assert len(h.alarm) == len(h.card) == len(h.push) == 1 and A.stop_open(r), cause
+    q = stream(AssistantMessage(GOOD), ResultMessage(GOOD))                  # the first good run closes the incident and the card
+    assert A.review(9, 9, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10 + (0 if cause != "key" else 0), runs=r, query_fn=q, alert=h.p, today=None) is not None or cause == "key"
+    if cause != "key": assert h.closed == [cause] and not A.stop_open(r), (cause, h.closed)
+# not delivered (push says 0): no mark; the next tick tries only the push again; marked after delivery
+h = Hooks(push_ok=False); hook(h); r = runs(); A.note_limit(LIM, NOW, r, h.p)
+assert not A.stop_open(r) or not A.load_state(r).get("stop_sent")
+A.stop_tick(NOW + 60, r, h.p); assert len(h.push) == 2 and len(h.alarm) == len(h.card) == 1
+h.ok = True; A.stop_tick(NOW + 120, r, h.p); assert len(h.push) == 3 and A.load_state(r).get("stop_sent") == "limit"
+A.stop_tick(NOW + 180, r, h.p); assert len(h.push) == 3
+# a stop already on when this deploys (state from the old code, no stop_sent) raises once
+h = Hooks(); hook(h); r = runs(); A.save_state({"limit_until": NOW + 3600, "limit_alerted": NOW + 3600}, r)
+A.stop_tick(NOW, r, h.p); A.stop_tick(NOW + 5, r, h.p); assert len(h.push) == 1 and len(h.alarm) == 1
+# the daily cap raises nothing here
+h = Hooks(); hook(h); r = runs(); A.stop_tick(NOW, r, h.p); assert not h.push and not h.alarm
+A.ALARM = A.CARD = A.CLOSE = None
 
 print("test_credit_review: ok")
