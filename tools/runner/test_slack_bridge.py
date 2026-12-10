@@ -17,7 +17,10 @@ def ev(text="hello", user=OWNER, ts="1.001", **kw):
 # ---------- owner filter + dedupe ----------
 seen = []
 SHA = "0123456789abcdef0123456789abcdef01234567"
-assert B.scan(f"<!-- merge-ok PR 12 head {SHA} -->", NAMES) is None, "#3277: a plain 40-hex head sha in a merge card marker passes"
+assert B.scan(f"<!-- merge-ok PR #12 head {SHA} -->", NAMES) is None, "#3277: the head sha inside the exact merge-ok marker passes"
+assert B.scan(f"merge-ok PR #12 head {SHA} and also {SHA}") == "secret", "#3277: a second bare 40-hex next to the marker is still caught"
+assert B.scan(SHA) == "secret" and B.scan("commit " + SHA) == "secret" and B.scan(f"merge-ok PR 12 head {SHA}") == "secret", "#3277: a bare 40-hex elsewhere (or a marker not exact) is still caught"
+assert SHA not in B.redact(f"merge-ok PR #12 head {SHA}") and "[REDACTED]" in B.redact("x " + SHA), "#3277: redact() is unchanged: it still hides a bare 40-hex"
 assert B.scan("key " + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3j", NAMES), "#3277: a real mixed-case token is still refused"
 assert B.accept(ev(), OWNER, seen) is True, "the owner id text is accepted"
 assert B.accept(ev(), OWNER, seen) is False, "same ts again: forwarded once"
@@ -255,8 +258,8 @@ assert "C0DOTCH:1800.1" in br.state.get("dot_threads", []), "#3286 a dot message
 n0 = len(replies)
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 done", rid="f1")) == "posted" and len(replies) == n0 + 1, "#3286 a reply to a dot follow-up thread posts"
 SHA = "0123456789abcdef0123456789abcdef01234567"
-assert B.scan("FACTORY OK 3 merged " + SHA) is None, "#3277 a plain 40-hex sha is a commit id and passes the scan (was dropped in #3286)"
-assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2", )) == "posted", "#3277 a reply with a 40-hex sha posts"
+assert B.scan("FACTORY OK 3 merged " + SHA) == "secret", "#3286 a 40-hex string is dropped by the named secret rule (the bridge runs no git)"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "dropped" and res3286["f2"]["status"] == "DROPPED" and res3286["f2"]["rule"] == "secret" and "secret" in res3286["f2"]["why"], "#3286 a reply with a 40-hex sha fails naming the secret rule"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA[:12], rid="f2b")) == "posted", "#3286 the short sha form posts"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.99", text="FACTORY OK 3", rid="f3")) == "refused" and "reply-not-allowed" in res3286["f3"]["why"] and "1800.99" in res3286["f3"]["why"], "#3286 an unknown thread is refused with the reason and the thread id"
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="hello", rid="f4")) == "refused" and "reply-form" in res3286["f4"]["why"], "#3286 a wrong form is refused naming reply-form"
