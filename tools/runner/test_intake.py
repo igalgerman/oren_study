@@ -44,6 +44,12 @@ for f in ("task.md", "bug.md", "idea.md"):
         assert step in t, (f, step)
 print("ok intake")
 
+# #3296 reviewer: the first check_intake run remembered #3; it is in cooldown, so the next tick opens #4, then nothing
+W.check_intake([])
+assert len(runs) == 2 and runs[1][runs[1].index("--name") + 1] == "intake-4", runs
+W.check_intake([])
+assert len(runs) == 2, runs
+
 # #3296: a live intake window that is done/idle does not block the next pick, and is in the close list at once
 done = [{"name": "intake-3", "state": "live", "status": "done"}]
 assert W.pick_intake(issues, done, tried={3: 100})["number"] == 4
@@ -52,10 +58,16 @@ assert W.pick_intake(issues, [{"name": "intake-3", "state": "live", "status": "w
 assert W.leftovers([{**done[0], "address": "a", "marker": False}], set(), set()) == ["intake-3"]
 assert W.leftovers([{"name": "intake-3", "state": "live", "status": "working"}], set(), set()) == []
 assert W.leftovers([{**done[0]}], set(), {3}) == ["intake-3"]   # even a parked issue: the window ended its turn
+# reviewer: one candidate whose own intake window is live and done -> None (no same-name second window); tried 5 min ago -> None; after the cooldown -> back
+NOW = 1_800_000_000
+only3 = [I(3, ["needs-info"], "2026-11-03")]
+assert W.pick_intake(only3, done, now=NOW) is None
+assert W.pick_intake(only3, [], tried={3: NOW - 5 * 60}, now=NOW) is None
+assert W.pick_intake(only3, [], tried={3: NOW - W.INTAKE_COOLDOWN_MIN * 60}, now=NOW)["number"] == 3
 # rotation: the first issue was already tried and is still labelled -> the second is picked; then the first again
-assert W.pick_intake(issues, [], tried={3: 100})["number"] == 4
-assert W.pick_intake(issues, [], tried={3: 100, 4: 200})["number"] == 5
-assert W.pick_intake(issues, [], tried={3: 100, 4: 200, 5: 300})["number"] == 3
+assert W.pick_intake(issues, [], tried={3: 100}, now=NOW)["number"] == 4
+assert W.pick_intake(issues, [], tried={3: 100, 4: 200}, now=NOW)["number"] == 5
+assert W.pick_intake(issues, [], tried={3: 100, 4: 200, 5: 300}, now=NOW)["number"] == 3
 # idle alarm: needs-triage older than 60 min with no intake window; not before
 import time as _t
 NOW = __import__('calendar').timegm(_t.strptime("2026-11-06T12:00:00", "%Y-%m-%dT%H:%M:%S"))

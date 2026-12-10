@@ -318,16 +318,21 @@ def check_lanes(ts):
 INTAKE_DONE = ("done", "idle")      # #3296: a live intake window in these states has ended its turn: it holds no slot
 INTAKE_STALE_MIN = 60               # #3296: a needs-triage issue this old with no intake window goes to the orchestrator
 INTAKE_TRIED = R.RUNS / "intake_tried.json"   # issue number -> last time its window was opened (rotation)
+INTAKE_COOLDOWN_MIN = 30            # #3296: an issue whose window was opened less than this ago is not opened again
 
 def _intake_busy(ts):
     return any((t.get("name") or "").startswith("intake") and t.get("state") == "live" and (t.get("status") not in INTAKE_DONE or t.get("waiting")) for t in ts)   # a done window that waits for the owner's answer (QUESTION:) still holds the slot
 
-def pick_intake(issues, ts, tried=None):
-    """Pure: the needs-triage / needs-info issue whose window was opened longest ago (never-tried first, then oldest),
-    unless a working intake-* window is live (never two). A done/idle window does not block (#3296). issues: labels as names."""
+def pick_intake(issues, ts, tried=None, now=None):
+    """Pure (pass now): the needs-triage / needs-info issue whose window was opened longest ago (never-tried first, then oldest),
+    unless a working intake-* window is live (never two). A done/idle window does not block (#3296), but its own issue is
+    skipped, and so is an issue tried less than INTAKE_COOLDOWN_MIN ago (no reopen every tick). issues: labels as names."""
     if _intake_busy(ts): return None
     tried = tried or {}
-    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"])]
+    now = time.time() if now is None else now
+    live = {t.get("name") for t in ts if t.get("state") == "live"}
+    cand = [i for i in issues if {"needs-triage", "needs-info"} & set(i["labels"]) and f"intake-{i['number']}" not in live
+            and now - tried.get(i["number"], 0) >= INTAKE_COOLDOWN_MIN * 60]
     return min(cand, key=lambda i: (tried.get(i["number"], 0), i.get("createdAt") or "", i["number"])) if cand else None
 
 def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
@@ -358,9 +363,10 @@ def check_intake(ts):
     except (OSError, ValueError): tried = {}
     stale = stale_triage(issues, ts, time.time())
     if stale: alarm("INTAKE-IDLE", "needs-triage", "needs-triage older than %d min with no intake window: %s" % (INTAKE_STALE_MIN, ", ".join(f"#{x['number']}" for x in stale)), info=True)
-    i = pick_intake(issues, ts, tried)
+    now = time.time()
+    i = pick_intake(issues, ts, tried, now)
     if not i: return
-    tried[i["number"]] = time.time()
+    tried[i["number"]] = now
     try: INTAKE_TRIED.parent.mkdir(parents=True, exist_ok=True); INTAKE_TRIED.write_text(json.dumps(tried), encoding="utf-8")
     except OSError: pass
     n, name = i["number"], f"intake-{i['number']}"
