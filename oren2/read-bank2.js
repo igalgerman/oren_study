@@ -883,7 +883,7 @@ function speakList(){const out=new Set();const add=s=>{if(s)out.add(String(s).re
   order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);[...OWN_FOODS,...OWN_PETS,...OWN_PEOPLE,...OWN_Q].forEach(add);/* #1000 the fixed lines of the parent's-words questions (the words themselves are never pregenerated) */
   return [...out];}
 /* fixed kid-facing lines of the activities */
-const UI={first:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',pw:'אֵיזוֹ מִלָּה מַתְאִימָה לַתְּמוּנָה?',wp:'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?',build:'סַדֵּר אֶת הַהֲבָרוֹת',
+const UI={detQ:'מִי הַחַיָּה הַסּוֹדִית?',detName:'הַבַּלָּשׁ הַקּוֹרֵא',ladDec:'אֵיזוֹ הֲבָרָה מַתְחִילָה אֶת הַמִּלָּה?',ladSent:'אֵיזוֹ מִלָּה חֲסֵרָה?',ladName:'סֻלַּם הַקְּרִיאָה',first:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',pw:'אֵיזוֹ מִלָּה מַתְאִימָה לַתְּמוּנָה?',wp:'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?',build:'סַדֵּר אֶת הַהֲבָרוֹת',
  copy:'כְּתֹב אֶת הַמִּלָּה',dict:'שׁוֹמְעִים וְכוֹתְבִים',miss:'אֵיזוֹ אוֹת חֲסֵרָה?',order:'סַדֵּר אֶת הַמִּלִּים לְמִשְׁפָּט',
  paperGo:'סִיַּמְתִּי לִכְתֹּב',paperChk:'בּוֹא נִבְדֹּק:',paperOk:'בָּדַקְתִּי',paperPar:'הַרְאֵה לְאַבָּא אוֹ לְאִמָּא',paperParOk:'אַבָּא אוֹ אִמָּא רָאוּ',paperEx:'דֻּגְמָאוֹת:',
  paperTake:'קַח דַּף וְעִפָּרוֹן',storyRead:'הַקְרֵא לִי',storyQ:'לַשְּׁאֵלוֹת',finHint:'בְּסוֹף מִלָּה כּוֹתְבִים אוֹת סוֹפִית',again:'נַסֵּה שׁוּב',heard:'אֵיזוֹ מִלָּה שָׁמַעְתָּ?',
@@ -918,6 +918,47 @@ return R;})();
 
 /* ===== part 2: the activities (needs the page) ===== */
 (()=>{'use strict';const R=window.READBANK2;
+/* ---------- #3186 the reading ladder: decoding -> word -> sentence -> comprehension ----------
+   Pure: next(state, ok) moves the rung by first-try answers (3 right in a row = up, 2 wrong in a row = down); item(rung, wordLv, sentLv, rnd)
+   makes one question. No item speaks by itself; the 🔊 on the text is the only audio. */
+R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DNN=2;
+  const fix=s=>{s=s&&typeof s==='object'?s:{};const n=(v,m)=>Number.isFinite(+v)?Math.max(0,Math.min(m,Math.floor(+v))):0;return {r:n(s.r,3),up:n(s.up,UPN),dn:n(s.dn,DNN)};};
+  const next=(x,ok)=>{x=fix(x);if(ok){x.dn=0;if(++x.up>=UPN){x.up=0;x.r=Math.min(3,x.r+1);}}else{x.up=0;if(++x.dn>=DNN){x.dn=0;x.r=Math.max(0,x.r-1);}}return x;};
+  const VK={a:'ַ',i:'ִ',o:'ֹ',u:'ֻ',e:'ֵ'};
+  const kind=c=>({'ָ':'a','ַ':'a','ִ':'i','ֹ':'o','ֻ':'u','ֵ':'e','ֶ':'e'})[c]||'';
+  const pk=(a,rnd)=>a[Math.min(a.length-1,Math.floor(rnd()*a.length))];
+  const shuf=(a,rnd)=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+  const first=w=>{const x=R.letters(w.w)[0];if(!x||x.c==='ו')return null;const vs=[...x.m].filter(c=>kind(c));if(vs.length!==1)return null;return {c:x.c,dag:(x.m.includes('ּ')?'ּ':'')+(x.m.match(/[\u05C1\u05C2]/)||[''])[0],k:kind(vs[0]),v:vs[0]};};
+  const wordsAt=(L,f)=>R.words.filter(w=>w.pic&&w.lv<=Math.max(1,L)&&(!f||f(w)));
+  /* fx = the page's formatters {ans, nk, spk} (#3186 fix: '@x' picture answers become pictures, as in the sentence quiz); without a page = plain text */
+  const FX0={ans:a=>a,nk:t=>t,spk:t=>t,pic:k=>`<div class="pic">${k}</div>`};/* fx.pic: the picture key ('fish') becomes the picture (#3178 CI: rungs 0-1 showed the raw key) */
+  function item(rung,wl,sl,rnd,fx){rnd=rnd||Math.random;rung=fix({r:rung}).r;fx=Object.assign({},FX0,fx||{});
+    if(rung===0){const pool=wordsAt(wl,w=>first(w));const w=pool.length?pk(pool,rnd):R.words.find(x=>first(x)),f=first(w);
+      const ds=shuf(Object.keys(VK).filter(k=>k!==f.k),rnd).slice(0,2);const mk=v=>f.c+f.dag+v;const opts=shuf([mk(f.v),...ds.map(k=>mk(VK[k]))],rnd);
+      return {rung,pr:`${fx.pic(w.pic)}<div class="qq">${R.UI.ladDec}</div>`,pic:w.pic,opts,ans:opts.indexOf(mk(f.v)),cls:'tx big2',say:R.UI.ladDec,key:'ld:'+w.w};}
+    if(rung===1){const pool=wordsAt(wl);const w=pk(pool,rnd);const ds=shuf(pool.filter(x=>x.w!==w.w&&x.plain!==w.plain&&Math.abs(x.plain.length-w.plain.length)<=1),rnd).slice(0,2);
+      const opts=shuf([w.w,...ds.map(x=>x.w)],rnd);return {rung,pr:`${fx.pic(w.pic)}<div class="qq">${R.UI.pw}</div>`,pic:w.pic,opts,ans:opts.indexOf(w.w),cls:'tx',say:R.UI.pw,key:'lw:'+w.w};}
+    const sents=R.sentences.filter(x=>x.lv<=Math.max(1,sl));
+    if(rung===3){const q=pk(sents.filter(x=>x.lv===Math.max(1,sl)).length?sents.filter(x=>x.lv===Math.max(1,sl)):sents,rnd);const opts=shuf([q.a,...q.ds],rnd);
+      return {rung,pr:`<div class="sent">${fx.nk(q.t,q.p)}</div><div class="qq">${fx.nk(q.q,q.qp,1)}</div>`,q:q.q,opts:opts.map(fx.ans),ans:opts.indexOf(q.a),cls:q.a[0]==='@'?'picb':'tx',say:fx.spk(q.q),key:'lc:'+q.t};}
+    const cl=sents.map(x=>{const ws=x.t.split(/\s+/);const i=ws.length-1;const m=/^(.*?)([.!?,]*)$/.exec(ws[i]);return m[1].length>2&&R.bare(m[1]).length>2?{x,ws,i,w:m[1],e:m[2]}:null;}).filter(Boolean);
+    const c=pk(cl,rnd);const ds=shuf(R.words.filter(x=>R.bare(x.w)!==R.bare(c.w)&&Math.abs(x.plain.length-R.bare(c.w).length)<=1&&!c.x.t.includes(x.w)),rnd).slice(0,2);
+    const opts=shuf([c.w,...ds.map(x=>x.w)],rnd);const txt=c.ws.slice(0,c.i).concat(['___'+c.e]).join(' ');
+    return {rung,pr:`<div class="sent">${txt}</div><div class="qq">${R.UI.ladSent}</div>`,opts,ans:opts.indexOf(c.w),cls:'tx',say:R.UI.ladSent,key:'ls:'+c.x.t};}
+  return {RUNGS,next,fix,item};})();
+/* #3197 D4 the reading detective: one short clue is shown; a wrong guess shows the next clue. Pure data + item(); no timer.
+   A clue's out = the options (indexes) it rules out; the last clue leaves only the answer. Original, synthetic animals only. */
+R.detective=(()=>{const C=(id,opts,ans,cl)=>({id,opts,ans,clues:cl.map(([t,p,out])=>({t,p,out}))});
+  const cases=[
+   C('d1',['dog','bird','fish'],0,[['הוּא לֹא גָּר בַּמַּיִם.','הוא לא גר במים.',[2]],['יֵשׁ לוֹ אַרְבַּע רַגְלַיִם.','יש לו ארבע רגלים.',[1]],['הוּא אוֹמֵר הַב הַב.','הוא אומר הב הב.',[]]]),
+   C('d2',['cat','owl','whale'],1,[['הוּא עֵר בַּלַּיְלָה.','הוא ער בלילה.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
+   C('d3',['bird','cat','turtle'],1,[['הוּא רָץ מַהֵר.','הוא רץ מהר.',[2]],['אֵין לוֹ כְּנָפַיִם.','אין לו כנפיים.',[0]],['הוּא אוֹמֵר מְיָאוּ.','הוא אומר מיאו.',[]]]),
+   C('d4',['fish','turtle','owl'],2,[['הוּא לֹא שׁוֹחֶה.','הוא לא שוחה.',[0]],['הוּא לֹא הוֹלֵךְ לְאַט.','הוא לא הולך לאט.',[1]],['הוּא טָס בַּשָּׁמַיִם.','הוא טס בשמים.',[]]])];
+  const clueAfter=(it,n)=>{const c=it.c.clues;return c[Math.max(0,Math.min(c.length-1,n|0))].t;};
+  /* idx = a case number (tests) or random; fx = the page's formatters {ans, nk} */
+  function item(idx,fx){fx=Object.assign({ans:a=>a,nk:t=>t},fx||{});const i=Number.isInteger(idx)?idx:Math.floor(Math.random()*cases.length),c=cases[i];
+    const o=c.clues[0];return {c,pr:`<div class="qq">${R.UI.detQ}</div><div class="sent">${fx.nk(o.t,o.p)}</div>`,opts:c.opts.map(k=>fx.ans('@'+k)),ans:c.ans,cls:'picb',say:R.UI.detQ,key:'dt:'+c.id};}
+  return {cases,item,clueAfter};})();
 R.register=function(){const O=window.OREN,T=window.TAL;if(!O||!T||!T.BUILD||R._reg)return false;R._reg=true;
 const {h,$,pick,shuffle,ICON,SPR}=O;const sfx=O.sfx,D=O.D;const UI=R.UI;
 const TL=id=>(T.S().tl[id]||{});const st=id=>TL(id).s|0;const nn=id=>TL(id).n|0;const alone=id=>!TL(id).l;
@@ -951,6 +992,7 @@ const wk=x=>x.w;
 /* the activity card keeps its own record (stars, daily mission) */
 const MAIN={first:'read-first',pw:'read-pw',wp:'read-wp',build:'read-build',sent:'read-sent',mix:'write-mix'};
 O.on('tlDone',id=>{let m=/^rb2-(first|pw|wp|build|sent|mix)-\d$/.exec(id);if(m){T.record(MAIN[m[1]],st(id));return;}
+  if(/^rl-\d$/.test(id)){T.record('read-ladder',st(id));return;}if(id==='rl-det'){T.record('read-detective',st(id));return;}/* #3186 the ladder's round counts as the read-ladder mission */
   if(/^rb2-st-\d+$/.test(id)){T.record('story-new',st(id));return;}if(/^rb2-pp-\d+$/.test(id))T.record('write-paper',st(id));});
 const W=R.words,withPic=W.filter(w=>w.pic);
 /* #420: words he tapped while reading a story (T.S().askw, newest last). Each tap = a "helped" item of the bank 'rb-asked',
@@ -1074,10 +1116,22 @@ function paperTask(back,k){const p=k!=null?R.writing.paper[k]:nextPaper();O.setS
 const setRun=(id,run)=>{const a=T.ACT[id];if(a)a.run=run;};
 setRun('read-first',first);setRun('read-pw',pw);setRun('read-wp',wp);setRun('read-build',build);setRun('read-sent',sent);
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
+/* #3186 the ladder: a round of 5 at the kid's rung; each first-try answer moves the rung (R.ladder.next); the id has no rb2- so nothing is read by itself, the 🔊 is optional */
+const LAD=()=>{const s=T.S();s.rl=R.ladder.fix(s.rl);return s.rl;};
+O.on('tq',(id,ok)=>{if(!/^rl-\d$/.test(id))return;const s=T.S();s.rl=R.ladder.next(LAD(),!!ok);O.persist();});
+function ladder(back){const r=LAD().r,wl=level('word'),sl=level('sent');
+  T.quiz({id:'rl-'+r,readAns:false,title:UI.ladName,bg:'city',back,n:5,gen:()=>R.ladder.item(r,wl,sl,null,{ans:ansHTML,nk,spk:T.spk,pic:k=>pic(k,1)}),again:()=>ladder(back)});}
+addAct('read',{id:'read-ladder',name:UI.ladName,icon:()=>pic('bookS'),run:ladder});
+/* #3197 the detective: the quiz shows clue 1; each wrong guess (o.onWrong) adds the next clue to the card; no timer */
+function detective(back){const cur=()=>{const q=window.__quiz;return q&&R.detective.cases.find(c=>'dt:'+c.id===q.keys[q.i]);};
+  T.quiz({id:'rl-det',readAns:false,title:UI.detName,bg:'city',back,n:3,gen:()=>R.detective.item(null,{ans:ansHTML,nk}),again:()=>detective(back),
+    onWrong:()=>{const c=cur(),q=window.__quiz;if(!c||!q)return;const card=q.wrap.querySelector('.tqc');if(!card)return;const n=card.querySelectorAll('.sent').length;
+      if(n<c.clues.length){const x=c.clues[n];card.appendChild(h('div','sent',nk(x.t,x.p)));say(x.t);}}});}
+addAct('read',{id:'read-detective',name:UI.detName,icon:()=>pic('owl'),run:detective});
 addAct('stories',{id:'story-new',name:'סִפּוּר חָדָשׁ',icon:()=>pic('bookS'),run:back=>story(back)});
 addAct('write',{id:'write-mix',name:'כּוֹתְבִים מִלִּים וּמִשְׁפָּטִים',icon:()=>T.X.pencil,run:mix});
 addAct('write',{id:'write-paper',name:'כּוֹתְבִים עַל דַּף',icon:()=>'<span style="font-size:34px">📝</span>',run:back=>paperTask(back)});
-window.__rb2run={first,pw,wp,build,sent,story,mix,paperTask,level,mixPlan};
+window.__rb2run={detective,ladder,first,pw,wp,build,sent,story,mix,paperTask,level,mixPlan};
 return true;};
 if(window.OREN&&window.TAL&&window.TAL.BUILD)R.register();
 })();

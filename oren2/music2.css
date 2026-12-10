@@ -40,3 +40,12 @@
 .m2ico{display:inline-flex;gap:4px}.m2ico i{width:16px;height:30px;border-radius:5px;display:block}
 @media (max-width:760px){.m2pads{gap:10px}.m2pads .m2pad{height:110px}.m2pads.m2song .m2pad{height:120px}.m2 .chb.m2hl{min-width:130px;min-height:110px}.m2 .m2pe{font-size:50px}.m2 .m2big{width:130px;height:130px;font-size:64px}}
 @media (prefers-reduced-motion:reduce){.m2pads .m2pad{transition:none}.m2pads .m2pad.lit{transform:none}}
+
+/* #3196 build an instrument */
+.m2ipic{display:flex;gap:12px;justify-content:center;font-size:88px;line-height:1.1;margin:6px 0}
+.m2ipic.hit{animation:m2ihit .16s}
+@keyframes m2ihit{50%{transform:scale(1.18)}}
+.m2irows{display:flex;flex-direction:column;gap:10px;align-items:center;margin:8px 0}
+.m2irow{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.m2irow .bigbtn.sel{outline:5px solid #ffd34d;filter:brightness(1.1)}
+@media (prefers-reduced-motion:reduce){.m2ipic.hit{animation:none}}

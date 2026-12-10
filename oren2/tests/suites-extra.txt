@@ -1,0 +1,10 @@
+# One suite per line (as in run.sh SUITES, e.g. "chess9 desktop"). merge=union keeps both sides when two PRs add a line (#2455). Add its time to budget.txt if it needs more than 60 s.
+arrays
+routes desktop
+routes phone
+chess9 desktop
+chess9 phone
+topics desktop
+topics phone
+nogrind
+pathback

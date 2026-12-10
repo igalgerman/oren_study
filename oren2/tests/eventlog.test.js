@@ -257,6 +257,12 @@ function fakeD1() {
     ok('#1456 the session-start event records the same build id', v.ver === ID, v.ver + ' / ' + ID); }
   { const ms = K('mis')[0] || {};
     ok('#641 mission start says why it was picked (the tap and screen that opened it, or auto)', ms.auto === 1 || (!!ms.tg && !!ms.via), JSON.stringify(ms)); }
+  { /* #3134 the tap-then-mission case (not only auto): a tap just before names its screen + target; a tap older than 3 s is not the reason */
+    const last = () => p.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'mis').pop());
+    await p.mouse.click(200, 300); await p.evaluate(() => window.OREN.evMission('m-tap')); const a = await last();
+    await p.waitForTimeout(3300); await p.evaluate(() => window.OREN.evMission('m-old')); const b = await last();
+    ok('#3134 a tap right before a mission start: the start carries its tap target (tg) and screen (via), not auto', a && !a.auto && 'tg' in a && 'via' in a && a.how === 'child', JSON.stringify(a));
+    ok('#3134 a tap older than 3 s is not the reason: the start is auto', b && b.auto === 1 && !b.tg, JSON.stringify(b)); }
   // #730 mission ends: mdone / mskip / mleft, each written once (DAYLOG end paths)
   { const r = await p.evaluate(() => { const O = window.OREN, DL = window.DAYLOG; const ids = window.TAL.dailyPool().slice(0, 4); if (DL.cur()) DL.end('b'); const n0 = O.evBuf().length;
       DL.begin(ids[0]); DL.end('c', 3); DL.end('c', 3);      /* done (2nd end ignored) */
@@ -454,7 +460,7 @@ function fakeD1() {
     // session end carries the counters
     await p2.evaluate(() => dispatchEvent(new Event('pagehide'))); await sleep(500);
     const se = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid + '&k=se&n=10', H)).json()).ev || [])[0] || {};
-    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se, JSON.stringify(se));
+    ok('#1602 the session-end event carries the send counters', se.k === 'se' && se.srv === 2 && se.abt === 1 && se.ok > 0 && 'bcn' in se && 'shd' in se && typeof se.fail === 'number', JSON.stringify(se));
     // screenshots: own request, one at a time, after their event landed; one that fails twice is dropped and counted
     MODE.slow = 0; const w0 = WIRE.length;
     const r2 = await p2.evaluate(async () => { const O = window.OREN, S = window.SHOTS, J = 'data:image/jpeg;base64,' + btoa('x'.repeat(900)); O.track('help', { h: 'tip' }); const i1 = O.evBuf().pop().i; O.track('help', { h: 'tip2' }); const i2 = O.evBuf().pop().i;

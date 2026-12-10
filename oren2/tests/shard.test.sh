@@ -22,4 +22,8 @@ got=$(for i in 1 2 3 4 5 6; do NIGHTLY=1 SUITES_LIST="$new" LIST_ONLY=1 SUITES_S
 [ "$(echo "$got" | grep -c '^brand-new-suite$')" = 1 ] || { echo "FAIL: new suite not in exactly one shard"; exit 1; }
 # shards.txt must name only real suites (a stale line would hide a rename) and regen must produce a valid list
 for k in $(awk '!/^#/{print $1}' tests/shards.txt); do echo "$all" | tr ' ' '-' | grep -qxF "$k" || { echo "FAIL: shards.txt names unknown suite $k"; exit 1; }; done
+# #2455: a suite named in tests/suites-extra.txt is listed once, comments and blank lines are skipped
+cp tests/suites-extra.txt tests/.tmp-extra.bak 2>/dev/null; printf '# c\n\nzz-extra-suite desktop\n' >> tests/suites-extra.txt
+n=$(NIGHTLY=1 LIST_ONLY=1 tests/run.sh | grep -cxF "zz-extra-suite desktop"); cp tests/.tmp-extra.bak tests/suites-extra.txt; rm -f tests/.tmp-extra.bak
+[ "$n" = 1 ] || { echo "FAIL: suites-extra.txt suite listed $n times (want 1)"; exit 1; }
 echo "RESULT shard 9 0"
