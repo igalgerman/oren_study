@@ -309,6 +309,15 @@ assert OQ.open_list(g6)[-1]["text"] == "תרגום טוב."
 OQ.TRANSLATE = None; OQ.TR_TIMEOUT_S = 15
 print("ok owner_q #699 translation bounded, Hebrew fallback")
 
+# #3222 (PR #697 note): the "PR waits for your merge" text is a note, never translated or sent as English: Hebrew or the fixed fallback
+OQ.TRANSLATE = lambda t: "יש PR שמחכה למיזוג שלך."
+assert OQ.hebrew_of("PR #7 waits for your merge") == "יש PR שמחכה למיזוג שלך."
+OQ.TRANSLATE = lambda t: None
+assert OQ.hebrew_of("PR #7 waits for your merge") == OQ.FALLBACK_HE
+assert OQ.hebrew_of("PR #7 waits for your merge") != "PR #7 waits for your merge"
+OQ.TRANSLATE = None
+print("ok owner_q #3222 'PR waits for your merge' is Hebrew or the fallback")
+
 # #803 inspector-chat answers: CLOSED without the bot's final marker, OPEN with it, CLOSED when not the App bot
 CK = QK
 qcs = [{"body": OQ.body(QK, "remote-64", "QUESTION: design ok?"), "reactionGroups": []}, {"body": OQ.body("1" * 12, "remote-65", "QUESTION: other?"), "reactionGroups": []}]
