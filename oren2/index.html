@@ -1289,7 +1289,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
   for(const k of Object.keys(o.owned||{}))save.owned[k]=1;
   if(o.av&&typeof o.av==='object'&&(+o.avT||0)>(+save.avT||0)){save.av=Object.assign({},save.av,o.av);save.avT=+o.avT;}/* #662 the look syncs, newest change wins */
-  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
+  for(const [k,v] of Object.entries(o.tl||{})){save.tl=save.tl||{};const c=save.tl[k]||{s:0,n:0};save.tl[k]={s:Math.max(c.s|0,v.s|0),n:Math.max(c.n|0,v.n|0),b:Math.max(c.b|0,v.b|0)};if((c.a|0)||(v.a|0)){const x=save.tl[k],big=(v.a|0)>(c.a|0)?v:c;x.a=big.a|0;x.w=big.w|0;/* #3180 answers and wrong ones stay together */}if(c.fx||v.fx)save.tl[k].fx=1;/* #1601 */}
   /* #2382 the chess saved game (cz.rs): cz.rg counts the games finished or dropped by "new game"; a copy from a device that saw fewer of them is an old game and never comes back, a device behind drops its own; same count: the further copy (larger move count) wins */
   const rsA=(save.cz||{}).rs,rsB=(o.cz||{}).rs,rgA=(save.cz||{}).rg|0,rgB=(o.cz||{}).rg|0,isRs=x=>!!x&&typeof x==='object';
   const rsW=rgB>rgA?rsB:rgB<rgA?rsA:isRs(rsB)&&(!isRs(rsA)||(rsB.n|0)>(rsA.n|0))?rsB:rsA;
@@ -1508,7 +1508,11 @@ EV.pzAcc=0;EV.pzT=0;EV.qPz=0;const evPz=()=>EV.pzAcc+(EV.pzT?Date.now()-EV.pzT:0
 function evQ(key,d){EV.q=evHash(key);EV.qOpen=1;EV.qS=EV.s;EV.qT=Date.now();EV.qPz=evPz();EV.fiQ=EV.q;track('q',Object.assign({q:EV.q},d));}
 /* #436: a tap in the first 400 ms of a new question is ignored, so a double tap from the last question cannot answer this one */
 function tapTooSoon(){return !!EV.qT&&Date.now()-EV.qT<D(400);}
-function evAns(ok,d){if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
+/* #3180 the one place that counts a real attempt of a mission (d.m): a = answers, w = wrong ones, into save.tl[m].
+   Every wrong answer counts (round games pass their error count as tr, so a miss can come with tr>0); a RIGHT answer counts only on a first try (tr 0 or no tr).
+   The help ladder's answer step is marked hp:1 and never counts; Back and "not now" (skip) never call evAns. So none of them lowers a topic's rank. */
+function tlAttempt(ok,d){try{const m=d&&d.m;if(!m||typeof m!=='string'||d.hp||(ok&&(d.tr|0)>0))return;const t=save.tl=save.tl||{},c=t[m]||(t[m]={s:0,n:0,b:0});c.a=(c.a|0)+1;if(!ok)c.w=(c.w|0)+1;}catch(e){}}
+function evAns(ok,d){tlAttempt(ok,d);if(ok)EV.qOpen=0;const pz=Math.max(0,evPz()-EV.qPz);track('ans',Object.assign({q:EV.q,ok:ok?1:0,ms:EV.qT?Math.max(0,Date.now()-EV.qT-pz):-1},pz>0?{pz}:{},d));}
 /* #2306 one outcome per sync attempt (sa = what+number): fail (with the HTTP status) or ok (the recovery after failed ones); the same attempt is never logged twice */
 const EV_SO=new Set();function evSyncOut(what,n,ok,st){const sa=what+n;if(EV_SO.has(sa))return;EV_SO.add(sa);if(EV_SO.size>100)EV_SO.clear();track('sout',Object.assign({sa,out:ok?'ok':'fail',n},st?{st}:{}));}
 /* #2306 a coaching prompt: logged when it is shown (what = its kind), no delay, no wait */
@@ -6844,9 +6848,12 @@ const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים או
 const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 /* #3179 a subject shows at most 3 topics (big pictures), never a long list: only buildings that exist and are reachable (a mission in the daily pool, or a peer hub that is on),
-   the ones he has played least first (the adaptive state: plays, then stars; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+   the ones he has played least first, then the weaker by real attempts (#3180: plays, then accuracy of his first answers; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+/* #3180 [plays, accuracy] of a topic from its missions' records: a topic with no attempts has accuracy 1 (not weak: the default order decides); wrong answers lower it, the weaker comes first */
+function topicWeight(recs){let n=0,a=0,w=0;recs.forEach(r=>{r=r||{};n+=r.n|0;a+=r.a|0;w+=r.w|0;});return [n,a?1-w/a:1];}
+T.topicWeight=topicWeight;
 function topicsFor(gr,pg){const ok=b=>b&&T.bState(b)==='on'&&(poolOf([b.id]).length||(b.acts.length>0&&b.acts.every(a=>a.peer)&&!(T.S().set.offA||{})[b.acts[0].id]));
-  const tl=T.S().tl||{},w=b=>b.acts.reduce((a,x)=>[a[0]+((tl[x.id]||{}).n|0),a[1]+((tl[x.id]||{}).s|0)],[0,0]);
+  const tl=T.S().tl||{},w=b=>topicWeight(b.acts.map(x=>tl[x.id]));
   const all=gr.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(ok).map((b,i)=>({b,i,w:w(b)})).sort((x,y)=>x.w[0]-y.w[0]||x.w[1]-y.w[1]||x.i-y.i).map(x=>x.b);
   const pages=Math.ceil(all.length/3),p=pages>1?(pg|0)%pages:0;return Object.assign(all.slice(p*3,p*3+3),{more:pages>1?p+1:0});}/* .more = the page the "עוֹד" tile opens (only when there are more than 3 topics; it wraps to the first 3 again, so every building stays reachable, #1002 #3178) */
 T.topicsFor=topicsFor;
@@ -15512,7 +15519,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   const show=(first)=>{const it=ITEMS[i],p=prices[i];lock=false;missed=false;misses=0;t0=Date.now();/* #1924 question event: ids and numbers only */if(O.evQ)O.evQ(ID+'|'+i+':'+(prices[i]),{m:ID,lv});coins.dataset.want=p;O.coinPut(coins,[]);coins.dataset.lock='1';setTimeout(()=>{if(!lock)coins.dataset.lock='';},O.D(400));/* #3053 a tap in the first moment does not cut the new item's line */
     stall.innerHTML=`<div class="shitem" data-k="${it.k}">${itemSVG(it.k)}</div><div class="shtag"><b class="ltr">${p}</b> ₪</div>`;
     const intro=first&&!inPath;say.textContent=intro?INTRO:it.say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
@@ -15583,7 +15590,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     gap.innerHTML=Array.from({length:w},(_,k)=>`<i class="brcell${(k+1)%5===0?' five':''}"></i>`).join('');gap.dataset.w=w;gap.classList.toggle('two',w>12);/* #3106 wide gaps wrap into two rows so each square stays countable */
     hero.style.transition='none';hero.classList.remove('over');void hero.offsetWidth;hero.style.transition='';
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
-    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
+    if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
@@ -15666,7 +15673,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     fr.innerHTML=Array.from({length:f},(_,k)=>`<div class="pzfriend">${faceSVG(joined+k)}<div class="pzplate"></div></div>`).join('');
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
   const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
     setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};

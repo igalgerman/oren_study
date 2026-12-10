@@ -1769,9 +1769,12 @@ const SAYOTHER='בְּחַר מַשֶּׁהוּ, וּמַתְחִילִים או
 const MIXED_CREATE='יוֹצְרִים וְנִרְגָּעִים';
 function otherGroups(){const calm=T.GROUPS.find(x=>x.id==='calm');return T.GROUPS.filter(x=>x!==calm).map(x=>x.id==='create'&&calm?{...x,n:MIXED_CREATE,ids:x.ids.concat(calm.ids)}:x);}
 /* #3179 a subject shows at most 3 topics (big pictures), never a long list: only buildings that exist and are reachable (a mission in the daily pool, or a peer hub that is on),
-   the ones he has played least first (the adaptive state: plays, then stars; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+   the ones he has played least first, then the weaker by real attempts (#3180: plays, then accuracy of his first answers; #678 #1081), a stable order for ties. A subject with one topic shows one. */
+/* #3180 [plays, accuracy] of a topic from its missions' records: a topic with no attempts has accuracy 1 (not weak: the default order decides); wrong answers lower it, the weaker comes first */
+function topicWeight(recs){let n=0,a=0,w=0;recs.forEach(r=>{r=r||{};n+=r.n|0;a+=r.a|0;w+=r.w|0;});return [n,a?1-w/a:1];}
+T.topicWeight=topicWeight;
 function topicsFor(gr,pg){const ok=b=>b&&T.bState(b)==='on'&&(poolOf([b.id]).length||(b.acts.length>0&&b.acts.every(a=>a.peer)&&!(T.S().set.offA||{})[b.acts[0].id]));
-  const tl=T.S().tl||{},w=b=>b.acts.reduce((a,x)=>[a[0]+((tl[x.id]||{}).n|0),a[1]+((tl[x.id]||{}).s|0)],[0,0]);
+  const tl=T.S().tl||{},w=b=>topicWeight(b.acts.map(x=>tl[x.id]));
   const all=gr.ids.map(bid=>T.BUILD.find(b=>b.id===bid)).filter(ok).map((b,i)=>({b,i,w:w(b)})).sort((x,y)=>x.w[0]-y.w[0]||x.w[1]-y.w[1]||x.i-y.i).map(x=>x.b);
   const pages=Math.ceil(all.length/3),p=pages>1?(pg|0)%pages:0;return Object.assign(all.slice(p*3,p*3+3),{more:pages>1?p+1:0});}/* .more = the page the "עוֹד" tile opens (only when there are more than 3 topics; it wraps to the first 3 again, so every building stays reachable, #1002 #3178) */
 T.topicsFor=topicsFor;
