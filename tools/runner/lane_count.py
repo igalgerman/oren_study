@@ -81,6 +81,10 @@ def working(issues, off_lane=None, canary_slot=False, extra=None, finished=None)
     return sorted(i["number"] for i in issues or [] if "manual" not in i["labels"] and not (canary_slot and "canary" in i["labels"])
                   and (i["number"] in extra or ("in-progress" in i["labels"] and not off(i["number"]) and not fin(i["number"]))))
 
+def hand_started(issues):
+    """#3311: hand-started and express runs (label `manual` + `in-progress`, e.g. owner-task) hold a lane's worth of burn; the lane line ignores them, the governor's running figure counts them."""
+    return sorted(i["number"] for i in issues or [] if "manual" in i["labels"] and "in-progress" in i["labels"])
+
 def cloud_nums(runs, nums, fix=()):
     """#2961: which of the working lanes `nums` are cloud workers: the run's own record `.runs/<n>/where` == `remote` (runner.where_of / remote.where; the runner never
     puts a `cloud` label on its runs), or a live cloud fix round (`fix` = fix_rounds). The ONE place the log line, working.json and the journal read."""
@@ -115,10 +119,10 @@ def running_for_governor(runs, now, fallback_n, issues=None):
     """#2614: what governor.tick / over_alarm get as `running`: the working count (reviewers and CI excluded).
     #3273: when working.json is unknown / stale, count the in-progress issues (`issues` = the gh cache's open issues with label names) instead of falling to 0;
     only with no issues either, the old figure."""
-    r = read_working(runs, now)
-    if r: return {"n": r["n"], "labels": r["labels"]}
+    r = read_working(runs, now); hand = hand_started(issues)      # #3311: hand-started / express runs count (the figure was 1 while 6 ran)
+    if r: return {"n": r["n"] + len([h for h in hand if h not in r["labels"]]), "labels": list(r["labels"]) + [h for h in hand if h not in r["labels"]]}
     if issues is not None:
-        nums = working(issues)
+        nums = sorted(set(working(issues)) | set(hand))
         return {"n": len(nums), "labels": nums}
     return {"n": fallback_n, "labels": []}
 

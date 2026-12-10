@@ -73,8 +73,8 @@ R = U.RUNS; R.mkdir(exist_ok=True)
 (R / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist(0.5)), encoding="utf-8")
 sent_msgs = []
 snd = lambda x: sent_msgs.append(x)
-def tk(now): return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=(0, 0, 0))   # fresh samples every time
-a = tk(T0); assert len(a) == 1 and len(sent_msgs) == 2 and a[0].startswith("UNDERUSE"), a
+def tk(now): return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=(0, 0, 0), wake=lambda k, t: sent_msgs.append(f"{k}: {t}"))   # #3311: a governor kind wakes the governor (one line), no owner push; fresh samples every time
+a = tk(T0); assert len(a) == 1 and len(sent_msgs) == 1 and a[0].startswith("UNDERUSE"), a
 assert U.line() == " · ALARM: UNDERUSE", U.line()
 assert tk(T0 + 2 * H) == []
 assert len(tk(T0 + 3 * H + 5)) == 1
@@ -85,7 +85,7 @@ print("usage_alarms ok")
 # #1288: frozen time never counts for the STOPPED and IDLE clocks, and nothing is sent while frozen
 def tkz(now, live, frozen=False, span=None, h=None):
     fs = lambda a, b: (b - a) if frozen else (max(0, min(b, span[1]) - max(a, span[0])) if span else 0)
-    return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=live, frozen=frozen, frozen_s=fs)
+    return U.tick(tell=snd, send=snd, now=now, hist=hist(0.5, now), live=live, frozen=frozen, frozen_s=fs, wake=lambda k, t: sent_msgs.append(f"{k}: {t}"))
 (R / "governor.json").write_text(json.dumps(gv(week_pct=53.0)), encoding="utf-8")
 (R / U.STATE).unlink(missing_ok=True); sent_msgs[:] = []
 T1 = T0 + 100 * H

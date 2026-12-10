@@ -71,7 +71,7 @@ gv = {"week_pct": 50.0, "week_reset": T0 + 50 * 3600, "need": 0.5, "n_hi": 1, "l
 (Path(os.environ["RUNNER_RUNS"]) / "governor.json").write_text(__import__("json").dumps(gv))
 U.tick(tell=lambda t: seen.append(("tell", t)), now=T0, hist=[], busy=4, send=lambda t: seen.append(("tg", t)),
        alarm=lambda r, s, t, info=False: seen.append((r, t)))
-assert seen and all(k == "USAGE-UNDERUSE" for k, _ in seen), seen
+assert seen == [], seen      # #3311: a usage warning goes to the governor (gov_route), not to an alarm or the owner; test_gov_route.py covers the follow-up alarm
 # ---- the watchdog wiring (reviewer #945): W.alarm, sync_tick, WAITING ----
 import time, watchdog as W, mainsync
 A.state_of = lambda n: "live"; A.R.RUNS = Path(tempfile.mkdtemp(prefix="runs-w-"))
