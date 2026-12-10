@@ -25,8 +25,8 @@ Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml
 - GitHub calls: prefix with `OREN_GH_OWNER=1` if the App hits a limit.
 
 ## How you report
-When a task is done or stuck, send ONE line back to the orchestrator:
-`hc send orchestrator "EXECUTOR TASK <id>: DONE <one line + PR/issue link>"` (or `STUCK <reason>`). (No Enter key is needed after `hc send`.)
+When a task is done or stuck, send ONE line back to whoever sent the task (the orchestrator, or the inspector for its non-code tasks; FLOW.md, **Task and report rule**):
+`hc send <sender> "EXECUTOR TASK <id>: DONE <one line + PR/issue link>"` (or `STUCK <reason>`). (No Enter key is needed after `hc send`.)
 `hc` is the herdr-core CLI (`hc.exe` in the herdr-core program folder); in Git Bash prefix `MSYS_NO_PATHCONV=1`.
 
 ## Rolling handoff (#923)
