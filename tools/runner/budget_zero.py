@@ -8,13 +8,21 @@ It replaces the 1 Dec floor rule (#1516, #3289: at least 1 worker, 0 only as a b
                  H - T = (target - W - kept - base x H) / (cost x floor)  ->  until = reset - (H - T)
                  even 0 workers end over the target (room < 0): until = the weekly reset, and the text says reviews and control sessions alone use the rest.
 A budget 0 is not a stop (stop keeps its own rules) and `gv["budget_zero"]` carries {until, forecast, target, enough, text}. It holds new starts (P0 and express too, they spend
-the same allowance, filter_starts); runs already going finish; the canary probe, a tester wait of a run already going and the owner's own order (owner-now) go on; the
-automatic undo of a broken deploy is not a worker start and never reads this. The under-use, SOS, starved-lanes, week-fill and over-cap alarms stay quiet meanwhile (quiet_counts,
+the same allowance, filter_starts); runs already going finish; the canary probe, a tester wait of a run already going, the owner's own order (owner-now) and the automatic
+undo of a broken deploy (the express bug issue of tester.tour_fail_actions, is_undo) go on. The under-use, SOS, starved-lanes, week-fill and over-cap alarms stay quiet meanwhile (quiet_counts,
 extra_running, usage_alarms, week_fill). Pure functions, no IO, never raise."""
 import forecast
 
 HYST = 1.0                      # points of the week: a zero starts only above target + HYST
 KEEP_LABELS = ("canary", "owner-now")     # starts a budget 0 does not hold (a cheap probe; the owner's own order, owner work is never limited)
+
+def is_undo(c):
+    """pure: the automatic undo of a broken deploy: the express P0 bug issue the post-deploy tour opens (tester.tour_fail_actions: its title, TESTER_MARK, the express label,
+    which only the undo carries). A broken live site is never held for hours by the budget."""
+    try:
+        import tester
+        return "express" in c.get("labels", []) and str(c.get("title") or "").startswith(tester.UNDO_TITLE) and tester.TESTER_MARK in str(c.get("body") or "")
+    except Exception: return False
 
 def forecast_at(gv, now, lanes):
     """pure: the week % at the reset with `lanes` workers all the way, from the decision's measured rates; None when it cannot be told."""
@@ -36,7 +44,7 @@ def text_of(f, target, until, enough):
     import israel_time
     when = israel_time.fmt(until)[5:]
     if not enough:
-        return (f"0 workers because the week budget is gone: even with 0 workers the week would end near its target (one worker would end at {f:.0f}%, target {target:.0f}%); "
+        return (f"0 workers because the week budget is gone: even with 0 workers the week would end over its target (one worker would end at {f:.0f}%, target {target:.0f}%); "
                 f"reviews and control sessions alone use the rest, so workers wait until the weekly reset {when}")
     return (f"0 workers because the week budget would run out before the reset (one worker would end at {f:.0f}%, target {target:.0f}%); "
             f"expected restart {when}, by itself")
@@ -74,7 +82,7 @@ def over(gv, now):
 def filter_starts(chosen, gv, tester=None, now=None):
     """pure: while a budget 0 holds, only a tester wait of a run already going, the canary probe and the owner's own order start (P0, express and the fast path wait too)."""
     if not (gv or {}).get("budget_zero") or (gv or {}).get("stop"): return chosen
-    return [c for c in chosen if (tester and tester(c["number"])) or set(KEEP_LABELS) & set(c.get("labels", []))]
+    return [c for c in chosen if (tester and tester(c["number"])) or set(KEEP_LABELS) & set(c.get("labels", [])) or is_undo(c)]
 
 def quiet_counts(counts, is_held):
     """pure: the SOS stall counts with ready work taken out while a budget 0 holds the workers on purpose (no stall, nobody to wake)."""

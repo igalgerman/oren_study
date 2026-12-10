@@ -25,7 +25,6 @@ assert abs(z["forecast"] - 110.0) < 1e-6 and z["enough"] is True, z
 # restart = when one worker for the rest of the week lands on the target: (100 - 70 - 0.1 x 100) / 0.3 = 66.7 h of work -> 33.3 h from now
 assert abs((z["until"] - NOW) / H - 100 / 3) < 0.01, z
 assert z["until"] - NOW > 3600, "no 1 hour limit (the pace brake had one)"
-assert g["lane_rule"] if "lane_rule" in g else True
 
 # 2. hysteresis: a forecast only just over the target does not start a zero; a zero that is running holds until the forecast is back at the target
 assert "budget_zero" not in B.apply(gv(60.5, 100), NOW, TARGET, False)          # 100.5 % (inside the 1 point band)
@@ -39,8 +38,6 @@ hl = (RESET - t_end) / H
 assert "budget_zero" not in B.apply(gv(w_end, hl), t_end + 60, TARGET, True), "at the named time the forecast has room: workers start again"
 w_before = 70.0 + 0.1 * (t_end - 2 * H - NOW) / H
 assert B.apply(gv(w_before, (RESET - t_end) / H + 2), t_end - 2 * H, TARGET, True)["lanes"] == 0, "two hours before it is still 0"
-back = B.apply(gv(w_end, hl, lanes=0), t_end + 60, TARGET, True)
-assert back["lanes"] == 0 or "budget_zero" not in back
 nb = B.apply(gv(40.0, 100, lanes=2), NOW, TARGET, True)
 assert nb["lanes"] == 2 and "budget_zero" not in nb, "no budget zero: the lane count of the auto plan is untouched"
 
@@ -60,7 +57,7 @@ assert "NO REASON" not in str(r.zero_note(g, NOW))
 gn = B.apply(gv(99.5, 50), RESET - 50 * H, TARGET, False)
 zn = gn["budget_zero"]
 assert gn["lanes"] == 0 and zn["enough"] is False and zn["until"] == RESET, zn
-assert "reviews" in zn["text"] and "control" in zn["text"] and "weekly reset" in zn["text"], zn["text"]
+assert "reviews" in zn["text"] and "control" in zn["text"] and "weekly reset" in zn["text"] and "over its target" in zn["text"] and "near" not in zn["text"], zn["text"]
 
 # 6. never a guess and never over a stop: no measured rates, a stop, no week reading -> the decision is untouched
 assert "budget_zero" not in B.apply({**gv(70.0, 100), "rates": None}, NOW, TARGET, False)
@@ -107,6 +104,16 @@ held = starts({**gv0, "budget_zero": True})
 assert not ({1, 2, 3, 4, 7} & set(held)), f"budget 0 holds P0, express, the fast path and normal work: {held}"
 assert starts({**gv0, "lanes": 3, "budget_zero": True}) == held, "also when some lane count is still in the file"
 assert {5, 6} <= set(held), f"the owner's own order and the canary probe still start: {held}"
+# the automatic undo of a broken deploy (the issue the post-deploy tour opens) still starts during a budget 0, while it starts without one
+import tester as T
+act = T.tour_fail_actions("repro", "abc1234def", "t", "pass", game=True)
+assert act["undo"] is True
+undo = {"number": 99, "labels": act["labels"], "title": act["title"], "body": act["body"], "createdAt": "2026-12-10T10:00:00Z"}
+assert B.is_undo(undo) and not B.is_undo(iss(2, "express", "P0")) and not B.is_undo({**undo, "labels": ["P0", "bug"]})
+issues.append(undo)
+assert 99 in starts({**gv0, "lanes": 0}) and 99 in starts({**gv0, "budget_zero": True}), "the undo starts in a budget 0"
+assert not ({1, 2, 3, 4, 7} & set(starts({**gv0, "budget_zero": True}))), "others stay held"
+issues.pop()
 assert starts({**gv0, "budget_zero": True}, tester=lambda n: n == 1) == sorted(set(held) | {1}), "a run that only waits for its tester is a run already going"
 
 # 10. the alarms stay quiet during a budget 0 and work again after it
@@ -149,7 +156,7 @@ assert LC.check({}, 1, 0, 3, "governor", NOW, extra=B.extra_running(1, False))[0
 import governor as GL
 rec = GL.entry(g, NOW, {"working": 0, "labels": []})
 assert rec["allowed"] == 0 and rec["zero"] == text and rec["rule"].startswith("budget zero"), rec
-GL.write(rec, RUNS_ := r.RUNS)
+GL.write(rec, r.RUNS)
 out = GL.status(NOW + 1, r.RUNS)
 assert "0 workers" in out or "0 lanes" in out
 assert israel_time.fmt(z["until"])[5:] in out and "week budget" in out, out

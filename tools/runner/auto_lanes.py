@@ -6,7 +6,7 @@ Soft daily limit (uniform use over the week), all from the week meter, the hours
                    #3501 (owner 10 Dec): the days left are WEIGHTED: Friday and Saturday count 1 + week_shape.fri_sat_bonus (config, small), so they get a little more of
                    the week and Sunday to Thursday a little less; the sum over the week is the same target (shape_fn)
                    #2875 (owner): no minimum any more. A week that cannot afford 16 % a day gets less; it rises again by itself when days run lighter.
-                   The last ENDGAME_H (48 h) before the reset have no upper band either: what is left is spread evenly over them (nothing lost, no burst).
+                   The last ENDGAME_H (48 h) before the reset have no upper band either: what is left is spread over them by the same weights (nothing lost, no burst).
   used_today     = week_pct - W0
   today's room   = limit - used_today ; room <= 0 -> the floor (a burst day is slowed, never stopped hard)
   rate per hour  = room / hours left in the day ; lanes = round((rate - base) / cost). base and cost = forecast.py's measured rates (#2875, the SAME
