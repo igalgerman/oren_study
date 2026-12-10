@@ -606,6 +606,9 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
             st["game_alarm_day"] = st["parked_day"]; save_state(st)
             try: import owner_push; owner_push.send(gl + " (#849)", silent=True)
             except Exception: pass
+    try:
+        import scoreboard; text += "\n" + scoreboard.line_now(now)      # #3334: the one SCOREBOARD line
+    except Exception as e: text += "\nSCOREBOARD: unknown"
     ml = merged_list_now(now) if prs is None else merged_list_now(now, prs)      # #1910
     if ml: text += "\n" + ml
     try:
