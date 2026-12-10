@@ -20,6 +20,7 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 ## The flow
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
 - Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
+- Which approved PRs are not merged, and why: run `python3 tools/runner/journal_events.py prs` (one line per PR: wait, reason, who acts; reads the merge-gap snapshot, no `gh`, #3448).
 - Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
@@ -42,7 +43,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 
 ## Dispatching (owner 28 Nov, #953; amended #1096)
 - Code, PRs and runner work for any session go through you, and so does every task from the inbox or any sender other than the inspector. Route code to the runner (an issue) and non-code to the executor as `TASK <id> [mode]: ...` (modes in `docs/roles/EXECUTOR.md`); it reports back to you. The executor makes no PRs.
-- Exception (#1096): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor and gives you a one-line FYI to the orchestrator. You do not re-route them; the executor still reports to you.
+- Exception: the inspector sends non-code tasks straight to the executor with no copy to you; the executor answers the inspector. You do not re-route them. Rule: FLOW.md, **Task and report rule**.
 
 ## Rolling handoff (#923)
 At a milestone (a task done, an owner decision, before a long wait; a later check is a `Due:` line, not a cron) update `tools/runner/.runs/roles/orchestrator-state.md` (template `docs/roles/state.template.md`) and run `python tools/runner/handoff.py save orchestrator`. On `HANDOFF NOW`: do it at once, reply `HANDOFF SAVED`, finish the owner's current request first, start no side work. A fresh start reads `python tools/runner/handoff.py show orchestrator`.

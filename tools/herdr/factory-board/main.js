@@ -1,4 +1,4 @@
-// factory board herdr-app view (#1119, #1233): read-only 'Calm rows'. Reads the local board.json (the watchdog writes it) every 60 s and herdr's live agents().
+// factory board herdr-app view (#1119, #1233): read-only 'Calm rows'. Reads the local board.json (the watchdog writes it) when it changes (file watch on its own small folder, #3398) and every 20 s as a fallback, and herdr's live agents().
 // board.js layout() decides WHAT is shown (text + tone); this file only maps tones to theme tokens and draws. Nothing here writes, runs or fetches anything;
 // links (#1233: tasks, PRs, issues, questions, agents) and the Answer button open an https address in the browser, the only action; no Link API = plain text.
 // BOARD is the board.json path; install.sh replaces the placeholder (C:/... form on Windows). Unreplaced = file absent = '? No board data'.
@@ -6,8 +6,9 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout } from "./board.js";
+import { layout, visual } from "./board.js";
 const BOARD = "__BOARD_JSON__";
+const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
 const ICONS = "mods/workspace-chrome/";
@@ -36,8 +37,19 @@ export default class FactoryBoard extends View {
         if (v && typeof v === "object") { this.ui = { open: v.open || {}, hidden: v.hidden || {} }; cx.notify(); }
       }).catch(() => {});
     } catch { /* kept in memory */ }
-    cx.timer.every(60000, (cx) => this.refresh(cx));
+    cx.timer.every(20000, (cx) => this.refresh(cx));   // fallback; the file watch below wakes it at once
+    this.watch(cx);
     this.refresh(cx);
+  }
+  // #3470: herdr.d.ts: watchFolder(path) returns a promise that resolves on the next change, so it is awaited in a loop
+  watch(cx) {
+    if (typeof H.watchFolder !== "function") return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try { await H.watchFolder(BOARD_DIR); } catch { return; }   // the 20 s timer still runs
+        this.refresh(cx);
+      }
+    });
   }
   refresh(cx) {
     cx.spawn(async (cx) => {
@@ -61,10 +73,10 @@ export default class FactoryBoard extends View {
     try { agents = typeof H.agents === "function" ? H.agents() : null; } catch { agents = null; }   // live: render runs again when it changes
     const L = layout(this.board, Date.now() / 1000, agents, { ...this.ui, hist: this.hist });
 
-    const text = (s, tone = "plain", o = {}) => S(div(), ["text_color", col(tone)], ["text_size", o.size || 13.5], ...(o.bold ? BOLD : []), ...(o.cut ? [["truncate"]] : []), ["child", s]);
+    const text = (s, tone = "plain", o = {}) => S(div(), ["text_color", col(tone)], ["text_size", o.size || 13.5], ...(o.bold ? BOLD : []), ...(o.cut ? [["truncate"]] : []), ["text_right"], ["child", visual(s)]);
     const pill = (p) => {
       const c = col(p.tone), solid = ["need", "run", "done", "stuck"].includes(p.tone);
-      return S(div(), ["flex"], ["items_center"], ["flex_none"], ["h", 20], ["px", 9], ["rounded", 10], ["bg", solid ? c + "26" : t.hover], ["text_color", c], ["text_size", 12.5], ...BOLD, ["child", p.text]);
+      return S(div(), ["flex"], ["items_center"], ["flex_none"], ["h", 20], ["px", 9], ["rounded", 10], ["bg", solid ? c + "26" : t.hover], ["text_color", c], ["text_size", 12.5], ...BOLD, ["child", visual(p.text)]);
     };
     const icon = (name, glyph, tone, size) => {
       const color = col(tone);
@@ -90,10 +102,10 @@ export default class FactoryBoard extends View {
     // header: title + sections menu button
     const menuBtn = clickable(S(div(), ["flex"], ["items_center"], ["justify_center"], ["h", 28], ["min_w", 32], ["rounded", 8], ["text_color", col("mute")], ["text_size", 16], ["child", "⋯"]),
       "factory-menu", () => { this.menu = !this.menu; this.cx.notify(); });
-    const header = S(hflex(), ["w_full"], ["h", 36], ["flex_none"], ["items_center"], ["justify_between"], ["pl", 12], ["pr", 6], ["border_b_1"], ["border_color", t.border],
-      ["child", text(L.header.title, "mute", { size: 13 })], ["child", menuBtn]);
+    const header = S(hflex(), ["w_full"], ["h", 36], ["flex_none"], ["items_center"], ["justify_between"], ["pl", 6], ["pr", 12], ["border_b_1"], ["border_color", t.border],   // #3470: right to left: menu button on the left, title on the right
+      ["child", menuBtn], ...(L.header.fresh ? [["child", text(L.header.fresh, "mute", { size: 12 })]] : []), ["child", text(L.header.title, "mute", { size: 13 })]);
     const menu = S(vflex(), ["w_full"], ["p", 8], ["gap", 2], ["bg", t.surface], ["border_b_1"], ["border_color", t.border],
-      ["child", text("Sections", "mute", { size: 13, bold: true })],
+      ["child", text("מדורים", "mute", { size: 13, bold: true })],
       ["children", L.sections.map((s) => clickable(S(div(), ["flex"], ["gap", 8], ["py", 4], ["child", text(s.mark || " ", "plain", { size: 13.5 })], ["child", text(s.title, s.shown ? "plain" : "dim")]),
         "section-" + s.id, () => this.toggleSection(s.id)))]);
 
@@ -108,10 +120,11 @@ export default class FactoryBoard extends View {
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", x.pct != null ? bar(x.pct, 76, 4) : div()],
         ["child", S(vflex(), ["gap", 1], ...(x.sub ? [["child", text(x.sub, x.subTone === "mute" ? "mute" : x.subTone, { size: 11.5 })]] : []), ...(x.trend ? [["child", text(x.trend, "mute", { size: 11.5 })]] : []), ...(x.spark ? [["child", spark(x.spark)]] : []))]);
-      if (x.url && Link && typeof Link.new === "function") return S(Link.new("factory-answer"), ["href", x.url], ["child", inner]);
-      return x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner;
+      const withTip = (el) => (x.age ? S(el, ["tooltip", visual(x.age)]) : el);   // #3398: hover says how old the number is
+      if (x.url && Link && typeof Link.new === "function") return withTip(S(Link.new("factory-answer"), ["href", x.url], ["child", inner]));
+      return withTip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openFold(x.opens)) : inner);
     };
-    const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
+    const tiles = L.tiles && L.tiles.length ? S(hflex(), ["w_full"], ["flex_wrap"], ["justify_end"], ["gap", 8], ["children", L.tiles.map(tileEl).reverse()]) : null;
 
     // #2967: the credit pace end, in words, under the tiles; the tile sub and trend are stacked so neither wraps beside the other
     const lines = (L.lines || []).length ? S(vflex(), ["w_full"], ["gap", 3], ["children", L.lines.map((x) => text(x.text, x.tone, { size: 13 }))]) : null;
@@ -124,7 +137,7 @@ export default class FactoryBoard extends View {
     const project = (p) => {
       const line1 = S(hflex(), ["items_center"], ["gap", 8], ["child", mark(p.mark)],
         ["child", S(hflex(), ["items_center"], ["gap", 6], ["flex_1"], ["min_w", 0], ["child", text(p.name, "plain", { bold: true, cut: true })], ...(p.kind && p.kind !== p.name ? [["child", text(p.kind, "mute", { size: 12.5 })]] : []))],
-        ["child", p.tip ? S(pill(p.pill), ["tooltip", p.tip]) : pill(p.pill)]);
+        ["child", p.tip ? S(pill(p.pill), ["tooltip", visual(p.tip)]) : pill(p.pill)]);
       const line2 = S(hflex(), ["flex_wrap"], ["pl", 23], ["gap_x", 12], ["gap_y", 2],
         ["children", p.meta.map((m) => text(m.text, m.tone === "plain" ? "mute" : m.tone, { size: 13, bold: m.bold }))]);
       return S(vflex(), ["w_full"], ["py", 8], ["px", 4], ["gap", 4], ["border_b_1"], ["border_color", t.border], ["child", line1], ["child", line2], ["children", (p.rows || []).map(runRow)], ...(p.more ? [["child", text(p.more, "mute", { size: 12.5 })]] : []));

@@ -78,7 +78,7 @@ assert "Yes" not in by["#6"] and "tell Claude" not in by["#6"]
 _tx = {q["window"]: q["text"] for q in OQ.open_list(g)}                      # the text comes from the private local store
 assert "PR #5: להוסיף מפתח סודי? המלצה: כן (כן / לא)" in _tx["#5"] and OQ.FALLBACK_HE in _tx["#7"], _tx
 assert clock[0] - start <= 240 and all(any(f"#{n}" in t or f"-{n}" in t for t in told) for n in (5, 7, 9, 6)), told
-assert all("NEW OWNER QUESTION" in t and "PushNotification" in t for t in told), told
+assert all("NEW OWNER QUESTION" in t and "console card" in t and "PushNotification" not in t for t in told), told
 assert sum("issue-5" in t for t in told) == 1                  # the orchestrator is told once per question
 # blocked menu seen for under 90 s: nothing posted yet (the runner answers short menus at once)
 g2 = FakeGH(); OQ.STATE = tmp / "b.json"
@@ -1189,3 +1189,52 @@ _q = _J.read(event="owner_question", runs=R.RUNS); _a = _J.read(event="owner_ans
 assert _q and all(set(e["detail"]) <= {"window", "key"} for e in _q), _q
 assert _a and all(e["detail"].get("count", 0) >= 1 for e in _a) and "Cloudflare" not in json.dumps(_J.read(runs=R.RUNS)), _a
 print("ok owner_q #2895 journal events")
+
+# #3278: the state file is saved atomically and an unreadable one is never overwritten with an empty state
+_sd = Path(tempfile.mkdtemp()); OQ.STATE = _sd / "owner_q_3278.json"
+_good = {"issue": 77, "posted": ["k1"], "texts": {"k1": {"text": "שאלה", "en": "a question"}}}
+OQ._save(_good); assert OQ._state() == _good and not [p for p in _sd.iterdir() if p.name != OQ.STATE.name], "#3278: a normal save+read works, no temp file is left"
+_before = OQ.STATE.read_bytes()
+_real_replace = OQ.os.replace
+def _boom(*a, **k): raise KeyboardInterrupt("killed between the temp write and the replace")
+OQ.os.replace = _boom
+try:
+    try: OQ._save({"issue": 1, "posted": []}); raise AssertionError("the interrupt must propagate")
+    except KeyboardInterrupt: pass
+finally: OQ.os.replace = _real_replace
+assert OQ.STATE.read_bytes() == _before and OQ._state() == _good, "#3278: an interrupted save leaves the old state file complete and readable"
+assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3278: the temp file of an interrupted save is cleaned up"
+try: OQ._save({"bad": object()}); raise AssertionError("unserializable state must raise")
+except TypeError: pass
+assert OQ.STATE.read_bytes() == _before, "#3278: a failed serialization never touches the old file"
+# an unreadable file: bad JSON, partial file, OSError
+_real_state_alarm = OQ.state_alarm; _a3278 = []; OQ.state_alarm = _a3278.append
+for _label, _bytes in (("bad json", b"{not json"), ("partial", _before[: len(_before) // 2]), ("empty", b"")):
+    for _p in _sd.iterdir(): _p.unlink()
+    OQ.STATE.write_bytes(_bytes); _a3278.clear(); OQ._SEEN_BAD.clear()
+    s1 = OQ._state(); s1["issue"] = 5; OQ._save(s1)                       # the normal load -> change -> save path
+    OQ._state(); OQ._state(); OQ._save({"issue": 9, "posted": []})
+    assert OQ.STATE.read_bytes() == _bytes, f"#3278 {_label}: the unreadable file is never overwritten"
+    _aside = [p for p in _sd.iterdir() if p.name != OQ.STATE.name]
+    assert len(_aside) == 1 and _aside[0].read_bytes() == _bytes, f"#3278 {_label}: one copy kept aside: {_aside}"
+    assert len(_a3278) == 1 and OQ.STATE.name in _a3278[0], f"#3278 {_label}: exactly one alarm, not one per call: {_a3278}"
+# a fresh process (no in-memory memory) does not alarm or copy again for the same bytes
+OQ._SEEN_BAD.clear(); OQ._state(); assert len(_a3278) == 1 and len([p for p in _sd.iterdir()]) == 2, "#3278: same bad bytes: no second alarm or copy"
+# OSError on read (a directory where the file should be)
+for _p in _sd.iterdir(): _p.unlink()
+OQ.STATE.mkdir(); _a3278.clear(); OQ._SEEN_BAD.clear()
+OQ._state(); OQ._save({"issue": 3, "posted": []})
+assert OQ.STATE.is_dir() and len(_a3278) == 1, "#3278: an OSError read is not overwritten and alarms once"
+OQ.STATE.rmdir()
+# a missing file is a normal first start: empty state, no alarm, and it saves
+_a3278.clear(); assert OQ._state() == {"issue": 0, "posted": []} and not _a3278
+OQ._save({"issue": 4, "posted": []}); assert OQ._state()["issue"] == 4 and not _a3278, "#3278: a missing file starts empty and saves without an alarm"
+# the real alarm goes through alerts.py (the file's existing alert route)
+_raised = []; _ra = alerts.raise_alarm; alerts.raise_alarm = lambda rule, subject, text, **kw: _raised.append((rule, subject, text))
+try: OQ.state_alarm = _real_state_alarm; OQ.state_alarm("owner_q state unreadable: x.json")
+finally: alerts.raise_alarm = _ra
+assert len(_raised) == 1 and _raised[0][0] == "owner-q-state-unreadable", _raised
+print("ok owner_q #3278 atomic save and unreadable state")
+import alerts as _al
+_got = []; assert _al._raise_alarm("owner-q-state-unreadable", "owner_q", "x", path=tmp / "alerts_3278.json", inspector=lambda t: _got.append(t) or 0, tell=lambda t: (_ for _ in ()).throw(AssertionError("must not wake the orchestrator"))) == "inspector" and len(_got) == 1, "#3278: the alarm reaches the inspector only"
+print("ok owner_q #3278 alarm route")
