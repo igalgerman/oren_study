@@ -1,0 +1,39 @@
+"""#3425 An open owner card (question or merge card) is pushed by a SCRIPT route, no idle Claude session needed:
+after PUSH_AFTER_S unseen -> one console notice (owner_push.console_notice, the existing push endpoint; keys stay in ~/.oren/console.json, nothing printed);
+after ALARM_AFTER_S still open -> ONE alarm naming the card in plain words, with the action. Each once per card. Never raises.
+Called from console_mirror.tick with the open cards of every console project."""
+import time
+import qwin as QW
+
+PUSH_AFTER_S = 600          # 10 min
+ALARM_AFTER_S = 1800        # 30 min
+
+def card_name(q):
+    text, _, _ = QW.headline(q)
+    return (text or q.get("text") or "").strip()[:120]
+
+def tick(qs, st, now=None, notify=None, alarm=None):
+    """qs = open cards (notes are not cards); st = the persistent dict. -> list of ('push'|'alarm', key) done this pass."""
+    now = time.time() if now is None else now
+    notify = notify or (lambda t: __import__("owner_push").console_notice(t))
+    if alarm is None:
+        import alerts
+        alarm = lambda rule, subject, text: alerts.raise_alarm(rule, subject, text)
+    cards = st.setdefault("cards", {})
+    live = {q["key"] for q in qs}
+    for k in [k for k in cards if k not in live]: cards.pop(k)
+    done = []
+    for q in qs:
+        if QW.is_note(q): continue
+        c = cards.setdefault(q["key"], {"first": now})
+        age, name = now - c["first"], card_name(q)
+        if age >= PUSH_AFTER_S and not c.get("pushed"):
+            try:
+                if notify(f"כרטיס מחכה לך: {name}"): c["pushed"] = now; done.append(("push", q["key"]))
+            except Exception: pass
+        if age >= ALARM_AFTER_S and not c.get("alarmed"):
+            try:
+                alarm("owner-card-unseen", q["key"], f"Owner card still open after 30 min: \"{name}\". Action: check it was seen; tell the inspector to ring the owner.")
+                c["alarmed"] = now; done.append(("alarm", q["key"]))
+            except Exception: pass
+    return done

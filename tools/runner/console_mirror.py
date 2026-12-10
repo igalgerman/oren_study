@@ -264,6 +264,8 @@ def tick(now=None, answers=None):
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
             failed = push(qs, c, sub, project, now, repo) or failed
+            try: import card_push; card_push.tick(qs, sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
+            except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
