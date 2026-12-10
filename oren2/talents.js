@@ -570,6 +570,8 @@ const shopSvg=f=>`<svg class="wkite" viewBox="0 0 200 210" aria-hidden="true">${
 /* #3198 a words step gives whole words only: the name or one sentence (mk1), else whole words up to 12 letters; never a word cut in the middle */
 const wholeWords=(seq,max)=>{if(seq.length<=max)return seq;const cut=seq.slice(0,max+1).lastIndexOf(' ');return cut>0?seq.slice(0,cut):seq.slice(0,max);};
 function shopSeq(L){return L.k!=='words'?L.mk().slice(0,8):L.mk1?L.mk1():wholeWords(L.mk(),12);}
+/* #3198 how many wrong keys a try may have and still mend the kite: about 15%, but always at least one, so one slip on a short step (the 5 big keys, the name) never undoes it */
+const shopSlack=len=>Math.max(1,Math.ceil(len*0.15));
 function shopLevel(n){n=n==null?curLevel():n;return {n,seq:shopSeq(COURSE[n])};}
 function workshop(back){const {n,seq}=shopLevel(),L=COURSE[n],allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,done=0;
   O.setScreen('sTal','city',()=>{T.setKey(null);back();});T.hudT('סַדְנַת הַתִּקּוּנִים');const s=$('#sTal');s.innerHTML='';
@@ -580,7 +582,7 @@ function workshop(back){const {n,seq}=shopLevel(),L=COURSE[n],allow=learnedAt(n)
   const W=window.__shop={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},fixed:false};
   T.setKey(e=>{const k=keyOf2(e);if(!k||done)return;e.preventDefault();
     if(k===seq[i]){i++;sfx.key();if(i>=seq.length){done=1;T.setKey(null);const acc=Math.round(100*seq.length/(seq.length+err));
-      if(acc<85){stage.innerHTML=`<div class="wshop">${shopSvg(0)}</div><div class="lsent">${SHOP_AGAIN}</div>`;O.say&&O.say(SHOP_AGAIN);setTimeout(()=>{if(stage.isConnected)workshop(back);},O.D?O.D(1500):1500);return;}
+      if(err>shopSlack(seq.length)){stage.innerHTML=`<div class="wshop">${shopSvg(0)}</div><div class="lsent">${SHOP_AGAIN}</div>`;O.say&&O.say(SHOP_AGAIN);setTimeout(()=>{if(stage.isConnected)workshop(back);},O.D?O.D(1500):1500);return;}
       W.fixed=true;stage.innerHTML=`<div class="wshop">${shopSvg(SHOP_PARTS.length)}</div>`;const st=acc>=95?3:2;O.addGems(5+st*2);T.record('type-workshop',st);
       T.result({title:SHOP_WIN,stars:st,gems:5+st*2,back,again:()=>workshop(back)});return;}
       draw();O.say&&O.say(say1(seq[i]));}
@@ -614,7 +616,7 @@ building({id:'type',needsKeys:true,name:'מִגְדַּל הַמִּקְלֶדֶ
   {id:'type-lessons',name:'לוֹמְדִים לְהַקְלִיד',icon:()=>X.keys,run:lessonsMenu,offPath:leftTwice},
   {id:'type-workshop',name:'סַדְנַת הַתִּקּוּנִים',icon:()=>X.keys,run:workshop},
   {id:'type-rain',name:'גֶּשֶׁם אוֹתִיּוֹת',icon:()=>X.cloud,run:rainGame}]});
-T.TYPE={shopLevel,CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
+T.TYPE={shopLevel,shopSlack,WL,CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
 })();
 
 /* ===== MUSIC: notes, durations, ear, rhythm, piano ===== */
