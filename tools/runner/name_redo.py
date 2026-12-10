@@ -4,6 +4,7 @@ opens a new PR and closes the old one with a link to it. Pure decide(); tick() r
 Privacy (#786/#791): the comment, the branch name and every log line carry only PR/issue numbers, never the name (not even a path or count).
 State: .runs/name_redo.json {pr: {at, head}}: one redo per PR; a PR that is itself a redo (branch lane/<n>-redo, body 'Redo of #<pr>') is never redone again."""
 import json, re, time
+import pr_list
 from pathlib import Path
 
 CHECK = "name-check"
@@ -48,10 +49,7 @@ def redo_prompt(p, branch):
             f"6) close PR #{n} with a comment linking the new PR (`gh pr close {n} --comment ...`). Never merge. Post RESULT: DONE <new PR url> on the issue.")
 
 def list_prs(gh):
-    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
-    if rc: return None
-    try: return json.loads(out)
-    except ValueError: return None
+    return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
 def _load(path):
     try: return json.loads(Path(path).read_text(encoding="utf-8"))

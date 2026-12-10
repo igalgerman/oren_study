@@ -8,7 +8,7 @@ Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator 
 `game:<pr>` (a GAME PR 5 and an INFRA PR 5 coexist), its issue is the INFRA issue (lane/<n>, or a full `Closes owner/repo#n` in the body).
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
-import trust
+import pr_list, trust
 from pathlib import Path
 
 MAX_ROUNDS = 2
@@ -77,10 +77,7 @@ def _load(path):
     except (OSError, ValueError): return {}
 
 def list_prs(gh):
-    rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", FIELDS)
-    if rc: return None
-    try: return json.loads(out)
-    except ValueError: return None
+    return pr_list.read(gh, FIELDS)                                    # #3274: a refused (too large) read retries on the small form; None = unreadable
 
 def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_repo=None):
     """One pass. passed_of(issue numbers) -> set with a review PASS; start(action) -> True when the resolve run started;
@@ -103,8 +100,8 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
         if a["do"] == "start":
             try:                                                           # #2052: why it conflicted (the daily CONFLICTS line)
                 import churn
-                rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,files")   # not in FIELDS: keeps the cached read exact
-                fl = [{"number": o["number"], "files": [f.get("path") for f in o.get("files") or []]} for o in json.loads(out)] if rc == 0 else []
+                lst = pr_list.read(gh, "number,files")   # not in FIELDS: keeps the cached read exact (#3274: small form when refused)
+                fl = [{"number": o["number"], "files": [f.get("path") for f in o.get("files") or []]} for o in lst] if lst is not None else []
                 me = next((o for o in fl if o["number"] == a["pr"]), None)
                 if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl))
             except Exception: pass

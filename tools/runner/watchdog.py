@@ -2387,9 +2387,8 @@ def red_stale_tick(now=None):
     if freeze.is_frozen(R.RUNS) or now - _red_stale["last"] < 600: return
     _red_stale["last"] = now
     import red_stale; importlib.reload(red_stale)
-    rc, out = R.gh("pr", "list", "--state", "open", "--limit", "100", "--json", red_stale.FIELDS)
-    try: prs = json.loads(out) if rc == 0 else None
-    except ValueError: prs = None
+    import pr_list
+    prs = pr_list.read(R.gh, red_stale.FIELDS)      # #3274: a refused (too large) read retries on the small form; None = unreadable
     if prs is None: return
     got = red_stale.tick(prs, now, red_stale.real_io(R.gh, log, tell), R.RUNS / "red_stale.json")
     if any(k == "picked" for _, k in got) and not R.FileLock("pass").held_by_other():       # the pass brings the lanes poller up for the queued issue (as orphan_tick does)
