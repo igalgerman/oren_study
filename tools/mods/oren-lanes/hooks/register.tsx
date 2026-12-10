@@ -3,10 +3,11 @@ import type { Register } from 'claude-code'
 
 import type { OrenLanesData, Row } from '../types/index'
 import {
-  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, GH_CACHE,
+  finishedRuns, isLive, parseWindows, statusLine, trunc, usageJson, planJson, planReadDue, parseGov, parseConfig, parseEvents, panel, quietArgv, fromCache, modeRecord, GH_CACHE,
 } from './lanes'
 import type { CloudLane, Gov, Issue, Limit, Pr, Win } from './lanes'
 
+let planTriedAt = 0   // #3256: last plan read attempt (memory only)
 const PANE = 'oren-lanes'
 const HC = 'C:/Users/97254/AppData/Local/Programs/herdr-core/hc.exe'
 const RUNS = 'C:/work/Oren_study/a/tools/runner/.runs'
@@ -91,7 +92,9 @@ export const register: Register = on => {
         try {   // #706: the plan label once a day; only subscriptionType is kept
           let last = 0
           try { last = Date.parse(JSON.parse(await readText(`${RUNS}/plan.json`)).at) || 0 } catch { /* none yet */ }
-          if ((await $.clock.now()) - last > 24 * 3600e3) {
+          const nowMs = await $.clock.now()
+          if (planReadDue(last, planTriedAt, nowMs)) {
+            planTriedAt = nowMs   // #3256: a failed read waits an hour, not 60 s
             const r = await quietRun($, ['claude', 'auth', 'status'], { timeoutMs: 30000 })
             const pj = r.exitCode === 0 ? planJson(r.stdout, await $.clock.now()) : null
             if (pj) await $.fs.write(`${RUNS}/plan.json`, JSON.stringify(pj))
