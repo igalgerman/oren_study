@@ -7,6 +7,7 @@ import json, os, re, secrets, sys, time, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SITE = os.environ.get("OREN_SITE", "https://oren-game.pages.dev").rstrip("/")
+COOKIE_SHAPE = re.compile(r"__Host-fam=v1\.[a-f0-9]{32}\.[a-f0-9]{64}")   # the one shape of the cookie (the owner script tools/owner_scripts/3390_canary_cookie.py saves only this)
 FAM = "c" * 32   # the fixed test device's family id (not the kid's)
 
 def day_of(s): return time.strftime("%Y-%m-%d", time.localtime(s))
@@ -24,7 +25,7 @@ def read_cookie(home):
     """The test device's cookie value (__Host-fam=v1.<dev>.<sig>) from HOME/canary_cookie (private folder, like cf_read.token); '' when missing or malformed. Never printed."""
     try: v = (Path(home) / "canary_cookie").read_text(encoding="utf-8").strip()
     except OSError: return ""
-    return v if re.fullmatch(r"__Host-fam=v1\.[a-f0-9]{32}\.[a-f0-9]{64}", v) else ""
+    return v if COOKIE_SHAPE.fullmatch(v) else ""
 
 def run(home=None, cookie=None, opener=urllib.request.urlopen, now=None, out=print):
     """-> 0 sent or nothing to do today, 1 send failed, 3 no cookie (the first time today; later ticks the same day return 0 quietly)."""

@@ -247,8 +247,21 @@ def seed(c, ctx, cfg=None):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         it = build(s["project"], repo, s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"])
-        n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
+        r = add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)
+        if r == "exists" and s.get("refresh_steps") and refresh(c, it, have): r = "updated"
+        n[r] = n.get(r, 0) + 1
     return n
+
+def refresh(c, it, have):
+    """#3390: a seed entry with "refresh_steps" brings its NEW steps to a card that is already OPEN under the same key (add() leaves an existing key alone, so a reworded card would keep its old steps).
+    The console updates an open row in place and never reopens a done one. -> True when the steps were pushed; a card whose steps already match is left alone (idempotent)."""
+    old = have.get(it["key"]) or {}
+    if old.get("status") != "open": return False
+    cur = old.get("steps_he")
+    if isinstance(cur, str):
+        try: cur = json.loads(cur)
+        except ValueError: cur = None
+    return cur != it["steps_he"] and push(c, it)
 
 # ---------- the watchdog tick ----------
 POLL_MIN_S = 60       # #2628: the console todos list is read at most once a minute (D1 rows_read quota)

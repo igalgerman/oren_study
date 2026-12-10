@@ -510,10 +510,11 @@
   "title_he": "לשמור את עוגיית מכשיר הבדיקה של הבדיקה היומית (בריאות המשחק)",
   "steps_he": [
    "לחבר דפדפן בדיקה כמכשיר הורה ולהעתיק את ערך העוגייה __Host-fam (לא מוצג בשום מקום)",
-   "בתיקיית הריפו: git pull ואז להריץ tools/owner_scripts/3390_canary_cookie.py (בלי --check; הערך מוקלד בהסתרה; ביטול: עם --revoke)",
-   "בדיקה: הרצה עם --check מדפיסה present; הכרטיס נסגר לבד; ללחוץ עשיתי"
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_run.py (שלב סודי 3390_canary_cookie.py; הערך מוקלד בהסתרה)",
+   "בדיקה: --check של הסקריפט מדפיס present; הכרטיס נסגר לבד; ללחוץ עשיתי. ביטול: owner_run.py --undo"
   ],
   "check": "canary-cookie",
-  "kind": "step"
+  "kind": "step",
+  "refresh_steps": true
  }
 ]

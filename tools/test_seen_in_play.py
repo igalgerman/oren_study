@@ -11,11 +11,22 @@ TEXT = (ROOT / "docs" / "agents" / "seen-in-play.md").read_text(encoding="utf-8"
 
 def test_real_list_parses_is_seeded_and_neutral():
     rows = S.parse(TEXT)
-    assert len(rows) >= 10, len(rows)
+    assert len(rows) >= 60, len(rows)
     assert len({r["issue"] for r in rows}) == len(rows), "one line per issue"
     assert all(r["status"] in S.STATUSES for r in rows)
     assert S.problems(TEXT) == [], S.problems(TEXT)
     assert sum(1 for l in TEXT.splitlines() if l.startswith("| #")) == len(rows), "every row parses"
+
+# Acceptance 1: every kid-facing game issue closed in the last 14 days (26 Nov - 10 Dec 2026), found by the `game` label and the kid-facing `core` issues. Pinned, so a dropped line fails.
+SEEDED_FROM_14_DAYS = {425, 622, 1011, 1012, 1013, 1014, 1015, 1017, 407, 680, 685, 1023, 1024, 1004, 1005, 1018, 1019, 678, 1077, 1078, 2214, 2215, 2170, 2172, 2243, 2239, 2256, 2262, 2352,
+                       2171, 2263, 2350, 2351, 2372, 2381, 2387, 2388, 2389, 2392, 2382, 2390, 2391, 2462, 2463, 2464, 2465, 2466, 2384, 2393, 2686,
+                       2840, 3127, 3128, 3179, 3180, 3181, 3183, 3184, 3185, 3186, 3189, 3190, 3191, 3192, 3194, 3195, 3196, 3197}
+
+def test_seed_covers_the_last_14_days_from_26_nov():
+    rows = S.parse(TEXT); have = {r["issue"] for r in rows}
+    assert SEEDED_FROM_14_DAYS <= have, sorted(SEEDED_FROM_14_DAYS - have)
+    assert min(r["since"] for r in rows) == "2026-11-26" and all("2026-11-26" <= r["since"] <= "2026-12-10" for r in rows)
+    assert {r["since"] for r in rows if r["issue"] == 425} == {"2026-11-26"}
 
 def test_a_row_that_is_not_neutral_is_caught():
     head = "| Issue | Check | Status | Since |\n|---|---|---|---|\n"

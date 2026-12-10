@@ -33,8 +33,10 @@ for label, v in (("not a cookie", "short"), ("empty", ""), ("wrong signature", "
     assert rc == 1 and "Nothing changed" in o and not list(h2.rglob("*")), (label, o)
 h4 = Path(tempfile.mkdtemp()); rc, o, _ = run(h4, v=COOKIE[len("__Host-fam="):]); assert rc == 0 and (h4 / "canary_cookie").read_text().strip() == COOKIE   # the bare v1... value is accepted
 h3 = Path(tempfile.mkdtemp()); (h3 / "canary_cookie").write_text("junk"); rc, o, asked = run(h3); assert rc == 1 and not asked and (h3 / "canary_cookie").read_text() == "junk"
-rc, o, _ = run(h, check=True, revoke=True); assert rc == 0 and f.exists() and "would delete" in o
+rc, o, _ = run(h, check=True, revoke=True); assert rc == 0 and f.exists() and o == "canary-cookie: present" and "would delete" not in o   # --check says only present / missing, also with --revoke
+n0 = len(list((h / "backups").rglob("*.json")))
 rc, o, _ = run(h, revoke=True); assert rc == 0 and not f.exists() and "Deleted" in o and COOKIE not in o   # the undo
+assert o.index("Backup note") < o.index("Deleted") and len(list((h / "backups").rglob("*.json"))) == n0 + 1 and not [p for p in h.rglob("*") if p.is_file() and COOKIE in p.read_text()], "revoke leaves a value-free backup note first"
 rc, o, _ = run(h, revoke=True); assert rc == 0 and "already revoked" in o
 # the real process: an unknown flag exits 2 before any change; --check prints only present/missing
 env = {**os.environ, "OREN_HOME": str(Path(tempfile.mkdtemp()))}

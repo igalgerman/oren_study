@@ -55,14 +55,13 @@ def weekly_due(now_s, last_week):
     return wk if il.weekday() == 6 and il.hour >= 20 and last_week != wk else None
 
 def tell_orchestrator(text):
-    """#3390: the ONE 'real play is back' note (a fixed sentence, no play data) to the orchestrator; True when delivered. Never raises; silent in tests."""
-    if os.environ.get("OREN_TEST"): return False
+    """#3390: the ONE 'real play is back' note (a fixed sentence, no play data) to the orchestrator; True when delivered. Never raises (tests pass `tell=`)."""
     try:
         import runner as R
         return R.hc("send", "orchestrator", text, timeout=30)[0] == 0
     except Exception: return False
 
-def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=None, s5=..., tell=None):
+def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=None, s5=..., tell=None, alarm=None):
     """-> {ok, skipped?, new_sessions?, error?}. Never raises (a failing step must not stop the watchdog)."""
     now = time.time() if now is None else now
     home = home or GH.HOME
@@ -81,6 +80,11 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
         ms = int(now * 1000)
         ev = playlog.fetch_all(get, ms - WINDOW_MS, ms)
         pr = GP.update(home, ev, ms, tell=tell or tell_orchestrator)   # #3123 P1: days since a real (non-automated) session, red at 2; dates only. #3390: ONE note per episode when real play is back
+        if pr.get("note_failed"):   # #3390: the note was not delivered after NOTE_TRIES ticks: ONE alarm (text fixed, no play data); the orchestrator then runs the play review by hand
+            try:
+                if alarm is None: import alerts; alarm = lambda rule, subject, text, **kw: alerts.raise_alarm(rule, subject, text)
+                alarm("HEALTH", "game:seen-in-play-note", "real play is back but the note to the orchestrator was not delivered; run the play review with the seen-in-play list")
+            except Exception as e: print("game health: note alarm failed:", type(e).__name__, file=sys.stderr)
         res = GH.analyze(ev, uni if uni is not None else load_universe(), home=home, now=ms, s5_failed=read_s5() if s5 is ... else s5, site=read_site() if site is None else site, extra=[GH.R("P1", pr["c"], note=pr["verdict"])])
         try: TR.run(home, TR.load(), TR.today_il(now))   # #1082 a trial whose window is over is concluded once (private numbers, ids-only conclusion)
         except Exception as e: print("game health: trials skipped:", type(e).__name__, file=sys.stderr)   # a bad registry never stops the page upload

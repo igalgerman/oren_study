@@ -263,6 +263,14 @@ assert len(fk.rows) == total
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #3390: a store that already holds the OLD canary-cookie card shows the script step after the seed runs (refresh_steps); a done card and a matching card are left alone ----
+_cc = [e for e in json.loads(T.SEED.read_text(encoding="utf-8")) if e["slug"] == "canary-cookie"][0]; _ck = T.make_key(_cc["project"], "o/i", "canary-cookie")
+assert _cc.get("refresh_steps") is True and "3390_canary_cookie.py" in " ".join(_cc["steps_he"]) and "owner_run.py" in " ".join(_cc["steps_he"])
+_old = ["לחבר דפדפן", "לשמור אותו כשורה אחת בקובץ canary_cookie ליד cf_read.token", "בדיקה: הכרטיס נסגר לבד כשהקובץ קיים"]
+fk.rows[_ck].update(status="open", steps_he=list(_old)); fk.log = []
+_n = T.seed(C, x); assert _n.get("updated") == 1 and fk.rows[_ck]["steps_he"] == _cc["steps_he"] and "canary_cookie ליד" not in " ".join(fk.rows[_ck]["steps_he"]), _n
+fk.log = []; _n = T.seed(C, x); assert "updated" not in _n and not [u for u in fk.log if u.startswith("POST") and u.endswith("/todo")], (_n, fk.log)   # idempotent: no second push
+fk.rows[_ck].update(status="done", steps_he=list(_old)); _n = T.seed(C, x); assert "updated" not in _n and fk.rows[_ck]["steps_he"] == _old, "a done card keeps what it had"
 # ---- #1586: console-push-keys: the secret only skips the ask (no auto-close, the owner confirms the live phone notification) ----
 pk = [x for x in json.loads(T.SEED.read_text(encoding="utf-8")) if x["slug"] == "console-push-keys"][0]
 assert pk["check"] == "" and pk["skip_if"] == "pages-secret:VAPID_PRIVATE_KEY" and len(pk["steps_he"]) == 3 and "python3" not in pk["steps_he"][0]

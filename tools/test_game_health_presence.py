@@ -72,53 +72,79 @@ def _tick(home, ev, now, sent, ok=True):
     def tell(t): sent.append(t); return ok
     return GP.update(home, ev, now, tell=tell)
 
+def mid(day, hh=0, mm=5):
+    """a fake clock: ms of HH:MM local time on the date `day` (2026-12-DD)"""
+    return int(time.mktime((2026, 12, day, hh, mm, 0, 0, 0, -1)) * 1000)
+
+def _store(): 
+    import tempfile; return tempfile.TemporaryDirectory()
+
 def test_back_note_once_per_episode_with_fake_clock():
-    import tempfile
-    sent = []; T = NOW - 10 * DAY
-    with tempfile.TemporaryDirectory() as h:
-        _tick(h, at(T, "a"), T, sent)                                                  # day 0: real play, green
-        _tick(h, [], T + DAY, sent)                                                    # day 1: one day gap, green
-        _tick(h, [], T + 2 * DAY, sent)                                                # day 2: two days without real play: red, episode opens
-        _tick(h, at(T + 3 * DAY, "p", auto=True), T + 3 * DAY, sent)                   # day 3: probes only, still red
+    sent = []
+    with _store() as h:
+        _tick(h, at(mid(1, 10), "a"), mid(1, 10), sent)                                # day 1: real play, green
+        _tick(h, [], mid(2), sent)                                                     # day 2 00:05: no play yet
+        _tick(h, [], mid(3), sent)                                                     # day 3 00:05: two days without play: red, no note while red
+        _tick(h, at(mid(4, 9), "p", auto=True), mid(4, 9), sent)                       # day 4: probes only, still red
         assert sent == []
-        r = _tick(h, at(T + 4 * DAY, "c"), T + 4 * DAY, sent)                          # day 4: real play is back: ONE note
-        assert r["c"] == "g" and sent == [GP.BACK_NOTE], (r, sent)
-        _tick(h, at(T + 4 * DAY + 3600_000, "d"), T + 4 * DAY + 3600_000, sent)
-        _tick(h, [], T + 4 * DAY + 7200_000, sent)
+        r = _tick(h, at(mid(5, 9), "c"), mid(5, 9), sent)                              # day 5: real play is back after days 2, 3, 4: ONE note
+        assert r["c"] == "g" and r["back"] and sent == [GP.BACK_NOTE], (r, sent)
+        _tick(h, at(mid(5, 10), "d"), mid(5, 10), sent); _tick(h, [], mid(5, 11), sent)
         assert len(sent) == 1, "the same episode never notes twice"
-        _tick(h, [], T + 6 * DAY, sent); assert len(sent) == 1                         # a new gap: red again, still no note
-        _tick(h, at(T + 7 * DAY, "e"), T + 7 * DAY, sent)
+        _tick(h, [], mid(7), sent); assert len(sent) == 1                              # a new gap: red again, still no note
+        _tick(h, at(mid(8, 9), "e"), mid(8, 9), sent)                                  # days 6 and 7 empty, play on day 8
         assert len(sent) == 2, "a second episode notes once more"
 
-def test_one_day_gap_never_notes():
-    import tempfile
-    sent = []; T = NOW - 5 * DAY
-    with tempfile.TemporaryDirectory() as h:
-        _tick(h, at(T, "a"), T, sent); _tick(h, at(T + DAY, "b"), T + DAY, sent); _tick(h, at(T + 2 * DAY + 2 * DAY // 3, "c"), T + 2 * DAY + 2 * DAY // 3, sent)
-        assert sent == []
+def test_one_day_gap_never_notes_even_with_a_tick_at_00_05_of_day_2():
+    import json
+    sent = []
+    with _store() as h:
+        _tick(h, at(mid(1, 10), "a"), mid(1, 10), sent)                                # day 1 real play
+        _tick(h, [], mid(3), sent)                                                     # day 3 00:05: the check is red already (days_since 2), but only ONE whole day (day 2) was empty
+        _tick(h, [], mid(3, 6), sent)
+        _tick(h, at(mid(3, 15), "b"), mid(3, 15), sent)                                # play later on day 3
+        assert sent == [], sent
+        assert json.loads((Path(h) / "game_health" / "presence.json").read_text()).get("note_due") is None
+
+def test_pc_off_for_the_whole_gap_still_notes_once_on_the_first_tick_back():
+    sent = []
+    with _store() as h:
+        _tick(h, at(mid(1, 10), "a"), mid(1, 10), sent)
+        _tick(h, at(mid(6, 9), "b"), mid(6, 9), sent)                                  # no tick ran on days 2-5; play is back on day 6
+        assert sent == [GP.BACK_NOTE], sent
+        _tick(h, [], mid(6, 10), sent); assert len(sent) == 1
 
 def test_young_install_is_grey_and_does_not_open_an_episode():
-    import tempfile
     sent = []
-    with tempfile.TemporaryDirectory() as h:
+    with _store() as h:
         r = _tick(h, [], NOW, sent); assert r["c"] == "n"
         _tick(h, at(NOW + 3600_000, "a"), NOW + 3600_000, sent); assert sent == []
 
 def test_failed_send_is_retried_next_tick_then_once():
-    import tempfile
-    sent = []; T = NOW - 10 * DAY
-    with tempfile.TemporaryDirectory() as h:
-        _tick(h, at(T, "a"), T, sent); _tick(h, [], T + 2 * DAY, sent)
-        _tick(h, at(T + 3 * DAY, "c"), T + 3 * DAY, sent, ok=False); assert len(sent) == 1       # tried, not delivered
-        _tick(h, [], T + 3 * DAY + 3600_000, sent, ok=True); assert len(sent) == 2              # delivered on the next tick
-        _tick(h, [], T + 3 * DAY + 7200_000, sent); assert len(sent) == 2
+    sent = []
+    with _store() as h:
+        _tick(h, at(mid(1, 10), "a"), mid(1, 10), sent)
+        _tick(h, at(mid(5, 9), "c"), mid(5, 9), sent, ok=False); assert len(sent) == 1       # tried, not delivered
+        r = _tick(h, [], mid(5, 10), sent, ok=True); assert len(sent) == 2 and not r["note_failed"]   # delivered on the next tick
+        _tick(h, [], mid(5, 11), sent); assert len(sent) == 2
+
+def test_failed_send_stops_after_the_limit_and_flags_it_once():
+    sent = []; flags = []
+    with _store() as h:
+        _tick(h, at(mid(1, 10), "a"), mid(1, 10), sent)
+        for k in range(GP.NOTE_TRIES + 3):
+            r = _tick(h, at(mid(5, 9), "c") if k == 0 else [], mid(5, 9) + k * 300_000, sent, ok=False); flags.append(r["note_failed"])
+        assert len(sent) == GP.NOTE_TRIES, len(sent)                                    # no try beyond the limit
+        assert flags.count(True) == 1 and flags[GP.NOTE_TRIES - 1] is True, flags       # the alarm flag is raised once, on the last try
 
 def test_note_text_and_state_hold_dates_and_flags_only():
-    import tempfile, json
+    import json
     assert GP.BACK_NOTE == "real play is back, run the play review with the seen-in-play list"
-    with tempfile.TemporaryDirectory() as h:
-        _tick(h, at(NOW, "a"), NOW, []); st = json.loads((Path(h) / "game_health" / "presence.json").read_text())
-        assert set(st) <= {"first_seen", "last_real_day", "last_probe_day", "gap"} and all(v is None or len(str(v)) == 10 for v in st.values()), st
+    with _store() as h:
+        _tick(h, at(mid(1, 10), "a"), mid(1, 10), [])
+        _tick(h, at(mid(6, 9), "b"), mid(6, 9), [], ok=False)                            # a pending note: its day and the try count
+        st = json.loads((Path(h) / "game_health" / "presence.json").read_text())
+        assert set(st) <= {"first_seen", "last_real_day", "last_probe_day", "note_due", "note_tries"} and all(v is None or isinstance(v, int) or len(str(v)) == 10 for v in st.values()), st
 
 if __name__ == "__main__":
     n = 0

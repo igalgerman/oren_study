@@ -5,24 +5,24 @@ It reads the list and ONE date from the private presence file (HOME/game_health/
 
   python3 tools/seen_in_play.py          prints the waiting lines and the idle count (the play review reads this)
 
-parse(text) -> rows [{issue, question, status, since, follow}]; problems(text) -> what breaks the neutral-list rule (CI: tools/test_seen_in_play.py);
+parse(text) -> rows [{issue, question, status, since}]; problems(text) -> what breaks the neutral-list rule (CI: tools/test_seen_in_play.py);
 idle_count(rows, last_real_day, today) -> how many lines have waited MORE than IDLE_DAYS with no real play in the last IDLE_DAYS days;
 idle_line(n) -> the ONE Hebrew line for the weekly owner round (tools/runner/owner_todo.py weekly_text, once per week by that round's own gate)."""
-import json, os, re, sys, time
+import re, sys, time
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import game_health_presence as GP   # owns presence.json (the one date read here)
 
 ROOT = Path(__file__).resolve().parents[1]
 LIST = ROOT / "docs" / "agents" / "seen-in-play.md"
 STATUSES = ("waiting", "seen fine", "follow-up filed")
 IDLE_DAYS = 7
-ROW = re.compile(r"^\|\s*#(\d+)\s*\|\s*(.+?)\s*\|\s*(waiting|seen fine|follow-up filed(?: #\d+)?)\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*$")
-HOME = Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
+ROW = re.compile(r"^\|\s*#(\d+)\s*\|\s*(.+?)\s*\|\s*(%s)(?: #\d+)?\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|\s*$" % "|".join(STATUSES))
 
 def parse(text):
     rows = []
     for line in text.splitlines():
         m = ROW.match(line.strip())
-        if m: rows.append({"issue": int(m[1]), "question": m[2], "status": m[3].split(" #")[0], "since": m[4], "follow": m[3]})
+        if m: rows.append({"issue": int(m[1]), "question": m[2], "status": m[3], "since": m[4]})
     return rows
 
 def problems(text):
@@ -53,20 +53,14 @@ def idle_line(n):
     if n <= 0: return ""
     return "👁 שינוי אחד עדיין לא נראה במשחק" if n == 1 else f"👁 {n} שינויים עדיין לא נראו במשחק"
 
-def last_real_day(home=None):
-    try: d = json.loads((Path(home or HOME) / "game_health" / "presence.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return None
-    v = d.get("last_real_day") if isinstance(d, dict) else None
-    return v if isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v) else None
-
 def weekly_line(now=None, home=None, path=None):
     """The idle alarm's line for the weekly owner round ('' when nothing is idle). Pure reads."""
     now = time.time() if now is None else now
     try: rows = parse(Path(path or LIST).read_text(encoding="utf-8"))
     except OSError: return ""
-    return idle_line(idle_count(rows, last_real_day(home), time.strftime("%Y-%m-%d", time.localtime(now))))
+    return idle_line(idle_count(rows, GP.last_real_day(home), time.strftime("%Y-%m-%d", time.localtime(now))))
 
-def main(argv):
+def main():
     try: rows = parse(LIST.read_text(encoding="utf-8"))
     except OSError: print("seen-in-play: list missing"); return 1
     w = waiting(rows)
@@ -75,4 +69,4 @@ def main(argv):
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
