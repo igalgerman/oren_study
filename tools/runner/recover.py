@@ -579,7 +579,7 @@ def refresh(role, d):
     # #2356: "restarted" goes to the watchdog log only (the line above); REFRESH FAILED still goes to the inspector
     return (0 if rc == 0 else 1), line
 
-def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None):
+def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=None, hard=False, progress=None, wait_scale=1):
     """The ONE real refresh (#923), used by `recover.py refresh <role>` and by the watchdog's handoff_tick (#924). -> (rc, line)
     #1654 mid_turn: a never-idle role (config handoff_never_idle_roles) whose HANDOFF NOW was sent at sent_at is refreshed while 'working'."""
     import handoff
@@ -592,7 +592,8 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         handoff._log(R.RUNS, m)
     return refresh(role, dict(hc=lambda *a: R.hc(*a, timeout=60), find=find, start=lambda r: start_control(R, r),
         live_file=handoff.live_path(role, R.RUNS), queue=R.CFG.get("executor_queue", ""),
-        patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)),
+        patterns=R.CFG.get("handoff_busy_patterns", DEFAULT_BUSY_PATTERNS), wait_min=float(R.CFG.get("handoff_wait_min", 5)) * max(1, wait_scale),      # #3350: a retry after a failed (rc 124) refresh waits longer
+        
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
         mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress))
