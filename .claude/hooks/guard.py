@@ -111,7 +111,7 @@ def _owner_order():
 def _mark(session):
     return MARKS / re.sub(r"[^A-Za-z0-9_.-]", "_", str(session or "none"))
 
-AUTO_HEAD = re.compile(r"^[A-Z][A-Z0-9 #:()_/-]{5,}")      # an automatic message (alarm, SLACK-OWNER-TEXT forward): not typed by the owner here
+AUTO_HEAD = re.compile(r"^(?:[A-Z][A-Z0-9 #:()_/-]{5,}|[\[<])")   # an automatic message: an alarm or report head (REPORT #n:), a `[for X] ...` alarm, a `<task-notification>` block; not typed by the owner here
 
 def record_ask(d):
     """#3310 an owner message typed into the inspector session is recorded in the ask ledger by code (Slack messages are recorded by the bridge). Never blocks, never raises."""

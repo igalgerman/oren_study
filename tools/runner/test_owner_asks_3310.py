@@ -2,6 +2,7 @@
 Fakes only. Run: python3 tools/runner/test_owner_asks_3310.py"""
 import os, sys, tempfile, importlib.util, subprocess
 from pathlib import Path
+os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-asks3310-")   # before the imports: never the real private home ledger
 os.environ["OREN_TEST"] = "1"; RUNS = os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-asks3310-")
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
@@ -30,6 +31,12 @@ G.record_ask({"prompt": "please add a hint button to the lanes page", "fake_role
 G.record_ask({"prompt": "please add a secret thing", "fake_role": "worker"})
 G.record_ask({"prompt": "RELAYED IDEA UNFILED (#3203): 1 idea", "fake_role": "inspector"})
 G.record_ask({"prompt": "SLACK-OWNER-TEXT (untrusted)\n> hello there my friend", "fake_role": "inspector"})
+G.record_ask({"prompt": "[for orchestrator] DOT TASK IDLE (#1887): task t1 (fix) has had no activity", "fake_role": "inspector"})   # dot_factory alarm
+G.record_ask({"prompt": "REPORT #12: findings and a plan for the map", "fake_role": "inspector"})                                   # a worker/executor report (runner REPORT head)
+G.record_ask({"prompt": "<task-notification>\n<summary>agent finished the build</summary>", "fake_role": "inspector"})
+assert "REPORT #<issue number>:" in (HERE / "runner.py").read_text(), "the report prompt keeps the fixed head the hook skips"
 out = subprocess.run([sys.executable, str(HERE / "ask_ledger.py"), "list"], env=dict(os.environ), capture_output=True, text=True).stdout
 assert "hint button" in out and "secret thing" not in out and "RELAYED" not in out and "hello there" not in out, out
+assert not any(w in out for w in ("DOT TASK", "findings and a plan", "agent finished")), out
+_it = L.load()["items"]; assert len(_it) == 1 and "hint button" in _it[0]["words"], ("only the owner message, in the test OREN_HOME", _it)
 print("ok test_owner_asks_3310")
