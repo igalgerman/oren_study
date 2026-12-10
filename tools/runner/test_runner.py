@@ -125,7 +125,7 @@ _idle = [{"name": "review-25", "state": "live", "status": "idle"}, {"name": "iss
          {"name": "issue-28", "state": "live", "status": "idle"}, {"name": "issue-29", "state": "live", "status": "idle"}]
 _st = {"review-25", "issue-26", "intake-27", "issue-28", "issue-29"}
 assert sorted(W.leftovers(_idle, set(), set(), human={28}, stale=_st)) == ["intake-27", "issue-29", "review-25"]   # 26 has live run, 28 is for the owner
-assert W.leftovers(_idle, set(), set(), human={28}, stale=set()) == []                                          # not idle long enough
+assert W.leftovers(_idle, set(), set(), human={28}, stale=set()) == ["intake-27"]                               # not idle long enough; a done intake window goes at once (#3296)
 print("ok orphans")
 # #110: issue-<n>-resolve<k> windows: closed with the issue, when stale, or when the next round is live
 _rs = [{"name": "issue-38-resolve1", "state": "live", "status": "done", "marker": True},
