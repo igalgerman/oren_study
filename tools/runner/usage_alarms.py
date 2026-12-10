@@ -148,8 +148,9 @@ def _owner_line():
     import ready_hold
     return ready_hold.owner_line_cached()
 
-def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None):
-    """Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.
+def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None, wake=None):
+    """#3311: governor kinds (gov_route.KINDS) go to the governor (wake + `active` in usage_alarms.json, which its usage_alarm hook reads), never to the owner or inspector; an alarm only if still true after 1 h.
+    Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.
     #1288: frozen time never counts. The STOPPED / IDLE clocks move forward by the frozen seconds since the last tick (the watchdog skips
     this tick while frozen), and while frozen nothing is sent, so right after unfreeze 'nothing is running' starts from zero."""
     now = now or time.time()
@@ -180,9 +181,14 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
         RUNS.mkdir(exist_ok=True)
         (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "at": now}), encoding="utf-8")
     except OSError as e: log(f"usage alarms not saved: {e!r}")
+    import gov_route
+    try: gov_route.route(found, gov_route.load(RUNS), now, wake or (lambda k, t: log(f"usage warning {k} -> governor")),
+                         (lambda r, s, t: alarm(r, s, "ALARM (usage): " + t)) if alarm else (lambda r, s, t: tell("ALARM (usage): " + t)), runs=RUNS)
+    except Exception as e: log(f"gov_route failed: {e!r}")
+    texts_all = texts; texts = [x for x in texts if not gov_route.is_governor_kind(x.split(":")[0])]
     for x in texts:
         if alarm: alarm("USAGE-" + x.split(":")[0].replace(" ", "-"), "", "ALARM (usage): " + x, info=x.startswith("PLAN CHANGED")); continue   # #844: one alarm function
         tell("ALARM (usage): " + x)
         try: (send or __import__("owner_push").send)("ALARM (usage): " + x)
         except Exception: pass
-    return texts
+    return texts_all
