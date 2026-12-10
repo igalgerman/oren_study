@@ -1,6 +1,7 @@
 """#3425 An open owner card (question or merge card) is pushed by a SCRIPT route, no idle Claude session needed:
 after PUSH_AFTER_S unseen -> one console notice (owner_push.console_notice, the existing push endpoint; keys stay in ~/.oren/console.json, nothing printed);
 after ALARM_AFTER_S still open -> ONE alarm naming the card in plain words, with the action. Each once per card. Never raises.
+"Unseen" = still open (the console has no seen state). Test cards (key 7e57..., window test-...) are skipped, like roy_push.
 Called from console_mirror.tick with the open cards of every console project."""
 import time
 import qwin as QW
@@ -24,7 +25,7 @@ def tick(qs, st, now=None, notify=None, alarm=None):
     for k in [k for k in cards if k not in live]: cards.pop(k)
     done = []
     for q in qs:
-        if QW.is_note(q): continue
+        if QW.is_note(q) or str(q["key"]).startswith("7e57") or str(q.get("window", "")).startswith("test-"): continue
         c = cards.setdefault(q["key"], {"first": now})
         age, name = now - c["first"], card_name(q)
         if age >= PUSH_AFTER_S and not c.get("pushed"):

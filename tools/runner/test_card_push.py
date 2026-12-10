@@ -28,4 +28,15 @@ run([], 2500); assert st["cards"] == {}              # answered cards are forgot
 st.clear(); sent.clear(); fails = [True, False]
 n2 = lambda t: sent.append(t) or not fails.pop(0)
 assert CP.tick([Q], st, NOW, n2, alarm) == [] and CP.tick([Q], st, NOW + 600, n2, alarm) == [] and CP.tick([Q], st, NOW + 700, n2, alarm) == [("push", "q1")]
+# a test card is never pushed
+st.clear(); sent.clear(); T = {"key": "7e57abc", "text": "test?"}
+assert CP.tick([T], st, NOW, notify, alarm) == [] and CP.tick([T], st, NOW + 2000, notify, alarm) == [] and not sent
+# console_mirror hands card_push only the non-held cards (#1079)
+import console_mirror as CM, owner_round as ORD
+ORD.held = lambda items, *a, **k: {"q1"}; CM.http = lambda *a, **k: (200, {}); CM.QW.log = lambda m: None
+st2 = {}; CM.push([Q, MERGE], {"url": "https://x.test", "push_key": "k"}, st2, "p", NOW)
+assert [q["key"] for q in CM.shown([Q, MERGE], st2)] == ["m1"]      # the held question reaches card_push never
+st.clear(); sent.clear(); alarms.clear()
+CP.tick(CM.shown([Q, MERGE], st2), st, NOW, notify, alarm); CP.tick(CM.shown([Q, MERGE], st2), st, NOW + 2000, notify, alarm)
+assert len(sent) == 1 and len(alarms) == 1 and alarms[0][1] == "m1"
 print("OK")
