@@ -95,7 +95,7 @@ export default class FactoryBoard extends View {
     const header = S(hflex(), ["w_full"], ["h", 36], ["flex_none"], ["items_center"], ["justify_between"], ["pl", 12], ["pr", 6], ["border_b_1"], ["border_color", t.border],
       ["child", text(L.header.title, "mute", { size: 13 })], ...(L.header.fresh ? [["child", text(L.header.fresh, "mute", { size: 12 })]] : []), ["child", menuBtn]);
     const menu = S(vflex(), ["w_full"], ["p", 8], ["gap", 2], ["bg", t.surface], ["border_b_1"], ["border_color", t.border],
-      ["child", text("Sections", "mute", { size: 13, bold: true })],
+      ["child", text("מדורים", "mute", { size: 13, bold: true })],
       ["children", L.sections.map((s) => clickable(S(div(), ["flex"], ["gap", 8], ["py", 4], ["child", text(s.mark || " ", "plain", { size: 13.5 })], ["child", text(s.title, s.shown ? "plain" : "dim")]),
         "section-" + s.id, () => this.toggleSection(s.id)))]);
 
@@ -190,6 +190,6 @@ export default class FactoryBoard extends View {
       ...(headline ? [["child", headline]] : []), ...(tiles ? [["child", tiles]] : []), ...(lines ? [["child", lines]] : []), ...(runNote ? [["child", runNote]] : []), ...(projects ? [["child", projects]] : []),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ["child", footer]);
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
-    return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
+    return S(vflex(), ["size_full"], ["direction", "rtl"], ["rtl"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
   }
 }

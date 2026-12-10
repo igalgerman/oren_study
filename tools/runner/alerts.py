@@ -84,7 +84,7 @@ REMOVED_RULES = {
     "startup-over-cap": "a file over its cap is trimmed by the next worker that edits it; no one acted on the alarm",
     "CONTEXT-OVER": "the handoff / restart (#1087, #3350) acts on its own; the line goes to the handoff log",
     "lane-cap-old": "the lane cap is read in the panel and the lane-count line; no one acted on the alarm",
-    "PANEL-VIEW-OLD": "the panel copy is reinstalled by the executor step after a merge (factory-board README)",
+    "PANEL-VIEW-OLD": "the watchdog copies a changed panel view into the mod folder itself and logs one line (#3398)",
     "MERGE-ACTIONS": "merge-in-Actions problems show in the merge checks; the alarm had no owner step",
     "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step",
     "REPORT-UNREAD": "the report is on the reports page; an unread mark is not an incident",
