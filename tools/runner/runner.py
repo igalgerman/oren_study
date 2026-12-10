@@ -2224,6 +2224,7 @@ ACCEPT = (PROOF_LINE + "Build exactly the issue's `## Acceptance` list (every po
           "(7, #2026) show the fix on the real value of the reported failure (the real size, limit, config or production state from the issue), not an assumed or pinned one; "
           "(8, #2026) a rule or behaviour you change: grep the repo for every other place that states or uses it (sibling callers, docs/agents, FLOW.md, role .md files) and update them in the same PR, and write a test line for each; "
           "(9, #2026) just before the push run `git fetch origin main && git merge --no-edit origin/main` (then `python3 build_talents.py` in oren2/ if the game changed), so the PR does not conflict with main. "
+          "(10, #2026) the PR body has the exact line `Fixes <repo from projects.toml>#<this issue>` (also a stacked PR: its own issue, never only the base PR's); after the PR is open and CI has run, read `gh api repos/<repo>/pulls/<PR> --jq .mergeable_state`: if it says dirty (conflict), merge origin/main again, rebuild and push before RESULT: DONE. "
           "Owner-reported bug (issue labelled `owner-reported`, #1626): before RESULT: DONE list ALL the causes you found in one issue comment line `CAUSES: <n> (<cause>; <cause>)` "
           "(one cause fixed is not the bug fixed: look for the others), and show the REPORTED symptom gone, not only the tests; the issue closes only with that line and the live check.")
 
@@ -4020,6 +4021,11 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             + SKILL_NOTE_CLOUD + TOKEN_NOTE + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", ""))
 
+def owner_phone_push(text):
+    """#3447: the credit-lane stop alert must reach the PHONE (owner_push.send stops at the console notice)."""
+    try: import owner_push; return owner_push.phone_push(text)
+    except Exception: return False
+
 def owner_push(text):
     """#1460: ONE owner push, e.g. 'the API key needs renewing'; a failed send never stops a review."""
     try: import owner_push; return owner_push.send(text)
@@ -4054,7 +4060,7 @@ def api_review(n, pr, round1, model, effort, d, log, query_fn=None, alert=None, 
             with FileLock(credit_lane.slot_name(k), note=f"#{n} API review"):
                 taken = True
                 got = credit_review.review(n, pr, api_review_prompt(n, pr, round1, plan), CFG.get("main_checkout", "."), model, effort, CFG, runs=RUNS,
-                                        query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push)
+                                        query_fn=query_fn, log=lambda m: log_to(log, m), alert=alert or owner_push, phone=owner_phone_push)
             break
         except Blocked: continue
     if not taken:

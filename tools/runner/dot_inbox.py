@@ -54,7 +54,7 @@ class DotInbox:
         msg = header_for(text) + f"> (from the dot, {where}{'; a secret in the text was redacted' if red else ''})\n" + B.quote(body)
         rec = self.items[key] = {"channel": B._id(ch), "ts": B._ts(ts), "at": br.clock(), "sent": False, "closed": False, "question": "?" in text or red, "alarmed": False, "idea": header_for(text) is HEADER and not red, "filed": None, "idea_alarmed": False, "msg": msg}
         for k in list(self.items)[:-KEEP]: del self.items[k]
-        self._send(rec); br.note_thread(ch, ts); return True
+        self._send(rec); br.note_thread(ch, ev.get("thread_ts") or ts); return True      # #3286 a follow-up inside a thread: the ROOT is the thread the inspector replies in
     def _send(self, rec):
         if self.br.send("inspector", rec["msg"]) == 0: rec["sent"] = True; self.br.save()      # saved at once: a restart never forwards it twice
         else: self.br.flag("in:send-failed")
