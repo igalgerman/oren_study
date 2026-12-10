@@ -763,8 +763,8 @@ TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/mer
 def tier_r_path(path):
     """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
     p = (path or "").replace("\\", "/")
-    import owner_areas      # #2644: stable release, hardware, outward sends, the three-repos cutover are owner-only too
-    return p.startswith(TIER_R_PATHS) or "secret" in p.lower() or owner_areas.path_area(p) is not None
+    import approver         # #2644 / #3295: stable release, hardware, outward sends, the cutover, owner scripts, privacy files and FLOW.md are labelled so the Opus approver decides them first
+    return p.startswith(TIER_R_PATHS) or "secret" in p.lower() or approver.moved_path(p)
 
 # #1945: the ONE exception to the workflow Tier R path: a patch whose every changed line is a timeout-minutes / retry cap with a number
 RE_CAP_LINE = re.compile(r"^\s*(timeout-minutes|max[-_]attempts|retries|retry[-_]count|attempts)\s*:\s*\d+\s*(#.*)?$", re.I)
@@ -1053,7 +1053,7 @@ class MergeOkUpdated(Exception):
 def record_review(pr, head, plan, kind, verdict_kind, n=None, narrow=False):
     """#2644: one review_log line: the model + effort this review really ran with (plan = review_plan), for the head it judged. Never raises."""
     try:
-        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow)      # #2880; #2901: the reviewer's tokens when its comment had the line
+        import review_log; review_log.record(pr, head, (plan or {}).get("model"), (plan or {}).get("effort"), kind, verdict_kind or "", RUNS, tokens=TOKENS.get((n, "reviewer")), narrow=narrow, task=n)      # #2880; #2901: the reviewer's tokens when its comment had the line
     except Exception: pass
 
 def _review_ok(pr, sha):
@@ -2365,10 +2365,10 @@ def owner_gate(n, py="python3"):
 NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
-PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the inspector message.\n"
+PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the orchestrator message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the inspector with `hc send inspector \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
-          "(by name; it reaches the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `hc send orchestrator \"REPORT #<issue number>: <report>\"` (keep that head: it marks the message as automatic, #3310) "
+          "(by name; it forwards it to the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
 REVIEW_REPORT = ("Owner-reported bug (issue labelled `owner-reported`, #1626): FIX unless the worker listed ALL causes in a `CAUSES:` issue comment line and the reported symptom itself is shown gone. "
@@ -3730,11 +3730,6 @@ def tell_orchestrator(text):
         import notes                                           # #1216: urgent at once, the rest batched (watchdog flushes)
         notes.note(text, lambda t: hc("send", "orchestrator", t, timeout=30)[0])
 
-def tell_all(text):
-    """#889: orchestrator + inspector."""
-    tell_orchestrator(text)
-    if USE_HERDR: hc("send", "inspector", text, timeout=30)
-
 def live(name):
     return USE_HERDR and hc_json("get", name, "--json").get("state") == "live"
 
@@ -4610,7 +4605,7 @@ def block(n, why, log):
     tail = log_tail(log)
     why = block_reason(why, tail)   # #2859
     log_to(log, f"[runner] BLOCKED #{n}: {why}"[:600])
-    gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_all, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
+    gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_orchestrator, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
     try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True); (RUNS / str(n) / "rung.blocked").write_text("1")   # #716: the next start goes one rung up
@@ -4806,7 +4801,7 @@ def update_lane(wt, br, log):
     """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model).
     -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
     rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
-    if rc == 5: out = gitid.alarm(out, RUNS, tell_all) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
+    if rc == 5: out = gitid.alarm(out, RUNS, tell_orchestrator) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
     return rc, out, new
 
 def mech_root():
