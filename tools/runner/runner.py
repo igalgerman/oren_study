@@ -1864,7 +1864,8 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
 def cap_hold(chosen, busy_n, cap, tester=None):
     """Pure (#3422): the bypass starts (tester wait, fast path) hold no lane, so the governor cap never slowed them (21 cloud starts in 3 h at cap 1).
     With the lanes full (busy_n >= cap) they wait like normal work; only P0 / main-red and an owner-now task (the owner asked for it) go past.
-    The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one)."""
+    The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one).
+    Which path the real 21 starts took (canary, express, past-PASS rounds, review) is #3478 (needs stats.jsonl on the PC)."""
     if busy_n < max(cap, 1): return chosen      # the owner floor (rule 1516): at least 1 lane
     byp = lambda c: (tester and tester(c["number"])) or fast_ok(c.get("labels", []))
     free_ok = lambda c: {"P0", "main-red", fast_path.NOW} & set(c.get("labels", [])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))
