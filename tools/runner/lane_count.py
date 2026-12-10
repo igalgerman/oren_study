@@ -101,9 +101,12 @@ def split(runs, nums, fix=()):
 
 WORKING_MAX_AGE_S = 300
 
-def write_working(runs, now, nums=None, local=0, cloud=0):
-    """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it."""
+def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None):
+    """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it.
+    #3397: also the can-start list the lane line counted (`ready` = the startable numbers, `held` = {owner: [n], core: [n]}): board.build() reads the working AND the can-start
+    number from here, so the lane line, board.json and the console cannot count them three ways."""
     rec = {"at": now, "unknown": True} if nums is None else {"at": now, "n": len(nums), "local": local, "cloud": cloud, "labels": list(nums)}
+    if nums is not None and ready is not None: rec["ready"] = len(ready); rec["ready_nums"] = sorted(ready); rec["held"] = {k: sorted(v) for k, v in (held or {}).items()}
     try: (Path(runs) / "working.json").write_text(json.dumps(rec), encoding="utf-8")
     except OSError: pass
 
@@ -137,10 +140,14 @@ def express_extra(issues, nums, express_limit):
     lab = {i["number"]: i["labels"] for i in issues or []}
     return max(0, min(sum("express" in lab.get(n, []) for n in nums), int(express_limit or 0)))
 
+def ready_nums(issues, sp=None):
+    """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
+    if sp is not None: return sorted(sp.get("startable", []))
+    return sorted(i["number"] for i in issues or [] if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]))
+
 def ready(issues, sp=None):
     """#2752: with a ready_hold split `sp` only the startable issues count (held ones are not ready work)."""
-    if sp is not None: return len(sp.get("startable", []))
-    return sum("ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "manual"} & set(i["labels"]) for i in issues or [])
+    return len(ready_nums(issues, sp))
 
 def allowed_of(gv):
     return 0 if gv.get("stop") else int(gv.get("lanes") or 0)
@@ -197,12 +204,33 @@ def _journal(runs, now, nums, cloud):
         journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None, queued=q); journal_events.record_lanes(runs, now, run_nums)
     except Exception: pass
 
+SAMPLE_S = 300                    # #3402: one `sample` journal event per 5-minute slot
+
+def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
+    """#3402: the ONE state record of the factory every 5 minutes, from the numbers this tick already has (no new poll). Unknown (poller down, no governor file, no PR
+    count, no ready split) is written as unknown. `merged` = PRs merged since the previous sample, unknown when there is no sample within 15 min. Never raises."""
+    try:
+        slot = int(now // SAMPLE_S)
+        if S.get("sample_slot") == slot: return
+        import journal_events as JE
+        prev = S.get("sample_at")
+        known = issues is not None
+        lab = lambda i: set(i.get("labels") or [])
+        merged = JE.merged_between(runs, prev, now) if isinstance(prev, (int, float)) and 0 < now - prev <= 900 else None
+        try: pb = len(JE.incidents_view(runs, now)["open"])
+        except Exception: pb = None
+        JE.record_sample(runs, now, why=JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
+                         can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
+                         blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
+        S["sample_slot"], S["sample_at"] = slot, now
+    except Exception: pass
+
 def running(issues, runs, now, off_lane=None, canary_slot=False, heads=None):
     """#3136: THE running count (sorted issue numbers) for the lane line (tick) and the LANES STARVED alarm (watchdog.live_idle_full): one definition, one input."""
     return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n))
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None):
-    """The minute step. ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None, open_prs=None):
+    """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
     except (OSError, ValueError): S = {}
@@ -215,6 +243,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         write_working(runs, now)
         _journal(runs, now, None, ())
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
+        _sample(runs, now, S, gv, None, None, None, None, "poller down", None)
     else:
         fx = fix_rounds(runs, now, heads=heads)
         nums, rd = running(issues, runs, now, off_lane, canary_slot, heads), None
@@ -225,8 +254,9 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         try: pz = paused() if paused else ""
         except Exception: pz = ""
         why = factor(gv, rd, True, pz)
-        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl)
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
+        _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:

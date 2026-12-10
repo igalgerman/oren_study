@@ -78,8 +78,8 @@ def review_refusal(p, diff):
     return ""
 
 # ---- #1910: the standing owner decision: a PR with review PASS / PASS-NOTES for its head and green CI merges with NO owner merge-OK card ----
-RULE_PATHS = ("FLOW.md", ".claude/settings", ".claude/hooks/", ".claude/permissions",
-              "tools/runner/merge_rules.py", "tools/runner/tester.py")    # rule / permission / settings files + the no-card merge gate itself (CLAUDE.md is in approver.APPROVAL_PATHS)
+RULE_PATHS = (".claude/settings", ".claude/hooks/", ".claude/permissions",
+              "tools/runner/merge_rules.py", "tools/runner/tester.py")    # permission / settings files (FLOW.md moved to the approver, #3295) + the no-card merge gate itself (CLAUDE.md is in approver.APPROVAL_PATHS)
 
 # #2018: the owner's ONE standing approval, as a record. The quote is his exact words (4 Dec 2026); only the inspector writes or renews it, only from his exact
 # words, by editing these two lines (merge_rules.py is a RULE_PATHS file: such a PR is owner-only). After STANDING_UNTIL the no-card rule closes and every Tier R PR
