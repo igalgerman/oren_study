@@ -4949,10 +4949,24 @@ FREE_AT_PASS = bool(CFG.get("free_lane_at_pass", True))    # #1219: false = a ru
 
 def _pass_file(n): return RUNS / str(n) / "post_pass"
 
-def mark_pass(n):
-    """#1219: the run got a review PASS: until merged it holds no lane (.runs/<n>/post_pass = its pid)."""
+def kick_pass():
+    """#3371: a lane just freed: start a runner pass at once (the same call the poller makes when a lane thread ends), never wait for the watchdog loop. Never raises."""
+    try:
+        if USE_HERDR and TERM: spawn([])
+    except Exception: pass
+
+def mark_pass(n, kick=None):
+    """#1219: the run got a review PASS: until merged it holds no lane (.runs/<n>/post_pass = its pid).
+    #3371: the FIRST mark (no file yet) frees the lane, so a pass starts now (kick, default kick_pass): the freed slot used to wait for the watchdog's loop (2-3 min)."""
+    new = not _pass_file(n).exists()
     try: _pass_file(n).parent.mkdir(parents=True, exist_ok=True); _pass_file(n).write_text(str(os.getpid()))
-    except OSError: pass
+    except OSError: return
+    if new: (kick or kick_pass)()
+
+def lane_freed_since(ts, runs=None):
+    """#3371: True when a run went past review PASS (gave up its lane) after time ts: some .runs/<n>/post_pass is newer. The watchdog's same-issues backoff never holds a start after this."""
+    try: return any((d / "post_pass").stat().st_mtime > ts for d in (runs or RUNS).iterdir() if d.is_dir() and (d / "post_pass").exists())
+    except OSError: return False
 
 def clear_pass(n):
     """#1219: FIX after a PASS, or the run ended: the run holds its lane again."""
