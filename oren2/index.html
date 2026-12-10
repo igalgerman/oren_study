@@ -1448,11 +1448,11 @@ function hereResume(){const r=HERE.boot;HERE.boot=null;if(!r||!r.id||kidSave)ret
 /* the pause button: one big "continue" button over the game; play time does not count; a reload comes back paused */
 const paused=()=>document.body.classList.contains('paused');
 /* #659 remote=1: the parent paused from the panel: the friend and no button (the parent resumes), nothing written to HERE */
-function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
+function pauseOn(rm){if(paused())return;hush();if(!EV.pzT){EV.pzT=Date.now();track('pz',{on:1,rm:rm?1:0});}document.body.classList.add('paused');ambSync();const fr=rm&&window.TAL&&TAL.friend?`<div class="hav bob">${TAL.friend()}</div>`:`<div class="pzi">${ICON.pause}</div>`;const o=h('div','pzov'+(rm?' remote':''),`<div class="card">${fr}<h2>עָצַרְנוּ לְרֶגַע</h2></div>`);
   if(rm){document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.');return;}   /* #1528 a child who does not read yet hears why the game stopped */
   const b=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');b.onclick=()=>{sfx.pop(2);pauseOff();};o.firstChild.appendChild(b);document.body.appendChild(o);say('עָצַרְנוּ לְרֶגַע.');   /* #2242 the kid's own pause says its line once on open (a child who does not read yet), not in a loop; a reload while paused opens it again */
   const r=hereGet();if(r){r.pz=1;herePut(r);}setTimeout(()=>b.focus(),50);}
-function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
+function pauseOff(){if(EV.pzT){const ms=Date.now()-EV.pzT;EV.pzAcc+=ms;EV.pzT=0;track('pz',{on:0,ms});}document.querySelectorAll('.pzov').forEach(e=>e.remove());document.body.classList.remove('paused');ambSync();const r=hereGet();if(r&&r.pz){delete r.pz;herePut(r);}}
 function pzSync(){const b=$('#btnPause');if(!b)return;b.hidden=!(hereGet()&&ACTIVE_S.some(id=>{const x=$('#'+id);return x&&!x.hidden;}));document.body.classList.toggle('pzon',!b.hidden);}
 addEventListener('keydown',e=>{if(!paused())return;e.stopImmediatePropagation();if(e.key!=='Enter'&&e.key!==' ')e.preventDefault();},true);/* only the focused continue button gets Enter / Space */
 /* #348 event log: track(kind,data) records what the kid does as short events (ids and numbers, never text the kid typed). They wait in a
@@ -1842,7 +1842,9 @@ const AMBS={/* each returns the gap (s) to the next sound */
   drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
-function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden;amb.on=want;
+/* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
+const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock,.hlock,.pzov');
+function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
 function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
@@ -2154,7 +2156,7 @@ const CELEB={MS:2000,calm:0,big:0,rain:0,chime:0};window.__celeb=CELEB;
 function celebrate(card,noChime){CELEB.calm++;duck(true);setTimeout(()=>duck(false),D(CELEB.MS));if(!noChime){CELEB.chime++;sfx.calm();}/* #1421 chapter end: the big celebration plays its own music */
   if(card){card.classList.remove('celeb');void card.offsetWidth;card.classList.add('celeb');clearTimeout(card._celT);card._celT=setTimeout(()=>card.classList.remove('celeb'),CELEB.MS);}}
 /* #1010 the small win (talents.js): the friend dances + a picture opens inside the result card; the math level, the daily training and the speed end use it too */
-const winHTML=()=>window.TAL&&TAL.winHTML?TAL.winHTML():'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
+const winHTML=(pi,noPic)=>window.TAL&&TAL.winHTML?TAL.winHTML(pi,noPic):'',winRun=c=>{if(window.TAL&&TAL.winRun)TAL.winRun(c);};
 function bigCelebration(){CELEB.big++;sfx.win();rain();}
 function tick(){const d=devicePixelRatio;cx.clearRect(0,0,cv.width,cv.height);parts=parts.filter(p=>p.life>0);parts.forEach(p=>{p.vy+=.25;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.life--;p.r+=.1;cx.save();cx.translate(p.x*d,p.y*d);cx.rotate(p.r);cx.globalAlpha=Math.min(1,p.life/30);cx.fillStyle=p.c;if(p.sp){const u=p.sz*d/3;cx.rotate(-p.r);cx.fillRect(-u/2,-u*1.5,u,u*3);cx.fillRect(-u*1.5,-u/2,u*3,u);}else cx.fillRect(-p.sz*d/2,-p.sz*d/2,p.sz*d,p.sz*d);cx.restore();});raf=parts.length?requestAnimationFrame(tick):0;}
 function floatText(el,text,cls){if(RM()||window.__fast||!el)return;if(/^\+\d/.test(text)&&window.TAL&&TAL.dry&&TAL.dry())return;/* #3190 no '+n' for gems that are not paid */const a=app.getBoundingClientRect(),r=el.getBoundingClientRect();const f=h('div','ftxt '+(cls||''),text);f.style.left=(r.left+Math.min(r.width-24,r.width*.88)-a.left)+'px';f.style.top=(r.top-a.top+r.height*.35)+'px';app.appendChild(f);setTimeout(()=>f.remove(),1200);}
@@ -2832,7 +2834,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='boss'){const g=$('#giant');if(g)g.classList.add('down');}
   setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
     const title=u.final?'נִצַּחְתָּ אֶת הַמְּבַלְבֵּל!':lv.type==='boss'?'נִצַּחְתָּ אֶת הָעֲנָק!':'כָּל הַכָּבוֹד!';
-    ov.innerHTML=`<div class="card">${winHTML()}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
+    ov.innerHTML=`<div class="card">${winHTML(null,r1>r0)}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
     const cont=()=>{walkFrom=lv.i;
@@ -3508,7 +3510,7 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .pbld{flex-direction:row;flex-wrap:wrap;align-items:center}.pbn{flex:1;text-align:start;background:none;border:0;font:inherit;font-weight:800;font-size:16px;color:inherit;cursor:pointer;min-height:44px;padding:0}
 .pbn:disabled{cursor:default;opacity:.55}.pbld .pacts{display:none;width:100%}.pbld.open .pacts{display:flex}
 .prow .pmore{min-width:44px;min-height:36px;font-weight:900}.prow .practs{display:none;gap:6px;flex-wrap:wrap}.prow.open .practs{display:flex}.prow:has(.pmore){flex-wrap:wrap}
-.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
+.pbig{display:flex;flex-direction:column;align-items:flex-start;gap:14px;margin-bottom:10px}.pbig .bigbtn{font-size:20px;padding:10px 22px}
 .dnh{animation:pulse 1.6s infinite}
 
 /* G3 (#96): options in balanced rows, never 3+1 — four options on a phone are 2x2; letter tiles (read-bank2 tiles) use --c columns */
@@ -5254,7 +5256,7 @@ function hidePic(n,keep){const pi=keep&&HID[keep.p]?keep.p:(()=>{let k;do{k=Math
    then the kid goes on with the one 'continue' tap. It is the card itself, not a screen added before it. A quiz mission shows the picture it uncovered
    (#1008, already whole: it only pops); any other mission opens a random original picture piece by piece. */
 const WIN={MS:2000,n:0,last:-1};window.__win=WIN;
-function winHTML(pi){const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
+function winHTML(pi,noPic){if(noPic)return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span></div>`;/* #3247 a card that already shows the castle piece keeps only the dancing friend */const quiz=pi!=null&&HID[pi],i=quiz?pi:(()=>{let k;do{k=Math.floor(Math.random()*HID.length);}while(k===WIN.last&&HID.length>1);return k;})();WIN.last=i;WIN.pic=i;
   return `<div class="win" aria-hidden="true"><span class="wf">${window.TAL&&window.TAL.friend?window.TAL.friend():O.PET().s()}</span><div class="hid win-pic${quiz?' whole':''}" style="--c:3;--r:2"><svg viewBox="0 0 120 90">${HID[i].s}</svg>${quiz?'':'<div class="hg">'+'<i class="hp">?</i>'.repeat(6)+'</div>'}</div></div>`;}
 function winRun(card){const w=card&&card.querySelector('.win');if(!w)return;WIN.n++;const pic=w.querySelector('.hid'),ps=shuffle([...w.querySelectorAll('.hp')]);
   ps.forEach((p,k)=>setTimeout(()=>{if(!w.isConnected)return;p.classList.add('gone');if(k===ps.length-1)pic.classList.add('whole');},D(300+k*220)));}
@@ -6533,7 +6535,8 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
 /* enforcement on the kid side */
 let warned={},lockEl=null,lockKind='',lockK='',lockT=0,tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
-function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
+const amb3247=()=>{try{window.__oren4&&window.__oren4.ambSync();}catch(e){}};
+function unlock(happy,why){if(lockEl){O.track&&O.track('tuend',{kind:lockK,why:why||'sync',ms:Date.now()-lockT});/* #1927 the time-up screen closed: how it was left (parent = he gave time, sync = the limit changed elsewhere) and how long it was up */lockEl.remove();lockEl=null;}document.body.classList.remove('tlocked');amb3247();if(happy){const pr=T.S().prof||{};const c=h('div','tlock tyay',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${unlockMsg}</h2></div>`);document.body.appendChild(c);sfx.win();O.rain&&O.rain();O.say(T.spk(unlockMsg));setTimeout(()=>c.remove(),3500);c.onclick=()=>c.remove();}if((O.save.snd|0)>=2)O.musicStart();}
 function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 play log: today's time is over (kind: bed, done, time), once per showing */O.track&&O.track('timeup',{kind});O.emit&&O.emit('timeup',kind);lockK=kind;lockT=Date.now();O.hush&&O.hush();O.musicStop();const n=doneN();lockKind=kind;const pr=T.S().prof||{};
   const head=kind==='bed'?'זְמַן לָנוּחַ':kind==='ask'?'עָשִׂיתָ הַרְבֵּה הַיּוֹם!':kind==='done'?'סִיַּמְתָּ אֶת הַמְּשִׂימוֹת שֶׁל הַיּוֹם!':'הַזְּמַן שֶׁל הַיּוֹם הִסְתַּיֵּם, עָשִׂיתָ הַרְבֵּה!';
   lockEl=h('div','tlock',`<div class="card"><div class="callp bob">${T.friend()}</div><h2>${head}</h2><div class="sub">כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם!${n?` סִיַּמְתָּ ${n===1?'מְשִׂימָה אַחַת':`${n} מְשִׂימוֹת`}.`:''}<br>הַמֹּחַ וְהַגּוּף צְרִיכִים גַּם לָנוּחַ וּלְשַׂחֵק בַּחוּץ.<br>הַכֹּל שָׁמוּר. נִתְרָאֶה מָחָר 👋</div></div>`);
@@ -6542,7 +6545,7 @@ function timeUp(kind){if(lockEl&&lockEl.isConnected)return;endGrace();/* #838 pl
       if(kind==='done'||kind==='ask'){const b=h('button','bigbtn sm','<span>להמשיך לשחק היום</span>');b.onclick=()=>give(()=>{});r.appendChild(b);}
       else[[10,PAB.limits.g10],[20,PAB.limits.g20],[30,PAB.limits.g30]].forEach(([v,n2])=>{const b=h('button','bigbtn sm','<span>'+n2+'</span>');b.onclick=()=>give(()=>grant(v));r.appendChild(b);});
       const c=h('button','bigbtn plain sm','<span>ביטול</span>');c.onclick=()=>{ov.hidden=true;parentOn=false;};r.appendChild(c);ov.firstChild.appendChild(r);});
-  row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם! נִתְרָאֶה מָחָר.'));}
+  row.appendChild(pb);lockEl.firstChild.appendChild(row);document.body.appendChild(lockEl);document.body.classList.add('tlocked');amb3247();O.say(T.spk(head+' כָּל הַכָּבוֹד הַיּוֹם, נוֹעַם! נִתְרָאֶה מָחָר.'));}
 /* "finish what you started": a gentle banner, then the lock when the activity ends (at most 5 minutes) */
 const inAct=()=>!$('#sPlay').hidden||(!$('#sTal').hidden&&!!(T.health&&T.health.current()));
 function endGrace(){grace=0;if(graceEl){graceEl.remove();graceEl=null;}}
