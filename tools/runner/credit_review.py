@@ -168,7 +168,11 @@ def raise_stop(cause, text, now, runs=None, push=None):    # push = the PHONE pu
     ONE owner to-do card (Hebrew) and ONE phone push. Each part is done once; a push that was not delivered (returns 0/False) leaves the stop unsent and
     stop_tick tries only the push again. Marked sent (state stop_sent) only after delivery. No amounts, balance or key in any text. -> True when delivered."""
     st = load_state(runs)
-    if st.get("stop_sent"): return True
+    if st.get("stop_sent") == cause: return True               # this stop is already told; a DIFFERENT cause is a new stop (limit -> credit / key)
+    prev = st.get("stop_sent") or st.get("stop_cause")
+    if prev and prev != cause:                                 # the old stop's card and incident end; its parts and mark are cleared
+        close_stop(prev, now, runs)
+        for k in ("stop_sent", "stop_parts"): st.pop(k, None)
     st["stop_cause"] = cause                                   # a good run closes by this even when the push was never delivered
     parts = st.setdefault("stop_parts", {}); en, he, _ = STOP[cause]; text = text or en
     for name, fn, args in (("alarm", ALARM or _real(_alarm), (cause, text, now, runs)), ("card", CARD or _real(_card), (cause, he))):
@@ -183,11 +187,11 @@ def raise_stop(cause, text, now, runs=None, push=None):    # push = the PHONE pu
     if ok: st["stop_sent"] = cause
     save_state(st, runs); return ok
 
+def _active(st, now):
+    return [c for c, on in (("limit", st.get("limit_until") and float(st["limit_until"]) > now), ("key", st.get("key_bad")), ("credit", st.get("used_up_at"))) if on]
+
 def stop_cause(st, now):
-    if st.get("limit_until") and float(st["limit_until"]) > now: return "limit"
-    if st.get("key_bad"): return "key"
-    if st.get("used_up_at"): return "credit"
-    return ""
+    a = _active(st, now); return a[0] if a else ""
 
 def stop_open(runs=None):
     """True while a stop is on (alerted, or still waiting for its first good run): the watch notes stay quiet."""
@@ -195,8 +199,9 @@ def stop_open(runs=None):
 
 def stop_tick(now, runs=None, push=None):
     """Every watch tick: a stop whose alert was not delivered (or that was already on before #3447) is raised / retried. Nothing without a stop."""
-    st = load_state(runs); cause = stop_cause(st, now)
-    if cause and not st.get("stop_sent"): raise_stop(cause, "", now, runs, push)
+    st = load_state(runs); act = _active(st, now)
+    cause = st.get("stop_cause") if st.get("stop_cause") in act else (act[0] if act else "")    # the latest raised stop wins while it is still on (no ping-pong key <-> credit)
+    if cause and st.get("stop_sent") != cause: raise_stop(cause, "", now, runs, push)
 
 def close_stop(cause, now, runs=None):
     try: (CLOSE or _real(_close_card) or (lambda *a: None))(cause, now, runs)

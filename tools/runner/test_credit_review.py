@@ -361,6 +361,19 @@ h = Hooks(); hook(h); r = runs(); kf2 = tmp / "key2"; kf2.write_text(KEY + "\n",
 A.review(1, 5, "P", ".", "opus", "high", ON, env=env_k, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=h.p)
 assert A.load_state(r).get("stop_sent") == "key"; kf2.write_text(KEY + "-new-key-longer\n", encoding="utf-8")
 assert A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs=r, query_fn=stream(AssistantMessage(GOOD), ResultMessage(GOOD)), alert=h.p) is not None and h.closed == ["key"], h.closed
+# #3447 fix round 2: a stop of a DIFFERENT cause while one is sent is a new stop: second alarm, card and push; the old card closes; ticks repeat nothing
+h = Hooks(); hook(h); r = runs(); A.note_limit(LIM, NOW, r, h.p); assert A.load_state(r).get("stop_sent") == "limit"
+A.review(1, 5, "P", ".", "opus", "high", ON, env=ENV, now=UNTIL + 10, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=h.p)
+assert [c for c, _ in h.alarm] == ["limit", "credit"] and [c for c, _ in h.card] == ["limit", "credit"] and len(h.push) == 2 and h.closed == ["limit"], (h.alarm, h.card, h.push, h.closed)
+assert A.load_state(r).get("stop_sent") == "credit" and A.stop_open(r)
+A.stop_tick(UNTIL + 60, r, h.p); A.stop_tick(UNTIL + 120, r, h.p); assert len(h.push) == 2 and len(h.alarm) == 2
+# key -> credit (a new key file, then credit used up): the key card closes, the credit stop is told once, ticks do not flip back to the old key mark
+h = Hooks(); hook(h); r = runs(); kf3 = tmp / "key3"; kf3.write_text(KEY + "\n", encoding="utf-8"); env_k = {"OREN_API_KEY_FILE": str(kf3)}
+A.review(1, 5, "P", ".", "opus", "high", ON, env=env_k, now=NOW, runs=r, query_fn=stream(AssistantMessage("x", error="authentication_failed"), ResultMessage("invalid x-api-key", True)), alert=h.p)
+kf3.write_text(KEY + "-renewed-key\n", encoding="utf-8")
+A.review(2, 6, "P", ".", "opus", "high", ON, env=env_k, now=NOW + 5, runs=r, query_fn=stream(AssistantMessage("x", error="billing_error"), ResultMessage("credit balance is too low", True)), alert=h.p)
+assert [c for c, _ in h.card] == ["key", "credit"] and len(h.push) == 2 and h.closed == ["key"], (h.card, h.push, h.closed)
+A.stop_tick(NOW + 60, r, h.p); A.stop_tick(NOW + 120, r, h.p); assert len(h.push) == 2 and h.closed == ["key"] and A.load_state(r).get("stop_sent") == "credit"
 A.ALARM = A.CARD = A.CLOSE = None
 
 print("test_credit_review: ok")
