@@ -393,13 +393,50 @@ def open_questions(comments):
     return out
 
 # ---------- GitHub side ----------
+_SEEN_BAD = set()                      # #3278: (path, sha) of unreadable state files already copied aside and alarmed in this process
+
+def state_alarm(msg):
+    """#3278: one alarm to the inspector through alerts.py (INSPECTOR_ONLY, the route the file already uses). Tests swap this."""
+    import alerts
+    try: alerts.raise_alarm("owner-q-state-unreadable", "owner_q", msg)
+    except Exception as e: _log(f"alarm failed: {type(e).__name__}: {e}")
+
+def _read_state():
+    """-> (state, ok). A missing file is a normal first start (empty state, ok). An unreadable one (bad JSON, partial file, OSError) is not ok:
+    its bytes are copied aside once and one alarm goes out (#3278)."""
+    path = _state_path(); empty = {"issue": 0, "posted": []}
+    try: return json.loads(path.read_text(encoding="utf-8")), True
+    except FileNotFoundError: return empty, True
+    except Exception as e:
+        try: raw = path.read_bytes()
+        except Exception: raw = None
+        key = (str(path), hashlib.sha1(raw or b"").hexdigest()[:12])
+        if key not in _SEEN_BAD:                                   # once per file content, not once per call
+            _SEEN_BAD.add(key)
+            aside = path.with_name(f"{path.name}.unreadable-{key[1]}")
+            if not aside.exists():                                 # also once across processes: the copy is the memory
+                if raw is not None:
+                    try: aside.write_bytes(raw)
+                    except Exception as ce: _log(f"state copy aside failed: {type(ce).__name__}: {ce}")
+                state_alarm(f"owner_q state file {path.name} is unreadable ({type(e).__name__}); it is left untouched"
+                            + (f", a copy is kept as {aside.name}" if raw is not None else "") + ". Saves are blocked until it is fixed.")
+        return empty, False
+
 def _state():
-    try: return json.loads(_state_path().read_text(encoding="utf-8"))
-    except Exception: return {"issue": 0, "posted": []}
+    return _read_state()[0]
 
 def _save(s):
+    """#3278: temp file in the same folder, then os.replace; never overwrites a state file that cannot be read (no empty state replaces the real one)."""
     R.RUNS.mkdir(parents=True, exist_ok=True)
-    _state_path().write_text(json.dumps(s), encoding="utf-8")
+    path = _state_path()
+    if not _read_state()[1]: return
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(s)); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(OSError): tmp.unlink()
 
 def find_issue(gh=None):
     """Number of the open 'Questions for the owner' issue; created (assigned to the owner, pinned) when missing. 0 if gh fails."""
