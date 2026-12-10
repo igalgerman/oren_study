@@ -3,7 +3,8 @@ so a slow or failing GitHub cannot push one loop over 120 s. Run: python3 tools/
 import os, sys, tempfile, threading, subprocess, time
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import runner as R
+import runner as R, ghauth
+ghauth.token = lambda *a, **k: ""    # config.toml has the App set up: never mint (openssl) in a unit test; it would eat the patched subprocess.run
 
 calls = []
 def fake(argv, **k):
