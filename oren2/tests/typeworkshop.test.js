@@ -1,0 +1,39 @@
+// #3198: typing workshop: typing a key / word / short sentence (the #3187 ladder) repairs an object. Accuracy matters, speed does not.
+// Synthetic fixtures only; no typed text is stored (#3176 rule).
+const L = require('./lib');
+const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
+const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+(async () => {
+  const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
+  await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; });
+  const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  await p.goto(L.URL); await L.noCoach(p);
+  await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.save.set = Object.assign(O.save.set || {}, { brk: 0, hide: {} }); });
+  const key = c => p.evaluate(c => document.dispatchEvent(new KeyboardEvent('keydown', { key: c, code: c.length > 1 || c === ' ' ? ({ ' ': 'Space', Enter: 'Enter', Backspace: 'Backspace' })[c] : '', bubbles: true, cancelable: true })), c);
+  const open = async step => { // step = ladder level index the workshop uses
+    await p.evaluate(step => { const T = window.TAL; T.S().typ.c = {}; for (let k = 0; k < step; k++) T.S().typ.c[k] = 2; document.querySelector('#ov').hidden = true; T.ACT['type-workshop'].run(window.OREN.showMap); }, step);
+    await sleep(150); };
+  const st = () => p.evaluate(() => ({ i: window.__shop.i, n: window.__shop.seq.length, fixed: document.querySelectorAll('#sTal .wpart.fixed').length, parts: document.querySelectorAll('#sTal .wpart').length }));
+  const exists = await p.evaluate(() => !!window.TAL.ACT['type-workshop']); ok('the workshop is an act of the typing tower', exists);
+  await open(8); // the words step of the ladder
+  const s0 = await st(); ok('a broken object with pieces, none fixed yet', s0.parts >= 3 && s0.fixed === 0, JSON.stringify(s0));
+  // inaccurate: wrong keys never fix a piece and cost nothing (same key stays)
+  for (let w = 0; w < 6; w++) { const cur = await p.evaluate(() => window.__shop.cur); await key(cur === 'ש' ? 'ד' : 'ש'); }
+  const s1 = await st(); ok('wrong keys fix nothing and the step stays (gentle retry)', s1.i === 0 && s1.fixed === 0);
+  // type the rest accurately but slowly: the object is fixed only when accurate enough
+  const seqLen = s1.n; for (let k = 0; k < seqLen; k++) { const c = await p.evaluate(() => window.__shop.cur); await key(c); await sleep(30); }
+  await sleep(200);
+  const r1 = await p.evaluate(() => ({ txt: document.body.innerText, fixed: window.__shop && window.__shop.fixed, c: window.TAL.S().typ.c }));
+  ok('too many wrong keys: object not repaired yet, a fresh try starts with no penalty', r1.fixed === false && !/דִּיּוּק/.test(r1.txt), JSON.stringify(r1.fixed));
+  // accurate: repaired
+  await open(8); const n2 = (await st()).n;
+  for (let k = 0; k < n2; k++) { const c = await p.evaluate(() => window.__shop.cur); await key(c); await sleep(150); }
+  await sleep(300);
+  const r2 = await p.evaluate(() => ({ fixed: window.__shop.fixed, txt: document.body.innerText }));
+  ok('accurate typing repairs the object', r2.fixed === true);
+  ok('no speed shown', !/WPM|בְּדַקָּה|בדקה/.test(r2.txt));
+  const leak = await p.evaluate(() => { const q = window.__shop.seq.join(''); const j = JSON.stringify(window.OREN.save); return q.length > 3 && j.includes(q); });
+  ok('no typed text stored: the typed sequence is not in the save', !leak);
+  ok('no page errors', errs.length === 0, errs.join('|'));
+  console.log(res.join('\n')); console.log('RESULT typeworkshop ' + res.filter(r => r.startsWith('PASS')).length + ' ' + res.filter(r => r.startsWith('FAIL')).length); await b.close(); process.exit(res.some(r => r.startsWith('FAIL')) ? 1 : 0);
+})();

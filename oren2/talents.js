@@ -562,6 +562,26 @@ function playLevel(n,back){const L=COURSE[n],seq=L.mk(),allow=learnedAt(n).conca
   T.setKey(e=>{const k=keyOf2(e);if(!k)return;e.preventDefault();if(!t0)t0=Date.now();if(!tyS){tyS=1;O.track('tystart',{rid});}
     if(k===seq[i]){i++;sfx.key();if(i%4===0&&O.floatText)O.floatText(stage,pick(['יוֹפִי!','מְצֻיָּן!','כׇּל הַכָּבוֹד!']));if(i>=seq.length){finish();return;}draw();O.say&&O.say(say1(seq[i]));}
     else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
+/* #3198 the typing workshop: a broken kite (original art); each right key of the ladder step he is on (keys, words or a short sentence, #3187) mends the next piece.
+   Accuracy decides, never speed: a wrong key mends nothing and the same key stays; a try with too many wrong keys quietly starts again (no stars lost, no card). Nothing typed is stored. */
+const SHOP_PARTS=['#e4572e','#f28c28','#e9b949','#4fae4f','#3a8fc4','#b065c9'],SHOP_AGAIN='נְנַסֶּה עוֹד פַּעַם, לְאַט וּבְדִיּוּק!',SHOP_WIN='תִּקַּנְתָּ אֶת הָעֲפִיפוֹן!';
+const SHOP_PATHS=['M100 10 L100 100 L30 100 Z','M100 10 L170 100 L100 100 Z','M30 100 L100 100 L100 150 Z','M100 100 L170 100 L100 150 Z','M100 150 C80 170 120 180 100 200 L106 200 C124 180 84 170 106 150 Z','M92 188 L72 180 L72 200 Z M108 188 L128 180 L128 200 Z'];
+const shopSvg=f=>`<svg class="wkite" viewBox="0 0 200 210" aria-hidden="true">${SHOP_PATHS.map((d,k)=>`<path class="wpart${k<f?' fixed':''}" d="${d}" fill="${SHOP_PARTS[k]}"/>`).join('')}</svg>`;
+function shopLevel(){const n=curLevel(),L=COURSE[n];return {n,seq:L.mk().slice(0,L.k==='words'?12:8)};}
+function workshop(back){const {n,seq}=shopLevel(),L=COURSE[n],allow=learnedAt(n).concat(KEYS_ROW);let i=0,err=0,done=0;
+  O.setScreen('sTal','city',()=>{T.setKey(null);back();});T.hudT('סַדְנַת הַתִּקּוּנִים');const s=$('#sTal');s.innerHTML='';
+  const stage=h('div','tstage'),hand=h('div',''),kb=h('div','');s.append(stage,hand,kb);
+  const fixedN=()=>Math.floor(i*SHOP_PARTS.length/seq.length);
+  const draw=()=>{const t=seq[i];stage.innerHTML=`<div class="wshop">${shopSvg(fixedN())}</div><div class="tfield"><div class="tc cur tblk" data-k="${t}">${t===' '?'רֶוַח':SPL[t]||t}</div></div>`;hand.innerHTML=handHTML(t);kb.innerHTML=kbHTML(t,L.k==='keys'?null:allow);};
+  draw();O.sayNow=say1(seq[0]);takeFocus();
+  const W=window.__shop={get cur(){return seq[i];},get seq(){return seq;},get i(){return i;},fixed:false};
+  T.setKey(e=>{const k=keyOf2(e);if(!k||done)return;e.preventDefault();
+    if(k===seq[i]){i++;sfx.key();if(i>=seq.length){done=1;T.setKey(null);const acc=Math.round(100*seq.length/(seq.length+err));
+      if(acc<85){stage.innerHTML=`<div class="wshop">${shopSvg(0)}</div><div class="lsent">${SHOP_AGAIN}</div>`;O.say&&O.say(SHOP_AGAIN);setTimeout(()=>{if(stage.isConnected)workshop(back);},O.D?O.D(1500):1500);return;}
+      W.fixed=true;stage.innerHTML=`<div class="wshop">${shopSvg(SHOP_PARTS.length)}</div>`;const st=acc>=95?3:2;O.addGems(5+st*2);T.record('type-workshop',st);
+      T.result({title:SHOP_WIN,stars:st,gems:5+st*2,back,again:()=>workshop(back)});return;}
+      draw();O.say&&O.say(say1(seq[i]));}
+    else{err++;const t=kb.querySelector('.tgt');if(t){t.classList.remove('again');void t.offsetWidth;t.classList.add('again');}}});}   /* a mistake is soft: the key lights up again, no buzz */
 /* one big button: the course level he is on (level-up after 2+ stars) */
 function lessonsMenu(back){O.setScreen('sTal','city',back);T.hudT('לוֹמְדִים לְהַקְלִיד');O.sayNow=START_LINE;const s=$('#sTal');s.innerHTML='';const n=curLevel();
   const b=h('button','bigbtn lvgo',ICON.play+`<span>${START_LINE}</span>`);b.onclick=()=>playLevel(n,()=>lessonsMenu(back));s.appendChild(b);}
@@ -575,7 +595,7 @@ function typeInvite(onward){const v=invOf();v.n++;v.t=Date.now();tySt().inv=v;O.
   const box=h('div','tinv',`<h1>${COURSE_LINE}</h1>${kbHTML(null,null)}`);const no=h('button','bigbtn plain sm',`<span>${NOTNOW}</span>`);
   no.onclick=()=>{go=0;noteLeave();onward();};box.appendChild(no);s.appendChild(box);O.sayNow=COURSE_LINE;O.say&&O.say(COURSE_LINE);
   setTimeout(()=>{if(go&&box.isConnected){go=0;playLevel(n,onward);}},O.D?O.D(2000):2000);}
-T.typeInviteDue=inviteDue;T.typeInvite=typeInvite;T.addSay([COURSE_LINE,START_LINE,...Object.values(SPN),...ROWS.flat()]);
+T.typeInviteDue=inviteDue;T.typeInvite=typeInvite;T.addSay([COURSE_LINE,START_LINE,SHOP_AGAIN,SHOP_WIN,...Object.values(SPN),...ROWS.flat()]);
 function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEach(k=>{top=Math.max(top,+k);});const cl=new Set(learned(Math.max(1,top)));Object.keys(ty.c||{}).forEach(k=>{if((ty.c[k]|0)>=1)learnedAt(+k).forEach(c=>cl.add(c));});const al=[...cl];
   O.setScreen('sTal','city',back);T.hudT('גֶּשֶׁם אוֹתִיּוֹת');O.sayNow='לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!';const s=$('#sTal');s.innerHTML='';const field=h('div','rainf');const sc=h('div','score','⭐ 0');s.append(h('div','lsent','לְחַץ בַּמִּקְלֶדֶת עַל הָאוֹת שֶׁנּוֹפֶלֶת, לִפְנֵי שֶׁהִיא נוֹגַעַת בַּדֶּשֶׁא!'),sc,field);
   let score=0,blocks=[],t0=performance.now(),last=t0,spawn=0,alive=true,end=t0+60000;const H=()=>field.clientHeight;
@@ -589,6 +609,7 @@ function rainGame(back){const ty=T.S().typ;let top=0;Object.keys(ty.best).forEac
   requestAnimationFrame(loop);}
 building({id:'type',needsKeys:true,name:'מִגְדַּל הַמִּקְלֶדֶת',color:'#5a5f66',bg:'city',icon:()=>X.keys,blurb:'לוֹמְדִים לְהַקְלִיד בְּעִבְרִית בְּעֶשֶׂר אֶצְבָּעוֹת.',acts:[
   {id:'type-lessons',name:'לוֹמְדִים לְהַקְלִיד',icon:()=>X.keys,run:lessonsMenu,offPath:leftTwice},
+  {id:'type-workshop',name:'סַדְנַת הַתִּקּוּנִים',icon:()=>X.keys,run:workshop},
   {id:'type-rain',name:'גֶּשֶׁם אוֹתִיּוֹת',icon:()=>X.cloud,run:rainGame}]});
 T.TYPE={CODE,LESSONS,lessonText,learned,keyOf,COURSE,FINGER,curLevel,leftTwice};
 })();

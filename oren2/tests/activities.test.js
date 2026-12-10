@@ -26,7 +26,7 @@ const URL=L.URL;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    if(!t){await click('#sTal .lnpaper .btnrow .bigbtn');await sleep(200);await click('.lnchk .btnrow .bigbtn');}await sleep(300);};
  const SCI=async()=>{await p.evaluate(()=>window.EXPLORE2.step());await sleep(1300);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2simbtn');if(b)b.click();});await sleep(3200);await p.evaluate(()=>{const b=document.querySelector('#sTal .e2next');if(b)b.click();});await sleep(300);for(let k=0;k<12&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .bigbtn')].find(x=>x.offsetParent&&!x.disabled);if(b)b.click();});await sleep(200);}};
 /* activities that are not questions (stories, free play, canvas, pet, breathing...) or that have their own suite */
- const EVSKIP=new Set(['art-draw','art-gal','mind-breath','mind-feel','mind-jar','mind-sounds','mind-scan','story-new','mus-piano','type-lessons','type-rain','code-maze']);
+ const EVSKIP=new Set(['art-draw','art-gal','mind-breath','mind-feel','mind-jar','mind-sounds','mind-scan','story-new','mus-piano','type-lessons','type-rain','type-workshop','code-maze']);
 const S={
   'read-rc':THK,'think-pat':THK,'think-ana':THK,'think-ser':THK,'think-rel':THK,'think-mat':THK,'think-sen':THK,
   'ln-math':LNM,'ln-paper':LNP,
@@ -69,6 +69,7 @@ const S={
   'read-build':async()=>{for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const b=[...document.querySelectorAll('#sTal .chs .chb')].filter(x=>!x.disabled);if(b.length)b[Math.floor(Math.random()*b.length)].click();});await sleep(60);}},
   'type-lessons':async()=>{await click('#sTal .lvgo');await sleep(200);const inv=await p.evaluate(()=>{const C=window.TAL.TYPE.CODE;const o={Enter:'Enter',Backspace:'Backspace'};for(const k in C)o[C[k]]=k;return o;});
     for(let k=0;k<400&&!(await ovOpen());k++){const ch=await p.evaluate(()=>window.__type?window.__type.cur:null);if(ch==null){await sleep(100);continue;}const code=ch===' '?'Space':inv[ch];if(!code){console.log('no code for',JSON.stringify(ch));break;}await p.keyboard.press(code);await sleep(20);}},
+  'type-workshop':async()=>{await sleep(300);for(let k=0;k<30&&!(await ovOpen());k++){const ch=await p.evaluate(()=>window.__shop?window.__shop.cur:null);if(ch==null){await sleep(100);continue;}await p.evaluate(c=>document.dispatchEvent(new KeyboardEvent('keydown',{key:c,code:c.length>1||c===' '?({' ':'Space',Enter:'Enter',Backspace:'Backspace'})[c]:'',bubbles:true,cancelable:true})),ch);await sleep(60);}},
   'type-rain':async()=>{await sleep(500);await p.evaluate(()=>{window.__rain.blocks.slice().forEach(o=>window.__rain.hit(o.ch));window.__rain.finish();});await sleep(500);},
   'mus-rhythm':async()=>{for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}},
   'mus-piano':async()=>{await click('#sTal .pmode:nth-child(2)');await sleep(200);for(let k=0;k<200&&!(await ovOpen());k++){await p.evaluate(()=>{const P=window.__piano;if(P.song&&P.pos<P.song[1].length)P.press(P.song[1][P.pos]);});await sleep(40);}},
