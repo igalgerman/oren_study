@@ -590,7 +590,7 @@ def control_tick(ts):
     import control_health as CH
     def get(addr): return R.hc_json("get", addr, "--json") or {}
     def note(role, text): R.hc("send", role, text, timeout=30)
-    CH.tick(ts, CH.IO(get=get, read=lambda a, n: R.hc("read", a, "--lines", str(n), timeout=30)[1], tell=note, tg=_tg, log=log), time.time(), R.CFG)
+    CH.tick(ts, CH.IO(get=get, read=lambda a, n: R.hc("read", a, "--lines", str(n), timeout=30)[1], tell=note, tg=_tg, log=log, alarm=lambda role, t: alarm("CONTROL", role, t)), time.time(), R.CFG)
 
 _handoff_mem = {}
 def handoff_tick(ts):
@@ -647,7 +647,7 @@ def handoff_tick(ts):
     handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
-        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, tg=_tg,
+        locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, **kw), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
 
@@ -1416,7 +1416,7 @@ def tick():
         step("check_windows", check_windows, ts)
         step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
         step("alarm_digest_flush", lambda: __import__("alerts").flush_digest(_send_orch))   # #1334
-        step("answers_tick", OQ.answers_tick, tell)
+        step("answers_tick", lambda: OQ.answers_tick(tell, alarm=lambda t: alarm("OWNER-ANSWER", "late", t)))
         step("qwin_tick", qwin_tick, ts)
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
@@ -2104,7 +2104,8 @@ def lane_count_tick():
     heads = lane_count.pr_heads((c or {}).get("prs")) if issues is not None else None      # #2977: None = the PR list is unknown (the lock age decides). #2711: a fix lock for an older PR head is a finished round
     lane_count.tick(time.time(), issues, R.RUNS, log, lambda rule, subject, text: alarm(rule, subject, "ALARM (lanes): " + text, every=0),
                     off_lane=R.off_lane, canary_slot=R.CANARY_SLOT > 0, express_limit=int(R.CFG.get("express_lanes", 0)), heads=heads, ready_split=lambda iss: __import__('health').ready_split({'open': iss, 'prs': (c or {}).get('prs')}, R),
-                    paused=lambda: R.pause_why(R.refusal_state(), time.time()))      # #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
+                    paused=lambda: R.pause_why(R.refusal_state(), time.time()),
+                    open_prs=None if not c else len([p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]))      # #3402: the sample's PR count; #3334: a cloud refusal pause is its own limiting factor; the runner's own lane rule (#910, #1219, #2461)
 
 _ualarm = {"last": 0.0}
 def usage_alarm_tick():
@@ -2345,7 +2346,7 @@ def week_fill_tick():
 
 _mission = {"last": 0.0}
 def mission_tick():
-    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the inspector; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
+    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the orchestrator; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
     if time.time() - _mission["last"] < 300: return
     _mission["last"] = time.time()
     import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
@@ -2366,7 +2367,7 @@ def mission_tick():
     try: credit = credit_pace.compute(R.CFG, R.RUNS, now)
     except Exception: credit = None
     f = str(R.RUNS / "mission.json"); st = MI.load_state(f)
-    MI.tick(c, now, st, lambda t: _send_to("inspector", t), owner_push.send, todo, eta_text, credit, topics=MI.topics(R.CFG), start=lambda n: R.set_labels(n, add=["express"]))   # #2021: inspector only, express start
+    MI.tick(c, now, st, lambda t: alarm("MISSION", t[:60], t), owner_push.send, todo, eta_text, credit, topics=MI.topics(R.CFG), start=lambda n: R.set_labels(n, add=["express"]))   # #2021: express start; #3356: through alerts.py (orchestrator, the inspector only as its fallback)
     MI.save_state(st, f)
 
 _goal = {"last": 0.0}
@@ -2633,8 +2634,6 @@ def _windows_or_none():
 _bd = {"last": 0.0}
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped) + Slack/Dot."""
-    if text.startswith("VIEW OLD"):          # #2786: an agent job (reinstall the panel copy): the alarm only, no Slack
-        alarm("PANEL-VIEW-OLD", "board", text); return
     rule = "SPLIT-MISMATCH" if text.startswith("SPLIT MISMATCH") else "NAMES-MISSING"   # #2416: the board's split check uses the same path
     if alarm(rule, "board", text) not in ("suppressed", "dropped"):   # repeats follow the alert_repeat_minutes dedupe
         try:
@@ -2648,7 +2647,7 @@ def board_tick():
     sys.path.insert(0, str(R.ROOT / "tools" / "herdr" / "factory-board"))
     import board, importlib; importlib.reload(board)   # #1233: a watchdog started before a board.py update runs the new writer (reload_all covers tools/runner only)
     import owner_push
-    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
+    board.write(R.RUNS, R.RUNS / "board.json", None, R.pid_alive, owner_push.send, windows=_windows_or_none(), alarm=names_alarm_send, view_log=log)   # #1362: a topic fed with --owner reaches him once per change, without asking. # #1233: held issue locks count as running tasks (cloud work has no lanes.json)
 
 _merges = {"last": 0.0}
 def merges_tick():

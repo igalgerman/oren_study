@@ -17,6 +17,8 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             last updated (`source`, `updated_at`); an ETA the scheduler does not have is None with its reason (`why`), never a guess.
   items     #2782 cached title / state / labels / last-updated of the issues and PRs the events name (journal_items.py, copied once per tick from the existing gh_cache snapshot: no gh call).
             The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
+  day, week #3402 the `sample` events (one every 5 min, lane_count) in 15-min buckets over 24 h and hourly buckets over 7 days; a bucket = [most workers, allowed, can start,
+            blocked, merges, problem flag, unknown flag]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
 from pathlib import Path
@@ -33,6 +35,7 @@ WINDOW_S = 86400              # the forecast horizon, and "stale" = the newest e
 EVENTS_S = 172800             # #3445 the events pushed: the last 48 h (Roy reads them through the factory API; the console tab filters its list to 1 h / 6 h / 24 h)
 KEPT_SEV = ("warn", "error", "critical")      # #3445 events of these severities (failures, refusals) are kept for the whole window (the newest MAX_WARN_EVENTS) next to the incident events; info events are cut first
 MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
+ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left for the events beside them
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
 MAX_WARN_EVENTS, MAX_PUSHED = 40, 200      # #3445 the newest warn+ events that are not incidents (failures); the console takes at most 200 events
 FORECAST_STALE_S = 1800
@@ -150,15 +153,17 @@ def build(runs, now, model, model_at, windows):
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
-            "items": JI.lookup(runs, now)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
+            "items": JI.lookup(runs, now),
+            "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
 def payload(repo, state):
     """-> {"project", "repo", "state"}, cut to MAX_BYTES: the oldest ROUTINE events go first (down to 10), then the last forecast rows (down to 3), then the rest of the routine events,
-    then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones). store.routine_from follows the cut."""
+    then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
+    if _size({"day": s.get("day"), "week": s.get("week")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []      # #3402 only a limit far below the real one (24 KB) drops them
     def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
     def drop_oldest(t):
         for i, e in enumerate(s["events"]):

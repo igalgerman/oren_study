@@ -528,5 +528,17 @@
   ],
   "check": "canary-cookie",
   "kind": "step"
+ },
+ {
+  "slug": "claude-md-owner-merge-3295",
+  "project": "infra",
+  "issue": 3295,
+  "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
+  "steps_he": [
+   "להריץ במחשב, מתיקיית הפרויקט: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
+   "ללחוץ Merge על ה-PR שנפתח"
+  ],
+  "check": "main-has:CLAUDE.md=#3295",
+  "kind": "step"
  }
 ]

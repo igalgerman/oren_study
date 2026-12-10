@@ -265,8 +265,11 @@ async function browser() {
         await sleep(1500);
         const g = await p2.evaluate(() => { const q = window.__quiz, w = q.wrap, opts = [...w.querySelectorAll('.chs button')].map(x => x.textContent.replace(/🔊/g, '').trim()), sent = (w.querySelector('.sent') || {}).textContent || '';
           let said = (window.OREN.sayNow || '') + ' ' + window.__spoken.join(' ');
-          /* the instruction itself is allowed; take it out first (a decode option such as 'מַ' is a piece of 'מַתְחִילָה', a false hit) */
-          const R2 = window.READBANK2, T2 = window.TAL; for (const u of [R2.UI.ladDec, R2.UI.pw, R2.UI.ladSent]) for (const v of [u, T2.spk ? T2.spk(u) : u, R2.strip(u)]) said = said.split(v).join(' ');
+          /* #3482 the friend's once-a-day goal line ('today we learn to climb the reading ladder') is spoken at the start of the mission, not a text read by itself; take it out too
+          the instruction itself is allowed; take it out first (a decode option such as 'מַ' is a piece of 'מַתְחִילָה', a false hit) */
+          const R2 = window.READBANK2, T2 = window.TAL; const gl = window.GOALS && window.GOALS.line ? window.GOALS.line('read-ladder') : '';
+          for (const u of [R2.UI.ladDec, R2.UI.pw, R2.UI.ladSent, gl]) for (const v of [u, T2.spk ? T2.spk(u) : u, R2.strip(u)]) said = said.split(v).join(' ');
+          said = said.replace(/הַיּוֹם נִלְמַד[^.]*\.|היום נלמד[^.]*\./g, ' ');   /* #3482 the spoken form may be spelled differently (סולם) */
           return { said, opts, sent: sent.replace(/🔊/g, '').trim() }; });
         const hasOpt = g.opts.some(o => o && g.said.includes(o)), hasSent = r < 3 && g.sent && g.said.includes(g.sent.replace(/___.*/, '').trim().split(' ')[0] || '@@');
         ok(!hasOpt && (r === 3 || !hasSent), '#3186 rung ' + r + ': no option and no text read by itself (said: ' + g.said.trim().slice(0, 60) + ')');

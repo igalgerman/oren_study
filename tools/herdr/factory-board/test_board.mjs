@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S } from './board.js'
+import { layout, STALE_S, visual } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -48,21 +48,21 @@ const three = { ...full, owner_q: 0, owner_qs: [], alarms: [], lanes: { issues: 
   plan: { allowed: 2, busy: 3, express: 1, warn: false, stop: false, reason: '2 lanes | rule: x', projected: 40 } }
 t('2645: 3 working lanes show 3 in the header, in Running now and in Agents; express is named', () => {
   const l = L(three, [])
-  assert.equal(tile(l, 'lanes').value, '3/2'); assert.equal(tile(l, 'lanes').sub, '+1 express')
+  assert.equal(tile(l, 'lanes').value, '3/2'); assert.equal(tile(l, 'lanes').sub, '+1 מהירים')
   assert.equal(runs(l).length, 3)
-  assert.equal(sum(fold(l, 'agents')), '3 running, 3 in all')
+  assert.equal(sum(fold(l, 'agents')), '3 רצים, 3 בסך הכול')
   assert.ok(flat(fold(l, 'usage')).includes('3 working of 2 allowed + 1 express'))
 })
 t('2645: a lane parked on CI shows as waiting, not running', () => {
   const l = L({ ...three, running: [{ ...three.running[0], state: 'ci', pr: { n: 9, url: 'https://github.com/o/r/pull/9' } }, ...three.running.slice(1)] }, [])
   assert.deepEqual([runs(l)[0].pill.text, runs(l)[0].pill.tone], ['waiting for CI', 'quiet'])
-  assert.equal(sum(fold(l, 'agents')), '2 running, 3 in all')
+  assert.equal(sum(fold(l, 'agents')), '2 רצים, 3 בסך הכול')
 })
 t('2645: red main CI names the check and the action; headline counts only owner questions; alarms are a separate line', () => {
   const l = L({ ...three, main_ci: 'fail', main_ci_run: 'preview', alarms: [{ name: 'IDLE' }] }, [])
   const rows = fold(l, 'needs').body.filter(x => x.kind === 'alarm')
   const ci = rows.find(r => r.text === 'Main CI is red'); assert.ok(ci.what.includes('"preview"') && ci.todo.startsWith('What to do:'))
-  assert.equal(tile(l, 'needs').value, '0'); assert.equal(l.headline.text, 'Nothing needs you'); assert.ok(l.headline.note.startsWith('2 agent alarms'), l.headline.note)
+  assert.equal(tile(l, 'needs').value, '0'); assert.equal(l.headline.text, 'שום דבר לא מחכה לך'); assert.ok(l.headline.note.startsWith('2 התראות סוכנים'), l.headline.note)
 })
 t('2645: every alarm row has a cause and an action (unknown names too); over the cap names the numbers; ONE projection', () => {
   const b = { ...three, alarms: [{ name: 'LANES OVER', why: 'working 4, allowed 2' }, { name: 'MYSTERY' }, { name: 'SPLIT' }, { name: 'OVERUSE' }], usage: { ...full.usage, week: 19 }, split_check: { mismatch: [5] } }
@@ -88,7 +88,7 @@ const gameFull = { ...full, running: [{ ...full.running[0], project: 'proj-b' },
   plan: { allowed: 2, busy: 2, stop: false, reason: '2 lanes | rule: behind pace | week 29%', projected: 66 },
   usage: { ...full.usage, read_at_local: '13:51', read_age_min: 74 },
   alarms: [{ name: 'OVERUSE', since: '14:41', age_min: 30 }, { name: 'IDLE', since: '14:00', age_min: 70 }],
-  history: [{ at: now - 1200, at_local: '13:45', running: 1, allowed: 1, prs: 2, week: 27, alarms: 0, merged_today: 4 }, { at: now - 600, at_local: '13:55', running: 2, allowed: 2, prs: 3, week: 28, alarms: 1, merged_today: 5 }, { at: now, at_local: '14:05', running: 2, allowed: 2, prs: 4, week: 29, alarms: 2, merged_today: 6 }] }
+  history: [{ at: now - 1200, at_local: '13:45', running: 1, allowed: 1, can_start: 2, blocked: 0, merges: 4, problem: 0, unknown: 0 }, { at: now - 600, at_local: '13:55', running: 2, allowed: 2, can_start: 1, blocked: 1, merges: 5, problem: 1, unknown: 0 }, { at: now, at_local: '14:05', running: null, allowed: null, can_start: null, blocked: null, merges: null, problem: null, unknown: 1 }] }
 t('1413: game agents are counted under the game project; a second project is its own row; PC agents tied to no issue count on the default row', () => {
   const p = L(gameFull, [{ pane_name: 'desk-1', status: 'idle' }]).projects
   const row = n => p.find(x => x.name === n), meta = r => r.meta.map(m => m.text).join(' | ')
@@ -111,37 +111,38 @@ t('1413: alarm rows say what happened, since when, what to do; OVERUSE explains 
   assert.ok(fold(L({ ...full, alarms: [{ name: 'MYSTERY', since: null }] }), 'needs').body.find(x => x.kind === 'alarm').todo.startsWith('What to do:'))
 })
 t('1413/1802: lanes tile is busy/allowed; the governor reason is in the Usage fold; unknown plan says n/a', () => {
-  assert.deepEqual([tile(L(gameFull), 'lanes').value, tile(L(gameFull), 'lanes').label], ['2/2', 'Lanes'])
+  assert.deepEqual([tile(L(gameFull), 'lanes').value, tile(L(gameFull), 'lanes').label], ['2/2', 'מסלולים'])
   assert.ok(flat(fold(L(gameFull), 'usage').body).includes('Lanes: 2 working of 2 allowed. Why: behind pace. Week projected at 66%.'))
   assert.ok(flat(fold(L({ ...gameFull, plan: { allowed: 1, busy: 0, stop: true, reason: '', projected: null } }), 'usage').body).includes('stopped new work'))
-  assert.deepEqual([tile(L(full), 'lanes').value, tile(L(full), 'lanes').tone], ['n/a', 'unknown'])
+  assert.deepEqual([tile(L(full), 'lanes').value, tile(L(full), 'lanes').tone], ['אין', 'unknown'])
 })
 t('1413: the board says when numbers were read and that they are old', () => {
-  assert.ok(L(gameFull).footer.text.includes('0 min ago'))
+  assert.ok(L(gameFull).footer.text.includes('לפני 0 דקות'))
   assert.ok(flat(fold(L(gameFull), 'usage').body).includes('not changed since 13:51 (74 min)'))
   assert.ok(flat(fold(L({ ...gameFull, usage: { ...gameFull.usage, read_age_min: 3 } }), 'usage').body).includes('Numbers last changed at 13:51, 3 min ago'))
   assert.ok(flat(fold(L({ ...gameFull, usage: { ...gameFull.usage, read_age_min: null } }), 'usage').body).includes('not known'))
-  const old = layout({ ...gameFull, at: now - 1000 }, now, [], null); assert.equal(old.view, 'stale'); assert.ok(old.footer.text.includes('min old'))
+  const old = layout({ ...gameFull, at: now - 1000 }, now, [], null); assert.equal(old.view, 'stale'); assert.ok(old.footer.text.includes('דקות'))
 })
 t('1413: history is closed by default, shows the newest point, and moves back and forward by index', () => {
   const h = ui => fold(L(gameFull, [], ui), 'history')
-  assert.equal(h().open, false); assert.equal(sum(h()), '3 points')
+  assert.equal(h().open, false); assert.equal(sum(h()), '3 נקודות')
   const nav = x => x.body.find(b => b.kind === 'nav')
   assert.deepEqual([nav(h()).text, nav(h()).back, nav(h()).fwd], ['14:05 (latest)', true, false])
   assert.deepEqual([nav(h({ hist: 1 })).text, nav(h({ hist: 1 })).back, nav(h({ hist: 1 })).fwd], ['13:55 (1 back)', true, true])
   assert.deepEqual([nav(h({ hist: 9 })).text, nav(h({ hist: 9 })).back], ['13:45 (2 back)', false], 'capped at the oldest point')
-  assert.ok(flat(h({ hist: 2 }).body).includes('Week: 27%')); assert.equal(nav(h({ hist: -4 })).text, '14:05 (latest)')
+  assert.ok(flat(h({ hist: 2 }).body).includes('Most workers: 1') && flat(h({ hist: 2 }).body).includes('Merged: 4')); assert.ok(flat(h({ hist: 1 }).body).includes('A problem was open'))
+  assert.ok(flat(h().body).includes('Most workers: no data') && flat(h().body).includes('Blocked: no data'), '#3402: a bucket with no sample says no data'); assert.equal(nav(h({ hist: -4 })).text, '14:05 (latest)')
   assert.ok(flat(fold(L({ ...gameFull, history: [] }), 'history').body).includes('No history yet'))
   assert.ok(flat(fold(L({ ...gameFull, history: undefined }), 'history').body).includes('No history data'))
 })
 
 t('fresh board: header, headline with Answer, health line, project rows, five folds in design order, footer', () => {
   const l = L()
-  assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'Factory')
+  assert.equal(l.view, 'fresh'); assert.equal(l.header.title, 'המפעל')
   assert.deepEqual(l.tiles.map(x => x.key), ['needs', 'week', 'lanes', 'prs', 'issues', 'credit', 'ci'], 'seven tiles'); assert.equal(tile(l, 'needs').url, 'https://github.com/x/y/issues/1#c1')
-  assert.deepEqual(l.folds.map(f => f.title), ['Needs you', 'Agents', 'Topics', 'Work', 'Usage', 'Today', 'API credit', 'History'])
+  assert.deepEqual(l.folds.map(f => f.title), ['דורש אותך', 'סוכנים', 'נושאים', 'עבודה', 'שימוש', 'היום', 'קרדיט API', 'היסטוריה'])
   assert.deepEqual(l.folds.map(f => f.open), [false, true, true, false, false, false, false, false], 'Agents and Topics open by default; History closed')
-  assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'Data from 14:05, 0 min ago, local files'); assert.equal(l.footer.tone, 'mute')
+  assert.equal(l.projects.length, 2); assert.equal(l.footer.text, 'נתונים מ-14:05, לפני 0 דקות, קבצים מקומיים'); assert.equal(l.footer.tone, 'mute')
   assert.deepEqual(l.sections.map(s => [s.id, s.shown]), [['needs', true], ['agents', true], ['topics', true], ['work', true], ['usage', true], ['today', true], ['credit', true], ['history', true]])
 })
 t('needs-you question is one short English line: no raw message, link, hash line or reversed Hebrew', () => {
@@ -191,31 +192,25 @@ t('needs tile: question + alarm count, red only above 0, link only for https; n/
   assert.deepEqual([h({ owner_q: 0, owner_qs: [], alarms: [] }).value, h({ owner_q: 0, owner_qs: [], alarms: [] }).tone, h({ owner_q: 0, owner_qs: [], alarms: [] }).url], ['0', 'plain', null])
   assert.deepEqual([h({ owner_q: 3, owner_qs: null, alarms: [] }).value, h({ owner_q: 3, owner_qs: null, alarms: [] }).tone], ['3', 'stuck'])
   assert.equal(h({ owner_q: 0, owner_qs: [], alarms: [{ name: 'IDLE' }] }).value, '0', '#2645: agent alarms are not owner items')
-  assert.deepEqual([h({ owner_q: null, alarms: null }).value, h({ owner_q: null, alarms: null }).tone], ['n/a', 'unknown'])
+  assert.deepEqual([h({ owner_q: null, alarms: null }).value, h({ owner_q: null, alarms: null }).tone], ['אין', 'unknown'])
   for (const url of ['http://x/y', 'javascript:alert(1)', '', null, undefined]) assert.equal(h({ owner_qs: [{ text: 'q', window: 'w', url }] }).url, null, String(url))
 })
 t('1802 tiles: week bar + projection + sparkline, PRs merged/open with trend, credit left + today, CI pass plain / fail red / n/a', () => {
-  const l = L({ ...gameFull, history: [{ week: 10 }, { week: 20 }, { week: 34 }] }), c = { lane: 'on', why: '', spent: 1, balance: 28.7, today_usd: 2.25, grants: [] }
-  assert.deepEqual([tile(l, 'week').value, tile(l, 'week').pct, tile(l, 'week').sub, tile(l, 'week').spark], ['34%', 34, '→ 66%', [10, 20, 34]])
-  assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['12 / 9', 'merged / open', '↑3 vs yesterday'])
-  assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: 5 } }), 'prs').trend, '↓2 vs yesterday')
+  const l = L({ ...gameFull }), c = { lane: 'on', why: '', spent: 1, balance: 28.7, today_usd: 2.25, grants: [] }
+  assert.deepEqual([tile(l, 'week').value, tile(l, 'week').pct, tile(l, 'week').sub, tile(l, 'week').spark], ['34%', 34, '→ 66%', null], '#3402: no week trend line: the board keeps no history points of its own')
+  assert.deepEqual([tile(l, 'prs').value, tile(l, 'prs').sub, tile(l, 'prs').trend], ['12 / 9', 'מוזגו / פתוחות', '↑3 לעומת אתמול'])
+  assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: 5 } }), 'prs').trend, '↓2 לעומת אתמול')
   assert.equal(tile(L({ ...full, merged: { last24: 3, prev24: null } }), 'prs').trend, '', '#2967: missing history shows no trend')
-  assert.equal(tile(L({ ...full, main_ci: 'running' }), 'ci').value, 'running')
+  assert.equal(tile(L({ ...full, main_ci: 'running' }), 'ci').value, 'רץ')
   assert.deepEqual(L({ ...full, credit: null }).lines, [], '#2967: no sentences repeating the tiles')
-  assert.deepEqual([tile(L({ ...full, credit: c }), 'credit').value, tile(L({ ...full, credit: c }), 'credit').sub], ['$29', '$2.25 today'])
-  assert.deepEqual([tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').value, tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').tone], ['n/a', 'unknown'])
-  assert.deepEqual([tile(L(), 'ci').value, tile(L(), 'ci').tone, tile(L({ ...full, main_ci: 'fail' }), 'ci').tone, tile(L({ ...full, main_ci: null }), 'ci').value], ['pass', 'plain', 'stuck', 'n/a'])
-  assert.equal(tile(L({ ...gameFull, frozen: true }), 'lanes').sub, 'frozen')
+  assert.deepEqual([tile(L({ ...full, credit: c }), 'credit').value, tile(L({ ...full, credit: c }), 'credit').sub], ['$29', '$2.25 היום'])
+  assert.deepEqual([tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').value, tile(L({ ...full, credit: { ...c, balance: null } }), 'credit').tone], ['אין', 'unknown'])
+  assert.deepEqual([tile(L(), 'ci').value, tile(L(), 'ci').tone, tile(L({ ...full, main_ci: 'fail' }), 'ci').tone, tile(L({ ...full, main_ci: null }), 'ci').value], ['עבר', 'plain', 'stuck', 'אין'])
+  assert.equal(tile(L({ ...gameFull, frozen: true }), 'lanes').sub, 'קפוא')
 })
-t('2827 Week tile: trend line keeps the newest 6 points, row fits the tile, <2 points = no line', () => {
-  const hist = Array.from({ length: 14 }, (_, i) => ({ week: i * 7 }))
-  const wk = (h, proj = 100) => tile(L({ ...gameFull, plan: { ...gameFull.plan, projected: proj }, history: h }), 'week')
-  assert.deepEqual(wk(hist).spark, [56, 63, 70, 77, 84, 91], 'newest 6, in order')
-  const x = wk(hist), n = x.spark.length
-  assert.equal(x.sub, '→ 100%')
-  const width = x.sub.length * 6.5 + 4 + n * 4 + (n - 1) // text at size 11.5 ~6.5 per char, gap 4, bars 4 wide + gap 1
-  assert.ok(width <= 92 - 2 * 8, `row ${width} must fit 76`)
-  assert.equal(wk([{ week: 5 }]).spark, null); assert.equal(wk([]).spark, null)
+t('2827 / #3402 Week tile: no trend line (its history points were removed; the 24 h strip comes from the journal samples)', () => {
+  const wk = h => tile(L({ ...gameFull, plan: { ...gameFull.plan, projected: 100 }, history: h }), 'week')
+  assert.equal(wk([{ week: 5 }, { week: 9 }]).spark, null); assert.equal(wk([]).spark, null); assert.equal(wk(null).sub, '→ 100%')
 })
 t('1802: tiles hold no sentences: label <= 12 chars, value <= 10, sub <= 25 (#2862)', () => {
   for (const b of [full, gameFull, { ...gameFull, frozen: true, credit: { lane: 'on', balance: 12, today_usd: 1, grants: [] } }]) for (const x of L(b).tiles) {
@@ -256,27 +251,27 @@ t('project pill states (row 1): needs you, stuck + tooltip, running, waiting, un
 })
 t('Needs you fold: summary, questions with window, alarms with since time, empty texts', () => {
   const f = fold(L(), 'needs')
-  assert.equal(sum(f), '1 question, 1 agent alarm'); assert.equal(f.summary.at(-1).tone, 'stuck')
+  assert.equal(sum(f), 'שאלה אחת, התראת סוכן אחת'); assert.equal(f.summary.at(-1).tone, 'stuck')
   const s = flat(f.body)
   for (const w of ['Questions for you', 'Which colour for the toy?', 'from #31', 'Agent alarms', 'Usage alarm underuse is on', 'since 09:30']) assert.ok(s.includes(w), w)
   assert.equal(fold(L({ ...full, owner_q: 0, owner_qs: [], alarms: [] }), 'needs'), undefined, '#1782: nothing to show, the fold is hidden')
   const oq = fold(L({ ...full, owner_q: 0, owner_qs: [] }), 'needs'); assert.ok(!flat(oq.body).includes('Questions for you') && flat(oq.body).includes('Agent alarms'), 'an empty part has no heading and no None.')
   const u = fold(L({ ...full, owner_q: null, owner_qs: null, alarms: null }), 'needs')
-  assert.equal(sum(u), 'no question data, no alarm data'); assert.ok(u.summary.every(x => x.text === ', ' || x.tone === 'unknown'))
+  assert.equal(sum(u), 'אין נתוני שאלות, אין נתוני התראות'); assert.ok(u.summary.every(x => x.text === ', ' || x.tone === 'unknown'))
 })
 t('Agents fold: herdr status mapping, cloud lanes added, R / A counts, sorted running, needs you, waiting, done', () => {
   const f = fold(L(), 'agents')
-  assert.equal(sum(f), '2 running, 7 in all')   // 5 herdr + 2 cloud lanes; running = 1 working + 1 cloud lane (#102 waits for CI, #2645)
+  assert.equal(sum(f), '2 רצים, 7 בסך הכול')   // 5 herdr + 2 cloud lanes; running = 1 working + 1 cloud lane (#102 waits for CI, #2645)
   const rows = f.body.filter(b => b.kind === 'agent')
   assert.deepEqual(rows.map(r => [r.name, r.pill.text, r.where]), [['tab-x', 'running', 'this PC'], ['worker #101', 'running', 'cloud'], ['review-9', 'needs you', 'this PC'], ['worker #102', 'waiting for CI', 'cloud'], ['desk-1', 'waiting', 'this PC'], ['old', 'done', 'this PC'], ['odd', 'unknown', 'this PC']])
   assert.deepEqual(rows.map(r => r.pill.tone), ['run', 'run', 'need', 'quiet', 'quiet', 'done', 'unknown'])
-  const none = fold(L({ ...full, lanes: { issues: [] } }, []), 'agents'); assert.equal(sum(none), '0 running, 0 in all'); assert.ok(flat(none.body).includes('No agents.'))
-  assert.equal(sum(fold(L({ ...full, lanes: null }), 'agents')), 'no agent data', 'lanes unknown: no guess')
-  assert.equal(sum(fold(L(full, null), 'agents')), 'no agent data', 'agents() unavailable: no guess')
+  const none = fold(L({ ...full, lanes: { issues: [] } }, []), 'agents'); assert.equal(sum(none), '0 רצים, 0 בסך הכול'); assert.ok(flat(none.body).includes('No agents.'))
+  assert.equal(sum(fold(L({ ...full, lanes: null }), 'agents')), 'אין נתוני סוכנים', 'lanes unknown: no guess')
+  assert.equal(sum(fold(L(full, null), 'agents')), 'אין נתוני סוכנים', 'agents() unavailable: no guess')
 })
 t('Work fold: PR pills per state, titles, next ready issues, X more ready, Y open in all', () => {
   const f = fold(L(), 'work')
-  assert.equal(sum(f), '9 PRs, 40 ready to start')
+  assert.equal(sum(f), '9 בקשות מיזוג, 40 מוכנות להתחלה')
   const pills = f.body.filter(b => b.kind === 'prstate').map(b => [b.text, b.tone])
   assert.deepEqual(pills, [['2 in review', 'run'], ['1 waiting for CI', 'quiet'], ['1 merging', 'done'], ['1 owner OK', 'need'], ['1 draft', 'quiet'], ['1 blocked', 'stuck'], ['1 conflict', 'stuck'], ['1 CI red', 'stuck']])
   const prs = f.body.filter(b => b.kind === 'pr'); assert.equal(prs[0].text, 'Make the board calm (#7)'); assert.deepEqual([prs[0].pill.text, prs[0].pill.tone], ['in review', 'run'])
@@ -284,53 +279,53 @@ t('Work fold: PR pills per state, titles, next ready issues, X more ready, Y ope
   const nx = f.body.filter(b => b.kind === 'issue'); assert.deepEqual(nx.map(i => [i.rank, i.text, i.p]), [[1, 'First ready (#21)', 'P1'], [2, 'Second ready (#22)', 'P2'], [3, 'Third ready (#23)', null], [4, 'Fourth ready (#24)', 'P3']])
   assert.ok(flat(f.body).includes('36 more ready to start, 55 open in all'))
   assert.ok(flat(fold(L({ ...full, queue: { ready: 6, next: full.queue.next, open: null } }), 'work').body).includes('2 more ready to start'))
-  const e = fold(L({ ...full, prs: [], queue: { ready: 0, next: [], open: 3 } }), 'work'); assert.equal(sum(e), '0 PRs, 0 ready to start'); assert.ok(flat(e.body).includes('No open PRs.'))
-  assert.equal(sum(fold(L({ ...full, prs: null, queue: null }), 'work')), 'no PR data, no queue data')
-  assert.equal(sum(fold(L({ ...full, prs: [full.prs[0]], queue: { ready: 1, next: [], open: 1 } }), 'work')), '1 PR, 1 ready to start')
+  const e = fold(L({ ...full, prs: [], queue: { ready: 0, next: [], open: 3 } }), 'work'); assert.equal(sum(e), '0 בקשות מיזוג, 0 מוכנות להתחלה'); assert.ok(flat(e.body).includes('No open PRs.'))
+  assert.equal(sum(fold(L({ ...full, prs: null, queue: null }), 'work')), 'אין נתוני בקשות מיזוג, אין נתוני תור')
+  assert.equal(sum(fold(L({ ...full, prs: [full.prs[0]], queue: { ready: 1, next: [], open: 1 } }), 'work')), 'בקשת מיזוג אחת, 1 מוכנות להתחלה')
 })
 t('Usage fold: two meters with bar, bold %, reset text; summary; words when unknown', () => {
-  const f = fold(L(), 'usage'); assert.equal(sum(f), '5h 12%, week 34%')
+  const f = fold(L(), 'usage'); assert.equal(sum(f), '5 שעות 12%, שבוע 34%')
   const m = f.body.filter(b => b.kind === 'meter')
   assert.deepEqual(m.map(x => [x.label, x.pct, x.text, x.reset]), [['Claude 5 hours', 12, '12%', 'resets 16:05'], ['Week', 34, '34%', 'resets Mon 09:30']])
-  const u = fold(L({ ...full, usage: null }), 'usage'); assert.equal(sum(u), '5h no data, week no data')
+  const u = fold(L({ ...full, usage: null }), 'usage'); assert.equal(sum(u), '5 שעות: אין נתונים, שבוע: אין נתונים')
   assert.ok(u.body.filter(b => b.kind === 'meter').every(x => x.tone === 'unknown' && x.pct == null))
-  assert.equal(fold(L({ ...full, usage: { five_h: null, week: 5, five_h_reset: null, week_reset: null } }), 'usage').summary.map(x => x.text).join(''), '5h no data, week 5%')
+  assert.equal(fold(L({ ...full, usage: { five_h: null, week: 5, five_h_reset: null, week_reset: null } }), 'usage').summary.map(x => x.text).join(''), '5 שעות: אין נתונים, שבוע 5%')
 })
 t('Today fold: merged up / down / same, four rows with trend words, ? for unknown', () => {
-  const f = fold(L(), 'today'); assert.equal(sum(f), '9 merged, up from 7')
-  assert.deepEqual(f.body.filter(b => b.kind === 'stat').map(r => [r.label, r.value, r.trend]), [['Merged PRs', '9', 'up from 7'], ['Runs started', '4', 'same as yesterday'], ['Blocked', '0', 'down from 2'], ['Tests failed', '1', 'down from 3']])
-  assert.equal(sum(fold(L({ ...full, today: { ...full.today, merged: [3, 8] } }), 'today')), '3 merged, down from 8')
-  assert.equal(sum(fold(L({ ...full, today: { ...full.today, merged: [5, 5] } }), 'today')), '5 merged, same as yesterday')
-  const u = fold(L({ ...full, today: null }), 'today'); assert.equal(sum(u), 'no merge data')
+  const f = fold(L(), 'today'); assert.equal(sum(f), '9 מוזגו, עלייה מ-7')
+  assert.deepEqual(f.body.filter(b => b.kind === 'stat').map(r => [r.label, r.value, r.trend]), [['Merged PRs', '9', 'עלייה מ-7'], ['Runs started', '4', 'כמו אתמול'], ['Blocked', '0', 'ירידה מ-2'], ['Tests failed', '1', 'ירידה מ-3']])
+  assert.equal(sum(fold(L({ ...full, today: { ...full.today, merged: [3, 8] } }), 'today')), '3 מוזגו, ירידה מ-8')
+  assert.equal(sum(fold(L({ ...full, today: { ...full.today, merged: [5, 5] } }), 'today')), '5 מוזגו, כמו אתמול')
+  const u = fold(L({ ...full, today: null }), 'today'); assert.equal(sum(u), 'אין נתוני מיזוג')
   assert.ok(u.body.filter(b => b.kind === 'stat').every(r => r.value === 'no data' && r.tone === 'unknown'))
   assert.deepEqual(fold(L({ ...full, today: { merged: [1, 1], started: null, blocked: null, tests_failed: [0, 0] } }), 'today').body.filter(b => b.kind === 'stat').map(r => r.value), ['1', 'no data', 'no data', '0'])
 })
 t('folding: click state opens/closes, hidden sections disappear but stay in the menu, sections menu texts', () => {
   const l = L(full, agentsLive, { open: { agents: false, work: true }, hidden: { usage: true } })
   assert.deepEqual(l.folds.map(f => [f.id, f.open]), [['needs', false], ['agents', false], ['topics', true], ['work', true], ['today', false], ['credit', false], ['history', false]])
-  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['Needs you', true], ['Agents', true], ['Topics', true], ['Work', true], ['Usage', false], ['Today', true], ['API credit', true], ['History', true]])
+  assert.deepEqual(l.sections.map(s => [s.title, s.shown]), [['דורש אותך', true], ['סוכנים', true], ['נושאים', true], ['עבודה', true], ['שימוש', false], ['היום', true], ['קרדיט API', true], ['היסטוריה', true]])
   assert.deepEqual(L(full, [], { open: null, hidden: 'junk' }).folds.map(f => f.id), ['needs', 'agents', 'topics', 'work', 'usage', 'today', 'credit', 'history'], 'a bad saved state falls back to the defaults')
 })
 t('stale board: only the stale view, no old numbers, amber footer with the age', () => {
   const l = L({ ...full, at: now - 601 })
-  assert.equal(l.view, 'stale'); assert.equal(l.headline.text, 'Board data is old'); assert.equal(l.headline.tone, 'unknown'); assert.equal(l.headline.answer, null)
-  assert.equal(l.footer.text, 'Data from 14:05, 10 min old'); assert.equal(l.footer.tone, 'need')
+  assert.equal(l.view, 'stale'); assert.equal(l.headline.text, 'נתוני הלוח ישנים'); assert.equal(l.headline.tone, 'unknown'); assert.equal(l.headline.answer, null)
+  assert.equal(l.footer.text, 'נתונים מ-14:05, בני 10 דקות'); assert.equal(l.footer.tone, 'need')
   assert.deepEqual([l.projects, l.folds, l.tiles], [[], [], []])
   assert.equal(L({ ...full, at: now - STALE_S }).view, 'fresh', 'the limit itself is still fresh')
-  assert.equal(L({ ...full, at: now - 601, at_local: undefined }).footer.text, 'Data time unknown, 10 min old')
+  assert.equal(L({ ...full, at: now - 601, at_local: undefined }).footer.text, 'זמן הנתונים לא ידוע, בני 10 דקות')
 })
 t('missing board: header, one line in words, footer', () => {
   for (const b of [null, undefined, {}, [], 'x', { at: 'now' }]) {
-    const l = layout(b, now, agentsLive); assert.equal(l.view, 'missing'); assert.equal(l.headline.text, 'No board data yet'); assert.equal(l.headline.tone, 'unknown')
-    assert.equal(l.footer.text, 'No data file'); assert.deepEqual([l.projects, l.folds, l.tiles], [[], [], []]); assert.equal(l.header.title, 'Factory')
+    const l = layout(b, now, agentsLive); assert.equal(l.view, 'missing'); assert.equal(l.headline.text, 'עדיין אין נתוני לוח'); assert.equal(l.headline.tone, 'unknown')
+    assert.equal(l.footer.text, 'אין קובץ נתונים'); assert.deepEqual([l.projects, l.folds, l.tiles], [[], [], []]); assert.equal(l.header.title, 'המפעל')
   }
 })
 t('every null field says in words that data is missing, tone unknown, never green or red; no alarms item in the health line', () => {
   const nulls = { at: now, at_local: '14:05', moving: null, merged: null, lanes: null, running: null, prs: null, queue: null, owner_q: null, owner_qs: null, alarms: null, gh_pct: null, main_ci: null, usage: null, projects: null, today: null }
   const l = L(nulls, null)
   assert.equal(l.view, 'fresh'); assert.equal(l.projects.length, 0)
-  assert.equal(l.tiles.length, 7); for (const i of l.tiles) assert.deepEqual([i.value, i.tone], [['prs', 'issues'].includes(i.key) ? 'no data' : 'n/a', 'unknown'], i.key)
-  for (const f of l.folds) { assert.ok(f.summary.some(x => /no (\w+ )?data/.test(x.text)), f.id); for (const x of f.summary) assert.ok(x.text === ', ' || x.tone === 'unknown', f.id + ' ' + x.text) }
+  assert.equal(l.tiles.length, 7); for (const i of l.tiles) assert.deepEqual([i.value, i.tone], [['prs', 'issues'].includes(i.key) ? 'אין נתונים' : 'אין', 'unknown'], i.key)
+  for (const f of l.folds) { assert.ok(f.summary.some(x => /אין נתוני|אין נתונים/.test(x.text)), f.id); for (const x of f.summary) assert.ok(x.text === ', ' || x.tone === 'unknown', f.id + ' ' + x.text) }
   assert.ok(!flat(l).includes('"tone":"done"') && !flat(l).includes('"tone":"stuck"'), 'no green or red anywhere')
 })
 t('no GitHub budget, no cost, no old moving line, no % left', () => {
@@ -417,6 +412,35 @@ t('no bare "?" anywhere: the whole layout, every degraded board, fails with the 
 })
 
 
+{ // #3398: freshness in the header and an age on every tile (Hebrew); targets at the 90th percentile: local 60 s, GitHub-based 180 s
+  const at = (o = {}) => ({ lanes: now - 10, github: now - 100, usage: now - 20, ci: now - 30, ...o })
+  const l = layout({ ...full, input_at: at() }, now, agentsLive)
+  assert.equal(l.header.fresh, 'טרי')
+  assert.deepEqual(l.tiles.map(x => [x.key, x.age]), [['needs', 'גיל: לפני 2 דקות'], ['week', 'גיל: לפני 20 שניות'], ['lanes', 'גיל: לפני 10 שניות'], ['prs', 'גיל: לפני 2 דקות'], ['issues', 'גיל: לפני 2 דקות'], ['credit', 'גיל: לפני 20 שניות'], ['ci', 'גיל: לפני 30 שניות']])
+  const old = layout({ ...full, input_at: at({ github: now - 540 }) }, now, agentsLive)   // GitHub 9 min old: over the 3 min target
+  assert.equal(old.header.fresh, 'הנתון הישן ביותר: לפני 9 דקות'); assert.equal(old.tiles.find(x => x.key === 'prs').age, 'גיל: לפני 9 דקות')
+  assert.equal(layout({ ...full, input_at: at({ lanes: now - 61 }) }, now, agentsLive).header.fresh, 'הנתון הישן ביותר: לפני 2 דקות')   // a local input over 60 s
+  const unk = layout({ ...full, input_at: at({ ci: null }) }, now, agentsLive)
+  assert.equal(unk.tiles.find(x => x.key === 'ci').age, 'גיל לא ידוע'); assert.equal(unk.header.fresh, 'טרי')
+  assert.equal(layout(full, now, agentsLive).header.fresh, 'גיל הנתונים לא ידוע')
+  console.log('ok 3398 layout: freshness and tile ages'); n++
+}
+{ // #3398: the panel's visible chrome is Hebrew: no Latin letter in the header, headline, tiles, footer, menu and fold titles / summaries (names and numbers from data, links and units excepted)
+  const real = { ...full, input_at: { lanes: now - 10, github: now - 100, usage: now - 20, ci: now - 30 }, plan: { allowed: 2, busy: 2, express: 1, warn: false, stop: false, projected: 40 }, frozen: false, issues_closed: { last24: 3, prev24: 2 }, queue: { ready: 3, next: [], open: 9 } }
+  const strip = x => String(x).replace(/\$|USD|GitHub|API|PRs?\b/g, '')   // brand / unit words that stay Latin
+  const latin = x => /[A-Za-z]/.test(strip(x))
+  const bad = []
+  const check = (where, x) => { if (x != null && x !== '' && latin(x)) bad.push(`${where}: ${x}`) }
+  for (const b of [real, { ...real, owner_q: 0, alarms: [], main_ci: 'fail' }, { ...real, usage: null, queue: null, prs: null, today: null, credit: null, topics: null, history: null, lanes: null, owner_q: null }]) {
+    const l = layout(b, now, null)
+    check('header', l.header.title); check('header.fresh', l.header.fresh); check('headline', l.headline.text); check('footer', l.footer.text)
+    l.tiles.forEach(x => ['label', 'value', 'sub', 'trend', 'age'].forEach(k => check('tile ' + x.key + ' ' + k, k === 'value' && x.key === 'ci' && b.main_ci_run ? '' : x[k])))
+    l.sections.forEach(x => check('menu', x.title)); l.folds.forEach(f => { check('fold ' + f.id, f.title); f.summary.forEach(x => check('summary ' + f.id, x.text)) })
+  }
+  for (const b of [null, { ...full, at: now - 700 }]) { const l = layout(b, now, null); check('headline', l.headline.text); check('footer', l.footer.text) }
+  assert.deepEqual(bad, [], 'Latin letters left in the visible chrome')
+  console.log('ok 3398 the panel chrome is Hebrew'); n++
+}
 // ---- main.js against a recording stub of the herdr-app modules (#1233). The stub cannot know the real API (that is checked on the PC with herdr-app check + shot);
 // it proves main.js loads, draws the layout's texts, wires the clicks, and only calls what a read-only board may call.
 const STUB_PKG = JSON.stringify({ type: 'module', main: 'index.js' })
@@ -438,6 +462,7 @@ const mkApp = ({ link = true, board, agents = agentsLive, shared } = {}) => {
   stub('herdr', `export const theme = () => ({ surface: '#101010', foreground: '#eeeeee', muted: '#aaaaaa', dim: '#666666', border: '#333333', hover: '#222222', ansi1: '#ff0001', ansi2: '#00ff02', ansi3: '#ffff03', ansi4: '#0004ff', unknown: '#999999', solid: '#000001', solid_foreground: '#fffffe', done: '#bad001', blocked: '#bad002' })
 export const readTextFile = async () => globalThis.__boardText ?? null
 export const agents = () => globalThis.__agents
+export const watchFolder = (d, ...rest) => { if (rest.length) throw new Error('watchFolder(path) takes one argument and returns a promise (herdr.d.ts)'); globalThis.__watch = [d]; return new Promise((res) => { globalThis.__fire = res }) }
 export const setShared = (k, v) => { globalThis.__shared = [k, JSON.parse(JSON.stringify(v))] }
 ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return globalThis.__sharedIn }\n' : ''}`)
   const bfile = path.join(dir, 'board.json')
@@ -450,7 +475,8 @@ ${shared ? 'export const shared = (k) => { globalThis.__sharedKey = k; return gl
 const mount = async (opts) => {
   const dir = mkApp(opts), pending = [], timers = []
   const { default: Cls } = await import(pathToFileURL(path.join(dir, 'main.js')).href + '?' + Math.random())
-  const cx = { timer: { every: (ms, f) => timers.push([ms, f]) }, spawn: (f) => { pending.push(f(cx)) }, notify: () => { cx.n++ }, n: 0 }
+  // the watch loop never ends: spawn does not wait for it
+  const cx = { timer: { every: (ms, f) => timers.push([ms, f]) }, spawn: (f) => { pending.push(Promise.race([f(cx), new Promise(r => setImmediate(r))])) } , notify: () => { cx.n++ }, n: 0 }
   const v = new Cls(); v.init({}, cx)
   await Promise.all(pending); await new Promise(r => setImmediate(r))
   return { v, cx, timers, dir }
@@ -458,7 +484,7 @@ const mount = async (opts) => {
 const texts = (e) => typeof e === 'string' ? [e] : e && e.kids ? e.kids.flatMap(texts) : []
 const find = (e, id) => e && typeof e === 'object' ? (e._id === id ? e : (e.kids || []).map(k => find(k, id)).find(Boolean)) : undefined
 const calls = (e, name) => e && typeof e === 'object' ? [...(e.calls || []).filter(c => c[0] === name), ...(e.kids || []).flatMap(k => calls(k, name))] : []
-const shown = (v) => texts(v.render()).join(' | ')
+const shown = (v) => texts(v.render()).map(visual).join(' | ')   // #3470: the view draws display order; visual() twice gives the logical text back, which the older tests look for
 const anyLink = (e) => e && typeof e === 'object' ? (e.tag === 'link' ? e : (e.kids || []).map(anyLink).find(Boolean)) : undefined
 
 const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8')
@@ -473,11 +499,65 @@ await (async () => {
   await run('main.js draws the layout: header, headline, Answer link, health, project rows, folds, footer', async () => {
     const { v, timers } = await mount()
     const s = shown(v)
-    for (const w of ['Factory', '⋯', 'Needs you', '2', 'Week', '34%', 'Lanes', 'PRs', 'Issues', 'Credit', 'CI main', 'pass', 'proj-a', 'proj-b', 'needs you', 'Needs you', 'Agents', 'Work', 'Usage', 'Today', 'Data from 14:05, 0 min ago, local files', 'worker #101', 'Calm the board', 'desk-1']) assert.ok(s.includes(w), w)
+    for (const w of ['המפעל', '⋯', 'דורש אותך', '2', 'שבוע', '34%', 'מסלולים', 'בקשות מיזוג', 'משימות', 'קרדיט', 'בדיקות ראשי', 'עבר', 'proj-a', 'proj-b', 'סוכנים', 'עבודה', 'שימוש', 'היום', 'נתונים מ-14:05, לפני 0 דקות, קבצים מקומיים', 'worker #101', 'Calm the board', 'desk-1']) assert.ok(s.includes(w), w)
     assert.ok(!s.includes('Pull requests'), 'Work is folded by default'); assert.ok(s.includes('tab-x'), 'Agents is open by default')
     assert.equal(anyLink(v.render()).calls.find(c => c[0] === 'href')[1], 'https://github.com/x/y/issues/1#c1'); assert.equal(anyLink(v.render()).linkId, 'factory-answer'); assert.ok(!s.includes('1 question waits'), 'no sentence on top')
-    assert.deepEqual(timers.map(x => x[0]), [60000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
+    assert.deepEqual(timers.map(x => x[0]), [20000]); assert.equal(calls(v.render(), 'overflow_y_scrollbar').length, 1)
     assert.ok(find(v.render(), 'fold-agents') && find(v.render(), 'fold-work') && find(v.render(), 'factory-menu'))
+  })
+  await run('3398 main.js: the board file is read when its folder changes (watchFolder on the folder, 20 s timer is the fallback)', async () => {
+    globalThis.__watch = null; globalThis.__fire = null
+    const { v, cx, timers, dir } = await mount()
+    assert.ok(globalThis.__watch, 'watchFolder is called'); assert.equal(globalThis.__watch[0], dir.replaceAll('\\', '/'))   // the folder of the board file
+    assert.deepEqual(timers.map(x => x[0]), [20000])
+    const tick = () => new Promise(r => setImmediate(r))
+    for (let round = 1; round <= 2; round++) {   // a loop: it waits again after every change
+      globalThis.__boardText = JSON.stringify({ ...full, owner_q: 6 + round }); const n0 = cx.n, fire = globalThis.__fire
+      fire(); await tick(); await tick(); await tick()
+      assert.ok(cx.n > n0, 'a change redraws (round ' + round + ')'); assert.ok(shown(v).includes(String(6 + round)))
+      assert.notEqual(globalThis.__fire, fire, 'it called watchFolder again')
+    }
+  })
+  await run('3470 main.js: the panel draws Hebrew in display order and lays out right to left', async () => {
+    const real = Math.floor(Date.now() / 1000)
+    const { v } = await mount({ board: JSON.stringify({ ...full, at: real, input_at: { lanes: real - 10, github: real - 100, usage: real - 20, ci: real - 30 } }) })
+    const L = layout(JSON.parse(globalThis.__boardText), Date.now() / 1000, agentsLive), drawn = texts(v.render())
+    for (const x of [L.header.title, L.tiles[0].label, L.footer.text]) { assert.ok(drawn.includes(visual(x)), 'drawn in display order: ' + x); assert.notEqual(visual(x), x); assert.ok(!drawn.includes(x), 'not drawn in logical order: ' + x) }
+    const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
+    assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(L.header.title)], 'title on the right (last)')
+    const tilesRow = calls(v.render(), 'flex_wrap').length && (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length >= 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.deepEqual(tilesRow.kids.map(k => texts(k)[0]), L.tiles.map(x => visual(x.label)), 'tiles in source order')
+    assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse') && !tilesRow.calls.some(c => c[0] === 'justify_end'), '#3474: tiles use flex_row_reverse, so the first two stay on the first row when they wrap')
+  })
+  await run('3474 main.js: rows are right to left (flex_row_reverse), fold summary reads in source order with the comma space kept', async () => {
+    const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } })
+    const rev = (e) => !!e && e.calls.some(c => c[0] === 'flex_row_reverse')
+    const walk = (e, f) => { if (e && typeof e === 'object') { f(e); (e.kids || []).forEach(k => walk(k, f)) } }
+    const fl = find(v.render(), 'fold-agents'); assert.ok(rev(fl), 'fold header row'); assert.deepEqual(texts(fl.kids[0]), [visual('סוכנים')], 'title first = on the right')
+    assert.ok(/chevron/.test(String(fl.kids[fl.kids.length - 1].svgPath)) || texts(fl.kids[fl.kids.length - 1]).length, 'chevron last = on the left')
+    const sumRow = fl.kids[1]; assert.ok(rev(sumRow), 'summary segments run right to left')
+    const L = layout(JSON.parse(globalThis.__boardText), Date.now() / 1000, agentsLive), ag = L.folds.find(f => f.id === 'agents').summary
+    const words = ag.filter(s => s.text.trim() !== ',').map(s => visual(s.text)); const drawn = sumRow.kids.map(k => texts(k).join(''))
+    assert.deepEqual(drawn.filter(x => x !== ','), words, 'source order: first segment first (rightmost)'); assert.ok(drawn.includes(','), 'the comma is drawn')
+    const comma = sumRow.kids.find(k => texts(k).join('') === ','); assert.ok(comma.calls.some(c => c[0] === 'ml' && c[1] > 0), 'a space after the comma')
+    let proj = 0, run = 0, q = 0
+    walk(v.render(), (e) => { const ts = texts(e).join('|'); if (rev(e) && e.kids.length >= 2) { if (ts.includes('proj-a')) proj++; if (ts.includes('Calm the board')) run++; if (ts.includes('1#c1') || e.kids.some(k => k.tag === 'div' && k.calls.some(c => c[0] === 'w' && c[1] === 7))) q++ } })
+    assert.ok(proj >= 1, 'project row'); assert.ok(run >= 1, 'running-task row'); assert.ok(q >= 1, 'dot-first rows')
+    const pr = (function f(e) { return e && typeof e === 'object' ? (e.kids || []).length >= 2 && rev(e) && e.kids[0].calls && e.kids[0].calls.some(c => c[0] === 'w' && c[1] === 7) && e.kids.length >= 2 ? e : (e.kids || []).map(f).find(Boolean) : undefined })(v.render())
+    assert.ok(pr, 'a dot row: the dot is first = on the right'); 
+    const proj1 = (function f(e) { return e && typeof e === 'object' ? (rev(e) && texts(e.kids[1] || '').join('').includes(visual('proj-a')) ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.ok(proj1 && proj1.kids.length === 3, 'project line: mark, name, pill')
+    const cnt = (function f(e) { return e && typeof e === 'object' ? (rev(e) && e.calls.some(c => c[0] === 'flex_wrap') && texts(e).join(' ').includes('running') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.ok(cnt, '#3474: the counts line under a project name is right to left'); assert.ok(cnt.calls.some(c => c[0] === 'pr' && c[1] > 0) && !cnt.calls.some(c => c[0] === 'pl'), 'padding on the right')
+  })
+  await run('3398 main.js: header says fresh / the age, every tile carries its age as a tooltip, in Hebrew', async () => {
+    const real = Math.floor(Date.now() / 1000), at = { lanes: real - 10, github: real - 100, usage: real - 20, ci: real - 30 }   // the view draws with the real clock
+    const { v } = await mount({ board: JSON.stringify({ ...full, at: real, input_at: at }) })
+    const s = shown(v)
+    assert.ok(s.includes('טרי'), s)
+    const tips = calls(v.render(), 'tooltip').map(c => visual(c[1]))   // drawn in display order
+    assert.ok(tips.includes('גיל: לפני 2 דקות') && tips.some(x => /^גיל: לפני 1[01] שניות$/.test(x)), tips.join(' | '))   // the clock may tick once
+    assert.equal(tips.filter(x => x.startsWith('גיל:')).length, 7, 'one age tooltip per tile')
   })
   await run('main.js: running tasks drawn under their project card, no Running now list, and tasks, PRs, issues, questions and agents are links (Link href)', async () => {
     const { v } = await mount({ shared: { open: { work: true, needs: true, agents: true }, hidden: {} } }); const s = shown(v)
@@ -499,7 +579,7 @@ await (async () => {
   })
   await run('1362 main.js: Topics fold is drawn with title, status in words and a link only for an https topic', async () => {
     const { v } = await mount({ board: JSON.stringify({ ...full, topics, at: Math.floor(Date.now() / 1000) }), shared: { open: { topics: true }, hidden: {} } }); const s = shown(v)
-    for (const w of ['Topics', 'Game', '2 PRs and 4 issues open', 'Console', 'stale: no update for 20 min (last: mirror ok)', 'no status pushed yet', 'stuck: pull requests wait', '4 topics', '1 stale', '1 needs you']) assert.ok(s.includes(w), w)
+    for (const w of ['נושאים', 'Game', '2 PRs and 4 issues open', 'Console', 'stale: no update for 20 min (last: mirror ok)', 'no status pushed yet', 'stuck: pull requests wait', '4 נושאים', '1 ישנים', 'אחד דורש אותך']) assert.ok(s.includes(w), w)
     const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push(e.calls.find(c => c[0] === 'href')[1]); (e.kids || []).forEach(walk) } }; walk(v.render())
     assert.equal(hrefs.filter(u => u === 'https://github.com/o/r').length, 2, 'Game and Factory link; the stale, no-link and non-https rows do not')
   })
@@ -513,11 +593,11 @@ await (async () => {
   })
   await run('main.js: Answer without the Link API shows a plain pointer, still read-only', async () => {
     const { v } = await mount({ link: false }); const s = shown(v)
-    assert.ok(!s.includes('Answer')); assert.ok(s.includes('Needs you')); assert.equal(anyLink(v.render()), undefined)
+    assert.ok(!s.includes('Answer')); assert.ok(s.includes('דורש אותך')); assert.equal(anyLink(v.render()), undefined)
   })
   await run('main.js: no Answer when nothing waits', async () => {
     const { v } = await mount({ board: JSON.stringify({ ...full, owner_q: 0, owner_qs: [], alarms: [] }) }); const s = shown(v)
-    assert.ok(s.includes('Needs you')); assert.ok(!s.includes('Answer')); assert.equal(find(v.render(), 'factory-answer'), undefined); assert.ok(!anyLink(v.render()) || anyLink(v.render()).linkId !== 'factory-answer')
+    assert.ok(s.includes('דורש אותך')); assert.ok(!s.includes('Answer')); assert.equal(find(v.render(), 'factory-answer'), undefined); assert.ok(!anyLink(v.render()) || anyLink(v.render()).linkId !== 'factory-answer')
   })
   await run('main.js: fold click opens and closes, state saved with setShared', async () => {
     const { v, cx } = await mount(); const n0 = cx.n
@@ -531,7 +611,7 @@ await (async () => {
     find(v.render(), 'tile-week').handlers.click(); assert.ok(shown(v).includes('Claude 5 hours') && shown(v).includes('resets 16:05'))
     find(v.render(), 'fold-needs').handlers.click(); assert.ok(shown(v).includes('Usage alarm underuse is on') && shown(v).includes('since 09:30'))
     assert.ok(!shown(v).includes('Sections')); find(v.render(), 'factory-menu').handlers.click()
-    const s = shown(v); assert.ok(s.includes('Sections')); for (const w of ['✓', 'Needs you', 'Agents', 'Work', 'Usage', 'Today']) assert.ok(s.includes(w), w)
+    const s = shown(v); assert.ok(s.includes('מדורים')); for (const w of ['✓', 'דורש אותך', 'סוכנים', 'עבודה', 'שימוש', 'היום']) assert.ok(s.includes(w), w)
     find(v.render(), 'section-usage').handlers.click()
     assert.equal(find(v.render(), 'fold-usage'), undefined, 'a hidden section loses its fold'); assert.equal(globalThis.__shared[1].hidden.usage, true)
     find(v.render(), 'section-usage').handlers.click(); assert.ok(find(v.render(), 'fold-usage'))
@@ -539,7 +619,7 @@ await (async () => {
   await run('main.js: #1413 history opens by click and moves back and forward by clicks; lanes row and alarm advice are drawn', async () => {
     const { v } = await mount()
     v.board = { ...gameFull, at: Date.now() / 1000 }
-    assert.ok(shown(v).includes('Lanes') && shown(v).includes('2/2') && !shown(v).includes('Why: behind pace'), 'lanes is a tile; the reason is in the Usage fold')
+    assert.ok(shown(v).includes('מסלולים') && shown(v).includes('2/2') && !shown(v).includes('Why: behind pace'), 'lanes is a tile; the reason is in the Usage fold')
     assert.ok(!shown(v).includes('Board history'), 'closed by default'); find(v.render(), 'fold-history').handlers.click()
     assert.ok(shown(v).includes('14:05 (latest)')); assert.equal(find(v.render(), 'hist-fwd'), undefined, 'no forward from the newest point')
     find(v.render(), 'hist-back').handlers.click(); assert.ok(shown(v).includes('13:55 (1 back)'))
@@ -548,7 +628,7 @@ await (async () => {
     find(v.render(), 'fold-needs').handlers.click(); assert.ok(shown(v).includes('What to do: no lane action is possible'))
   })
   await run('main.js: saved open / hidden sections come back', async () => {
-    const { v } = await mount({ shared: { junk: 1 } }); assert.ok(shown(v).includes('Today'), 'an unknown saved shape changes nothing')
+    const { v } = await mount({ shared: { junk: 1 } }); assert.ok(shown(v).includes('היום'), 'an unknown saved shape changes nothing')
     const m = await mount({ shared: { open: { needs: true }, hidden: { today: true } } }); assert.ok(find(m.v.render(), 'fold-needs') && !find(m.v.render(), 'fold-today')); assert.ok(shown(m.v).includes('Questions for you'))
   })
   await run('main.js: icons are svg(path), not svg().path; open sections are read with shared(key)', async () => {
@@ -562,13 +642,13 @@ await (async () => {
   })
   await run('main.js: missing and stale board show the short views', async () => {
     const miss = await mount({ board: null }); const s = shown(miss.v)
-    assert.ok(s.includes('No board data yet') && s.includes('No data file') && s.includes('Factory')); assert.ok(!s.includes('proj-a'))
+    assert.ok(s.includes('עדיין אין נתוני לוח') && s.includes('אין קובץ נתונים') && s.includes('המפעל')); assert.ok(!s.includes('proj-a'))
     const stale = await mount({ board: JSON.stringify({ ...full, at: Date.now() / 1000 - 3600 }) }); const t2 = shown(stale.v)
-    assert.ok(t2.includes('Board data is old') && t2.includes('min old')); assert.ok(!t2.includes('proj-a') && !t2.includes('12%'))
-    const bad = await mount({ board: '{not json' }); assert.ok(shown(bad.v).includes('No board data yet'))
+    assert.ok(t2.includes('נתוני הלוח ישנים') && t2.includes('דקות')); assert.ok(!t2.includes('proj-a') && !t2.includes('12%'))
+    const bad = await mount({ board: '{not json' }); assert.ok(shown(bad.v).includes('עדיין אין נתוני לוח'))
   })
   await run('main.js: agents() unavailable or throwing is unknown, not a crash', async () => {
-    const m = await mount({ agents: null }); assert.ok(shown(m.v).includes('no agent data'))
+    const m = await mount({ agents: null }); assert.ok(shown(m.v).includes('אין נתוני סוכנים'))
   })
 })()
 t('board.py end to end on fixtures (no network)', () => {
@@ -596,7 +676,7 @@ t('install.sh: herdr-app layout (mod.json + main.js + board.js) under herdr-app/
   assert.equal(mod.place, 'none', 'the layout docks it, not place (#1233)'); assert.equal(typeof mod.size, 'number'); assert.ok(!('palette' in mod), 'no palette: mod.open only makes a popup')
   const main = readFileSync(path.join(d, 'main.js'), 'utf8')
   assert.match(main, /export default class \w+ extends View/); assert.match(main, /from "\.\/board\.js"/)
-  assert.ok(main.includes('"C:/x/runs/board.json"')); assert.ok(!main.includes('__BOARD_JSON__'))
+  assert.ok(main.includes('"C:/x/runs/panel/board.json"')); assert.ok(!main.includes('__BOARD_JSON__'))
   for (const bad of ['process.env', 'exec(', 'fetch(', 'writeTextFile', 'setTimeout', 'register(']) assert.ok(!main.includes(bad), bad)
   assert.ok(!existsSync(path.join(old, 'factory-board')), 'stale hooks copy removed')
   execFileSync('sh', [new URL('./install.sh', import.meta.url).pathname, 'remove'], { env: { ...process.env, HERDR_APP_HOME: home, HERDR_OLD_MODS: old } })
@@ -643,7 +723,7 @@ t('1464: API credit fold shows lane state, estimates, grants in Israel time, nex
   const credit = { lane: 'on', why: '', reviews: 3, spent: 4.5, grants: [{ usd: 20, left: 15.5, expires: '2026-12-31 23:59', days_left: 12 }, { usd: 20, left: 20, expires: '2027-01-31 23:59', days_left: 43 }],
     next_grant: '2027-01-01', next_in_days: 13, warn: 'About 16 USD (estimate) of the grant that ends 2026-12-31 will likely expire unused at the recent pace' }
   const f = fold(L({ ...full, credit }), 'credit'), body = flat(f.body)
-  assert.equal(sum(f), 'on, ~36 USD left, may expire unused')
+  assert.equal(sum(f), 'פועל, ~36 דולר נשארו, עלול לפוג בלי שימוש')
   for (const x of ['Review lane: on', '3 reviews done', '4.50 USD spent (estimate)', 'About 15.50 of 20 USD left (estimate), ends 2026-12-31 23:59 Israel time, 12 days left', 'Next grant: 2027-01-01 (in 13 days)', 'likely expire unused', 'real balance is on the Console billing page']) assert.ok(body.includes(x), x)
   assert.equal(f.open, false)
   for (const lane of ['not built', 'off', 'credit used up', 'key problem']) assert.ok(flat(fold(L({ ...full, credit: { ...credit, lane, why: 'because', warn: null } }), 'credit').body).includes(`Review lane: ${lane} (because)`))
@@ -670,13 +750,13 @@ t('1362: Topics fold: one row per topic with status in words, tone and an https 
   assert.deepEqual(rows.map(r => [r.title, r.status, r.tone, r.url]), [
     ['Game', '2 PRs and 4 issues open', 'plain', 'https://github.com/o/r'], ['Console', 'stale: no update for 20 min (last: mirror ok)', 'unknown', null],
     ['Other', 'no status pushed yet', 'unknown', null], ['Factory', 'stuck: pull requests wait', 'stuck', 'https://github.com/o/r']])
-  assert.equal(sum(f), '4 topics, 1 stale, 1 needs you')
-  assert.equal(sum(fold(L({ ...full, topics: topics.slice(0, 1) }), 'topics')), '1 topic')
+  assert.equal(sum(f), '4 נושאים, 1 ישנים, אחד דורש אותך')
+  assert.equal(sum(fold(L({ ...full, topics: topics.slice(0, 1) }), 'topics')), 'נושא אחד')
 })
 t('1362: Topics fold with no topics or no topic data says why', () => {
   assert.deepEqual(fold(L({ ...full, topics: [] }), 'topics').body.map(b => b.text), ['No topics in the board config.'])
   const f = fold(L({ ...full, topics: undefined }), 'topics')
-  assert.equal(f.body[0].text, 'No topic data.'); assert.equal(f.body[0].tone, 'unknown'); assert.equal(sum(f), 'no topic data')
+  assert.equal(f.body[0].text, 'No topic data.'); assert.equal(f.body[0].tone, 'unknown'); assert.equal(sum(f), 'אין נתוני נושאים')
 })
 t('1362: a stale or empty topic row is never green or red and never a bare question mark', () => {
   const rows = fold(L({ ...full, topics }), 'topics').body.filter(b => b.kind === 'topic')
@@ -685,9 +765,9 @@ t('1362: a stale or empty topic row is never green or red and never a bare quest
 })
 t('1464: missing credit data says so in words; no grant file is unknown, not zero', () => {
   assert.ok(flat(fold(L(full), 'credit').body).includes('No API credit data'))
-  assert.equal(sum(fold(L(full), 'credit')), 'no credit data')
+  assert.equal(sum(fold(L(full), 'credit')), 'אין נתוני קרדיט')
   const f = fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: null, next_grant: null, next_in_days: null, warn: null } }), 'credit')
-  assert.ok(flat(f.body).includes('No grant data')); assert.equal(sum(f), 'off')
+  assert.ok(flat(f.body).includes('No grant data')); assert.equal(sum(f), 'כבוי')
   assert.ok(flat(fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [], warn: null } }), 'credit').body).includes('No grant is active'))
 })
 // ---- #2786: finished work, one state word, counts with their age, the 5h bar
@@ -715,16 +795,16 @@ t('2786: one item has the same state word in every section, for every state', ()
 })
 t('2786: a task with a window and a cloud worker counts once', () => {
   const l = L({ ...full, lanes: { issues: [700] }, running: [item(700, 'running')] }, [{ pane_name: 'issue-700', status: 'working' }])
-  assert.equal(sum(fold(l, 'agents')), '1 running, 2 in all')
+  assert.equal(sum(fold(l, 'agents')), 'אחד רץ, 2 בסך הכול')
 })
 t('2786: PR counts use GitHub total, show the age of the data, and say the refresh time', () => {
   const b = { ...full, open_prs: 12, gh_age_min: 4, gh_at: now - 240, gh_at_local: '14:01', leave_min: 6 }
   const l = L(b)
-  assert.equal(tile(l, 'prs').value, '12 / 12'); assert.deepEqual([tile(l, 'prs').label, tile(l, 'prs').sub], ['PRs', 'merged / open'])
-  assert.ok(sum(fold(l, 'work')).startsWith('12 PRs'))
-  assert.ok(l.footer.text.includes('GitHub read 14:01, 4 min ago') && l.footer.text.includes('leaves within 6 min of the GitHub read'), l.footer.text)
-  assert.ok(l.footer.text.includes('4 min ago'), 'the age of the GitHub read stays in the footer')
-  const old = tile(L({ ...b, prs: null, gh_age_min: 25 }), 'prs'); assert.deepEqual([old.value, old.sub], ['no data', 'merged / open'])
+  assert.equal(tile(l, 'prs').value, '12 / 12'); assert.deepEqual([tile(l, 'prs').label, tile(l, 'prs').sub], ['בקשות מיזוג', 'מוזגו / פתוחות'])
+  assert.ok(sum(fold(l, 'work')).startsWith('12 בקשות מיזוג'))
+  assert.ok(l.footer.text.includes('קריאת GitHub ב-14:01, לפני 4 דקות') && l.footer.text.includes('יוצאת תוך 6 דקות'), l.footer.text)
+  assert.ok(l.footer.text.includes('לפני 4 דקות'), 'the age of the GitHub read stays in the footer')
+  const old = tile(L({ ...b, prs: null, gh_age_min: 25 }), 'prs'); assert.deepEqual([old.value, old.sub], ['אין נתונים', 'מוזגו / פתוחות'])
 })
 t('2786: the 5h bar has a value, or the reason and since when', () => {
   const note = "Claude's usage reading carries no 5-hour figure, since 2027-01-01 09:00 or earlier."
@@ -747,10 +827,11 @@ t('2786: the credit pace and its estimate are on the first screen and are the on
   const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
   const credit = { lane: 'on', why: '', reviews: 5, spent: 10, grants: [{ usd: 129, left: 129, expires: '2027-01-28 11:30', days_left: 21 }], balance: 99, cap: 229, spent_of_cap: 100, pace }
   const l = L({ ...full, credit }), txt = l.lines.map(x => x.text).join(' ')
-  assert.ok(txt.includes('about $19 is unused when it ends on 29.1') && !txt.includes('$66 left'), txt)
-  assert.equal(tile(l, 'credit').value, '$66'); assert.equal(tile(l, 'credit').sub, 'uses $2/day')
+  assert.equal(txt, 'בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1, הערכה'); assert.ok(!/[A-Za-z]/.test(txt.replace(/\$/g, '')), 'the line under the tiles is Hebrew')
+  assert.equal(tile(l, 'credit').value, '$66'); assert.equal(tile(l, 'credit').sub, '$2 ליום')
   const f = flat(fold(l, 'credit').body); assert.ok(!f.includes('Balance left') && !f.includes('129'), f)
-  assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text.includes('runs out in about 4.2 days')))
+  assert.ok(L({ ...full, credit: { ...credit, pace: { ...pace, unused: null, runs_out_days: 4.2 } } }).lines.some(x => x.text === 'בקצב הזה הקרדיט נגמר בעוד כ-4.2 ימים, לפני 29.1, הערכה'))
+  assert.ok(!/[()]/.test(txt), '#3474: no brackets in the Hebrew pace line (herdr mirrors only some of them)')
   assert.deepEqual(L(full).lines, [])
 })
 t('2786: ready to start and held are said apart', () => {
@@ -783,13 +864,13 @@ t('2817: tiles grow with their text instead of spilling out', () => {
 t('2862: count tiles say what they count: PRs merged 24h / open now, Issues closed 24h / open now, "vs yesterday", "no data"', () => {
   const b = { ...full, open_prs: 13, merged: { last_age_s: 5, last24: 77, prev24: 70 }, issues_closed: { last24: 20, prev24: 25 }, queue: { ...full.queue, open: 31 } }
   const p = tile(L(b), 'prs'), i = tile(L(b), 'issues')
-  assert.deepEqual([p.label, p.value, p.sub, p.trend], ['PRs', '77 / 13', 'merged / open', '↑7 vs yesterday'])
-  assert.deepEqual([i.label, i.value, i.sub, i.trend], ['Issues', '20 / 31', 'closed / open', '↓5 vs yesterday'])
-  assert.equal(tile(L({ ...b, merged: { last_age_s: 5, last24: 5, prev24: 5 } }), 'prs').trend, '= vs yesterday')
-  const none = tile(L({ ...b, issues_closed: null }), 'issues'); assert.deepEqual([none.value, none.sub, none.tone], ['no data', 'closed / open', 'unknown'])
-  assert.equal(tile(L({ ...b, queue: { ...b.queue, open: null } }), 'issues').value, 'no data', 'a missing open count is no data, never a guess')
-  assert.equal(tile(L({ ...b, merged: null }), 'prs').value, 'no data')
-  assert.equal(tile(L(b), 'ci').label, 'CI main'); assert.equal(tile(L(b), 'ci').value, 'pass')
+  assert.deepEqual([p.label, p.value, p.sub, p.trend], ['בקשות מיזוג', '77 / 13', 'מוזגו / פתוחות', '↑7 לעומת אתמול'])
+  assert.deepEqual([i.label, i.value, i.sub, i.trend], ['משימות', '20 / 31', 'נסגרו / פתוחות', '↓5 לעומת אתמול'])
+  assert.equal(tile(L({ ...b, merged: { last_age_s: 5, last24: 5, prev24: 5 } }), 'prs').trend, '= לעומת אתמול')
+  const none = tile(L({ ...b, issues_closed: null }), 'issues'); assert.deepEqual([none.value, none.sub, none.tone], ['אין נתונים', 'נסגרו / פתוחות', 'unknown'])
+  assert.equal(tile(L({ ...b, queue: { ...b.queue, open: null } }), 'issues').value, 'אין נתונים', 'a missing open count is no data, never a guess')
+  assert.equal(tile(L({ ...b, merged: null }), 'prs').value, 'אין נתונים')
+  assert.equal(tile(L(b), 'ci').label, 'בדיקות ראשי'); assert.equal(tile(L(b), 'ci').value, 'עבר')
 })
 t('2849: the owner-workers usage line shows once in the whole panel, with real hours or the words no hours data', () => {
   const line = 'owner workers: 0 started, no hours data, unknown of the week (today); 2 started, 1.5 h, 0.8 % of the week (7 days)'
@@ -800,7 +881,7 @@ t('2849: the owner-workers usage line shows once in the whole panel, with real h
 t('2866: Lanes counts only new work against the cap; waiting / testing / other are one tile that says what it counts', () => {
   const plan = { allowed: 2, busy: 5, express: 1, warn: false, stop: false, kinds: { new: 3, waiting: 1, testing: 1, other: 0 } }
   const l = L({ ...full, plan }, []), lt = tile(l, 'lanes')
-  assert.deepEqual([lt.value, lt.sub, lt.label], ['2/2', '+1 express', 'Lanes'], 'new work in the cap; the express lane is apart')
+  assert.deepEqual([lt.value, lt.sub, lt.label], ['2/2', '+1 מהירים', 'מסלולים'], 'new work in the cap; the express lane is apart')
   assert.ok(!l.tiles.some(x => x.key === 'apart'), '#2967: the unclear Not new tile is gone (the Usage fold still says it in words)')
   const old = L({ ...full, plan: { allowed: 2, busy: 3, express: 0, warn: false, stop: false } }, [])
   assert.equal(tile(old, 'lanes').value, '3/2', 'an old board file without kinds keeps the old number')
@@ -813,6 +894,29 @@ t('2866: an alarm for unused credit names its action; the overuse alarm says wha
   assert.ok(by('overuse').todo.includes('lanes are already at the floor (2 allowed)'), by('overuse').todo)
   const more = L({ ...full, alarms: [{ name: 'OVERUSE', since: '20:09', age_min: 80 }], plan: { allowed: 6, busy: 6, express: 0, warn: false, stop: false, projected: 136 } })
   assert.ok(fold(more, 'needs').body.find(x => x.kind === 'alarm').todo.includes('lower governor_ceiling'))
+})
+t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay readable', () => {
+  assert.equal(visual('שלום'), 'םולש')
+  assert.equal(visual('אין נתונים'), 'םינותנ ןיא')   // word order reversed too (right to left)
+  assert.equal(visual('דורש אותך 12'), '12 ךתוא שרוד')   // a number stays readable and goes to the left end
+  assert.equal(visual('נסגרו / פתוחות'), 'תוחותפ / ורגסנ')
+  assert.equal(visual('3 / 4'), '3 / 4'); assert.equal(visual('$66 ליום'), 'םויל $66')
+  assert.equal(visual('לפני 2 דקות'), 'תוקד 2 ינפל')
+  assert.equal(visual('שלום, GitHub API'), 'GitHub API ,םולש')
+  assert.equal(visual('(בדיקה)'), ')הקידב(')   // #3474: herdr mirrors brackets itself in right-to-left text, so they are NOT swapped here
+  // #3470 review: a number joined to a Hebrew prefix keeps its digits in reading order
+  assert.equal(visual('כ-$19'), '$19-כ'); assert.equal(visual('ב-29.1'), '29.1-ב'); assert.equal(visual('כ-4.2'), '4.2-כ'); assert.equal(visual('מ-14:05, לפני'), 'ינפל ,14:05-מ')
+  assert.equal(visual('בקצב הזה יישארו כ-$19 לא מנוצלים בסיום ב-29.1, הערכה'), 'הכרעה ,29.1-ב םויסב םילצונמ אל $19-כ וראשיי הזה בצקב')
+  assert.equal(visual('$66 ו-12%'), '12%-ו $66')
+  assert.equal(visual('hello world'), 'hello world'); assert.equal(visual(''), ''); assert.equal(visual(null), '')
+  assert.equal(visual('שָׁלוֹם'), 'םוֹלשָׁ')   // a vowel mark stays with its letter
+})
+t('3470 the line under the tiles keeps its numbers readable through the view, and visual() is its own inverse on every layout string', async () => {
+  const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
+  const l = L({ ...full, credit: { lane: 'on', why: '', reviews: 5, spent: 10, grants: [], balance: 99, cap: 229, spent_of_cap: 100, pace } })
+  const drawn = visual(l.lines[0].text)
+  assert.ok(drawn.includes('29.1') && drawn.includes('$19') && !drawn.includes('1.92') && !drawn.includes('91$'), drawn)
+  for (const x of [l.lines[0].text, l.header.title, l.footer.text, ...l.tiles.flatMap(x => [x.label, x.value, x.sub, x.trend, x.age])]) assert.equal(visual(visual(x)), x, x)
 })
 console.log(`${n} board tests passed`)
 

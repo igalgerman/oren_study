@@ -204,12 +204,33 @@ def _journal(runs, now, nums, cloud):
         journal_events.record_workers(runs, now, nums, cloud, now_known=nums is not None, queued=q); journal_events.record_lanes(runs, now, run_nums)
     except Exception: pass
 
+SAMPLE_S = 300                    # #3402: one `sample` journal event per 5-minute slot
+
+def _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs):
+    """#3402: the ONE state record of the factory every 5 minutes, from the numbers this tick already has (no new poll). Unknown (poller down, no governor file, no PR
+    count, no ready split) is written as unknown. `merged` = PRs merged since the previous sample, unknown when there is no sample within 15 min. Never raises."""
+    try:
+        slot = int(now // SAMPLE_S)
+        if S.get("sample_slot") == slot: return
+        import journal_events as JE
+        prev = S.get("sample_at")
+        known = issues is not None
+        lab = lambda i: set(i.get("labels") or [])
+        merged = JE.merged_between(runs, prev, now) if isinstance(prev, (int, float)) and 0 < now - prev <= 900 else None
+        try: pb = len(JE.incidents_view(runs, now)["open"])
+        except Exception: pb = None
+        JE.record_sample(runs, now, why=JE.why_kind(why), workers=len(nums) if known else None, allowed=allowed_of(gv) if gv else None,
+                         can_start=rd if known else None, waits_you=len(rsp.get("owner", [])) if known and rsp is not None else None,
+                         blocked=sum("blocked" in lab(i) for i in issues) if known else None, prs=open_prs if known else None, merged=merged, problems=pb)
+        S["sample_slot"], S["sample_at"] = slot, now
+    except Exception: pass
+
 def running(issues, runs, now, off_lane=None, canary_slot=False, heads=None):
     """#3136: THE running count (sorted issue numbers) for the lane line (tick) and the LANES STARVED alarm (watchdog.live_idle_full): one definition, one input."""
     return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n))
 
-def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None):
-    """The minute step. ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
+def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None, open_prs=None):
+    """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
     try: S = json.loads(sp.read_text(encoding="utf-8"))
     except (OSError, ValueError): S = {}
@@ -222,6 +243,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         write_working(runs, now)
         _journal(runs, now, None, ())
         log(f"lanes: working ?, allowed {m}, limiting factor poller down, ready ?")
+        _sample(runs, now, S, gv, None, None, None, None, "poller down", None)
     else:
         fx = fix_rounds(runs, now, heads=heads)
         nums, rd = running(issues, runs, now, off_lane, canary_slot, heads), None
@@ -234,6 +256,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         why = factor(gv, rd, True, pz)
         loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"})
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
+        _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
         log(f"{state_line(nums, m, ex)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
         ev, st = check(S.get("st"), len(nums), m, rd, why, now, ex); S["st"] = st
         if ev:

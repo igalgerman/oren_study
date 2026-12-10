@@ -20,7 +20,7 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 ## The flow
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
 - Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
-- Which approved PRs are not merged, and why: run `python3 tools/runner/journal_events.py prs` (one line per PR: wait, reason, who acts; reads the merge-gap snapshot, no `gh`, #3448).
+- Unmerged approved PRs: `journal_events.py prs` (merge-gap snapshot, no `gh`, #3448). Lane/restart/credit/task questions: `journal_events.py status`/`task <n>` first; logs or other windows only if it says unknown or to debug (#3449).
 - Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
@@ -52,4 +52,4 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Do first: merge PR #3111 (#3093, false main-red) on an updated main, then PR #3149 (#3064) and the nightly handoff PR. Then the other green reviewed PRs one at a time: #3112, #3139, #3147, #3059 (owner card if Tier R), #3148, #3168. PR #3143 / #3156 (#3126 / #3127): check red checks and send fixes to the worker. Close the extra Polish backlog lists (#3166 vs #3157, #3134 vs #3105) or merge them. Answer each RETRO line above with ANSWER <n>. Suggested skills: batch, status, three-repos. [cut: over cap]
+Do first: confirm main is green after #3482; then run the #3448 command and merge or name the blocker on #3307, #3416, #3427, #3428, #3429, #3438, #3444, #3463, #3465, #3466, #3468, #3472, #3475, #3479, #3485 (owner-merge cards for #3461, #3462). Send fix/conflict runs for PR #3215 and #3258 or close and re-queue. Start workers on the open P0 owner-order issues (#3397-#3411, #3445, #3449). Close duplicate #3441 vs closed #3442 if same cause; merge the extra Polish backlog lists. Answer each RETRO line above with ANSWER <n>. [cut: over cap]

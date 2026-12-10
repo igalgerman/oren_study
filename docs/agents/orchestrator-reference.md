@@ -83,3 +83,5 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or 
 Gaps (noted, nothing goes unwatched silently):
 - A check on a LATER state that nothing else owns (for example 'look at this metric tomorrow') exists only as a `Due:` line; it is no watchdog check. The orchestrator writes the line (the one allowed way), nothing more.
 - Checks of a PR that has no `lane/<n>` branch and no `Closes #n` (hand PRs) are not followed by `ci_merge`; the green-PR scan each turn (ORCHESTRATOR.md 'Your job') still covers them.
+
+- Lane, restart, credit and task-history questions ("what is the factory doing", "what happened to task N"): run `python3 tools/runner/journal_events.py status` (at most 15 lines, read from the #3397 snapshot) or `... journal_events.py task <n>` FIRST. Open logs, state files or another session's window only when they say unknown, or when debugging (#3449).
