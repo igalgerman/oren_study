@@ -215,6 +215,23 @@ def test_p1_reaches_the_alarm_ladder():
         ACT.run(now=NOW / 1000, home=h, alarm=lambda rule, subject, text, **kw: got.append(text), filer=lambda c: ("created", None), actions={})
         assert got == ["game health P1 red; no automatic action and nothing to file"], got
 
+def test_back_note_goes_to_the_orchestrator_once_per_episode_through_the_tick():   # #3390
+    sent = []; tell = lambda t: sent.append(t) or True
+    with tempfile.TemporaryDirectory() as h:
+        for k, ev in ((4, real_events(4)), (2, probe_events(2)), (1, probe_events(1)), (0, real_events(0)), (0.5, probe_events(0))):
+            T.tick(now=(NOW - k * DAYMS) / 1000, home=h, get=get_of(ev), uni=UNI, put=lambda *a, **k2: 200, tell=tell, force=True)
+        assert sent == ["real play is back, run the play review with the seen-in-play list"], sent
+
+def test_note_that_cannot_be_delivered_raises_one_alarm_after_the_limit():   # #3390
+    got = []; tried = []
+    with tempfile.TemporaryDirectory() as h:
+        T.tick(now=(NOW - 4 * DAYMS) / 1000, home=h, get=get_of(real_events(4)), uni=UNI, put=lambda *a, **k2: 200, tell=lambda t: True, force=True)
+        for k in range(T.GP.NOTE_TRIES + 3):
+            T.tick(now=(NOW - 0.2 * DAYMS + k * 300_000) / 1000, home=h, get=get_of(real_events(0) if k == 0 else []), uni=UNI, put=lambda *a, **k2: 200,
+                   tell=lambda t: tried.append(t) and False, alarm=lambda rule, subject, text, **kw: got.append((rule, subject, text)), force=True)
+        assert len(tried) == T.GP.NOTE_TRIES, len(tried)
+        assert len(got) == 1 and got[0][1] == "game:seen-in-play-note" and "play review" in got[0][2], got
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn): fn()
