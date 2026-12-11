@@ -1954,6 +1954,8 @@ def pass_lock_tick(now=None, kill=None, say=None):
     return "ended"
 
 _GH_BUSY = threading.Event()
+GH_RETRY_MAX_S = 300     # #3546
+_GH_TRY = {"at": 0.0}
 def ghcache_tick(start=None):
     """#329: refresh .runs/gh_cache.json (one batched GraphQL query) in a thread: a slow or rate-limited GitHub never holds the tick.
     Never two at once; skipped when the cache is younger than 50 s."""
@@ -1961,7 +1963,9 @@ def ghcache_tick(start=None):
     try: ghcache.purge_rate_limited()                                   # #1240: heals sessions that call gh directly
     except Exception as e: log(f"gh cache purge: {e!r}"[:200])
     c = ghcache.load()
-    if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50) or not BO.due("gh-cache"): return False   # #842
+    # #842 backoff; #3546: but never longer than GH_RETRY_MAX_S between tries (the 60 min backoff left the console's data 90 min old)
+    if _GH_BUSY.is_set() or (c and time.time() - c.get("ts", 0) < 50) or not (BO.due("gh-cache") or time.time() - _GH_TRY["at"] >= GH_RETRY_MAX_S): return False
+    _GH_TRY["at"] = time.time()
     _GH_BUSY.set()
     def work():
         owner = (lambda cmd: R.run(cmd, env={ghauth.OWNER: "1"}, timeout=120)) if ghauth.app_cfg(R.CFG) else None   # #363: owner budget too
