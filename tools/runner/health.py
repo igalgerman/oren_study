@@ -21,6 +21,7 @@ RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
 MIN_N = 5                       # a median over fewer than 5 samples is "no data" (grey), never red
 HOUR, DAY = 3600, 86400
 RUNS_EVERY_S, PROBE_EVERY_S = 600, 300
+RUNS_MAX_PAGES, RUNS_WINDOW_S = 10, 25 * 3600   # #2027: pages of 100 runs, newest first, until one is older than the 24 h window + 1 h
 TEST_WORKFLOW, DEPLOY_WORKFLOW = "tests", "deploy"  # .github/workflows/tests.yml / deploy.yml (by their `name:`)
 OWNER_ONLY = {"owner-merge", "no-automerge"}
 GROUPS = ["FLOW", "THROUGHPUT", "QUALITY", "CAPACITY", "STUCK", "INFRA", "OWNER", "GAME"]
@@ -558,8 +559,12 @@ def fetch_runs(st, now, repo, gh, allow, every=RUNS_EVERY_S):
     if not ok: st["runs_skip"] = why; return st.get("runs") or []
     st["runs_at"] = now; st.pop("runs_skip", None)
     try:
-        data = json.loads(gh(f"repos/{repo}/actions/runs?per_page=100"))
-        st["runs"] = [{k: r.get(k) for k in SLIM} for r in (data.get("workflow_runs") or [])][:150]; st.pop("runs_err", None)
+        runs = []
+        for page in range(1, RUNS_MAX_PAGES + 1):     # #2027: Q2 is a 24 h rate, so read every page back to 25 h (the newest 100 were only ~20 min)
+            got = (json.loads(gh(f"repos/{repo}/actions/runs?per_page=100&page={page}")) or {}).get("workflow_runs") or []
+            runs += [{k: r.get(k) for k in SLIM} for r in got]
+            if len(got) < 100 or iso(got[-1].get("created_at")) < now - RUNS_WINDOW_S: break
+        st["runs"] = [r for r in runs if r.get("name") in (TEST_WORKFLOW, DEPLOY_WORKFLOW)]; st.pop("runs_err", None)
     except Exception as e: st["runs_err"] = repr(e)[:200]
     return st.get("runs") or []
 
