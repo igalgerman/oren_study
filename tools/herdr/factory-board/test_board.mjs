@@ -530,4 +530,15 @@ t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay r
   assert.equal(visual('hello world'), 'hello world'); assert.equal(visual(''), ''); assert.equal(visual(null), '')
   assert.equal(visual('שָׁלוֹם'), 'םוֹלשָׁ')   // a vowel mark stays with its letter
 })
+// #3561: a bad value (object with no toString, a Symbol, a throwing toString, a number) must never throw from visual(): a calm fallback, the rest of the view draws
+await (async () => {
+  const bad = [Object.create(null), { toString() { throw new Error('boom') } }, { toString: null }, Symbol('x'), 42, {}, [1, 'א'], true]
+  for (const b of bad) { let r; assert.doesNotThrow(() => { r = visual(b) }, 'visual must not throw'); assert.equal(typeof r, 'string') }
+  assert.equal(visual(Object.create(null)), ''); assert.equal(visual(42), '42')
+  const { v } = await mount({ board: JSON.stringify(fresh()) })
+  const ok = shown(v)
+  const { v: v2 } = await mount({ board: JSON.stringify(fresh()) })
+  assert.ok(texts(v2.render()).length > 0 && ok.includes('בריאות'))
+  n++; console.log('ok 3561 visual() never throws on a bad value; the view still draws')
+})()
 console.log(`${n} board tests passed`)
