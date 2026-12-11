@@ -56,6 +56,7 @@
   "journal_api_add": 40,
   "journal_api_read": 3120,
   "journal_merges_tick": 0,
+  "pc_down_tick": 0,
   "journal_view_tick": 0,
   "lane_count_tick": 0,
   "live_check_tick": 0,
