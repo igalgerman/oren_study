@@ -12,8 +12,7 @@ from pathlib import Path
 
 BRANCH = "owner/3295-claude-md"
 OLD = "and the merge OK of a Tier R / `owner-merge` PR after its Opus review."
-NEW = ("and the merge OK of a PR that changes the merge system itself (the gate, the approver, the approval rules and their workflows) or touches money, keys/logins or irreversible deletes, after its Opus review. "
-       "Every other owner merge reason (the kid's privacy files, FLOW.md, stable release, hardware, outward sends, the three-repos cutover, owner scripts) goes to the Opus approver, with a notice the owner can override (#3295).")
+NEW = "and the merge OK of a PR on the merge system, money, keys or deletes, after its Opus review (#3295)."
 TITLE = "CLAUDE.md: the owner merge OK only for money, keys, deletes and the merge system (#3295)"
 BODY = ("Owner script `tools/owner_scripts/3295_owner_load.py`: updates the KEEP line of 'Owner load' in CLAUDE.md for #3295 (owner decision 10 Dec 2026). "
         "Undo: close this PR, or revert it after the merge.")
@@ -38,7 +37,8 @@ def main(root=None, open_pr=None, tmp=None, check=False):
     if "#3295" in text: print("Already on main. Nothing changed."); return 0
     if text.count(OLD) != 1: print(f"The expected line is on main {text.count(OLD)} times (need exactly 1). Nothing changed."); return 1
     if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] == 0:
-        print(f"Branch {BRANCH} already exists (a PR may be open already). Nothing changed."); return 1
+        print(f"Branch {BRANCH} already exists (an older PR, e.g. #3506, may be open with the old long text). Nothing changed.\n"
+              f"To redo it: close that PR on GitHub, run `git push origin --delete {BRANCH}` (and `git branch -D {BRANCH}` if it exists here), then run this script again."); return 1
     if check:
         print(f"CHECK: would back up main's CLAUDE.md outside the repo, make branch {BRANCH} in a temporary worktree, commit, push, open the PR. Nothing changed."); return 0
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-3295-"))

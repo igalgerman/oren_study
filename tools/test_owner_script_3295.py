@@ -1,7 +1,7 @@
 """#3295: the owner script delivers the CLAUDE.md change as a branch + PR from main (never touches the working copy), backs up outside the
 repo, and changes nothing when main already has it, the line is missing, or the branch exists. Local git only (a bare 'origin' in a temp dir).
 Run: python3 tools/test_owner_script_3295.py"""
-import importlib.util, subprocess, tempfile
+import importlib.util, re, subprocess, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("owner3295", HERE / "owner_scripts" / "3295_owner_load.py")
@@ -43,4 +43,19 @@ assert S.BRANCH not in g(t2 / "origin.git", "branch")
 # opening the PR failed -> says what to undo (2)
 t3, w3 = setup("# rules\n" + LINE)
 assert S.main(w3, open_pr=lambda root: 1, tmp=t3 / "tmp") == 2
+# #3517: the text keeps the owner decision (merge system, money, keys, deletes, Opus review) and CLAUDE.md stays within the cap
+root = HERE.parent
+main_text = subprocess.run(["git", "show", "origin/main:CLAUDE.md"], cwd=root, capture_output=True, text=True).stdout or (root / "CLAUDE.md").read_text(encoding="utf-8")
+if S.OLD in main_text:
+    new_text = main_text.replace(S.OLD, S.NEW)
+    cap = re.search(r'\("CLAUDE.md", (\d+)\)', (HERE / "runner" / "startup.py").read_text(encoding="utf-8")).group(1)
+    assert len(new_text) <= int(cap), (len(new_text), cap)
+for word in ("merge system", "money", "keys", "deletes", "Opus review", "#3295"): assert word in S.NEW, word
+# an old branch (PR 3506, long text) exists -> exit 1 and says how to close it first; --check changes nothing
+t4, w4 = setup("# rules\n" + LINE)
+g(w4, "checkout", "-q", "-b", S.BRANCH); g(w4, "push", "-q", "-u", "origin", S.BRANCH); g(w4, "checkout", "-q", "main")
+import io, contextlib
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): assert S.main(w4, open_pr=lambda r: 1, tmp=t4 / "tmp", check=True) == 1
+assert "close" in buf.getvalue().lower() and "--delete" in buf.getvalue()
 print("ok #3295 owner script")
