@@ -391,6 +391,9 @@ def slope(x):
     return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
 DAY_ = 86400
 table("T3", lambda x: {**base, "cache": slope(x)}, [(-1, "g"), (0, "g"), (1, "y"), (5, "y"), (6, "r")], [base])
+burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed": []}   # #1730: ONE day of 120 filings, nothing else
+assert val("T3", {**base, "cache": burst}) == (0.0, "g"), "a one-day burst of filings is not a trend (the largest daily jump is left out)"
+assert val("T3", {**base, "cache": slope(20)})[1] == "r", "a steady rise is still red"
 assert val("T3", {**base, "cache": slope(5)})[0] == 5.0 and val("T3", {**base, "cache": slope(-1)})[0] == -1.0
 table("Q2", lambda x: {**base, "runs": prs(x, 20 - x)}, [(3, "g"), (4, "y"), (6, "y"), (7, "r")], [base, {**base, "runs": prs(1, 3)}])
 table("Q3", lambda x: {**base, "runs": [run(conc="failure" if x else "success", end=T0 - x * M)]}, [(0, "g"), (1, "y"), (15, "y"), (16, "r")], [base, {**base, "runs": [run(event="pull_request")]}])
