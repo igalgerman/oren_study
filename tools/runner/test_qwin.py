@@ -302,6 +302,7 @@ print("ok qwin #803 inspector chat channel")
 
 # ---------- #872: console mirror (fake HTTP) ----------
 import console_mirror as CM
+import card_push; card_push.tick = lambda *a, **k: []             # #3425: card_push (10-min notice) has its own test; this section checks the mirror's own calls
 REAL_ANSWER = QW.answer                                           # #971: the mirror section replaces QW.answer by a fake
 os.environ["PRIVATE_NAMES"] = "Zorvak"; os.environ["PRIVATE_NAMES_FILE"] = str(tmp / "none.txt")   # #971: the push is scrubbed and refused without a names list
 CM.STATE = tmp / "console_mirror.json"; CM.log = lambda m: None
@@ -556,3 +557,9 @@ QW.answer("d1", "כן"); assert sorted(marks) == ["d1", "d2"], marks
 marks.clear(); QW.answer("d2", "כן"); assert sorted(marks) == ["d1", "d2"], "either of the twins answers both"
 print("ok qwin #2096 twins answered together")
 
+
+# #3554: the inspector chat-answer check accepts the inspector in the old and the new title form only
+P = QW.recover.RC_PREFIX
+_ins = lambda nm, pid=10: {**INS, "foreground": {"argv": ["claude", "--remote-control", nm], "pid": pid}}
+assert ok_i([10], [_ins(P + "inspector")]) and ok_i([10], [_ins(P + "inspector-1211-1530")])
+assert not ok_i([10], [_ins(P + "inspector-next")]) and not ok_i([10], [_ins(P + "inbox-1211-1530")]) and not ok_i([10], [_ins(P + "inspector-12")])

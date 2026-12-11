@@ -152,6 +152,9 @@ def _answer(key, text, records, via):
                                       "gates": q.get("gates", [])}
                                      for q in OQ.open_list() or [] if q["key"] == key), {})
     n, src, done = info.get("issue", 0), info.get("source", ""), {}
+    if records:                                          # #3399: every recorded answer is ONE owner_answer journal event: key + channel only (never the text)
+        try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)
+        except Exception: pass
     if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via))      # #800: the record is written only by the App bot; queued when it cannot
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
         done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
@@ -197,7 +200,7 @@ def is_inspector(chain_pids, terminals, inspector_dir):
     if len(ins) != 1: return False
     t = ins[0]; a = recover._argv(t)
     if not a or not re.match(r"claude(\.exe|\.cmd)?$", re.split(r"[\\/]", a[0])[-1].lower()): return False
-    if not any(x == "--remote-control" and a[i + 1] == "oren-inspector" for i, x in enumerate(a[:-1])): return False
+    if not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
     if _norm(_term_cwd(t)) != _norm(inspector_dir): return False
     pid = _term_pid(t)
     return bool(pid) and pid in set(chain_pids or [])
@@ -327,6 +330,8 @@ def _chat_answer(key, text, quote):
                                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}   # #2965: when the owner answered (the gate picks the latest answer by time); #1360: in force at once; a new answer replaces an old (undone) entry
     e = load().get(key) or {"name": c["name"], "issue": info["issue"], "gates": info["gates"], "text": info["text"]}
     finalize(key, e, c, 0); save_chat(cs)
+    try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, "inspector-chat")      # #3399: every recorded answer is ONE owner_answer event (key + channel)
+    except Exception: pass
     log(f"chat answer recorded for {key} (in force at once)")
     if OQ.queued_keys() & {key}: return 0, "recorded: in force at once (GitHub record queued, flush_pending posts it)"   # #2229
     return 0, "recorded: in force at once"
