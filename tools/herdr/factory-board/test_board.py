@@ -1,5 +1,7 @@
 """board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/factory-board/test_board.py"""
 import atexit, json, os, shutil, subprocess, sys, tempfile, time, unittest
+from unittest import mock
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
@@ -351,6 +353,17 @@ class T(unittest.TestCase):
         qs = [{"text": "אישור מיזוג: PR #1351", "en": "", "window": "#1351", "url": "https://x/1"}, {"text": "שאלה", "en": "Which?", "window": "remote-31", "url": "https://x/2"}, {"text": "שאלה", "en": "", "window": "", "url": ""}]
         out = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": {"at": NOW, "owner_q": 3, "qs": qs}}), NOW)["owner_qs"]
         self.assertEqual([(q["title"], q["merge"]) for q in out], [("Calm board", True), ("Toy colour", False), ("", False)])
+    def test_3409_a_question_carries_its_key_and_the_console_card_link_from_the_local_config(self):
+        qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "https://x/1", "key": "ab cd"}, {"text": "שאלה", "en": "", "window": "#2", "url": "https://x/2"}]
+        d = mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "qs": qs}})
+        conf = Path(tempfile.mkdtemp()) / "console.json"; conf.write_text(json.dumps({"url": "https://console.test/", "push_key": "SECRET-PUSH", "read_key": "SECRET-READ"}), encoding="utf-8")
+        with mock.patch.object(CM, "CONF", conf): out = B.build(d, NOW)["owner_qs"]
+        self.assertEqual([(q.get("key"), q.get("console")) for q in out], [("ab cd", "https://console.test/console#ab%20cd"), (None, None)])   # no key = neither field
+        self.assertNotIn("SECRET", json.dumps(out))   # only the address is read, never a key
+        with mock.patch.object(CM, "CONF", conf.parent / "none.json"): out = B.build(d, NOW)["owner_qs"]
+        self.assertEqual([q.get("console") for q in out], [None, None])   # no local config: no link, the dialog says so in words
+        conf.write_text(json.dumps({"url": "http://plain.test"}), encoding="utf-8")
+        with mock.patch.object(CM, "CONF", conf): self.assertEqual([q.get("console") for q in B.build(d, NOW)["owner_qs"]], [None, None])   # not https
     def test_3404_a_question_says_when_it_was_asked(self):
         qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#2", "url": ""}]
         out = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "qs": qs}}), NOW)["owner_qs"]

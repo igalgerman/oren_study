@@ -66,10 +66,7 @@ export default class FactoryBoard extends View {
     this.cx.notify();
   }
   toggle(id, isOpen) { this.ui.open = { ...this.ui.open, [id]: !isOpen }; this.save(); }
-  openTile(key, L) {
-    if (key === "needs" && L && L.needs && L.needs.rows.length) { this.tile = null; this.dialog = 0; this.cx.notify(); return; }   // #3409: the Needs you tile opens the first question
-    this.tile = this.tile === key ? null : key; this.cx.notify();
-  }
+  openTile(key) { this.tile = this.tile === key ? null : key; this.cx.notify(); }
   openDialog(i) { this.dialog = i; this.cx.notify(); }
   toggleSection(id) { this.ui.hidden = { ...this.ui.hidden, [id]: !this.ui.hidden[id] }; this.save(); }
 
@@ -116,15 +113,14 @@ export default class FactoryBoard extends View {
         ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", text(x.sub, "mute", { size: 11.5 })]);
-      return tip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openTile(x.key, L)) : inner, x.hover);   // done and week have no list: only the hover
+      return tip(x.opens ? clickable(inner, "tile-" + x.key, () => (x.dialog != null ? this.openDialog(x.dialog) : this.openTile(x.key))) : inner, x.hover);   // done and week have no list: only the hover
     };
     const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
     const rowBody = (r) => S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : []));
-    // a question row (it has `dialog`) opens its card dialog (#3409); every other row is a link when it has an address
-    const rowIn = (idp) => (r) => tip(Number.isInteger(r.dialog) ? clickable(rowBody(r), idp + r.dialog, () => this.openDialog(r.dialog)) : linked(rowBody(r), r.url), r.hover);
-    const row = rowIn("needs-row-"), listRow = rowIn("list-row-");
+    // a question row (it has `dialog`: the card key) opens its card dialog (#3409); every other row is a link when it has an address
+    const row = (r) => tip(r.dialog != null ? clickable(rowBody(r), "needs-row-" + r.dialog, () => this.openDialog(r.dialog)) : linked(rowBody(r), r.url), r.hover);
     const card = (title, hover, ...kids) => S(vflex(), ["w_full"], ["gap", 2], ["child", tip(text(title, "plain", { bold: true }), hover)], ...kids.filter(Boolean).map((k) => ["child", k]));
 
     // 2. the strip: blue = busy, grey = no data, red = no worker while work could start
@@ -148,7 +144,7 @@ export default class FactoryBoard extends View {
 
     // the list a tile opened, in place
     const listEl = L.list ? S(vflex(), ["w_full"], ["p", 8], ["rounded", 10], ["bg", t.hover], ["gap", 2], ["child", text(L.list.title, "mute", { size: 12, bold: true })],
-      ["children", L.list.rows.length ? L.list.rows.map(listRow) : [text("אין מה להראות", "mute")]]) : null;
+      ["children", L.list.rows.length ? L.list.rows.map(row) : [text("אין מה להראות", "mute")]]) : null;
 
     // folds below: topics and credit
     const sub = (s, first) => S(div(), ["mt", first ? 2 : 10], ["mb", 4], ["child", text(s.text, "plain", { bold: true })]);
@@ -172,8 +168,9 @@ export default class FactoryBoard extends View {
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
     // #3409: the question dialog over the panel (FALLBACK: it shows the card; every button opens that exact card in the console, nothing is answered or stored here)
     const D = L.dialog;
+    if (!D && this.dialog != null) this.dialog = null;   // the card is gone (answered, or the list shrank): back to the panel, and it does not come back by itself
     const box = (b) => S(vflex(), ["w_full"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", t.hover], ["child", text(b.label, "mute", { size: 12, bold: true })], ["child", text(b.text, "plain", { size: 13 })]);
-    const optBtn = (o) => linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["p", 8], ["rounded", 10], ["bg", o.recommended ? col("done") + "26" : t.hover], ["child", text(String(o.n), "mute", { size: 12.5 })], ["child", grow(text(o.text, o.recommended ? "done" : "plain", { size: 13.5, bold: o.recommended }))]), o.url);
+    const optBtn = (o) => linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["p", 8], ["rounded", 10], ["bg", t.hover], ["child", text(String(o.n), "mute", { size: 12.5 })], ["child", grow(text(o.text, "plain", { size: 13.5 }))]), o.url);   // no accent: a button here is only a way into the console, not an answer
     const nav = (txt, to, id) => (to == null ? text(txt, "dim", { size: 13 }) : clickable(text(txt, "run", { size: 13 }), id, () => this.openDialog(to)));
     const dialog = D ? tip(S(vflex(), ["w_full"], ["p", PAD], ["gap", 8],
       ["child", S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["child", text(D.kind, "need", { size: 12.5, bold: true })], ["child", grow(text(D.waits, "mute", { size: 12.5 }))], ["child", text(D.position, "mute", { size: 12.5 })],
