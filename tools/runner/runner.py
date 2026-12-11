@@ -2063,7 +2063,7 @@ def budget_zero_step(gv, now, prev_zero=False):
         if not auto_on() or not CFG.get("budget_zero", True): return gv
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"])
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)))
     except Exception: return gv
 
 def pace_step(gv, now):

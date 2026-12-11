@@ -27,6 +27,8 @@ auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 10
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501: hours, until the forecast has room) or at the safety stop
 budget_zero = true              # #3501 (owner 10 Dec): the week would run out before the reset even with the floor of workers -> 0 workers for hours (no 1 h limit) until the forecast has room, then they start again by themselves (budget_zero.py). false = off, the floor of 1 again
+budget_on_share = 0.45        # #3541: worker off -> start one when the week can pay this share of a nonstop worker (spare / cost of one worker for all hours left)
+budget_off_share = 0.30       # #3541: worker on -> no new starts below this share (running tasks finish); share 1.0 = the normal rule
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 week_end_free_h = 3             # #2875 (owner 8 Dec: 100 % is the must goal): in the last hours before the weekly reset no reserve and no stop below 100; 0 = off
 ai_governor = false             # #2479: off by default (24 of 24 AI decisions equalled the core plan; ~48 headless starts per 2.5 days). #1137: true = the AI overlay on the lane plan again (rollback); false = the core plan + your --lanes-mode override alone
