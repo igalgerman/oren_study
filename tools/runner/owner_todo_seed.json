@@ -547,9 +547,9 @@
   "issue": 3589,
   "title_he": "סוד CONSOLE_ANSWER_KEY בקונסולה (בלעדיו אף תשובה בקונסולה לא נשמרת)",
   "steps_he": [
-   "Cloudflare Pages ← oren-game ← Settings ← Variables (Production): להוסיף סוד CONSOLE_ANSWER_KEY עם מפתח ארוך חדש שרק אתה יודע",
-   "Deployments ← הפרסום האחרון ← Retry deployment (הסוד נכנס רק בפרסום חדש)",
-   "בקונסולה: ללחוץ על תשובה ולהדביק את אותו מפתח פעם אחת. בדיקה: הכרטיס נסגר לבד כשהסוד קיים"
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/3589_console_answer_key.py --check (לא משנה כלום)",
+   "אם נראה בסדר: python3 tools/owner_scripts/3589_console_answer_key.py (יוצר את הסוד ב-Pages, מפרסם מחדש, בודק, ומדפיס את המפתח פעם אחת). לבטל: אותו סקריפט עם --revoke",
+   "בקונסולה: ללחוץ על תשובה ולהדביק את המפתח פעם אחת (לא ב-Slack ולא בקובץ). הכרטיס נסגר לבד כשהסוד קיים"
   ],
   "check": "pages-secret:CONSOLE_ANSWER_KEY",
   "kind": "step"
