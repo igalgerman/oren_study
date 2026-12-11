@@ -52,6 +52,12 @@ L.tick(cache, lambda: page("7777777"), alarm, st, T0 + 1800, log=logs.append, re
 st2 = Path(tempfile.mkdtemp(prefix="lc-")) / "l.json"; vcache = {"deploys": {"o/g": vc}}
 L.tick(vcache, lambda: page("1a2b3c4"), alarm, st2, T0, log=logs.append, repo="o/g"); n = len(alarms)
 L.tick(vcache, lambda: page("1a2b3c4"), alarm, st2, T0 + 3.2 * H, log=logs.append, repo="o/g"); assert len(alarms) == n + 1 and alarms[-1][1].startswith("voice"), alarms[-1]
+# #3401: the read result is recorded: a page that could not be fetched is `read: false` (the board then shows the site unknown, never ok)
+_stR = Path(tempfile.mkdtemp()) / "lc.json"
+L.tick(cache, lambda: None, lambda *a: None, _stR, T0, log=lambda m: None, repo="o/g")
+_d = json.loads(_stR.read_text(encoding="utf-8")); assert _d["read"] is False and _d["checked"] == T0, _d
+L.tick(cache, lambda: page("1a2b3c4"), lambda *a: None, _stR, T0 + 1200, log=lambda m: None, repo="o/g")
+assert json.loads(_stR.read_text(encoding="utf-8"))["read"] is True
 # CLI: exit 1 loudly on a problem, 0 when fine
 assert L.main(["--fixture", json.dumps({"commits": OK, "html": page("9f9f9f9")})]) == 1
 assert L.main(["--fixture", json.dumps({"commits": OK, "html": page("1a2b3c4")})]) == 0

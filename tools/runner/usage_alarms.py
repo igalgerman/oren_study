@@ -135,6 +135,14 @@ def active(sent, found, now, every_h=None):
     every_h = CFG["every_h"] if every_h is None else every_h
     return [r for r, _, info in found if not info and now - sent.get(r, 0) < every_h * 3600]
 
+def resolve_ended(prev, firing, now, runs=None):
+    """#3401: a rule that fired at the last tick and does not fire now has ENDED: its journal incident (key `USAGE-<RULE>|`, opened by the watchdog alarm hook) is closed as
+    `condition_ended`, so the health panel's agent-alarm line shows what is true now and not only what was quiet for 24 h. A rule with no open incident changes nothing. Never raises."""
+    try:
+        import journal_events as E
+        for r in sorted(set(prev or []) - set(firing or [])): E.incident_resolve(runs or RUNS, "USAGE-" + str(r).replace(" ", "-") + "|", "condition_ended", now)
+    except Exception: pass
+
 def line():
     """'ALARM: UNDERUSE · IDLE' for the governor line (panel + dashboard), '' when none."""
     try: d = json.loads((RUNS / STATE).read_text(encoding="utf-8"))
@@ -181,9 +189,11 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
         return []
     found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split, estimated=_cloud_estimated())
     texts, sent = due(found, d.get("sent", {}), now)
+    firing = sorted({r for r, _, info in found if not info})
+    resolve_ended(d.get("firing"), firing, now)         # #3401
     try:
         RUNS.mkdir(exist_ok=True)
-        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "at": now}), encoding="utf-8")
+        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "firing": firing, "at": now}), encoding="utf-8")
     except OSError as e: log(f"usage alarms not saved: {e!r}")
     import gov_route
     try: gov_route.route(found, gov_route.load(RUNS), now, wake or (lambda k, t: log(f"usage warning {k} -> governor")),

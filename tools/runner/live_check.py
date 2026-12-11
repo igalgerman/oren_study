@@ -74,6 +74,7 @@ def tick(cache, fetch, alarm, path, now=None, log=print, repo=None):
         if top and okd.get("sha") != top: log(f"live check ok: the live build equals the deploy of {top}"); okd["sha"] = top
     for k in list(seen)[:-40]: seen.pop(k)
     st["checked"] = now
+    st["read"] = html is not None      # #3401: the board shows the game site unknown, never ok, when the live page could not be read
     try: Path(path).parent.mkdir(parents=True, exist_ok=True); Path(path).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
     return [(k, t) for k, t, _ in found]

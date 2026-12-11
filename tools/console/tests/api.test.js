@@ -644,6 +644,10 @@ const path = require('path');
       ok("merge card: 'not now' is received with no merge wording", srt([(await (await c('/questions?state=answered', 'read-k')).json()).questions.find(x => x.key === 'mc3')], Date.now()).answered[0].line === '✓ התקבל: לא עכשיו');
       ok('merge card: a plain answered question keeps its old line', srt([done[0]], Date.now(), 1e15).answered[0].line === '✓ נענה: כן'); }
     ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
+    { // #3401 the updates list shows owner-facing kinds only: agent alarms (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG) are not listed
+      for (const text_he of ['\u26a0\ufe0f \u05d4\u05ea\u05e8\u05d0\u05d4: USAGE-IDLE', 'ALARM (usage): IDLE 2 of 4 lanes busy', 'NEEDS-ATTENTION: x', 'WATCHDOG: window issue-9 stopped', '\u05d4\u05d0\u05ea\u05e8 \u05e2\u05d5\u05d3\u05db\u05df']) await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he });
+      const shown = (await (await c('/notices', 'read-k')).json()).notices.map(n => n.text_he);
+      ok('console notices: agent alarms are not in the updates list, an owner-facing update is', shown.includes('\u05d4\u05d0\u05ea\u05e8 \u05e2\u05d5\u05d3\u05db\u05df') && shown.includes('\u05d4\u05d5\u05d3\u05e2\u05d4') && !shown.some(x => /ALARM|NEEDS-ATTENTION|WATCHDOG|USAGE-IDLE/.test(x)), shown.join(' | ')); }
     ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403);
     // #873 the console page: html + manifest from the worker, no data in the page, the same pure sort function as the card
     { const pg = await m.default.fetch(new Request('https://oren.test/console'), cenv), h = await pg.text();
