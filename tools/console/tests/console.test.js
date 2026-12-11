@@ -264,6 +264,23 @@ function fakeD1() {
   await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
   ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
+  // #3589 a real merge-gate card (the console_mirror shape: merge pr + head + link, gate, the two merge options) on a site WITHOUT the answer secret (production today):
+  // the tap says 'not set on the server' once, with no key field, and never clears the saved key; once the secret exists the same tap records the answer, once
+  { await push('mcard', { text_he: 'אישור מיזוג: PR #3583 - x. 1) מאשר מיזוג 2) לא עכשיו\nmerge-ok PR #3583 head ' + 'b'.repeat(40), options: ['מאשר מיזוג', 'לא עכשיו'], recommended: 'מאשר מיזוג', gates: ['3520'], issue: 3520, merge: { pr: 3583, head: 'b'.repeat(40), link: 'https://example.test/console#mcard' } });
+    const AK = env.CONSOLE_ANSWER_KEY; delete env.CONSOLE_ANSWER_KEY;
+    const mc = () => p.locator('.q[data-k="mcard"]');
+    const open3589 = async () => { await p.reload(); await p.waitForSelector('.q'); await p.evaluate(() => { showAll = true; draw(); }); await p.waitForSelector('.q[data-k="mcard"]'); };
+    await open3589();
+    ok('#3589 real card: a merge card row exists (pr 3583, this head)', D1.db.prepare("SELECT pr FROM merge_cards WHERE key='mcard'").get().pr === 3583);
+    await mc().locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForFunction(() => /לא הוגדר בשרת/.test((document.querySelector('.q[data-k="mcard"] .err') || {}).innerText || ''));
+    ok('#3589 secret not set: the tap shows "מפתח התשובות לא הוגדר בשרת", no key field, the saved key is kept, the card stays unanswered',
+      (await mc().locator('.err').innerText()) === 'מפתח התשובות לא הוגדר בשרת' && (await mc().locator('.keyask').count()) === 0 && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && D1.db.prepare("SELECT answered_at FROM questions WHERE key='mcard'").get().answered_at === null);
+    await p.evaluate(() => localStorage.removeItem('conAns')); await open3589();
+    await mc().locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForFunction(() => /לא הוגדר בשרת/.test((document.querySelector('.q[data-k="mcard"] .err') || {}).innerText || ''));
+    ok('#3589 secret not set and no saved key: still the one line, never a key field to paste into', (await mc().locator('.keyask').count()) === 0 && (await mc().locator('input').count()) === 0);
+    env.CONSOLE_ANSWER_KEY = AK; await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await open3589();
+    await mc().locator('button[data-a="מאשר מיזוג"]').click(); await p.waitForFunction(() => !document.querySelector('.q[data-k="mcard"]'));
+    ok('#3589 secret set: one tap on the real card records the answer (via console), no key field; a second answer is refused (final)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mcard'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && (await apiAnswer('mcard', 'לא עכשיו', 'console')).status === 409); }
   // #3035 a link with only the card id in the fragment opens exactly that card; a card no longer open shows its state, never another card's buttons
   { const HD = c => c.repeat(40), mp = (pr, c) => ({ merge: { pr, head: HD(c) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
     await push('lk1', mp(11, 'b')); await push('lk2', mp(12, 'c')); await push('lk3', mp(13, 'd')); await push('lk4', mp(13, 'e'));

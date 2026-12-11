@@ -601,6 +601,11 @@ const path = require('path');
         && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
+      { const nos = (u, o, k) => w('/api/console/' + u, { method: 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, senv);   // senv: no CONSOLE_ANSWER_KEY (production oren-game today)
+        const before = sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n, cb = sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n;
+        const r1 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, 'any'), r2 = await nos('answer', { repo: 'o/r', key: 'k1', answer: 'yes', via: 'console' }, ''), r3 = await nos('cmd', { cmd: 'freeze' }, 'ak');
+        ok('#3589 answer secret not set on the site: /answer and /cmd say 503 "answer key not set on server" for any key (never 403 "wrong key"), nothing is written',
+          r1.status === 503 && r2.status === 503 && r3.status === 503 && (await r1.json()).error === 'answer key not set on server' && sq.prepare('SELECT COUNT(*) n FROM questions WHERE answered_at IS NOT NULL').get().n === before && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === cb); }
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);
       ok('cmd api: mode fast|normal|save, freeze, unfreeze are queued', (await (await cmd({ cmd: 'mode', arg: 'fast' }, 'ak')).json()).queued === true && (await cmd({ cmd: 'freeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'unfreeze' }, 'ak')).status === 200 && (await cmd({ cmd: 'mode', arg: 'save' }, 'ak')).status === 200);
       ok('cmd api: the same command queued twice is one row', (await (await cmd({ cmd: 'freeze' }, 'ak')).json()).queued === false && sq.prepare("SELECT COUNT(*) n FROM console_cmds WHERE cmd='freeze'").get().n === 1);

@@ -56,6 +56,10 @@ _seed = {i["slug"]: i for i in _json.load(open(os.path.join(os.path.dirname(os.p
 _i = _seed["claude-md-owner-merge-3295"]
 assert _i["issue"] == 3295 and _i["check"] == "main-has:CLAUDE.md=#3295" and "3295_owner_load.py" in _i["steps_he"][0] and "--check" in _i["steps_he"][0] and len(_i["steps_he"]) <= 3
 assert T.run_check(_i["check"], "o/a", ctx(mh("rule ... (#3295)"))) is True and T.run_check(_i["check"], "o/a", ctx(mh("old rule"))) is False
+# #3589: production has no CONSOLE_ANSWER_KEY (every console answer was refused): its owner to-do item closes by itself when the Pages env var name exists
+_a = _seed["console-answer-key-3589"]
+assert _a["issue"] == 3589 and _a["check"] == "pages-secret:CONSOLE_ANSWER_KEY" and len(_a["steps_he"]) <= 3
+assert T.run_check(_a["check"], "o/a", ctx(cf=cf("CONSOLE_ANSWER_KEY"))) is True and T.run_check(_a["check"], "o/a", ctx(cf=cf("CONSOLE_READ_KEY"))) is False
 # #1837: local-config = the PC's main checkout has config.local.toml and a clean config.toml (real git, temp repo)
 import subprocess
 lc = Path(tempfile.mkdtemp(prefix="lc-")); (lc / "tools" / "runner").mkdir(parents=True)
