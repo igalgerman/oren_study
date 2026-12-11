@@ -353,7 +353,7 @@ function fakeD1() {
   ok('screen changes with time spent', K('scr').some(e => e.s === 'sPlay') && K('scr').every(e => typeof e.ms === 'number'), JSON.stringify(K('scr').slice(0, 3)));
   ok('answers carry the time to answer and the question id', K('ans').length === 3 && K('ans').every(e => e.ms >= 0 && e.q && e.m === q0.m), JSON.stringify(K('ans')));
   ok('#2306 real answer taps (pad keys, choice buttons) are not flagged dead', K('tap').length >= 3 && K('tap').every(e => !e.dead), JSON.stringify(K('tap').filter(e => e.dead).slice(0, 2)));
-  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot', 'gv', 'dead', 'early'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
+  ok('every tap: screen + target id, no text', K('tap').length >= 3 && K('tap').every(e => e.s && e.tg && Object.keys(e).every(k => ['i', 't', 'k', 's', 'tg', 'm', 'x', 'sid', 'bot', 'gv', 'dead', 'early', 'pt'].includes(k))), JSON.stringify(K('tap').slice(0, 2)));
   ok('performance: page load time', K('perf').length === 1 && K('perf')[0].load > 0, JSON.stringify(K('perf')));
   ok('no personal data or kid text: no Hebrew in any event', !/[א-ת]/.test(JSON.stringify(raw)));
   // errors, console errors/warnings and rejections carry a small state snapshot
@@ -737,6 +737,26 @@ function fakeD1() {
         return r === 'dead' ? 'a tap on its button is flagged dead' : true; });
     res.push(W.walkLine('#2306 every screen: events carry the version, taps on its button are not dead', w));
     await c5.close(); }
+  // #3388 pointer kind on every tap; one parent switch marks an adult try-out; the mark changes only the log
+  { const r = await p.evaluate(async () => { const O = window.OREN, out = {}; const b = document.createElement('button'); b.id = 't3388b'; b.textContent = 'x'; b.style.cssText = 'position:fixed;left:5px;top:5px;z-index:99999'; document.body.appendChild(b);
+      const tapAs = t => { const n = O.evBuf().length; b.dispatchEvent(new PointerEvent('click', { bubbles: true, pointerType: t })); return O.evBuf().slice(n).filter(e => e.k === 'tap').map(e => e.pt); };
+      out.pt = [tapAs('touch'), tapAs('mouse'), tapAs('pen'), tapAs('')]; b.remove();
+      out.noAd = O.evBuf().filter(e => e.ad).length; const s0 = JSON.stringify(O.save);
+      window.TAL.parentPanel('more'); await new Promise(r => setTimeout(r, 300)); const sw = document.querySelector('#parAdult'); out.sw = !!sw && sw.offsetParent !== null; out.swTx = sw ? sw.textContent : '';
+      if (sw) sw.click(); const n = O.evBuf().length; O.track('tap', { s: 'x', tg: '#a' }); out.on = O.evBuf().slice(n).map(e => e.ad); out.ss = sessionStorage.getItem('oren4-adult');
+      const sw2 = document.querySelector('#parAdult'); if (sw2) sw2.click(); const n2 = O.evBuf().length; O.track('tap', { s: 'x', tg: '#b' }); out.off = O.evBuf().slice(n2).map(e => e.ad);
+      out.same = JSON.stringify(O.save) === s0; return out; });
+    ok('#3388 a tap carries its pointer kind (touch, mouse, pen; keyboard click none)', JSON.stringify(r.pt) === '[["touch"],["mouse"],["pen"],[null]]' || JSON.stringify(r.pt) === '[["touch"],["mouse"],["pen"],[]]' || (r.pt[3].length === 1 && r.pt[3][0] == null), JSON.stringify(r.pt));
+    ok('#3388 no mark while the switch is off', r.noAd === 0, String(r.noAd));
+    ok('#3388 the parent area has one switch, in Hebrew', r.sw && /[\u05d0-\u05ea]/.test(r.swTx), r.swTx);
+    ok('#3388 switch on: events carry ad:1 and the mark lives in the tab (sessionStorage)', JSON.stringify(r.on) === '[1]' && r.ss === '1', JSON.stringify([r.on, r.ss]));
+    ok('#3388 switch off: no mark', JSON.stringify(r.off) === '[null]', JSON.stringify(r.off));
+    ok('#3388 the mark changes only the log, the saved progress is the same', r.same);
+    const cA = await b.newContext(L.VIEWPORT); await cA.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; try { sessionStorage.setItem('oren4-adult', '1'); } catch (e) {} });
+    const pA = await cA.newPage(); await pA.goto(BASE + '/'); await pA.waitForFunction(() => window.OREN && window.OREN.evBuf().some(e => e.k === 'ss'), null, { timeout: 20000 });
+    const ssA = await pA.evaluate(() => window.OREN.evBuf().filter(e => e.k === 'ss').map(e => e.ad)); ok('#3388 the session start carries the adult mark while the switch is on', JSON.stringify(ssA) === '[1]', JSON.stringify(ssA));
+    const pB = await ctx.newPage(); await pB.goto(BASE + '/'); await pB.waitForFunction(() => window.OREN, null, { timeout: 20000 });
+    ok('#3388 the switch turns itself off in a new tab (tab closed)', await pB.evaluate(() => !window.OREN.adultOn() && !window.OREN.evBuf().some(e => e.ad))); await pA.close(); await cA.close(); await pB.close(); }
   // parent play (sandbox) is not logged
   { const st = await p.evaluate(() => { const O = window.OREN; const n = O.evlog().drop; O.parentPlay(true); O.track('tap', { s: 'x', tg: '#d' }); const r = O.evlog().drop === n + 0; O.parentPlay(false); return r; });
     ok('parent sandbox is not logged', st); }

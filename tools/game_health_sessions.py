@@ -134,7 +134,7 @@ def analyze_session(sid, L, dead_ends=()):
 
 def analyze(ev, now, dead_ends=()):
     """Pure: events -> {sessions: [row], rollup: [row]} for every FINISHED, non-automated session."""
-    skip = playlog.automated(ev)
+    skip = playlog.automated(ev) | playlog.adults(ev)   # #3388 adult try-outs are not the kid's
     out = {"sessions": [], "rollup": []}
     for sid, L in sorted(playlog.sessions(ev).items(), key=lambda x: x[1][0].get("t", 0)):
         if sid in skip or not finished(L, now): continue

@@ -290,5 +290,21 @@ ok("#3387 automated(): a played oversize session is not flagged", P.automated(ZS
 ok("#3387 summary says zoomed out", "zoomed out" in "\n".join(P.summary([dict(ZS[0], dpr=0.5)] + ZS[1:])))
 ok("#3387 summary says zoom normal", "zoom normal" in "\n".join(P.summary(sess("zn", {"k": "mis", "m": "m1"}))))
 
+# #3388 adult try-outs: left out of the kid's counts (said how many); pointer share per session; synthetic rows only
+AD = sess("ad", {"k": "mis", "m": "m1"}, {"k": "q", "q": "x1"}, {"k": "ans", "q": "x1", "ok": 1})
+for e in AD: e["ad"] = 1
+KID = sess("kd", {"k": "mis", "m": "m2"}, {"k": "q", "q": "y1"}, {"k": "ans", "q": "y1", "ok": 0}, {"k": "tap", "pt": "touch"}, {"k": "tap", "pt": "touch"}, {"k": "tap", "pt": "mouse"}, {"k": "tap", "pt": "pen"})
+out3388 = "\n".join(P.summary(AD + KID))
+ok("#3388 adult session is left out of the counts", "questions 1, right 0, wrong 1" in out3388, out3388)
+ok("#3388 the summary says how many adult sessions were left out", "1 adult try-out skipped" in out3388, out3388)
+ok("#3388 an adult session is not listed as a kid session", "session ad" not in out3388 and "session kd" in out3388)
+ok("#3388 --all keeps the adult session", "session ad" in "\n".join(P.summary(AD + KID, include_auto=True)))
+LATE = sess("lt", {"k": "mis", "m": "m1"}, {"k": "q", "q": "x1"}); LATE[2]["ad"] = 1   # the switch went on mid-session: the whole session is adult
+ok("#3388 one marked event makes the whole session adult", P.adults(LATE) == {"lt"})
+ok("#3388 no mark = no adult session", P.adults(KID) == set())
+kl = [l for l in out3388.split("\n") if l.startswith("session kd")][0]
+ok("#3388 pointer share per session: touch 50%, mouse 25%, pen 25%", "touch 50%" in kl and "mouse 25%" in kl and "pen 25%" in kl, kl)
+ok("#3388 old taps with no pointer kind print no share", "touch" not in "\n".join(P.summary(sess("o", {"k": "tap"}, {"k": "mis", "m": "m1"}))))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)
