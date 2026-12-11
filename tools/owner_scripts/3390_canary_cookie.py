@@ -9,7 +9,10 @@ never the value) in ~/.oren/backups/.
 import argparse, getpass, json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner")); from game_canary import COOKIE_SHAPE as SHAPE   # the ONE shape the canary reads
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
+try: from game_canary import COOKIE_SHAPE as SHAPE   # the ONE shape the canary reads
+except ImportError:                                   # the flags test runs the script in a copy with no runner/; a test keeps the two shapes equal
+    import re; SHAPE = re.compile(r"__Host-fam=v1\.[a-f0-9]{32}\.[a-f0-9]{64}")
 
 NAME = "canary_cookie"          # the same file tools/runner/game_canary.py reads (a test keeps the two equal)
 HOME = Path(os.environ.get("OREN_HOME") or "~/.oren/").expanduser()
