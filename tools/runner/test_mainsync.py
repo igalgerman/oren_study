@@ -176,6 +176,7 @@ R.sync_main(info={})                                               # back to cur
 REAL_AFTER = M.after_sync
 # ---- 6. watchdog sync_tick wires it: info to mainsync, pending delivered every tick ----
 calls = []
+R.CFG = {k: v for k, v in R.CFG.items() if k != "game_checkout"}   # #3537: this section tests the INFRA sync only; a game_checkout in the PC's untracked config.local.toml must not change it
 R.sync_main = lambda log=None, info=None: (info.update(act="pull", behind=1, changed=[]), "main checkout fast-forwarded (1 commits)")[1]
 M.after_sync = lambda info, now, say, log: calls.append(("after", info["act"]))
 M.deliver_tick = lambda log: calls.append(("deliver",))
