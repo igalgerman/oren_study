@@ -7,7 +7,7 @@ with a decision brief (scope + revision, background, options incl. defer, trade-
 - Alarm (once per card) when a card has been open over ALARM_S and was not pushed.
 The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
 #3553 With the private owner channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
-can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
+can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). Only a merge-OK card is registered for a plain Dot yes; a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
 Every other card (a KEEP question: money, keys, privacy, deletes) is pushed for the Dot to show but stays console-only: its class is not known to be A (RED1 of the #3553 review)."""
 import hashlib, json, re, sys, time
 from pathlib import Path
@@ -83,19 +83,21 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
         if str(key).startswith("7e57") or str(c.get("window", "")).startswith("test-"): continue      # a test card never reaches Roy
         k = known.setdefault(key, {"seen": now})
         dedupe, rev, pr = ident(c); k.update(dedupe=dedupe, rev=rev); k.pop("closed", None)
-        if sent.get(dedupe) == rev:
+        stale = bool(private and route and k.get("routed") and route_op(c, rev, "x") and now - k.get("routed_at", now) > DA.APPROVE_S)      # #3553 the registration expired and the card is still open on the same head: ask again with a fresh pid
+        if stale: k["gen"] = k.get("gen", 0) + 1
+        elif sent.get(dedupe) == rev:
             k["pushed"] = True; continue                                  # already pushed (same head), or a duplicate card for it
-        pid = f"oq-{key}-{hashlib.sha1(rev.encode()).hexdigest()[:6]}"
+        pid = f"oq-{key}-{hashlib.sha1((rev + (f".{k['gen']}" if k.get("gen") else "")).encode()).hexdigest()[:6]}"
         text = brief(c, rev, pr, private, pid)
         ok = False
         if not B.scan(text, names): ok = bool(post(f"FACTORY CONFIRM {pid} {text}"))
         if ok:
             sent[dedupe] = rev; k["pushed"] = True; k["alarmed"] = False
-            if k.get("routed") and k["routed"] != pid and close:               # head moved: the old head's code is closed before the new one is registered
+            if k.get("routed") and k["routed"] != pid and close:               # head moved or registration expired: the old pid is closed before the new one is registered
                 close(k.pop("routed"))
             k["pid"] = pid
             if private and route:
-                try: route(c, rev, pid); k["routed"] = pid
+                try: route(c, rev, pid); k["routed"] = pid; k["routed_at"] = now
                 except Exception: pass
         elif now - k["seen"] > ALARM_S and not k.get("alarmed"):
             k["alarmed"] = True; alarm(key, f"owner question {key} has been open over {ALARM_S // 60} min and was not pushed to Roy ({'blocked by the safety scan' if B.scan(text, names) else 'post failed'}). Next step: check the Slack bridge, then push by hand.")

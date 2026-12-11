@@ -190,4 +190,32 @@ b15, o15, H15 = mk(); n_before = len(audit(H15)); assert b15.outbox({"by": "insp
 # a question the owner answered another way (not console / chat-card) never taps: console_mirror only maps those two to a tap
 ops12.clear(); CM.tap_hard_stop("999999999999", "console"); assert ops12 and ops12[0]["via"] == "console"
 
+# ---- 18. expiry has a re-ask: a late yes does not count and tells the owner; a stale registration of a still-open card is pushed and registered again with a fresh pid ----
+now[0] = 1000.0
+b18, o18, H18 = mk(); b18.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"); now[0] += DA.APPROVE_S + 1
+b18.handle(msg(f'ROY APPROVE {KEY} "yes"')); assert not counted(o18) and not readbacks(o18), "a late yes does not count"
+nc = [p for p in o18.posted if p[0] == OCH and "Not counted" in p[1] and ACT in p[1] and "asked again" in p[1]]; assert len(nc) == 1, "the owner gets a plain read-back: not counted, asked again: " + str(o18.posted)
+b18.handle(msg(f'ROY APPROVE {KEY} "yes"', ts="9.2")); assert len([p for p in o18.posted if "Not counted" in p[1]]) == 1 and not counted(o18), "one use per pid: the spent pid says nothing more and never counts"
+assert not b18.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"), "a spent pid is never re-registered"
+KEY3 = "oq-a1b2c3d4e5f6-333333"
+assert b18.approvals.expect(KEY3, "A", ref=HEAD, action=ACT, kind="merge_ok"), "the same head can be registered again under a fresh pid"
+b18.handle(msg(f'ROY APPROVE {KEY3} "yes"', ts="9.3")); assert len(counted(o18)) == 1 and ACT in counted(o18)[0][1], "the fresh pid counts"
+# expect replaces an expired OPEN record (same pid or same head), never a live one
+b19, o19, H19 = mk(); assert b19.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"); assert not b19.approvals.expect(KEY3, "A", ref=HEAD, action=ACT, kind="merge_ok"), "a live record of the head blocks a second one"
+now[0] += DA.APPROVE_S + 1; assert b19.approvals.expect(KEY3, "A", ref=HEAD, action=ACT, kind="merge_ok"), "an expired open record is replaced"
+assert b19.approvals.expect(KEY3, "A", ref=HEAD, action=ACT, kind="merge_ok") is False, "now live again: no duplicate"
+now[0] += DA.APPROVE_S + 1; assert b19.approvals.expect(KEY3, "A", ref=HEAD, action=ACT, kind="merge_ok"), "same pid expired and open: replaced"
+b19.handle(msg(f'ROY APPROVE {KEY} "yes"', ts="9.4")); assert not counted(o19), "the old pid cannot count"
+# roy_push: stale registration, card still open on the same head -> push again + register with a fresh pid, old pid closed; not before the limit; hard-stop-free cards unchanged
+st, s = {}, Sink(); run([mcard()], st, 1000.0, s, private=True); first = s.routed[0][2]
+run([mcard()], st, 1000.0 + DA.APPROVE_S, s, private=True); assert len(s.posts) == 1 and len(s.routed) == 1, "not yet expired: nothing new"
+run([mcard()], st, 1000.0 + DA.APPROVE_S + 5, s, private=True)
+assert len(s.posts) == 2 and len(s.routed) == 2 and s.routed[1][2] != first and s.routed[1][1] == HEAD and s.closed == [first], "expired and still open: pushed and registered again with a fresh pid, old pid closed"
+assert s.routed[1][2] in s.posts[1] and first not in s.posts[1], "the new push names the fresh pid"
+run([mcard()], st, 1000.0 + DA.APPROVE_S + 10, s, private=True); assert len(s.posts) == 2, "once per expiry"
+run([mcard()], st, 1000.0 + 2 * DA.APPROVE_S + 10, s, private=True); assert len(s.posts) == 3 and len({r[2] for r in s.routed}) == 3, "and again after the next expiry"
+st, s = {}, Sink(); run([mcard()], st, 1000.0, s, private=False); run([mcard()], st, 1000.0 + 3 * DA.APPROVE_S, s, private=False); assert len(s.posts) == 1, "no private channel = nothing registered = no re-ask"
+st, s = {}, Sink(); run([mcard()], st, 1000.0, s, private=True); run([], st, 1000.0 + DA.APPROVE_S + 5, s, private=True); assert len(s.posts) == 1, "a card that is no longer open is not asked again"
+now[0] = 1000.0
+
 print("test_owner_approvals_3553: all ok")

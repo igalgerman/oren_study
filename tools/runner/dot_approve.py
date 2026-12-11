@@ -57,7 +57,9 @@ class Approvals:
         #1961 with `text` (plain words + recommendation): ONE console owner-question card (self.console, the owner's place for questions) and the same text to
         Slack as a second route. One card per key and per `ref` (PR head) while its question is open. A Slack answer never counts as owner approval (unchanged).
         #1961 the console card is made by dot_request.py (the only place that imports owner_q) BEFORE it queues this op; here only the Slack post and the dedupe."""
-        if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or key in self.s: return False
+        if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or (key in self.s and not self._stale(self.s[key])): return False      # #3553 an expired open record of the same key may be replaced; a closed/done/expired one never (one use per pid)
+        for r in self.s.values():      # #3553 an expired open record of the same PR head must not block its re-registration under a fresh pid
+            if ref and r.get("ref") == str(ref)[:80] and self._stale(r): r["state"] = "expired"
         kind = str(kind or "")
         if kind in HARD_KINDS or (kind and kind not in PLAIN_KINDS): return self._refuse_kind(key, kind)      # #2197 hard or unknown kind: one line, no code, no card
         if kind == "merge_ok":      # #3553 merge OK (the Dot route is back, replacing #3114/#3125): class A only, the exact PR head in `ref` and in the action
@@ -159,7 +161,11 @@ class Approvals:
         if B.scan(quote, self.names): self.br.flag("in:approval-text"); self._audit("dot", "dot_approve", "refused", "secret or name in the words"); return True
         if a and self.expired(rec):      # #3553 the answer is too old: no count, the owner is asked again
             self._audit("dot", "dot_approve", "refused", "expired: the question is older than the approval limit")
-            self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the answer came too late (expired after {APPROVE_S // 60} min). The owner is asked again."); return True
+            self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the answer came too late (expired after {APPROVE_S // 60} min). The owner is asked again.")
+            rec["state"] = "expired"; self.br.save()      # one use per pid: this one is spent; the factory registers a fresh pid for the still-open card
+            ch = self.br.owner_channel or self.br.dot_channel
+            if ch and self.br.post: self.br.post(ch, f"Not counted: your yes for {rec.get('action') or 'question ' + key} came too late (more than {APPROVE_S // 60} min after the question). You will be asked again; say yes to the new question.")
+            return True
         if a and rec["cls"] == "A":      # #2865 ordinary approval: the owner's yes in the dot chat counts at once, no FACTORY CONFIRM step (the dot cannot attest who typed it, and the sender id is already verified)
             if rec["state"] != "waiting": return True
             if not plain_yes(quote):      # only a bare yes counts; a condition, a negation or a question does not
@@ -180,6 +186,7 @@ class Approvals:
         if self.clock() - rec["asked"] > CONFIRM_S: return self._fail(key, rec, "no answer in 10 min")
         if c[2] != "yes": return self._fail(key, rec, "the dot answered no")
         rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_confirm", "done", "yes"); self._count(key, rec); self.br.save(); return True
+    def _stale(self, rec): return rec["state"] in ("waiting", "confirming") and self.expired(rec)
     def expired(self, rec): return self.clock() - rec["at"] > APPROVE_S
     def find(self, key):
         """#3553 the approval key for `key`, which may be the approval key itself or the owner_q key of the console card the request made (`qkey`); None when no open question has it."""
