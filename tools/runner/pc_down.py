@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""#3564 PC-off detection: ONE mechanism. The watchdog writes a heartbeat stamp (.runs/pc_heartbeat, one epoch) every tick (~1 min).
+`check(now)` compares it with now: down > 10 min -> ONE journal event `pc_down` (start, end, minutes, Israel time), saved as a gap in
+.runs/pc_down.json (a gap is never recorded twice, so the next start writes nothing). Everything that measures time then asks the gaps:
+  up_age(since, now, gaps)  an age that does not count the downtime (STUCK run, HEALTH silent, PR waits, owner-card age, console sync)
+  up_hours(a, b, gaps)      hours the PC was up (the governor's pace counts only these; the hours left to the weekly reset stay wall-clock)
+  missed_due(epoch, gaps)   a Due time that fell inside a gap ("missed during PC off")
+  (the console gets the gaps as `pc_off` from journal_view and draws them as 'PC off')
+Pure functions take `gaps` = [(start, end)]; only load/check/beat touch files. No play data, no model, no network."""
+import json, os, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+MIN_DOWN_S = 600
+KEEP_S = 8 * 86400
+
+def _il(t):
+    try:
+        import israel_time as IT
+        return IT.now_il(t).strftime("%Y-%m-%d %H:%M")
+    except Exception: return time.strftime("%Y-%m-%d %H:%M", time.gmtime(t))
+
+def line(start, end):
+    return f"PC asleep from {_il(start)} to {_il(end)} (Israel time), {int((end - start) / 60)} min"
+
+def load(runs=None):
+    """-> [(start, end)] of the known gaps, oldest first. Never raises."""
+    try:
+        d = json.loads((Path(runs or RUNS) / "pc_down.json").read_text(encoding="utf-8"))
+        return sorted((float(g["start"]), float(g["end"])) for g in d.get("gaps", []))
+    except (OSError, ValueError, KeyError, TypeError): return []
+
+def _save(gaps, runs):
+    p = Path(runs) / "pc_down.json"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        t = p.with_name(p.name + f".{os.getpid()}.tmp")
+        t.write_text(json.dumps({"gaps": [{"start": s, "end": e} for s, e in gaps]}), encoding="utf-8"); os.replace(t, p)
+    except OSError: pass
+
+def overlap(a, b, gaps):
+    """seconds of [a, b] inside a gap."""
+    return sum(max(0.0, min(b, e) - max(a, s)) for s, e in gaps or [] if b > a)
+
+def up_age(since, now, gaps):
+    """age in seconds that does not count the downtime (its clock starts again at the end of the gap)."""
+    return max(0.0, now - since - overlap(since, now, gaps))
+
+def up_hours(a, b, gaps):
+    return max(0.0, b - a - overlap(a, b, gaps)) / 3600
+
+def missed_due(epoch, gaps):
+    return any(s <= epoch <= e for s, e in gaps or [])
+
+def last_end(gaps): return max((e for _, e in gaps or []), default=0.0)
+
+def beat(now=None, runs=None):
+    try:
+        runs = Path(runs or RUNS); runs.mkdir(parents=True, exist_ok=True)
+        (runs / "pc_heartbeat").write_text(str(int(time.time() if now is None else now)), encoding="utf-8")
+    except OSError: pass
+
+def check(now=None, runs=None, journal=True):
+    """The start check (and every tick). -> the new gap (start, end) when the PC was off more than 10 min and this gap is new, else None. Then beats."""
+    now = time.time() if now is None else now
+    runs = Path(runs or RUNS)
+    try: last = float((runs / "pc_heartbeat").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): last = None
+    beat(now, runs)
+    if last is None or now - last <= MIN_DOWN_S: return None
+    gaps = load(runs)
+    if any(abs(s - last) < 120 for s, _ in gaps): return None
+    _save([g for g in gaps if g[1] > now - KEEP_S] + [(last, now)], runs)
+    if journal:
+        try:
+            import factory_journal as J
+            J.append(source="watchdog", event="pc_down", severity="warn", runs=runs, ts=now,
+                     detail={"start": _il(last), "end": _il(now), "minutes": int((now - last) / 60), "line": line(last, now)})
+        except Exception: pass
+    return (last, now)
+
+def note(gap):
+    s, e = gap
+    return f"PC was off {int((e - s) / 60)} min ({line(s, e)}), timers and budget adjusted."

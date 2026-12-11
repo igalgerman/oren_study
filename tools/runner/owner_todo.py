@@ -212,18 +212,24 @@ def fetch(c, state="open"):
     return d.get("todos", []) if code == 200 else None
 
 def push(c, it):
+    if it.get("why"):
+        import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
 
 def close(c, it, by, status="done"):
     return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
 
 # ---------- add / seed ----------
-def build(project, repo, issue, title, steps, check="", kind="step", slug=None):
+def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you=""):
     steps = [s.strip() for s in (steps if isinstance(steps, list) else str(steps or "").split("|")) if s.strip()]
     if len(steps) > 3: raise ValueError("at most 3 short steps")
     if kind not in KINDS: raise ValueError(f"kind must be one of {KINDS}")
-    return {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
-            "title_he": title, "steps_he": steps, "check": check or ""}
+    it = {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
+          "title_he": title, "steps_he": steps, "check": check or ""}
+    import owner_why as OW                                  # #3399: the same why / why-you fields as a question card; an item without them says 'אין סיבה רשומה' on the console
+    w = {k: OW.plain(v) for k, v in (("why", why), ("why_you", why_you)) if OW.plain(v)}
+    if w: it["why"] = w
+    return it
 
 def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
@@ -447,6 +453,7 @@ def main(argv=None):
     a = sub.add_parser("add")
     for f in ("project", "repo", "title"): a.add_argument("--" + f, required=(f != "repo"))
     a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
+    a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     args = ap.parse_args(argv)
@@ -461,7 +468,7 @@ def main(argv=None):
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
-    it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind)
+    it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you)
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 
 if __name__ == "__main__":

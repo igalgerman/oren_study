@@ -33,6 +33,10 @@ if ODD:
     JE.incident_resolve(TMP, "odd-1", "\U0001F512" * 60, NOW - 1000)
 FLOAT = len(sys.argv) > 2 and sys.argv[2] == "float"        # #2910: the real journal stamps float seconds (time.time()); the oldest routine event becomes store.routine_from
 if FLOAT: J.append(source="runner", event="float_ts", ts=NOW - 20000.123456, runs=TMP)
+PCOFF = len(sys.argv) > 2 and sys.argv[2] == "pcoff"       # #3564 a PC that slept 25 times this week: more gaps than the API takes
+if PCOFF:
+    import pc_down as PD
+    PD._save([(NOW - 6 * 86400 + i * 3 * 3600, NOW - 6 * 86400 + i * 3 * 3600 + 1800) for i in range(25)], TMP)
 rows = [{"n": 10, "title": "Running one", "state": "running", "prio": "P1", "blockers": []},
         {"n": 11, "title": "Ready one", "state": "ready", "prio": "P1", "blockers": []},
         {"n": 12, "title": "Waits for 11", "state": "waiting", "prio": "P2", "blockers": [11]},

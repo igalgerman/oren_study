@@ -110,6 +110,7 @@ import merge_rules  # #2805: the one green-rollup rule
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
+import pc_down as PD   # #3564
 import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
@@ -210,7 +211,7 @@ def check_windows(ts):
             if status == "blocked" and "trust this folder" in screen and now - since < 120: continue   # the runner accepts this dialog itself
             if status == "blocked" and now - since < 90: continue                                        # short menus the runner/owner answers at once: no alarm
             h = hashlib.sha1((q or tail[-600:]).encode()).hexdigest()
-            url = OQ.post(name, q, tail)                        # #193: into the pinned owner-questions issue (once; retried while gh fails)
+            url = OQ.post(name, q, tail, why="חלון העבודה נעצר ומחכה לתשובה לפני שימשיך", keep="judgment")                        # #193: into the pinned owner-questions issue (once; retried while gh fails)
             if url: log(f"posted owner question for {name}: {url}")
             if told.get(name) != h:
                 told[name] = h
@@ -260,7 +261,8 @@ def gov_stale(gv, now, startable=0):
     """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
     try:
         if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
-        return now - float(gv["at"]) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
+        if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
+        return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
 
 def refresh_governor(issues, now=None):
@@ -786,6 +788,20 @@ def journal_view_tick():
     """#2760: the Factory journal view (events + next-24-hours forecast) pushed to the console as project `journal` (a plain script, no model, local files only)."""
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
+
+def _gov_catchup():
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    if not rc: refresh_governor([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # gov_stale is true after a pc_down
+
+def pc_down_tick():
+    """#3564: heartbeat stamp + one pc_down event after an off gap, ONE note to the orchestrator, then ONE catch-up pass at once: governor, console sync, stuck check."""
+    gap = PD.check()
+    if not gap: return
+    log("pc_down: " + PD.line(*gap))
+    tell(PD.note(gap))
+    for name, fn in (("governor", _gov_catchup), ("console_state", console_state_tick), ("stuck", lambda: stuck_tick(windows() or []))):
+        try: fn()
+        except Exception as e: log(f"pc_down catch-up {name} failed: {e!r}")
 
 def journal_merges_tick():
     """#2895: every merge GitHub made becomes an event of the factory journal (one cached read of the merged PRs every 10 min, local write only); the first run also backfills."""
@@ -1448,6 +1464,7 @@ def tick():
     _pr_snap_reset()    # #3153: the loop's one open-PR snapshot starts empty
     with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
+        step("pc_down_tick", pc_down_tick)    # #3564: heartbeat + PC-off detection first, so every later step sees the gap: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
@@ -1620,7 +1637,7 @@ def run_mtime(n):
     try: return max([d.stat().st_mtime] + [f.stat().st_mtime for f in d.iterdir()])
     except OSError: return None
 
-def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None):
+def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
     """Pure (#248): -> (alarms [(n, text)], stuck_lanes [n]). First alarm when .runs/<n> is unchanged for stuck_hours; if it is STILL
     unchanged STUCK_AGAIN_MIN later: reported again once, and counted as a stuck lane (until it moves or the window is gone).
     #521: held = issue numbers still labelled in-progress (None = unknown): a run whose issue lost it was requeued -> dropped."""
@@ -1628,16 +1645,17 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None):
     if held is not None: live &= set(held)
     for n in [n for n in st if n not in live]: st.pop(n)
     alarms = []
+    age = lambda t: PD.up_age(t, now, gaps)      # #3564: the PC-off hours do not count
     for n in sorted(live):
         mt = mtimes.get(n)
-        if mt is None or now - mt < stuck_hours * 3600: st.pop(n, None); continue
+        if mt is None or age(mt) < stuck_hours * 3600: st.pop(n, None); continue
         s = st.get(n)
         if not s or s["m"] != mt:
             st[n] = {"m": mt, "at": now, "again": False}
-            alarms.append((n, f"run-{n} has not changed for {(now - mt) / 3600:.1f} h (stuck_hours {stuck_hours:g})"))
-        elif not s["again"] and now - s["at"] >= STUCK_AGAIN_MIN * 60:
+            alarms.append((n, f"run-{n} has not changed for {age(mt) / 3600:.1f} h (stuck_hours {stuck_hours:g})"))
+        elif not s["again"] and age(s["at"]) >= STUCK_AGAIN_MIN * 60:
             s["again"] = True
-            alarms.append((n, f"run-{n} is STILL stuck {int((now - s['at']) / 60)} min after the first alarm: counted as a stuck lane"))
+            alarms.append((n, f"run-{n} is STILL stuck {int(age(s['at']) / 60)} min after the first alarm: counted as a stuck lane"))
     return alarms, sorted(n for n, s in st.items() if s["again"])
 
 def in_progress_nums():
@@ -1650,7 +1668,7 @@ def stuck_tick(ts, now=None):
     now = now or time.time()
     nums = [int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^run-(\d+)$", t.get("name") or "")] if m]
     held = in_progress_nums() if nums else None
-    alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held)
+    alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held, gaps=PD.load())
     for n, text in alarms: log("#248 " + text)
     for n, t in alarms: alarm("STUCK", f"run-{n}", f"STUCK RUN (watchdog #248): {t}")
     try: (R.RUNS / "stuck_lanes.json").write_text(json.dumps(lanes), encoding="utf-8")

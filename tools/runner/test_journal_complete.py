@@ -115,9 +115,9 @@ import dot_request as DR
 R_ = DR.R; old_runs = R_.RUNS; R_.RUNS = r6
 try:
     posted = []
-    ok = DR.request("merge-abc1", "A", "merge PR 5 now? recommendation: yes", ref="abc1", post=lambda w, t: posted.append(w), queue=lambda i: None, seen={}, names=[], kind="keep_question")
-    bad = DR.request("x", "A", "text", post=lambda w, t: None, queue=lambda i: None, seen={}, names=[])
-    blocked = DR.request("merge-abc2", "A", "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 here", post=lambda w, t: None, queue=lambda i: None, seen={}, names=[], log=lambda m: None)
+    ok = DR.request("merge-abc1", "A", "merge PR 5 now? recommendation: yes", ref="abc1", post=lambda w, t, **k: posted.append(w), queue=lambda i: None, seen={}, names=[], kind="keep_question")
+    bad = DR.request("x", "A", "text", post=lambda w, t, **k: None, queue=lambda i: None, seen={}, names=[])
+    blocked = DR.request("merge-abc2", "A", "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 here", post=lambda w, t, **k: None, queue=lambda i: None, seen={}, names=[], log=lambda m: None)
 finally: R_.RUNS = old_runs
 dr = evs(r6, event="dot_request")
 check([e["detail"]["result"] for e in dr] == [ok, bad, blocked] == ["ok", "refused", "blocked"], "Dot requests: ok, refused and blocked are all recorded: %r" % dr)

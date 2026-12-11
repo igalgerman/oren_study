@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import parked as PK
+import pc_down as PD
 
 STUCK_H, REPUSH_H, AUTO_H, EVERY_S = 6, 4, 24, 600
 STATE = R.RUNS / "stuck.json"
@@ -33,7 +34,7 @@ def stuck(issues, prs, qs, now, hours=STUCK_H):
     """-> [(n, hours without an update, missing label)] for leftovers older than `hours`."""
     out = []
     for i in leftovers(issues, prs, qs, now):
-        h = int((now - (PK.epoch(i.get("updatedAt")) or now)) // 3600)
+        h = int(PD.up_age(PK.epoch(i.get("updatedAt")) or now, now, PD.load()) // 3600)      # #3564: PC-off hours do not count
         if h >= hours: out.append((i["number"], h, missing(i)))
     return out
 
@@ -56,7 +57,7 @@ def recommended(text):
     m = REC_RE.search(text or "")
     return m[1].strip() if m and m[1].strip() else None
 
-def _age_h(q, now): return int((now - (PK.epoch(q.get("at")) or now)) // 3600)
+def _age_h(q, now): return int(PD.up_age(PK.epoch(q.get("at")) or now, now, PD.load()) // 3600)      # #3564: an owner card is not older for the PC-off hours
 
 def autoable(q): return skip_safe(q.get("text")) and recommended(q.get("text")) is not None
 
