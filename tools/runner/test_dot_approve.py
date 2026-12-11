@@ -60,7 +60,8 @@ assert not [p for p in out.posted if p[0] == ICH], "no card for a thumbs-up any 
 br.handle(msg('ROY APPROVE q-hard "force push ok"')); br.handle(msg('ROY CONFIRM q-hard yes "yes me"', ts="9.2"))
 assert not counted(out), "B: words that are not a plain yes never count, and ROY CONFIRM is no second step"
 br.handle(msg('ROY APPROVE q-hard "yes"', user=OTHER, ts="9.3")); assert not counted(out), "another sender does not count"
-br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.4")); assert len(counted(out)) == 1, "B: the plain dot yes counts on its own"
+br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.4")); assert not counted(out), "B: the plain dot yes alone never counts (Roy review of #3553)"
+assert br.approvals.owner_tap("q-hard", "console", "yes") and len(counted(out)) == 1, "B: counts with the owner's own console yes"
 br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.5")); assert len(counted(out)) == 1, "one use"
 
 # ---- #1961 a dot request with text: the same text to Slack (dot channel); one request per key and per PR head; ACK opens nothing ----
@@ -268,7 +269,8 @@ for hk in ("secret", "key", "login", "money", "delete", "permission", "settings"
     br, out, H = mkc(); assert br.approvals.expect(f"q-hard-{hk}-B", "B", text="t", action="do it now", kind=hk), hk
     assert code_of(out) is None and not owner_posts(out), f"{hk}: class B gets no code"
     br.handle(line("ABCDEFGH", "yes, do it now")); assert not counted(out), f"{hk}: no code relay approves it"
-    br.handle(msg(f'ROY APPROVE q-hard-{hk}-B "yes"', ts="9.7")); assert len(counted(out)) == 1, f"{hk}: the plain dot yes counts"
+    br.handle(msg(f'ROY APPROVE q-hard-{hk}-B "yes"', ts="9.7")); assert not counted(out), f"{hk}: the plain dot yes alone never counts"
+    assert br.approvals.owner_tap(f"q-hard-{hk}-B", "console", "yes") and len(counted(out)) == 1, f"{hk}: counts with his console yes"
 br, out, H = mkc(); assert not br.approvals.expect("q-unk-1", "A", action="x y", kind="nonsense") and "script or the console" not in out.posted[-1][1] and refused(H, "unknown kind"), "an unknown kind is refused too"
 # the bridge itself never opens a gate or writes an owner_q record
 src2 = (HERE / "dot_approve.py").read_text(encoding="utf-8"); assert "import owner_q" not in src2 and "record_answer" not in src2 and "chat_answer_body" not in src2, "the route only tells the inspector"
