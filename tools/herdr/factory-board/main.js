@@ -6,16 +6,13 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual, isCached } from "./board.js";
+import { layout, visual } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
 const ICONS = "mods/workspace-chrome/";
 const PANEL_W = 320, PAD = 14;
-// #3591: herdr stops a render script that runs too long ("interrupted"). The ~100 hover texts are the biggest part, so a pass computes a NEW hover only while it is inside TIP_MS
-// (but at least TIP_MIN of them, so every pass makes progress); the rest is drawn without its hover and a new pass (cx.notify) finishes it from the cache. Visible text is never skipped.
-const TIP_MS = 40, TIP_MIN = 12, WARM_MS = 30;
 
 // Style calls: ['method', ...args]. A method the API does not have is skipped (the panel is plainer, never blank).
 const S = (el, ...calls) => { for (const [m, ...a] of calls) if (el && typeof el[m] === "function") el = el[m](...a); return el; };
@@ -59,26 +56,9 @@ export default class FactoryBoard extends View {
   }
   refresh(cx) {
     cx.spawn(async (cx) => {
-      let b = null;
-      try { b = JSON.parse(await H.readTextFile(BOARD)); } catch { b = null; }
-      // #3591: herdr stops a script that runs ~100 ms without giving control back ("interrupted"), render() included. So everything heavy happens HERE, in slices with an await between:
-      // the layout of the new board and the display text (visual()) of every string in it. render() then only builds elements from the finished layout and finds every text in the cache.
-      try { const L = b ? layout(b, Date.now() / 1000, { ...this.ui, tile: this.tile }) : null; await this.warm(L); this.cache = L ? { board: b, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, L } : null; } catch { this.cache = null; }
-      this.board = b; this.lite = false;
+      try { this.board = JSON.parse(await H.readTextFile(BOARD)); } catch { this.board = null; }
       cx.notify();
     });
-  }
-  async warm(L) {   // slices of at most WARM_MS, an await between them
-    const strs = [], walk = (o) => { if (typeof o === "string") strs.push(o); else if (o && typeof o === "object") for (const k in o) walk(o[k]); };
-    walk(L);
-    for (let i = 0; i < strs.length;) { const c0 = Date.now(); while (i < strs.length && Date.now() - c0 < WARM_MS) visual(strs[i++]); await Promise.resolve(); }
-  }
-  layoutNow() {   // the layout built by refresh() while nothing it depends on changed; else (a click) built here, its texts are mostly cached already
-    const c = this.cache;
-    if (c && c.board === this.board && c.open === this.ui.open && c.hidden === this.ui.hidden && c.tile === this.tile) return c.L;
-    const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile });
-    this.cache = { board: this.board, open: this.ui.open, hidden: this.ui.hidden, tile: this.tile, L };
-    return L;
   }
   save() {
     try { if (typeof H.setShared === "function") H.setShared(UI_KEY, { open: this.ui.open, hidden: this.ui.hidden }); } catch { /* kept in memory */ }
@@ -91,17 +71,9 @@ export default class FactoryBoard extends View {
   render() {
     const t = H.theme(), C = colors(t);
     const col = (tone) => C[tone] || t.foreground;
-    // #3591: a render that never finished (the host stopped it) leaves `rendering` set: then the panel draws the light version (no hovers, folds closed) until the next board read
-    if (this.rendering) this.lite = true;
-    this.rendering = true;
-    const L = this.layoutNow();
+    const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile });
 
-    const t0 = Date.now(); let fresh = 0, later = false;
-    const tip = (el, s) => {   // the hover text: the why and the age
-      if (!s || this.lite) return el;
-      if (!isCached(s) && ++fresh > TIP_MIN && Date.now() - t0 > TIP_MS) { later = true; return el; }
-      return S(el, ["tooltip", visual(s)]);
-    };
+    const tip = (el, s) => (s ? S(el, ["tooltip", visual(s)]) : el);   // the hover text: the why and the age
     const text = (s, tone = "plain", o = {}) => S(div(), ["text_color", col(tone)], ["text_size", o.size || 13.5], ...(o.bold ? BOLD : []), ...(o.cut ? [["truncate"]] : []), ["text_right"], ["child", visual(s)]);
     const pill = (p) => {
       const c = col(p.tone), solid = ["need", "run", "done", "stuck"].includes(p.tone);
@@ -135,14 +107,13 @@ export default class FactoryBoard extends View {
 
     // 1. six tiles in 3 x 2: icon, big number, label; a click opens the tile's list in place
     const tileEl = (x) => {
-      const inner = S(vflex(), ["flex_1"], ["min_w", 0], ["min_h", 84], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
+      const inner = S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
         ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", text(x.sub, "mute", { size: 11.5 })]);
       return tip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openTile(x.key)) : inner, x.hover);   // done and week have no list: only the hover
     };
-    // #3591: always 3 + 3 (two rows, each tile takes a third of the width), never 5 + 1 when the dock is wider than 320 px
-    const tiles = L.tiles.length ? S(vflex(), ["w_full"], ["gap", 8], ["children", [L.tiles.slice(0, 3), L.tiles.slice(3)].filter((r) => r.length).map((r) => S(hrow(), ["w_full"], ["gap", 8], ["children", r.map(tileEl)]))]) : null;
+    const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
     const row = (r) => tip(linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : [])), r.url), r.hover);
@@ -151,8 +122,7 @@ export default class FactoryBoard extends View {
     // 2. the strip: blue = busy, grey = no data, red = no worker while work could start
     const CELL = { busy: "run", none: "dim", zero: "stuck", idle: "quiet" };
     const stripEl = L.strip ? card(L.strip.title, L.strip.hover, L.strip.points.length ? linked(S(hrow(), ["w_full"], ["gap", 0], ["h", 16], ["items_end"],
-      ["children", L.strip.runs.map((p) => tip(S(div(), ["w", 3 * p.n], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 }),
-      L.strip.points.length && L.strip.legend ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.strip.legend.map((x) => text(x.text, x.tone, { size: 12 }))]) : null) : null;   // #3591: the legend
+      ["children", L.strip.points.map((p) => tip(S(div(), ["w", 3], ["h", p.kind === "idle" ? 4 : 14], ["bg", p.kind === "idle" ? t.hover : col(CELL[p.kind])]), p.hover))]), L.strip.url) : text(L.strip.note.text, L.strip.note.tone, { size: 12.5 })) : null;
 
     // 3. Needs you, 4. Working now
     const needsEl = L.needs ? card(L.needs.title, L.needs.hover, ...L.needs.rows.map(row), L.needs.more ? text(L.needs.more, "mute", { size: 12.5 }) : null, L.needs.note ? text(L.needs.note.text, L.needs.note.tone, { size: 13 }) : null,
@@ -191,10 +161,8 @@ export default class FactoryBoard extends View {
     const footer = L.footer ? S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", svgIcon("clock", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]) : null;
     const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, healthEl].filter(Boolean);
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 12], ...blocks.map((k) => ["child", k]),
-      ...(L.folds.length && !this.lite ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
+      ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
-    this.rendering = false;
-    if (later) this.cx.spawn(async (cx) => { cx.notify(); });   // the hovers still missing are drawn by the next pass
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
   }
 }

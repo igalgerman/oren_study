@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S, visual, visualStats, ageHe } from './board.js'
+import { layout, STALE_S, visual, ageHe } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -74,7 +74,7 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
   const missing = []
   const need = (where, x) => { if (!x || typeof x.hover !== 'string' || !x.hover.trim()) missing.push(where) }
   const cover = (name, l) => {
-    l.tiles.forEach(x => need(`${name} tile ${x.key}`, x)); need(`${name} strip`, l.strip); l.strip.runs.forEach((p, i) => need(`${name} strip run ${i}`, p))
+    l.tiles.forEach(x => need(`${name} tile ${x.key}`, x)); need(`${name} strip`, l.strip); l.strip.points.forEach((p, i) => need(`${name} strip point ${i}`, p))
     need(`${name} needs`, l.needs); l.needs.rows.forEach((r, i) => { need(`${name} needs row ${i}`, r); need(`${name} needs pill ${i}`, r.pill) })
     need(`${name} working`, l.working); l.working.rows.forEach((r, i) => { need(`${name} working row ${i}`, r); need(`${name} working pill ${i}`, r.pill) })
     need(`${name} bar`, l.bar); l.bar.parts.forEach(p => need(`${name} bar part ${p.key}`, p))
@@ -89,8 +89,7 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
 t('3404: the strip: busy, no data, zero workers while work could start, idle; a click leads to the console topic link', () => {
   const s = L().strip
   assert.equal(s.points.length, 96); const kinds = new Set(s.points.map(p => p.kind)); assert.deepEqual([...kinds].sort(), ['busy', 'none', 'zero'])
-  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); const zr = s.runs.find(r => r.kind === 'zero'); assert.ok(zr.hover.includes('4 משימות מוכנות') && zr.hover.includes('גיל הנתון') && zr.hover.includes('–') && zr.n === 10, zr.hover)
-  assert.equal(s.runs.reduce((a, r) => a + r.n, 0), 96, 'the runs cover every quarter'); assert.ok(s.runs.length < 20 && s.runs.every(r => r.n > 0), 'neighbouring quarters of one state are one run (#3591)')   // #3591: one block and one hover per run, not 96
+  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); assert.ok(s.points[65].hover.includes('4 משימות מוכנות') && s.points[65].hover.includes('גיל הנתון'))
   assert.equal(s.url, 'https://github.com/o/r/console')
   assert.equal(L({ ...full, history: full.history.map(p => ({ ...p, running: 0, can_start: 0, unknown: 0 })) }).strip.points[0].kind, 'idle')
   assert.equal(L({ ...full, topics: [] }).strip.url, null, 'no link when the console address is not known')
@@ -154,7 +153,7 @@ t('3404: all visible text is Hebrew: no Latin letter in the header, titles, tile
     const l = L(b)
     check('header', l.header.title); check('header', l.header.fresh); l.sections.forEach(s => check('menu', s.title))
     l.tiles.forEach(x => ['label', 'value', 'sub', 'hover'].forEach(k => check(`${name} tile ${x.key} ${k}`, x[k])))
-    check('strip', l.strip.title); check('strip', l.strip.hover); l.strip.runs.forEach(p => check('strip run', p.hover))
+    check('strip', l.strip.title); check('strip', l.strip.hover); l.strip.points.forEach(p => check('strip point', p.hover))
     check('needs', l.needs.title); check('needs', l.needs.hover); check('needs', l.needs.more); check('needs', l.needs.note && l.needs.note.text); l.needs.rows.forEach(r => { check('needs pill', r.pill.text); check('needs hover', r.hover) })
     check('working', l.working.title); check('working', l.working.why && l.working.why.text); l.working.rows.forEach(r => { check('working pill', r.pill.text.replace(/\d+/g, '')); check('working hover', r.hover) })
     check('bar', l.bar.title); l.bar.legend.forEach(x => check('legend', x.text)); l.bar.parts.forEach(p => check('part', p.hover))
@@ -177,7 +176,7 @@ t('3404: all visible text is Hebrew also in the open fold bodies (credit and top
 t('3404 review: the question row age is the GitHub read time, not its wait; the can-start rows, the alarm line and the strip cells say their age', () => {
   const r = L().needs.rows[0].hover; assert.ok(r.includes('מחכה 40 דקות') && r.includes('גיל הנתון: לפני 2 דקות') && !r.includes('גיל הנתון: לפני 40'), r)
   const l = L(full, { tile: 'start' }); assert.ok(l.list.rows.every(x => x.hover.includes('גיל הנתון: לפני 2 דקות')), 'can-start rows'); assert.ok(l.list.rows[0].pill.hover.includes('גיל הנתון'))
-  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.runs.every(p => p.hover.includes('גיל הנתון')))
+  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.points.every(p => p.hover.includes('גיל הנתון')))
 })
 t('3404 review: Working now counts only the rows that stay (finished work leaves the N too)', () => {
   const b = { ...full, counts: { working: 3, allowed: 3, can_start: 7 }, running: [...full.running, { n: 103, title: 'Done one', url: '', state: 'running', pr: null, since: null }], done: [103] }
@@ -300,13 +299,12 @@ await (async () => {
     for (const gone of ['סוכנים', 'שימוש', 'היום', 'Pull requests', 'Board history', '‹', '›']) assert.ok(!s.split(' | ').some(x => x === gone), `removed: ${gone}`)
   })
   await run('3404 main.js: every tile, row, pill and bar part carries its hover text (tooltip) with the age', async () => {
-    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.runs.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
+    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.points.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
       l.bar.hover, ...l.bar.parts.map(p => p.hover), l.health.hover, ...l.health.rows.flatMap(r => [r.hover, r.pill.hover]), l.health.alarm.hover]
     const { v } = await mount(); const board = JSON.parse(globalThis.__boardText)
-    for (let i = 0, k = -1; i < 30 && k !== calls(v.render(), 'tooltip').length; i++) k = calls(v.render(), 'tooltip').length   // #3591: a slow first pass may leave the NEW hovers to the next pass
-    const l0 = v.layoutNow(), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = l0   // #3591: the view draws the layout its refresh built (its ages are those of that moment)
+    const l0 = layout(board, Date.now() / 1000), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = layout(board, Date.now() / 1000)   // the clock may tick between the two
     const h0 = hovers(l0), h1 = hovers(l1)
-    assert.ok(h0.length >= 6 + 3 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
+    assert.ok(h0.length >= 6 + 96 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
     const missing = h0.filter((h, i) => !drawn.has(visual(h)) && !drawn.has(visual(h1[i])))
     assert.deepEqual(missing, [], 'hover texts that the view does not attach')
   })
@@ -337,10 +335,9 @@ await (async () => {
     for (const x of [l.header.title, l.tiles[0].label, l.needs.title]) { assert.ok(drawn.includes(visual(x)), 'drawn in display order: ' + x); assert.notEqual(visual(x), x); assert.ok(!drawn.includes(x), 'not in logical order: ' + x) }
     const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
     assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(l.header.title)], 'title on the right (last)')
-    const tilesBox = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 2 && e.kids.every(r => (r.kids || []).length === 3 && r.calls.some(c => c[0] === 'flex_row_reverse')) ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
-    const tileKids = tilesBox.kids.flatMap(r => r.kids)   // #3591: 3 + 3, never 5 + 1
-    assert.deepEqual(tileKids.map(k => texts(k)[1]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesBox.kids.every(r => r.calls.some(c => c[0] === 'flex_row_reverse')), 'first tile on the right'); assert.ok(!calls(tilesBox, 'flex_wrap').length, 'no wrapping')
-    assert.deepEqual(tileKids.map(k => k._id).filter(Boolean), l.tiles.filter(x => x.opens).map(x => 'tile-' + x.key))
+    const tilesRow = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    assert.deepEqual(tilesRow.kids.map(k => texts(k)[1]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse'), 'first tile on the right')
+    assert.deepEqual(tilesRow.kids.map(k => k._id).filter(Boolean), l.tiles.filter(x => x.opens).map(x => 'tile-' + x.key))
     const rowOf = (needle) => (function f(e) { return e && typeof e === 'object' ? (e.calls.some(c => c[0] === 'flex_row_reverse') && texts(e).includes(visual(needle)) && e.kids.length >= 2 ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
     assert.ok(rowOf('Calm the board (#101)') && rowOf('בדיקות הענף הראשי'), 'rows run right to left')
     assert.ok(texts(rowOf('בדיקות הענף הראשי').kids[0]).includes(visual('נכשל')), 'a health row starts (right) with its word')
@@ -549,81 +546,5 @@ await (async () => {
   assert.equal(visual('a / - b'), 'a / - b')
   assert.equal(visual('נתיב v1 - - v2 פועל'), 'לעופ v1 - - v2 ביתנ')
   n++; console.log('ok 3561 very long text: visual() is cut and linear; render still draws every block')
-})()
-// #3588: the panel still ended 'interrupted' (host time budget) after #3561: render draws every text through visual() again on every pass. Fix: visual() is cached per text, so a repeat render does no word work.
-await (async () => {
-  const words = ['שלום', '/', 'abc', ',', '12', '->', 'עולם', 'כ-$19', 'בדיקה.', 'GitHub']
-  const card = (i) => Array.from({ length: 60 }, (_, j) => words[(i + j) % words.length]).join(' ')
-  const a = card(1), c0 = visualStats.computed
-  const first = visual(a); assert.equal(visualStats.computed, c0 + 1, 'first call computes'); assert.equal(visual(a), first); assert.equal(visualStats.computed, c0 + 1, 'same text again: from the cache, no word work')
-  assert.equal(visual('a / - b'), 'a / - b'); assert.equal(visual(null), ''); assert.equal(visual(undefined), '')
-  for (let i = 0; i < 5000; i++) visual(card(i))   // the cache is bounded: it never grows without limit and stays correct after a reset
-  assert.ok(visualStats.size <= 2000, 'cache is bounded: ' + visualStats.size); assert.equal(visual(a), first, 'same answer after the cache was reset')
-  // the real long cards: the mounted panel renders twice; the second render computes nothing new and both fit well inside the budget
-  const board = fresh(); let i = 0
-  for (const k of Object.keys(board)) if (Array.isArray(board[k])) for (const r of board[k]) if (r && typeof r === 'object') for (const f of ['title', 'name', 'why', 'hover']) if (typeof r[f] === 'string') r[f] = card(i++)
-  const { v } = await mount({ board: JSON.stringify(board) })
-  const t0 = performance.now(); v.render(); const r1 = performance.now() - t0
-  const c1 = visualStats.computed, t1 = performance.now(); v.render(); const r2 = performance.now() - t1
-  assert.equal(visualStats.computed, c1, 'second render: no visual() work at all'); assert.ok(r1 < 300 && r2 < 300, `render within budget: ${r1.toFixed(1)} / ${r2.toFixed(1)} ms`)
-  n++; console.log(`ok 3588 visual() cached per text: repeat render does no word work (${r1.toFixed(1)} ms first, ${r2.toFixed(1)} ms second)`)
-})()
-// #3591: the host still stopped the render ('interrupted') after the whole-text cache of #3588: the FIRST pass after a start or a data change computes ~100 hover texts (the strip), each word with several regexes.
-// Fix: a word cache (a word is classified once), no regex per letter in flipH, and a per-pass limit on NEW hover texts (the rest is drawn by the next pass from the cache). Proved on the real board.json of this PC when it exists.
-await (async () => {
-  // 1. the faster visual() gives the very same text as the plain reference (the #3561 algorithm, kept here word by word)
-  const ref = (text) => {
-    let t = String(text == null ? '' : text); if (t.length > 400) t = t.slice(0, 399) + '…'
-    const items = [], hebrew = /[\u0590-\u05FF]/.test(t)
-    for (const w of t.split(/\s+/).filter(Boolean)) {
-      if (!/[\u0590-\u05FF]/.test(w)) { const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w); if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue } items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
-      let at = 0, first = true; const put = (x, k) => { if (x) { items.push({ t: x, k, glue: !first }); first = false } }
-      for (const m of w.matchAll(/[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
-      put(w.slice(at), 'H')
-    }
-    items.forEach((it, i) => { if (it.k === 'N') { let j = i + 1; while (j < items.length && items[j].k === 'N') j++; const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && items[j] && items[j].k === 'L' ? 'L' : 'H' } })
-    const runs = []; for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
-    const flip = (x) => { const cl = []; for (const c of Array.from(x)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) } return cl.reverse().join('') }
-    let out = ''; for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flip(r.t) : r.t) }
-    return out
-  }
-  const pool = ['שלום', '/', 'abc', ',', '12', '->', 'עולם', 'כ-$19', 'בדיקה.', 'GitHub', 'שָׁלוֹם', '(x)', 'a,', 'ב-29.1,', '12%', '--', '↗', '\n', '#123', 'v1']
-  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
-  let bad = 0; for (let i = 0; i < 3000; i++) { const x = Array.from({ length: 1 + Math.floor(rnd() * 14) }, () => pool[Math.floor(rnd() * pool.length)]).join(rnd() < .85 ? ' ' : ''); if (visual(x) !== ref(x) || visual(x) !== ref(x)) bad++ }
-  assert.equal(bad, 0, 'visual() equals the reference on 3000 mixed texts')
-
-  // 2. the real board of this PC (else the full fixture): a COLD first render (a fresh module copy = empty caches) and a second one
-  const realFile = new URL('../../runner/.runs/panel/board.json', import.meta.url)
-  const isReal = existsSync(realFile), text = isReal ? readFileSync(realFile, 'utf8') : JSON.stringify(fresh())
-  const { v, cx } = await mount({ board: text })
-  const t0 = performance.now(); const r1 = v.render(); const m1 = performance.now() - t0
-  const tips1 = calls(r1, 'tooltip').length
-  let t1 = performance.now(); let tipsN = tips1, passes = 1
-  for (; passes < 20; passes++) { const before = cx.n; const r = v.render(); tipsN = calls(r, 'tooltip').length; if (tipsN === calls(v.render(), 'tooltip').length) break }
-  const t2 = performance.now(); const r3 = v.render(); const m3 = performance.now() - t2
-  assert.ok(tips1 > 20, 'the first pass draws hover texts: ' + tips1); assert.ok(calls(r3, 'tooltip').length >= tips1)
-  // the time budget of the host is not published; the whole first pass must be far inside one second and the warm pass a few ms
-  assert.ok(m1 < 400, `cold render on ${isReal ? 'the real board' : 'the fixture'}: ${m1.toFixed(1)} ms`); assert.ok(m3 < 150, `warm render: ${m3.toFixed(1)} ms`)
-
-  // 3. the per-pass limit: a board with NEW hover texts that refresh() did not warm (the cache was lost): with a slow clock a pass draws at least TIP_MIN new hovers and asks for another pass; the passes converge to the same drawing as with a fast clock
-  const changed = () => { const b = JSON.parse(text); (b.history || []).forEach((p, i) => { p.at_local = `${i}:07` }); return b }
-  const fast = await mount({ board: text }); fast.v.board = changed(); fast.v.cache = null
-  let full = -1; for (let i = 0; i < 60; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }
-  const slow = await mount({ board: text }); slow.v.board = changed(); slow.v.cache = null; const realNow = Date.now; let clock = realNow()
-  Date.now = () => (clock += 40)   // every call costs 40 ms: the budget is gone after the minimum
-  try {
-    let spawned = 0; const spawn = slow.cx.spawn; slow.cx.spawn = (f) => { spawned++; return spawn(f) }
-    const first = calls(slow.v.render(), 'tooltip').length
-    assert.ok(first >= 12 && first < full, `slow pass: some hovers (${first} of ${full}), not all`); assert.ok(spawned > 0, 'a slow pass asks for another pass')
-    let last = first, p = 1; for (; p < 80; p++) { const k = calls(slow.v.render(), 'tooltip').length; if (k === last) break; last = k }
-    assert.equal(last, full, `the passes converge to every hover (${p} passes)`)
-    assert.ok(texts(slow.v.render()).map(visual).join('|') === texts(fast.v.render()).map(visual).join('|'), 'visible text is never skipped')
-  } finally { Date.now = realNow }
-  // 4. a render that was stopped by the host (it never reached its end) makes the next one light: no hovers, no folds; the next board read makes it full again
-  const lite = await mount({ board: text }); const fullTips = calls(lite.v.render(), 'tooltip').length; lite.v.rendering = true
-  const lr = lite.v.render(); assert.equal(calls(lr, 'tooltip').length, 0, 'light render: no hovers'); assert.ok(lite.v.lite && fullTips > 0)
-  lite.timers[0][1](lite.cx); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 20))   // the 20 s timer reads the board again
-  assert.ok(!lite.v.lite && calls(lite.v.render(), 'tooltip').length === fullTips, 'the next board read makes the panel full again')
-  n++; console.log(`ok 3591 render on ${isReal ? 'the real board' : 'the fixture'}: cold ${m1.toFixed(1)} ms, warm ${m3.toFixed(1)} ms, ${full} hovers; slow-clock passes converge`)
 })()
 console.log(`${n} board tests passed`)
