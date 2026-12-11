@@ -281,6 +281,17 @@ try: started[0]()
 finally: RN.subprocess.run = real_sub
 assert time.time() - G.load()["ts"] < 5 and not W._GH_BUSY.is_set(), "the thread refreshed the cache through runner.run"
 print("ok watchdog ghcache_tick")
+# #3546: a long failure backoff (60 min) never holds the next try for more than GH_RETRY_MAX_S
+import backoff as _BO
+W._GH_BUSY.clear(); started.clear()
+_BO._save({"gh-cache": {"fails": 6, "next": time.time() + 3600}})
+G._save({**G.load(), "ts": time.time() - 5400})      # the cache is 90 min old
+W._GH_TRY["at"] = time.time() - 60
+assert W.ghcache_tick(start=started.append) is False and not started, "tried 1 min ago, backoff on: wait"
+W._GH_TRY["at"] = time.time() - 400
+assert W.ghcache_tick(start=started.append) is True and len(started) == 1, "backoff of 60 min, last try 6+ min ago: tries again"
+W._GH_BUSY.clear(); _BO._save({})
+print("ok #3546 gh cache retry cap")
 
 # ---------- review fix: CI from the cache counts as green for the watchdog (#225 nudge, merge-lock alarm) ----------
 def pr_node(n, st):
