@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
+import pc_down as PD
 
 EVERY_S = 600
 DUE_RE = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
@@ -80,7 +81,7 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None
         rc, out = gh("issue", "view", str(n), "--json", "comments")
         if rc: continue
         if reminded(due, json.loads(out or "{}").get("comments", [])): continue
-        import pc_down as PD; missed = PD.missed_due(due_of(i["body"])[1], PD.load())
+        missed = PD.missed_due(due_of(i["body"])[1], PD.load())
         if gh("issue", "comment", str(n), "--body", comment_text(due, missed))[0]: continue   # not posted: retried next pass, nobody told yet
         tell(f"DUE REACHED (#241): #{n} {i.get('title', '')} (Due: {due}){' - missed during PC off' if missed else ''}. Do what it says now.")
         log(f"due: #{n} reminded ({due})")

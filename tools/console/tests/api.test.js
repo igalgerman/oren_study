@@ -377,6 +377,9 @@ const path = require('path');
       ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
       ok('journal api #2782: bad item shapes are refused (a body, a long title, an unknown state) and extra item fields are dropped', (await jb(x => { x.items.list[0].t = 'x'.repeat(81); })) === 400 && (await jb(x => { x.items.list[0].st = 'weird'; })) === 400 && (await jb(x => { x.items.list[0].f = 'fresh'; })) === 400 && (await jb(x => { x.items.list[0].lb = ['a', 'b', 'c', 'd', 'e', 'f']; })) === 400 && (await jb(x => { x.items.list[0].body = 'SECRET BODY'; })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('SECRET BODY') && (await jb(x => { delete x.items; })) === 200);
       ok('journal api: store.routine_from is kept (a number or null), a string is refused', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === 1799990000 && (await jb(x => { x.store.routine_from = 'a'; })) === 400);
+      ok('journal api #3564: pc_off is stored and served by the shared API; a bad range or label is refused', (await jb(x => { x.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; })) === 200
+        && (await jb(x => { x.pc_off = [{ from: 5, to: 1, label: 'PC off' }]; })) === 400 && (await jb(x => { x.pc_off = [{ from: 1, to: 5, label: 'asleep' }]; })) === 400
+        && (await jb(x => { x.pc_off = new Array(21).fill({ from: 1, to: 5, label: 'PC off' }); })) === 400);
       { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
         ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
           && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
@@ -410,6 +413,9 @@ const path = require('path');
         const rows = () => sq.prepare('SELECT * FROM journal_adds ORDER BY id').all();
         const jrow = JV(); jrow.incident = { state: 'ok', cid: 'inc-sos-1', kind: 'sos', owner: 'owner', source: 'sos', opened: 1799990000, resolved: 1799999000, resolution: 'owner answered', open_min: 16, repeats: 1 };
         await jp(jrow);
+        { const pj = JV(); pj.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; await jp(pj);
+          const got = await (await J('jr')).json(); ok('journal api #3564: GET /api/console/journal serves pc_off (the gap), [] when none was pushed', got.pc_off.length === 1 && got.pc_off[0].label === 'PC off' && got.pc_off[0].to === 1799914400);
+          await jp(JV()); ok('journal api #3564: no pc_off pushed = an empty list', (await (await J('jr')).json()).pc_off.length === 0); await jp(jrow); }
         // deny by default: no key configured, no key sent, a wrong key, another key: nothing is read and nothing is stored
         const noKeys = { ...senv };
         ok('journal api #2761: deny by default: no key set = 403 for read and add, whatever is sent', (await J('jr', 'GET', null, noKeys)).status === 403 && (await add({ text: 'hi', kind: 'note' }, 'ja', noKeys)).status === 403 && (await add({ text: 'hi', kind: 'note' }, '', noKeys)).status === 403 && rows().length === 0);

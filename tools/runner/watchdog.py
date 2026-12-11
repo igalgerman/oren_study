@@ -73,6 +73,7 @@ import merge_rules  # #2805: the one green-rollup rule
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
+import pc_down as PD   # #3564
 import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
@@ -223,7 +224,6 @@ def gov_stale(gv, now, startable=0):
     """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
     try:
         if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
-        import pc_down as PD
         if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
         return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
@@ -758,7 +758,6 @@ def _gov_catchup():
 
 def pc_down_tick():
     """#3564: heartbeat stamp + one pc_down event after an off gap, ONE note to the orchestrator, then ONE catch-up pass at once: governor, console sync, stuck check."""
-    import pc_down as PD; importlib.reload(PD)
     gap = PD.check()
     if not gap: return
     log("pc_down: " + PD.line(*gap))
@@ -1425,7 +1424,7 @@ def tick():
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
     with R.tick_mode(), _between_steps():
-        _beat_write("")   # #171
+        _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         step("pc_down_tick", pc_down_tick)    # #3564: heartbeat + PC-off detection first, so every later step sees the gap: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
@@ -1607,7 +1606,7 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
     if held is not None: live &= set(held)
     for n in [n for n in st if n not in live]: st.pop(n)
     alarms = []
-    import pc_down as PD; age = lambda t: PD.up_age(t, now, gaps)      # #3564: the PC-off hours do not count
+    age = lambda t: PD.up_age(t, now, gaps)      # #3564: the PC-off hours do not count
     for n in sorted(live):
         mt = mtimes.get(n)
         if mt is None or age(mt) < stuck_hours * 3600: st.pop(n, None); continue
@@ -1630,7 +1629,7 @@ def stuck_tick(ts, now=None):
     now = now or time.time()
     nums = [int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^run-(\d+)$", t.get("name") or "")] if m]
     held = in_progress_nums() if nums else None
-    alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held, gaps=__import__("pc_down").load())
+    alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held, gaps=PD.load())
     for n, text in alarms: log("#248 " + text)
     for n, t in alarms: alarm("STUCK", f"run-{n}", f"STUCK RUN (watchdog #248): {t}")
     try: (R.RUNS / "stuck_lanes.json").write_text(json.dumps(lanes), encoding="utf-8")

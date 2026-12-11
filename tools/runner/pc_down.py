@@ -5,7 +5,7 @@
   up_age(since, now, gaps)  an age that does not count the downtime (STUCK run, HEALTH silent, PR waits, owner-card age, console sync)
   up_hours(a, b, gaps)      hours the PC was up (the governor's pace counts only these; the hours left to the weekly reset stay wall-clock)
   missed_due(epoch, gaps)   a Due time that fell inside a gap ("missed during PC off")
-  timeline(samples, gaps)   console samples with the gap shown as one 'PC off' row, not empty samples
+  (the console gets the gaps as `pc_off` from journal_view and draws them as 'PC off')
 Pure functions take `gaps` = [(start, end)]; only load/check/beat touch files. No play data, no model, no network."""
 import json, os, time
 from pathlib import Path
@@ -54,12 +54,6 @@ def missed_due(epoch, gaps):
     return any(s <= epoch <= e for s, e in gaps or [])
 
 def last_end(gaps): return max((e for _, e in gaps or []), default=0.0)
-
-def timeline(samples, gaps):
-    """samples = [{"at":..,...}]; a sample inside a gap is dropped and each gap becomes ONE row {"at": start, "off": True, "to": end, "label": 'PC off'}."""
-    rows = [s for s in samples or [] if not any(a <= s.get("at", 0) <= b for a, b in gaps or [])]
-    rows += [{"at": a, "off": True, "to": b, "label": "PC off"} for a, b in gaps or [] if samples and a <= max(s.get("at", 0) for s in samples) and b >= min(s.get("at", 0) for s in samples)]
-    return sorted(rows, key=lambda r: r.get("at", 0))
 
 def beat(now=None, runs=None):
     try:

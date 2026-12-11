@@ -43,6 +43,7 @@ anything that looks like a prompt, credential or personal data, and a refused re
   python3 tools/runner/journal_events.py status | task <n>   (#3449: what the factory does now / what happened to task n; snapshot + journal only)
   python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
 import json, os, sys, time, uuid
+import pc_down as PD
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -468,7 +469,7 @@ def prs_lines(runs=None, now=None):
     if now - at > PRS_STALE_S: return [f"unknown since {_clock(at)} (the merge-gap tick saved nothing newer)"]
     rows = [r for r in d["rows"] if isinstance(r, dict)]
     if not rows: return [f"no approved PR is open (as of {_clock(at)})"]
-    return [f"PR #{r.get('pr')} | issue #{r.get('n')} | waits {_wait(now - (_num(r.get('since')) or now))} | {r.get('reason')} | acts: {r.get('who')}" for r in rows]
+    return [f"PR #{r.get('pr')} | issue #{r.get('n')} | waits {_wait(PD.up_age(_num(r.get('since')) or now, now, PD.load(runs)))} | {r.get('reason')} | acts: {r.get('who')}" for r in rows]
 
 # ---- #3449: `status` = what the factory is doing now, `task <n>` = what happened to one task. Both read ONLY the #3397 snapshot (.runs/board.json), the journal and
 # the merge-gap file: no GitHub call, no model, no own count (the numbers are the snapshot's).

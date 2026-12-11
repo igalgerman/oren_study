@@ -4,6 +4,7 @@ its pid), ONE new watchdog is started (recover.start_control, never `recover --o
 (orchestrator unreachable -> a comment on the owner questions issue). Nothing else is touched. Log: .runs/beatcheck.log
 Usage: python beatcheck.py [--install]"""
 import json, os, sys, time
+import pc_down as PD
 from pathlib import Path
 
 STALE_S = 300
@@ -40,7 +41,7 @@ def check(d):
     """d = callables (fakes in tests): beat() -> int|None, now(), state (dict, updated in place), terminals(), kill(addr), rm(addr),
     lock_pid() -> int|None, stop_pid(pid), start() -> rc, tell(text) -> rc, comment(text), log(msg)."""
     beat, now = d["beat"](), d["now"]()
-    import pc_down as PD; _g = PD.load()      # #3564: the PC-off hours are not silence: an age restarts at the end of the gap
+    _g = PD.load()      # #3564: the PC-off hours are not silence: an age restarts at the end of the gap
     _eff = lambda t: t if t is None else now - PD.up_age(t, now, _g)
     beat = _eff(beat)
     hst = d["state"].pop("health", {}) if d.get("health_beat") else {}

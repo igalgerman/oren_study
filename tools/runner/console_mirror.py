@@ -14,6 +14,7 @@ import testguard as TGD
 import owner_q as OQ
 import qwin as QW
 import scrub as SC
+import pc_down as PD
 
 EVERY_S = 600                                   # push at least this often even when nothing changed
 HTTP_S = 10
@@ -241,7 +242,7 @@ def alarm_if_stuck(st, failed, now):
     """#971: ONE alarm to the orchestrator after SYNC_ALARM_S without a good sync; a good sync re-arms it."""
     if not failed: st["ok_at"], st["alarmed"] = now, False; return
     st.setdefault("ok_at", now)
-    if now - st["ok_at"] >= SYNC_ALARM_S and not st.get("alarmed"):
+    if PD.up_age(st["ok_at"], now, PD.load()) >= SYNC_ALARM_S and not st.get("alarmed"):
         st["alarmed"] = True
         QW._hc("send", "orchestrator", f"console sync with D1 has failed for {SYNC_ALARM_S // 60}+ min (see the qwin log): "
                "owner questions are not on the chat card; check ~/.oren/console.json, the Pages secrets and the network", timeout=30)

@@ -42,16 +42,26 @@ assert P.missed_due(d_in, gaps) and not P.missed_due(now + H, gaps)
 assert "missed during PC off" in D.comment_text("2026-12-11 17:00", missed=True) and "missed" not in D.comment_text("x")
 assert D.reminded("2026-12-11 17:00", [{"body": D.comment_text("2026-12-11 17:00", missed=True)}])   # fires once
 
-# 5) the console timeline shows the gap as PC off
-samples = [{"at": now - 5 * H, "week": 1}, {"at": now - 3 * H, "week": None}, {"at": now - 1 * H, "week": None}, {"at": now + 60, "week": 2}]
-t = P.timeline(samples, gaps)
-assert [r.get("label") for r in t].count("PC off") == 1 and len(t) == 3 and t[1]["to"] == now, t
-
 # 6) fresh governor reading is not 'unknown' only because of the gap
 import pace
 st = {"level": "ahead", "at": now - 4 * H - 60}
 assert not pace.fresh(st, now, gaps=[]) and pace.fresh(st, now, gaps=gaps)
 assert "adjusted" in P.note(gap)
+
+# 8) the other timers do not count the gap (each with its own case; the gap is the 4 h before `now`)
+import mergegap as MG, stuck as ST, console_mirror as CM, journal_events as JE, time
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+MG.R.APPROVER_FIRST = lambda pr, labels, log=None: ""; MG.R.APPROVER_STUCK = lambda pr, sha, issues: ""
+pr = {"number": 1, "headRefName": "lane/1", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [],
+      "statusCheckRollup": [{"conclusion": "SUCCESS", "status": "COMPLETED"}], "commits": [{"committedDate": iso(now - 7200)}],
+      "comments": [{"body": "ok\nTEST: T0\nVERDICT: PASS", "createdAt": iso(now - 45 * 60), "author": {"login": "igalgerman"}}], "files": [{"path": "tools/x.py"}], "body": "Fixes #1", "updatedAt": iso(now - 45 * 60), "title": "t"}
+assert MG.stalled([pr], now) == [], "idle PR wait: a PR reviewed 45 min ago, 40 of them PC off, is not due (30 min rule)"
+assert ST._age_h({"at": iso(now - 5 * H)}, now) == 1, "owner card age: 5 h minus the 4 h gap"
+sent = []; CM.QW._hc = lambda *a, **k: sent.append(a)
+CM.alarm_if_stuck({"ok_at": now - 4 * H - 600}, True, now); assert sent == [], "console sync failed: 10 min of up time is not 30"
+CM.alarm_if_stuck({"ok_at": now - 6 * H}, True, now); assert len(sent) == 1, "2 h of up time still alarms"
+(runs / "mergegap_prs.json").write_text(json.dumps({"at": now - 60, "rows": [{"pr": 1, "n": 1, "since": now - 4.5 * H, "reason": "r", "who": "w"}]}))
+assert f"waits {JE._wait(1800)}" in JE.prs_lines(runs, now)[0], JE.prs_lines(runs, now)
 print("test_pc_down OK")
 
 # 7) the console journal view is fed the gap as "PC off"
