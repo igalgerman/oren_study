@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tools" / "runner"))
 GAME_DIRS = ("oren2",)                                   # the game folder ...
 EXCLUDE = ("oren2/docs", "oren2/node_modules", "oren2/tests/.tmp")   # ... without its docs/ and build leftovers
 GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/preview.yml",   # the three game workflows
+              ".github/workflows/canary-daily.yml",                    # #3363: the game canary the 24 h watch reads (cutover_watch game-canary); it skips its steps where there is no game tree
               ".github/actions/playwright/action.yml",                 # #1430: shared playwright step used by tests, deploy and game-only
               ".github/workflows/kidname.yml",                         # #1371: the name check (real name not in the game source); runs on GAME PRs and pushes
               "GLOSSARY.md", ".gitattributes",
