@@ -1844,6 +1844,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         off = lambda n: (off0(n) or fin0(n)) and n not in fx
     import lane_count; busy = lane_count.working(issues, None, CANARY_SLOT > 0)      # #910: a running canary in its own slot is no busy lane; #3062: the one lane definition
     rbusy = remote_count(busy, where, off)
+    slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
     hold = None
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
@@ -1851,14 +1852,14 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
         pool = [i for i in issues if i["number"] not in dropped]
-        picks = select(pool, local_lanes + remote_lanes, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
+        picks = select(pool, slots, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                        open_nums=pending_nums(issues))   # #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
         bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"]))}
         if not bad: out = picks; break
         dropped |= bad
     chosen = stop_filter(out, gv)
     chosen = budget_zero.filter_starts(chosen, gv, tester)      # #3501: a budget 0 holds new starts too, P0 and express included (they spend the same allowance); a tester wait, the canary and the owner's order go on
-    chosen = cap_hold(chosen, sum(1 for b in busy if not off(b)), local_lanes + remote_lanes, tester)      # #3422: tester-wait and fast-path starts take no slot, but a full cap still holds them (P0 / main-red excepted)
+    chosen = cap_hold(chosen, sum(1 for b in busy if not off(b)), slots, tester)      # #3422: tester-wait and fast-path starts take no slot, but a full cap still holds them (P0 / main-red excepted)
     free = [c for c in chosen if (tester and tester(c["number"])) or (CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     fl = max(0, FAST_LOCAL - sum(where(b) == "local" and not off(b) and fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
     rest = assign_where([c for c in chosen if c not in free], sum(where(b) != "remote" for b in busy), rbusy, local_lanes, remote_lanes, BREAK_GLASS, fl)
