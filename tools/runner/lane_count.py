@@ -229,6 +229,14 @@ def running(issues, runs, now, off_lane=None, canary_slot=False, heads=None):
     """#3136: THE running count (sorted issue numbers) for the lane line (tick) and the LANES STARVED alarm (watchdog.live_idle_full): one definition, one input."""
     return working(issues, off_lane, canary_slot, fix_rounds(runs, now, heads=heads), lambda n: finished(runs, n))
 
+def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
+    """#3422: THE one working count for every caller (runner start gate, startup.py state, watchdog alarms, lane line): running() with the runner's own lane rule
+    (off_lane, canary slot; read from runner.py when not given) and the open-PR heads of `prs` (None = unknown: the lock age decides). Never raises on a missing runner."""
+    if off_lane is None and canary_slot is None:
+        try: import runner as R; off_lane, canary_slot = R.off_lane, R.CANARY_SLOT > 0
+        except Exception: off_lane, canary_slot = None, False
+    return running(issues, runs, now, off_lane, bool(canary_slot), pr_heads(prs))
+
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, ready_split=None, paused=None, open_prs=None):
     """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
