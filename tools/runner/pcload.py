@@ -64,7 +64,7 @@ def owner(pid, procs, terms):
         if not p: break
         if claude is None and kind(p.get("name")) == "claude":
             m = re.search(r"--remote-control\s+(?:oren-)?(\S+)", p.get("cmd") or "")
-            claude = f"claude session {m[1]}" if m else f"claude session pid {pid}"
+            claude = f"claude session {re.sub(r'-\d{4}-\d{4}$', '', m[1])}" if m else f"claude session pid {pid}"
         pid = p.get("ppid")
     return claude or "unknown"
 

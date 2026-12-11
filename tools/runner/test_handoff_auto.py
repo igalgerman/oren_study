@@ -218,7 +218,7 @@ with tempfile.TemporaryDirectory() as t:
     # ---- --session-id in the argv, control_sessions.json written
     for r in RC.CONTROL:
         cw, argv = RC.control_argv(r, "/mc", "/pd", session_id="uuid-1")
-        assert argv[argv.index("--session-id") + 1] == "uuid-1" and "oren-" + r in argv and argv[-1].startswith(RC.HANDOFF_LINE.split("{")[0])
+        assert argv[argv.index("--session-id") + 1] == "uuid-1" and RC.RC_PREFIX + r in argv[argv.index("--remote-control") + 1] and argv[-1].startswith(RC.HANDOFF_LINE.split("{")[0])
     assert "--session-id" not in RC.control_argv("inbox", "/mc", "/pd")[1]
     RC.record_session(runs, "inbox", "uuid-1", "/mc", now=5)
     assert json.loads((runs / "control_sessions.json").read_text())["inbox"] == {"session": "uuid-1", "cwd": "/mc", "started": 5, "history": ["uuid-1"]}

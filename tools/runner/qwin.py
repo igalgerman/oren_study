@@ -197,7 +197,7 @@ def is_inspector(chain_pids, terminals, inspector_dir):
     if len(ins) != 1: return False
     t = ins[0]; a = recover._argv(t)
     if not a or not re.match(r"claude(\.exe|\.cmd)?$", re.split(r"[\\/]", a[0])[-1].lower()): return False
-    if not any(x == "--remote-control" and a[i + 1] == "oren-inspector" for i, x in enumerate(a[:-1])): return False
+    if not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
     if _norm(_term_cwd(t)) != _norm(inspector_dir): return False
     pid = _term_pid(t)
     return bool(pid) and pid in set(chain_pids or [])
