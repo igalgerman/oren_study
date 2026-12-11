@@ -122,5 +122,48 @@ const r4=await p.evaluate(()=>{const O=window.__oren4,bad=[];const NIK=/[\u05B0-
  const HT=new Set(window.HELP_TEXTS||[]);for(const t of Object.values(O.PVB||{}))if(!HT.has(t))bad.push('not in pregen list: '+t);
  if(!O.PVB)bad.push('no PVB texts');
  return {bad:[...new Set(bad)].slice(0,10)};});
+/* #3393 the big test (boss) of the current world can be tried early: one tap, a spoken line, passing opens the next world, failing changes nothing,
+   the friend offers it once per world after two clean levels in a row (refused = never again in that world), skipped levels stay playable. Synthetic saves only. */
+const r5=await p.evaluate(async()=>{const O=window.__oren4,Y=window.OREN,bad=[];window.__fast=true;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ const BIG='הַמִּבְחָן הַגָּדוֹל';const W=id=>O.WORLDS.find(w=>w.id===id);const boss=w=>w.levels.find(l=>l.type==='boss');
+ const reset=cur=>{O.save.s={};O.save.st={};O.save.story={};O.save.rq=[];for(const w of O.WORLDS){O.save.story[w.id+'-in']=1;O.save.story[w.id+'-out']=1;}
+   for(const w of O.WORLDS){if(w.id===cur)break;w.levels.forEach(l=>{O.save.s[l.id]=3;});}$('#ov').hidden=true;};
+ const $=s=>document.querySelector(s);const key=k=>$('#pad .key[data-k="'+k+'"]').click();
+ const preset=n=>Array.from({length:n},(_,i)=>({k:'bin',l:2+i,op:'+',r:3,res:5+i,miss:'res',ans:5+i}));
+ const type=async(v)=>{await sleep(60);String(v).split('').forEach(key);key('go');};
+ /* plays a level on 3 preset questions; wrong = how many wrong tries on the first question */
+ const play=async(lv,wrong)=>{O.playLevel(lv,preset(3));const p0=O.play;await sleep(80);for(let i=0;i<3;i++){const a=O.play.boxes[0].ans;if(i===0)for(let k=0;k<(wrong|0);k++){await type(a+7);await sleep(120);}await type(a);await sleep(150);}await sleep(250);return p0;};
+ const offer=()=>!!$('#ov:not([hidden]) .bossoffer');
+ const done=l=>Y.stars(l.id)>0;
+ /* 1 refuse: two clean levels -> offer; "not now" -> never again in this world */
+ reset('num');{const w=W('num'),L=w.levels;await play(L[0]);if(offer())bad.push('refuse: offer after ONE clean level');await play(L[1]);
+  if(!offer())bad.push('refuse: no offer after two clean levels in a row');else{const no=$('#ov .bossoffer [data-act="boss-no"]');if(!no)bad.push('refuse: no "not now" button');else no.click();await sleep(100);
+    if(offer())bad.push('refuse: offer still shown after "not now"');if(O.play&&O.play.lv&&O.play.lv.type==='boss')bad.push('refuse: boss started');}
+  await play(L[2]);await play(L[3]);if(offer())bad.push('refuse: offered again in the same world after a refusal');
+  if(done(boss(w)))bad.push('refuse: boss marked done');}
+ /* 2 accept: the offer starts the boss; once per world (a second pair of clean levels does not offer again) */
+ reset('add');{const w=W('add'),L=w.levels;await play(L[0]);await play(L[1]);if(!offer())bad.push('accept: no offer');else{$('#ov .bossoffer [data-act="boss-yes"]').click();await sleep(150);
+    if(!O.play||O.play.lv!==boss(w))bad.push('accept: boss did not start');else if(!Y.sayNow.includes(BIG))bad.push('accept: no big-test line: '+Y.sayNow);}}
+ /* 3 a mistake in between: clean, mistake, clean -> no offer */
+ reset('sub');{const w=W('sub'),L=w.levels;await play(L[0]);await play(L[1],1);await play(L[2]);if(offer())bad.push('mistake: offered after clean, mistake, clean');await play(L[3]);if(!offer())bad.push('mistake: no offer after two clean levels following the mistake');}
+ /* 4 pass: one tap on the boss at any time (levels skipped), the spoken line, passing frees the world and opens the next one; skipped levels stay playable */
+ reset('mul');{const w=W('mul'),L=w.levels,b=boss(w);L[0].id&&(O.save.s[L[0].id]=3);
+  if(!Y.unlocked(b))bad.push('pass: boss of the current world is not open');
+  const other=boss(W('div'));if(Y.unlocked(other))bad.push('pass: the boss of a LATER world is open');
+  O.showWorld(w);await sleep(150);const nd=$('#sWorld .pnode.boss');if(!nd||nd.classList.contains('fut'))bad.push('pass: boss node looks locked');else{nd.click();await sleep(250);
+    if(!O.play||O.play.lv!==b)bad.push('pass: one tap did not start the boss');else if(!Y.sayNow.includes(BIG))bad.push('pass: no big-test line: '+Y.sayNow);}
+  const skipped=L.find((l,i)=>i>0&&!done(l)&&l.type!=='boss');
+  await play(b);if(!done(b))bad.push('pass: boss not marked done');
+  const nx=O.WORLDS[O.WORLDS.indexOf(w)+1];if(O.entryWorld()!==nx)bad.push('pass: next world not opened ('+(O.entryWorld()||{}).id+')');
+  if(!skipped||!Y.unlocked(L.find(l=>!done(l)&&l.type!=='boss'))||done(skipped))bad.push('pass: skipped level is not playable');
+  const c=$('#ov:not([hidden]) .btnrow .bigbtn');if(c){c.click();await sleep(200);if(!$('#sWorld h1')||$('#sWorld h1').textContent.replace(/[֑-ׇ]/g,'')!==nx.name.replace(/[֑-ׇ]/g,''))bad.push('pass: continue does not go to the next world');}else bad.push('pass: no result card');
+  const st=O.save.st[b.u.id];if(!st||st.a<3)bad.push('pass: skill model did not count the boss answers '+JSON.stringify(st));}
+ /* 5 fail: leave in the middle, even after a wrong answer: nothing changes, no failure screen; try again later */
+ reset('div');{const w=W('div'),b=boss(w);const s0=JSON.stringify(O.save.s),cur0=O.entryWorld().id;O.playLevel(b,preset(3));await sleep(80);await type(O.play.boxes[0].ans+7);await sleep(150);
+  if($('#ov:not([hidden])'))bad.push('fail: a screen popped up after a wrong answer');await type(O.play.boxes[0].ans);await sleep(200);/* the first question is done (right after a mistake), the boss is left unfinished */O.showWorld(w);await sleep(150);
+  if(JSON.stringify(O.save.s)!==s0)bad.push('fail: stars changed');if(O.entryWorld().id!==cur0)bad.push('fail: world changed');if($('#ov:not([hidden])'))bad.push('fail: a screen on leaving');
+  if(!Y.unlocked(b))bad.push('fail: boss closed again after leaving');
+  const st=O.save.st[b.u.id];if(!st||st.a<1)bad.push('fail: skill model did not count the wrong answer');}
+ return {bad:[...new Set(bad)].slice(0,12)};});
 await b.close();
-L.finish('math-logic',[(r4.bad.length===0?'PASS':'FAIL')+' #2263 three-digit place-value bridge: only in the hint, example + guided attempt, nikud'+(r4.bad.length?' — '+r4.bad.join(' | '):''),(r3.bad.length===0&&r3.share>=30?'PASS':'FAIL')+` #416 word problems count the story scene's thing (${r3.share}% of core word questions), old things without one, pregen leaves them to on-demand voice`+(r3.bad.length?' — '+r3.bad.join(' | '):''),(r2.cnt===0?'PASS':'FAIL')+' #415 mistake classifier, #417 ten-frame, #418 coins logic + prices said as words ('+r2.ex.join(' / ')+')'+(r2.cnt?' — '+r2.bad.join(' | '):''),(r.cnt===0?'PASS':'FAIL')+` all generated math questions valid (${r.n} checked across ${r.levels} levels)`+(r.cnt?' — '+r.bad.join(' | '):''),(errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,3).join(' | ')]);})();
+L.finish('math-logic',[(r5.bad.length===0?'PASS':'FAIL')+' #3393 the big test of the current world: one tap early, passing opens the next world, failing changes nothing, the friend offers it once per world, skipped levels stay playable'+(r5.bad.length?' — '+r5.bad.join(' | '):''),(r4.bad.length===0?'PASS':'FAIL')+' #2263 three-digit place-value bridge: only in the hint, example + guided attempt, nikud'+(r4.bad.length?' — '+r4.bad.join(' | '):''),(r3.bad.length===0&&r3.share>=30?'PASS':'FAIL')+` #416 word problems count the story scene's thing (${r3.share}% of core word questions), old things without one, pregen leaves them to on-demand voice`+(r3.bad.length?' — '+r3.bad.join(' | '):''),(r2.cnt===0?'PASS':'FAIL')+' #415 mistake classifier, #417 ten-frame, #418 coins logic + prices said as words ('+r2.ex.join(' / ')+')'+(r2.cnt?' — '+r2.bad.join(' | '):''),(r.cnt===0?'PASS':'FAIL')+` all generated math questions valid (${r.n} checked across ${r.levels} levels)`+(r.cnt?' — '+r.bad.join(' | '):''),(errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,3).join(' | ')]);})();
