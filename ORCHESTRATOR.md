@@ -52,4 +52,4 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Do first: confirm main is green after #3482; then run the #3448 command and merge or name the blocker on #3307, #3416, #3427, #3428, #3429, #3438, #3444, #3463, #3465, #3466, #3468, #3472, #3475, #3479, #3485 (owner-merge cards for #3461, #3462). Send fix/conflict runs for PR #3215 and #3258 or close and re-queue. Start workers on the open P0 owner-order issues (#3397-#3411, #3445, #3449). Close duplicate #3441 vs closed #3442 if same cause; merge the extra Polish backlog lists. Answer each RETRO line above with ANSWER <n>. [cut: over cap]
+Do first: run `journal_events.py prs` and merge or name each blocker; start workers on open P0 owner-order issues; answer any unanswered RETRO line.
