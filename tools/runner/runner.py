@@ -3864,8 +3864,6 @@ def hc(*args, timeout=300):
     if args[:1] == ("send",) and len(args) > 1:
         try: import journal_events; journal_events.on_message(RUNS, str(args[1])[:40], rc)      # #2895: a message to a session (no text), and a wake that did not happen
         except Exception: pass
-        try: import role_answer; role_answer.on_send(RUNS, str(args[1])[:40], rc)            # #3205: a delivered message to a tracked role opens an ask (time only)
-        except Exception: pass
     return rc, out
 
 def hc_json(*args):
