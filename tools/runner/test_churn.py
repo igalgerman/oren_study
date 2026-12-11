@@ -19,12 +19,23 @@ churn.record(7, "same files", now=100, path=p); churn.record(8, "stale base", no
 assert [e["pr"] for e in churn.read(p, since=1000)] == [8]
 assert "stale base 1" in churn.line_now(now=10**9 + 5, path=p)
 
+# #3496: the line also names the files other open PRs share with the conflicting PR, most frequent first
+assert churn.shared_files(prs[0], prs) == ["oren2/talents.js"] and churn.shared_files(prs[3], prs) == []
+ev = [{"cause": "overlapping issues", "files": ["a.py", "b.py"]}, {"cause": "overlapping issues", "files": ["a.py"]}, {"cause": "stale base"}]
+assert churn.summary_line(ev).endswith("top files: a.py 2, b.py 1 (#2052, #3496)"), churn.summary_line(ev)
+assert "top files" not in churn.summary_line([{"cause": "stale base"}])
+
 # conflicts.tick records the cause when it starts a resolve run
 dirty = {"number": 9, "headRefName": "lane/9", "headRefOid": "a", "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY",
          "autoMergeRequest": {}, "isDraft": False, "body": "", "comments": [], "files": [{"path": "oren2/index.html"}]}
 import json
 conflicts.tick([], lambda n: set(), lambda *a: (0, json.dumps([dirty])), lambda a: True, lambda t: None, os.path.join(os.environ["RUNNER_RUNS"], "conflicts.json"), now=1000)
 assert [e["cause"] for e in churn.read()] == ["same files"], churn.read()
+dirty2 = {**dirty, "number": 10, "headRefOid": "b", "files": [{"path": "tools/x.py"}]}
+other = {"number": 11, "files": [{"path": "tools/x.py"}]}
+import time as _t
+conflicts.tick([], lambda n: set(), lambda *a: (0, json.dumps([dirty2, {**other, "headRefName": "lane/11", "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"}])), lambda a: True, lambda t: None, os.path.join(os.environ["RUNNER_RUNS"], "conflicts2.json"), now=1000)
+assert churn.read()[-1]["files"] == ["tools/x.py"], churn.read()
 
 # intake: overlapping open issue -> Blocked by added automatically
 opens = [{"number": 5, "title": "Fix talents", "body": "edit oren2/talents.js"}, {"number": 6, "title": "other", "body": "tools/zzz.py"},

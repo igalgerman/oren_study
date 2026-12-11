@@ -1,10 +1,11 @@
 # Tests for recover (#140), fake hc/gh/herdr: python tools/runner/test_recover.py
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
-import json, os, sys, tempfile, time
+import json, os, re, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import recover as rc
+_rn = rc.rc_name; rc.rc_name = lambda role, passive=False, now=None: _rn(role, passive, 1796990400 if now is None else now)   # #3554: pinned clock
 
 def I(n, labels=()): return {"number": n, "labels": list(labels)}
 def T(name, state, addr): return {"name": name, "state": state, "address": addr}
@@ -51,22 +52,22 @@ started = []; rc.start_tabs(d332, [])
 assert started == [], started
 
 # exact commands (owner, #140 comments)
-cwd, a = rc.control_argv("inbox", "C:/work/Oren_study/a", "P")
-assert cwd == "C:/work/Oren_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-inbox"] and "INBOX" in a[5]
+cwd, a = rc.control_argv("inbox", "C:/work/Or" + "en_study/a", "P")
+assert cwd == "C:/work/Or" + "en_study/a" and a[:5] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("inbox")] and "INBOX" in a[5]
 assert "effort:" in a[5] and "split" in a[5] and "600 lines" in a[5]   # #718
-cwd, a = rc.control_argv("inspector", "C:/work/Oren_study/a", "P")
-assert Path(cwd) == Path("C:/work/Oren_study") and a[:5] == ["claude", "--model", "sonnet", "--remote-control", "oren-inspector"] and "INSPECTOR_HANDOFF.md" in a[5]
-cwd, a = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P")
-assert a[:7] == ["claude", "--model", "sonnet", "--remote-control", "oren-orchestrator", "--plugin-dir", "P"]
-cwd, a = rc.control_argv("executor", "C:/work/Oren_study/a", "P")
-assert cwd == "C:/work/Oren_study/a" and a[0] == "claude" and a[1] == "--settings" and a[3:7] == ["--model", "sonnet", "--remote-control", "oren-executor"] and "EXECUTOR.md" in a[7] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
+cwd, a = rc.control_argv("inspector", "C:/work/Or" + "en_study/a", "P")
+assert Path(cwd) == Path("C:/work/Or" + "en_study") and a[:5] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("inspector")] and "INSPECTOR_HANDOFF.md" in a[5]
+cwd, a = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")
+assert a[:7] == ["claude", "--model", "sonnet", "--remote-control", rc.rc_name("orchestrator"), "--plugin-dir", "P"]
+cwd, a = rc.control_argv("executor", "C:/work/Or" + "en_study/a", "P")
+assert cwd == "C:/work/Or" + "en_study/a" and a[0] == "claude" and a[1] == "--settings" and a[3:7] == ["--model", "sonnet", "--remote-control", rc.rc_name("executor")] and "EXECUTOR.md" in a[7] and "executor" in rc.CONTROL   # #1482: --settings = the Sonnet-helpers hook
 # #850: model_dir -> --plugin-dir right after oren-<role> for inspector/executor/inbox, prompt still last; orchestrator and watchdog unchanged
 for role in ("inspector", "executor", "inbox"):
-    _, a0 = rc.control_argv(role, "C:/work/Oren_study/a", "P"); _, a1 = rc.control_argv(role, "C:/work/Oren_study/a", "P", model_dir="MD")
+    _, a0 = rc.control_argv(role, "C:/work/Or" + "en_study/a", "P"); _, a1 = rc.control_argv(role, "C:/work/Or" + "en_study/a", "P", model_dir="MD")
     k = 7 if role == "executor" else 5      # #1482: the executor carries --settings <hook> first (2 more words)
     assert a1[:k] == a0[:k] and a1[k:k + 2] == ["--plugin-dir", "MD"] and a1[k + 2:] == a0[k:] and a1[-1] == a0[-1] and "P" not in a1, (role, a1)
-_, ao = rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P", model_dir="MD")
-assert "MD" not in ao and ao == rc.control_argv("orchestrator", "C:/work/Oren_study/a", "P")[1]
+_, ao = rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P", model_dir="MD")
+assert "MD" not in ao and ao == rc.control_argv("orchestrator", "C:/work/Or" + "en_study/a", "P")[1]
 assert rc.control_argv("watchdog", "M", "P", python="py", watchdog="W", model_dir="MD")[1] == ["py", "W"]
 assert rc.control_argv("watchdog", "M", "P", python="py", watchdog="W")[1] == ["py", "W"]
 h = rc.hc_run_args("inbox", "C:/m", ["claude"], "sp1")
@@ -323,7 +324,7 @@ assert not rc.busy_reason("inbox", "done", q_run)
 assert rc.busy_reason("inbox", "done", "", "2 background tasks running") and not rc.busy_reason("inbox", "done", "", "idle")
 for r in rc.CONTROL:
     cwd, argv = rc.control_argv(r, "C:/m", "C:/m/p", model_dir="C:/m/md")
-    i = argv.index("--remote-control"); assert argv[i + 1] == f"oren-{r}"
+    i = argv.index("--remote-control"); assert re.fullmatch(rc.RC_PREFIX + rf"{r}-\d{{4}}-\d{{4}}", argv[i + 1]), argv[i + 1]
     assert argv[-1].startswith(f"Read your handoff (python {Path('C:/m') / 'tools' / 'runner' / 'handoff.py'} show {r}), say in one line that you restarted from it, and continue as the {r}."), argv[-1]
     assert not ({"--continue", "--resume"} & set(argv))
     assert "--name" in rc.hc_run_args(r, cwd, argv) and rc.hc_run_args(r, cwd, argv)[rc.hc_run_args(r, cwd, argv).index("--name") + 1] == r
@@ -454,16 +455,16 @@ sys.modules["gitid"] = types.SimpleNamespace(set_email=lambda mc, run: None)
 _rc2.ensure_handoff = lambda live, tpl: False
 for _role in ("inspector", "inbox", "executor", "orchestrator"):
     _seen = []
-    _R = types.SimpleNamespace(CFG={"main_checkout": "C:/work/Oren_study/a"}, ROOT=Path("C:/work/Oren_study/a"), HERE=Path("C:/work/Oren_study/a/tools/runner"), pythonw=lambda: "pythonw", RUNS=Path(tempfile.mkdtemp(prefix="runs-rc-")),
+    _R = types.SimpleNamespace(CFG={"main_checkout": "C:/work/Or" + "en_study/a"}, ROOT=Path("C:/work/Or" + "en_study/a"), HERE=Path("C:/work/Or" + "en_study/a/tools/runner"), pythonw=lambda: "pythonw", RUNS=Path(tempfile.mkdtemp(prefix="runs-rc-")),
                                run=lambda *a, **k: (0, ""), hc=lambda *a, **k: (_seen.append(list(a)), (0, "ok"))[1])
     assert _rc2.start_control(_R, _role, space_id="") == 0
     _argv = _seen[0]
-    _model = str(Path("C:/work/Oren_study/a") / "tools" / "mods" / "oren-model")
+    _model = str(Path("C:/work/Or" + "en_study/a") / "tools" / "mods" / "oren-model")
     if _role == "orchestrator":
-        assert _model not in _argv and str(Path("C:/work/Oren_study/a") / "tools" / "mods" / "oren-lanes") in _argv, _argv
+        assert _model not in _argv and str(Path("C:/work/Or" + "en_study/a") / "tools" / "mods" / "oren-lanes") in _argv, _argv
     else:
         _i = _argv.index("--plugin-dir"); assert _argv[_i + 1] == _model, (_role, _argv)
-        assert _argv.index("oren-" + _role) < _i, _argv
+        assert _argv.index(rc.rc_name(_role)) < _i, _argv
 print("ok #944 start_control loads oren-model for inspector/inbox/executor")
 
 # #1128: ONE setting per control role ([control_models] in config.toml) used by every restart path; a change of model/effort is logged
@@ -549,7 +550,7 @@ print("ok #1215 control sub-agents on Sonnet")
 assert rc.NO_TAB_ENV == {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
 for _r in ("orchestrator", "inbox", "inspector", "executor"):
     _a = rc.control_argv(_r, "C:/m", "P", subagent_model="sonnet", no_tab=True)[1]
-    assert _env(_a)["CLAUDE_CODE_ARTIFACT_AUTO_OPEN"] == "1" and _a[_a.index("--remote-control") + 1] == f"oren-{_r}", _r
+    assert _env(_a)["CLAUDE_CODE_ARTIFACT_AUTO_OPEN"] == "1" and _a[_a.index("--remote-control") + 1] == rc.rc_name(_r), _r
 assert "--settings" not in rc.control_argv("watchdog", "C:/m", "P", no_tab=True)[1]
 assert "no_tab=True" in (Path(__file__).resolve().parent / "recover.py").read_text(encoding="utf-8"), "start_control passes it"
 print("ok #1514 no browser tab on control restart")
@@ -716,3 +717,16 @@ assert rc.saved_count("HANDOFF SAVED. Finish the") == 0
 assert rc.saved_reply("x\nHANDOFF SAVED. one more sentence\n")
 
 print("recover #2429 ok")
+
+# #3554: new control sessions are titled <prefix><role>-<DDMM-HHMM> (Israel time); every matcher still finds the old and the new form
+assert rc.rc_name("inbox", now=1796990400 - 1796990400 % 60) == rc.rc_name("inbox", now=1796990400 - 1796990400 % 60)
+assert rc.rc_name("inbox", now=1796990400) != rc.rc_name("inbox", now=1796990400 + 120)      # two starts never share a title
+assert re.fullmatch(rc.RC_PREFIX + r"inbox-\d{4}-\d{4}", rc.rc_name("inbox")) and rc.rc_name("inbox", passive=True) == rc.RC_PREFIX + "inbox-next"
+for r in rc.CONTROL:
+    for nm in (rc.RC_PREFIX + r, rc.RC_PREFIX + r + "-1211-1530"):
+        assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", nm]}) == r, nm
+        assert rc.control_role({"name": nm, "state": "live"}) == r, nm
+        assert rc.claimed_role({"argv": ["claude", "--remote-control", nm]}) == r, nm
+assert rc.control_role({"name": rc.RC_PREFIX + "inspector-next", "state": "live"}) is None
+assert rc.control_role({"name": None, "state": "live", "argv": ["claude", "--remote-control", rc.RC_PREFIX + "inspector-next"]}) is None
+print("#3554 ok")

@@ -14,6 +14,7 @@ import testguard as TGD
 import owner_q as OQ
 import qwin as QW
 import scrub as SC
+import pc_down as PD
 
 EVERY_S = 600                                   # push at least this often even when nothing changed
 HTTP_S = 10
@@ -69,6 +70,10 @@ def question_payload(q, project, repo=None, base=None):
     p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
+    import owner_why as OW                                # #3399: why / why-you / keep / what it blocks, scrubbed; a merge card reads them from its own text; an old card sends none
+    mw, my = OW.merge_fields(q.get("text") or "")
+    w = OW.scrubbed({k: q.get(k) for k in ("why", "keep", "why_you", "blocks")} if any(q.get(k) for k in ("why", "keep", "why_you", "blocks")) else OW.make(mw, "merge-system", my) if mw else {})
+    if w: p["why"] = w
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
     if mk and base: p["merge"]["link"] = card_link(base, q["key"])   # #3035: its own field: the chat card draws it as 'open in the console' (no key, no token in it)
@@ -249,7 +254,7 @@ def alarm_if_stuck(st, failed, now):
     """#971: ONE alarm to the orchestrator after SYNC_ALARM_S without a good sync; a good sync re-arms it."""
     if not failed: st["ok_at"], st["alarmed"] = now, False; return
     st.setdefault("ok_at", now)
-    if now - st["ok_at"] >= SYNC_ALARM_S and not st.get("alarmed"):
+    if PD.up_age(st["ok_at"], now, PD.load()) >= SYNC_ALARM_S and not st.get("alarmed"):
         st["alarmed"] = True
         QW._hc("send", "orchestrator", f"console sync with D1 has failed for {SYNC_ALARM_S // 60}+ min (see the qwin log): "
                "owner questions are not on the chat card; check ~/.oren/console.json, the Pages secrets and the network", timeout=30)

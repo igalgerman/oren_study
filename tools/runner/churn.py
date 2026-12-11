@@ -20,13 +20,18 @@ def cause_of(pr, others):
     if mine & set(BUILT): return "same files"
     return "stale base"
 
+def shared_files(pr, others):
+    """#3496: the (non-built) files this PR shares with another open PR: the places the conflicts come from."""
+    mine = set(pr.get("files", [])) - set(BUILT)
+    return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
+
 def log_path(): return R.RUNS / "churn.jsonl"
 
-def record(pr_number, cause, now=None, path=None):
+def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        with p.open("a", encoding="utf-8") as f: f.write(json.dumps({"t": time.time() if now is None else now, "pr": pr_number, "cause": cause}) + "\n")
+        with p.open("a", encoding="utf-8") as f: f.write(json.dumps({"t": time.time() if now is None else now, "pr": pr_number, "cause": cause, **({"files": files} if files else {})}) + "\n")
     except OSError: pass
 
 def read(path=None, since=0):
@@ -43,7 +48,9 @@ def summary_line(events, target=10):
     """CONFLICTS: N resolve runs in 24 h (target < 10): top causes ..."""
     c = Counter(e.get("cause", "stale base") for e in events)
     top = ", ".join(f"{k} {v}" for k, v in c.most_common(3)) or "none"
-    return f"CONFLICTS: {len(events)} resolve runs in 24 h (target under {target}): {top} (#2052)"
+    f = Counter(x for e in events for x in e.get("files") or [])
+    top_files = f" | top files: {', '.join(f'{k} {v}' for k, v in f.most_common(3))}" if f else ""   # #3496
+    return f"CONFLICTS: {len(events)} resolve runs in 24 h (target under {target}): {top}{top_files} (#2052{', #3496' if f else ''})"
 
 def line_now(now=None, path=None):
     now = time.time() if now is None else now

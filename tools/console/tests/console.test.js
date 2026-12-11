@@ -150,6 +150,11 @@ function fakeD1() {
     await open();
     ok('#2760 journal tab: nothing pushed yet says "לא ידוע", no events invented', /לא ידוע/.test(await p.locator('#app').innerText()) && await evN() === 0);
     ok('#2760 journal tab: the push key writes it (the real payload of the real code)', (await put(FX)).status === 200);
+    { const t0 = nowS;      // #3564 a PC-off gap in the last hours: the home strip says 'PC off' and draws it as its own block
+      await put({ ...FX, pc_off: [{ from: t0 - 4 * 3600, to: t0 - 3600, label: 'PC off' }] }); await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, '');
+      await p.waitForSelector('button.strip .bars'); const offN = await p.locator('.bars b.off').count();
+      ok('#3564 the home strip draws a PC-off gap as "PC off" blocks, not as empty hours', offN >= 2 && offN <= 4 && (await p.locator('#pcoff').innerText()) === 'PC off');
+      await put(FX); await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'journal'); await p.waitForSelector('#jstore, #jnone, #jerr'); await p.waitForTimeout(150); }
     ok('#2760 journal tab: the read key cannot push', (await put(FX, 'read-k')).status === 403);
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 2 * 6e4);
     await open();
