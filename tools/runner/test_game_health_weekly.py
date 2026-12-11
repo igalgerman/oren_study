@@ -5,6 +5,8 @@ report appears in the drop, no alarm; no report by Monday 12:00 = ONE alarm), th
 Run: python3 tools/runner/test_game_health_weekly.py"""
 import os
 os.environ["OREN_TEST"] = "1"
+import tempfile as _tf
+os.environ["OREN_HOME"] = _tf.mkdtemp()      # #3305: never the real private folder
 import re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -156,3 +158,14 @@ assert W.tick(sun + 100.4 + 1800.3, d, lambda *a: None, launch=deferred.append, 
 f = {}; W.run_once(sun + 60, f, ask=lambda p: (False, "x"), put=put)
 assert not W.due(sun + 3 * 3600, f) and W.due(sun + 60 + 6 * 3600 + 1, f)
 print("ok #3076 no repeat runs: whole-second slot, off-by-one done_slot, state on disk at start and end")
+
+# ---- #3305: the weekly verifier's ACTION lines are filed by Python; the doc no longer says 'not filed' ----
+import re as _re
+assert "ACTION: <check id> | <area id> | <kind>" in W.build_prompt("2026-W49", "2026-12-06")
+assert "not filed" not in W.prompt_section().lower()
+logs3 = []; seen3 = []
+assert W.run_once(sun, {}, ask=lambda p: (True, "RESULT: GAME HEALTH 2026-W49 confirmed: E1/sHome; dismissed: none\nACTION: E1 | sHome | error"), put=lambda n, t: 200,
+                  log=logs3.append, fileit=lambda text, name, week, n: seen3.append((name, week)) or {"filed": 1, "waiting": 0, "dropped": 0}) == "dropped"
+assert seen3 and seen3[0][0].startswith("game-health-") and _re.fullmatch(r"\d{4}-W\d{2}", seen3[0][1]) and any("actions filed 1" in l for l in logs3)
+assert W.run_once(sun, {}, ask=lambda p: (True, "R"), put=lambda n, t: 200, fileit=lambda *a: 1 / 0) == "dropped", "a filing crash never fails the drop"
+print("ok #3305 weekly ACTION filing")

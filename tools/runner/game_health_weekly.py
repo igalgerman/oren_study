@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """#1069 G12 / #1851: the weekly Opus verification of game health (docs/design/1069-game-health.md section 9; the prompt is the section 'Game health weekly' of
 docs/agents/cloud-tasks.md). PC side, like the nightly game retro (game_retro.py, #2434; owner choice A, no claude.ai scheduled task): the watchdog starts ONE headless
-read-only run on Sunday 20:30 Israel; the FULL report goes ONLY to the private drop `game-health-<date>` (dot_drop.py) for the inspector. No GitHub issue, no Slack with data.
+read-only run on Sunday 20:30 Israel; the FULL report goes ONLY to the private drop `game-health-<date>` (dot_drop.py) and HOME/reports (private). No Slack with data. #3305: its closed-form
+`ACTION: <check> | <area id> | <kind>` lines are filed by Python (game_health_file.file_report; red only is still the engine's rule for the red filer).
   parse_result(text)        the ids-only line of the report: `RESULT: GAME HEALTH <week> confirmed: <ids>; dismissed: <ids>` (told to the orchestrator, ids only)
   slot_ts / week_of_slot    the slot: Sunday 20:30 Israel;  missing_at(slot) = Monday 12:00 Israel
   due / run_once / tick     the watchdog step: start the run when the slot is due, write the drop, ONE alarm `GAME-HEALTH-WEEKLY-MISSING` when no report by Monday 12:00
@@ -102,7 +103,7 @@ def due(now, st):
     if is_done(st, slot): return False
     return now - st.get("tried", 0) >= RETRY_S
 
-def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=None):
+def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=None, fileit=None):
     """The report of the slot's week -> the private drop. Logs ONE neutral line (no content). The ids-only RESULT line (if valid) is told to the
     orchestrator, a line that is not ids only is told once as invalid and never copied. -> 'dropped' | 'failed'."""
     if put is None:
@@ -116,11 +117,16 @@ def run_once(now, st, ask=None, put=None, tell=None, log=lambda m: None, areas=N
         log(f"game health weekly {week}: the drop did not take the report (HTTP {status})"); return "failed"
     st["done_slot"] = int(slot); st["last_drop"] = now; st["last_date"] = date
     log(f"game health weekly {week}: the report is in the private drop {drop_name(date)} ({len(text)} chars)")
+    try:       # #3305
+        r = (fileit or F.file_report)(text, drop_name(date), week, now)
+        log(f"game health weekly {week}: actions filed {r['filed']}, waiting {r['waiting']}, dropped {r['dropped']}")
+    except Exception as e:
+        log(f"game health weekly {week}: action filing failed ({type(e).__name__})")
     if tell:
         r = parse_result(text, areas)
         if r:
             tell(f"GAME HEALTH WEEKLY {r['week']}: confirmed {', '.join(r['confirmed']) or 'none'}; dismissed {', '.join(r['dismissed']) or 'none'}. "
-                 f"The full report is in the private drop {drop_name(date)}. Only a confirmed RED flag with no neutral issue yet goes to tools/game_health_file.py (it files red only); a confirmed yellow one stays on the weekly page.")
+                 f"The full report is in the private drop {drop_name(date)}. Only a confirmed RED flag gets an ACTION line, filed by Python (neutral tasks, 3 a day shared); a confirmed yellow one stays on the weekly page.")
         else:
             tell(f"GAME HEALTH WEEKLY {week}: the report in the private drop {drop_name(date)} has no valid ids-only RESULT line (not ids only); the inspector reads the report.")
     return "dropped"
