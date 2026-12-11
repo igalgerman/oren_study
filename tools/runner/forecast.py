@@ -37,21 +37,25 @@ def cause_of(entity):
 
 def _num(x): return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
-def burned(hist, now, span=SPAN_S):
+def _off(a, b, gaps):
+    """#3564: seconds of [a, b] the PC was off (the pace counts up hours only)."""
+    return sum(max(0.0, min(b, e) - max(a, s)) for s, e in gaps or [])
+
+def burned(hist, now, span=SPAN_S, gaps=()):
     """pure: -> (week points burned, hours covered, average busy lanes) of the last `span` s. A pair of samples where the meter dropped (the
     weekly reset) is left out; a gap (PC off) counts, the meter kept moving."""
     rows = sorted((h for h in hist or [] if isinstance(h, dict) and _num(h.get("at")) is not None and _num(h.get("week")) is not None
                    and now - span <= h["at"] <= now), key=lambda h: h["at"])
     pts = hours = busy_h = 0.0
     for a, b in zip(rows, rows[1:]):
-        dt = (b["at"] - a["at"]) / 3600; dw = b["week"] - a["week"]
+        dt = ((b["at"] - a["at"]) - _off(a["at"], b["at"], gaps)) / 3600; dw = b["week"] - a["week"]
         if dt <= 0 or dw < 0: continue
         pts += dw; hours += dt; busy_h += dt * (_num(a.get("busy")) or 0.0)
     return pts, hours, (busy_h / hours if hours else 0.0)
 
-def measure(rows, hist, now):
+def measure(rows, hist, now, gaps=()):
     """pure: usage table rows + samples -> the rates dict, or None when it cannot be measured (never a guess)."""
-    pts, hours, busy = burned(hist, now)
+    pts, hours, busy = burned(hist, now, gaps=gaps)
     shares = {}
     for r in rows or []:
         p = _num(r.get("day_pct"))
@@ -74,7 +78,7 @@ def rates(hist, now, runs=None, save=True):
     try:
         runs = Path(runs or RUNS)
         t = _load(runs / "usage_by_entity.json")
-        m = measure(t.get("rows"), hist, now) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
+        m = measure(t.get("rows"), hist, now, gaps=__import__("pc_down").load(runs)) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
         if m:
             if save:
                 try: runs.mkdir(exist_ok=True); (runs / SAVED).write_text(json.dumps(m), encoding="utf-8")

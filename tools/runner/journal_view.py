@@ -147,6 +147,7 @@ def build(runs, now, model, model_at, windows):
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
             "items": JI.lookup(runs, now),
+            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in __import__("pc_down").load(runs) if b >= now - 7 * 86400],      # #3564 a PC-off gap is shown as PC off, not as empty samples
             "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))

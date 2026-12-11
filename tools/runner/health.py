@@ -462,14 +462,14 @@ def s1(c):
         l = labels(i)
         if "in-progress" not in l or "manual" in l: continue
         t = _issue_signs(i, ca.get("prs") or [])
-        if t: worst = max(worst, (c["now"] - t) / 60)
+        if t: worst = max(worst, __import__("pc_down").up_age(t, c["now"], __import__("pc_down").load()) / 60)   # #3564
     return worst
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [(c["now"] - iso(p.get("createdAt"))) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
+    ages = [__import__("pc_down").up_age(iso(p.get("createdAt")), c["now"], __import__("pc_down").load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))

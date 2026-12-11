@@ -40,9 +40,12 @@ def check(d):
     """d = callables (fakes in tests): beat() -> int|None, now(), state (dict, updated in place), terminals(), kill(addr), rm(addr),
     lock_pid() -> int|None, stop_pid(pid), start() -> rc, tell(text) -> rc, comment(text), log(msg)."""
     beat, now = d["beat"](), d["now"]()
+    import pc_down as PD; _g = PD.load()      # #3564: the PC-off hours are not silence: an age restarts at the end of the gap
+    _eff = lambda t: t if t is None else now - PD.up_age(t, now, _g)
+    beat = _eff(beat)
     hst = d["state"].pop("health", {}) if d.get("health_beat") else {}
     if d.get("health_beat"):
-        hb = d["health_beat"](); hacts, hst = decide_health(hb, beat, now, hst)
+        hb = _eff(d["health_beat"]()); hacts, hst = decide_health(hb, beat, now, hst)
         if hacts:
             mins = int((now - hb) / 60)
             text = (f"HEALTH JOB SILENT (#1223, beatcheck): health.beat is {mins} min old while the watchdog is alive. The health_tick step "
