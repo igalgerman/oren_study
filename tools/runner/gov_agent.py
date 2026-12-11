@@ -149,8 +149,15 @@ def h_owner_day(s, mem, c):
         return o["today"] + (":more" if o.get("more") else ""), ("the owner uses more today than the history expected: adjust the margin" if o.get("more")
                                                                 else "today is one of the owner's busy days: check the history and the margin")
 
+def h_budget_zero(s, mem, c):
+    """#3543: a budget 0 started, or the worker has been off more than 3 hours (once per 3 h block). The run caps are unchanged (may_run)."""
+    if not (s["gv"] or {}).get("budget_zero"): return None
+    since = mem.get("zero_since")
+    if not since: return f"start:{int(s['now'])}", "a budget 0 started: the worker is off; check the start and stop dials"
+    if s["now"] - since > 3 * 3600: return f"off:{int((s['now'] - since) // (3 * 3600))}:{int(since)}", "the worker has been off for more than 3 hours: check the start and stop dials"
+
 HOOKS = (("schedule", h_schedule), ("behind_goal", h_behind_goal), ("owner_day", h_owner_day), ("week_started", h_week_started), ("week_ending", h_week_ending), ("usage_alarm", h_usage_alarm),
-         ("forecast_change", h_forecast_change), ("credit_stalled", h_credit_stalled))
+         ("forecast_change", h_forecast_change), ("credit_stalled", h_credit_stalled), ("budget_zero", h_budget_zero))
 
 def fired(s, mem, c):
     """pure: the hooks with a NEW occurrence -> [(name, key, reason)]. A broken hook never stops the others."""
@@ -172,7 +179,8 @@ def remember(mem, s, hits, now):
     """pure: what the next hooks compare with."""
     seen = dict(mem.get("seen") or {}); seen.update({n: k for n, k, _ in hits})
     return {**mem, "seen": seen, "alarms": s["alarms"], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
-            "forecast": s["view"]["recent"] if s.get("view") else mem.get("forecast"), "runs": [t for t in mem.get("runs") or [] if now - t < 86400] + [now]}
+            "forecast": s["view"]["recent"] if s.get("view") else mem.get("forecast"),
+            "zero_since": (mem.get("zero_since") or now) if (s["gv"] or {}).get("budget_zero") else None, "runs": [t for t in mem.get("runs") or [] if now - t < 86400] + [now]}
 
 # ---------- the one page ----------
 def options(s):
@@ -182,6 +190,26 @@ def options(s):
     import forecast
     cur = int(s["gv"].get("lanes") or 0)
     return [(n, forecast.project(v["week_pct"], v["hours_left"], v["base_h"], v["cost"], n) + v.get("kept", 0.0)) for n in sorted({0, 1, 2, 4, 6, 8, 12, cur})]
+
+DIAL_SETS = ((0.35, 0.20), (0.45, 0.30), (0.70, 0.50))      # #3543: eager, default, careful (start share, stop share)
+
+def blocks(s):
+    """pure: the planned first work block under three dial settings, from the script's own formulas -> lines. Nothing here is a guess of the agent."""
+    v = s.get("view")
+    if not v or not s.get("reset") or not s.get("rates"): return []
+    import budget_zero
+    gv = {"rates": s["rates"], "week_pct": s["week"], "week_reset": s["reset"], "owner_kept": v.get("kept", 0.0)}
+    out = ["WORK BLOCKS (one worker, the first block under three dial settings; target %.0f%%):" % s["target"]]
+    for on, off in DIAL_SETS:
+        try:
+            share, spare, h = budget_zero.share_of(gv, s["now"], s["target"])
+            if spare <= 0: out.append(f"  start share {on:.2f} / stop share {off:.2f}: no spare, no block until the reset"); continue
+            until, _ = budget_zero.restart(gv, s["now"], s["target"], 1, on)
+            at = max(s["now"], until) if share < on else s["now"]
+            g2 = {**gv}; run = budget_zero.stop_in(g2, at, s["target"], 1, off)
+            out.append(f"  start share {on:.2f} / stop share {off:.2f}: starts {_il(at)}" + (f", runs about {run:.1f} h before no new starts" if run is not None else ""))
+        except Exception: out.append(f"  start share {on:.2f} / stop share {off:.2f}: not computable")
+    return out
 
 def check(rows, s, now):
     """pure: the due expectations of earlier decisions -> (rows with `outcome` filled, those just checked)."""
@@ -232,6 +260,7 @@ def brief(s, why, past):
     opts = options(s)
     if opts: out += [f"OPTIONS (week % at the reset if that many lanes stay busy all the way; target {s['target']:.0f}%):",
                      "  " + ", ".join(f"{n} lanes -> {p:.0f}%" for n, p in opts)]
+    out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
     out += ["PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
