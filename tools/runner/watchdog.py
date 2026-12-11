@@ -718,24 +718,15 @@ def answer_alarm(rule, subject, text, raise_alarm=None, post=None):
     log(f"{rule} alarm to Slack/Dot: " + ("sent" if ok else "NOT sent"))
     return out, ok
 
-def answer_tick(ts, find=None, alarm=None, now=None):
-    """#3205: first-answer time of the tracked roles (orchestrator first): log line on each first answer, ONE alarm after 5 min without one (role_answer.py)."""
-    import role_answer as RA, recover
-    now = time.time() if now is None else now
-    paths = {}
-    for role in RA.TRACKED:
-        d = next((t for t in ts if t.get("state") == "live" and recover.control_role(t) == role), None)
-        if d: paths[role] = (find or _transcript_of)(role, now)
-    res = RA.tick(R.RUNS, paths, alarm or answer_alarm, now=now)
-    for role, secs in res["answered"]: log(f"first answer: {role} in {int(secs)}s" + (" (over 2 min)" if secs > RA.FIRST_S else ""))
-    return res
-
-def _transcript_of(role, now):
-    import handoff, recover, usage_entities as UE
-    try: sessions = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): sessions = {}
-    mc = R.CFG.get("main_checkout", str(R.ROOT))
-    return handoff.find_transcript(role, sessions, UE.projects_root(), recover.control_argv(role, mc, "", model_dir=None)[0], now, UE.known_prompts(), UE.classify)
+def msg_tick(ts=None, send=None, now=None):
+    """#3344: an ASK/TASK sent with msg.py that has no ANSWER/RESULT with its id after 30 min -> ONE alarm line to its sender (msg.tick). Replaces answer_tick (#3205)."""
+    import msg
+    def alarm(sender, mid, text):
+        if not sender: return True        # nobody to tell (no old record has this: msg.py needs a sender)
+        return (send or msg.send)("watchdog", sender, "ALARM", text)      # {"rc": 0} = delivered; anything else is retried at the next tick (msg.tick)
+    got = msg.tick(R.RUNS, alarm, now=now)
+    for mid in got: log(f"msg {mid}: no reply after 30 min, alarm sent to its sender")
+    return got
 
 def qwin_tick(ts):
     if not BO.due("qwin"): return                        # #842: a failing job waits 2, 4, 8 ... 60 min
@@ -1492,7 +1483,7 @@ def tick():
         step("control_tick", control_tick, ts)  # #890
         step("handoff_tick", handoff_tick, all_ts)  # #924
         step("wakeup_tick", wakeup_tick, all_ts)  # #1751
-        step("answer_tick", answer_tick, all_ts)  # #3205
+        step("msg_tick", msg_tick, all_ts)  # #3344 (replaces the first-line check answer_tick of #3205)
         step("cleanup", cleanup, all_ts)
         rts = step("run_rows", run_rows, ts) or ts   # #289: + the ONE poller's cloud lanes as virtual run-<n> rows
         step("orphan_tick", orphan_tick, rts)  # #1209
