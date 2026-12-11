@@ -61,6 +61,31 @@ def pr_files_unchanged(git, old_head, new_head, main_ref):
         if bool(r1) != bool(r2) or (not r1 and x.strip() != y.strip()): return False       # both present and equal, or both deleted
     return True
 
+def _own_lines(diff):
+    """Pure (#3596): the PR's own changed lines of a `git diff -U0` text: [(file, '+text' | '-text')], hunk headers, index lines and context dropped
+    (a line number moves when main adds text above it; the PR's own added/removed lines do not)."""
+    out, cur, hunk = [], "", False
+    for ln in (diff or "").split("\n"):
+        if ln.startswith("diff --git "): cur, hunk = ln, False
+        elif ln.startswith("@@"): hunk = True
+        elif hunk and ln[:1] in ("+", "-"): out.append((cur, ln))
+        elif not hunk and ln.startswith(("new file", "deleted file", "rename ", "old mode", "new mode", "Binary files")): out.append((cur, ln))
+    return out
+
+def pr_diff_unchanged(git, old_head, new_head, main_ref):
+    """Pure decision over git(args) -> (rc, stdout) (#3596, the real PR 3558 case): main was merged into the PR branch (old_head -> new_head) and the merge also
+    changed a PR file (in another region, git merged it cleanly, so pr_files_unchanged says no). True = the PR's OWN diff against its main base is the same
+    before and after (same files, same added/removed lines, same order), so the review and the owner's merge-OK still describe the PR. A new_head that does not
+    contain old_head, any extra PR line, a new/removed file or anything unreadable = False. Needs old_head to be an ancestor of new_head (main merged into it)."""
+    if old_head == new_head: return True
+    if git(["merge-base", "--is-ancestor", old_head, new_head])[0]: return False
+    rc, mb_old = git(["merge-base", old_head, main_ref]); rc2, mb_new = git(["merge-base", new_head, main_ref])
+    if rc or rc2 or not mb_old.strip() or not mb_new.strip(): return False
+    rc1, a = git(["diff", "-U0", "--no-color", "--no-renames", mb_old.strip(), old_head]); rc2, b = git(["diff", "-U0", "--no-color", "--no-renames", mb_new.strip(), new_head])
+    if rc1 or rc2: return False
+    la, lb = _own_lines(a), _own_lines(b)
+    return bool(la) and la == lb
+
 def _rev(run, wt, ref): return run(["git", "rev-parse", ref], cwd=wt)[1].strip()
 
 def sync(run, wt, remote, main, br, python=sys.executable, log=None):
