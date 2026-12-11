@@ -153,6 +153,9 @@ REGISTRY_FILE = "tools/owner_scripts/registry.json"
 TIGHT_CODE = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py")
 TIGHT_TESTS = ("tools/runner/test_approver.py", "tools/runner/test_merge_ok.py")
 RE_GATE_GONE = re.compile(r"refus|reject|require|must|block|deny|forbid|check|gate|trust|verif|valid|assert|raise|owner|label|login|answer|\bOK\b|approv|verdict|green|\bPASS\b|\bOPEN\b|\bsha\b|\bhead\b|review|\btest|limit|guard|unsafe|stale|expire", re.I)
+RE_LOOSE_ADDED = re.compile(r"\bTrue\b|\bFalse\b|\bor\b|\bcontinue\b|\bpass\b|\bbreak\b|\bexcept\b|\belse\b|\bwhile\b|\bglobal\b|\bexec\b|\beval\b|\breturn\s+(True|False|None)\b")      # on a line without its string literals
+RE_EARLY_RET = re.compile(r"\breturn(\s+(\"\"|''|True|False|None|0|1|\[\]|\{\}|\(\)))?\s*(#.*)?$")      # on the raw line: a bare or empty/true/false return is an early-out of a refusal
+def _no_str(x): return re.sub(r"\"[^\"]*\"|'[^']*'", "''", x).strip()      # an added line without its string literals; a bare `return ''` stays `return ''` and is caught below
 RE_BYPASS_ADDED = re.compile(r"\bgh\b.{0,40}\bmerge|--admin|--no-verify|auto.?merge|skip.?ci|bypass|\bor\s+True\b|\bapproved\b|['\"]OPEN['\"]|-X['\s,]*PUT|/merge\b|post_app|owner.?answer|\bforce|--no-gpg|\bdelete\b|rmtree|os\.remove|\bunlink\b", re.I)
 RE_KIND_OWNER = re.compile(r'"kind"\s*:\s*"owner-only"')
 KIND_HE = {"approval-tightening": "מנגנון המיזוג: חיזוק, בדיקות או התראות", "protected-neutral": "קובץ מוגן בלי שינוי באישורים", "slack-notify": "כלי סלאק והתראות", "owner-scripts": "סקריפטים של הבעלים",
@@ -221,9 +224,11 @@ def _kind_of(f, patch):
     add, rem, ctx = ch
     if p in TIGHT_CODE + TIGHT_TESTS:      # #3596: a plain modification only (a new, deleted or renamed file stays the owner's)
         if st not in (None, "modified", "changed") or any(_secret_like(x) for x in add): return ""
-        gone = [x for x in _new_only(rem, add) if x.strip() and _comment_split(p, x)[0] != "comment"]
+        gone = [x for x in rem if x.strip() and _comment_split(p, x)[0] != "comment"]       # a removed or modified line of code (a moved or re-worded one too)
         if p in TIGHT_TESTS: return "" if any("assert" in x for x in gone) else "approval-tightening"      # a removed assertion makes a test weaker
-        if any(RE_GATE_GONE.search(x) for x in gone) or any(RE_BYPASS_ADDED.search(x) for x in _new_only(add, rem)): return ""
+        # merge system code: ONLY purely added lines (strict, review of #3596): editing an existing line (a threshold, a return value, a condition) can loosen a gate whatever the words
+        # on it; an added line must carry no bypass and no early-out (`return ''`, `return True`, `or True`, `continue`, `pass`, `break`, `except`) outside its string literals.
+        if gone or any(RE_BYPASS_ADDED.search(x) or RE_EARLY_RET.search(x.strip()) or RE_LOOSE_ADDED.search(_no_str(x)) for x in add if _comment_split(p, x)[0] != "comment"): return ""
         return "approval-tightening"
     if p == CONSOLE_FILE:
         if st == "added" or any(WORDS_APPROVAL.search(x) for x in add + rem + ctx): return ""

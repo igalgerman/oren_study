@@ -25,7 +25,7 @@ Say the count once ("5 items, first: ...") and start. No long list.
 - Use the AskUserQuestion tool, one question per call. Never batch items.
 - Short English question, the recommended option FIRST and marked `(Recommended)`, a link only if he needs to look.
 - Wait for the answer before the next item.
-- The merge-OK table is the one exception to "one question per call": it is ONE item with one answer per row. Show the table as text (not in AskUserQuestion), ask for the digits, repeat them back row by row ("#3462 yes, #3558 not now"), and record them with `python3 tools/runner/owner_cards.py answer "1,1,2" --quote "<his exact words>"` (it calls the same chat path as step 4 once per row; a wrong count or a digit other than 1/2 records nothing).
+- The merge-OK table is the one exception to "one question per call": it is ONE item with one answer per row. Show the table as text (not in AskUserQuestion), ask for the digits, repeat them back row by row ("#3462 yes, #3558 not now"), and record them with `python3 tools/runner/owner_cards.py answer <table id> "1,1,2" --quote "<his exact words>"` (the table id is the last line of the table he saw; it calls the same chat path as step 4 once per row; if the list changed since he saw it, a wrong count or a digit other than 1/2, nothing is recorded: show the table again).
 - If AskUserQuestion is unavailable, ask the same single question as plain text with the recommended option first, and wait for his reply before the next item.
 
 ## 4. Record the answer (only this way)

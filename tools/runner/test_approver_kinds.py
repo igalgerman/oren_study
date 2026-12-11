@@ -221,15 +221,25 @@ print("ok #3049 approver-first kinds")
 # line and adds no bypass goes to the Opus approver first (a notice the owner can override); a loosening one, any other approval file (trust, ghauth, runner, config, guards,
 # CLAUDE.md, hooks) and anything unreadable stays an owner card. ----
 TI = ["tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py"]
-alarm = patch("-    log('x')", "+    log('x')", "+    _alarm('merge card is older than 2 h')", head="def sweep(pr):")
+alarm = patch("+    _alarm('merge card is older than 2 h')", "+    log('alarm sent')", head="def sweep(pr):")      # purely added lines
 tighter = patch("+    if not head: return 'no head'", "+    if label in BLOCK: return 'blocked label'", head="def merge_block(pr):")     # an ADDED refusal: tightens
 for p in TI:
     assert owner(p, alarm) == "" and A.relaxed_kinds(F(p), {p: alarm}) == {p: "approval-tightening"}, p
     assert owner(p, tighter) == "" and A.approver_first(F(p), (), {p: tighter}) == "approval-tightening", p
     assert M.approver_first_refusal(F(p), (), {p: tighter}).startswith("waits for the Opus approver"), "the no-card rule never merges it on a review alone"
     assert M.owner_reason(F(p), (), {p: tighter}) == "", p
-# a comment or blank-line change is narrowed already (#2781 comment_only) and a pure move of a line is no removal
-assert owner(TI[1], patch("-    x = 1  # old", "+    x = 1  # new")) == ""
+# a removed or modified line of CODE is never tightening (review of #3596), also when only its trailing comment changes; a full-line comment may go
+assert "approval rules" in owner(TI[1], patch("-    x = 1  # old", "+    x = 1  # new"))
+assert owner(TI[1], patch("-    # old note", "+    # new note", "+    _alarm('x')")) == ""
+# the loosening edits that carry no gate word: a threshold, a return flip, an early return, a condition change, an added `or True`
+for gone, new in (("-    if n >= 2:", "+    if n >= 0:"), ("-    return False", "+    return True"), ("-    if x:", "+    if True or x:"), ("-    limit = 3", "+    limit = 30"),
+                  ("-    for c in checks:", "+    for c in checks[:1]:"), ("-    return refusal", "+    return ''")):
+    for p in TI: assert "approval rules" in owner(p, patch(gone, new)), (p, gone, new)
+for early in ("+    return ''", '+    return ""', "+    return", "+    return True", "+    return None", "+    if ok: return ''", "+    if n > 5: continue", "+    ok = ok or True", "+    pass", "+    except Exception: pass"):
+    for p in TI: assert "approval rules" in owner(p, patch("+    a = 1", early, head="def needs_owner(files):")), (p, early)       # an early-out added as a pure addition
+# added code that only adds a refusal (a non-empty return) is still tightening
+for ok_line in ("+    if not head: return 'no head'", "+    if age > 7200: _alarm('old card')", "+    log('x or y')"):
+    for p in TI: assert owner(p, patch(ok_line)) == "", (p, ok_line)
 # LOOSENING stays an owner card: a removed refusal / check / gate / owner / answer / trust line, even re-worded
 for gone in ("-    if not green: return 'red checks'", "-    if verdict != 'PASS': return 'no review PASS'", "-    require_owner_ok(pr)", "-    if label in OWNER_LABELS: return refusal",
              "-    assert head == sha", "-    return gate_open(pr, head)", "-    if trusted(c): continue", "-    answer = OK"):
@@ -237,7 +247,7 @@ for gone in ("-    if not green: return 'red checks'", "-    if verdict != 'PASS
 # an ADDED bypass / merge call / secret / answer-forging line stays an owner card
 for new in ("+    gh('pr', 'merge', pr, '--admin')", "+    run(['git', 'push', '--no-verify'])", "+    auto_merge = True", "+    skip_ci = True", "+    return gate_open(pr, head) or True",
             "+    ok = ('approved')", "+    TOKEN = 'ghp_abcdefghij0123456789'", "+    OPEN_ALWAYS = 'OPEN'", "+    gh('api', '-X', 'PUT', f'repos/x/pulls/{pr}/merge')", "+    post_app(owner_answer)"):
-    for p in TI: assert "approval rules" in owner(p, patch("-    a = 1", new)), (p, new)
+    for p in TI: assert "approval rules" in owner(p, patch(new)), (p, new)
 # never narrowed: trust / identity, runner.py, config, guards, CLAUDE.md, hooks, and a PR that also touches a rule / settings file
 for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py", "CLAUDE.md"):
     assert "approval rules" in owner(p, alarm), p

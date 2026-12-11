@@ -105,8 +105,13 @@ def auto_carry(pr, head, qcs, git, main_ref):
         if same and carry(pr, old, head): return True
     return False
 
+_TRIED = set()
+
 def auto_carry_live(pr, head, qcs):
     """(#3596) auto_carry in the runner's own checkout of the PR's repo (fetch first; the old heads are fetched by sha). Never raises: False = nothing carried."""
+    tried = (pr, head, tuple(card_heads(pr, qcs)))
+    if tried in _TRIED: return False       # the gate reads this on every check: one try (and its git fetches) per head and set of cards
+    _TRIED.add(tried)
     try:
         import runner as R
         root, err = R.mech_root()

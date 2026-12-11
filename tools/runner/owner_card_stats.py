@@ -38,13 +38,13 @@ def cards_from(comments, texts=None, whys=None):
     """Pure: the question comments of the owner_q issue (+ the private texts {key: {text}}) -> [{day (Israel), pr, head, why}] for the merge-OK cards, oldest first.
     The marker (`merge-ok PR #n head <sha>`) says PR and head; the reason is the 'אצלך כי' part of the card text, which is NOT on GitHub (#877): it comes from the private
     state (`texts`, else `whys` = the stored why_you); a card whose text left the store counts as 'other'."""
-    import merge_ok, owner_q as OQ, trust, israel_time
+    import merge_ok, owner_q as OQ, owner_why, trust, israel_time
     out = []
     for c in trust.only(comments or []):
         b = c.get("body") or ""; mk = merge_ok.mark_of(b); m = OQ.KEY_RE.search(b)
         if not mk: continue
         key = m[1] if m else ""
-        y = re.search(r"אצלך כי: (.*?)\. 1\)", ((texts or {}).get(key) or {}).get("text") or "", re.S)
+        y = owner_why.MERGE_YOU_RE.search(((texts or {}).get(key) or {}).get("text") or "")
         why = y[1].strip() if y else ((whys or {}).get(key) or {}).get("why_you") or ""
         try: t = calendar.timegm(time.strptime(c.get("createdAt") or "", "%Y-%m-%dT%H:%M:%SZ"))
         except ValueError: continue

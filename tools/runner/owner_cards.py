@@ -1,11 +1,11 @@
 """#2781 the owner's merge cards: ONE short list (a line per PR, one plain sentence why it is his) and the 7-day audit.
   python3 tools/runner/owner_cards.py list            open PRs that are the owner's now (Hebrew, one line each; empty = nothing waits)
   python3 tools/runner/owner_cards.py table          the open merge-OK cards as ONE table, a row per PR (#3596, the daily owner round)
-  python3 tools/runner/owner_cards.py answer "1,2,1" --quote "<his words>"   one answer per row (1 = approve, 2 = not now): the inspector's chat path, once per row
+  python3 tools/runner/owner_cards.py answer <table id> "1,2,1" --quote "<his words>"   one answer per row (1 = approve, 2 = not now) of the table with that id
   python3 tools/runner/owner_cards.py audit [days]    every PR updated in the last `days` (default 7): the rule that sent it to the owner (old rule),
                                                       and whether the narrower rule (approver.comment_only) still needs him
-Read-only: GitHub REST reads only. No play data: PR numbers, titles, file paths and rule names only."""
-import calendar, json, sys, time
+Read-only except `answer` (it records the owner's answers through qwin.chat_answer, once per shown row): GitHub REST reads only otherwise. No play data: PR numbers, titles, file paths and rule names only."""
+import calendar, hashlib, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -62,9 +62,9 @@ def _rows(days=None, state="open"):
     return rows
 
 # ---- #3596 point 4: the merge-OK cards left for the day are ONE table in the owner round, one answer per row ----
-import re
 ROW_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה עצמאית")
-WHY_RE = re.compile(r"אצלך כי: (.*?)\. 1\)")
+import owner_why
+WHY_RE = owner_why.MERGE_YOU_RE
 
 def merge_rows(open_qs):
     """Pure: the open merge-OK questions (owner_q.open_list rows) -> [{n, pr, title, head, why, key}] ordered by PR, n = 1.. (the row number the owner answers by)."""
@@ -81,6 +81,11 @@ def merge_rows(open_qs):
     out.sort(key=lambda r: (r["pr"], r["key"]))
     return [{**r, "n": i} for i, r in enumerate(out, 1)]
 
+def table_id(rows):
+    """Pure: a short id of exactly the rows shown (PR, version and card key of each, in order). The answer carries it: if the list changed since he saw it (a card answered, retired
+    or added, a head moved) the id differs and nothing is recorded, so a digit can never land on a PR or version he was not shown."""
+    return hashlib.sha1("|".join(f"{r['pr']}:{r['head']}:{r['key']}" for r in rows).encode()).hexdigest()[:8]
+
 def day_table(open_qs):
     """Pure: ONE markdown table of every open merge-OK card (a row per PR: number, PR, what, why it is his, version) and the one-line how-to-answer. No card -> one plain line."""
     import merge_ok
@@ -89,6 +94,7 @@ def day_table(open_qs):
     lines = ["| # | PR | מה משתנה | אצלך כי | גרסה |", "|---|---|---|---|---|"]
     lines += [f"| {r['n']} | #{r['pr']} | {r['title'][:80].replace('|', '/')} | {(r['why'] or '-')[:60].replace('|', '/')} | {r['head']} |" for r in rows]
     lines.append(f"תשובה אחת לכל שורה, לפי הסדר (למשל {','.join(['1'] * len(rows))}): 1 = {merge_ok.OK}, 2 = {merge_ok.LATER}.")
+    lines.append(f"קוד הטבלה: {table_id(rows)}")
     return "\n".join(lines)
 
 def picks(rows, text):
@@ -98,9 +104,11 @@ def picks(rows, text):
     if not rows or len(parts) != len(rows) or any(x not in ("1", "2") for x in parts): return None
     return [(r["key"], merge_ok.OK if x == "1" else merge_ok.LATER) for r, x in zip(rows, parts)]
 
-def answer_rows(rows, text, quote, answer):
-    """Records one answer per row through `answer(key, option, quote) -> (rc, msg)` (the inspector's chat path qwin.chat_answer; it refuses anyone else). -> 0 all recorded,
-    1 a row was refused / not recorded (printed), 2 bad input (nothing recorded: wrong count, a digit that is not 1 / 2, or no quote of his own words)."""
+def answer_rows(rows, tid, text, quote, answer):
+    """Records one answer per row through `answer(key, option, quote) -> (rc, msg)` (the inspector's chat path qwin.chat_answer; it refuses anyone else). `tid` = the table id he was
+    shown: it must equal the id of `rows` read again now, else the list moved and NOTHING is recorded (show the table again). -> 0 all recorded, 1 a row was refused / not recorded
+    (printed), 2 bad input (nothing recorded: another table, wrong count, a digit that is not 1 / 2, or no quote of his own words)."""
+    if tid != table_id(rows): print("nothing recorded: the list of cards changed since the table was shown (table id differs). Show the table again."); return 2
     ps = picks(rows, text)
     if ps is None or not (quote or "").strip(): print("nothing recorded: one answer per row (1 or 2) and --quote with his words are required"); return 2
     rc = 0
@@ -116,11 +124,11 @@ def main(argv):
         import owner_q as OQ; qs = OQ.open_list()
         if qs is None: print("unreadable, retry: GitHub could not be read (this is not 'no card')"); return 1
         print(day_table(qs)); return 0
-    if argv[:1] == ["answer"] and len(argv) >= 2:
+    if argv[:1] == ["answer"] and len(argv) >= 3:
         import owner_q as OQ, qwin; qs = OQ.open_list()
         if qs is None: print("unreadable, retry: GitHub could not be read"); return 1
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
-        return answer_rows(merge_rows(qs), argv[1], quote, qwin.chat_answer)
+        return answer_rows(merge_rows(qs), argv[1], argv[2], quote, qwin.chat_answer)
     if argv[:1] == ["audit"]:
         days = int(argv[1]) if len(argv) > 1 and argv[1].isdigit() else 7
         print(audit_table(_rows(days, "all"))); return 0

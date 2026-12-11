@@ -36,8 +36,8 @@ Two cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WOR
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
 - `oren2/tests/budget.*` is the game tests' time budget, not money.
 `tools/runner/runner.py` is NOT narrowed: it holds the merge gate, so every change to it stays an approval-rule change (the review showed gate logic in neutral-named functions).
-Never narrowed: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
-CLAUDE.md, `.claude/hooks/`), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
+Never narrowed here: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
+CLAUDE.md, `.claude/hooks/`); since #3596 a purely ADDED, non-loosening change of merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py and console_mirror.py goes to the approver (section below), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
 `keep-owner`, an unreadable file list or patch. Any doubt keeps the old answer: the owner.
 The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-round skill calls it): `python3 tools/runner/owner_cards.py list`. The 7-day audit (old trigger rule vs. now):
 `python3 tools/runner/owner_cards.py audit [days]`. Tests: `tools/runner/test_comment_only.py`.
@@ -46,18 +46,22 @@ The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-r
 The owner was asked 7 times in one night for merge-system PRs (runner, approval rules). Of the merge system only a change that LOOSENS a gate (fewer checks, a weaker refusal, a wider
 auto-run, a new way to merge or to answer for him) stays his card. Tightening, tests, alarms and docs go to the Opus approver first (kind 4 `approval-tightening`), with the same notice he can
 override and a line in the weekly round. Code: `approver.TIGHT_CODE` / `TIGHT_TESTS`, `_kind_of`; test: `tools/runner/test_approver_kinds.py` (a case per rule, including loosening = card).
-- Floor, read from the patch of a plain modification (`merge.py`, `merge_ok.py`, `approver.py`, `owner_q.py`, `qwin.py`, `console_mirror.py`, `test_approver.py`, `test_merge_ok.py`):
-  a removed line with a gate word (refusal, check, gate, owner, label, trust, answer, verdict, sha, head ...) that is not re-added, an added bypass (merge call, `--admin`, `--no-verify`, auto-merge, skip-ci,
-  `or True`, an `approved` / `OPEN` literal, an answer-forging call, force, a delete), a secret-looking string, a removed `assert` in a test = loosening = the owner. A delete, rename, new file, no patch = the owner.
+- Floor, read from the patch of a plain modification (`merge.py`, `merge_ok.py`, `approver.py`, `owner_q.py`, `qwin.py`, `console_mirror.py`): ONLY purely added lines. Any removed or modified line of code
+  (a threshold, a return value, a condition, a moved line, even only its trailing comment) = the owner, whatever words it holds; a full-line comment may go. An added line may carry no bypass (merge call,
+  `--admin`, `--no-verify`, auto-merge, skip-ci, an `approved` / `OPEN` literal, an answer-forging call, force, a delete), no early-out (`return`, `return ''`, `return True/False/None`, `or`, `True`, `continue`,
+  `pass`, `break`, `except`, `else`) outside string literals, and no secret-looking string. The two test files (`test_approver.py`, `test_merge_ok.py`): edits pass unless an `assert` is removed.
+  A delete, rename, new file, no patch = the owner.
 - Never narrowed (still the owner): `trust.py`, `ghauth.py`, `runner.py` (the gate itself), `config.toml`, `guards.py`, `CLAUDE.md`, hooks, settings, `merge_rules.py`, `tester.py`, workflows (`workflow_sensitive`), and a PR that also touches one of them.
 - The approver's rule (`KIND_RULES["approval-tightening"]`): approve ONLY if every gate still holds in every case; unsure = REJECT = the owner's card as before.
-- The KEEP text of CLAUDE.md ('Owner load') says it in words; that edit is the owner script `tools/owner_scripts/3596_merge_system_keep.py` (an agent never edits CLAUDE.md).
+- The KEEP text of CLAUDE.md ('Owner load') says it in words; that edit is the owner script `tools/owner_scripts/3596_merge_system_keep.py` (an agent never edits CLAUDE.md). The code rule applies when this PR merges; the wording follows when the owner runs the script (to-do card: `python3 tools/owner_run.py`, done check: `grep -c '#3596' CLAUDE.md` is 1).
 
 ## Fewer merge-OK asks (#3596)
 - Cards per day by class, and cards asked again because the head moved: `python3 tools/runner/owner_card_stats.py [days]` (numbers only; test `test_owner_card_stats.py`).
 - A yes carries to a new head when main was merged in and the PR's OWN diff is the same (`mechsync.pr_diff_unchanged`; main may change other lines, even of the same files), also when a worker or resolver session
-  made the merge (`merge_ok.auto_carry`, read at the gate and before a card is posted). Any extra PR line, new or removed file, or unreadable git = a new head = a new card. Test: `test_hold_forward.py`.
-- The cards left for the day are ONE table in the owner round (`python3 tools/runner/owner_cards.py table`; a row per PR, one digit per row: 1 approve, 2 not now; `owner_cards.py answer "1,2,1" --quote "..."` records each row through the inspector's chat path). Test: `test_owner_table.py`.
+  made the merge (`merge_ok.auto_carry`, read at the gate and before a card is posted; one try per head). The way from the asked head must be clean merges of main only (`only_clean_merges`: every first-parent commit is a
+  two-parent merge whose tree is exactly git's own merge, second parent already in main): a plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
+  or unreadable git = a new head = a new card. Test: `test_hold_forward.py`.
+- The cards left for the day are ONE table in the owner round (`python3 tools/runner/owner_cards.py table`; a row per PR and a table id, one digit per row: 1 approve, 2 not now; `owner_cards.py answer <table id> "1,2,1" --quote "..."` records each row, only while the list still has the id he saw, through the inspector's chat path). Test: `test_owner_table.py`.
 
 ## Three kinds go to the Opus approver first (#3049)
 Owner decision, 8 Dec 2026: three kinds of PR are no longer owner cards. The separate Opus approver (#1607, effort medium or higher, on the exact head) decides, and the owner gets ONE plain notice

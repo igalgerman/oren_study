@@ -44,6 +44,22 @@ assert MS.pr_diff_unchanged(git(wt2), old2, new2b, "origin/main") is False, "an 
 write(Path(wt2), "docs/c.md", "new file\n"); G(wt2, "add", "-A"); G(wt2, "commit", "-qm", "new file")
 assert MS.pr_diff_unchanged(git(wt2), new2, G(wt2, "rev-parse", "HEAD"), "origin/main") is False, "a new PR file is a different diff"
 assert MS.pr_diff_unchanged(lambda a: (1, ""), "a" * 40, "b" * 40, "origin/main") is False, "unreadable git = not unchanged"
+# 2d. #3596 review: the way from the old head to the new one must be CLEAN merges of main only
+wt5, old5, _ = scenario("moved", lambda d: write(d, "docs/a.md", "top from main\na1\na2\na3\n"))
+rc5, out5, new5 = MS.sync(run, wt5, "origin", "main", "lane/1"); assert rc5 == 0 and new5 and MS.pr_diff_unchanged(git(wt5), old5, new5, "origin/main") is True
+write(Path(wt5), "docs/a.md", "PR line\ntop from main\na1\na2\na3\n"); G(wt5, "commit", "-qam", "plain commit: moves the PR line to the top (same +/- lines, other place)")
+moved5 = G(wt5, "rev-parse", "HEAD")
+assert MS.pr_diff_unchanged(git(wt5), old5, moved5, "origin/main") is False, "a plain (non-merge) commit that only MOVES a PR line is not a main-only move"
+assert MS.pr_diff_unchanged(git(wt5), new5, moved5, "origin/main") is False
+# a merge that was edited by hand (not what git's own merge gives) is not clean
+wt6, old6, _ = scenario("handmerge", lambda d: write(d, "docs/b.md", "b1\nb2 from main\n"))
+G(wt6, "fetch", "-q", "origin"); G(wt6, "merge", "-q", "--no-commit", "--no-ff", "origin/main"); write(Path(wt6), "docs/a.md", "PR line\na1\na2\na3\n"); G(wt6, "commit", "-qam", "merge main, and move the PR line by hand")
+assert MS.pr_diff_unchanged(git(wt6), old6, G(wt6, "rev-parse", "HEAD"), "origin/main") is False, "a merge with a hand edit is not git's clean merge"
+# a merge of something that is not main
+wt7, old7, _ = scenario("notmain", lambda d: write(d, "docs/b.md", "b1\nb2 from main\n"))
+G(wt7, "checkout", "-q", "-b", "side", old7); write(Path(wt7), "docs/c.md", "side\n"); G(wt7, "add", "-A"); G(wt7, "commit", "-qm", "side"); G(wt7, "checkout", "-q", "--detach", old7)
+G(wt7, "merge", "-q", "--no-ff", "-m", "merge a side branch", "side")
+assert MS.pr_diff_unchanged(git(wt7), old7, G(wt7, "rev-parse", "HEAD"), "origin/main") is False, "the merged-in side is not main"
 # 3. a real conflict in a PR file still goes to the model (sync rc 2)
 wt3, old3, _ = scenario("conflict", lambda d: write(d, "docs/a.md", "a1\na2\na3\nmain line\n"))
 rc3, out3, new3 = MS.sync(run, wt3, "origin", "main", "lane/1")

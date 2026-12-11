@@ -25,7 +25,9 @@ assert route("tools/x.py", "removed", None) == "owner"                      # an
 assert route("tools/runner/trust.py") == "owner" and route("tools/runner/runner.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # the merge system (identity, the gate itself)
 loosen = patch("-    if not green: return 'red checks'", "+    pass")       # #3596: of merge.py, approver.py, merge_ok.py only a change that LOOSENS a gate is the owner's
 assert all(route(f"tools/runner/{n}.py", pt=loosen) == "owner" for n in ("merge", "approver", "merge_ok", "owner_q", "qwin"))
-assert route("tools/runner/merge.py") == "approver:approval-tightening" and route("tools/runner/approver.py") == "approver:approval-tightening"
+added = patch("+    _alarm('merge card is older than 2 h')")
+assert route("tools/runner/merge.py", pt=added) == "approver:approval-tightening" and route("tools/runner/approver.py", pt=added) == "approver:approval-tightening"
+assert route("tools/runner/merge.py") == "owner", "a modified line of the merge system is the owner's (strict floor)"
 assert route("CLAUDE.md") == "owner" and route(".claude/hooks/x.py") == "owner"
 assert route(".github/workflows/merge.yml", pt=patch("+      KEY: ${{ secrets.NEW }}")) == "owner"           # their workflows
 assert route(".github/workflows/merge.yml", pt=patch("+      run: gh pr merge 5")) == "owner"

@@ -72,13 +72,29 @@ def _own_lines(diff):
         elif not hunk and ln.startswith(("new file", "deleted file", "rename ", "old mode", "new mode", "Binary files")): out.append((cur, ln))
     return out
 
+def only_clean_merges(git, old_head, new_head, main_ref):
+    """Pure decision over git(args) -> (rc, stdout) (#3596 review): every commit on the PR's own line (first parent) between old_head and new_head is a two-parent merge of main_ref (its
+    second parent is already in main) whose tree is EXACTLY what git's own
+    merge of its two parents gives (`git merge-tree --write-tree`): nothing was typed into it by hand (no conflict resolution, no edit while merging) and no plain commit is
+    in between (a plain commit can move or reorder a PR line without changing the set of +/- lines). Anything unreadable, an octopus merge, none = False."""
+    rc, revs = git(["rev-list", "--first-parent", "--parents", f"{old_head}..{new_head}"])
+    rows = [r.split() for r in revs.split("\n") if r.strip()]
+    if rc or not rows: return False
+    for r in rows:
+        if len(r) != 3: return False
+        rc1, mt = git(["merge-tree", "--write-tree", r[1], r[2]]); rc2, tree = git(["rev-parse", r[0] + "^{tree}"])
+        if rc1 or rc2 or not mt.strip() or mt.split()[0] != tree.strip(): return False
+        if git(["merge-base", "--is-ancestor", r[2], main_ref])[0]: return False       # the merged-in side is not main
+    return True
+
 def pr_diff_unchanged(git, old_head, new_head, main_ref):
     """Pure decision over git(args) -> (rc, stdout) (#3596, the real PR 3558 case): main was merged into the PR branch (old_head -> new_head) and the merge also
     changed a PR file (in another region, git merged it cleanly, so pr_files_unchanged says no). True = the PR's OWN diff against its main base is the same
-    before and after (same files, same added/removed lines, same order), so the review and the owner's merge-OK still describe the PR. A new_head that does not
+    before and after (same files, same added/removed lines, same order) and the way from old_head to new_head is clean merges of main only (only_clean_merges), so the review and the owner's merge-OK still describe the PR. A new_head that does not
     contain old_head, any extra PR line, a new/removed file or anything unreadable = False. Needs old_head to be an ancestor of new_head (main merged into it)."""
     if old_head == new_head: return True
     if git(["merge-base", "--is-ancestor", old_head, new_head])[0]: return False
+    if not only_clean_merges(git, old_head, new_head, main_ref): return False
     rc, mb_old = git(["merge-base", old_head, main_ref]); rc2, mb_new = git(["merge-base", new_head, main_ref])
     if rc or rc2 or not mb_old.strip() or not mb_new.strip(): return False
     rc1, a = git(["diff", "-U0", "--no-color", "--no-renames", mb_old.strip(), old_head]); rc2, b = git(["diff", "-U0", "--no-color", "--no-renames", mb_new.strip(), new_head])
