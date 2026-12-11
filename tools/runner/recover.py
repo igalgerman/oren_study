@@ -283,8 +283,10 @@ def start_tabs(d, lines):
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
     for name in CONTROL:
         if name in live: continue
+        old = _try(lambda: d["outgoing"](name, None), lines.append, f"archive: {name}") if d.get("outgoing") else None   # #3572: the dead previous session, read BEFORE start_control records the new one
         rc = d["start"](name, ctl)
         lines.append(f"started {name}" + (f" (FAILED, rc {rc})" if rc else ""))
+        if old and not rc and d.get("archive_old"): _try(lambda: d["archive_old"](name, old), lines.append, f"archive: {name}")
     return live
 
 def start_watchdog(d, live, lines):
@@ -382,7 +384,7 @@ def start_control(R, name, space_id=None, as_name=None):
                              subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, passive=bool(as_name))
     start_control.last_sid = sid
     if sid and not as_name:
-        changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models))
+        changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models), title=next(iter(_rc_names(argv)), ""))
         if changed:                                   # #1128: a role's model never changes silently
             import handoff
             handoff._log(R.RUNS, changed); print(changed)
@@ -417,15 +419,17 @@ def clear_tab(hc, addr):
     if not isinstance(d, dict): return True      # cannot look: do not block the start, its rc tells
     return not any(t.get("address") == addr and t.get("state") == "live" for t in d.get("terminals", []))
 
-def record_session(runs, role, session, cwd, now=None, model=None):
+def record_session(runs, role, session, cwd, now=None, model=None, title=None):
     """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript.
-    #1128: model = (model, effort) is stored too; -> the line to log when it differs from the last start, else ""."""
+    #1128: model = (model, effort) is stored too; -> the line to log when it differs from the last start, else "".
+    #3572: title = the session's Remote Control title (unique since #3554), so a later handover can name the session it archives."""
     p = Path(runs) / "control_sessions.json"
     try: d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     prev = d.get(role) or {}
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
                "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
+    if title: d[role]["title"] = title
     changed = ""
     if not model and prev.get("model"):      # #1812: an adopted (hand-started/resumed) session has no model of its own: keep the last start's, so the next start logs no false change
         d[role]["model"], d[role]["effort"] = prev["model"], prev.get("effort", "")
@@ -503,6 +507,11 @@ def fail_cause(screen):
     if re.search(r"(?m)^\W*HANDOFF SAVED\b", tail): return "replied but the reply was not recognised"
     return "role never replied"
 
+def _try(fn, log, what):
+    """#3572: the archive step never breaks a handover: an error is one log line."""
+    try: return fn()
+    except Exception as e: log(f"{what} failed ({e!r})"); return None
+
 def refresh(role, d):
     """#923: hand a control session off and start it fresh. d: hc(*args)->(rc,out), find(role)->terminal dict|None, start(role)->rc,
     live_file, queue, patterns, wait_min, now, sleep, tell(to,text), log(msg), state_file. -> (rc, line): 4 busy, 3 no handoff written."""
@@ -576,6 +585,7 @@ def refresh(role, d):
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
         d["log"](line); return 4, line
+    old = _try(lambda: d["outgoing"](role, t), d["log"], f"archive: {role}") if d.get("outgoing") else None      # #3572: the session to archive, read BEFORE the kill and the new start
     say("killing the old session")
     d["hc"]("keep", addr, "--off"); d["hc"]("kill", addr); d["hc"]("rm", addr)    # by ADDRESS, never by name
     rc = d["start"](role)
@@ -583,6 +593,7 @@ def refresh(role, d):
     say(f"started (rc {rc})")
     line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
     d["log"](line)
+    if old and rc == 0 and d.get("archive_old"): _try(lambda: d["archive_old"](role, old), d["log"], f"archive: {role}")      # #3572: archive_old checks the successor is live
     try:
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         st[role] = d["now"](); sf.write_text(json.dumps(st), encoding="utf-8")
@@ -607,7 +618,46 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
-        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress))
+        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress,
+        outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old)))      # #3572
+
+def _outgoing(R, role, t):
+    """#3572: the session a handover replaces: id and Remote Control title from control_sessions.json (recorded at its start); the title in a
+    still-known old terminal's own argv wins. t = that terminal row, or None (a dead role). Read BEFORE the new start records its own session."""
+    import archive_old
+    try: rec = json.loads((Path(R.RUNS) / "control_sessions.json").read_text(encoding="utf-8")).get(role) or {}
+    except (OSError, ValueError, AttributeError): rec = {}
+    return {"session": rec.get("session") or "", "title": archive_old.rc_title(t) or rec.get("title") or "", "addr": (t or {}).get("address", "")}
+
+def _archive_old(R, role, old):
+    """#3572: archive the outgoing session by the archive_old rules, with the terminals as they are now (the successor started).
+    The line goes to the factory journal (+ the handoff log); a failed archive also raises ONE alarm (alerts.py)."""
+    if not (old or {}).get("session") and not (old or {}).get("title"): return "skipped"      # never recorded: nothing to name, nothing to read
+    import archive_old, handoff
+    log = lambda m: handoff._log(R.RUNS, m)
+    def journal(event, severity, detail):
+        try:
+            import factory_journal
+            factory_journal.append(source="handoff", event=event, severity=severity, detail=detail)
+        except Exception as e: log(f"archive: journal line not written ({e!r})")
+    def alarm(subject, text):
+        import alerts
+        alerts.raise_alarm("ARCHIVE-FAILED", subject, text)
+    terms = (R.hc_json("ls", "--all", "--json") or {}).get("terminals", [])
+    return archive_old.archive_outgoing(role, old, terms, dict(archive=archive_old.archive_fn(R.CFG.get("archive_cmd") or []),
+                                                                has_question=lambda r: _open_question(R, r), journal=journal, alarm=alarm, log=log))
+
+def _open_question(R, role):
+    """#3572: True when the role has an unanswered owner question: queued (not posted yet) or posted and not answered (asked from that window or
+    by that role); also when the question store cannot be read (fail closed: nothing is archived)."""
+    try:
+        import owner_q
+        st, ok = owner_q._read_state()
+        if not ok or any(p.get("window") == role for p in st.get("pending", [])): return True
+        cs = owner_q.question_comments()
+        if cs is None: return True
+        return any(role in (q.get("window"), q.get("source")) for q in owner_q.open_questions(cs))
+    except Exception: return True
 
 def refresh_cmd(role):
     R = _R()
@@ -636,10 +686,11 @@ def main():
         for _ in range(18):                           # up to 90 s for the app and its server
             time.sleep(5)
             if herdr_up(): return
+    ARCHIVE = dict(outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old: _archive_old(R, r, old))      # #3572: a dead role started again: its old session is archived
     if "--open" in sys.argv:                          # #25: tools/orchestrator.cmd
         for l in open_oren(dict(herdr_up=herdr_up, start_herdr=start_herdr, terminals=terminals, spaces=lambda: spaces(R),
                                 control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                                start=lambda name, sid: start_control(R, name, sid))) or ["everything was running"]:
+                                start=lambda name, sid: start_control(R, name, sid), **ARCHIVE)) or ["everything was running"]:
             print(l)
         return 0
     def issues():
@@ -672,7 +723,7 @@ def main():
             recover(dict(runs=R.RUNS, alive=R.pid_alive, boot=boot_time(), cleared=cleared, herdr_up=herdr_up, start_herdr=start_herdr,
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
-                         start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of,
+                         start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of, **ARCHIVE,
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
                          relabel=lambda n: R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]),
                          unfreeze=lambda: freeze.unfreeze(R.RUNS), comment=comment, tell=tell))
