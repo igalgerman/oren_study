@@ -14,6 +14,7 @@ from pathlib import Path
 import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
+import pc_down as PD
 
 MERGE_AFTER_MIN = 30
 OWNER_ONLY = {"owner-merge", "no-automerge", "keep-owner"}
@@ -63,7 +64,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN):
         L = _labels(p) | set((issue_labels or {}).get(n, ()))
         if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
         passed, since = _ready_since(p, info)
-        if now - since < minutes * 60: continue
+        if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
         needs_test = tester.needs_test(level_of(p, info["review"]))
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
         out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
@@ -183,7 +184,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
                 state[k] = {**state.get(k, {}), "chead": r["sha"]}
                 alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#2855): PR #{r['pr']} waits for the owner's merge-OK and its card could not be made: {str(e)[:200]}")
-        if now - r["since"] >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
+        if PD.up_age(r["since"], now, PD.load()) >= wait_min * 60 and state.get(k, {}).get("rhead") != r["sha"]:
             try: rj = rejected(r)
             except Exception: rj = False
             if rj: continue                                           # #3015: the approver rejected this head: no 'PASS, waiting' alarm

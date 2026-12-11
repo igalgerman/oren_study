@@ -206,7 +206,11 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
     # #1213: an idle hand-started session (the inbox) has not written for > 10 min and its first prompt may be the owner's own words: its name still says the role
     try: old = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < title_window_s), key=lambda f: f.stat().st_mtime, reverse=True)
     except OSError: return None
-    return next((f for f in old if re.sub(r"^oren-", "", session_title(f).strip().lower()) == role), None)
+    import recover      # #3554: the stamped title <prefix><role>-DDMM-HHMM is the same role as the old <prefix><role>
+    def named(f):
+        t = recover.STAMP_RE.sub("", session_title(f).strip().lower())
+        return t == role or t.endswith("-" + role)      # <prefix>-<role>
+    return next((f for f in old if named(f)), None)
 
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 

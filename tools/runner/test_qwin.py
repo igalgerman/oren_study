@@ -556,3 +556,9 @@ QW.answer("d1", "כן"); assert sorted(marks) == ["d1", "d2"], marks
 marks.clear(); QW.answer("d2", "כן"); assert sorted(marks) == ["d1", "d2"], "either of the twins answers both"
 print("ok qwin #2096 twins answered together")
 
+
+# #3554: the inspector chat-answer check accepts the inspector in the old and the new title form only
+P = QW.recover.RC_PREFIX
+_ins = lambda nm, pid=10: {**INS, "foreground": {"argv": ["claude", "--remote-control", nm], "pid": pid}}
+assert ok_i([10], [_ins(P + "inspector")]) and ok_i([10], [_ins(P + "inspector-1211-1530")])
+assert not ok_i([10], [_ins(P + "inspector-next")]) and not ok_i([10], [_ins(P + "inbox-1211-1530")]) and not ok_i([10], [_ins(P + "inspector-12")])

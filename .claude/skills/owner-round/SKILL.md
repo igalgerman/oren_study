@@ -11,7 +11,7 @@ Goal: the owner answers every waiting item in one sitting, one question at a tim
 2. `gh issue list -R igalgerman/oren_study --label ready-for-human --state open --json number,title,labels,body`
 3. The owner to-do list: search `gh issue list -R igalgerman/oren_study --state open --search "owner to-do"`; if none exists, grep open issue bodies for `## Owner step` and Hebrew owner steps.
 4. PRs waiting on him, as ONE short list with one plain sentence each (#2781): `python3 tools/runner/owner_cards.py list` (each line `#pr title - אצלך כי: <why>`; it uses the same narrower rule as the merge gate). Also `gh pr list -R igalgerman/oren_study --state open --label owner-merge` and `--label no-automerge` for PRs he labelled by hand.
-Judgment items (voice, story/text, screen design, weekly report) are not asked by hand: the sessions file them with `owner_q.py ask <window> "<question>" --round <kind> [--min n]` (#1079) and the console shows them one at a time under the weekly cap; if you must ask one yourself, file it that way.
+Judgment items (voice, story/text, screen design, weekly report) are not asked by hand: the sessions file them with `owner_q.py ask <window> "<question>" --why "<why>" --keep judgment --round <kind> [--min n]` (#1079) and the console shows them one at a time under the weekly cap; if you must ask one yourself, file it that way.
 Dedupe: EN/HE pairs and re-asks of the same question are ONE item. Keep the newest per issue + topic and use its key.
 
 ## 2. Order
@@ -31,7 +31,7 @@ Say the count once ("5 items, first: ...") and start. No long list.
 - NEVER write an `owner-answer` record, an `ANSWERED` line, "approved" or a reaction yourself. No session approves on his behalf (#608/#800); free comment text never counts.
 - A merge OK: only his own merge click or a gate answer. Never merge for him.
 - A manual step for him (secret, account, device): give at most 3 exact steps in Hebrew, then a check command that proves it is done without showing the value, e.g. `gh api repos/igalgerman/oren_study/actions/secrets/<NAME> --jq .name` (existence only). Run the check yourself after he says done.
-- A ready-for-human issue with no question: put one in the normal channel (`owner_q.py ask #n "<question>" --gates n`) and move on; do not answer it yourself.
+- A ready-for-human issue with no question: put one in the normal channel (`owner_q.py ask #n "<question>" --why "<why>" --keep <kind> --gates n`; no KEEP kind = it is not his, #3399) and move on; do not answer it yourself.
 - His answer needs no key (a decision in plain words)? Do the work it unlocks, and say what you did.
 
 ## 5. Close the round
