@@ -64,6 +64,10 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .jf{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.jf select{flex:1 1 40%;min-width:0}
 .ev{padding:0;margin:6px 0}.ev>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 12px}.ev>summary::-webkit-details-marker{display:none}.ev .tm{font-variant-numeric:tabular-nums;color:var(--mut);font-size:14px}.ev .ty{font-weight:600;white-space:nowrap}.ev .tx{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font-size:14px}.ev .wr{font-size:13px;color:var(--mut)}.ev .sv{justify-self:start;font-weight:700;font-size:13px;border:1px solid currentColor;border-radius:99px;padding:0 8px;white-space:nowrap}.ev.error .sv,.ev.critical .sv{color:var(--bad)}.ev.warn .sv{color:var(--need)}.ev .more{padding:0 12px 10px;border-top:1px solid var(--ln)}.ev[open]>summary .tx{white-space:normal}
 .fc{border-style:dashed;border-width:2px}.fc h2{font-size:18px;margin:0 0 4px}.fc .it{margin:6px 0;padding-top:6px;border-top:1px solid var(--ln)}
+/* #3406 the switch 'הכול יחד' / 'אחד אחד' (screen 3 of docs/console/mock.html), the progress dashes and the previous / skip row */
+.seg{display:flex;background:var(--ln);border-radius:12px;padding:3px;margin:0 0 12px}.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}.seg button[aria-pressed=true]{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.2)}
+.dash{display:flex;gap:4px;margin:0 0 6px}.dash i{flex:1;height:5px;border-radius:3px;background:var(--ln)}.dash i.on{background:var(--ac)}
+.nav{display:flex;gap:8px;margin:10px 0}.nav .sp{flex:1}.nav button:disabled{opacity:.4;cursor:default}
 #pn{margin-top:18px}
 #st{margin-top:18px;font-size:14px;color:var(--mut)}#st.old{color:var(--need);font-weight:600}
 form#setup label{display:block;margin:10px 0 4px}
@@ -98,7 +102,7 @@ const todoQ=/*TODOQ*/;      /* a to-do row shown like a question (the chat card'
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-let recent={},unfold={},todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts={},busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
+let recent={},mode=LS.get('conMode')==='one'?'one':'all',oneKey='',pos=0,todoErr=false,pushDone=false,pushKey=null,pushed=0,whyOpen='',rows=[],notices=[],nowD=null,cmds=[],undoArm=0,ctlMsg='',pendingCmd=null,at=0,showAll=false,issueFilter='',projFilter='',drafts=loadDrafts(),busy=false,loadErr='',weekly=null,journal=null,jErr=false,jLoad=false,jf={time:'86400',event:'',severity:'',writer:''};
 const FIRST=5,NEEDKEY='נדרש מפתח תשובות (פעם אחת)';
 function ago(ms){const m=Math.max(0,Math.round(ms/6e4));return m<1?'פחות מדקה':m<60?m+' דק׳':m<1440?Math.round(m/60)+' שע׳':Math.round(m/1440)+' ימים';}
 const hm=t=>new Date(t).toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'});
@@ -120,6 +124,7 @@ async function load(){
  loadErr='';rows=r.j.questions||[];
  const td=await api('todos?state=all',rk).catch(()=>null);todoErr=!td||td.s!==200;      /* #3405 the to-do steps are in the same list; a failed read says so */
  if(!todoErr)rows=rows.concat((td.j.todos||[]).map(todoQ));
+ const live=new Set(rows.filter(q=>q.answered_at==null).map(dkey));for(const k in drafts)if(!live.has(k))delete drafts[k];      /* #3406 a draft of a card that is answered or gone is dropped */
  if(!pushDone){pushDone=true;pushInit();}
  const n=await api('notices',rk).catch(()=>null);if(n&&n.s===200)notices=n.j.notices||[];
  const nw=await api('now',rk).catch(()=>null);if(nw&&nw.s===200)nowD=nw.j.at?nw.j:null;
@@ -129,15 +134,17 @@ async function load(){
  at=Date.now();draw();
 }
 /* #3405 ONE list for questions, merge approvals and to-do steps. A card: kind + wait, plain title, what is asked, the recommendation (green), why, why it is his (amber), what it blocks, buttons (recommended first), 'תשובה אחרת…', 'לא עכשיו', details.
-   In the list it is folded to title + the recommended button + 'עוד'. A linked card (#<id>) and a card with a half-typed answer are always open. 'לא עכשיו' is this browser's own: the card goes to the end of the list for 4 hours, nothing is sent. */
+   In the list it is folded to title + the recommended button + 'עוד'; 'עוד' opens that card in the one-by-one view (#3406). A linked card (#<id>), the one-by-one card and a card with a half-typed answer are always open. 'לא עכשיו' is this browser's own: the card goes to the end of the list for 4 hours, nothing is sent. */
 const SNOOZE_MS=4*36e5,dkey=q=>(q.repo||'')+'|'+q.key;
 const snoozeMap=()=>{try{return JSON.parse(LS.get('conSnooze')||'{}');}catch(e){return {};}};
 const isSnoozed=q=>(snoozeMap()[dkey(q)]||0)>Date.now();
-function snooze(q){const m=snoozeMap(),n=Date.now();for(const k in m)if(m[k]<=n)delete m[k];m[dkey(q)]=n+SNOOZE_MS;LS.set('conSnooze',JSON.stringify(m));draw();}
+function snooze(q){const m=snoozeMap(),n=Date.now();for(const k in m)if(m[k]<=n)delete m[k];m[dkey(q)]=n+SNOOZE_MS;LS.set('conSnooze',JSON.stringify(m));
+ if(mode==='one'&&route()!=='card'){const l=openList(sorted(rows,Date.now())),x=l[pos];if(x&&dkey(x)!==dkey(q))oneKey=dkey(x);else{oneKey='';pos=l.length;}}      /* one by one: the next card comes (the snoozed one went to the end) */
+ draw();}
 const isChecking=q=>!!(q.todo&&q.tap_at&&q.check&&!q.missing);
 function openCard(q,full){
  const f=facts(q),d=dkey(q),rec=q.recommended,opts=(q.options||[]).slice().sort((a,b)=>(a===rec?-1:0)-(b===rec?-1:0));
- const open=full||!!unfold[d]||!!drafts[d],el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=d;el.dataset.kind=f.kind.k;
+ const open=full||!!drafts[d],el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=d;el.dataset.kind=f.kind.k;
  const sn=isSnoozed(q);
  let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+f.kind.ic+'"/></svg><span class="kw">'+esc(f.kind.word)+'</span><span class="sp"></span><span class="pill">'+(sn?'לא עכשיו · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
  if(open){
@@ -155,7 +162,7 @@ function openCard(q,full){
   if(!q.todo)h+='<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>';
   const g=(q.gates||[]).map(x=>String(x).includes('#')?x:'#'+x);
   h+='<details><summary>פרטים</summary><p class="full">'+esc(q.text_he)+'</p>'+(q.project?'<div class="sm"><bdi>'+esc(q.project)+'</bdi></div>':'')+(g.length?'<div class="sm">חוסם: <bdi>'+g.map(esc).join(', ')+'</bdi></div>':'')+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>';}
- if(!full)h+='<button class="link" data-fold="1">'+(open?'פחות':'עוד')+'</button>';
+ if(!full&&!open)h+='<button class="link" data-fold="1">עוד</button>';
  el.innerHTML=h;
  const free=el.querySelector('.free'),oth=el.querySelector('[data-other]');
  if(oth)oth.onclick=()=>{free.hidden=false;free.querySelector('textarea').focus();};
@@ -163,7 +170,8 @@ function openCard(q,full){
  const fr=el.querySelector('[data-free]');if(fr)fr.onclick=()=>{const v=free.querySelector('textarea').value.trim();if(v)answer(q,v,el);};
  const td=el.querySelector('[data-todo]');if(td)td.onclick=()=>answer(q,'done',el);
  const sz=el.querySelector('[data-snooze]');if(sz)sz.onclick=()=>snooze(q);
- const fd=el.querySelector('[data-fold]');if(fd)fd.onclick=()=>{if(open)delete unfold[d];else unfold[d]=1;draw();};
+ const fd=el.querySelector('[data-fold]');if(fd)fd.onclick=()=>openOne(q);
+ const ta=el.querySelector('textarea');if(ta)ta.oninput=saveDrafts;
  return el;
 }
 /* the line of an answered card: 'התקבל' at once; a merge card then says מוזג or נדחה (the receipt the watchdog writes) */
@@ -172,9 +180,12 @@ function receiptLine(q){
  if(q.todo)return '✓ התקבל · הצעד נסגר'+(q.via==='check'?' (נבדק)':'');
  return '✓ התקבל: '+q.answer;
 }
-/* #1238 a half-typed free answer survives every redraw (auto-refresh, tab change): text, open box, focus and cursor are kept per question */
+/* #1238 a half-typed free answer survives every redraw (auto-refresh, tab change): text, open box, focus and cursor are kept per question.
+   #3406 it also survives a move between cards (previous / skip) and a reload: the text is kept in this browser (localStorage 'conDrafts'), the card is open again. */
+function loadDrafts(){try{const o=JSON.parse(LS.get('conDrafts')||'{}'),r={};for(const k in o)if(o[k]&&typeof o[k].v==='string')r[k]={v:o[k].v,s:o[k].v.length,e:o[k].v.length,f:false};return r;}catch(e){return {};}}
 function saveDrafts(){document.querySelectorAll('.q').forEach(el=>{const t=el.querySelector('textarea');if(!t)return;const k=el.dataset.d;
- if(t.value||!el.querySelector('.free').hidden)drafts[k]={v:t.value,s:t.selectionStart,e:t.selectionEnd,f:document.activeElement===t};else delete drafts[k];});}
+ if(t.value||!el.querySelector('.free').hidden)drafts[k]={v:t.value,s:t.selectionStart,e:t.selectionEnd,f:document.activeElement===t};else delete drafts[k];});
+ const o={};for(const k in drafts)o[k]={v:drafts[k].v};if(Object.keys(o).length)LS.set('conDrafts',JSON.stringify(o));else LS.del('conDrafts');}
 function restoreDraft(el,k){const d=drafts[k],t=el.querySelector('textarea');if(!d||!t)return;el.querySelector('.free').hidden=false;t.value=d.v;if(d.f){t.focus();try{t.setSelectionRange(d.s,d.e);}catch(e){}}}
 function askKey(q,a,el,msg){
  el.classList.remove('wait');let k=el.querySelector('.keyask');if(k)k.remove();
@@ -210,15 +221,36 @@ function drawLinked(app,key){
  d.innerHTML='<p class="tx">'+esc(q?short(q.text_he):key)+'</p><div><span class="ans">'+esc(line)+'</span></div>';
  app.appendChild(d);app.appendChild(back);
 }
+/* #3406 the open cards in the order of the list ('לא עכשיו' last), filtered by project: the ONE list both modes draw from (so the weekly cap on judgment items, applied before a card is pushed here (#1079), holds in both) */
+function openList(v){const flt=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;return flt.filter(q=>!isSnoozed(q)).concat(flt.filter(isSnoozed));}
+function setMode(m){if(m===mode)return;mode=m;LS.set('conMode',m);oneKey='';pos=0;draw();}
+function openOne(q){mode='one';LS.set('conMode','one');oneKey=dkey(q);draw();window.scrollTo(0,0);}
+function modeSwitch(app){const s=document.createElement('div');s.className='seg';s.setAttribute('role','group');s.setAttribute('aria-label','תצוגה');
+ s.innerHTML=[['all','הכול יחד'],['one','אחד אחד']].map(([m,t])=>'<button type="button" data-mode="'+m+'" aria-pressed="'+(mode===m)+'">'+t+'</button>').join('');
+ s.querySelectorAll('button').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));app.appendChild(s);}
+/* one by one: progress dashes, 'N מתוך M', ONE full card, 'הקודם' and 'דלג'. The place is kept by the card's key, so an answered card (gone from the list) hands over to the next open one at the same place; past the last: the 'all done' screen. */
+function drawOne(app,all){
+ const i=all.findIndex(q=>dkey(q)===oneKey);
+ pos=i>=0?i:Math.min(pos,all.length);oneKey=pos<all.length?dkey(all[pos]):'';
+ if(pos>=all.length){
+  app.insertAdjacentHTML('beforeend','<p class="none" id="alldone">✓ סיימת את כל הכרטיסים</p><p class="sm" id="left">נשארו '+all.length+' שדילגת עליהם</p><div class="bt"><button class="o main" type="button" id="again">מההתחלה</button></div>');
+  app.querySelector('#again').onclick=()=>{pos=0;oneKey=dkey(all[0]);draw();};return;}
+ app.insertAdjacentHTML('beforeend','<div class="dash" aria-hidden="true">'+all.map((x,j)=>'<i'+(j===pos?' class="on"':'')+'></i>').join('')+'</div><p class="sm" id="pos">'+(pos+1)+' מתוך '+all.length+'</p>');
+ const el=openCard(all[pos],true);app.appendChild(el);restoreDraft(el,el.dataset.d);
+ const nav=document.createElement('div');nav.className='nav';nav.innerHTML='<button class="o" type="button" data-prev'+(pos?'':' disabled')+'>הקודם</button><span class="sp"></span><button class="o" type="button" data-skip>דלג</button>';app.appendChild(nav);
+ nav.querySelector('[data-prev]').onclick=()=>{pos=Math.max(0,pos-1);oneKey=dkey(all[pos]);draw();};
+ nav.querySelector('[data-skip]').onclick=()=>{pos++;oneKey=pos<all.length?dkey(all[pos]):'';draw();};
+}
 function drawOpen(app,v){
  const doneBtn=()=>{const b=document.createElement('button');b.className='o dn';b.dataset.go='done';b.textContent='נענו לאחרונה: '+v.answered.length;app.appendChild(b);};/* #3403/#3405 the answered list lives behind this one link (the tab is gone) */
+ if(v.count)modeSwitch(app);
  /* an answer given here: the card says 'התקבל' at once, then the result (merged / refused, step checked) until the page is reloaded */
  rows.filter(q=>q.answered_at!=null&&q.via!=='closed-local'&&recent[dkey(q)]).sort((a,b)=>b.answered_at-a.answered_at).forEach(q=>{const d=document.createElement('section');d.className='row rc';d.dataset.k=q.key;d.innerHTML='<p class="tx">'+esc(short(q.text_he))+'</p><div><span class="ans">'+esc(receiptLine(q))+'</span></div>';app.appendChild(d);});
  if(todoErr)app.insertAdjacentHTML('beforeend','<p class="err" id="terr">לא הצלחתי לקרוא את הצעדים שלך</p>');
- if(!v.count){app.insertAdjacentHTML('beforeend','<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
- if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;draw();};app.appendChild(s);}
- const flt=projFilter?v.open.filter(q=>(q.project||q.repo||'')===projFilter):v.open;
- const all=flt.filter(q=>!isSnoozed(q)).concat(flt.filter(isSnoozed));/* 'לא עכשיו' cards go last, they are still counted and listed */
+ if(!v.count){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
+ if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;oneKey='';pos=0;draw();};app.appendChild(s);}
+ const all=openList(v);/* 'לא עכשיו' cards go last, they are still counted and listed */
+ if(mode==='one'){drawOne(app,all);doneBtn();return;}
  const list=showAll?all:all.slice(0,FIRST);
  list.forEach(q=>{const el=openCard(q);app.appendChild(el);restoreDraft(el,el.dataset.d);});
  if(all.length>FIRST&&!showAll){const b=document.createElement('button');b.className='more';b.textContent='עוד '+(all.length-FIRST);b.onclick=()=>{showAll=true;draw();};app.appendChild(b);}
