@@ -97,10 +97,8 @@ async function consoleApi(req,env,u){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_ANSWER_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
-  const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(o.repo,o.key).first();
+  const t=await conTapTodo(env,o.repo,o.key);
   if(!t)return J({error:'already closed'},409);
-  if(t.ck)await env.DB.prepare('UPDATE todos SET tap_at=?,missing=NULL WHERE repo=? AND key=?').bind(Date.now(),o.repo,o.key).run();
-  else await env.DB.prepare("UPDATE todos SET status='done',done_at=?,done_by='owner' WHERE repo=? AND key=? AND status='open'").bind(Date.now(),o.repo,o.key).run();
   return J({ok:true,checking:!!t.ck});}
  /* #971 safeguard: an answer that did NOT come from the owner's own tap on the card (inspector chat #803) is shown on the card for 10 min with בטל / אשר.
     The watchdog pushes it (state pending), reads the owner's tap (decision) and clears it (final|undone|closed). It never writes a question. */
@@ -364,8 +362,18 @@ function conCardFacts(q){
  const w=q.why||null,NR='אין סיבה רשומה',g=(q.gates||[]).map(x=>String(x).includes('#')?String(x):'#'+x),b=w&&w.blocks;
  const kind=w&&w.keep==='money'?['money','כסף','meter']:q.todo?(q.kind==='merge-ok'?['merge','אישור מיזוג','check']:['step','צעד שרק אתה יכול','work']):(q.merge||g.length)?['merge','אישור מיזוג','check']:['question','שאלה','bell'];
  const blocks=b&&b.n?(b.n===1?'משימה אחת מחכה לזה':b.n+' משימות מחכות לזה')+((b.titles||[]).length?': '+b.titles.join('; '):''):g.length?'חוסם: '+g.join(', '):w?'לא חוסם כלום':NR;
- const lines=String(q.text_he||'').split('\n').map(x=>x.trim()).filter(Boolean);
- return {kind:{k:kind[0],word:kind[1],ic:kind[2]},title:lines[0]||'',asked:lines.slice(1).join(' ').slice(0,400),rec:q.recommended||'',why:(w&&w.why)||NR,whyYou:(w&&w.why_you)||NR,blocks,recorded:!!w};}
+ /* the plain title: the first line without a '#n' and cut to 90; a merge-ok line (merge_ok.question: 'אישור מיזוג: PR #n - <title>. בדיקה עצמאית: PASS. בדיקות אוטומטיות: עברו. גרסה abc1234. [אצלך כי: …] 1) … 2) …')
+    loses its kind prefix and 'PR #n - ', and its review / tests / version tail goes to 'what is asked'. The link and the machine marker lines are not shown. */
+ const lines=String(q.text_he||'').split('\n').map(x=>x.trim()).filter(Boolean),rest=lines.slice(1).filter(x=>!/^https?:\/\/\S+$/.test(x)&&!/^merge-ok /.test(x));
+ let first=lines[0]||'',tail='';
+ const mm=/^אישור מיזוג:\s*PR #\d+\s*-\s*/.exec(first);
+ if(mm){first=first.slice(mm[0].length);const i=first.indexOf('. בדיקה עצמאית');if(i>=0){tail=first.slice(i+2).replace(/\s*1\)\s.*$/,'').replace(/PASS-NOTES/g,'עבר עם הערות').replace(/PASS/g,'עבר').trim();first=first.slice(0,i);}else first=first.replace(/\s*1\)\s.*$/,'');}
+ first=first.replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').replace(/\s+/g,' ').trim();
+ const title=first.length>90?first.slice(0,87)+'…':first,asked=[tail].concat(rest).filter(Boolean).join(' ').replace(/\s*\bPR\s*#\d+/g,'').replace(/\s*#\d+/g,'').slice(0,400);
+ const why=(w&&w.why)||NR,whyYou=(w&&w.why_you)||NR;
+ /* the boxes, in order: ONE list for the page and the chat card (c = colour class) */
+ const boxes=(q.recommended?[{k:'rec',c:'g',l:'ההמלצה',t:q.recommended}]:[]).concat([{k:'why',c:'',l:'למה',t:why},{k:'you',c:'a',l:'למה זה צריך אותך (ולא אושר אוטומטית)',t:whyYou},{k:'blocks',c:'',l:'מה זה חוסם',t:blocks}]);
+ return {kind:{k:kind[0],word:kind[1],ic:kind[2]},title,asked,rec:q.recommended||'',why,whyYou,blocks,boxes};}
 /* ---- ONE pure function: which questions show, in which order, what collapses (also for #873's page) ---- */
 function conSortCollapse(qs,now,keepMs){
  keepMs=keepMs||864e5;now=now||Date.now();
@@ -379,6 +387,13 @@ function conSortCollapse(qs,now,keepMs){
  const groups=[];
  for(const q of open){const p=q.project||q.repo||'';let g=groups.find(x=>x.project===p);if(!g){g={project:p,count:0,items:[]};groups.push(g);}g.count++;g.items.push(q);}
  return {count:open.length,title:'מחכה לך ('+open.length+')',open,answered,groups,projects:groups.map(g=>g.project)};}
+/* #3405 the owner's tap on a to-do (the chat card's tap_todo and the page's todo-tap): a step with a done check waits for the watchdog's check (tap_at), one without is closed. null = no open step. */
+async function conTapTodo(env,repo,key){
+ const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(repo,key).first();
+ if(!t)return null;
+ if(t.ck)await env.DB.prepare('UPDATE todos SET tap_at=?,missing=NULL WHERE repo=? AND key=?').bind(Date.now(),repo,key).run();
+ else await env.DB.prepare("UPDATE todos SET status='done',done_at=?,done_by='owner' WHERE repo=? AND key=? AND status='open'").bind(Date.now(),repo,key).run();
+ return t;}
 function conTodoRows(rows){return rows.map(r=>({...r,steps_he:JSON.parse(r.steps_he||'[]')}));}
 /* a to-do shown like a question row (the pure sort/group above handles both); its answered line is '✓ title' */
 const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:[],text_he:t.title_he,options:[],recommended:null,asked_at:t.created_at,answer:t.title_he,answered_at:t.status==='open'?null:(t.done_at||0),via:t.done_by,todo:true,steps:t.steps_he,check:t.check,missing:t.missing,tap_at:t.tap_at,kind:t.kind,why:t.why});
@@ -406,7 +421,7 @@ function ago(t){const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?m
 const KEM={money:'💰',merge:'✅',step:'🛠',question:'❓'};
 /* #3405 the card top and the four boxes, the same words as the console page (conCardFacts) */
 function head1(q,f){return '<div class="pj">'+KEM[f.kind.k]+' <b>'+esc(f.kind.word)+'</b> · '+esc(q.project||q.repo)+' · מחכה '+ago(q.asked_at)+'</div><p class="tx">'+esc(f.title)+'</p>'+(f.asked?'<p class="mut">'+esc(f.asked)+'</p>':'');}
-function boxes1(f){return (f.rec?'<div class="bx g"><b>ההמלצה</b>'+esc(f.rec)+'</div>':'')+'<div class="bx"><b>למה</b>'+esc(f.why)+'</div><div class="bx a"><b>למה זה צריך אותך (ולא אושר אוטומטית)</b>'+esc(f.whyYou)+'</div><div class="bx"><b>מה זה חוסם</b>'+esc(f.blocks)+'</div>';}
+function boxes1(f){return f.boxes.map(b=>'<div class="bx'+(b.c?' '+b.c:'')+'"><b>'+esc(b.l)+'</b>'+esc(b.t)+'</div>').join('');}
 function q1(q){const el=document.createElement('section');el.className='q';el.dataset.k=q.repo+'|'+q.key;const f=facts(q);
  if(q.todo){el.innerHTML=head1(q,f)+boxes1(f)+
   ((q.steps||[]).length?'<ol class="st">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>':'')+
@@ -813,10 +828,8 @@ async function conTool(name,a,env){
   const fail=m=>conMcpT(m,{error:m},null,1);
   if(!a||!conRepo(a.repo)||!conKey(a.key))return fail('בקשה לא תקינה');
   if(!(await conUseOtc(env,a.code)))return fail('הכרטיס פג תוקף, רענן');
-  const t=await env.DB.prepare("SELECT \"check\" AS ck FROM todos WHERE repo=? AND key=? AND status='open'").bind(a.repo,a.key).first(),meta={code:await conNewOtc(env)};
+  const t=await conTapTodo(env,a.repo,a.key),meta={code:await conNewOtc(env)};
   if(!t)return conMcpT('הפריט כבר סגור',{error:'הפריט כבר סגור'},meta,1);
-  if(t.ck)await env.DB.prepare('UPDATE todos SET tap_at=?,missing=NULL WHERE repo=? AND key=?').bind(Date.now(),a.repo,a.key).run();/* the watchdog runs the check (it has the repo access) and closes it or says what is missing */
-  else await env.DB.prepare("UPDATE todos SET status='done',done_at=?,done_by='owner' WHERE repo=? AND key=? AND status='open'").bind(Date.now(),a.repo,a.key).run();
   return conMcpT(t.ck?'נבדק':'נשמר',{ok:true,checking:!!t.ck},meta);}
  if(name==='answer_question'){
   const fail=m=>conMcpT(m,{error:m},null,1);

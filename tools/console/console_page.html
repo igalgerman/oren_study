@@ -142,8 +142,7 @@ function openCard(q,full){
  let h='<div class="kd"><svg class="ico" aria-hidden="true"><use href="#i-'+f.kind.ic+'"/></svg><span class="kw">'+esc(f.kind.word)+'</span><span class="sp"></span><span class="pill">'+(sn?'לא עכשיו · ':'')+'מחכה '+ago(Date.now()-q.asked_at)+'</span></div><p class="tx">'+esc(f.title)+'</p>';
  if(open){
   if(f.asked)h+='<p class="ask">'+esc(f.asked)+'</p>';
-  if(f.rec)h+='<div class="box g" data-b="rec"><b>ההמלצה</b>'+esc(f.rec)+'</div>';
-  h+='<div class="box" data-b="why"><b>למה</b>'+esc(f.why)+'</div><div class="box a" data-b="you"><b>למה זה צריך אותך (ולא אושר אוטומטית)</b>'+esc(f.whyYou)+'</div><div class="box" data-b="blocks"><b>מה זה חוסם</b>'+esc(f.blocks)+'</div>';
+  h+=f.boxes.map(x=>'<div class="box'+(x.c?' '+x.c:'')+'" data-b="'+x.k+'"><b>'+esc(x.l)+'</b>'+esc(x.t)+'</div>').join('');
   if(q.todo&&(q.steps||[]).length)h+='<ol class="st2">'+q.steps.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ol>';}
  if(q.todo){
   if(q.missing)h+='<p class="err" data-b="missing">'+esc(q.missing)+'</p>';

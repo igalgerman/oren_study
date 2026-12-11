@@ -277,6 +277,15 @@ function fakeD1() {
   await p.fill('.q[data-k="mok"] .keyask input', 'ans-k'); await p.click('.q[data-k="mok"] .keyask button'); await p.waitForFunction(() => !document.querySelector('.q[data-k="mok"]'));
   ok('#1752 merge-OK: the page answer is recorded like any answer (answer + via console), the key is saved, a second answer is refused (first wins)', JSON.stringify(D1.db.prepare("SELECT answer,via FROM questions WHERE key='mok'").get()) === '{"answer":"מאשר מיזוג","via":"console"}' && await p.evaluate(() => localStorage.getItem('conAns') === 'ans-k') && (await apiAnswer('mok', 'לא עכשיו', 'chat-card')).status === 409);
   await p.evaluate(() => localStorage.setItem('conAns', 'ans-k')); await p.reload(); await p.waitForSelector('.q');
+  // #3405 a REAL merge-card line (tools/runner/merge_ok.question): the card is plain: no #n, no PASS, no repeated kind word, the review result is shown in the open card
+  { const real = JSON.parse(require('child_process').execFileSync('python3', ['-c', "import sys,json;sys.path.insert(0,'tools/runner');import merge_ok;print(json.dumps(merge_ok.question(3405,'abc1234'+'0'*33,'Console: one list for PR #7 with a very long title '+'x'*100,'VERDICT: PASS','test-owner/test-repo'),ensure_ascii=False))"], { cwd: path.resolve(L.CON, '..', '..'), encoding: 'utf8' }));
+    await push('real1', { text_he: real, merge: { pr: 3405, head: 'abc1234' + '0'.repeat(33) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
+    await p.evaluate(() => { showAll = true; return load(); }); await p.waitForSelector('.q[data-k=real1]'); const rc = p.locator('.q[data-k=real1]');
+    const head = await rc.locator('.kd').innerText() + ' ' + await rc.locator('.tx').innerText(), ttl = await rc.locator('.tx').innerText();
+    ok('#3405 a real merge card: the title is plain (no #n, no PR, no PASS, no repeated kind word, at most 90)', ttl.length <= 90 && !/#\d|PASS|PR |אישור מיזוג/.test(ttl) && /^Console: one list for/.test(ttl) && (await rc.locator('.kw').innerText()) === 'אישור מיזוג' && !/#\d/.test(head), ttl);
+    await expand('real1');
+    ok('#3405 a real merge card: the open card shows the review result and tests in Hebrew, no link line or machine marker', /בדיקה עצמאית: עבר/.test(await rc.locator('.ask').innerText()) && /בדיקות אוטומטיות: עברו/.test(await rc.locator('.ask').innerText()) && !/PASS|merge-ok|https:/.test(await rc.locator('.ask').innerText()));
+    D1.db.exec("DELETE FROM questions WHERE key='real1'"); D1.db.exec("DELETE FROM merge_cards WHERE key='real1'"); await p.evaluate(() => load()); }
   // #3405 a merge card answered here: "התקבל" at once, then "מוזג" or "נדחה: why" when the receipt arrives; it says "עוד" first (folded) and has no recommendation
   { const HD = c => c.repeat(40), mp = (pr, c) => ({ merge: { pr, head: HD(c) }, options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, issue: undefined });
     await push('rm1', mp(21, 'a')); await push('rm2', mp(22, 'b')); await p.evaluate(() => { showAll = true; return load(); }); await p.waitForSelector('.q[data-k=rm2]');
