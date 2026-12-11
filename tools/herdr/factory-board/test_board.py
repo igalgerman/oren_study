@@ -154,12 +154,12 @@ class T(unittest.TestCase):
         b = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 7, "prs_waiting": 0, "qs": q}}), NOW)
         self.assertEqual(b["owner_q"], 7); self.assertEqual([{k: x[k] for k in ("text", "en", "window", "url")} for x in b["owner_qs"]], q)   # #1233 review: the English original (en) rides along
         no_en = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": "q", "window": "#1", "url": ""}]}}), NOW)["owner_qs"]
-        self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": "", "title": "", "merge": False}])   # an old file without en: '' (the board then uses text)
+        self.assertEqual(no_en, [{"text": "q", "en": "", "window": "#1", "url": "", "title": "", "merge": False, "since": None}])   # an old file without en: '' (the board then uses text); no time = unknown
         old = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "prs_waiting": 0}}), NOW)   # an old file without `qs`
         self.assertEqual(old["owner_q"], 1); self.assertIsNone(old["owner_qs"])
         self.assertIsNone(B.build(mk({"inspector_mod.json": {"at": NOW - 1201, "owner_q": 1, "qs": q}}), NOW)["owner_qs"])
         junk = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 1, "qs": [{"text": 5}, "x", {"text": "ok", "window": "w", "url": 3}]}}), NOW)["owner_qs"]
-        self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": "", "title": "", "merge": False}])   # only well-formed entries, url always a string
+        self.assertEqual(junk, [{"text": "ok", "en": "", "window": "w", "url": "", "title": "", "merge": False, "since": None}])   # only well-formed entries, url always a string
     def test_3401_agent_alarms_are_the_journals_open_incidents_in_one_folded_line(self):
         """#3401: count + list (name, since = when it OPENED, who handles it) from the journal's open ALARM incidents; no repeat for 60 min = quiet; unknown without a journal state."""
         inc = {"USAGE-IDLE": {"cid": "c1", "kind": "alarm", "source": "usage", "owner": "orchestrator", "opened": NOW - 7200, "last": NOW - 30, "repeats": 5},
@@ -318,7 +318,8 @@ class T(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "Make it calm", "url": U + "/issues/5", "labels": []}], "closed": [{"number": 8, "title": "Closed one", "labels": []}],
               "prs": [{"number": 70, "state": "OPEN", "title": "pr", "url": U + "/pull/70", "labels": [], "headRefName": "lane/6", "statusCheckRollup": [{"state": "PENDING"}]}]}
         b = B.build(mk({"gh_cache.json": gh, "lanes.json": {"at": NOW - 5, "issues": [5, 6, 7, 8]}}), NOW)
-        b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]   # the project field has its own test
+        self.assertEqual([r["since"] for r in b["running"]], [None, None, None])   # #3404: a cloud lane has no lock: no start time, said as unknown
+        b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since")} for r in b["running"]]   # the project field has its own test
         self.assertEqual(b["running"], [
             {"n": 5, "title": "Make it calm", "url": U + "/issues/5", "state": "running", "pr": None},
             {"n": 6, "title": "", "url": U + "/issues/6", "state": "ci", "pr": {"n": 70, "url": U + "/pull/70"}},
@@ -334,7 +335,8 @@ class T(unittest.TestCase):
         alive = lambda pid: int(pid) == 111                                   # 222 = a dead pid: a stale lock is not running
         b = B.build(d, NOW, alive)
         self.assertEqual(b["lanes"], {"issues": [8]})
-        b["running"] = [{k: v for k, v in r.items() if k != "project"} for r in b["running"]]
+        self.assertEqual(b["running"][0]["since"], 1.0)   # #3404: the lock's start time: the panel row says how long it has run
+        b["running"] = [{k: v for k, v in r.items() if k not in ("project", "since")} for r in b["running"]]
         self.assertEqual(b["running"], [{"n": 8, "title": "Locked one", "url": U + "/issues/8", "state": "running", "pr": None}])
         (d / "lanes.json").write_text(json.dumps({"at": NOW - 5, "issues": [3, 8]}), encoding="utf-8")   # lanes + locks: each issue once, sorted
         self.assertEqual(B.build(d, NOW, alive)["lanes"], {"issues": [3, 8]})
@@ -349,6 +351,15 @@ class T(unittest.TestCase):
         qs = [{"text": "אישור מיזוג: PR #1351", "en": "", "window": "#1351", "url": "https://x/1"}, {"text": "שאלה", "en": "Which?", "window": "remote-31", "url": "https://x/2"}, {"text": "שאלה", "en": "", "window": "", "url": ""}]
         out = B.build(mk({"gh_cache.json": gh, "inspector_mod.json": {"at": NOW, "owner_q": 3, "qs": qs}}), NOW)["owner_qs"]
         self.assertEqual([(q["title"], q["merge"]) for q in out], [("Calm board", True), ("Toy colour", False), ("", False)])
+    def test_3404_a_question_says_when_it_was_asked(self):
+        qs = [{"text": "שאלה", "en": "", "window": "#1", "url": "", "at": "2027-01-15T07:20:00Z"}, {"text": "שאלה", "en": "", "window": "#2", "url": ""}]
+        out = B.build(mk({"inspector_mod.json": {"at": NOW, "owner_q": 2, "qs": qs}}), NOW)["owner_qs"]
+        self.assertEqual([q["since"] for q in out], [1799997600, None])   # the row's hover says how long it waits; no time = unknown, never made up
+    def test_3404_why_no_more_is_the_one_sentence_under_working_now(self):
+        d = mk({"lanes.json": {"at": NOW - 5, "issues": [5]}, "governor.json": {"at": NOW - 5, "lanes": 1, "reason": "1 lanes | rule: week pace"}})
+        b = B.build(d, NOW)
+        self.assertEqual(b["why_no_more"], "אין עוד: כל הנתיבים המותרים תפוסים.")
+        self.assertIsNone(B.build(mk({}), NOW)["why_no_more"], "no lane count or no limit: unknown, no sentence")
     def test_projects_unreadable_registry_is_unknown(self):
         os.environ["PROJECTS_TOML"] = "/nonexistent/projects.toml"
         try: self.assertIsNone(B.build(mk({}), NOW)["projects"])

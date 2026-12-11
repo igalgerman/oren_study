@@ -139,7 +139,7 @@ def _questions(insp, by=None):
     s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
     title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
     out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
-            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK)}
+            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK), "since": _epoch(str(q.get("at") or ""))}   # #3404: since = when it was asked (None = unknown): the row says how long it waits
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out
 
@@ -1030,6 +1030,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": _last_at(runs, "usage.json")})
+    for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
@@ -1049,7 +1050,8 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
             "usage": u,
             "projects": proj_rows,
             "today": today,
-            "counts": counts, "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
+            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else _why_no_worker(runs, now, plan, counts, wk),   # #3404: the one sentence under Working now
+            "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
