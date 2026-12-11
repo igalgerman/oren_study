@@ -535,7 +535,7 @@
   "issue": 3295,
   "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
   "steps_he": [
-   "להריץ שוב: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check (אם כתוב שהענף קיים: קודם לסגור את PR 3506 ב-GitHub ולהריץ git push origin --delete owner/3295-claude-md)",
+   "להריץ שוב: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
    "ללחוץ Merge על ה-PR החדש"
   ],
   "check": "main-has:CLAUDE.md=#3295",
