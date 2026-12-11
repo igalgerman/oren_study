@@ -262,3 +262,16 @@ _wq = O.mark_waiting(_w3, {9001})
 assert _wq[0]["state"] == "waiting" and O.reconcile(_wq, term("idle", 3600), NOW) == [], "waiting worker must not raise idle"
 assert O.reconcile(_wq, {}, NOW)[0]["kind"] == "stale", "a gone tab still alarms"
 assert O.mark_waiting(_w3, {1})[0]["state"] == "running" and O.reconcile(O.mark_waiting(_w3, {1}), term("idle", 3600), NOW)[0]["kind"] == "idle"
+
+# ---- #3504: a finished owner worker (PR merged, issue still open for the owner's to-do step) is never 'running': it waits for the owner
+gh_mo = {"open": [{"number": 9002, "state": "OPEN", "labels": lbl("owner-worker", "manual", "in-progress"), "comments": []}], "closed": [],
+         "prs": [{"number": 8, "state": "MERGED", "headRefName": "lane/9002", "mergedAt": "2026-12-09T10:00:00Z", "body": "Fixes #9002"}]}
+_mo = O.workers_of(gh_mo)
+assert [(w["issue"], w["pr"], w["state"]) for w in _mo] == [(9002, "#8", "waiting-owner")], _mo
+assert "running" not in O.state_line(_mo) and "waiting for the owner" in O.state_line(_mo), O.state_line(_mo)
+assert O.panel_rows(_mo)[0]["state"] == "waiting-owner"
+assert O.reconcile(_mo, {}, NOW) == [], "tab gone on purpose: no stale alarm"
+_closed = []
+assert O.close_finished(_mo, {"owner-task-9002": {}}, lambda c: _closed.append(c) or 0, "hc", "2026-12-11 12:00", os.path.join(runs, "o3.log")) == [9002]
+# an open PR still runs
+assert O.workers_of({"open": gh_mo["open"], "prs": [{"number": 8, "state": "OPEN", "headRefName": "lane/9002"}]})[0]["state"] == "running"

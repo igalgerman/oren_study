@@ -21,7 +21,7 @@ r.tell_orchestrator = r.log_line = lambda *a, **k: None
 # a day whose budget is used up (room <= 0): today's use is above the soft limit
 def used_up_pass(ready, waiting=None):
     reset_runs()
-    reset = now + 3 * 86400
+    reset = now + 3.5 * 86400      # day start = 12 h ago (not exactly now: float rounding made the pace day flip, so the test failed at some times of day)
     (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 60.0, "at": iso(now - 30), "week_reset": iso(reset)}))
     hist = [{"at": now - 20 * H, "week": 30.0, "busy": 2, "stages": 0}, {"at": now - 2 * H, "week": 55.0, "busy": 2, "stages": 0}]
     (r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in hist), encoding="utf-8")
