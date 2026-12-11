@@ -576,6 +576,7 @@ def refresh(role, d):
     if ot is not None and live.exists() and live.stat().st_mtime < ot:
         line = f"refresh {role}: the owner wrote after the handoff, nothing killed"
         d["log"](line); return 4, line
+    old = d["outgoing"](role, t) if d.get("outgoing") else None      # #3572: who is archived after the restart, read BEFORE the kill
     say("killing the old session")
     d["hc"]("keep", addr, "--off"); d["hc"]("kill", addr); d["hc"]("rm", addr)    # by ADDRESS, never by name
     rc = d["start"](role)
@@ -583,6 +584,9 @@ def refresh(role, d):
     say(f"started (rc {rc})")
     line = f"refresh {role}: restarted fresh from its handoff (rc {rc}); " + (f"new session {a2} (was {addr})" if a2 and a2 != addr else f"address {a2 or 'not found yet'}, was {addr}")
     d["log"](line)
+    if old and rc == 0 and d.get("archive_old"):      # #3572: the successor is confirmed live by archive_old; a failure never fails the refresh
+        try: d["archive_old"](old, [x for x in (t2, ) if x])
+        except Exception as e: d["log"](f"archive: {role} failed ({e!r})")
     try:
         sf = Path(d["state_file"]); st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         st[role] = d["now"](); sf.write_text(json.dumps(st), encoding="utf-8")
@@ -607,7 +611,36 @@ def refresh_role(R, role, force=False, mid_turn=False, sent_at=None, owner_last=
         
         now=time.time, sleep=time.sleep, tell=lambda to, text: R.hc("send", to, text, timeout=30), log=log,
         state_file=R.RUNS / "handoff.json", handoff_py=str(R.HERE / "handoff.py"), state_dir=str(R.RUNS / "roles"), force=force,
-        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress))
+        mid_turn=mid_turn, sent_at=sent_at if mid_turn else None, owner_last=owner_last, progress=progress,
+        outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda old, live: _archive_old(R, role, old, live, log)))
+
+def _outgoing(R, role, t):
+    """#3572: the session being replaced: id from control_sessions.json, title from its transcript (else the role + short id)."""
+    import handoff
+    try: rec = json.loads((R.RUNS / "control_sessions.json").read_text(encoding="utf-8")).get(role) or {}
+    except (OSError, ValueError): rec = {}
+    sid = rec.get("session") or ""
+    title = ""
+    try:
+        tp = handoff.transcript_path(Path.home() / ".claude" / "projects", rec.get("cwd", ""), sid)
+        title = handoff.session_title(tp) or ""
+    except Exception: pass
+    return {"session": sid, "title": title or f"{role} {sid[:8]}", "addr": t.get("address", ""), "status": t.get("status", "")}
+
+def _archive_old(R, role, old, live, log):
+    """#3572: archive the outgoing session (archive_old rules); alarms go to the orchestrator, the line to the factory journal (handoff.log)."""
+    import archive_old
+    return archive_old.archive_outgoing(role, old, live, dict(
+        archive=archive_old.archive_fn(str(R.CFG.get("archive_cmd", "") or "")),
+        has_question=lambda r: _open_question(R, r), log=log, now=time.time,
+        alarm=lambda m: (log(m), R.hc("send", "orchestrator", m, timeout=30))))
+
+def _open_question(R, role):
+    """True when the role has a queued, unanswered owner question (the question store), or when that cannot be read (then nothing is archived)."""
+    try:
+        import owner_q
+        return any(p.get("window") == role for p in owner_q._state().get("pending", []))      # questions queued and not yet answered/posted
+    except Exception: return True
 
 def refresh_cmd(role):
     R = _R()
