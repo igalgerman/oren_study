@@ -306,5 +306,8 @@ kl = [l for l in out3388.split("\n") if l.startswith("session kd")][0]
 ok("#3388 pointer share per session: touch 50%, mouse 25%, pen 25%", "touch 50%" in kl and "mouse 25%" in kl and "pen 25%" in kl, kl)
 ok("#3388 old taps with no pointer kind print no share", "touch" not in "\n".join(P.summary(sess("o", {"k": "tap"}, {"k": "mis", "m": "m1"}))))
 
+ADC = [dict(e, ad=1) for e in [ssr("adc", "Edge 130")] + [clip("adc", 2, 5000, 3000, 900)]]
+ok("#3388 clip report leaves adult try-out clips out (--all keeps them)", P.clip_report(ADC + CE) == P.clip_report(CE) and any("Edge" in l for l in P.clip_report(ADC, True)), "\n".join(P.clip_report(ADC + CE)))
+
 print("RESULT playlog " + (f"{len(fails)} FAILED" if fails else "ok"))
 sys.exit(1 if fails else 0)

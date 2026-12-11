@@ -145,7 +145,7 @@ def clip_report(ev, include_auto=False):
     clips, late (wait >= LATE_WAIT_MS), short (real < SHORT_RATIO x exp) and voice failures (au fail/missing). Counts only, no ids.
     Automated sessions are left out unless include_auto (like summary). No clip event at all -> no lines.
     #1715 a clip stopped before its end (hush, error/timeout, a newer line) writes its clip event with cut:1; the line ends with the cut count."""
-    skip = set() if include_auto else automated(ev)
+    skip = set() if include_auto else automated(ev) | adults(ev)   # #3388 adult try-out clips are not the kid's
     ev = [e for e in ev if e.get("sid", "?") not in skip]
     br = {}
     for e in ev:
