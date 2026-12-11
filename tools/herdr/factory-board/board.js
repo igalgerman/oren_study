@@ -118,17 +118,21 @@ function stripOf(b, now) {
 
 // 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first
 const waitText = (now, at) => isN(at) ? `מחכה ${ageHe(Math.max(0, now - at)).replace('לפני ', '')}` : 'לא ידוע כמה זמן מחכה'
+function rowTitle(x) {   // the one line of a question (the row and the dialog title)
+  const w = String(x.window || ''), nn = (w.match(/#?(\d+)$/) || [])[1]
+  const first = String(x.text || '').split(/\n/).find(l => l.trim() && !/[0-9a-f]{12,}/i.test(l)) || ''
+  return x.merge ? `אישור מיזוג ל-${nn ? nameOf(nn, x.title) : cut(x.title, 40) || 'משימה'}` : cut(first.replace(/https?:\/\/\S+/g, ''), 60) || (nn ? `שאלה על #${nn}` : 'שאלה מחכה')
+}
 function needsOf(b, now) {
   const q = b.owner_q, qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
   const at = b.input_at && b.input_at.github
   if (!isN(q)) return { title: 'דורש אותך', rows: [], oneByOne: null, note: seg('אין נתוני שאלות', 'unknown'), hover: hov(now, null, 'אין נתון על שאלות פתוחות') }
-  const rows = (qs || []).slice(0, 5).map(x => {
-    const w = String(x.window || ''), nn = (w.match(/#?(\d+)$/) || [])[1], merge = !!x.merge
-    const first = String(x.text || '').split(/\n/).find(l => l.trim() && !/[0-9a-f]{12,}/i.test(l)) || ''
-    const text = merge ? `אישור מיזוג ל-${nn ? nameOf(nn, x.title) : cut(x.title, 40) || 'משימה'}` : cut(first.replace(/https?:\/\/\S+/g, ''), 60) || (nn ? `שאלה על #${nn}` : 'שאלה מחכה')
+  const rows = (qs || []).slice(0, 5).map((x, i) => {
+    const merge = !!x.merge
+    const text = rowTitle(x)
     const why = merge ? 'ה-PR מוכן וממתין לאישור המיזוג שלך' : 'החלטה שרק אתה יכול לקבל'
     const h = hov(now, at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
-    return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h }
+    return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h, dialog: i }   // #3409: a click opens the card dialog at this question
   })
   const first = qs && qs[0] ? link(qs[0].url) : null
   return { title: `דורש אותך (${q})`, rows, more: qs && q > rows.length ? `ועוד ${q - rows.length}` : '', oneByOne: q > 0 && first ? { text: 'אחד אחד', url: first } : null, note: null,
@@ -187,6 +191,37 @@ function healthOf(b, now) {
   return { title: 'בריאות', rows, alarm, hover: hov(now, at, bad ? `${plh(bad, 'בדיקה אחת נכשלת', 'בדיקות נכשלות')}` : 'אף בדיקה לא נכשלת') }
 }
 
+// 3b. The question dialog (#3409, FALLBACK: the parent-process proof of the issue's step 0 needs the owner's PC, so the panel only SHOWS the card).
+// The card fields are the console's; every button opens that exact card in the console (an https `url`); nothing here answers, runs or stores anything.
+const OPT_SPLIT = /\s*(?<!\d)\b(\d)[.)]\s+/   // 'ask? 1) a 2) b': the options of the card line
+function splitOptions(text) {
+  const parts = String(text || '').trim().split(OPT_SPLIT), nums = parts.filter((_, i) => i % 2 === 1)
+  if (nums.length >= 2 && nums.every((n, i) => n === String(i + 1))) return [parts[0].trim(), parts.filter((_, i) => i >= 2 && i % 2 === 0).map(o => o.trim())]
+  return [String(text || '').trim(), []]
+}
+const REC_MARK = /\s*\(מומלץ\)\s*/
+const NO_REASON = 'אין סיבה רשומה'
+function dialogOf(b, now, idx) {
+  const qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
+  if (!qs || !Number.isInteger(idx) || idx < 0 || idx >= qs.length) return null
+  const x = qs[idx], at = b.input_at && b.input_at.github, merge = !!x.merge, url = link(x.url), W = x.why && typeof x.why === 'object' ? x.why : {}
+  const [first, ...rest] = String(x.text || '').trim().split(/\n/)
+  const [stem, opts] = splitOptions(first)
+  const options = opts.map((o, i) => ({ n: i + 1, text: o.replace(REC_MARK, ' ').trim(), recommended: REC_MARK.test(o), url }))
+  options.sort((a, c) => (c.recommended ? 1 : 0) - (a.recommended ? 1 : 0) || a.n - c.n)   // the recommended one first, the others in their own order
+  const rec = options.find(o => o.recommended)
+  const bl = W.blocks && isN(W.blocks.n) && W.blocks.n > 0 ? `${plh(W.blocks.n, 'משימה אחת', 'משימות')}${Array.isArray(W.blocks.titles) && W.blocks.titles.length ? ': ' + W.blocks.titles.join('; ') : ''}` : 'לא רשום מה זה חוסם'
+  const kind = merge ? 'אישור מיזוג' : 'שאלה', waits = waitText(now, x.since)
+  const details = [...(merge && stem ? [cut(stem, 300)] : []), ...rest.map(l => l.replace(/https?:\/\/\S+/g, '').trim()).filter(l => l && !/[0-9a-f]{12,}/i.test(l))]
+  return { index: idx, kind, position: `${idx + 1} מתוך ${qs.length}`, waits, title: merge ? rowTitle(x) : cut(stem.replace(/https?:\/\/\S+/g, ''), 200) || rowTitle(x), details,
+    recommended: { label: 'מומלץ', text: rec ? rec.text : 'אין המלצה רשומה' }, why: { label: 'למה', text: typeof W.why === 'string' && W.why ? W.why : NO_REASON },
+    whyYou: { label: 'למה זה אצלך (לא מאושר אוטומטית)', text: typeof W.why_you === 'string' && W.why_you ? W.why_you : NO_REASON }, blocks: { label: 'מה זה חוסם', text: bl },
+    options, url, other: { text: 'תשובה אחרת', url }, detailsLink: { text: 'פרטים', url },
+    prev: idx > 0 ? idx - 1 : null, next: idx < qs.length - 1 ? idx + 1 : null, prevText: 'הקודם', nextText: 'הבא', closeText: 'סגור',
+    notice: url ? 'התשובה ניתנת רק בכרטיס של הקונסולה: כל כפתור כאן פותח אותו' : 'התשובה ניתנת רק בכרטיס של הקונסולה: אין כרגע כתובת לכרטיס הזה',
+    hover: hov(now, at, kind, waits) }
+}
+
 // in place: the list a tile opens (no new screen): its own rows, or its why
 function listOf(key, V, b, now) {
   if (key === 'needs') return V.needs.rows
@@ -242,7 +277,7 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
   const sections = FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
-  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, folds: [], sections }
+  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, dialog: null, folds: [], sections }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
   if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
@@ -255,5 +290,5 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile && x.opens) : null
   const dataAt = typeof b.at_local === 'string' ? `נתונים ${b.at_local}` : 'זמן הנתונים לא ידוע'
   return { ...base, ...V, view: 'fresh', header: { title: 'המפעל', fresh: `${dataAt}, ${freshness(b, now)}` }, headline: null, folds,
-    list: openTile ? { key: openTile.key, title: openTile.label, rows: listOf(openTile.key, V, b, now) } : null, footer: null }
+    list: openTile ? { key: openTile.key, title: openTile.label, rows: listOf(openTile.key, V, b, now) } : null, dialog: dialogOf(b, now, ui ? ui.dialog : null), footer: null }
 }
