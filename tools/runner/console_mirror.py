@@ -102,6 +102,7 @@ def push(qs, c, st, project, now, repo=None):
     for q in items:
         if q["key"] not in hold and ORD.kind_of(q)[0]: ORD.note_shown(q["key"], ORD.kind_of(q)[1])
     items = [q for q in items if q["key"] not in hold]
+    st["held"] = sorted(hold)                          # #3425: card_push must not push or alarm a held question
     digest = hashlib.sha1(json.dumps([question_payload(q, project, repo, c["url"]) for q in items], sort_keys=True).encode()).hexdigest()
     failed = False
     if digest != st.get("digest") or now - st.get("pushed_at", 0) >= EVERY_S:
@@ -119,6 +120,10 @@ def push(qs, c, st, project, now, repo=None):
         sent.add(nk)
     st["notices"] = sorted(sent)[-500:]
     return failed
+
+def shown(qs, st):
+    """#3425: the cards push() really mirrored (not the round questions it held back, #1079)."""
+    return [q for q in qs if q["key"] not in set(st.get("held", []))]
 
 def post_receipt(c, repo, key, state, detail):
     """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
@@ -269,6 +274,8 @@ def tick(now=None, answers=None):
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
             failed = push(qs, c, sub, project, now, repo) or failed
+            try: import card_push; card_push.tick(shown(qs, sub), sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
+            except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
