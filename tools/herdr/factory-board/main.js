@@ -135,13 +135,14 @@ export default class FactoryBoard extends View {
 
     // 1. six tiles in 3 x 2: icon, big number, label; a click opens the tile's list in place
     const tileEl = (x) => {
-      const inner = S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
+      const inner = S(vflex(), ["flex_1"], ["min_w", 0], ["min_h", 84], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
         ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
         ["child", text(x.value, x.tone, { size: 22, bold: true })],
         ["child", text(x.sub, "mute", { size: 11.5 })]);
       return tip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openTile(x.key)) : inner, x.hover);   // done and week have no list: only the hover
     };
-    const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
+    // #3591: always 3 + 3 (two rows, each tile takes a third of the width), never 5 + 1 when the dock is wider than 320 px
+    const tiles = L.tiles.length ? S(vflex(), ["w_full"], ["gap", 8], ["children", [L.tiles.slice(0, 3), L.tiles.slice(3)].filter((r) => r.length).map((r) => S(hrow(), ["w_full"], ["gap", 8], ["children", r.map(tileEl)]))]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
     const row = (r) => tip(linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : [])), r.url), r.hover);

@@ -337,9 +337,10 @@ await (async () => {
     for (const x of [l.header.title, l.tiles[0].label, l.needs.title]) { assert.ok(drawn.includes(visual(x)), 'drawn in display order: ' + x); assert.notEqual(visual(x), x); assert.ok(!drawn.includes(x), 'not in logical order: ' + x) }
     const hdr = v.render().kids.find(k => k.kids.some(c => c._id === 'factory-menu'))
     assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(l.header.title)], 'title on the right (last)')
-    const tilesRow = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
-    assert.deepEqual(tilesRow.kids.map(k => texts(k)[1]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse'), 'first tile on the right')
-    assert.deepEqual(tilesRow.kids.map(k => k._id).filter(Boolean), l.tiles.filter(x => x.opens).map(x => 'tile-' + x.key))
+    const tilesBox = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 2 && e.kids.every(r => (r.kids || []).length === 3 && r.calls.some(c => c[0] === 'flex_row_reverse')) ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
+    const tileKids = tilesBox.kids.flatMap(r => r.kids)   // #3591: 3 + 3, never 5 + 1
+    assert.deepEqual(tileKids.map(k => texts(k)[1]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesBox.kids.every(r => r.calls.some(c => c[0] === 'flex_row_reverse')), 'first tile on the right'); assert.ok(!calls(tilesBox, 'flex_wrap').length, 'no wrapping')
+    assert.deepEqual(tileKids.map(k => k._id).filter(Boolean), l.tiles.filter(x => x.opens).map(x => 'tile-' + x.key))
     const rowOf = (needle) => (function f(e) { return e && typeof e === 'object' ? (e.calls.some(c => c[0] === 'flex_row_reverse') && texts(e).includes(visual(needle)) && e.kids.length >= 2 ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
     assert.ok(rowOf('Calm the board (#101)') && rowOf('בדיקות הענף הראשי'), 'rows run right to left')
     assert.ok(texts(rowOf('בדיקות הענף הראשי').kids[0]).includes(visual('נכשל')), 'a health row starts (right) with its word')
