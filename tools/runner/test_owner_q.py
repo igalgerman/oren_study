@@ -263,9 +263,21 @@ assert OQ.merge_state(64, [{"body": OQ.answer_body(GK, "approve")}], [{"body": g
 _MK = "5" * 12; _H = "a" * 40
 _mok = {"body": OQ.body(_MK, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #9 head {_H}", "reactionGroups": []}
 assert OQ.merge_state(64, [], [_mok]) == "closed", "default: an unanswered merge-ok card still closes the gate"
-assert OQ.merge_state(64, [], [_mok], approver_ok=True) == "none", "#3520: approver approved the head: the old unanswered merge-ok card is no gate"
-assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mok], approver_ok=True) == "closed", "#3520: an owner no on the card still refuses"
-assert OQ.merge_state(64, [], [_mok, {"body": gb, "reactionGroups": []}], approver_ok=True) == "closed", "#3520: an open non-merge owner question still refuses"
+_OLD = "b" * 40; _mold = {"body": OQ.body(_MK, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #9 head {_OLD}", "reactionGroups": []}
+_mk2 = "6" * 12; _mother = {"body": OQ.body(_mk2, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #8 head {_OLD}", "reactionGroups": []}
+_MO = __import__("merge_ok"); _carry = _MO.carry_map; _MO.carry_map = lambda: {}
+assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "none", "#3520: older head of the same PR, unanswered: no gate"
+assert OQ.merge_state(64, [], [_mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an unanswered card of the CURRENT head still blocks"
+assert OQ.merge_state(64, [], [_mold], approver_ok=True) == "closed", "#3520: no pr/head given: nothing is ignored"
+assert OQ.merge_state(64, [], [_mother], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of ANOTHER PR is never ignored"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an owner no on the old card still refuses"
+assert OQ.merge_state(64, [], [_mold, {"body": gb, "reactionGroups": []}], approver_ok=True, pr=9, head=_H) == "closed", "#3520: an open non-merge owner question still refuses"
+_MO.carry_map = lambda: {f"9:{_H}": _OLD}
+assert OQ.merge_state(64, [], [_mold], approver_ok=True, pr=9, head=_H) == "closed", "#3520: a card of a head carried forward to this head is no old head: it blocks"
+_MO.carry_map = _carry
+assert OQ.merge_state(64, [], [_mold, _mok], approver_ok=True, pr=9, head=_H) == "closed", "#3520: new head: old card ignored but the new head's card gates"
+assert OQ.merge_state(64, [], [_mok], pr=9, head=_H) == "closed", "default (no approver): unchanged"
+assert "merge_ok" in open(OQ.__file__, encoding="utf-8").read() and "MERGE_MARK_RE" not in open(OQ.__file__, encoding="utf-8").read(), "#3520: one marker regex (merge_ok.MARK_RE)"
 print("ok owner_q #630 gate opens on an answered question that gates #n, whatever its window")
 
 # #696 every owner question is Hebrew and whole: an English text gets a short Hebrew version (the English original stays

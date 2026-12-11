@@ -334,7 +334,7 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
@@ -342,8 +342,13 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
     gq = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
-    if approver_ok:     # #3520: the Opus approver approved the current head: a merge-OK card nobody answered (an older head's) is no gate; a no, or any other open owner question, still is
-        other = [c for c in qs if not re.search(r"merge-ok PR #\d+ head [0-9a-f]{40}", c.get("body") or "")]
+    if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
+        import merge_ok as MO
+        keep = MO.chain(pr, head, MO.carry_map())
+        def _old(c):
+            m = MO.MARK_RE.search(c.get("body") or "")
+            return bool(m) and m[1] == str(pr) and m[2] != head and m[2] not in keep
+        other = [c for c in qs if not _old(c)]
         ans = gate(n, issue_comments, question_comments, local)
         if not other and not ans: return "none"
         if other and not approved(gate(n, issue_comments, other, local)): return "closed"
@@ -378,10 +383,10 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 
-def merge_gate(n, approver_ok=False, **kw):
+def merge_gate(n, approver_ok=False, pr=None, head=None, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok)
+    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head)
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""
@@ -772,7 +777,6 @@ def _busy_text(why=None):
     kind = "GitHub is busy (rate limit)" if re.search(r"rate limit|secondary|abuse", why, re.I) else "GitHub refused it"
     return f"{kind} ({why}): queued, the watchdog posts it within a minute or two"
 
-MERGE_MARK_RE = re.compile(r"merge-ok PR #\d+ head [0-9a-f]{40}")      # the machine marker of a merge card (merge_ok.MARK_RE)
 def _bare(q): return re.sub(r"^\s*QUESTION:\s*", "", q or "").strip()
 
 def replace(key, question, tail="", gh=None, gates=()):
@@ -781,7 +785,7 @@ def replace(key, question, tail="", gh=None, gates=()):
     q = next((x for x in (open_list(gh) or []) if x["key"] == key), None)
     if not q: return None, f"no open card with key {key}"
     window = q["window"]
-    question = _bare(question) if MERGE_MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
+    question = _bare(question) if __import__("merge_ok").MARK_RE.search(question or "") else "QUESTION: " + _bare(question)      # #3015: a merge card keeps its own first words (a QUESTION: prefix made merge_ok.is_merge_ok False)
     if non_decision(question, window) or not _bare(question):
         return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
