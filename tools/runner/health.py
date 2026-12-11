@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-import stats, localcfg   # localcfg: #1837
+import stats, localcfg, pc_down as PD   # localcfg: #1837
 
 STEP_S = 300                    # one tick per 5 min
 RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
@@ -463,14 +463,14 @@ def s1(c):
         l = labels(i)
         if "in-progress" not in l or "manual" in l: continue
         t = _issue_signs(i, ca.get("prs") or [])
-        if t: worst = max(worst, (c["now"] - t) / 60)
+        if t: worst = max(worst, PD.up_age(t, c["now"], PD.load()) / 60)   # #3564
     return worst
 
 @metric("S2", "STUCK", "oldest open PR not held for the owner (min)", th=(240, 720))
 def s2(c):
     ca = c.get("cache")
     if not ca or "prs" not in ca: return None          # no list = no data (grey)
-    ages = [(c["now"] - iso(p.get("createdAt"))) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
+    ages = [PD.up_age(iso(p.get("createdAt")), c["now"], PD.load()) / 60 for p in ca.get("prs") or [] if _open_pr(p) and not p.get("isDraft") and not labels(p) & OWNER_ONLY and iso(p.get("createdAt"))]
     return max(ages) if ages else 0.0
 
 @metric("S3", "STUCK", "conflicting PR: minutes since first seen (worst)", th=(0.001, 30))
@@ -728,8 +728,12 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         ctx["ready"] = ready_numbers(ctx["cache"], R) if ctx["cache"] else []
         if ctx["cache"]: track(st, ctx, now)
     def p_lanes():
-        busy = sum(1 for i in (ctx.get("cache") or {}).get("open") or [] if "in-progress" in labels(i) and "manual" not in labels(i))
-        allowed = (R or __import__("runner")).total_lanes()
+        Rr = R or __import__("runner")
+        cache = ctx.get("cache") or {}
+        iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
+        import lane_count      # #3574: the ONE lane count (#3422) the IDLE alarm uses; the raw in-progress count showed 2 of 1 lanes while IDLE (counted < lanes) was red
+        busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
+        allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
         free = bool(allowed) and busy < allowed      # #1832 (one rule for F1 and F5): no free lane (brake, lanes=0/full) = nothing is waiting for the runner, the clock restarts
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}

@@ -32,8 +32,8 @@ one action per REAL send; closed only as "quiet_24h" after a day without a repea
 
 MORE EVENTS (#2895, every one through `note`, never raises, neutral text only: ids, counts, short words, never a message text, a question text or an answer):
   review_done (review_log.record: every review, re-review and approver run: pr, head, kind, verdict, model, effort), test_result (stat test_pass / test_fail / test_skip),
-  ci_result (the CI of a PR at the merge step: green / red / timeout / failed + the round), owner_question (owner_q.post: window, key), owner_answer (owner_q.answers_tick:
-  how many new answers), restarted (a control session, the watchdog or the poller restarted: what, name, rc), dot_request (dot_request.request: key, class, kind, result),
+  ci_result (the CI of a PR at the merge step: green / red / timeout / failed + the round), owner_question (owner_q.post: window, key), owner_answer (qwin.answer, #3399: ONE per recorded answer, detail {key, via}; owner_q.answers_tick:
+  how many new reply comments, detail {count}), restarted (a control session, the watchdog or the poller restarted: what, name, rc), dot_request (dot_request.request: key, class, kind, result),
   message_sent / message_failed (runner.hc `send`: target + ok; failed = the message did not reach a live session, so it woke nothing), pr_merged (journal_merges.py: every
   PR GitHub merged, from GitHub itself) and work_merged also when GitHub or the owner merged it (runner `Ended` path, `on_merged`).
 
@@ -43,6 +43,7 @@ anything that looks like a prompt, credential or personal data, and a refused re
   python3 tools/runner/journal_events.py status | task <n>   (#3449: what the factory does now / what happened to task n; snapshot + journal only)
   python3 tools/runner/journal_events.py prs   (#3448: approved PRs not merged, one line each; reads only the merge-gap snapshot)"""
 import json, os, sys, time, uuid
+import pc_down as PD
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -160,6 +161,10 @@ def on_merged(runs, n, by="github", now=None):
 
 def on_owner_question(runs, window, key=None, now=None):
     return note(runs, "owner_q", "owner_question", detail={"window": window, "key": key}, ts=now)
+
+def on_owner_answer(runs, key, via, now=None):
+    """#3399: ONE `owner_answer` event per recorded answer: the question key and the channel (console | chat-card | inspector-chat ...) only, never the answer text."""
+    return note(runs, "owner_q", "owner_answer", detail={"key": key, "via": via or ""}, ts=now)
 
 def on_owner_answers(runs, count, now=None):
     return note(runs, "owner_q", "owner_answer", detail={"count": count}, ts=now)
@@ -468,7 +473,7 @@ def prs_lines(runs=None, now=None):
     if now - at > PRS_STALE_S: return [f"unknown since {_clock(at)} (the merge-gap tick saved nothing newer)"]
     rows = [r for r in d["rows"] if isinstance(r, dict)]
     if not rows: return [f"no approved PR is open (as of {_clock(at)})"]
-    return [f"PR #{r.get('pr')} | issue #{r.get('n')} | waits {_wait(now - (_num(r.get('since')) or now))} | {r.get('reason')} | acts: {r.get('who')}" for r in rows]
+    return [f"PR #{r.get('pr')} | issue #{r.get('n')} | waits {_wait(PD.up_age(_num(r.get('since')) or now, now, PD.load(runs)))} | {r.get('reason')} | acts: {r.get('who')}" for r in rows]
 
 # ---- #3449: `status` = what the factory is doing now, `task <n>` = what happened to one task. Both read ONLY the #3397 snapshot (.runs/board.json), the journal and
 # the merge-gap file: no GitHub call, no model, no own count (the numbers are the snapshot's).

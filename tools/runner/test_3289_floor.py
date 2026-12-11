@@ -15,6 +15,7 @@ def reset_runs():
     for f in ("usage.json", "usage_hist.jsonl", "governor.json", "override.json", "gov_rules.json", "pace.json"): (r.RUNS / f).unlink(missing_ok=True)
 r.CFG["auto_lanes"] = True
 r.CFG["week_shape"] = {"fri_sat_bonus": 0}      # #3527: the weekday weight (#3501) must not change the plan here: the test passes on every day
+r.owner_margin = lambda *a, **k: (lambda x, y: 0.0)      # #3554: the busy-day points kept for the owner (#2875) are Friday/Saturday only: without this the test fails on those days
 r.credit_step = lambda gv, *a, **k: gv
 r.tell_orchestrator = r.log_line = lambda *a, **k: None
 
@@ -23,7 +24,7 @@ def used_up_pass(ready, waiting=None):
     reset_runs()
     reset = now + 3.5 * 86400      # day start = 12 h ago (not exactly now: float rounding made the pace day flip, so the test failed at some times of day)
     (r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 60.0, "at": iso(now - 30), "week_reset": iso(reset)}))
-    hist = [{"at": now - 20 * H, "week": 30.0, "busy": 2, "stages": 0}, {"at": now - 2 * H, "week": 55.0, "busy": 2, "stages": 0}]
+    hist = [{"at": now - 20 * H, "week": 30.0, "busy": 2, "stages": 0}, {"at": now - 2 * H, "week": 30.0, "busy": 2, "stages": 0}]
     (r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in hist), encoding="utf-8")
     kw = {} if waiting is None else {"waiting": waiting}
     return r.governor_pass(2, now=now, ready=ready, models={"sonnet": 2}, **kw)
