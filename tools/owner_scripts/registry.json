@@ -368,6 +368,15 @@
    "retired": "#875: the PC question page is deleted, nothing to switch off"
   },
   {
+   "id": "3445",
+   "file": "3445_factory_read_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-10T17:20:00Z"
+  },
+  {
    "id": "3390",
    "file": "3390_canary_cookie.py",
    "status": "pending",

@@ -16,6 +16,12 @@ def ev(text="hello", user=OWNER, ts="1.001", **kw):
 
 # ---------- owner filter + dedupe ----------
 seen = []
+SHA = "0123456789abcdef0123456789abcdef01234567"
+assert B.scan(f"<!-- merge-ok PR #12 head {SHA} -->", NAMES) is None, "#3277: the head sha inside the exact merge-ok marker passes"
+assert B.scan(f"merge-ok PR #12 head {SHA} and also {SHA}") == "secret", "#3277: a second bare 40-hex next to the marker is still caught"
+assert B.scan(SHA) == "secret" and B.scan("commit " + SHA) == "secret" and B.scan(f"merge-ok PR 12 head {SHA}") == "secret", "#3277: a bare 40-hex elsewhere (or a marker not exact) is still caught"
+assert SHA not in B.redact(f"merge-ok PR #12 head {SHA}") and "[REDACTED]" in B.redact("x " + SHA), "#3277: redact() is unchanged: it still hides a bare 40-hex"
+assert B.scan("key " + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3j", NAMES), "#3277: a real mixed-case token is still refused"
 assert B.accept(ev(), OWNER, seen) is True, "the owner id text is accepted"
 assert B.accept(ev(), OWNER, seen) is False, "same ts again: forwarded once"
 assert B.accept(ev(user="U0OTHER", ts="2.0"), OWNER, []) is False, "another user id is ignored"

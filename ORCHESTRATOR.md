@@ -12,7 +12,7 @@ The PC runs only the 4 control sessions (orchestrator, inbox, inspector, executo
 - Review: `python tools/runner/runner.py <n> --cloud-review` (VERDICT lands as a PR comment). Fix: `python tools/runner/runner.py <n> --cloud-fix="<points>"`. Conflicting PRs get a cloud resolve by themselves (#262). All cloud lanes run in ONE `lanes` window.
 - The AI observer and nightly retro are cloud scheduled tasks (docs/agents/cloud-tasks.md); the watchdog relays their findings to you.
 - Retro loop (#1826): after each daily retro, answer EVERY RETRO line with one comment line on the retro issue: `ANSWER <n>: #<issue>` or `ANSWER <n>: declined: reason`;
-  `python3 tools/runner/retro_answers.py <retro issue>` lists the ones with no answer yet (exit 1). The next retro opens with a `SYMPTOM:` line per last night's symptom (gone or still there, counts only).
+  `python3 tools/runner/retro_answers.py <retro issue>` lists the ones with no answer yet (exit 1). The next retro opens with a `SYMPTOM:` line per last symptom (gone or still there).
 
 ## Testing (#618)
 Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T2 and T3 only the cloud Tester runs on the PR preview after the PASS (T0 and T1 are CI only, #2481); `TEST: FAIL` goes back to the worker. Never merge a T2+ PR by hand without `TEST: PASS` for its head. After each deploy the tour runs on production; a fail opens a P0 `Live tour failed after deploy <sha>`; with `express` it is the automatic undo (let it run), otherwise fix forward.
@@ -20,7 +20,7 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 ## The flow
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
 - Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
-- Unmerged approved PRs: `journal_events.py prs` (merge-gap snapshot, no `gh`, #3448). Lane/restart/credit/task questions: `journal_events.py status`/`task <n>` first; logs or other windows only if it says unknown or to debug (#3449).
+- Unmerged approved PRs: `journal_events.py prs` (merge-gap snapshot, no `gh`, #3448). Lane/restart/credit/task questions: `journal_events.py status`/`task <n>` first; logs only if it says unknown (#3449).
 - Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the owner's merge-OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
@@ -52,4 +52,4 @@ At a milestone (a task done, an owner decision, before a long wait; a later chec
 Usage deep dives (#1336): rule in FLOW.md. No usage report or analysis on your own; only the daily report line (`usage_report.py`, a script, no model); deeper looks only on a governor issue, on Sonnet.
 
 ## Handoff (nightly)
-Do first: confirm main is green after #3482; then run the #3448 command and merge or name the blocker on #3307, #3416, #3427, #3428, #3429, #3438, #3444, #3463, #3465, #3466, #3468, #3472, #3475, #3479, #3485 (owner-merge cards for #3461, #3462). Send fix/conflict runs for PR #3215 and #3258 or close and re-queue. Start workers on the open P0 owner-order issues (#3397-#3411, #3445, #3449). Close duplicate #3441 vs closed #3442 if same cause; merge the extra Polish backlog lists. Answer each RETRO line above with ANSWER <n>. [cut: over cap]
+Do first: run `journal_events.py prs` and merge or name each blocker; start workers on open P0 owner-order issues; answer any unanswered RETRO line.

@@ -60,6 +60,10 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     if mode and st.get("mode") and mode != st["mode"] and "none" not in (mode, st["mode"]):
         out.append(("PLAN CHANGED", f"The usage buckets changed: {st['mode']} -> {mode}. Fix: none needed, the governor re-plans by itself (info only)", True))
     if mode: st["mode"] = mode
+    bz = bool(gv.get("budget_zero"))       # #3501: the governor holds the workers on purpose (the week budget would run out): no under-use / stopped / idle / behind alarm
+    if bz:
+        live = None
+        for k in ("stopped_since", "idle_since", "held_since"): st.pop(k, None)      # the clocks start from zero when the budget 0 ends
     if live and live[0] > 0 and live[1] == 0:                    # #1137: nothing runs at all, whatever the lane count says (also 0 lanes)
         st.setdefault("stopped_since", now)
         if now - st["stopped_since"] >= cfg["stopped_min"] * 60:
@@ -94,7 +98,7 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
     elif sl is not None: proj, used = sl, f"{sname}, base burn {b0:.2f}%/h"
     elif wp is not None and gv.get("week_slope"): proj, used = wp, f"{gv['week_slope']}, base burn {b0:.2f}%/h"
     else: proj = None      # #1384: too few samples for a slope (a young week, a gap, an older file with a 6 h number): the prior burn raises NO alarm (the governor line says 'no slope yet')
-    if full < cfg["underuse"] and not (proj is not None and proj >= cfg["overuse"]):      # #2979: never UNDERUSE and OVERUSE in one tick (opposite advice)
+    if full < cfg["underuse"] and not bz and not (proj is not None and proj >= cfg["overuse"]):      # #2979: never UNDERUSE and OVERUSE in one tick (opposite advice)
         if n_hi > 0:
             out.append(("UNDERUSE", f"Even at full speed the week ends at {full:.0f}% (< {cfg['underuse']:.0f}%): {cfg['underuse'] - full:.0f}% of the budget will be left over. "
                                     f"Fix: add ready issues (N_hi is {n_hi:.0f} now){sp}", False))
@@ -110,9 +114,9 @@ def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=Fa
                                   "Fix: none by hand, the soft daily limit sets the lanes; check the governor line if it stays out of 97-101", False))
     on_target = bool(gv.get("rates")) and wp is not None and wp >= cfg["underuse"]      # #3042: a measured forecast on target: no "add work" alarms (BEHIND, slow PACE)
     pc = pace_alarm(hist, now, ((gv.get("auto") or {}).get("limit") or 0) / 24.0)
-    if pc and not (on_target and "below" in pc): out.append(("PACE", pc, False))
+    if pc and not (on_target and "below" in pc) and not (bz and "below" in pc): out.append(("PACE", pc, False))
     bn = burn_3h(hist, now, W, reset, cfg)
-    if need > 0 and not on_target and bn is not None and bn < cfg["behind_ratio"] * need:
+    if need > 0 and not on_target and not bz and bn is not None and bn < cfg["behind_ratio"] * need:
         out.append(("BEHIND", f"Burn over {cfg['behind_h']:.0f} h is {bn:.2f}%/h, below {cfg['behind_ratio'] * 100:.0f}% of the {need:.2f}%/h needed. "
                               "Fix: add ready issues or more parallel lanes" + sp, False))
     return out, st
@@ -130,6 +134,14 @@ def active(sent, found, now, every_h=None):
     """Pure: the rules firing now AND sent within every_h -> names for the panel line."""
     every_h = CFG["every_h"] if every_h is None else every_h
     return [r for r, _, info in found if not info and now - sent.get(r, 0) < every_h * 3600]
+
+def resolve_ended(prev, firing, now, runs=None):
+    """#3401: a rule that fired at the last tick and does not fire now has ENDED: its journal incident (key `USAGE-<RULE>|`, opened by the watchdog alarm hook) is closed as
+    `condition_ended`, so the health panel's agent-alarm line shows what is true now and not only what was quiet for 24 h. A rule with no open incident changes nothing. Never raises."""
+    try:
+        import journal_events as E
+        for r in sorted(set(prev or []) - set(firing or [])): E.incident_resolve(runs or RUNS, "USAGE-" + str(r).replace(" ", "-") + "|", "condition_ended", now)
+    except Exception: pass
 
 def line():
     """'ALARM: UNDERUSE · IDLE' for the governor line (panel + dashboard), '' when none."""
@@ -177,9 +189,11 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
         return []
     found, st = evaluate(gv, busy, hist, now, state, CFG, live=live, split=split, estimated=_cloud_estimated())
     texts, sent = due(found, d.get("sent", {}), now)
+    firing = sorted({r for r, _, info in found if not info})
+    resolve_ended(d.get("firing"), firing, now)         # #3401
     try:
         RUNS.mkdir(exist_ok=True)
-        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "at": now}), encoding="utf-8")
+        (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now), "firing": firing, "at": now}), encoding="utf-8")
     except OSError as e: log(f"usage alarms not saved: {e!r}")
     import gov_route
     try: gov_route.route(found, gov_route.load(RUNS), now, wake or (lambda k, t: log(f"usage warning {k} -> governor")),

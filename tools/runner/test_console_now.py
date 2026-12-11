@@ -57,7 +57,7 @@ assert s["governor"].startswith("local 1/3") and s["mode"].startswith("fast") an
 assert s["deploy"] == {"at": NOW - 100, "ok": True}
 assert s["blocked"] and s["tasks"] and len(s["tasks"]) <= CN.MAX_TASKS and all(x["w"].startswith("מחכה ל-#1") for x in s["blocked"]), s["blocked"][:1]   # a blocked item names its blocker in words
 assert {t["s"] for t in s["tasks"]} <= {"needs_you", "ready", "waiting"}      # running + blocked have their own lists
-assert s["counts"] == {"running": 0, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
+assert s["counts"] == {"running": 0, "allowed": 2, "needs_you": 60, "blocked": 60, "waiting": 120, "ready": 120}, s["counts"]   # the 10 Dec fixture: the lane line says 0 working (their workers are over); 'later' + the finished runs are parked
 assert [x["key"] for x in s["tiles"]] == list(BD.TILE_KEYS) and all(x["why"] for x in s["tiles"]), s["tiles"]
 assert s["work"]["total"] == 360 and sum(v["n"] for v in s["work"]["parts"].values()) == 360, s["work"]
 big, _ = snap(150, long_titles=True)
@@ -90,7 +90,13 @@ d3, _ = mkruns(1); w3 = json.loads((d3 / "working.json").read_text(encoding="utf
 c3 = CN.payload("o/x", BD.build(d3, NOW), "", False, "")["state"]
 assert c3["counts"]["running"] is None and c3["counts"]["ready"] is None, c3["counts"]
 assert c3["lanes"].startswith("עובדים ? מתוך") and "? משימות יכולות להתחיל" in c3["lanes"], c3["lanes"]
-assert CN.payload("o/x", {}, "", False, "")["state"]["counts"] == {"running": None, "needs_you": None, "blocked": None, "waiting": None, "ready": None}, "no snapshot: every count unknown"
+assert CN.payload("o/x", {}, "", False, "")["state"]["counts"] == {"running": None, "allowed": None, "needs_you": None, "blocked": None, "waiting": None, "ready": None}, "no snapshot: every count unknown"
+# ---- #3445 Roy's read-only API: each running row carries its lane (the issue's core / pack / review label) and its PR; the counts carry the allowed number
+rb = {"counts": {"working": 2, "allowed": 3, "can_start": 1},
+      "running": [{"n": 7, "title": "seven", "state": "running", "pr": {"n": 70, "url": "u"}, "lane": "pack"}, {"n": 8, "title": "eight", "state": "review", "pr": None, "lane": None}]}
+rp = CN.payload("o/x", rb, "", False, "")["state"]
+assert [(x["n"], x["lane"], x["pr"]) for x in rp["running"]] == [(7, "pack", 70), (8, None, None)], rp["running"]
+assert rp["counts"]["allowed"] == 3 and rp["counts"]["running"] == 2, rp["counts"]
 # a source that is old is 'unknown since <time>' in the payload too, never a number
 d2, _ = mkruns(1); (d2 / "usage.json").write_text(json.dumps({"at": NOW - 9000}), encoding="utf-8")
 wk = {x["key"]: x for x in CN.payload("o/x", BD.build(d2, NOW), "", False, "")["state"]["tiles"]}["week"]

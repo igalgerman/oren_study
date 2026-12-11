@@ -132,25 +132,34 @@ def _window_n(window):
     return int(m[1]) if m else None
 
 def _questions(insp, by=None):
-    """The first 5 open questions: Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
+    """Every open question (#3277: no cap): Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
     merge (a merge-OK question). #1233 owner round: title + merge give a Hebrew-only question one line of what it asks."""
     qs = (insp or {}).get("qs")
     if not isinstance(qs, list): return None
     s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
     title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
     out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
-            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK)}
+            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK), "since": _epoch(str(q.get("at") or ""))}   # #3404: since = when it was asked (None = unknown): the row says how long it waits
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
-    return out[:5]
+    return out
 
-def _alarms(runs, now):
-    """#1413: active usage alarms {name, since (time last sent), age_min}."""
-    a = _src(runs, "usage_alarms.json", now, "at", LOOP_STALE_S)
-    if a is None or not isinstance(a.get("active"), list): return None
-    sent = a.get("sent") if isinstance(a.get("sent"), dict) else {}
-    ok = lambda n: isinstance(sent.get(n), (int, float))
-    # `since` is the time the alarm was last SENT (it repeats at most every usage_alarm_every_h), not when the condition began (#1413)
-    return [{"name": str(n), "since": _hhmm(sent[n]) if ok(n) else None, "age_min": max(0, round((now - sent[n]) / 60)) if ok(n) else None} for n in a["active"]]
+AGENT_QUIET_S = 3600     # #3401: an agent alarm with no repeat for 60 min is shown as quiet
+
+def _agent_alarms(runs, now):
+    """#3401: agent alarms = the journal's OPEN alarm incidents (journal_state.json, the one record journal_events writes), folded into ONE line:
+    {count, items: [{name, since (when the incident was OPENED), who (the owner that handles it), quiet (no repeat for AGENT_QUIET_S)}]}. None = no journal state yet (unknown).
+    They are the agents' own business: none of them counts in the health number or in Needs you."""
+    d = _raw(runs, "journal_state.json")
+    if d is None: return None
+    inc = d.get("incidents")
+    items = []
+    for k, it in sorted((inc if isinstance(inc, dict) else {}).items()):
+        if not isinstance(it, dict) or it.get("kind") != "alarm": continue
+        op = it.get("opened") if isinstance(it.get("opened"), (int, float)) and not isinstance(it.get("opened"), bool) else None
+        last = it.get("last") if isinstance(it.get("last"), (int, float)) and not isinstance(it.get("last"), bool) else op
+        if op is None: continue
+        items.append({"name": str(k)[:40], "since": int(op), "since_local": _hhmm(op), "who": str(it.get("owner") or "")[:30], "quiet": now - last >= AGENT_QUIET_S})
+    return {"count": len(items), "items": items}
 
 def _open_lane_issues(gh):
     """#2645: the cached open issues as {number, labels: [names]} (what lane_count wants), or None without a cache."""
@@ -207,7 +216,12 @@ def _plan(runs, now, lanes, gh=None, running=None):
     except Exception: pl = {"allowed": 0 if g.get("stop") else int(g["lanes"]), "warn": None}
     return {"kinds": None if kn is None else {k: len(v) for k, v in kn.items()}, "allowed": pl["allowed"], "busy": busy, "express": ex, "floor": _governor_floor(),
             "warn": None if busy is None else pl["warn"] if "working" in pl else busy != pl["allowed"],
-            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "rule": _gov_rule(g), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+            "stop": bool(g.get("stop")), "reason": str(g.get("line") or g.get("text") or ""), "rule": _gov_rule(g), "zero_until": _zero_until(g), "projected": round(wp) if isinstance(wp, (int, float)) else None}
+
+def _zero_until(g):
+    """#3501: the expected restart (epoch) of a budget 0 in governor.json, else None."""
+    u = (g.get("budget_zero") or {}).get("until") if isinstance(g.get("budget_zero"), dict) else None
+    return int(u) if isinstance(u, (int, float)) else None
 
 def _gov_rule(g):
     """#3397: the governor's rule name: lane_rule (the step that moved the count), else rule, else the 'rule: X' part of its decision line; '' when none."""
@@ -263,17 +277,12 @@ def _finished(runs, now):
     return {n for n in out if isinstance(n, int) and n > 0}
 
 def _five_h_note(runs, u, now):
-    """#2786: why there is no 5-hour figure and since when, in words; None when there is one."""
-    if u is not None and isinstance(u.get("five_h"), (int, float)): return None
+    """#2786: why the usage reading is missing, in words; None when there is a reading. #3547: a reading with no 5-hour figure is normal (the plan has no 5-hour limit): no note."""
+    if u is not None: return None
     when = lambda t: _il().fmt(t)
     if u is None:
         try: return f"The usage file was last written {when((Path(runs) / 'usage.json').stat().st_mtime)}: check that the usage panel is open."
         except OSError: return "There is no usage file yet: the usage panel has not written one."
-    since = None
-    for s in reversed(_jsonl(Path(runs) / "usage_hist.jsonl")):
-        if s.get("pct") is not None or any(isinstance(b, dict) and b.get("kind") == "five_hour" for b in s.get("buckets") or []): break
-        if isinstance(s.get("at"), (int, float)): since = s["at"]
-    return "Claude's usage reading carries no 5-hour figure" + (f", since {when(since)} or earlier." if since is not None else "; since when is not known.")
 
 PANEL_DIR = "panel"   # #3398: the view watches this small folder; it holds only the mirror of board.json
 
@@ -452,6 +461,8 @@ def _side(r, names):
     game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
     return game if game and names & GAME_LABELS else d or ""
 
+LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
+
 def _running(lanes, gh, base, prs_raw, proj=None):
     """#1233 owner round: the cloud lanes as rows {n, title, url, state, pr}: state = 'running', or the word of its open PR (pr_why) once there is one; the link is the issue.
     lanes None (unknown) -> None; no lane process -> []."""
@@ -464,7 +475,8 @@ def _running(lanes, gh, base, prs_raw, proj=None):
     for n in lanes.get("issues") or []:
         p = open_pr.get(n)
         out.append({"n": n, "project": _side(proj, _names(by.get(n))), "title": str(by.get(n, {}).get("title") or ""), "url": _url(by.get(n), base, "issues", n),
-                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None})
+                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None,
+                    "lane": next((x for x in LANES if x in _names(by.get(n))), None)})      # #3445 the lane label of the issue (core / pack / review), None when it has none
     return out
 
 def _epoch(iso):
@@ -651,7 +663,7 @@ def _credit(runs, now, cfg=None):
         cur = next((g for g in grants if g["left"] > 0), None)
         rate = sum(u for t, u in pts if now - 7 * 86400 <= t <= now) / 7.0
         if cur and cur["days_left"] <= UNUSED_DAYS and cur["left"] > rate * cur["days_left"]:
-            out["warn"] = f"About {cur['left']:.0f} USD (estimate) of the grant that ends {cur['expires'][:10]} will likely expire unused at the recent pace"
+            out["warn"] = f"בערך ${cur['left']:.0f} (הערכה) מהמענק שמסתיים ב-{cur['expires'][:10]} כנראה יפוגו בלי שימוש בקצב האחרון"
     out["balance"], nxr = _balance(pts, now)   # #1777
     try: sa = _day_epoch(json.loads(_budget_path().read_text(encoding="utf-8")).get("snapshot_time"))   # #1951: how old the hand snapshot is
     except Exception: sa = None
@@ -663,7 +675,6 @@ def _credit(runs, now, cfg=None):
     out["pace"] = _pace(runs, cfg, now)
     return out
 
-CREDIT_UNUSED_USD = 10   # #2866: API credit left unused at the current pace (USD) from which the board raises CREDIT UNUSED (the action is named in the alarm text, board.js ALARMS)
 
 def _pace(runs, cfg, now):
     """#2786: the ONE credit figure of the panel = the runner's own (credit_pace.compute, #1868: the governor and the night report use it), with the pace
@@ -787,7 +798,7 @@ def _why_no_worker(runs, now, plan, counts, work):
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {p['idle_cause']}."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
 
-RULE_HE = (("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
+RULE_HE = (("budget zero", "תקציב השבוע לא מספיק: אין עובדים חדשים עד החזרה האוטומטית"), ("ci gate", "שער ה־CI: המצב הרע הוריד נתיבים"), ("behind", "מאחורי הקצב, נוספו נתיבים"), ("pace", "בלם הקצב היומי"), ("use it or lose it", "ניצול התקציב שנשאר"),
            ("owner override", "הגדרה ידנית של הבעלים"), ("governor rule", "כלל זמני של המווסת"), ("night floor", "לילה, מעל תקציב השבוע"), ("floor", "מינימום לעבודה מוכנה"),
            ("stop", "המווסת עצר עבודה חדשה"), ("efficiency", "עצירת יעילות"), ("ready/5h cap", "תקרת 5 השעות"), ("week pace", "לפי תקציב השבוע"),
            ("auto lanes", "מספר הנתיבים האוטומטי"), ("measured cost", "לפי העלות שנמדדה"))
@@ -823,6 +834,69 @@ def _fix_issue(gh, run, part_of):
             return f"משימת תיקון #{i['number']} ({state.get(part_of.get(i['number']), 'מצב לא ידוע')})"
     return "אין משימת תיקון פתוחה"
 
+HEALTH_KEYS = ("main_tests", "deploy", "this_pc", "game_site", "usage", "no_worker")
+HEALTH_SHOWN = HEALTH_KEYS[:5]   # the rows the owner sees listed (#3404); the sixth, no worker while work waits, shows as the strip's red mark
+HEALTH_LABEL = {"main_tests": "בדיקות הענף הראשי", "deploy": "הפריסה האחרונה", "this_pc": "המחשב הזה", "game_site": "אתר המשחק", "usage": "קריאת השימוש", "no_worker": "עובד כשיש עבודה"}
+LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than this is unknown
+USAGE_READ_MAX_MIN = 30  # the panel's last read of the usage numbers older than this = failing (the file itself is fresh)
+
+def _num_of(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+def _health(runs, now, c, prev=None):
+    """#3401: Owner-facing health = a FIXED short list computed at every snapshot (never the alarms): main tests, last deploy, this PC alive, game site, usage reading, and
+    'no worker while work can start' (from the same counts and the same reason as the workers tile). Each row: key, label, state (ok | failing | unknown), text (ONE plain Hebrew
+    sentence), since = when the condition BEGAN. A source older than its limit is unknown, never red or green. A condition that ended is simply ok again at the next snapshot.
+    since: the source's own begin time when it has one (the failing commit, the deploy, the first live-check problem), else kept from the previous snapshot's row while the state
+    is the same (`prev` = the last board's health rows), else now. Rows come from the one snapshot, so two rows never contradict each other (the no-worker row reads the same counts
+    as the workers tile: it is failing only at 0 working, never together with 'over the cap')."""
+    prev = {r.get("key"): r for r in prev or [] if isinstance(r, dict)}
+    cn = c["counts"]
+    rows = {}
+    def put(key, state, text, begin=None):
+        p = prev.get(key) or {}
+        kept = p["since"] if p.get("state") == state and _num_of(p.get("since")) is not None and p["since"] <= now else None   # the same condition went on since the previous snapshot
+        since = now if begin is None and kept is None else min(x for x in (begin, kept) if x is not None)   # the OLDEST start wins: a newer failing commit or deploy never moves "since" forward
+        rows[key] = {"key": key, "label": HEALTH_LABEL[key], "state": state, "text": text, "since": int(since), "since_local": _hhmm(since)}
+    # main tests
+    ci, st = c["ci"], c["ci_state"]
+    if ci is None or st is None: put("main_tests", "unknown", "אין נתון עדכני מהבדיקות של הענף הראשי")
+    elif st == "fail":
+        run = ci.get("run") or "בדיקה"
+        begin = _epoch(str(ci.get("committedDate") or "")) or _num_of(ci.get("at"))
+        put("main_tests", "failing", f"הבדיקה {run} נכשלה בענף הראשי" + ("" if begin is None else f" מאז {_hhmm(begin)}") + f"; {_fix_issue(c['gh'], ci.get('run'), c.get('part_of') or {})}", begin)
+    else: put("main_tests", "ok", "הבדיקות של הענף הראשי עוברות" if st == "pass" else "הבדיקות של הענף הראשי רצות עכשיו")
+    # last deploy
+    dep = c["dep"]
+    if dep is None: put("deploy", "unknown", "אין רישום של פריסה")
+    elif dep.get("ok") is False: put("deploy", "failing", f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה", dep["ts"])
+    else: put("deploy", "ok", f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} הצליחה", dep["ts"])
+    # this PC alive: the watchdog beat
+    try: beat = int((Path(runs) / "watchdog.beat").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError): beat = None
+    if beat is None or now - beat > LOOP_STALE_S: put("this_pc", "unknown", "אין דופק עדכני מהשומר של המחשב הזה")
+    else: put("this_pc", "ok", "המחשב הזה פעיל, השומר דופק")
+    # game site: the live check (live_check.json: `checked` = last check, `read` = the live page was fetched, `told` = problems found, by first time)
+    lc = _raw(runs, "live_check.json"); chk = _num_of((lc or {}).get("checked"))
+    if lc is None or chk is None or now - chk > LIVE_STALE_S: put("game_site", "unknown", "אין בדיקת אתר עדכנית")
+    elif lc.get("read") is False: put("game_site", "unknown", "אתר המשחק לא נקרא בבדיקה האחרונה")      # the live page could not be fetched: no evidence either way
+    else:
+        told = [t for t in (lc.get("told") or {}).values() if _num_of(t) is not None] if isinstance(lc.get("told"), dict) else []
+        if told: put("game_site", "failing", "האתר באוויר לא תואם לפריסה האחרונה", min(told))
+        else: put("game_site", "ok", "האתר באוויר תואם לפריסה האחרונה")
+    # usage reading
+    u = c["usage"]
+    if u is None: put("usage", "unknown", "אין קריאת שימוש עדכנית")
+    elif _num_of(u.get("read_age_min")) is not None and u["read_age_min"] > USAGE_READ_MAX_MIN:
+        ra = now - u["read_age_min"] * 60
+        put("usage", "failing", f"מספרי השימוש נקראו לאחרונה לפני {_age_text(u['read_age_min'] * 60)}", ra)
+    else: put("usage", "ok", "מספרי השימוש מתעדכנים")
+    # no worker while work can start (the workers tile's counts and reason)
+    if cn["working"] is None or cn["allowed"] is None or cn["can_start"] is None: put("no_worker", "unknown", "אין נתון עדכני על העובדים או על העבודה המוכנה")
+    elif cn["working"] == 0 and cn["can_start"] > 0 and cn["allowed"] > 0:
+        put("no_worker", "failing", f"אף עובד לא רץ וגם {cn['can_start']} משימות מוכנות. {c['why_no']}")
+    else: put("no_worker", "ok", "יש עובדים, או שאין עבודה שיכולה להתחיל")
+    return [rows[k] for k in HEALTH_KEYS]
+
 def _tiles(runs, now, c):
     """#3397: the six tiles, same order and meaning on the panel and the console. Each is value + why (one plain sentence) + source time (`at`).
     A missing or old source gives value None and 'unknown since <time>', never a number. `c` = the facts build() already read."""
@@ -845,7 +919,9 @@ def _tiles(runs, now, c):
         out.append(_unknown("workers", "קובץ מגבלת הנתיבים" if cn["allowed"] is None else "שורת הנתיבים", _last_at(runs, "governor.json") if cn["allowed"] is None else c["at_working"]))
     else:
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
-        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
+        zu = (c["plan"] or {}).get("zero_until")
+        if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
+        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -860,22 +936,14 @@ def _tiles(runs, now, c):
         live = "לא ידוע אם זה באוויר" if dep is None else f"באוויר מאז הפריסה ב-{_hhmm(dep['ts'])}" if dep.get("ok") is not False and (last is None or dep["ts"] >= last) else \
                f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_hhmm(dep['ts'])} ישנה מהמיזוג האחרון)"
         out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
-    # 5 health
-    ci, alarms = c["ci_state"], c["alarms"]
-    if c["ci"] is None or ci is None or alarms is None:
-        out.append(_unknown("health", "קובץ ה-CI הראשי או קובץ ההתראות", min([t for t in (c["at_ci"], c["at_alarms"]) if t is not None], default=None)))
+    # 5 health (#3401: the fixed list of six rows, never the alarms)
+    rows = [r for r in c["health"] if r["key"] in HEALTH_SHOWN]   # #3404: the tile counts the five rows the panel and the console list; no_worker is the strip's red mark
+    bad = [r for r in rows if r["state"] == "failing"]; unk = [r for r in rows if r["state"] == "unknown"]
+    at_h = c["health_at"]
+    if not bad and unk: out.append(_unknown("health", "מקורות הבריאות: " + ", ".join(r["label"] for r in unk[:3]), None if c["health_at"] is None else c["health_at"]))
     else:
-        names = [a["name"] for a in alarms]
-        n = len(names) + (ci == "fail")
-        if not n: why = "ה-CI הראשי עובר, אין התראות" if ci == "pass" else "בדיקות ה-CI הראשי רצות, אין התראות"
-        else:
-            parts = []
-            if ci == "fail":
-                since = _epoch(str(c["ci"].get("committedDate") or "")) or c["ci"].get("at")
-                parts.append(f"ה-CI הראשי אדום: {c['ci'].get('run') or 'בדיקה'} מאז {_hhmm(since)}; {_fix_issue(c['gh'], c['ci'].get('run'), part_of)}")
-            if names: parts.append("התראות: " + ", ".join(names[:3]) + (f" ועוד {len(names) - 3}" if len(names) > 3 else ""))
-            why = "; ".join(parts)
-        out.append(_known("health", n or "תקין", why, min(c["at_ci"], c["at_alarms"])))
+        why = "; ".join(f"{r['label']}: {r['text']}" for r in bad) + (f"; {len(unk)} לא ידועים" if bad and unk else "") if bad else "כל ששת הבדיקות תקינות"
+        out.append(_known("health", len(bad) or "תקין", why, at_h))
     # 6 week
     u = c["usage"]
     if u is None or not isinstance(u.get("week"), (int, float)): out.append(_unknown("week", "קובץ השימוש", _last_at(runs, "usage.json")))
@@ -883,9 +951,16 @@ def _tiles(runs, now, c):
         pr = (c["plan"] or {}).get("projected")
         why = "הקצב לא ידוע" if pr is None else f"בקצב (צפי {pr}% באיפוס)" if pr <= 100 else f"מעל הקצב (צפי {pr}% באיפוס)"
         out.append(_known("week", round(u["week"]), why, c["at_usage"]))
-    return out
+    return [_fresh_or_unknown(t, now) for t in out]
 
-def build(runs, now=None, alive=None, windows=None):
+TILE_FRESH_S = 900       # #3546: while the factory is on, no tile number is older than 15 min: an older source says "unknown since <time>", never the old value as current
+TILE_SOURCE_HE = {"needs_you": "קובץ המפקח", "workers": "שורת הנתיבים", "can_start": "שורת הנתיבים", "done_today": "קריאת GitHub", "health": "מקורות הבריאות", "week": "קריאת השימוש"}
+
+def _fresh_or_unknown(t, now):
+    if t["unknown"] or t.get("at") is None or now - t["at"] <= TILE_FRESH_S: return t
+    return _unknown(t["key"], TILE_SOURCE_HE.get(t["key"], t["key"]), t["at"])
+
+def build(runs, now=None, alive=None, windows=None, prev_health=None):
     now = time.time() if now is None else now
     gh = _src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S)
     reg = _registry(); base = _base_url(reg)
@@ -917,7 +992,7 @@ def build(runs, now=None, alive=None, windows=None):
     if merged is not None:
         age, waiting = merged["last_age_s"], sum(p["why"] in RUNNER_CAN_MERGE for p in prs or [])
         moving = "red" if waiting and (age is None or age > MOVING_RED_S) else "ok"
-    u = None
+    u, ra = None, None
     if usage is not None:
         bk = {b.get("kind"): b for b in usage.get("buckets") or [] if isinstance(b, dict)}   # #706 shape (buckets) or the old flat fields
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
@@ -933,23 +1008,18 @@ def build(runs, now=None, alive=None, windows=None):
     done = _finished(runs, now)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
     ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
-    if ll_mode == "ok": lanes = {"issues": sorted(n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool))}
+    if ll_mode == "ok":
+        # #3546: the lane line does not count hand-started / express runs (`manual` + in-progress), but they hold a live lock: they still show as running (a finished run is dropped by `done`)
+        held = {n for n in _locked(runs, alive) | _windowed(windows) if n not in done}
+        lanes = {"issues": sorted({n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool)} | held)}
     gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     proj_rows = _projects(gh, reg, running)
     split = _split_check(gh, proj_rows)
-    alarms = _alarms(runs, now)
-    alarm_src = alarms    # #3397: None = the alarm file is unknown (the health tile says so); the alarms added below are facts of this build
+    agent_alarms = _agent_alarms(runs, now)    # #3401: the journal's open alarm incidents, one folded line; never in the health number
     plan = _plan(runs, now, lanes, gh, running)
-    if plan and plan.get("kinds") and plan["kinds"]["new"] > plan["allowed"] + plan["express"]:   # #2645: over the cap = ONE alarm with the reason; #2866: only new work counts against the cap
-        alarms = (alarms or []) + [{"name": "LANES OVER", "since": None, "age_min": None,
-                                    "why": f"working {plan['kinds']['new']}, allowed {plan['allowed']}" + (f" + express {plan['express']}" if plan["express"] else "") + (", governor stop" if plan["stop"] else "")}]
-    if split and split["alarm"]: alarms = (alarms or []) + [{"name": "SPLIT", "since": None, "age_min": None}]
     credit = _credit(runs, now)
-    unused = ((credit or {}).get("pace") or {}).get("unused")
-    if isinstance(unused, (int, float)) and unused >= CREDIT_UNUSED_USD:   # #2866: unused credit is an alarm with a named action (board.js ALARMS), never only a pace line
-        alarms = (alarms or []) + [{"name": "CREDIT UNUSED", "since": None, "age_min": None, "why": f"about ${round(unused)} unused when the credit ends at this pace"}]
     # ---- #3397: the one snapshot: counts (working / allowed / can start), the work breakdown, the six tiles
     q = _src(runs, "queue.json", now, "at")
     q_order = [n for n in q["order"] if isinstance(n, int)] if q is not None and isinstance(q.get("order"), list) else None
@@ -964,16 +1034,17 @@ def build(runs, now=None, alive=None, windows=None):
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
-    tiles = _tiles(runs, now, {"part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+    why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
+    health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
+    tiles = _tiles(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
-                               "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "at_ci": _last_at(runs, "main_ci.json"),
-                               "alarms": None if alarm_src is None else alarms, "at_alarms": _last_at(runs, "usage_alarms.json"), "usage": u, "at_usage": _last_at(runs, "usage.json")})
+                               "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
+    for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
-    if owner_workers and owner_workers["warn"]: alarms = (alarms or []) + [{"name": "OWNER WORKERS", "since": None, "age_min": None, "why": owner_workers["warn"][:200]}]
     return {"owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
             "open_prs": open_prs, "issues_closed": issues_closed, "gh_at": gh_at, "input_at": _input_at(runs, gh_at), "gh_at_local": None if gh_at is None else _hhmm(gh_at), "gh_age_min": None if gh_at is None else max(0, round((now - gh_at) / 60)),
@@ -983,13 +1054,14 @@ def build(runs, now=None, alive=None, windows=None):
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
             "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
-            "alarms": alarms, "split_check": split,
+            "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,
             "projects": proj_rows,
             "today": today,
-            "counts": counts, "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
+            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
+            "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)
             "topics": _topics(runs, now, proj_rows, moving, base)}
@@ -1044,7 +1116,9 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    b = build(runs, now, alive, windows)
+    try: prev = json.loads(out.read_text(encoding="utf-8")).get("health")
+    except Exception: prev = None
+    b = build(runs, now, alive, windows, prev if isinstance(prev, list) else None)
     body = json.dumps(_strip(runs, _name_gap(out, b)), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)
