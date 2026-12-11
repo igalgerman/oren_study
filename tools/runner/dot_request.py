@@ -65,7 +65,8 @@ def _request(key, cls, text, ref="", post=None, queue=None, seen=None, names=Non
     if window not in seen:      # #1968 one card per ref (a new text for the same head makes no second card; a moved head is a new ref)
         (post or owner_q.post)(window, text); seen[window] = 1
         if own: _save_seen(seen)
-    (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
+    (queue or (lambda i: slack_io.queue_as(i, "inspector")))({"op": "approval_expect", "key": key, "cls": cls, "text": text, "ref": ref, "qkey": owner_q.key_of(window, text),      # #3553 the console card's key: its tap reaches the approval
+         **({"action": action} if action else {}), **({"kind": kind} if kind else {}), **({"options": list(options)} if options else {})})
     return "ok"
 
 def main(argv):

@@ -64,13 +64,14 @@ hc = card(); hc["en"] = "אישור מיזוג: PR 5 head abc1234"; sm = Sink();
 # ---- the check stays narrow (#3125): a question that only mentions a PR number or head is a plain KEEP card (no merge_ok kind, no action) ----
 mk = keep(key="d1d2d3d4d5d6"); mk["en"] = "Allow the paid plan to renew? Related to PR 77 head abc1234. Recommended: yes."
 sm = Sink(); run([mk], {}, 1000.0, sm, private=True); assert len(sm.posts) == 1 and "d1d2d3d4d5d6" in sm.posts[0], "a decision question that mentions a PR head is pushed"
-assert OP.route_op(mk, "abc1234", "oq-d1d2d3d4d5d6-111111") == {"op": "approval_expect", "key": "oq-d1d2d3d4d5d6-111111", "cls": "A"}, "registered as a plain yes, not as a merge OK"
+assert OP.route_op(mk, "abc1234", "oq-d1d2d3d4d5d6-111111") is None, "RED1: a KEEP card is not known to be class A: console-only, never registered for a plain yes"
+assert OP.route_op(keep(), "1", "oq-a1b2c3d4e5f6-111111") is None, "a money question is not registered either"
 import owner_q as _oq, slack_io as _sio, dot_digest as _dd, runner as _R
 _q = []; _p = []
 _oq.question_comments = lambda *a, **k: [1]; _oq.open_questions = lambda cs: [mk]
 _sio.queue_as = lambda op, who: _q.append(op); _dd.slack_post = lambda run, t: _p.append(t) or True
 OP._private = lambda: True; OP.tick(now=1000.0)
-assert len(_p) == 1 and [o["cls"] for o in _q if o.get("op") == "approval_expect"] == ["A"] and not [o for o in _q if o.get("kind") == "merge_ok"], "a KEEP card that mentions a PR head: one registration, no merge_ok op"
+assert len(_p) == 1 and not [o for o in _q if o.get("op") == "approval_expect"], "a KEEP card that mentions a PR head is pushed and registers nothing"
 # ---- watchdog glue (#445): GitHub unreadable (-1) is quiet and retried next tick; a failed tick (-2) is logged once per hour by step() ----
 import owner_q, watchdog as W
 owner_q.question_comments = lambda *a, **k: None

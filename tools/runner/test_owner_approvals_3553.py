@@ -126,19 +126,55 @@ run([], st, 1300.0, s, private=True); assert len(s.closed) == 2, "an answered or
 import re
 assert "ROY APPROVE" in s.posts[0] and re.search(r"ROY APPROVE oq-a1b2c3d4e5f6-[0-9a-f]{6}", s.posts[0]), "the push tells the Dot the exact line to relay"
 
-# ---- 11. the real glue: tick() registers every pushed card (merge OK with its head and action; a plain KEEP card as a plain yes; a card with numbered options or a hard kind is console-only) ----
+# ---- 11. RED1: the real glue fed by the REAL owner_q.open_questions (a real card carries no class or kind): only a merge-OK card is registered, with the exact full PR head of its
+#         machine marker; money / key / privacy / delete cards are pushed to the Dot but registered for NOTHING (a plain yes cannot count for them) ----
 import owner_q as _oq, slack_io as _sio, dot_digest as _dd
+FULL = "c" * 40
+def comment(key, he, en, n): return {"body": f"<!-- owner-q:{key} -->\n**#{n}**\n**שאלה:** {he}\n\n<details><summary>English original</summary>\n{en}\n</details>", "createdAt": "2026-12-11T10:00:00Z", "url": "u", "author": {"login": "igalgerman"}}
+cs = [comment("aaaaaaaaaaaa", MOK.question(2197, FULL, "Tier R rule", "VERDICT: PASS", "o/r"), "Merge OK for PR 2197 - Tier R rule. Recommended: yes", 2197),
+      comment("bbbbbbbbbbbb", "לשלם את החשבון החודשי? כן", "Pay the monthly invoice? This is a money question. Recommended: yes.", 901),
+      comment("cccccccccccc", "לתת הרשאה למפתח הסודי? כן", "Give the secret key permission? Recommended: yes. Key and login.", 902),
+      comment("dddddddddddd", "למחוק את הנתונים לצמיתות? כן", "Delete the data for good? Recommended: no.", 903),
+      comment("eeeeeeeeeeee", "לשתף את המשחק של הילד? כן", "Share the kid's play with a stranger? Privacy. Recommended: no.", 904),
+      comment("ffffffffffff", "איזה כפתור? 1) קטן 2) גדול", "Which button? 1) small 2) big. Recommended: 1.", 905)]
+real = _oq.open_questions(cs)
+assert len(real) == 6 and all("kind" not in c for c in real), "a real card carries no kind: nothing marks a hard stop"
+assert real[0]["mark"] == [2197, FULL] and not any("mark" in c for c in real[1:]), "the merge card carries its machine marker"
 q = []; p = []
-keep = {"key": "k1k2k3k4k5k6", "window": "#900", "text": "", "at": "", "en": "Allow the small cleanup? Recommended: yes."}
-opts = {"key": "o1o2o3o4o5o6", "window": "#901", "text": "", "at": "", "en": "Which button? 1) small 2) big. Recommended: 1."}
-hard = {"key": "h1h2h3h4h5h6", "window": "#902", "text": "", "at": "", "en": "Pay the invoice? Recommended: yes.", "kind": "money"}
-_oq.question_comments = lambda *a, **k: [1]; _oq.open_questions = lambda cs: [mcard(), keep, opts, hard]
-_sio.queue_as = lambda op, who: q.append(op); _dd.slack_post = lambda run, t: p.append(t) or True
+_oq.question_comments = lambda *a, **k: cs; _sio.queue_as = lambda op, who: q.append(op); _dd.slack_post = lambda run, t: p.append(t) or True
 RP._private = lambda: True; RP.tick(now=1000.0)
-exp = {o["key"]: o for o in q if o.get("op") == "approval_expect"}
-m = next(o for k, o in exp.items() if "a1b2c3d4e5f6" in k); assert m["kind"] == "merge_ok" and m["ref"] == HEAD and m["action"] == ACT and m["cls"] == "A", m
-k = next(o for k2, o in exp.items() if "k1k2k3k4k5k6" in k2); assert k["cls"] == "A" and not k.get("kind") and not k.get("options"), k
-assert not [x for x in exp if "o1o2o3o4o5o6" in x or "h1h2h3h4h5h6" in x], "numbered options / hard kind: not registered for a plain yes"
-assert len(p) == 4, "every card is still pushed so the Dot can show it"
+exp = [o for o in q if o.get("op") == "approval_expect"]
+assert len(p) == 6, "every card is still pushed so the Dot can show it"
+assert len(exp) == 1 and exp[0]["cls"] == "A" and exp[0]["kind"] == "merge_ok" and exp[0]["ref"] == FULL and exp[0]["action"] == f"merge PR 2197 head {FULL}" and "aaaaaaaaaaaa" in exp[0]["key"], exp
+assert not [o for o in exp if o["cls"] == "A" and not o.get("kind")], "no class A plain-yes registration for money / key / delete / privacy / option cards"
+for pushed in p[1:]: assert "ROY APPROVE" not in pushed, "the push does not offer a Dot yes for a console-only card"
+assert "ROY APPROVE oq-aaaaaaaaaaaa-" in p[0]
+# and a plain Dot yes to such a card (never registered) is refused
+b13, o13, H13 = mk(); b13.handle(msg('ROY APPROVE oq-bbbbbbbbbbbb-123456 "yes"')); assert not counted(o13), "a plain yes for an unregistered money card does not count"
+
+# ---- 12. RED2: the console answer path reaches owner_tap. console_mirror.pull sees the owner's console answer to a hard-stop card (the key dot_request gave the card) and queues approval_owner_tap ----
+import console_mirror as CM, qwin as QW, contextlib
+ops12 = []; _sio.queue_as = lambda op, who: ops12.append(op)
+b14, o14, H14 = mk(); WIN_TEXT = "Pay the invoice? Recommended: yes."
+dq = []; assert DR.request("q-hard9", "B", WIN_TEXT, "", post=lambda w, t: 1, queue=dq.append, seen={}) == "ok"
+QK = dq[0]["qkey"]; assert QK == _oq.key_of("dot-q-hard9", WIN_TEXT), "the op carries the console card's key"
+assert b14.outbox({"by": "inspector", **dq[0]}) == "queued"
+dot_yes_b(b14, "q-hard9"); assert not counted(o14), "the dot's yes alone is not enough"
+class Net:
+    def __init__(s): s.rows = []
+    def http(s, method, url, key, body=None): return 200, {"questions": s.rows}
+net = Net(); CM.http = net.http
+answers = []; QW.answer = lambda key, text, via="", repo="", **k: answers.append((key, via)) or {}
+_oq.in_repo = lambda repo: contextlib.nullcontext()
+import runner as R
+CONF = {"url": "https://c.test", "push_key": "pk", "read_key": "rk"}
+for via in ("console", "chat-card"):
+    ops12.clear(); answers.clear(); net.rows = [{"repo": R.REPO, "key": QK, "answer": "כן", "via": via, "answered_at": 1}]
+    CM.pull({R.REPO: {QK}}, CONF, {}); assert answers == [(QK, via)] and ops12 == [{"op": "approval_owner_tap", "key": QK, "via": via}], (via, ops12)
+assert b14.outbox({"by": "inspector", **ops12[0]}) == "queued" and len(counted(o14)) == 1 and "q-hard9" in counted(o14)[0][1], "the console answer is the owner's tap: the hard stop counts without Slack"
+# an answer to a card with no dot approval: dropped silently (nothing audited, nothing counted)
+b15, o15, H15 = mk(); n_before = len(audit(H15)); assert b15.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "999999999999", "via": "console"}) == "dropped" and len(audit(H15)) == n_before
+# a question the owner answered another way (not console / chat-card) never taps: console_mirror only maps those two to a tap
+ops12.clear(); CM.tap_hard_stop("999999999999", "console"); assert ops12 and ops12[0]["via"] == "console"
 
 print("test_owner_approvals_3553: all ok")

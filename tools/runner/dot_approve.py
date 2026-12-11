@@ -52,7 +52,7 @@ class Approvals:
         self.s, self.br, self.card_channel, self.names = state, bridge, card_channel, names
         self.clock = clock or bridge.clock
     def _audit(self, role, action, result, why): self.br.tiers._audit(role, "T2", action, result, why)
-    def expect(self, key, cls, text="", ref="", action="", kind="", options=()):
+    def expect(self, key, cls, text="", ref="", action="", kind="", options=(), qkey=""):
         """The inspector registers an open owner question. B also posts the card the owner reacts to. -> True when registered.
         #1961 with `text` (plain words + recommendation): ONE console owner-question card (self.console, the owner's place for questions) and the same text to
         Slack as a second route. One card per key and per `ref` (PR head) while its question is open. A Slack answer never counts as owner approval (unchanged).
@@ -73,7 +73,7 @@ class Approvals:
         if text and B.scan(text, self.names): return False                              # a name/secret never leaves
         if action and (B.scan(action, self.names) or '"' in action or len(action) > ACTION_MAX): return False
         if ref and any(r.get("ref") == ref and r["state"] in ("waiting", "confirming") for r in self.s.values()): return False
-        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o], "action": action}      # #2918 kept so a plain yes can be refused when several options exist; #3018 the action marks a single-action question
+        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o], "action": action, "qkey": qkey if re.fullmatch(r"[0-9a-f]{12}", qkey or "") else ""}      # #2918 kept so a plain yes can be refused when several options exist; #3018 the action marks a single-action question
         if text:
             ch = self.br.dot_channel
             if ch and self.br.post: self.br.post(ch, text)                              # the second route (the console card already exists)
@@ -181,10 +181,15 @@ class Approvals:
         if c[2] != "yes": return self._fail(key, rec, "the dot answered no")
         rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_confirm", "done", "yes"); self._count(key, rec); self.br.save(); return True
     def expired(self, rec): return self.clock() - rec["at"] > APPROVE_S
+    def find(self, key):
+        """#3553 the approval key for `key`, which may be the approval key itself or the owner_q key of the console card the request made (`qkey`); None when no open question has it."""
+        rec = self.s.get(key)
+        if rec is not None: return key
+        return next((k for k, r in self.s.items() if key and r.get("qkey") == key and r["state"] in ("waiting", "confirming")), None)
     def owner_tap(self, key, via):
         """#3553 The hard-stop tap WITHOUT Slack: the owner's own console login (the page or the card in the Claude chat) is the same owner source as his thumbs-up. Anything else
         (Duet or any relayed text, hc, Slack text, a comment, an unknown source) is refused. Only an open, unexpired class B question; one use. -> True when it was taken."""
-        rec = self.s.get(key)
+        key = self.find(key) or key; rec = self.s.get(key)
         why = ("unknown or closed question" if rec is None or rec["state"] not in ("waiting", "confirming") else "not a hard stop" if rec["cls"] != "B" else
                "expired" if self.expired(rec) else "not the owner's console login" if via not in CONSOLE_VIA else "")
         if why: self._audit("owner", "owner_tap", "refused", f"{why} ({key}, via {via or 'none'})"); return False

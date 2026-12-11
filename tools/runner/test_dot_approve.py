@@ -80,7 +80,7 @@ b3, o3, H3 = mk(); assert b3.approvals.expect("q-plain1", "A") and not o3.posted
 import dot_request as DR
 cardsq, ops = [], []
 assert DR.request("q-dr001", "A", "Merge PR 7? Recommended: yes.", "pr-7-aa", post=lambda w, t: cardsq.append((w, t)), queue=ops.append) == "ok"
-assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa"}]
+assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa", "qkey": DR.owner_q.key_of("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")}]
 assert DR.request("bad", "A", "x", post=lambda *a: 1 / 0, queue=lambda i: 1 / 0) == "refused" and DR.request("q-dr002", "C", "x") == "refused" and DR.request("q-dr003", "A", " ") == "refused"
 # #1968: scan BEFORE the card (nothing reaches GitHub, nothing queued, log has the kind only); one card per ref; a moved head = a new card
 DUMMY = "Dummykid"; logs = []; cq2, ops2, seen = [], [], {}

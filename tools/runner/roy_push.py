@@ -8,7 +8,7 @@ with a decision brief (scope + revision, background, options incl. defer, trade-
 The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
 #3553 With the private owner channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
 can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
-A card with numbered options, a hard-stop kind or a kind that needs options stays console-only (a plain yes names no option)."""
+Every other card (a KEEP question: money, keys, privacy, deletes) is pushed for the Dot to show but stays console-only: its class is not known to be A (RED1 of the #3553 review)."""
 import hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -29,6 +29,7 @@ def _safe(t, n=PART_MAX):
 def ident(c):
     """-> (dedupe, rev, pr): one push per dedupe+rev. A PR card dedupes on its PR number and revises on its head; any other card dedupes on its key (rev constant)."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''} {c.get('window') or ''}"
+    if is_merge_card(c) and isinstance(c.get("mark"), (list, tuple)) and len(c["mark"]) == 2: return f"pr{c['mark'][0]}", str(c["mark"][1]).lower()[:12], str(c["mark"][0])      # #3553 the machine marker of the card says which PR and head
     pr, h = PR_RE.search(txt), HEAD_RE.search(txt)
     if pr and h: return f"pr{pr[1]}", h[1].lower()[:12], pr[1]
     return c["key"], "1", ""
@@ -43,22 +44,21 @@ def plain(c):
     first, _, rest = t.partition(". ")
     return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
 
-OPTS_RE = re.compile(r"(?<!\d)1[.)]\s.*?(?<!\d)2[.)]\s", re.S)
-
 def is_merge_card(c):
     """A merge-OK card (kind merge_ok, or the merge-OK words the card text starts with; a PR number or head alone does not count, #3125). #3553: it IS pushed to the Dot now (it was not, #3114)."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''}".lstrip()
     return c.get("kind") == "merge_ok" or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
 
 def route_op(c, rev, pid):
-    """#3553 -> the `approval_expect` op that registers this pushed card so the owner's plain yes through the Dot can count, or None (console only)."""
-    if str(c.get("kind") or "") in DA.HARD_KINDS: return None
-    if is_merge_card(c):
-        _, r, pr = ident(c)
-        if not pr or not re.fullmatch(r"[0-9a-f]{6,40}", r): return None      # no exact PR head in the card: nothing to bind a yes to
-        return {"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": r, "action": f"merge PR {pr} head {r}"}
-    if c.get("kind") or OPTS_RE.search(f"{c.get('en') or ''} {c.get('text') or ''}"): return None      # options / another kind: a plain yes names nothing
-    return {"op": "approval_expect", "key": pid[:40], "cls": "A"}
+    """#3553 -> the `approval_expect` op that registers this pushed card so the owner's plain yes through the Dot can count, or None (console only).
+    Only a card that is POSITIVELY class A is registered: a merge-OK card with its exact PR head. An owner_q card carries no class or kind (a KEEP question is by definition a money / key /
+    privacy / delete / owner-only decision), so every other card stays console-only: the Dot shows it, the answer is the console card (a hard stop also needs the owner's tap)."""
+    if not is_merge_card(c) or str(c.get("kind") or "") in DA.HARD_KINDS: return None
+    mark = c.get("mark")
+    if isinstance(mark, (list, tuple)) and len(mark) == 2: pr, r = str(mark[0]), str(mark[1]).lower()
+    else: _, r, pr = ident(c)
+    if not pr or not re.fullmatch(r"[0-9a-f]{6,40}", r): return None      # no exact PR head in the card: nothing to bind a yes to
+    return {"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": r, "action": f"merge PR {pr} head {r}"}
 
 def brief(c, rev, pr, private, pid=""):
     raw = c.get("en") or c.get("text") or ""

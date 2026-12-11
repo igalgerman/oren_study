@@ -156,6 +156,13 @@ def receipts(c, st):
         else: failed = True
     return failed
 
+def tap_hard_stop(key, via):
+    """#3553 the owner answered this card on his console (page or Claude chat card): tell the Slack bridge, which counts it as the owner's tap of a hard-stop approval
+    registered for the card (dot_approve.owner_tap; no registration = dropped, nothing happens). Never raises."""
+    try:
+        import slack_io; slack_io.queue_as({"op": "approval_owner_tap", "key": key, "via": via}, "inspector")
+    except Exception as e: log(f"owner tap not queued for {key}: {type(e).__name__}")
+
 def pull(opens, c, st):
     """console_answers = true: each answered D1 row of a configured repo whose question is still open there -> qwin.answer once
     (on the question's own repo). `opens` = {repo: {open question keys}}. A question already answered another way is no longer open
@@ -179,6 +186,7 @@ def pull(opens, c, st):
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
         if not res.get("question_back"):                   # a question back is no answer: it stays open
             done.add(dk)
+            if repo == R.REPO: tap_hard_stop(k, via)
             import owner_round as ORD; ORD.answered(k, time.time())      # #1079: a judgment answer uses up its minutes of the weekly cap
         log(f"answer for {k} pulled from the console (via {via})")
     st["pulled"] = sorted(done)[-500:]
