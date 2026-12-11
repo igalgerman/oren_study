@@ -626,4 +626,15 @@ await (async () => {
   assert.ok(!lite.v.lite && calls(lite.v.render(), 'tooltip').length === fullTips, 'the next board read makes the panel full again')
   n++; console.log(`ok 3591 render on ${isReal ? 'the real board' : 'the fixture'}: cold ${m1.toFixed(1)} ms, warm ${m3.toFixed(1)} ms, ${full} hovers; slow-clock passes converge`)
 })()
+// #3591 (owner 11 Dec): the week with its end-of-week estimate and pace, and the API credit, are always visible (not in a fold)
+t('3591: the budget block shows the week, its estimate and pace, the reset day, and the API credit pace; unknown says since when', () => {
+  const pace = { status: 'on pace', left: 80, per_day: 4.5, need_per_day: 4, days: 18, ends: '2026-12-29', unused: 7, runs_out_days: null }
+  const b = layout({ ...full, usage: { week: 62, week_reset: 'Sat 17:00' }, credit: { lane: 'on', pace } }, now)
+  assert.equal(b.budget.title, 'תקציב וקרדיט'); const s = b.budget.lines.map(x => x.text).join(' | ')
+  assert.ok(s.includes('62%') && s.includes('צפי 80%') && s.includes('בקצב') && s.includes('האיפוס שבת 17:00'), s)
+  assert.ok(s.includes('קרדיט API: נשארו $80') && s.includes('בקצב'), s); assert.ok(b.budget.hover.includes('גיל הנתון')); assert.ok(!/[A-Za-z]/.test(s.replace(/API/g, '')), 'Hebrew only')
+  const u = layout({ ...full, tiles: full.tiles.map(x => x.key === 'week' ? { ...x, value: null, unknown: true } : x), usage: { week: 55 }, credit: null }, now).budget.lines
+  assert.ok(u[0].text.includes('מאז 14:04') && u[0].text.includes('55%') && u[0].tone === 'unknown'); assert.equal(u[1].text, 'קרדיט API: אין נתון')
+  assert.equal(layout(null, now).budget, null)
+})
 console.log(`${n} board tests passed`)

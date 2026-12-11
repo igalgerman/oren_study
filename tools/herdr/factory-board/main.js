@@ -164,6 +164,9 @@ export default class FactoryBoard extends View {
       ["children", L.bar.parts.map((p) => tip(S(div(), ["flex_grow", p.n], ["flex_basis", 0], ["h", 14], ["bg", p.tone === "quiet" ? t.dim : col(p.tone)]), p.hover))]) : null,
       S(hrow(), ["w_full"], ["flex_wrap"], ["gap_x", 10], ["gap_y", 2], ["children", L.bar.legend.map((x) => text(x.text, x.tone === "quiet" ? "mute" : x.tone, { size: 12 }))])) : null;
 
+    // 5b. Budget (#3591): the week with its estimate and pace, the API credit with its pace
+    const budgetEl = L.budget ? card(L.budget.title, L.budget.hover, ...L.budget.lines.map((x) => text(x.text, x.tone, { size: 12.5 }))) : null;
+
     // 6. Health: five rows and one quiet line
     const healthEl = L.health ? card(L.health.title, L.health.hover, ...L.health.rows.map((r) => tip(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 2], ["child", pill(r.pill)], ["child", grow(text(r.text, "plain", { cut: true }))]), r.hover)),
       L.health.note ? text(L.health.note.text, L.health.note.tone, { size: 13 }) : null, tip(text(L.health.alarm.text, L.health.alarm.tone, { size: 12.5 }), L.health.alarm.hover)) : null;
@@ -189,7 +192,7 @@ export default class FactoryBoard extends View {
     };
 
     const footer = L.footer ? S(hflex(), ["items_center"], ["gap", 6], ["pt", 12], ["child", svgIcon("clock", L.footer.tone, 13)], ["child", text(L.footer.text, L.footer.tone, { size: 13 })]) : null;
-    const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, healthEl].filter(Boolean);
+    const blocks = [headline, tiles, listEl, stripEl, needsEl, workEl, barEl, budgetEl, healthEl].filter(Boolean);
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 12], ...blocks.map((k) => ["child", k]),
       ...(L.folds.length && !this.lite ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
