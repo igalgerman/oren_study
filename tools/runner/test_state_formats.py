@@ -237,6 +237,7 @@ STATE_FILES = {
     "orch_wakeups.json": lambda: m("wakeups").tick(RUNS / "none.jsonl", True, now=NOW, runs=RUNS),
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])),
                                  m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
+    "msg_open.json": lambda: (m("msg").load(RUNS), m("msg").tick(RUNS, lambda *a: None, now=NOW)),      # #3344
     "express_cap.json": lambda: m("express_cap").tick([], now=NOW, state=RUNS / "express_cap.json"),
     "remote.json": _remote,
     "gh_cache.json": lambda: m("ghcache").load(),
