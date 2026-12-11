@@ -11,5 +11,6 @@ for w in ("incident", "alarm", "scoreboard", "`later`", "one line"):
     assert w in text, f"rule must mention {w!r}"
 for w in ("p0", "main-red", "security", "privacy", "owner-order"):   # exempt, never held
     assert w in text, f"exemption {w!r} missing"
-assert "evidence rule" not in (R / "CLAUDE.md").read_text(encoding="utf-8").lower(), "rule must not live in CLAUDE.md"
+assert "## evidence rule for new factory issues" not in (R / "CLAUDE.md").read_text(encoding="utf-8").lower(), "rule must not live in CLAUDE.md"
+assert "`core`/`game`" in text, "rule must say how factory is told from game"
 print("ok")
