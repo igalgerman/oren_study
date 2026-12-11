@@ -315,6 +315,7 @@ class Bridge:
                 self.save(); return ack                            # #1887 a result/need for a factory task from the verified dot id (data only)
             if self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev) and self.factory.relay_ack(ev, self.owner_id):
                 self.save(); return ack                            # #2701 the dot's ROY ACK|NACK sent through an app as the owner account: closes the ack only, never an owner answer
+            if self._relayed_roy_request(ev): self.save(); return ack      # #3507 a ROY REQUEST sent through an app as the owner account: a Roy request (Roy's tier), never an owner message
             if (self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.approvals.message(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 approval protocol line (verified dot id only, audited)
@@ -417,6 +418,40 @@ class Bridge:
         """#1963 whose `ROY REQUEST` is a request: role roy, or the roy_id account itself (the live dot is ONE account, dot_id = roy_id, and Tiers says "dot").
         A separate dot id (two accounts) gains no request path (#1873 kept it for roy only)."""
         return g["role"] == "roy" or bool(self.roy_id) and ev.get("user") == self.roy_id
+
+    def _relayed_roy_request(self, ev):
+        """#3507 a `ROY REQUEST <id> <text>` that Roy sends through an app arrives as the OWNER account (app_id or bot_profile, no client_msg_id, "Sent using"; same shape as relay_ack, #2701).
+        It is registered like any Roy request and judged by Roy's tier (the roy id), so it gets no owner authority: never forwarded or logged as an owner message, never an owner answer or owner-word task.
+        A line the owner typed himself (client_msg_id), a quote inside other text, an edit or another sender is untouched. -> True when it was a relayed Roy request (handled or ignored by the Roy checks)."""
+        if not isinstance(ev, dict) or ev.get("type") != "message" or not self.owner_id or not self.roy_id or ev.get("user") != self.owner_id: return False
+        if ev.get("client_msg_id") or not (ev.get("app_id") or ev.get("bot_profile")) or ev.get("subtype") not in (None, "bot_message"): return False
+        text = ev.get("text") if isinstance(ev.get("text"), str) else ""
+        if not ROY_REQ.fullmatch(text.strip()): return False
+        e2 = {k: v for k, v in ev.items() if k != "subtype"}      # bot_message from the relaying app is no subtype here (the checks keep edited / thread / channel)
+        g = self.tiers.inbound(self.roy_id, "slack_message", text) if self.tiers is not None else None      # audited as Roy, whose decline list applies
+        if g and not g["ok"]: self._roy_request(e2, g); self.flag("in:tier-" + g["tier"]); return True
+        return self._roy_request(e2)
+
+    RELAY_BACKFILL_SINCE = 1796853600.0      # #3507 2026-12-10 00:00 Israel time: the day the executor found relayed requests nobody registered
+
+    def backfill_relayed(self, since=None):
+        """#3507 ONCE: relayed ROY REQUESTs (owner account through an app) of the day before the fix that were never registered -> ONE message to the inspector with ids and ts (no text), so it can check
+        which of them still have no answer. History is read from the subscribed Roy channels; no history = nothing sent and it is tried again at the next flush. -> the number listed, or None when not run."""
+        if self.state.get("relay_backfill") or not self.history or not self.roy_channels or not self.owner_id: return None
+        since = self.RELAY_BACKFILL_SINCE if since is None else since; found = []
+        try:
+            for ch in sorted(set(self.roy_channels() or ())):
+                for m in self.history(ch) or ():
+                    if not isinstance(m, dict) or m.get("thread_ts") not in (None, m.get("ts")) or not isinstance(m.get("ts"), str): continue
+                    if m.get("user") != self.owner_id or m.get("client_msg_id") or not (m.get("app_id") or m.get("bot_profile")) or m.get("edited"): continue
+                    q = ROY_REQ.fullmatch((m.get("text") or "").strip())
+                    try: late = float(m["ts"]) < since
+                    except ValueError: continue
+                    if q and not late and q[1] not in self.roy: found.append(f"{q[1]} (channel {_id(ch)}, ts {_ts(m['ts'])})")
+        except Exception: self.flag("relay-backfill:failed"); return None
+        if found and self.send("inspector", "RELAYED ROY REQUESTS NOT REGISTERED (#3507, sent through an app as the owner account before the fix; check each thread for a FACTORY OK/NO and answer the open ones): " + "; ".join(found[:40])) != 0:
+            self.flag("in:send-failed"); return None
+        self.state["relay_backfill"] = True; self.save(); return len(found)
 
     def _roy_request(self, ev, refusal=None):
         """'ROY REQUEST <id> <text>': a TOP-LEVEL post by Roy's id in a subscribed channel -> one hc message to the inspector (id and text kept exactly), answered later
@@ -780,6 +815,7 @@ class Bridge:
         if self.tasks is not None:                                               # #1867 an open dot task with no activity: one alarm to the inspector
             try: self.tasks.idle()
             except Exception: self.flag("tasks:failed")
+        self.backfill_relayed()                                                 # #3507 once
         for rid, r in list(self.roy.items()):                                   # #1867 Roy: nothing lost (retry), one alarm when no answer
             if not r["sent"]: self._send_roy(rid)
             if r.get("answer") and not r["answered"]: self._post_answer(rid)

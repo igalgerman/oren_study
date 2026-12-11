@@ -150,6 +150,11 @@ function fakeD1() {
     await open();
     ok('#2760 journal tab: nothing pushed yet says "לא ידוע", no events invented', /לא ידוע/.test(await p.locator('#app').innerText()) && await evN() === 0);
     ok('#2760 journal tab: the push key writes it (the real payload of the real code)', (await put(FX)).status === 200);
+    { const t0 = nowS;      // #3564 a PC-off gap in the last hours: the home strip says 'PC off' and draws it as its own block
+      await put({ ...FX, pc_off: [{ from: t0 - 4 * 3600, to: t0 - 3600, label: 'PC off' }] }); await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, '');
+      await p.waitForSelector('button.strip .bars'); const offN = await p.locator('.bars b.off').count();
+      ok('#3564 the home strip draws a PC-off gap as "PC off" blocks, not as empty hours', offN >= 2 && offN <= 4 && (await p.locator('#pcoff').innerText()) === 'PC off');
+      await put(FX); await p.reload(); await p.waitForSelector('#app[data-screen]'); await screen(p, 'journal'); await p.waitForSelector('#jstore, #jnone, #jerr'); await p.waitForTimeout(150); }
     ok('#2760 journal tab: the read key cannot push', (await put(FX, 'read-k')).status === 403);
     D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 2 * 6e4);
     await open();
@@ -216,7 +221,7 @@ function fakeD1() {
     ok('#2760 journal tab: a push older than 30 min says "ישן: אולי המחשב כבוי"', /ישן: אולי המחשב כבוי/.test(await txt()));
     const RF = Math.floor(nowS) - 5 * 3600;
     await put({ ...FX, store: { ...FX.store, routine_from: RF } }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
-    ok('#3004 journal tab: when routine_from is set the page says from what time routine events start (incidents: all 24 h)', await p.locator('#jroutine').count() === 1 && (await p.locator('#jroutine').innerText()).includes(await p.evaluate(t => hmS(t), RF)) && /תקלות: כל 24 השעות/.test(await p.locator('#jroutine').innerText()));
+    ok('#3004 journal tab: when routine_from is set the page says from what time routine events start (incidents: all 48 h)', await p.locator('#jroutine').count() === 1 && (await p.locator('#jroutine').innerText()).includes(await p.evaluate(t => hmS(t), RF)) && /תקלות: כל 48 השעות/.test(await p.locator('#jroutine').innerText()));
     await put({ ...FX, store: { ...FX.store, routine_from: null } }); D1.db.prepare("UPDATE console_state SET at=? WHERE project='journal'").run(Date.now() - skew - 6e4); await open();
     ok('#3004 journal tab: no routine_from, no #jroutine line', await p.locator('#jroutine').count() === 0);
     const U = { ...FX, events: [], store: { state: 'unknown', newest_age_s: null, n: 0 }, forecast: { ...FX.forecast, state: 'unknown', updated_at: null, items: [], windows: [] } };

@@ -221,6 +221,19 @@ T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=note)
 w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and "לשנות" in w[0] and "בחרתי" in w[0] and "אישור מיזוג" in w[0], sent
 T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=note); assert len([s for s in sent if "סיכום" in s]) == 1
 
+# #3390 idle alarm: ONE line "N changes still unseen in play" in the weekly round, never repeated inside the week; none when nothing is idle
+fk.rows.clear(); T._save({"seen": [], "daily": sun}); sent.clear()
+T.tick(now=sun, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק")
+w = [s for s in sent if "סיכום" in s]; assert len(w) == 1 and w[0].count("לא נראו במשחק") == 1, sent
+T.tick(now=sun + 600, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק"); assert len([s for s in sent if "לא נראו" in s]) == 1, "not repeated inside a week"
+assert "לא נראו" not in T.weekly_text([], [{"text_he": "x"}], unseen="")
+assert T.weekly_text([], [], unseen="👁 שינוי אחד עדיין לא נראה במשחק").endswith("שינוי אחד עדיין לא נראה במשחק")
+nxt = sun + 7 * DAY; T.tick(now=nxt, send=sent.append, ctx=ctx(), c=C, notices=[], unseen="👁 3 שינויים עדיין לא נראו במשחק")
+assert len([s for s in sent if "לא נראו" in s]) == 2, "next week the line comes again while lines are still idle"
+import seen_in_play as _SP, time as _t                                     # the default source: the real list + the private presence date
+_h2 = Path(tempfile.mkdtemp()); _lst = _h2 / "l.md"; _lst.write_text("| #1 | A works? | waiting | 2026-11-01 |\n", encoding="utf-8")
+assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
+
 # #1899: slack-dot-ids = the three private files exist (own OREN_HOME, no value read out)
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)
 try:

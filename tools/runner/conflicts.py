@@ -6,17 +6,20 @@ running for RESOLVE_WAIT_MIN while the head has not moved.
 Two failed rounds (still dirty, head not moved) -> blocked + needs-orchestrator (never ready-for-human: the owner never resolves).
 #1376: a GAME PR (listed with `game=`) gets its resolve run in its own repo and checkout: its action carries `repo`, its state key is
 `game:<pr>` (a GAME PR 5 and an INFRA PR 5 coexist), its issue is the INFRA issue (lane/<n>, or a full `Closes owner/repo#n` in the body).
+#3496: fewer resolve runs (141 in a day): a PR that only waits for the owner's merge-OK (label owner-merge / no-automerge, no auto-merge set)
+gets none (the merge-OK step updates it with main before it asks, #1252); a PR resolved less than COOLDOWN_MIN ago waits unless auto-merge is set.
 State: .runs/conflicts.json {pr: {n, rounds, head, told}}; dashboard count: .runs/pr_conflicts.json [pr numbers]."""
 import json, re, time
-import pr_list, trust
+import pr_list, trust, merge_ok
 from pathlib import Path
 
 MAX_ROUNDS = 2
+COOLDOWN_MIN = 60         # #3496: a PR resolved this recently is not resolved again after main moved, unless auto-merge is set (it is about to merge)
 RESOLVE_WAIT_MIN = 40     # #289: a cloud resolve round has no local window: it counts as running this long (head unchanged)
 FIXES = re.compile(r"\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)\b", re.I)   # #1376: also the full ref a GAME PR body carries
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 BUSY = re.compile(r"^(?:run|resolve)-(\d+)$|^issue-(\d+)-resolve\d+$")
-FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments"
+FIELDS = "number,headRefName,headRefOid,mergeable,mergeStateStatus,autoMergeRequest,isDraft,body,comments,labels"
 
 def key_of(p):
     """State key of a PR: its number for INFRA, `game:<number>` for a GAME PR (#1376)."""
@@ -40,6 +43,10 @@ def eligible(p, passed):
     """Auto-merge set, or a review PASS / PASS-NOTES (runner stats for local runs, the last VERDICT comment for cloud reviews)."""
     return p.get("autoMergeRequest") is not None or issue_of(p) in passed or last_verdict(p).startswith("PASS")
 
+def waits_for_owner(p):
+    """#3496: only the owner's merge-OK is missing (Tier R label, no auto-merge set): a resolve now would be redone at every main merge."""
+    return bool(merge_ok.owner_labels(p.get("labels"))) and p.get("autoMergeRequest") is None
+
 def busy(ts):
     """Issues with a live run-<n> (its own flow resolves), resolve-<n> or issue-<n>-resolve<k> window."""
     out = set()
@@ -56,10 +63,12 @@ def decide(prs, busy, passed, state, max_rounds=MAX_ROUNDS, now=None, wait_min=R
     for p in prs:
         k, n = key_of(p), issue_of(p)
         if not is_dirty(p):
-            if (p.get("mergeable") or "").upper() == "MERGEABLE": state.pop(k, None)   # resolved; UNKNOWN = GitHub still computing
+            s = state.get(k)
+            if (p.get("mergeable") or "").upper() == "MERGEABLE" and (now is None or not s or now - s.get("at", -1e18) >= COOLDOWN_MIN * 60): state.pop(k, None)   # resolved (#3496: the record stays through the cooldown); UNKNOWN = GitHub still computing
             continue
-        if p.get("isDraft") or n is None or not eligible(p, passed) or n in busy: continue
+        if p.get("isDraft") or n is None or not eligible(p, passed) or n in busy or waits_for_owner(p): continue
         s = state.get(k)
+        if s and now is not None and p.get("autoMergeRequest") is None and now - s.get("at", -1e18) < COOLDOWN_MIN * 60: continue   # #3496: resolved a moment ago, not about to merge: wait
         if s and s.get("head") != p.get("headRefOid"): s = None               # a push landed (the resolve worked), main moved again: start over
         if s and now is not None and now - s.get("at", -1e18) < wait_min * 60: continue   # #289: the cloud round is still working
         if s and s["rounds"] >= max_rounds:
@@ -103,7 +112,7 @@ def tick(busy_issues, passed_of, gh, start, say, path, now=None, game=None, in_r
                 lst = pr_list.read(gh, "number,files")   # not in FIELDS: keeps the cached read exact (#3274: small form when refused)
                 fl = [{"number": o["number"], "files": [f.get("path") for f in o.get("files") or []]} for o in lst] if lst is not None else []
                 me = next((o for o in fl if o["number"] == a["pr"]), None)
-                if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl))
+                if me is not None and not a.get("repo"): churn.record(a["pr"], churn.cause_of(me, fl), files=churn.shared_files(me, fl))
             except Exception: pass
         if a["do"] == "start" and not start(a):
             st = state.get(k, {})                                              # not started: this round does not count

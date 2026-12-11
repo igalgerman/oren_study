@@ -152,6 +152,27 @@ assert info["act"] == "pull" and info["changed"] == ["CLAUDE.md"] and info["old"
 info = {}
 assert R.sync_main(info=info) == "" and info["act"] == "none" and info["behind"] == 0, info
 
+# #3555: the mirror leaves the game checkout on a clean DETACHED head; the sync must still update it, with no skip alarm
+(other / "CLAUDE.md").write_text("v3\n"); git("commit", "-qam", "3", cwd=other); git("push", "-q", "origin", "main", cwd=other)
+git("checkout", "-q", "--detach", cwd=main)                       # what mirror.py leave() does
+(main / "CLAUDE.md").write_text("dirty detached\n")              # dirty + detached: still skipped (never touches work)
+info = {}
+R.sync_main(info=info)
+assert info["act"] == "skip" and "uncommitted" in info["why"], info
+git("checkout", "--", "CLAUDE.md", cwd=main)
+info = {}
+msg = R.sync_main(info=info)
+assert "fast-forwarded" in msg and info["act"] == "pull" and info["why"] == "", (msg, info)
+assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=main) == "main"
+st_, al_ = M.health({}, info, NOW); assert al_ is None, al_
+git("checkout", "-q", "-b", "feature", cwd=main)                  # a real other branch is still never switched (check not weakened)
+(other / "CLAUDE.md").write_text("v4\n"); git("commit", "-qam", "4", cwd=other); git("push", "-q", "origin", "main", cwd=other)
+info = {}
+assert "not main" in R.sync_main(info=info) and info["act"] == "skip", info
+assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=main) == "feature"
+git("checkout", "-q", "main", cwd=main)
+R.sync_main(info={})                                               # back to current for the sections below
+
 REAL_AFTER = M.after_sync
 # ---- 6. watchdog sync_tick wires it: info to mainsync, pending delivered every tick ----
 calls = []

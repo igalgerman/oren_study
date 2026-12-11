@@ -86,7 +86,9 @@
       "tier": "T1",
       "args": {
         "window": "word",
-        "question": "text"
+        "question": "text",
+        "why": "text",
+        "keep": "word"
       }
     },
     "task_orchestrator": {
@@ -128,6 +130,10 @@
         "project": "word",
         "title": "text",
         "steps": "text"
+      },
+      "optional": {
+        "why": "text",
+        "why_you": "text"
       }
     },
     "ci_state": {

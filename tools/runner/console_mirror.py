@@ -14,6 +14,7 @@ import testguard as TGD
 import owner_q as OQ
 import qwin as QW
 import scrub as SC
+import pc_down as PD
 
 EVERY_S = 600                                   # push at least this often even when nothing changed
 HTTP_S = 10
@@ -69,6 +70,10 @@ def question_payload(q, project, repo=None, base=None):
     p = {"repo": repo or R.REPO, "project": project, "key": q["key"], "text_he": text, "options": opts,
          "gates": [g for g in q.get("gates", [])], "recommended": rec, "asked_at": _ms(q.get("at"))}
     if n: p["issue"] = n
+    import owner_why as OW                                # #3399: why / why-you / keep / what it blocks, scrubbed; a merge card reads them from its own text; an old card sends none
+    mw, my = OW.merge_fields(q.get("text") or "")
+    w = OW.scrubbed({k: q.get(k) for k in ("why", "keep", "why_you", "blocks")} if any(q.get(k) for k in ("why", "keep", "why_you", "blocks")) else OW.make(mw, "merge-system", my) if mw else {})
+    if w: p["why"] = w
     mk = merge_ref(q.get("text") or "")
     if mk: p["merge"] = {"pr": mk[0], "head": mk[1]}      # #2869: the console knows this card is a merge card of exactly this head
     if mk and base: p["merge"]["link"] = card_link(base, q["key"])   # #3035: its own field: the chat card draws it as 'open in the console' (no key, no token in it)
@@ -97,6 +102,7 @@ def push(qs, c, st, project, now, repo=None):
     for q in items:
         if q["key"] not in hold and ORD.kind_of(q)[0]: ORD.note_shown(q["key"], ORD.kind_of(q)[1])
     items = [q for q in items if q["key"] not in hold]
+    st["held"] = sorted(hold)                          # #3425: card_push must not push or alarm a held question
     digest = hashlib.sha1(json.dumps([question_payload(q, project, repo, c["url"]) for q in items], sort_keys=True).encode()).hexdigest()
     failed = False
     if digest != st.get("digest") or now - st.get("pushed_at", 0) >= EVERY_S:
@@ -114,6 +120,10 @@ def push(qs, c, st, project, now, repo=None):
         sent.add(nk)
     st["notices"] = sorted(sent)[-500:]
     return failed
+
+def shown(qs, st):
+    """#3425: the cards push() really mirrored (not the round questions it held back, #1079)."""
+    return [q for q in qs if q["key"] not in set(st.get("held", []))]
 
 def post_receipt(c, repo, key, state, detail):
     """#2869: the receipt of a merge card on the console (push key): state merged | refused, detail one short Hebrew line. -> True when the console has it."""
@@ -241,7 +251,7 @@ def alarm_if_stuck(st, failed, now):
     """#971: ONE alarm to the orchestrator after SYNC_ALARM_S without a good sync; a good sync re-arms it."""
     if not failed: st["ok_at"], st["alarmed"] = now, False; return
     st.setdefault("ok_at", now)
-    if now - st["ok_at"] >= SYNC_ALARM_S and not st.get("alarmed"):
+    if PD.up_age(st["ok_at"], now, PD.load()) >= SYNC_ALARM_S and not st.get("alarmed"):
         st["alarmed"] = True
         QW._hc("send", "orchestrator", f"console sync with D1 has failed for {SYNC_ALARM_S // 60}+ min (see the qwin log): "
                "owner questions are not on the chat card; check ~/.oren/console.json, the Pages secrets and the network", timeout=30)
@@ -264,6 +274,8 @@ def tick(now=None, answers=None):
             except Exception as e: log(f"merge-OK close failed: {type(e).__name__}: {e}")
             sub = st if repo == R.REPO else st.setdefault("repos", {}).setdefault(repo, {})   # the main repo's state stays where it was
             failed = push(qs, c, sub, project, now, repo) or failed
+            try: import card_push; card_push.tick(shown(qs, sub), sub, now)       # #3425: a card still open after 10 min is pushed by script, after 30 min one alarm
+            except Exception as e: log(f"card push failed: {type(e).__name__}: {e}")
             opens[repo] = {q["key"] for q in qs if not QW.is_note(q)}
         if not failed: failed = close_gone(opens, c, st)       # #1619: D1 never keeps a question that is closed locally
         if (R.CFG.get("console_answers", False) if answers is None else answers) and not failed:
