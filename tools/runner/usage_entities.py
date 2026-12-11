@@ -115,8 +115,9 @@ def classify_session(first_prompt, known, title="", cwd="", hints=None, sid="", 
     else by its cwd matching a live control tab (hints). Anything else is 'other'."""
     r = (sessions or {}).get(sid) or classify(first_prompt, known)
     if r != "other": return r
+    import recover as RC
     for role in CONTROL:
-        if re.sub(r"^oren-", "", (title or "").strip().lower()) == role: return role
+        if re.sub(r"-\d{4}-\d{4}$", "", re.sub("^" + RC.RC_PREFIX, "", (title or "").strip().lower())) == role: return role
     n = local_issue(cwd)
     if n: return f"#{n} local"
     return (hints or {}).get(_norm_cwd(cwd), "other")
