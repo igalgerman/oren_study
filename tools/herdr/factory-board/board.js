@@ -1,8 +1,9 @@
-// factory board (#1119, #1233): read-only 'Calm rows'. layout(board, now, agents, ui) is PURE: it returns the blocks of the panel as data (text + a tone);
-// main.js (the herdr-app view) only maps tones to theme tokens and draws them. Reads board.json (local file, written by board.py) and herdr's live agents().
-// null / missing / older than STALE_S = unknown: the missing part says so in WORDS ('no PR data', tone 'unknown'), never a bare '?', never green or red;
-// a stale board shows no old numbers at all. Links (#1233): a row carries `url` only when it is an https address; main.js draws it as a Link.
-// Tones: need (amber) | run (blue) | done (green) | stuck (red) | quiet (waiting / grey pill) | unknown | plain | mute | dim.
+// factory board (#1119, #1233, #3404): read-only. layout(board, now, ui) is PURE: it returns the seven blocks of the panel as data (text + a tone + a hover text);
+// main.js (the herdr-app view) only maps tones to theme tokens and draws them. Reads board.json (local file, written by board.py): the six tiles and the work parts are its ONE snapshot (#3397).
+// Screen (top to bottom): header, six tiles, the 24 h strip, Needs you, Working now, All open tasks (one bar), Health; below them the owner's topic rows and the API credit.
+// Every block carries a `hover` (the why and the age of its number). null / missing / older than STALE_S = unknown: said in WORDS, tone 'unknown', never green or red; a stale board shows no old numbers.
+// Links (#1233): a row carries `url` only when it is an https address; main.js draws it as a Link. Nothing here raises a toast, a sound or a window.
+// Tones: need (amber) | run (blue) | done (green) | stuck (red) | quiet (grey pill) | unknown | plain | mute | dim.
 export const STALE_S = 600
 
 // #3470: herdr's text drawing does no bidi reordering, so the view orders Hebrew for display itself (right-to-left paragraph).
@@ -14,8 +15,12 @@ const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0
 const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 export function visual(text) {
   const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
+  const hebrew = /[\u0590-\u05FF]/.test(String(text == null ? '' : text))   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
   for (const w of String(text == null ? '' : text).split(/\s+/).filter(Boolean)) {
-    if (!/[\u0590-\u05FF]/.test(w)) { items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+    if (!/[\u0590-\u05FF]/.test(w)) {
+      const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
+      if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue }
+      items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
     let at = 0, first = true
     const put = (t, k) => { if (t) { items.push({ t, k, glue: !first }); first = false } }
     for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
@@ -29,365 +34,218 @@ export function visual(text) {
   return out
 }
 
-const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
-const seg = (text, tone = 'plain', extra = {}) => ({ text, tone, ...extra })
+
+const seg = (text, tone = 'plain') => ({ text, tone })
 const unk = text => seg(text, 'unknown')
 const isN = x => typeof x === 'number' && Number.isFinite(x)
-// #3398: Hebrew count words (1 = a fixed phrase, else the number and the plural)
 const plh = (n, one, many) => n === 1 ? one : `${n} ${many}`
-const lowerFirst = s => String(s).toLowerCase()
-const FOLDS = [['needs', 'דורש אותך'], ['health', 'בריאות'], ['agents', 'סוכנים'], ['topics', 'נושאים'], ['work', 'עבודה'], ['usage', 'שימוש'], ['today', 'היום'], ['credit', 'קרדיט API'], ['history', 'היסטוריה']]
-const DEFAULT_OPEN = { health: true, agents: true, topics: true }
-// #2786: ONE word per state, for Running now, Agents and Work alike
-const PR_PILL = { review: ['in review', 'run'], ci: ['waiting for CI', 'quiet'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
-  blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
-const RUN_PILL = { running: ['running', 'run'], ...PR_PILL }
-const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'need', 1], idle: ['waiting', 'quiet', 2], done: ['done', 'done', 3] }
-// #2645: a PC agent row says in plain words what its state means (no row without a plain meaning)
-const PC_MEANING = { working: 'working on a task now', idle: 'an open agent window, idle, waiting for its next task', blocked: 'stopped, waiting for an answer', done: 'finished its task' }
-const MARK = { run: { kind: 'spin', tone: 'run' }, done: { kind: 'check', tone: 'done' }, need: { kind: 'dot', tone: 'need' },
-  stuck: { kind: 'glyph', glyph: '!', tone: 'stuck' }, quiet: { kind: 'dot', tone: 'quiet' }, unknown: { kind: 'dot', tone: 'unknown' } }
-const LANE_HE = { on: 'פועל', off: 'כבוי', 'not built': 'לא נבנה', 'credit used up': 'הקרדיט נגמר', 'key problem': 'בעיית מפתח' }, PACE_HE = { behind: 'בפיגור', ahead: 'מקדים', 'on pace': 'בקצב' }
-const laneHe = x => LANE_HE[x] || x, paceHe = x => PACE_HE[x] || x
-const pill = (text, tone) => ({ text, tone })
 const link = u => typeof u === 'string' && u.startsWith('https://') ? u : null
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
-// #2413: name first, number after; a missing title says so, never a bare number
-const nameOf = (n, title, max = 48) => `${cut(title, max) || 'name not cached'} (#${n})`
+const pill = (text, tone, hover = '') => ({ text, tone, hover })
+const nameOf = (n, title, max = 40) => `${cut(title, max) || 'שם לא שמור'} (#${n})`
 const issueUrl = (b, n) => link(b && typeof b.repo_url === 'string' && b.repo_url ? `${b.repo_url}/issues/${n}` : '')
-// one short English line out of a raw question message: no link, no hash/code line, no Hebrew (the app draws it reversed); first usable line, cut at 80.
-// skipHebrew: a line with any Hebrew letter is skipped whole (the Hebrew question text: its Latin bits are fragments, not a sentence). '' = nothing usable.
-const hasWord = l => (l.match(/[A-Za-z]/g) || []).length >= 3
-export function shortQuestion(raw, skipHebrew = false) {
-  for (const line of String(raw || '').split(/\r?\n/)) {
-    if (/[0-9a-f]{12,}/i.test(line) || /^\s*merge.ok\b/i.test(line) || (skipHebrew && /[\u0590-\u05ff]/.test(line))) continue
-    const l = line.replace(/https?:\/\/\S+/g, ' ').replace(/[^\x20-\x7e]/g, ' ').replace(/^\s*(QUESTION|Q)\s*:\s*/i, '').replace(/\s+/g, ' ').trim()
-    if (hasWord(l)) return l.length > 80 ? l.slice(0, 79) + '…' : l
-  }
-  return ''
-}
-// #1233: a Needs-you row = ONE line of what it asks + a link that opens the question. owner_qs text is the Hebrew question, en its English original,
-// title the issue the window names, merge a merge-OK question (Hebrew by design). Order: English original, merge OK + title, the Hebrew text's Latin-free
-// lines (never fragments), 'Question about #N title', 'A question from #N', 'A question waits'.
-function questionRow(x) {
-  const w = x && typeof x.window === 'string' ? x.window : ''
-  const title = x && typeof x.title === 'string' ? cut(x.title, 40) : ''
-  const url = link(x && x.url)
-  const nn = (w.match(/#?(\d+)$/) || [])[1]
-  const ref = nn ? `#${nn}` : w
-  let line = shortQuestion(x && x.en)
-  if (!line && x && x.merge) line = `Merge OK for ${nn ? nameOf(nn, title, 40) : [title, ref].filter(Boolean).join(' ')}`.trim()
-  if (!line) line = shortQuestion(x && x.text, true)
-  if (line) return { kind: 'question', mark: MARK.need, text: line, from: w && !(x && x.merge) ? `from ${w}` : '', url }
-  if (title) return { kind: 'question', mark: MARK.need, text: `Question about ${nn ? nameOf(nn, title, 40) : title}`, from: '', url }
-  return { kind: 'question', mark: MARK.need, text: w ? `A question from ${w}` : 'A question waits', from: '', url }
-}
-// an agent's name: the first label that is not a bare tab number (herdr names unnamed tabs 1, 2, 3 ...); only a number reads 'agent N'
-function agentName(a) {
-  const base = v => String(v || '').split(/[\\/]/).filter(Boolean).pop() || ''
-  const c = [a && a.pane_name, a && a.title, a && a.tab_name, a && a.name, a && a.label, a && a.agent, base(a && a.cwd)].map(x => String(x == null ? '' : x).trim()).filter(Boolean)
-  return c.find(x => !/^\d+$/.test(x)) || (c[0] ? `agent ${c[0]}` : 'agent')
-}
-const count = (n, one, many) => n == null ? unk(`no ${one} data`) : seg(pl(n, one, many), n === 0 ? 'dim' : 'plain')
+const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 
-// a local terminal named for an issue (issue-12, remote-31, review-9, worker #44, #7 fix) links to that issue; any other name is not a link.
-// Word boundaries (#1233 review): 'plane 7' or 'v2issue 3' is not a lane / issue name, and 'issue-12x' names no number
-const NAMED_ISSUE = /\b(?:issue|review|intake|remote|worker|lane|owner-task|run)[-\/ #]*(\d+)\b|#(\d+)\b/i
-const issueNamed = name => { const k = NAMED_ISSUE.exec(name); return k ? +(k[1] || k[2]) : null }
-// -- the agents: herdr's live list + one row per cloud lane (titles and links from the board's `running`). null = unknown (no guess)
-function agentRows(agents, lanes, b, states) {
-  if (!Array.isArray(agents) || lanes == null) return null
-  const run = new Map((Array.isArray(b.running) ? b.running : []).map(r => [r.n, r]))
-  const done = new Set(Array.isArray(b.done) ? b.done : [])
-  // #2786: a window named for finished work is not listed (one that waits for an answer stays)
-  const rows = agents.filter(a => !(done.has(issueNamed(agentName(a))) && !(a && a.status === 'blocked'))).map(a => {
-    const name = agentName(a), n = issueNamed(name), own = AGENT_PILL[a && a.status], s = states.get(n)
-    const m = s ? [s[0], s[1], s[1] === 'run' ? 0 : 1] : own
-    const url = n ? issueUrl(b, n) : null
-    // #1233 PC check of #1361: a row without a link says why (a PC session whose name carries no issue number has nothing to open)
-    return { kind: 'agent', n, name, project: n && run.has(n) ? run.get(n).project || null : null, pill: m ? pill(m[0], m[1]) : pill('unknown', 'unknown'), rank: m ? m[2] : 4, where: 'this PC', title: s ? 'the window of this task' : PC_MEANING[a && a.status] || 'status not known', url, nolink: url ? '' : n ? 'no repository address, so no link' : 'not tied to an issue, so no link' }
-  })
-  for (const n of lanes.issues || []) {
-    const r = run.get(n)
-    const m = states.get(n) || RUN_PILL.running   // #2645: a lane parked on CI or a review shows that word, not 'running'
-    rows.push({ kind: 'agent', n, name: `worker #${n}`, project: (r && r.project) || null, pill: pill(m[0], m[1]), rank: m[1] === 'run' ? 0 : 1, where: 'cloud', title: cut(r && r.title, 48), url: link(r && (r.pr && r.pr.url || r.url)) || issueUrl(b, n), nolink: '' })
-  }
-  return rows.map((r, i) => [r, i]).sort((a, b) => a[0].rank - b[0].rank || a[1] - b[1]).map(x => x[0])
+// the two folds that stay below the seven blocks: the owner's topic rows (#1362) and the API credit (#1464)
+const FOLDS = [['topics', 'נושאים'], ['credit', 'קרדיט API']]
+const DEFAULT_OPEN = { topics: true }
+const LANE_HE = { on: 'פועל', off: 'כבוי', 'not built': 'לא נבנה', 'credit used up': 'הקרדיט נגמר', 'key problem': 'בעיית מפתח' }, PACE_HE = { behind: 'בפיגור', ahead: 'מקדים', 'on pace': 'בקצב' }
+const LANE_WHY_HE = { 'not built': 'נתיב הבדיקות (#1460) עוד לא ברץ', off: 'כבוי בהגדרות, או שהטעינה האוטומטית לא אושרה ככבויה', 'key problem': 'קובץ המפתח חסר, פג, בוטל או לא תקין', 'credit used up': 'הבדיקות רצות על התוכנית עד המענק הבא' }
+const REVIEW_HE = { ok: 'תקינה', unread: 'לא נקראה' }
+const laneHe = x => LANE_HE[x] || x, paceHe = x => PACE_HE[x] || x
+const paceLines = p => [{ kind: 'line', text: `קרדיט API: נשארו $${Math.round(p.left)}. הוצאו $${p.per_day.toFixed(2)} ב-24 שעות, צריך $${p.need_per_day.toFixed(2)} ליום: ${paceHe(p.status)}`, tone: p.status === 'behind' ? 'need' : 'plain' },
+  { kind: 'line', text: isN(p.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${p.runs_out_days.toFixed(1)} ימים, לפני ${day(p.ends)}, הערכה` : `בקצב הזה יישארו כ-$${Math.round(p.unused)} לא מנוצלים בסיום ב-${day(p.ends)}, הערכה`, tone: 'plain' },
+  ...(p.console_note ? [{ kind: 'line', text: `לפי המספרים מהקונסולה מ-${day(p.console_note)}, פחות יומן ההוצאות שלנו מאז`, tone: 'mute' }] : [])]
+
+// ---- ages: every block says how old its number is (#3398, #3404)
+const TARGET_S = { lanes: 60, usage: 60, github: 180, ci: 180 }
+export const ageHe = s => s < 90 ? `לפני ${Math.max(0, Math.round(s))} שניות` : s < 5400 ? `לפני ${Math.round(s / 60)} דקות` : `לפני ${Math.round(s / 3600)} שעות`
+const ageOf = (now, at) => isN(at) ? `גיל הנתון: ${ageHe(Math.max(0, now - at))}` : 'גיל הנתון לא ידוע'
+const hov = (now, at, ...parts) => [...parts.filter(Boolean).map(s => String(s).replace(/[.\s]+$/, '')), ageOf(now, at)].join('. ') + '.'
+function freshness(b, now) {   // -> 'טרי' | 'הנתון הישן ביותר: לפני N'
+  const at = b.input_at && typeof b.input_at === 'object' ? b.input_at : {}
+  const age = Object.keys(TARGET_S).map(k => [k, isN(at[k]) ? Math.max(0, now - at[k]) : null]).filter(x => x[1] != null)
+  if (!age.length) return 'גיל הנתונים לא ידוע'
+  return age.some(([k, a]) => a > TARGET_S[k]) ? `הנתון הישן ביותר: ${ageHe(Math.max(...age.map(x => x[1])))}` : 'טרי'
 }
 
-function trend(today, yest) { return today > yest ? `עלייה מ-${yest}` : today < yest ? `ירידה מ-${yest}` : 'כמו אתמול' }
+// ---- icons: the NAMES of the console home (tools/console/console_page.html symbols) are used below; main.js draws each name
 
-function agentAlarmLine(b) {   // #3401: agent alarms are ONE folded line (a count and a list: name, since, who handles it) from the journal's open incidents; never in the health number or in Needs you
-  const A = b.agent_alarms
-  if (!A || !Array.isArray(A.items)) return null
-  if (!A.count) return { text: 'התראות סוכנים: אין', tone: 'mute' }
-  const quiet = A.items.filter(x => x.quiet).length
-  const list = A.items.slice(0, 5).map(x => `${x.name} מאז ${x.since_local || '?'} (${x.who || 'לא ידוע'})${x.quiet ? ' שקטה' : ''}`).join(', ') + (A.items.length > 5 ? ` ועוד ${A.items.length - 5}` : '')
-  return { text: `התראות סוכנים: ${A.count}${quiet ? ` (${quiet} שקטות)` : ''}: ${list}`, tone: 'mute' }
-}
-function headlineOf(b) {   // #2645, #3401: the headline counts only what the owner must act on (questions); agent alarms are one separate line (`note`) and never count here
-  const q = b.owner_q
-  const al = agentAlarmLine(b), note = al && b.agent_alarms.count ? al.text : ''
-  if (!isN(q)) return { text: 'אין נתוני שאלות', tone: 'unknown', answer: null, note }
-  const first = Array.isArray(b.owner_qs) && b.owner_qs[0] && typeof b.owner_qs[0].url === 'string' ? b.owner_qs[0].url : ''
-  return { text: q === 0 ? 'שום דבר לא מחכה לך' : q === 1 ? 'שאלה אחת מחכה לך' : `${q} שאלות מחכות לך`, tone: q > 0 ? 'need' : 'plain',
-    answer: q > 0 && first.startsWith('https://') ? first : null, note }
-}
-
-// #2786: the API credit in two sentences: what is left and the pace, then where that pace ends. All from the runner's own pace calculation.
-function paceLines(p) {
-  const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
-  const end = isN(p.runs_out_days) ? `At this pace it runs out in about ${p.runs_out_days.toFixed(1)} days, before ${day(p.ends)} (estimate).`
-    : `At this pace about $${Math.round(p.unused)} is unused when it ends on ${day(p.ends)} (estimate).`
-  return [{ kind: 'line', text: `API credit: $${Math.round(p.left)} left. Spent $${p.per_day.toFixed(2)} in 24 h, needs $${p.need_per_day.toFixed(2)} a day: ${p.status}.`, tone: p.status === 'behind' ? 'need' : 'plain' },
-    { kind: 'line', text: end, tone: 'plain' },
-    ...(p.console_note ? [{ kind: 'line', text: `Based on the Console numbers noted on ${day(p.console_note)}, minus our own spend log since.`, tone: 'mute' }] : [])]
-}
-// #2967: under the tiles only what no tile says: where the credit pace ends. Workers and credit-left sentences repeated the Lanes and Credit tiles and are gone.
-function summaryLines(b) {
-  const c = b.credit && b.credit.pace   // #3470: in Hebrew
-  const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
-  return c ? [{ text: isN(c.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${c.runs_out_days.toFixed(1)} ימים, לפני ${day(c.ends)}, הערכה` : `בקצב הזה יישארו כ-$${Math.round(c.unused)} לא מנוצלים בסיום ב-${day(c.ends)}, הערכה`, tone: 'plain' }] : []
-}
-
-// #1802: the top of the board is six tiles (value + short label + small sub / trend), no sentences. Research: docs/agents/dashboard-practices.md.
-// Red (tone 'stuck') only for a problem; a missing value is the word 'n/a' in the unknown tone, never green or red.
-const openCount = b => isN(b.open_prs) ? b.open_prs : b.prs.length   // GitHub's own total, both repositories
-function tilesOf(b) {
-  const q = b.owner_q
-  const need = isN(q) ? q : null   // #2645: only owner questions; #3401: agent alarms are one line in the Agents fold and count nowhere
-  const u = b.usage, week = u && isN(u.week) ? u.week : null, p = b.plan, T = b.today, C = b.credit
-  const na = { value: 'אין', tone: 'unknown' }
-  const tile = (key, label, o) => ({ key, label, sub: '', subTone: 'mute', trend: '', pct: null, spark: null, opens: null, url: null, ...o })
-  const needsT = tile('needs', 'דורש אותך', need == null ? na : { value: String(need), tone: need > 0 ? 'stuck' : 'plain', opens: need > 0 ? 'needs' : null, url: need > 0 ? headlineOf(b).answer : null })
-  const weekT = tile('week', 'שבוע', week == null ? { ...na, opens: 'usage' } : { value: `${week}%`, tone: 'plain', pct: week, sub: isN(p && p.projected) ? `→ ${p.projected}%` : '', opens: 'usage' })   // usage is never red (#1116)
-  const busy = p && isN(p.busy) ? p.busy : null
-  const K = p && p.kinds ? p.kinds : null   // #2866: the cap covers new work only; express lanes are inside `new` and said apart
-  const ex = p && isN(p.express) ? p.express : 0
-  const lanesT = tile('lanes', 'מסלולים', !p || busy == null || !isN(p.allowed) ? na : { value: `${K ? Math.max(0, K.new - ex) : busy}/${p.allowed}`, tone: p.warn ? 'need' : 'plain', sub: b.frozen === true ? 'קפוא' : p.stop ? 'עצור' : ex > 0 ? `+${ex} מהירים` : '', subTone: b.frozen === true || p.stop ? 'need' : 'mute' })
-  const m = b.merged && isN(b.merged.last24) ? [b.merged.last24, isN(b.merged.prev24) ? b.merged.prev24 : null] : null   // #2967: no history = no 'vs yesterday'
-  const vs = (a, p) => p == null ? '' : `${a > p ? `↑${a - p}` : a < p ? `↓${p - a}` : '='} לעומת אתמול`   // #2862: the arrow compares with the 24 h before, never the open number
-  const nodata = { value: 'אין נתונים', tone: 'unknown' }
-  const prsT = tile('prs', 'בקשות מיזוג', m && Array.isArray(b.prs) ? { value: `${m[0]} / ${openCount(b)}`, tone: 'plain', sub: 'מוזגו / פתוחות', trend: vs(m[0], m[1]) } : { ...nodata, sub: 'מוזגו / פתוחות' })
-  const ic = b.issues_closed, io = b.queue && isN(b.queue.open) ? b.queue.open : null
-  const issuesT = tile('issues', 'משימות', ic && isN(ic.last24) && io != null ? { value: `${ic.last24} / ${io}`, tone: 'plain', sub: 'נסגרו / פתוחות', trend: vs(ic.last24, isN(ic.prev24) ? ic.prev24 : null) } : { ...nodata, sub: 'נסגרו / פתוחות' })
-  const bal = C && isN(C.balance) ? C.balance : null, bad = C && (C.lane === 'credit used up' || C.lane === 'key problem')
-  const P = C && C.pace
-  const creditT = tile('credit', 'קרדיט', P ? { value: `$${Math.round(P.left)}`, tone: bad ? 'stuck' : 'plain', sub: `$${Math.round(P.per_day)} ליום`, opens: 'credit' } : bal == null ? na : { value: `$${Math.round(bal)}`, tone: bad ? 'stuck' : 'plain', sub: isN(C.today_usd) ? `$${C.today_usd.toFixed(2)} היום` : '', opens: 'credit' })
-  const H = Array.isArray(b.health) ? b.health : null, hbad = H ? H.filter(r => r.state === 'failing') : [], hunk = H ? H.filter(r => r.state === 'unknown').length : 0   // #3401: the health number counts failing rows only
-  const healthT = tile('health', 'בריאות', !H || (!hbad.length && hunk) ? na : { value: hbad.length ? String(hbad.length) : 'תקין', tone: hbad.length ? 'stuck' : 'plain', sub: hbad.length && hunk ? `${hunk} לא ידועות` : '', opens: 'health' })
-  return [needsT, weekT, lanesT, prsT, issuesT, creditT, healthT]
-}
-
-// #1413: agents are counted per project: a cloud lane or a PC agent named for an issue counts for the project of that issue (board.py `running[].project`);
-// a PC agent tied to no issue (or no known project) counts on the first row, the default project. A second project shows as its own row.
-function projectsOf(b, rows, run) {   // #2867: run = runningOf(); each running task sits under the card of its project
-  const tasks = run && run.all ? run.all.concat(run.owners) : null
-  const names = new Set((Array.isArray(b.projects) ? b.projects : []).map(p => p.name))
-  return (Array.isArray(b.projects) ? b.projects : []).map((p, i) => {
-    const meta = [], first = i === 0
-    const mine = rows ? rows.filter(r => r.project === p.name || (first && !r.project)) : null
-    const R = mine ? runCount(mine) : null
-    const own = tasks ? tasks.filter(t => t.project === p.name || (first && !names.has(t.project))) : null
-    if (own) meta.push(seg(`${own.length} running`, own.length > 0 ? 'plain' : 'mute'))
-    if (p.issues != null) meta.push(seg(`${p.issues} open`, p.issues > 0 ? 'plain' : 'mute'))
-    else if (first) meta.push(unk('no issue data'))
-    // #1782: no PR or agent count here: the glance row, Work fold and Running now show them once
-    let pillv, tip = null
-    if (first) {
-      const q = b.owner_q
-      if (isN(q) && q > 0) meta.push(seg(pl(q, 'question'), 'need', { bold: true }))
-      if (isN(q) && q > 0) pillv = pill('needs you', 'need')
-      else if (b.moving === 'red') {
-        pillv = pill('stuck', 'stuck')
-        const age = b.merged && isN(b.merged.last_age_s) ? `for ${Math.round(b.merged.last_age_s / 60)}m` : 'seen'
-        const wait = (b.prs || []).filter(x => ['review', 'ci', 'merging'].includes(x.why)).map(x => nameOf(x.n, x.title, 30))
-        tip = `no merge ${age}, ${pl((b.prs || []).length, 'PR')} waiting${wait.length ? ` (ready to merge: ${wait.slice(0, 5).join(', ')})` : ''}`
-      } else if (R > 0) pillv = pill('running', 'run')
-      else if (q == null && b.moving == null) pillv = pill('unknown', 'unknown')
-      else pillv = pill('waiting', 'quiet')
-    } else pillv = p.prs == null ? pill('unknown', 'unknown') : R > 0 ? pill('running', 'run') : pill('waiting', 'quiet')
-    if (!tip && pillv.text === 'waiting') tip = 'no agent is working on this project right now'   // #2645: a row says what it means
-    return { name: String(p.name), kind: String(p.kind || ''), pill: pillv, mark: MARK[pillv.tone], tip, meta, rows: own ? own.slice(0, 6) : [],
-      more: own && own.length > 6 ? `${own.length - 6} more running: ${own.slice(6).map(x => x.text).join('; ')}` : '' }
+// 1. the six tiles, from the ONE snapshot (board.py `tiles`: value + why + source time). Hover = the why + the age of the number.
+const TILE_DEF = [['needs_you', 'needs', 'דורש אותך', 'bell'], ['workers', 'workers', 'עובדים', 'work'], ['can_start', 'start', 'אפשר להתחיל', 'play'],
+  ['done_today', 'done', 'הסתיימו היום', 'check'], ['health', 'health', 'בריאות', 'heart'], ['week', 'week', 'שבוע', 'meter']]
+function tilesOf(b, now) {
+  const by = new Map((Array.isArray(b.tiles) ? b.tiles : []).map(x => [x.key, x]))
+  const cn = b.counts || {}
+  return TILE_DEF.map(([src, key, label, icon]) => {
+    const t = by.get(src), known = t && !t.unknown && t.value != null
+    const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
+    if (!known) return { ...o, icon: 'q' }
+    const v = t.value
+    if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
+    if (key === 'workers') return { ...o, value: isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v), tone: 'run', sub: 'רצים' }
+    if (key === 'start') return { ...o, value: String(v), tone: v > 0 ? 'done' : 'plain', sub: 'מוכנות' }
+    if (key === 'done') return { ...o, value: String(v), tone: 'done', sub: 'מוזגו' }
+    if (key === 'health') return typeof v === 'number' ? { ...o, icon: 'warn', value: String(v), tone: 'stuck', sub: v === 1 ? 'בעיה אחת' : `${v} בעיות` } : { ...o, value: 'תקין', tone: 'done', sub: 'הכול עובד' }
+    return { ...o, value: `${v}%`, tone: 'plain', sub: 'מהתקציב' }   // the week is never red (#1116)
   })
 }
 
-function foldBodies(b, rows, now, hist) {
-  const head = text => ({ kind: 'sub', text })
-  const none = text => ({ kind: 'none', text })
-  // Needs you
-  const q = b.owner_q
-  const nBody = []   // #1782: an empty part is not drawn (no 'None.')
-  if (q !== 0) { nBody.push(head('Questions for you'))
-    if (q == null || !Array.isArray(b.owner_qs)) nBody.push({ kind: 'line', text: 'No question data.', tone: 'unknown' })
-    else for (const x of b.owner_qs) nBody.push(questionRow(x)) }
-  const needsSummary = [q == null ? unk('אין נתוני שאלות') : seg(plh(q, 'שאלה אחת', 'שאלות'), q === 0 ? 'dim' : 'need')]
-  // Health (#3401): the fixed list, one row each: state, one sentence, since when it began
+// 2. the strip "workers, last 24 h": one cell per 15 min (journal samples). busy = workers ran; zero = no worker while work could start; none = no data; idle = nothing to do
+function stripOf(b, now) {
+  const H = Array.isArray(b.history) ? b.history : null
+  const title = 'עובדים ב-24 השעות האחרונות'
+  const con = (Array.isArray(b.topics) ? b.topics : []).find(x => x && x.id === 'console')
+  const url = con ? link(con.url) : null
+  if (!H || !H.length) return { title, points: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
+  const points = H.map(p => {
+    const none = p.unknown === 1 || !isN(p.running)
+    const kind = none ? 'none' : p.running > 0 ? 'busy' : isN(p.can_start) && p.can_start > 0 && isN(p.allowed) && p.allowed > 0 ? 'zero' : 'idle'
+    const what = { none: 'אין נתונים', busy: plh(p.running, 'עובד אחד', 'עובדים'), zero: `אף עובד, ו-${p.can_start} משימות מוכנות`, idle: 'אין עובדים ואין מה להתחיל' }[kind]
+    return { kind, hover: hov(now, p.at, `${p.at_local}: ${what}`) }
+  })
+  const n = k => points.filter(p => p.kind === k).length
+  return { title, points, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
+}
+
+// 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first
+const waitText = (now, at) => isN(at) ? `מחכה ${ageHe(Math.max(0, now - at)).replace('לפני ', '')}` : 'לא ידוע כמה זמן מחכה'
+function needsOf(b, now) {
+  const q = b.owner_q, qs = Array.isArray(b.owner_qs) ? b.owner_qs : null
+  const at = b.input_at && b.input_at.github
+  if (!isN(q)) return { title: 'דורש אותך', rows: [], oneByOne: null, note: seg('אין נתוני שאלות', 'unknown'), hover: hov(now, null, 'אין נתון על שאלות פתוחות') }
+  const rows = (qs || []).slice(0, 5).map(x => {
+    const w = String(x.window || ''), nn = (w.match(/#?(\d+)$/) || [])[1], merge = !!x.merge
+    const first = String(x.text || '').split(/\n/).find(l => l.trim() && !/[0-9a-f]{12,}/i.test(l)) || ''
+    const text = merge ? `אישור מיזוג ל-${nn ? nameOf(nn, x.title) : cut(x.title, 40) || 'משימה'}` : cut(first.replace(/https?:\/\/\S+/g, ''), 60) || (nn ? `שאלה על #${nn}` : 'שאלה מחכה')
+    const why = merge ? 'ה-PR מוכן וממתין לאישור המיזוג שלך' : 'החלטה שרק אתה יכול לקבל'
+    const h = hov(now, at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
+    return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h }
+  })
+  const first = qs && qs[0] ? link(qs[0].url) : null
+  return { title: `דורש אותך (${q})`, rows, more: qs && q > rows.length ? `ועוד ${q - rows.length}` : '', oneByOne: q > 0 && first ? { text: 'אחד אחד', url: first } : null, note: null,
+    hover: hov(now, at, q === 0 ? 'שום דבר לא מחכה לך' : `${plh(q, 'שאלה אחת', 'שאלות')} מחכות להחלטה שלך`) }
+}
+
+// 4. Working now (N of M): rows with a state pill, then one sentence why not more
+const RUN_WORD = { running: ['בונה', 'run'], review: ['בבדיקה', 'run'], ci: ['מחכה לבדיקות', 'quiet'], merging: ['ממזג', 'done'], owner: ['מחכה לאישור שלך', 'need'], draft: ['טיוטה', 'quiet'],
+  blocked: ['חסומה', 'stuck'], conflict: ['התנגשות', 'stuck'], 'ci-red': ['הבדיקות נכשלו', 'stuck'] }
+function workingOf(b, now) {
+  const cn = b.counts || {}, done = new Set(Array.isArray(b.done) ? b.done : [])
+  const at = b.input_at && b.input_at.lanes
+  const known = isN(cn.working) && isN(cn.allowed)
+  const gone = Array.isArray(b.running) ? b.running.filter(r => done.has(r.n)).length : 0   // finished work leaves the rows, so it leaves the count too
+  const title = known ? `עובדים עכשיו (${Math.max(0, cn.working - gone)} מתוך ${cn.allowed})` : 'עובדים עכשיו'
+  if (!Array.isArray(b.running)) return { title, rows: [], why: seg('אין נתוני עבודה רצה', 'unknown'), hover: hov(now, at, 'אין נתון על המשימות שרצות') }
+  const rows = b.running.filter(r => !done.has(r.n)).map(r => {
+    const [w, tone] = RUN_WORD[r.state] || RUN_WORD.running
+    const mins = isN(r.since) ? Math.max(0, Math.round((now - r.since) / 60)) : null
+    const h = hov(now, at, nameOf(r.n, r.title, 60), `${w}${mins != null ? ` כבר ${plh(mins, 'דקה', 'דקות')}` : ''}`, r.pr ? 'ה-PR שלה כבר פתוח' : 'עוד אין לה PR')
+    return { icon: tone === 'run' ? 'work' : 'play', text: nameOf(r.n, r.title), pill: pill(`${w}${mins != null && r.state === 'running' ? ` ${mins} דק'` : ''}`, tone, h), url: link(r.pr && r.pr.url) || link(r.url) || issueUrl(b, r.n), hover: h }
+  })
+  const why = typeof b.why_no_more === 'string' && b.why_no_more ? seg(b.why_no_more, 'mute') : null
+  return { title, rows, why, hover: hov(now, at, title, b.why_no_more) }
+}
+
+// 5. All open tasks: ONE bar in five parts (the one work breakdown of the snapshot) and a legend of the counts
+const PART_DEF = [['working', 'בעבודה', 'run'], ['can_start', 'אפשר להתחיל', 'done'], ['waits_for_you', 'מחכות לך', 'need'], ['blocked', 'חסומות', 'stuck'], ['parked', 'בצד', 'quiet']]
+function barOf(b, now) {
+  const at = b.input_at && b.input_at.github, W = b.work && b.work.parts ? b.work : null
+  if (!W) return { title: 'כל המשימות הפתוחות', parts: [], legend: [unk('אין נתוני משימות')], hover: hov(now, at, 'אין ספירה שלמה של המשימות הפתוחות') }
+  const parts = PART_DEF.map(([k, label, tone]) => {
+    const p = W.parts[k], rs = (p.reasons || []).map(r => `${r.n} ${r.why}`).join('; ')
+    return { key: k, label, n: p.n, tone, hover: hov(now, at, `${p.n} ${label}`, rs) }
+  })
+  return { title: `כל המשימות הפתוחות (${W.total})`, parts: parts.filter(p => p.n > 0), legend: parts.map(p => ({ text: `${p.label} ${p.n}`, tone: p.tone })), hover: hov(now, at, `${W.total} משימות פתוחות בחמישה חלקים`) }
+}
+
+// 6. Health: the fixed list of five (the sixth, no worker while work waits, is the red mark of the strip) and one quiet line of agent alarms
+const HEALTH_SHOWN = ['main_tests', 'deploy', 'this_pc', 'game_site', 'usage']
+const H_WORD = { ok: ['תקין', 'done'], failing: ['נכשל', 'stuck'], unknown: ['אין נתון', 'unknown'] }
+function healthOf(b, now) {
   const Hr = Array.isArray(b.health) ? b.health : null
-  const TONE = { ok: 'plain', failing: 'stuck', unknown: 'unknown' }, WORD = { ok: 'תקין', failing: 'לא תקין', unknown: 'לא ידוע' }
-  const hBody_ = Hr == null ? [{ kind: 'line', text: 'אין נתוני בריאות.', tone: 'unknown' }] : Hr.map(r => ({ kind: 'line', text: `${r.label}: ${WORD[r.state] || 'לא ידוע'}. ${r.text} (מאז ${r.since_local})`, tone: TONE[r.state] || 'unknown' }))
-  const nBad = Hr ? Hr.filter(r => r.state === 'failing').length : null, nUnk = Hr ? Hr.filter(r => r.state === 'unknown').length : 0
-  const healthSummary = Hr == null ? [unk('אין נתוני בריאות')] : nBad ? [seg(`${nBad} לא תקינות`, 'stuck')] : nUnk ? [unk(`${nUnk} לא ידועות`)] : [seg('תקין', 'dim')]
-  // Agents
-  const R = rows ? runCount(rows) : null
-  const al = agentAlarmLine(b)
-  const aBody = (al ? [{ kind: 'line', text: al.text, tone: al.tone }] : []).concat(rows == null ? [{ kind: 'line', text: 'No agent data.', tone: 'unknown' }] : rows.length ? rows : [none('No agents.')])
-  const agentsSummary = rows == null ? [unk('אין נתוני סוכנים')] : [seg(R === 1 ? 'אחד רץ' : `${R} רצים`, R === 0 ? 'dim' : 'plain'), seg(', ', 'mute'), seg(`${rows.length} בסך הכול`)]
-  // Topics (#1362): the owner-chosen rows: a status in words + a link; a stale or empty topic says so (board_topics.py builds the text and tone)
+  const at = b.input_at && b.input_at.ci
+  const A = b.agent_alarms
+  const alarm = !A || !Array.isArray(A.items) ? { text: 'אין נתוני התראות סוכנים', tone: 'unknown', hover: hov(now, b.at, 'אין נתון על התראות של סוכנים') }
+    : { text: A.count ? `${plh(A.count, 'התראה אחת', 'התראות')} של סוכנים, לא בשבילך` : 'אין התראות של סוכנים', tone: 'mute',
+      hover: hov(now, b.at, A.items.slice(0, 5).map(x => `${x.name} מאז ${x.since_local || '?'} (${x.who || 'לא ידוע'})${x.quiet ? ', שקטה' : ''}`).join('; ') || 'התראות הסוכנים הן עניין של הסוכנים') }
+  if (!Hr) return { title: 'בריאות', rows: [], alarm, note: unk('אין נתוני בריאות'), hover: hov(now, at, 'אין נתוני בריאות') }
+  const rows = HEALTH_SHOWN.map(k => Hr.find(r => r.key === k)).filter(Boolean).map(r => {
+    const [w, tone] = H_WORD[r.state] || H_WORD.unknown
+    const h = hov(now, at, r.text, r.state === 'unknown' ? '' : `מאז ${r.since_local}`)
+    return { text: r.label, pill: pill(w, tone, h), tone, hover: h }
+  })
+  const bad = Hr.filter(r => r.state === 'failing').length
+  return { title: 'בריאות', rows, alarm, hover: hov(now, at, bad ? `${plh(bad, 'בדיקה אחת נכשלת', 'בדיקות נכשלות')}` : 'אף בדיקה לא נכשלת') }
+}
+
+// in place: the list a tile opens (no new screen): its own rows, or its why
+function listOf(key, V, b, now) {
+  if (key === 'needs') return V.needs.rows
+  if (key === 'workers') return V.working.rows
+  if (key === 'start') { const p = b.work && b.work.parts && b.work.parts.can_start
+    return p ? p.items.map(x => ({ icon: 'play', text: nameOf(x.n, x.title), pill: x.p ? pill(x.p, 'quiet', hov(now, b.input_at && b.input_at.github, `עדיפות ${x.p}`)) : null, url: issueUrl(b, x.n), hover: hov(now, b.input_at && b.input_at.github, `${nameOf(x.n, x.title, 60)}. ${x.why}`) })) : [] }
+  if (key === 'health') return V.health.rows
+  return []
+}
+
+// folds below: the owner's topic rows (as before, #1362) and the API credit (#1464)
+function foldBodies(b) {
+  const none = text => ({ kind: 'none', text })
   const T_ = Array.isArray(b.topics) ? b.topics.filter(x => x && typeof x === 'object' && typeof x.title === 'string') : null
-  const tBody_ = T_ == null ? [{ kind: 'line', text: 'No topic data.', tone: 'unknown' }] : T_.length ? T_.map(x => ({ kind: 'topic', title: x.title, status: String(x.status || 'no status'), tone: x.stale || !x.status ? 'unknown' : x.tone || 'plain', url: link(x.url) })) : [none('No topics in the board config.')]
+  const tBody_ = T_ == null ? [{ kind: 'line', text: 'אין נתוני נושאים.', tone: 'unknown' }] : T_.length ? T_.map(x => ({ kind: 'topic', title: x.title, status: String(x.status || 'אין סטטוס'), tone: x.stale || !x.status ? 'unknown' : x.tone || 'plain', url: link(x.url) })) : [none('אין נושאים בהגדרות הלוח.')]
   const stale_ = T_ ? T_.filter(x => x.stale).length : 0, need_ = T_ ? T_.filter(x => x.needs_owner).length : 0
   const topicsSummary = T_ == null ? [unk('אין נתוני נושאים')] : [seg(plh(T_.length, 'נושא אחד', 'נושאים'), T_.length ? 'plain' : 'dim'), ...(stale_ ? [seg(', ', 'mute'), seg(`${stale_} ישנים`, 'unknown')] : []), ...(need_ ? [seg(', ', 'mute'), seg(need_ === 1 ? 'אחד דורש אותך' : `${need_} דורשים אותך`, 'need')] : [])]
-  // Work
-  const prs = b.prs, Q = b.queue
-  const wBody = [head('Pull requests')]
-  if (prs == null) wBody.push({ kind: 'line', text: 'No pull request data.', tone: 'unknown' })
-  else if (!prs.length) wBody.push(none('No open PRs.'))
-  else {
-    for (const w of Object.keys(PR_PILL)) { const c = prs.filter(p => p.why === w).length; if (c) wBody.push({ kind: 'prstate', text: `${c} ${PR_PILL[w][0]}`, tone: PR_PILL[w][1] }) }
-    if (openCount(b) > prs.length) wBody.push(none(`${openCount(b) - prs.length} more open, not listed here (the game repository).`))
-    for (const p of prs) { const m = PR_PILL[p.why] || ['unknown', 'unknown']; wBody.push({ kind: 'pr', text: nameOf(p.n, p.title, 60), pill: pill(m[0], m[1]), url: link(p.url) }) }
-  }
-  wBody.push(head('Next ready issues'))
-  if (Q == null) wBody.push({ kind: 'line', text: 'No queue data.', tone: 'unknown' })
-  else {
-    if (!Q.ready) wBody.push(none('No issue is ready to start.'))
-    ;(Q.next || []).slice(0, 4).forEach((x, i) => wBody.push({ kind: 'issue', rank: i + 1, text: nameOf(x.n, x.title, 60), p: x.p ?? null, url: link(x.url) }))
-    wBody.push({ kind: 'more', text: `${Math.max(0, Q.ready - Math.min(4, (Q.next || []).length))} more ready to start${isN(Q.held) && Q.held ? `, ${Q.held} marked ready but held` : ''}${isN(Q.open) ? `, ${Q.open} open in all` : ''}` })
-  }
-  const workSummary = [prs == null ? unk('אין נתוני בקשות מיזוג') : seg(plh(openCount(b), 'בקשת מיזוג אחת', 'בקשות מיזוג'), openCount(b) ? 'plain' : 'dim'), seg(', ', 'mute'),
-    Q == null ? unk('אין נתוני תור') : seg(`${Q.ready} מוכנות להתחלה`, Q.ready ? 'plain' : 'dim')]
-  // Usage
-  const u = b.usage, five = u && isN(u.five_h) ? u.five_h : null, week = u && isN(u.week) ? u.week : null
-  const meter = (label, pct, reset) => ({ kind: 'meter', label, pct, text: pct == null ? 'no data' : `${pct}%`, tone: pct == null ? 'unknown' : 'plain',
-    reset: pct == null || !reset ? '' : `resets ${reset}`, resetTone: 'mute' })   // no reset time: no line (never a bare '?')
-  const uBody = [meter('Claude 5 hours', five, u && u.five_h_reset), meter('Week', week, u && u.week_reset)]
-  if (five == null && typeof b.five_h_note === 'string') uBody.splice(1, 0, { kind: 'line', text: b.five_h_note, tone: 'unknown' })   // #2786
-  if (u && isN(u.read_age_min)) uBody.push({ kind: 'line', text: u.read_age_min > 30 ? `These numbers have not changed since ${u.read_at_local} (${u.read_age_min} min): check the usage panel if work is running.` : `Numbers last changed at ${u.read_at_local}, ${u.read_age_min} min ago.`, tone: u.read_age_min > 30 ? 'need' : 'mute' })
-  else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
-  if (b.plan && isN(b.plan.allowed)) {
-    const rule = (String(b.plan.reason || '').match(/rule:\s*([^|]+)/) || [])[1]
-    const K = b.plan.kinds, ex = isN(b.plan.express) ? b.plan.express : 0
-    uBody.push({ kind: 'line', text: `Lanes: ${K ? `${Math.max(0, K.new - ex)} new` : `${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working`} of ${b.plan.allowed} allowed${ex > 0 ? ` + ${ex} express` : ''}${K ? `; apart: ${K.waiting} waiting, ${K.testing} testing, ${K.other} other` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
-  }
-  if (b.owner_workers && b.owner_workers.usage_line) uBody.push({ kind: 'line', text: b.owner_workers.usage_line, tone: 'plain' })   // #2654 owner workers: daily and weekly sums
-  const usageSummary = [five == null ? unk('5 שעות: אין נתונים') : seg(`5 שעות ${five}%`), seg(', ', 'mute'), week == null ? unk('שבוע: אין נתונים') : seg(`שבוע ${week}%`)]
-  // Today
-  const T = b.today, pair = k => T && Array.isArray(T[k]) && isN(T[k][0]) && isN(T[k][1]) ? T[k] : null
-  const stat = (label, k) => { const p = pair(k); return p ? { kind: 'stat', label, value: String(p[0]), trend: trend(p[0], p[1]), tone: 'plain' } : { kind: 'stat', label, value: 'no data', trend: '', tone: 'unknown' } }
-  const tBody = [head('Today, against yesterday'), stat('Merged PRs', 'merged'), stat('Runs started', 'started'), stat('Blocked', 'blocked'), stat('Tests failed', 'tests_failed')]
-  const m = pair('merged')
-  const todaySummary = m ? [seg(`${m[0]} מוזגו`), seg(', ', 'mute'), seg(trend(m[0], m[1]), 'mute')] : [unk('אין נתוני מיזוג')]
   // API credit (#1464): lane state, estimated spend, estimated left per grant (expiry in Israel time, days left), next grant, unused warning. All numbers are local ESTIMATES.
   const C = b.credit, LANE_TONE = { on: 'done', off: 'quiet', 'not built': 'quiet', 'credit used up': 'need', 'key problem': 'stuck' }
   const cBody = []
   let creditSummary
-  if (!C || typeof C !== 'object' || typeof C.lane !== 'string') { cBody.push({ kind: 'line', text: 'No API credit data.', tone: 'unknown' }); creditSummary = [unk('אין נתוני קרדיט')] }
+  if (!C || typeof C !== 'object' || typeof C.lane !== 'string') { cBody.push({ kind: 'line', text: 'אין נתוני קרדיט API.', tone: 'unknown' }); creditSummary = [unk('אין נתוני קרדיט')] }
   else {
-    cBody.push({ kind: 'line', text: `Review lane: ${C.lane}${C.why ? ` (${C.why})` : ''}`, tone: LANE_TONE[C.lane] || 'plain' })
-    cBody.push({ kind: 'line', text: `${pl(isN(C.reviews) ? C.reviews : 0, 'review')} done, about ${isN(C.spent) ? C.spent.toFixed(2) : '0.00'} USD spent (estimate) since the log began`, tone: 'plain' })
+    const usd = x => `$${x.toFixed(2)}`
+    cBody.push({ kind: 'line', text: `נתיב הבדיקות: ${laneHe(C.lane)}${LANE_WHY_HE[C.lane] ? ` (${LANE_WHY_HE[C.lane]})` : ''}`, tone: LANE_TONE[C.lane] || 'plain' })
+    cBody.push({ kind: 'line', text: `${plh(isN(C.reviews) ? C.reviews : 0, 'בדיקה אחת', 'בדיקות')} הסתיימו, בערך ${usd(isN(C.spent) ? C.spent : 0)} הוצאו (הערכה) מאז תחילת הרישום`, tone: 'plain' })
     if (C.pace) cBody.push(...paceLines(C.pace))
     // #1772: spend as x / y, today, reviews ok / unread, last review, total balance (unknown in words when there is no grant file)
-    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.cap) ? `Credit spent ${(isN(C.spent_of_cap) ? C.spent_of_cap : 0).toFixed(2)} / ${C.cap.toFixed(0)} USD` : `Credit spent ${(isN(C.spent) ? C.spent : 0).toFixed(2)} USD (cap unknown)`, tone: isN(C.cap) ? 'plain' : 'unknown' })
+    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.cap) ? `הוצאו ${usd(isN(C.spent_of_cap) ? C.spent_of_cap : 0)} מתוך $${C.cap.toFixed(0)}` : `הוצאו ${usd(isN(C.spent) ? C.spent : 0)} (התקרה לא ידועה)`, tone: isN(C.cap) ? 'plain' : 'unknown' })
     const tok = isN(C.today_ok) ? C.today_ok : 0, tun = isN(C.today_unread) ? C.today_unread : 0
-    cBody.push({ kind: 'line', text: `Today ${(isN(C.today_usd) ? C.today_usd : 0).toFixed(2)} USD, ${pl(tok + tun, 'review')} (${tok} ok, ${tun} unread)`, tone: 'plain' })
-    cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `Last review: ${C.last.status} at ${C.last.at_local}${C.last.today === false ? ' (earlier day)' : ''}` : 'Last review: none yet', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
-    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.balance) ? `Balance left: about ${C.balance.toFixed(2)} USD${isN(C.next_refill_days) ? `, refill in ${pl(C.next_refill_days, 'day')}` : ''} (estimate)` : 'Balance left: unknown (no budget file ~/.oren/credit_budget.json)', tone: isN(C.balance) ? 'plain' : 'unknown' })
+    cBody.push({ kind: 'line', text: `היום ${usd(isN(C.today_usd) ? C.today_usd : 0)}, ${plh(tok + tun, 'בדיקה אחת', 'בדיקות')} (${tok} תקינות, ${tun} לא נקראו)`, tone: 'plain' })
+    cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `הבדיקה האחרונה: ${REVIEW_HE[C.last.status] || C.last.status} ב-${C.last.at_local}${C.last.today === false ? ' (יום קודם)' : ''}` : 'הבדיקה האחרונה: עוד אין', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
+    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.balance) ? `נשארו בערך ${usd(C.balance)}${isN(C.next_refill_days) ? `, מילוי בעוד ${plh(C.next_refill_days, 'יום', 'ימים')}` : ''} (הערכה)` : 'היתרה לא ידועה (אין קובץ תקציב)', tone: isN(C.balance) ? 'plain' : 'unknown' })
     // #2226: time until empty at the last 24 h pace; no balance, zero or missing burn = plain no-estimate text, never infinity
-    if (!C.pace && isN(C.balance)) cBody.push({ kind: 'line', text: isN(C.days_left_at_pace) && isFinite(C.days_left_at_pace) ? `Runs out in about ${C.days_left_at_pace.toFixed(1)} days at the last 24 h pace (estimate)` : 'Runs out in: no estimate (no spend in the last 24 h)', tone: 'plain' })
-    if (!C.pace && isN(C.balance) && isN(C.snapshot_age_h)) cBody.push({ kind: 'line', text: `Balance snapshot is ${C.snapshot_age_h} h old (set by hand)${C.snapshot_age_h > 24 ? ': refresh it (owner script 1951_credit_snapshot.py)' : ''}`, tone: C.snapshot_age_h > 24 ? 'need' : 'mute' })
+    if (!C.pace && isN(C.balance)) cBody.push({ kind: 'line', text: isN(C.days_left_at_pace) && isFinite(C.days_left_at_pace) ? `בקצב של 24 השעות האחרונות היתרה נגמרת בעוד כ-${C.days_left_at_pace.toFixed(1)} ימים (הערכה)` : 'מתי היתרה נגמרת: אין הערכה (לא הייתה הוצאה ב-24 השעות האחרונות)', tone: 'plain' })
+    if (!C.pace && isN(C.balance) && isN(C.snapshot_age_h)) cBody.push({ kind: 'line', text: `תמונת היתרה בת ${C.snapshot_age_h} שעות (נקבעה ביד)${C.snapshot_age_h > 24 ? ': צריך לרענן אותה (סקריפט הבעלים 1951_credit_snapshot.py)' : ''}`, tone: C.snapshot_age_h > 24 ? 'need' : 'mute' })
     if (C.pace) { /* one figure only: no second set of grant numbers */ }
-    else if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'No grant data (local file ~/.oren/api_credit.json).', tone: 'unknown' })
-    else if (!C.grants.length) cBody.push(none('No grant is active.'))
-    else for (const g of C.grants) cBody.push({ kind: 'line', text: `About ${g.left.toFixed(2)} of ${g.usd.toFixed(0)} USD left (estimate), ends ${g.expires} Israel time, ${pl(g.days_left, 'day')} left`, tone: g.left > 0 ? 'plain' : 'need' })
-    if (!C.pace && Array.isArray(C.grants) && typeof C.next_grant === 'string') cBody.push({ kind: 'line', text: `Next grant: ${C.next_grant}${isN(C.next_in_days) ? ` (in ${pl(C.next_in_days, 'day')})` : ''}`, tone: 'plain' })
+    else if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'אין נתוני מענקים (קובץ מקומי).', tone: 'unknown' })
+    else if (!C.grants.length) cBody.push(none('אין מענק פעיל.'))
+    else for (const g of C.grants) cBody.push({ kind: 'line', text: `נשארו בערך ${usd(g.left)} מתוך $${g.usd.toFixed(0)} (הערכה), מסתיים ב-${g.expires} שעון ישראל, ${plh(g.days_left, 'יום אחד', 'ימים')} נשארו`, tone: g.left > 0 ? 'plain' : 'need' })
+    if (!C.pace && Array.isArray(C.grants) && typeof C.next_grant === 'string') cBody.push({ kind: 'line', text: `המענק הבא: ${C.next_grant}${isN(C.next_in_days) ? ` (בעוד ${plh(C.next_in_days, 'יום', 'ימים')})` : ''}`, tone: 'plain' })
     if (!C.pace && typeof C.warn === 'string' && C.warn) cBody.push({ kind: 'line', text: C.warn, tone: 'need' })
-    cBody.push({ kind: 'line', text: 'Estimates from local logs. The real balance is on the Console billing page (console.anthropic.com, Settings, Billing).', tone: 'mute' })
+    cBody.push({ kind: 'line', text: 'אלה הערכות מרישומים מקומיים. היתרה האמיתית בדף החיוב של הקונסולה.', tone: 'mute' })
     const left = Array.isArray(C.grants) ? C.grants.reduce((a, g) => a + g.left, 0) : null
     creditSummary = C.pace ? [seg(laneHe(C.lane), LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), seg(', ', 'mute'), seg(`$${Math.round(C.pace.left)} נשארו`), seg(', ', 'mute'), seg(paceHe(C.pace.status), C.pace.status === 'behind' ? 'need' : 'plain')] : [seg(laneHe(C.lane), LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), ...(left == null ? [] : [seg(', ', 'mute'), seg(`~${left.toFixed(0)} דולר נשארו`)]), ...(C.warn ? [seg(', ', 'mute'), seg('עלול לפוג בלי שימוש', 'need')] : [])]
   }
-  // History (#1413, #3402: the 24 h strip from the journal samples): closed by default; ‹ › buttons move back and forward by clicks; ui.hist = how many points back from the newest (0 = newest)
-  const H = Array.isArray(b.history) ? b.history : null
-  const hi = H && H.length ? Math.max(0, Math.min(H.length - 1, isN(hist) ? hist : 0)) : 0
-  const hBody = [head('Board history')], pt = H && H.length ? H[H.length - 1 - hi] : null
-  if (H == null) hBody.push({ kind: 'line', text: 'No history data.', tone: 'unknown' })
-  else if (!pt) hBody.push(none('No history yet.'))
-  else {
-    hBody.push({ kind: 'nav', text: `${pt.at_local}${hi === 0 ? ' (latest)' : ` (${hi} back)`}`, back: hi < H.length - 1, fwd: hi > 0 })
-    const f = (label, v, suffix = '') => hBody.push({ kind: 'line', text: `${label}: ${v == null ? 'no data' : v + suffix}`, tone: v == null ? 'unknown' : 'plain' })
-    f('Most workers', pt.running); f('Lanes allowed', pt.allowed); f('Could start', pt.can_start); f('Blocked', pt.blocked); f('Merged', pt.merges)   // #3402: the journal's samples, 15 min per point; null = no data
-    if (pt.problem === 1) hBody.push({ kind: 'line', text: 'A problem was open', tone: 'need' })
-  }
-  const historySummary = H == null ? [unk('אין נתוני היסטוריה')] : [seg(plh(H.length, 'נקודה אחת', 'נקודות'), H.length ? 'plain' : 'dim')]
-  return { needs: [needsSummary, nBody], health: [healthSummary, hBody_], agents: [agentsSummary, aBody], topics: [topicsSummary, tBody_], work: [workSummary, wBody], usage: [usageSummary, uBody], today: [todaySummary, tBody], credit: [creditSummary, cBody], history: [historySummary, hBody] }
-}
-
-// #2786: issue number -> [word, tone] of every item on the board; a PC window waiting for an answer makes the item 'needs you' everywhere
-function statesOf(b, agents) {
-  const m = new Map()
-  for (const x of ownerRows(b)) m.set(+x.issue, x.state === 'parked' ? ['parked', 'quiet'] : RUN_PILL.running)
-  for (const r of Array.isArray(b.running) ? b.running : []) m.set(r.n, RUN_PILL[r.state] || RUN_PILL.running)
-  for (const a of Array.isArray(agents) ? agents : []) {
-    const n = issueNamed(agentName(a))
-    if (a && a.status === 'blocked' && m.has(n)) m.set(n, ['needs you', 'need'])
-  }
-  return m
-}
-const ownerRows = b => b.owner_workers && Array.isArray(b.owner_workers.rows) ? b.owner_workers.rows.filter(x => x.state !== 'merged' && x.state !== 'closed') : []   // #2654: owner workers: own rows, not lanes
-const runCount = rows => new Set(rows.filter(r => r.pill.tone === 'run').map(r => r.n || r)).size   // one task with a window and a cloud worker counts once
-// #1233 owner round: the running tasks (cloud lanes) on the first screen: '#n title', a state pill, a link (the PR once there is one). Six rows, then 'N more running'.
-function runningOf(b, states) {
-  const r = b.running
-  const done = new Set(Array.isArray(b.done) ? b.done : [])
-  const ow = ownerRows(b).filter(x => !done.has(+x.issue))
-  const word = (n, fallback) => states.get(n) || fallback
-  if (!Array.isArray(r)) return { title: 'Running now', all: null, owners: [], note: 'No data about running tasks.', tone: 'unknown' }
-  const owRows = ow.map(x => { const m = word(+x.issue, RUN_PILL.running); return { text: `${x.name} #${x.issue}`, pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url), project: x.project || '' } })   // own rows after the lanes
-  if (!r.length && !owRows.length) return { title: 'Running now', all: [], owners: [], note: '', tone: 'mute' }
-  const rows = r.map(x => {
-    const m = word(x.n, RUN_PILL.running)
-    return { text: nameOf(x.n, x.title), pill: pill(m[0], m[1]), url: link(x.pr && x.pr.url) || link(x.url), project: x.project || '' }
-  })
-  return { title: 'Running now', all: rows, owners: owRows, note: '', tone: 'plain' }
+  return { topics: [topicsSummary, tBody_], credit: [creditSummary, cBody] }
 }
 
 const ageMin = (now, at) => Math.round((now - at) / 60)
-// #3398: how old each input is (board.input_at: epoch s or null). Hebrew; targets at the 90th percentile: local 60 s, GitHub-based 180 s (#3313).
-const TARGET_S = { lanes: 60, usage: 60, github: 180, ci: 180 }
-const TILE_INPUT = { needs: 'github', week: 'usage', lanes: 'lanes', prs: 'github', issues: 'github', credit: 'usage', health: 'ci' }
-export const ageHe = s => s < 90 ? `לפני ${Math.max(0, Math.round(s))} שניות` : `לפני ${Math.round(s / 60)} דקות`
-function freshness(b, now) {   // -> { text: 'טרי' | 'הנתון הישן ביותר: לפני N', age: {input: seconds|null} }
-  const at = b && b.input_at && typeof b.input_at === 'object' ? b.input_at : {}
-  const age = {}
-  for (const k of Object.keys(TARGET_S)) age[k] = isN(at[k]) ? Math.max(0, now - at[k]) : null
-  const known = Object.values(age).filter(x => x != null)
-  const oldest = known.length ? Math.max(...known) : null
-  const over = Object.keys(TARGET_S).some(k => age[k] != null && age[k] > TARGET_S[k])
-  return { age, text: oldest == null ? 'גיל הנתונים לא ידוע' : over ? `הנתון הישן ביותר: ${ageHe(oldest)}` : 'טרי' }
-}
 
-export function layout(board, now = Date.now() / 1000, agents = null, ui = null) {
-  const header = { title: 'המפעל' }
-  const sections = (hidden) => FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
+export function layout(board, now = Date.now() / 1000, ui = null) {
   const hidden = ui && ui.hidden && typeof ui.hidden === 'object' ? ui.hidden : {}
   const openUi = ui && ui.open && typeof ui.open === 'object' ? ui.open : {}
-  const base = { header, tiles: [], lines: [], runNote: null, projects: [], folds: [], sections: sections(hidden) }
+  const sections = FOLDS.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))
+  const base = { header: { title: 'המפעל' }, tiles: [], strip: null, needs: null, working: null, bar: null, health: null, list: null, folds: [], sections }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
-  if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown', answer: null }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
+  if (!b) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים', tone: 'mute', icon: 'clock' } }
   if (now - b.at > STALE_S) {
-    return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown', answer: null },
+    return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות`, tone: 'need', icon: 'clock' } }
   }
-  const states = statesOf(b, agents)
-  const rows = agentRows(agents, b.lanes, b, states)
-  const bodies = foldBodies(b, rows, now, ui && ui.hist)
-  const folds = FOLDS.filter(([id]) => !hidden[id] && !(id === 'needs' && !bodies.needs[1].length)).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
-  const gh = isN(b.gh_at) ? `. קריאת GitHub ב-${b.gh_at_local}, לפני ${Math.max(0, ageMin(now, b.gh_at))} דקות` : ''
-  const leave = isN(b.leave_min) ? `. עבודה שמוזגה יוצאת תוך ${b.leave_min} דקות מקריאת GitHub שמראה זאת` : ''
-  const run = runningOf(b, states), all = run.all || [], owners = run.owners || []
-  const fr = freshness(b, now)
-  const tiles = tilesOf(b).map(x => { const a = fr.age[TILE_INPUT[x.key]]; return { ...x, age: a == null ? 'גיל לא ידוע' : `גיל: ${ageHe(a)}` } })
-  return { ...base, header: { ...header, fresh: fr.text }, view: 'fresh', headline: headlineOf(b), tiles, lines: summaryLines(b), runNote: run.note ? { text: run.note, tone: run.tone } : null, projects: projectsOf(b, rows, run), folds,
-    footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, לפני ${Math.max(0, ageMin(now, b.at))} דקות, קבצים מקומיים${gh}${leave}`, tone: 'mute', icon: 'clock' } }
+  const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), health: healthOf(b, now) }
+  const bodies = foldBodies(b)
+  const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
+  const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile && x.opens) : null
+  const dataAt = typeof b.at_local === 'string' ? `נתונים ${b.at_local}` : 'זמן הנתונים לא ידוע'
+  return { ...base, ...V, view: 'fresh', header: { title: 'המפעל', fresh: `${dataAt}, ${freshness(b, now)}` }, headline: null, folds,
+    list: openTile ? { key: openTile.key, title: openTile.label, rows: listOf(openTile.key, V, b, now) } : null, footer: null }
 }
