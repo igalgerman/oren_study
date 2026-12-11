@@ -259,6 +259,13 @@ with contextlib.redirect_stdout(out): rc = OQ.main(["gate", "#64"])
 assert rc == 0 and "OPEN" in out.getvalue(), out.getvalue()
 assert OQ.merge_state(64, [], [{"body": gb, "reactionGroups": []}]) == "closed", "#630+#636: an unanswered --gates 64 question gates the merge"
 assert OQ.merge_state(64, [{"body": OQ.answer_body(GK, "approve")}], [{"body": gb, "reactionGroups": []}]) == "open"
+# #3520: an unanswered merge-OK card of an OLD head must not close the gate once the approver approved the current head
+_MK = "5" * 12; _H = "a" * 40
+_mok = {"body": OQ.body(_MK, "remote-64", "merge-ok card", gates=[64]) + f"\nmerge-ok PR #9 head {_H}", "reactionGroups": []}
+assert OQ.merge_state(64, [], [_mok]) == "closed", "default: an unanswered merge-ok card still closes the gate"
+assert OQ.merge_state(64, [], [_mok], approver_ok=True) == "none", "#3520: approver approved the head: the old unanswered merge-ok card is no gate"
+assert OQ.merge_state(64, [{"body": OQ.answer_body(_MK, "לא")}], [_mok], approver_ok=True) == "closed", "#3520: an owner no on the card still refuses"
+assert OQ.merge_state(64, [], [_mok, {"body": gb, "reactionGroups": []}], approver_ok=True) == "closed", "#3520: an open non-merge owner question still refuses"
 print("ok owner_q #630 gate opens on an answered question that gates #n, whatever its window")
 
 # #696 every owner question is Hebrew and whole: an English text gets a short Hebrew version (the English original stays

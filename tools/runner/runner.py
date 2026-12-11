@@ -741,6 +741,9 @@ def gate_refusal(body, check):
 def _gate(n):
     import owner_q; return owner_q.merge_gate(n)
 GATE = _gate          # tests swap in a fake
+def _gate_approved(n):
+    import owner_q; return owner_q.merge_gate(n, approver_ok=True)   # #3520
+GATE_APPROVED = _gate_approved          # tests swap in a fake
 
 def unreadable_gate(why):
     """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
@@ -921,7 +924,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     eff, bad = effective_labels(with_patches(pr, d, log), lambda n: ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad
     d["labels"] = eff; js = json.dumps(d)
-    allow = False
+    allow = False; by_approver = False
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
         head = sha or d.get("headRefOid") or ""
         st = MERGE_OK(pr, head, pr_issues(body))
@@ -929,7 +932,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
         allow = st == "open"
         if not allow and AUTO_OK(pr, head, d) and model_gate_cleared(pr, head, pr_issues(body)) and not owner_question_open_or_answered(pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
         if not allow and APPROVER_OK(pr, head, d):           # #1607: a separate Opus approver approved this exact head and no owner-only reason exists
-            allow = True
+            allow = by_approver = True
     elif merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not model_gate_cleared(pr, sha or d.get("headRefOid") or "", pr_issues(body)) and MERGE_OK(pr, sha or d.get("headRefOid") or "", pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
@@ -938,7 +941,7 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     if why: return why
     why = stack_refusal(pr_issues(body))                         # #3047: a PR stacked on a blocker's unmerged PR waits for it
     if why: return why
-    return gate_refusal(body, GATE)
+    return gate_refusal(body, GATE_APPROVED if by_approver else GATE)   # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
 
 def checks_green(checks):
     """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""

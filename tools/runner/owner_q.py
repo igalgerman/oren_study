@@ -334,7 +334,7 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts; a plain worker question (access, how-to) does not. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
@@ -342,6 +342,12 @@ def merge_state(n, issue_comments, question_comments, local=None):
     gq = [c for c in question_comments if KEY_RE.search(c.get("body") or "") and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
     if not qs: return "none"
+    if approver_ok:     # #3520: the Opus approver approved the current head: a merge-OK card nobody answered (an older head's) is no gate; a no, or any other open owner question, still is
+        other = [c for c in qs if not re.search(r"merge-ok PR #\d+ head [0-9a-f]{40}", c.get("body") or "")]
+        ans = gate(n, issue_comments, question_comments, local)
+        if not other and not ans: return "none"
+        if other and not approved(gate(n, issue_comments, other, local)): return "closed"
+        return "open" if approved(ans) or not ans else "closed"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
     # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
     return "open" if approved(gate(n, issue_comments, question_comments, local)) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held
@@ -372,10 +378,10 @@ def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
         if i + 1 < len(tries): sleep(backoff[min(i, len(backoff) - 1)] if backoff else 0)
     return ics, qcs
 
-def merge_gate(n, **kw):
+def merge_gate(n, approver_ok=False, **kw):
     """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
     ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat())
+    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok)
 
 def open_questions(comments):
     """Pure: unanswered question comments, oldest first -> [{key, window, text, en, url}]. en = the English original (the body() fold), else ''."""

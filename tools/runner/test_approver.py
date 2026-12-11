@@ -97,12 +97,19 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "isDraft": False
 R.gh = lambda *a, **k: (0, json.dumps(PR)) if a[:2] == ("pr", "view") else (0, "")
 R.ISSUE_LABELS = lambda n, log=None: []
 R.MERGE_OK = lambda pr, head, issues: "closed"
-R.GATE = lambda n: "none"
+R.GATE = lambda n: "none"; R.GATE_APPROVED = lambda n: "none"
 R.AUTO_OK = lambda pr, head, d: False          # #1910: the no-card rule is tested in test_merge_actions
 R.APPROVER_OK = lambda pr, head, d: False
 assert "no-automerge" in R.merge_block(7)
 R.APPROVER_OK = lambda pr, head, d: True
 assert R.merge_block(7) == "", R.merge_block(7)
+# #3520: an approver-approved head is checked with the approver gate (old unanswered merge-OK card ignored); a human-allowed one is not
+_g, _ga = R.GATE, R.GATE_APPROVED
+R.GATE = lambda n: "closed"; R.GATE_APPROVED = lambda n: "none"
+assert R.merge_block(7) == "", "approver approved this head: an older head's unanswered card does not refuse"
+R.GATE_APPROVED = lambda n: "closed"
+assert "CLOSED" in R.merge_block(7), "a no / other open owner question (approver gate closed) still refuses"
+R.GATE, R.GATE_APPROVED = _g, _ga
 R.APPROVER_OK = R._approver_ok
 # the real reader: refuses what it cannot read, and refuses without the runner's own approver start (marker with the code)
 R.run = lambda *a, **k: (1, "")
