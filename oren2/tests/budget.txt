@@ -121,3 +121,4 @@ flow-desktop 60            # #2387 six flow items on a synthetic profile (~15 s)
 flow-phone 60              # same file on the phone viewport
 famquiet 30                # #3124 quiet tab: slow family pull, no ok-pull log, tap pulls at once
 rewardbuild 60                  # #3188 reward->build walk, two viewports (~10 s)
+arcwalk 120                # #3299 walk of all 14 arcade screens x 4 rules (~60 s per viewport)

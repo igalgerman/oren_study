@@ -15,3 +15,5 @@ continue desktop
 continue phone
 fit
 polish3257
+arcwalk desktop
+arcwalk phone
