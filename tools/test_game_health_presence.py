@@ -61,6 +61,13 @@ def test_zoomed_out_pc_session_is_real():  # #3387
     r = GP.presence([ss, {"sid": "z", "i": 2, "t": t + 5000, "k": "scr", "s": "sHome"}], NOW)
     assert r["c"] == "g" and r["last_real_day"] == "2026-12-09" and r["probes_arriving"] is False, r
 
+def test_adult_tryout_is_not_kid_play():  # #3388
+    ad = sess("ad", 0)
+    for e in ad: e["ad"] = 1
+    r = GP.presence(ad + sess("old", 3), NOW)
+    assert r["c"] == "r" and r["last_real_day"] == "2026-12-06" and r["verdict"] == "no_play", r   # only an adult played today: no kid play, but events arrive
+    assert GP.presence(ad + sess("kid", 0), NOW)["c"] == "g"
+
 if __name__ == "__main__":
     n = 0
     for k, f in sorted(globals().items()):

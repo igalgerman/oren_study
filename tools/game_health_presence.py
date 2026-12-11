@@ -22,7 +22,7 @@ def _ord(day): return int(time.mktime(time.strptime(day, "%Y-%m-%d")) // 86400)
 def presence(ev, now, prior=None):
     """prior = the dates kept from earlier ticks {first_seen, last_real_day, last_probe_day} (the tick window is only 24 h), or None when ev is the whole history.
     With a prior that has seen less than RED_DAYS days and no real session yet, the answer is grey (c 'n'): too early to say."""
-    auto = playlog.automated(ev)
+    auto = playlog.automated(ev) | playlog.adults(ev)   # #3388 an adult try-out is not kid play: logging works (like a probe), nobody real played
     real, probe = set(), set()
     for sid, L in playlog.sessions(ev).items():
         d = day_of(L[0].get("t", 0))
@@ -50,7 +50,7 @@ def update(home, ev, now):
     prior.setdefault("first_seen", day_of(now))
     r = presence(ev, now, prior)
     prior["last_real_day"] = r["last_real_day"]
-    probe = [day_of(L[0].get("t", 0)) for sid, L in playlog.sessions(ev).items() if sid in playlog.automated(ev)]
+    probe = [day_of(L[0].get("t", 0)) for sid, L in playlog.sessions(ev).items() if sid in playlog.automated(ev) | playlog.adults(ev)]
     prior["last_probe_day"] = max(probe + ([prior["last_probe_day"]] if prior.get("last_probe_day") else [])) if probe or prior.get("last_probe_day") else None
     pj.parent.mkdir(parents=True, exist_ok=True)
     pj.write_text(json.dumps(prior), encoding="utf-8", newline="\n")
