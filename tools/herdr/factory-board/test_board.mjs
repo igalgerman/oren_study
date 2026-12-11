@@ -302,6 +302,7 @@ await (async () => {
     const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.points.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
       l.bar.hover, ...l.bar.parts.map(p => p.hover), l.health.hover, ...l.health.rows.flatMap(r => [r.hover, r.pill.hover]), l.health.alarm.hover]
     const { v } = await mount(); const board = JSON.parse(globalThis.__boardText)
+    for (let i = 0, k = -1; i < 30 && k !== calls(v.render(), 'tooltip').length; i++) k = calls(v.render(), 'tooltip').length   // #3591: a slow first pass may leave the NEW hovers to the next pass
     const l0 = layout(board, Date.now() / 1000), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = layout(board, Date.now() / 1000)   // the clock may tick between the two
     const h0 = hovers(l0), h1 = hovers(l1)
     assert.ok(h0.length >= 6 + 96 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
@@ -564,5 +565,57 @@ await (async () => {
   const c1 = visualStats.computed, t1 = performance.now(); v.render(); const r2 = performance.now() - t1
   assert.equal(visualStats.computed, c1, 'second render: no visual() work at all'); assert.ok(r1 < 300 && r2 < 300, `render within budget: ${r1.toFixed(1)} / ${r2.toFixed(1)} ms`)
   n++; console.log(`ok 3588 visual() cached per text: repeat render does no word work (${r1.toFixed(1)} ms first, ${r2.toFixed(1)} ms second)`)
+})()
+// #3591: the host still stopped the render ('interrupted') after the whole-text cache of #3588: the FIRST pass after a start or a data change computes ~100 hover texts (the strip), each word with several regexes.
+// Fix: a word cache (a word is classified once), no regex per letter in flipH, and a per-pass limit on NEW hover texts (the rest is drawn by the next pass from the cache). Proved on the real board.json of this PC when it exists.
+await (async () => {
+  // 1. the faster visual() gives the very same text as the plain reference (the #3561 algorithm, kept here word by word)
+  const ref = (text) => {
+    let t = String(text == null ? '' : text); if (t.length > 400) t = t.slice(0, 399) + '…'
+    const items = [], hebrew = /[\u0590-\u05FF]/.test(t)
+    for (const w of t.split(/\s+/).filter(Boolean)) {
+      if (!/[\u0590-\u05FF]/.test(w)) { const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w); if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue } items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+      let at = 0, first = true; const put = (x, k) => { if (x) { items.push({ t: x, k, glue: !first }); first = false } }
+      for (const m of w.matchAll(/[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
+      put(w.slice(at), 'H')
+    }
+    items.forEach((it, i) => { if (it.k === 'N') { let j = i + 1; while (j < items.length && items[j].k === 'N') j++; const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && items[j] && items[j].k === 'L' ? 'L' : 'H' } })
+    const runs = []; for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
+    const flip = (x) => { const cl = []; for (const c of Array.from(x)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) } return cl.reverse().join('') }
+    let out = ''; for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flip(r.t) : r.t) }
+    return out
+  }
+  const pool = ['שלום', '/', 'abc', ',', '12', '->', 'עולם', 'כ-$19', 'בדיקה.', 'GitHub', 'שָׁלוֹם', '(x)', 'a,', 'ב-29.1,', '12%', '--', '↗', '\n', '#123', 'v1']
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
+  let bad = 0; for (let i = 0; i < 3000; i++) { const x = Array.from({ length: 1 + Math.floor(rnd() * 14) }, () => pool[Math.floor(rnd() * pool.length)]).join(rnd() < .85 ? ' ' : ''); if (visual(x) !== ref(x) || visual(x) !== ref(x)) bad++ }
+  assert.equal(bad, 0, 'visual() equals the reference on 3000 mixed texts')
+
+  // 2. the real board of this PC (else the full fixture): a COLD first render (a fresh module copy = empty caches) and a second one
+  const realFile = new URL('../../runner/.runs/panel/board.json', import.meta.url)
+  const isReal = existsSync(realFile), text = isReal ? readFileSync(realFile, 'utf8') : JSON.stringify(fresh())
+  const { v, cx } = await mount({ board: text })
+  const t0 = performance.now(); const r1 = v.render(); const m1 = performance.now() - t0
+  const tips1 = calls(r1, 'tooltip').length
+  let t1 = performance.now(); let tipsN = tips1, passes = 1
+  for (; passes < 20; passes++) { const before = cx.n; const r = v.render(); tipsN = calls(r, 'tooltip').length; if (tipsN === calls(v.render(), 'tooltip').length) break }
+  const t2 = performance.now(); const r3 = v.render(); const m3 = performance.now() - t2
+  assert.ok(tips1 > 20, 'the first pass draws hover texts: ' + tips1); assert.ok(calls(r3, 'tooltip').length >= tips1)
+  // the time budget of the host is not published; the whole first pass must be far inside one second and the warm pass a few ms
+  assert.ok(m1 < 400, `cold render on ${isReal ? 'the real board' : 'the fixture'}: ${m1.toFixed(1)} ms`); assert.ok(m3 < 150, `warm render: ${m3.toFixed(1)} ms`)
+
+  // 3. the per-pass limit: with a slow clock a pass draws at least TIP_MIN new hovers and asks for another pass; the passes converge to the same drawing as with a fast clock
+  const board = JSON.parse(text)
+  const fast = await mount({ board: JSON.stringify(board) }); let full = -1; for (let i = 0; i < 60; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }   // settled with the real clock
+  const slow = await mount({ board: JSON.stringify(board) }); const realNow = Date.now; let clock = realNow()
+  Date.now = () => (clock += 40)   // every call costs 40 ms: the 80 ms budget is gone after two hovers
+  try {
+    let spawned = 0; const spawn = slow.cx.spawn; slow.cx.spawn = (f) => { spawned++; return spawn(f) }
+    const first = calls(slow.v.render(), 'tooltip').length
+    assert.ok(first >= 12 && (full <= 12 || first < full), `slow pass: some hovers (${first} of ${full}), not all`); assert.ok(full <= 12 || spawned > 0, 'a slow pass asks for another pass')
+    let last = first, p = 1; for (; p < 60; p++) { const k = calls(slow.v.render(), 'tooltip').length; if (k === last) break; last = k }
+    assert.equal(last, full, `the passes converge to every hover (${p} passes)`)
+    assert.ok(texts(slow.v.render()).map(visual).join('|') === texts(fast.v.render()).map(visual).join('|'), 'visible text is never skipped')
+  } finally { Date.now = realNow }
+  n++; console.log(`ok 3591 render on ${isReal ? 'the real board' : 'the fixture'}: cold ${m1.toFixed(1)} ms, warm ${m3.toFixed(1)} ms, ${full} hovers; slow-clock passes converge`)
 })()
 console.log(`${n} board tests passed`)

@@ -6,13 +6,16 @@
 import * as kit from "gpui-kit";
 import * as base from "gpui-base";
 import * as H from "herdr";
-import { layout, visual } from "./board.js";
+import { layout, visual, isCached } from "./board.js";
 const BOARD = "__BOARD_JSON__";
 const BOARD_DIR = BOARD.replace(/[\\/][^\\/]*$/, "");   // the folder that holds only board.json (#3398)
 const UI_KEY = "factory-board.ui";
 const { View, div } = kit;
 const ICONS = "mods/workspace-chrome/";
 const PANEL_W = 320, PAD = 14;
+// #3591: herdr stops a render script that runs too long ("interrupted"). The ~100 hover texts are the biggest part, so a pass computes a NEW hover only while it is inside TIP_MS
+// (but at least TIP_MIN of them, so every pass makes progress); the rest is drawn without its hover and a new pass (cx.notify) finishes it from the cache. Visible text is never skipped.
+const TIP_MS = 80, TIP_MIN = 12;
 
 // Style calls: ['method', ...args]. A method the API does not have is skipped (the panel is plainer, never blank).
 const S = (el, ...calls) => { for (const [m, ...a] of calls) if (el && typeof el[m] === "function") el = el[m](...a); return el; };
@@ -73,7 +76,12 @@ export default class FactoryBoard extends View {
     const col = (tone) => C[tone] || t.foreground;
     const L = layout(this.board, Date.now() / 1000, { ...this.ui, tile: this.tile });
 
-    const tip = (el, s) => (s ? S(el, ["tooltip", visual(s)]) : el);   // the hover text: the why and the age
+    const t0 = Date.now(); let fresh = 0, later = false;
+    const tip = (el, s) => {   // the hover text: the why and the age
+      if (!s) return el;
+      if (!isCached(s) && ++fresh > TIP_MIN && Date.now() - t0 > TIP_MS) { later = true; return el; }
+      return S(el, ["tooltip", visual(s)]);
+    };
     const text = (s, tone = "plain", o = {}) => S(div(), ["text_color", col(tone)], ["text_size", o.size || 13.5], ...(o.bold ? BOLD : []), ...(o.cut ? [["truncate"]] : []), ["text_right"], ["child", visual(s)]);
     const pill = (p) => {
       const c = col(p.tone), solid = ["need", "run", "done", "stuck"].includes(p.tone);
@@ -163,6 +171,7 @@ export default class FactoryBoard extends View {
     const content = S(vflex(), ["w_full"], ["p", PAD], ["gap", 12], ...blocks.map((k) => ["child", k]),
       ...(L.folds.length ? [["child", S(vflex(), ["w_full"], ["children", L.folds.map(fold)])]] : []), ...(footer ? [["child", footer]] : []));
     const scroll = S(content, ["id", "factory-scroll"], ["flex_1"], ["min_h", 0], ["overflow_y_scrollbar"]);
+    if (later) this.cx.spawn(async (cx) => { cx.notify(); });   // the hovers still missing are drawn by the next pass
     return S(vflex(), ["size_full"], ["bg", t.surface], ["text_size", 13.5], ["text_color", t.foreground], ["child", header], ...(this.menu ? [["child", menu]] : []), ["child", scroll]);
   }
 }
