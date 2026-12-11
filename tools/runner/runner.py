@@ -2010,6 +2010,8 @@ def week_shape():
 def owner_margin(now, hist=None, rates=None, reset=None):
     """#2875: f(a, b) = points of the week kept for the owner between two times (busy Fridays and Saturdays, from history; owner_days.py)."""
     try:
+        import away
+        if away.active(now, RUNS) and reset: return away.margin(now, reset)      # #3528: away: 2 points kept, not the busy days'
         import gov_rules, owner_days
         return owner_days.plan(CFG, RUNS, now, hist, rates, reset, gov_rules.param("margin_scale", 1.0, now, runs=RUNS), GOV["ceiling"])
     except Exception: return lambda a, b: 0.0
@@ -2047,6 +2049,13 @@ def cost_step(gv, core_lanes, hist, now, prev):
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
     except Exception: return {**gv, "lanes": core_lanes}
 
+def away_step(gv, now):
+    """#3528: while away, a week at 98 % or more starts no new worker (away.py). Never raises."""
+    try:
+        import away
+        return away.stop_step(gv, now, RUNS)
+    except Exception: return gv
+
 def budget_zero_step(gv, now, prev_zero=False):
     """#3501: the LAST step of the pass: the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
     Automatic lanes only (an owner override of the old rules wins); config `budget_zero = false` is the break-glass off switch. Never raises."""
@@ -2054,7 +2063,8 @@ def budget_zero_step(gv, now, prev_zero=False):
         if not auto_on() or not CFG.get("budget_zero", True): return gv
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"])
+        on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off)
     except Exception: return gv
 
 def pace_step(gv, now):
@@ -2185,7 +2195,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return budget_zero_step(rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready, waiting=waiting), now), now, prev_zero)
+    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready, waiting=waiting), now), now), now, prev_zero)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -2203,6 +2213,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), AFTER the AI, inside the core's bounds
     gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
+    gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
     gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
     try:
         RUNS.mkdir(exist_ok=True)
@@ -2849,7 +2860,8 @@ def pr_resume_info(pj):
     since = [c.get("body", "") for c in trust.only(pj.get("comments") or []) if _on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = remote.verdict_from(since)
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0]}
+            "sha": pj.get("headRefOid", ""), "review": body, "test": tester.result_from(since)[0],
+            "ci_red": merge_rules.red_checks(pj.get("statusCheckRollup"))}      # #3492: the checks of the head that failed ([] when the rollup was not asked for)
 
 def resume_of(info):
     """#618: resume_step + the tester: a reviewed head whose tester said `TEST: FAIL` resumes at fix with the repro as the red
@@ -2952,8 +2964,10 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
     for i in issues:
         n, L = i["number"], i["labels"]
         if "in-progress" not in L or "manual" in L or n in live or locked(n) or where(n) != "remote": continue
-        if _resume_file(n, "merge_ok_hold").exists(): continue            # waits for the owner's merge-OK on this head: nothing to restart
         info = lookup(n)
+        if _resume_file(n, "merge_ok_hold").exists():
+            if not (info and info.get("ci_red")): continue                # waits for the owner's merge-OK on this head: nothing to restart (#3492: unless its checks are red)
+            _resume_file(n, "merge_ok_hold").unlink(missing_ok=True)
         if not info or not info.get("pr") or info.get("batch") or info.get("lane") not in (None, n): continue
         step, red = resume_of(info)
         if not step: continue                                              # a PURPLE owner question: never auto-resumed
@@ -3040,6 +3054,7 @@ def held_merge_ok(n, info, gate=None):
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    if info.get("ci_red"): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED)
     if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
         if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
         return True
@@ -4652,7 +4667,7 @@ def resume_lookup(n):
     """#264: pr_resume_info of issue n's open PR (lane/<n> or claude/*, #249 helper), or None."""
     pr = find_pr(n)
     if not pr: return None
-    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName")
+    rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,statusCheckRollup")    # #3492: statusCheckRollup: a held head whose checks turned red
     try: pj = json.loads(out) if rc == 0 else {}
     except ValueError: return None
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
@@ -4847,6 +4862,17 @@ def mech_update(pr, br, log=None):
         run(["git", "worktree", "remove", "--force", str(tmp / "wt")], cwd=root)
         shutil.rmtree(tmp, ignore_errors=True)
 
+class HeldRed(Exception):
+    """#3492: the head of a PR that waits for a merge-OK has failed checks (red = their names); _ci_integrate turns it into rc 6."""
+    def __init__(self, red): super().__init__(", ".join(red)); self.red = list(red)
+
+def held_red(pr, log=None):
+    """#3492: the names of the checks of PR `pr`'s current head that failed ([] = none failed or unreadable: it stays held as before)."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
+        return merge_rules.red_checks(gate_checks(json.loads(out).get("statusCheckRollup"), cur_repo())) if rc == 0 and (out or "").strip() else []
+    except (ValueError, TypeError, AttributeError): return []
+
 def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
@@ -4863,11 +4889,21 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
 def _ci_integrate(n, wt, log, over, sha, pr, br):
     if not sha: return 9, f"PR #{pr}: no reviewed head sha, refusing to merge"   # #2142: rc 9 = process() re-reviews the current head once (never STUCK, never a merge without a verdict on the head)
     sha = carry_main_moves(pr, br, wt, sha, log)                 # #2943: main merged into the PR by someone else (twice, ...) since the review: the review moves with the head BEFORE any gate or mech_update reads it
-    try: merge_ok_wait(pr, sha, log, update=lambda: mech_update(pr, br, log))   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
-    except MergeOkUpdated as u:                                  # #1252: main merged in / a conflict BEFORE the question
-        if u.rc: return u.rc, u.out                              # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
-        sha = u.new; time.sleep(20)                              # the runner's own merge-main commit is the head to ask about; let GitHub start the run
-        merge_ok_wait(pr, sha, log)
+    try:
+        def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
+            red = held_red(pr, log)
+            if red: raise HeldRed(red)
+            return mech_update(pr, br, log)
+        try: merge_ok_wait(pr, sha, log, update=update_unless_red)   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
+        except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
+            if u.rc: return u.rc, u.out                          # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
+            sha = u.new; time.sleep(20)                          # the runner's own merge-main commit is the head to ask about; let GitHub start the run
+            merge_ok_wait(pr, sha, log)
+    except (MergeOkWaiting, HeldRed) as w:
+        red = w.red if isinstance(w, HeldRed) else held_red(pr, log)   # #3492: a held PR whose checks failed is not waiting for an OK: it goes to the fix round, like any red PR
+        if not red: raise
+        disable_auto(pr, log); log_to(log, f"[runner] #3492 #{pr}: waits for the merge-OK but checks failed ({', '.join(red[:5])}): to the fix round")
+        return 6, "CI RED\n" + "\n".join(red)
     why = merge_block(pr, log, sha=sha)
     if unreadable_gate(why):                                     # #908: wait, retry on the next pass; never BLOCKED
         log_to(log, guard_wait_line(pr, why, ghcache.reset_wait())); raise GateUnreadable(why)

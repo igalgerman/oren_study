@@ -14,6 +14,7 @@ def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 def reset_runs():
     for f in ("usage.json", "usage_hist.jsonl", "governor.json", "override.json", "gov_rules.json", "pace.json"): (r.RUNS / f).unlink(missing_ok=True)
 r.CFG["auto_lanes"] = True
+r.CFG["week_shape"] = {"fri_sat_bonus": 0}      # #3527: the weekday weight (#3501) must not change the plan here: the test passes on every day
 r.credit_step = lambda gv, *a, **k: gv
 r.tell_orchestrator = r.log_line = lambda *a, **k: None
 

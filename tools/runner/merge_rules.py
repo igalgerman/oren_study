@@ -32,6 +32,18 @@ def latest_checks(checks):
         if key not in best or when >= best[key][0]: best[key] = (when, c)
     return [v[1] for v in best.values()]
 
+FAILED_STATES = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED")
+
+def red_checks(checks):
+    """#3492: the names of the checks of the head that FAILED (newest run per check, #2893); [] = none failed (pending is not red). A nameless
+    STARTUP_FAILURE is skipped: a worker cannot fix it (#3269)."""
+    out = set()
+    for c in latest_checks([x for x in checks or [] if x.get("workflowName") != OWN_WORKFLOW]):      # the merge workflow's own run never counts (as in green())
+        name = c.get("name") or c.get("context") or c.get("workflowName")
+        st = (c.get("conclusion") or c.get("state") or "").upper()
+        if st in FAILED_STATES and not (not name and st == "STARTUP_FAILURE"): out.add(name or "unnamed check")
+    return sorted(out)
+
 def rollup_green(checks):
     """#2805: a non-empty rollup whose every entry passed or was skipped (#2893: judged on the newest run per check)."""
     checks = latest_checks(checks)

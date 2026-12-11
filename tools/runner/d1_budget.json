@@ -105,6 +105,7 @@
   "sweep_tick": 0,
   "sync_tick": 0,
   "three_repos_tick": 0,
+  "deploy_go_tick": 0,
   "ticket_groom_tick": 0,
   "todo_tick": 6000,
   "topics_tick": 0,

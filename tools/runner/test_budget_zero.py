@@ -17,26 +17,38 @@ def gv(week, hours_left, **k):
 NOW = RESET - 100 * H          # 100 h before the reset
 TARGET = 100.0
 
-# 1. runs out early: one worker would end at 70 + 0.4 x 100 = 110 % (> 100): 0 workers, no 1 hour limit, with the restart time
-g = B.apply(gv(70.0, 100), NOW, TARGET, False)
+# 1. no room for a nonstop worker and little spare: share = (100 - 85 - 0.1 x 100) / (0.3 x 100) = 0.167 < 0.30: 0 workers with the restart time
+g = B.apply(gv(85.0, 100), NOW, TARGET, False)
 assert g["lanes"] == 0 and not g["stop"] and g["rule"].startswith("budget zero"), g
 z = g["budget_zero"]
-assert abs(z["forecast"] - 110.0) < 1e-6 and z["enough"] is True, z
-# restart = when one worker for the rest of the week lands on the target: (100 - 70 - 0.1 x 100) / 0.3 = 66.7 h of work -> 33.3 h from now
-assert abs((z["until"] - NOW) / H - 100 / 3) < 0.01, z
-assert z["until"] - NOW > 3600, "no 1 hour limit (the pace brake had one)"
+assert abs(z["forecast"] - 125.0) < 1e-6 and z["enough"] is True and abs(z["share"] - 5 / 30) < 1e-9, z
+# restart = when the share is back at 0.45: h = spare / (0.45 x cost) = 5 / 0.135 = 37.04 h left -> 62.96 h from now
+assert abs((z["until"] - NOW) / H - (100 - 5 / 0.135)) < 0.01, z
+assert "worker off" in z["text"]
 
-# 2. hysteresis: a forecast only just over the target does not start a zero; a zero that is running holds until the forecast is back at the target
-assert "budget_zero" not in B.apply(gv(60.5, 100), NOW, TARGET, False)          # 100.5 % (inside the 1 point band)
-assert B.apply(gv(60.5, 100), NOW, TARGET, True)["lanes"] == 0                   # already zero: stays while above 100
-assert "budget_zero" not in B.apply(gv(59.9, 100), NOW, TARGET, True)            # 99.9 %: back
+# 2. #3541 thresholds (W at 100 h left: share = (90 - W) / 30)
+assert "budget_zero" not in B.apply(gv(70.0, 100), NOW, TARGET, False), "share 0.67, worker on: it goes on (part-time is enough)"
+assert "budget_zero" not in B.apply(gv(80.0, 100), NOW, TARGET, False), "share 0.33, worker on: above 0.30 it goes on"
+assert B.apply(gv(82.0, 100), NOW, TARGET, False)["lanes"] == 0, "share 0.27 < 0.30: no new starts"
+assert B.apply(gv(80.0, 100), NOW, TARGET, True)["lanes"] == 0, "share 0.33, worker off: waits for 0.45"
+assert "budget_zero" not in B.apply(gv(76.0, 100), NOW, TARGET, True), "share 0.467 >= 0.45, worker off: start one"
+assert B.apply(gv(77.0, 100), NOW, TARGET, True)["lanes"] == 0, "share 0.433 < 0.45: still off"
+nz = gv(60.0, 100)    # share 1.0: the normal rule, no zero, whatever the memory says
+assert "budget_zero" not in B.apply(nz, NOW, TARGET, True) and "budget_zero" not in B.apply(nz, NOW, TARGET, False)
+assert B.apply(nz, NOW, TARGET, False)["lanes"] == 3
+ns = B.apply(gv(95.0, 100), NOW, TARGET, False)       # spare = 100 - 95 - 10 < 0: no spare gives 0
+assert ns["lanes"] == 0 and ns["budget_zero"]["enough"] is False and ns["budget_zero"]["until"] == RESET
+on = B.apply(gv(78.0, 100), NOW, TARGET, False)       # worker on: the log says until when it runs
+assert on["lanes"] == 3 and "worker on" in on["why"] and "no new starts" in on["why"], on["why"]
+# a heavy chat week shrinks the share: the same hour with 15 more kept points turns the worker off
+assert B.apply({**gv(70.0, 100), "owner_kept": 15.0}, NOW, TARGET, False)["lanes"] == 0
 
 # 3. room again: it restarts by itself (no person): the 0 ends at the time it named, week meter moving by the base burn only
 t_end = z["until"]
-w_end = 70.0 + 0.1 * (t_end - NOW) / H
+w_end = 85.0 + 0.1 * (t_end - NOW) / H
 hl = (RESET - t_end) / H
-assert "budget_zero" not in B.apply(gv(w_end, hl), t_end + 60, TARGET, True), "at the named time the forecast has room: workers start again"
-w_before = 70.0 + 0.1 * (t_end - 2 * H - NOW) / H
+assert "budget_zero" not in B.apply(gv(w_end, hl), t_end + 60, TARGET, True), "at the named time the share is 0.45: workers start again"
+w_before = 85.0 + 0.1 * (t_end - 2 * H - NOW) / H
 assert B.apply(gv(w_before, (RESET - t_end) / H + 2), t_end - 2 * H, TARGET, True)["lanes"] == 0, "two hours before it is still 0"
 nb = B.apply(gv(40.0, 100, lanes=2), NOW, TARGET, True)
 assert nb["lanes"] == 2 and "budget_zero" not in nb, "no budget zero: the lane count of the auto plan is untouched"
@@ -48,7 +60,7 @@ assert B.apply(gv(97.9, 3, lanes=4), RESET - 3 * H, TARGET, False)["lanes"] == 4
 
 # 5. the reason and the time are shown
 text = z["text"]
-assert "week budget" in text and israel_time.fmt(z["until"])[5:] in text and "110" in text, text
+assert "week budget" in text and israel_time.fmt(z["until"])[5:] in text and "125" in text, text
 assert r.zero_note(g, NOW)["text"] == text and r.zero_note(g, NOW)["until"] == z["until"]
 line = r.decision_line(g, 0, NOW); assert "0 lanes" in line and israel_time.fmt(z["until"])[5:] in line, line
 h = r.gov_hold(g, NOW); assert h["rule"].startswith("budget zero") and h["resume"] == israel_time.fmt(z["until"])[5:], h
@@ -60,20 +72,20 @@ assert gn["lanes"] == 0 and zn["enough"] is False and zn["until"] == RESET, zn
 assert "reviews" in zn["text"] and "control" in zn["text"] and "weekly reset" in zn["text"] and "over its target" in zn["text"] and "near" not in zn["text"], zn["text"]
 
 # 6. never a guess and never over a stop: no measured rates, a stop, no week reading -> the decision is untouched
-assert "budget_zero" not in B.apply({**gv(70.0, 100), "rates": None}, NOW, TARGET, False)
-assert B.apply({**gv(70.0, 100), "stop": True}, NOW, TARGET, False).get("lanes") == 3
-assert "budget_zero" not in B.apply({**gv(70.0, 100), "week_pct": None}, NOW, TARGET, False)
-assert "budget_zero" not in B.apply(gv(70.0, 100), RESET + 1, TARGET, False)
-assert B.apply({**gv(70.0, 100), "owner_kept": 10.0}, NOW, TARGET, False)["budget_zero"]["forecast"] > 119, "the owner's kept points count"
+assert "budget_zero" not in B.apply({**gv(85.0, 100), "rates": None}, NOW, TARGET, False)
+assert B.apply({**gv(85.0, 100), "stop": True}, NOW, TARGET, False).get("lanes") == 3
+assert "budget_zero" not in B.apply({**gv(85.0, 100), "week_pct": None}, NOW, TARGET, False)
+assert "budget_zero" not in B.apply(gv(85.0, 100), RESET + 1, TARGET, False)
+assert B.apply({**gv(85.0, 100), "owner_kept": 10.0}, NOW, TARGET, False)["budget_zero"]["forecast"] > 134, "the owner's kept points count"
 assert B.apply(None, NOW, TARGET, False) is None
 
 # 7. the runner step reads the config target and the previous governor.json (hysteresis state) and never raises
 r.CFG["auto_week_goal"] = 100; r.CFG["auto_week_reserve"] = 0
-s1 = r.budget_zero_step(gv(70.0, 100), NOW, prev_zero=False)
+s1 = r.budget_zero_step(gv(85.0, 100), NOW, prev_zero=False)
 assert s1["lanes"] == 0 and s1["budget_zero"]["target"] == 100.0, s1
 assert r.budget_zero_step({"junk": 1}, NOW, prev_zero=False) == {"junk": 1}
 r.CFG["budget_zero"] = False
-assert r.budget_zero_step(gv(70.0, 100), NOW, prev_zero=False)["lanes"] == 3, "owner break-glass: config budget_zero = false turns the rule off"
+assert r.budget_zero_step(gv(85.0, 100), NOW, prev_zero=False)["lanes"] == 3, "owner break-glass: config budget_zero = false turns the rule off"
 r.CFG.pop("budget_zero")
 
 # 8. governor_now (what the pass and the watchdog read) carries the flag; an end that has passed makes the 0 stale at once (like the pace brake)
@@ -164,9 +176,9 @@ assert israel_time.fmt(z["until"])[5:] in out and "week budget" in out, out
 # 12. the whole pass (governor_pass, the real chain): it writes the 0, the one-line decision and the text the panel shows; it restarts by itself when the forecast has room
 import time
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-hist_rows = [{"at": NOW - i * 1800, "pct": None, "week": round(70.0 - 0.2 * i, 2), "busy": 3, "stages": 0, "lanes": 3} for i in range(48, -1, -1)]
+hist_rows = [{"at": NOW - i * 1800, "pct": None, "week": round(85.0 - 0.2 * i, 2), "busy": 3, "stages": 0, "lanes": 3} for i in range(48, -1, -1)]
 for f in ("usage.json", "usage_hist.jsonl", "governor.json"): (r.RUNS / f).unlink(missing_ok=True)
-(r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 70.0, "at": iso(NOW - 30), "week_reset": iso(RESET)}))
+(r.RUNS / "usage.json").write_text(json.dumps({"five_h_pct": None, "week_pct": 85.0, "at": iso(NOW - 30), "week_reset": iso(RESET)}))
 (r.RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(x) + "\n" for x in hist_rows), encoding="utf-8")
 r.measured_rates = lambda hist, now: RATES
 gp = r.governor_pass(3, now=NOW, ready=5, waiting=5)

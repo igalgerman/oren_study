@@ -215,3 +215,17 @@ assert {"BEHIND", "PACE"} <= {x[0] for x in f3}, f3                             
 f3, _ = U.evaluate({**_g3, "week_projected": 101.0}, 4, _h3, _t3, {})
 assert {"BEHIND", "PACE"} <= {x[0] for x in f3}, f3                                     # no measured forecast (no rates): both fire
 print("ok #3042 behind/slow pace follow the forecast")
+
+# #3401 an alarm whose condition ended closes its journal incident (not only after 24 h of quiet), so "open incidents" is what is true now
+import journal_events as _JE
+_rn = __import__("pathlib").Path(tempfile.mkdtemp(prefix="runs-3401-"))
+_JE.incident_open(_rn, "USAGE-IDLE|", "alarm", "alerts", "orchestrator", T0)
+_JE.incident_open(_rn, "USAGE-STOPPED|", "alarm", "alerts", "orchestrator", T0)
+assert [i["key"] for i in _JE.incidents_view(_rn, T0)["open"]] == ["USAGE-IDLE", "USAGE-STOPPED"]
+U.resolve_ended(["IDLE", "STOPPED"], ["STOPPED"], T0 + 600, _rn)                 # IDLE ended, STOPPED still fires
+assert [i["key"] for i in _JE.incidents_view(_rn, T0 + 600)["open"]] == ["USAGE-STOPPED"]
+U.resolve_ended(["STOPPED"], ["STOPPED"], T0 + 1200, _rn); U.resolve_ended(None, [], T0 + 1200, _rn); U.resolve_ended(["NEVER"], [], T0 + 1200, _rn)   # nothing ended / nothing known / no incident: no change, no error
+assert [i["key"] for i in _JE.incidents_view(_rn, T0 + 1200)["open"]] == ["USAGE-STOPPED"]
+tk(T0 + 7 * H)                                                                    # tick keeps the rules that fire in its state file
+assert isinstance(json.loads((U.RUNS / U.STATE).read_text(encoding="utf-8")).get("firing"), list)
+print("ok #3401 a usage alarm whose condition ended closes its incident")

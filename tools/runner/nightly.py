@@ -325,8 +325,9 @@ def write_inspector_handoff(text, log):
         p.write_text(replace_section(_read(p), INSPECTOR_HEADING, text), encoding="utf-8", newline="\n"); log(f"handoff: {p} UPDATE refreshed")
     except OSError as e: log(f"handoff: could not write {p}: {e!r}")
 
+ORCH_HEADROOM = 300   # #3516: a PR merged beside the handoff must not push the file over the cap (main was red for hours, the canary merge was late)
 def ORCH_CAP():
-    import startup; return dict(startup.CAPS["orchestrator"])["ORCHESTRATOR.md"]      # #2884: the cap lives only in startup.py
+    import startup; return dict(startup.CAPS["orchestrator"])["ORCHESTRATOR.md"] - ORCH_HEADROOM      # #2884: the cap lives only in startup.py
 
 def orchestrator_handoff_pr(text, date, log):
     """ORCHESTRATOR.md handoff section through a PR (GitHub REST, no local checkout touched, never a direct push to main)."""
