@@ -73,7 +73,9 @@ const plh = (n, one, many) => n === 1 ? one : `${n} ${many}`
 const link = u => typeof u === 'string' && u.startsWith('https://') ? u : null
 const cut = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s }
 const pill = (text, tone, hover = '') => ({ text, tone, hover })
-const nameOf = (n, title, max = 40) => `${cut(title, max) || 'שם לא שמור'} (#${n})`
+// #3591: a long title is cut at a word, not in the middle of one ('would pus…')
+const cutWord = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); if (s.length <= n) return s; const h = s.slice(0, n - 1), i = h.lastIndexOf(' '); return (i > n / 2 ? h.slice(0, i) : h) + '…' }
+const nameOf = (n, title, max = 40) => `${cutWord(title, max) || 'שם לא שמור'} (#${n})`
 const issueUrl = (b, n) => link(b && typeof b.repo_url === 'string' && b.repo_url ? `${b.repo_url}/issues/${n}` : '')
 const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 
@@ -111,7 +113,7 @@ function tilesOf(b, now) {
   return TILE_DEF.map(([src, key, label, icon]) => {
     const t = by.get(src), known = t && !t.unknown && t.value != null
     const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
-    if (!known) return { ...o, icon: 'q' }
+    if (!known) return { ...o, icon: 'q', sub: t && t.at_local ? `מאז ${t.at_local}` : '' }   // #3591: say since when the number is unknown (the why is in the hover)
     const v = t.value
     if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
     if (key === 'workers') return { ...o, value: isN(cn.working) && isN(cn.allowed) ? `${cn.working}/${cn.allowed}` : String(v), tone: 'run', sub: 'רצים' }
@@ -128,15 +130,22 @@ function stripOf(b, now) {
   const title = 'עובדים ב-24 השעות האחרונות'
   const con = (Array.isArray(b.topics) ? b.topics : []).find(x => x && x.id === 'console')
   const url = con ? link(con.url) : null
-  if (!H || !H.length) return { title, points: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
-  const points = H.map(p => {
+  if (!H || !H.length) return { title, points: [], runs: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
+  // #3591: the host stops a render after ~100 ms and the strip was a third of all the drawing (96 cells, each with a hover): neighbouring quarters of the same state are ONE run (one block, one hover: 'from–to: what')
+  const points = [], runs = []
+  for (const p of H) {
     const none = p.unknown === 1 || !isN(p.running)
     const kind = none ? 'none' : p.running > 0 ? 'busy' : isN(p.can_start) && p.can_start > 0 && isN(p.allowed) && p.allowed > 0 ? 'zero' : 'idle'
     const what = { none: 'אין נתונים', busy: plh(p.running, 'עובד אחד', 'עובדים'), zero: `אף עובד, ו-${p.can_start} משימות מוכנות`, idle: 'אין עובדים ואין מה להתחיל' }[kind]
-    return { kind, hover: hov(now, p.at, `${p.at_local}: ${what}`) }
-  })
+    points.push({ kind })
+    const r = runs[runs.length - 1]
+    if (r && r.what === what) { r.n++; r.to = p.at_local; r.at = p.at } else runs.push({ kind, what, n: 1, from: p.at_local, to: p.at_local, at: p.at })
+  }
+  for (const r of runs) { r.hover = hov(now, r.at, `${r.from === r.to ? r.from : `${r.from}–${r.to}`}: ${r.what}`); delete r.what; delete r.from; delete r.to; delete r.at }
   const n = k => points.filter(p => p.kind === k).length
-  return { title, points, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
+  // #3591: the owner could not read the strip: a legend says what each colour is and which way time runs (right to left, like the text)
+  const legend = [{ text: 'עבדו', tone: 'run' }, { text: 'אין נתונים', tone: 'mute' }, { text: 'אף עובד כשהיה מה להתחיל', tone: 'stuck' }, { text: 'מימין לשמאל: מלפני 24 שעות עד עכשיו', tone: 'mute' }]
+  return { title, points, runs, url, legend, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
 }
 
 // 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first

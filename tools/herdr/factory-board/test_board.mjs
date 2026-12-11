@@ -74,7 +74,7 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
   const missing = []
   const need = (where, x) => { if (!x || typeof x.hover !== 'string' || !x.hover.trim()) missing.push(where) }
   const cover = (name, l) => {
-    l.tiles.forEach(x => need(`${name} tile ${x.key}`, x)); need(`${name} strip`, l.strip); l.strip.points.forEach((p, i) => need(`${name} strip point ${i}`, p))
+    l.tiles.forEach(x => need(`${name} tile ${x.key}`, x)); need(`${name} strip`, l.strip); l.strip.runs.forEach((p, i) => need(`${name} strip run ${i}`, p))
     need(`${name} needs`, l.needs); l.needs.rows.forEach((r, i) => { need(`${name} needs row ${i}`, r); need(`${name} needs pill ${i}`, r.pill) })
     need(`${name} working`, l.working); l.working.rows.forEach((r, i) => { need(`${name} working row ${i}`, r); need(`${name} working pill ${i}`, r.pill) })
     need(`${name} bar`, l.bar); l.bar.parts.forEach(p => need(`${name} bar part ${p.key}`, p))
@@ -89,7 +89,8 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
 t('3404: the strip: busy, no data, zero workers while work could start, idle; a click leads to the console topic link', () => {
   const s = L().strip
   assert.equal(s.points.length, 96); const kinds = new Set(s.points.map(p => p.kind)); assert.deepEqual([...kinds].sort(), ['busy', 'none', 'zero'])
-  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); assert.ok(s.points[65].hover.includes('4 משימות מוכנות') && s.points[65].hover.includes('גיל הנתון'))
+  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); const zr = s.runs.find(r => r.kind === 'zero'); assert.ok(zr.hover.includes('4 משימות מוכנות') && zr.hover.includes('גיל הנתון') && zr.hover.includes('–') && zr.n === 10, zr.hover)
+  assert.equal(s.runs.reduce((a, r) => a + r.n, 0), 96, 'the runs cover every quarter'); assert.ok(s.runs.length < 20 && s.runs.every(r => r.n > 0), 'neighbouring quarters of one state are one run (#3591)')   // #3591: one block and one hover per run, not 96
   assert.equal(s.url, 'https://github.com/o/r/console')
   assert.equal(L({ ...full, history: full.history.map(p => ({ ...p, running: 0, can_start: 0, unknown: 0 })) }).strip.points[0].kind, 'idle')
   assert.equal(L({ ...full, topics: [] }).strip.url, null, 'no link when the console address is not known')
@@ -153,7 +154,7 @@ t('3404: all visible text is Hebrew: no Latin letter in the header, titles, tile
     const l = L(b)
     check('header', l.header.title); check('header', l.header.fresh); l.sections.forEach(s => check('menu', s.title))
     l.tiles.forEach(x => ['label', 'value', 'sub', 'hover'].forEach(k => check(`${name} tile ${x.key} ${k}`, x[k])))
-    check('strip', l.strip.title); check('strip', l.strip.hover); l.strip.points.forEach(p => check('strip point', p.hover))
+    check('strip', l.strip.title); check('strip', l.strip.hover); l.strip.runs.forEach(p => check('strip run', p.hover))
     check('needs', l.needs.title); check('needs', l.needs.hover); check('needs', l.needs.more); check('needs', l.needs.note && l.needs.note.text); l.needs.rows.forEach(r => { check('needs pill', r.pill.text); check('needs hover', r.hover) })
     check('working', l.working.title); check('working', l.working.why && l.working.why.text); l.working.rows.forEach(r => { check('working pill', r.pill.text.replace(/\d+/g, '')); check('working hover', r.hover) })
     check('bar', l.bar.title); l.bar.legend.forEach(x => check('legend', x.text)); l.bar.parts.forEach(p => check('part', p.hover))
@@ -176,7 +177,7 @@ t('3404: all visible text is Hebrew also in the open fold bodies (credit and top
 t('3404 review: the question row age is the GitHub read time, not its wait; the can-start rows, the alarm line and the strip cells say their age', () => {
   const r = L().needs.rows[0].hover; assert.ok(r.includes('מחכה 40 דקות') && r.includes('גיל הנתון: לפני 2 דקות') && !r.includes('גיל הנתון: לפני 40'), r)
   const l = L(full, { tile: 'start' }); assert.ok(l.list.rows.every(x => x.hover.includes('גיל הנתון: לפני 2 דקות')), 'can-start rows'); assert.ok(l.list.rows[0].pill.hover.includes('גיל הנתון'))
-  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.points.every(p => p.hover.includes('גיל הנתון')))
+  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.runs.every(p => p.hover.includes('גיל הנתון')))
 })
 t('3404 review: Working now counts only the rows that stay (finished work leaves the N too)', () => {
   const b = { ...full, counts: { working: 3, allowed: 3, can_start: 7 }, running: [...full.running, { n: 103, title: 'Done one', url: '', state: 'running', pr: null, since: null }], done: [103] }
@@ -299,13 +300,13 @@ await (async () => {
     for (const gone of ['סוכנים', 'שימוש', 'היום', 'Pull requests', 'Board history', '‹', '›']) assert.ok(!s.split(' | ').some(x => x === gone), `removed: ${gone}`)
   })
   await run('3404 main.js: every tile, row, pill and bar part carries its hover text (tooltip) with the age', async () => {
-    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.points.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
+    const hovers = (l) => [...l.tiles.map(x => x.hover), l.strip.hover, ...l.strip.runs.map(p => p.hover), l.needs.hover, ...l.needs.rows.flatMap(r => [r.hover, r.pill.hover]), l.working.hover, ...l.working.rows.flatMap(r => [r.hover, r.pill.hover]),
       l.bar.hover, ...l.bar.parts.map(p => p.hover), l.health.hover, ...l.health.rows.flatMap(r => [r.hover, r.pill.hover]), l.health.alarm.hover]
     const { v } = await mount(); const board = JSON.parse(globalThis.__boardText)
     for (let i = 0, k = -1; i < 30 && k !== calls(v.render(), 'tooltip').length; i++) k = calls(v.render(), 'tooltip').length   // #3591: a slow first pass may leave the NEW hovers to the next pass
-    const l0 = layout(board, Date.now() / 1000), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = layout(board, Date.now() / 1000)   // the clock may tick between the two
+    const l0 = v.layoutNow(), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = l0   // #3591: the view draws the layout its refresh built (its ages are those of that moment)
     const h0 = hovers(l0), h1 = hovers(l1)
-    assert.ok(h0.length >= 6 + 96 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
+    assert.ok(h0.length >= 6 + 3 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
     const missing = h0.filter((h, i) => !drawn.has(visual(h)) && !drawn.has(visual(h1[i])))
     assert.deepEqual(missing, [], 'hover texts that the view does not attach')
   })
@@ -603,19 +604,25 @@ await (async () => {
   // the time budget of the host is not published; the whole first pass must be far inside one second and the warm pass a few ms
   assert.ok(m1 < 400, `cold render on ${isReal ? 'the real board' : 'the fixture'}: ${m1.toFixed(1)} ms`); assert.ok(m3 < 150, `warm render: ${m3.toFixed(1)} ms`)
 
-  // 3. the per-pass limit: with a slow clock a pass draws at least TIP_MIN new hovers and asks for another pass; the passes converge to the same drawing as with a fast clock
-  const board = JSON.parse(text)
-  const fast = await mount({ board: JSON.stringify(board) }); let full = -1; for (let i = 0; i < 60; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }   // settled with the real clock
-  const slow = await mount({ board: JSON.stringify(board) }); const realNow = Date.now; let clock = realNow()
-  Date.now = () => (clock += 40)   // every call costs 40 ms: the 80 ms budget is gone after two hovers
+  // 3. the per-pass limit: a board with NEW hover texts that refresh() did not warm (the cache was lost): with a slow clock a pass draws at least TIP_MIN new hovers and asks for another pass; the passes converge to the same drawing as with a fast clock
+  const changed = () => { const b = JSON.parse(text); (b.history || []).forEach((p, i) => { p.at_local = `${i}:07` }); return b }
+  const fast = await mount({ board: text }); fast.v.board = changed(); fast.v.cache = null
+  let full = -1; for (let i = 0; i < 60; i++) { const k = calls(fast.v.render(), 'tooltip').length; if (k === full) break; full = k }
+  const slow = await mount({ board: text }); slow.v.board = changed(); slow.v.cache = null; const realNow = Date.now; let clock = realNow()
+  Date.now = () => (clock += 40)   // every call costs 40 ms: the budget is gone after the minimum
   try {
     let spawned = 0; const spawn = slow.cx.spawn; slow.cx.spawn = (f) => { spawned++; return spawn(f) }
     const first = calls(slow.v.render(), 'tooltip').length
-    assert.ok(first >= 12 && (full <= 12 || first < full), `slow pass: some hovers (${first} of ${full}), not all`); assert.ok(full <= 12 || spawned > 0, 'a slow pass asks for another pass')
-    let last = first, p = 1; for (; p < 60; p++) { const k = calls(slow.v.render(), 'tooltip').length; if (k === last) break; last = k }
+    assert.ok(first >= 12 && first < full, `slow pass: some hovers (${first} of ${full}), not all`); assert.ok(spawned > 0, 'a slow pass asks for another pass')
+    let last = first, p = 1; for (; p < 80; p++) { const k = calls(slow.v.render(), 'tooltip').length; if (k === last) break; last = k }
     assert.equal(last, full, `the passes converge to every hover (${p} passes)`)
     assert.ok(texts(slow.v.render()).map(visual).join('|') === texts(fast.v.render()).map(visual).join('|'), 'visible text is never skipped')
   } finally { Date.now = realNow }
+  // 4. a render that was stopped by the host (it never reached its end) makes the next one light: no hovers, no folds; the next board read makes it full again
+  const lite = await mount({ board: text }); const fullTips = calls(lite.v.render(), 'tooltip').length; lite.v.rendering = true
+  const lr = lite.v.render(); assert.equal(calls(lr, 'tooltip').length, 0, 'light render: no hovers'); assert.ok(lite.v.lite && fullTips > 0)
+  lite.timers[0][1](lite.cx); for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 20))   // the 20 s timer reads the board again
+  assert.ok(!lite.v.lite && calls(lite.v.render(), 'tooltip').length === fullTips, 'the next board read makes the panel full again')
   n++; console.log(`ok 3591 render on ${isReal ? 'the real board' : 'the fixture'}: cold ${m1.toFixed(1)} ms, warm ${m3.toFixed(1)} ms, ${full} hovers; slow-clock passes converge`)
 })()
 console.log(`${n} board tests passed`)
