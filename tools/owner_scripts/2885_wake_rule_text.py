@@ -10,36 +10,39 @@ import argparse, os, shutil, sys, time
 from pathlib import Path
 
 WAKE_SECTION = """## When to wake an agent (#2885, owner 8 Dec 2026)
-Wake an agent only if it must act or answer now.
-| Type of message | What happens |
-|---|---|
-| A question for the owner, or something only the owner can do | wake the inspector (`NEEDS OWNER:` / `NEEDS YOU:`; a message that asks the owner to do something is always sent as a question, even if worded as news) |
-| Answer or result of something the owner or an agent asked | wake the one who asked |
-| An order | wake the receiver |
-| An alarm only the receiver can fix | wake them once, no copies (one owner per alarm) |
-| Restart mechanics (a failed refresh too) | keep |
-| News and progress | no wake: read it when needed (`python3 tools/runner/startup.py state`, the run records) |
-| Repeated reminders and copies of alarms | send once, drop, or group into the 3-hour digest |
-Dot requests stay pushed. The first usage alarm of the day stays; later ones go into the digest. Workers and remote launches send no exit note (`hc run --no-notify`; the runner tracks exits). Code: `tools/runner/test_wake_rule_2885.py`.
+Wake an agent only if it must act or answer now: something only the owner can do -> the inspector (`NEEDS OWNER:` / `NEEDS YOU:`, even if worded as news); an answer -> the one who asked; an order -> the receiver; an alarm -> its one owner, once. News, progress and repeated reminders or copies of alarms: no wake (read `startup.py state`, or the 3-hour digest). Dot requests stay pushed; the first usage alarm of the day stays. Workers and remote launches send no exit note (`hc run --no-notify`).
 
 """
 FLOW_ANCHOR = "## The runner does the rest\n"
 FLOW_OLD1 = "- Executor and orchestrator send the inspector at most 3 lines, each starting `NEEDS OWNER:` / `NEEDS YOU:` / `FYI:`, plus the path of the full report file (never the report itself)."
-FLOW_NEW1 = ("- Executor and orchestrator wake the inspector only with a line that starts `NEEDS OWNER:` / `NEEDS YOU:` (something only the owner can do), or an answer to what the inspector asked, "
-             "plus the path of the full report file (never the report itself). No `FYI:` lines, no progress or status news: it is read from `startup.py state` and the run records (#2885). "
-             "The orchestrator never re-sends Dot text the bridge already delivered.")
+FLOW_NEW1 = ("- Executor and orchestrator wake the inspector only with a `NEEDS OWNER:` / `NEEDS YOU:` line or an answer to what it asked, plus the path of the full report file (never the report itself). "
+             "No `FYI:` lines or progress news (#2885).")
 FLOW_OLD2 = "FACTORY NO, ROY REQUEST UNANSWERED, DOT NO ACK, refused posts,"
 FLOW_NEW2 = "FACTORY NO, refused posts,"
 FLOW_OLD3 = "any NEEDS OWNER line.\n"
-FLOW_NEW3 = "any NEEDS OWNER line. DOT NO ACK, DOT NO ROY ACK, ROY REQUEST UNANSWERED, DOT MESSAGE UNANSWERED and DOT LINK NOT DELIVERED go into the 3-hour digest (#2885).\n"
+FLOW_NEW3 = "any NEEDS OWNER line. DOT NO ACK, DOT NO ROY ACK, ROY REQUEST UNANSWERED, DOT MESSAGE UNANSWERED, DOT LINK NOT DELIVERED: 3-hour digest (#2885).\n"
 ORCH_OLD = "straight to the executor and gives you a one-line FYI to the orchestrator."
 ORCH_NEW = "straight to the executor and sends you no FYI unless it needs an action from you (#1513, #2885)."
 EXEC_OLD = "directly, with a one-line FYI to the orchestrator;"
 EXEC_NEW = "directly, with no FYI to the orchestrator unless it needs an action from it (#1513, #2885);"
 # #3343 put the same rule (no FYI, link to FLOW.md 'Task and report rule') into ORCHESTRATOR.md and EXECUTOR.md: that wording counts as done.
 RULE_3343 = "FLOW.md, **Task and report rule**"
+# #3537: FLOW.md has a size cap (tools/runner/startup.py): the same change shortens nearby wording (no rule changes), so the file never grows. Each is a normal edit below.
+FLOW_TRIMS = ((" State: `upkeep_*` keys in `nightly.state.json`. Test: `tools/runner/test_backlog_upkeep.py`.", ""),
+              (" The nightly line `ALARMS` prints per rule opened/acted on.", ""),
+              (" (new state file without a fixture, `no_window` lint, infra/game split, utf8run, projects, watchdog guard)", ""),
+              (" A new state file needs a fixture and a case there, or the test fails with its name (#2304).", ""),
+              (" Test: `tools/runner/test_ask_ledger.py`.", ""),
+              ("; the exact rule is in `docs/agents/owner-only-areas.md`", ""),
+              (" Off: revert this.", ""),
+              ("Every detail (merge variants, head moved, agent approval #1607, watchdog backstops, in-flight reload): ", "Details: "),
+              (" (a repeated ask is `REPEAT`, keeps its first date and is listed first)", " (a repeated ask is `REPEAT`)"),
+              ("Reading the card, regression layers, revert rules: [flow-health]", "Details: [flow-health]"),
+              (" (the owner only sees `ready-for-human` / `needs-triage`)", ""),
+              (" (an ADD TASK that names the owner, a priority, an approval or a decision is filed AND still reaches the inspector, guard in `dot_exec.py`)", " (one that names the owner, a priority, an approval or a decision is filed AND reaches the inspector)"))
+TRIM_OLDS = {o for o, _ in FLOW_TRIMS}
 # (file, old, new[, other text that says it is already done])
-EDITS = (("FLOW.md", FLOW_OLD1, FLOW_NEW1), ("FLOW.md", FLOW_OLD2, FLOW_NEW2), ("FLOW.md", FLOW_OLD3, FLOW_NEW3),
+EDITS = (*(("FLOW.md", o, n) for o, n in FLOW_TRIMS), ("FLOW.md", FLOW_OLD1, FLOW_NEW1), ("FLOW.md", FLOW_OLD2, FLOW_NEW2), ("FLOW.md", FLOW_OLD3, FLOW_NEW3),
          ("FLOW.md", FLOW_ANCHOR, WAKE_SECTION + FLOW_ANCHOR), ("ORCHESTRATOR.md", ORCH_OLD, ORCH_NEW, RULE_3343),
          ("docs/roles/EXECUTOR.md", EXEC_OLD, EXEC_NEW, RULE_3343))
 
@@ -58,7 +61,7 @@ def main(check=False, root=None):
             try: texts[name] = f.read_text(encoding="utf-8")
             except OSError: print(f"{f} not found. Nothing changed."); return 1
         cur = texts[name]
-        if new in cur or any(d in cur for d in done): continue
+        if (old not in cur if old in TRIM_OLDS else new in cur) or any(d in cur for d in done): continue    # a shortening is done when its old wording is gone
         if cur.count(old) != 1: print(f"{name}: the old wording ({old[:40]!r}...) was not found exactly once. Nothing changed."); return 1
         texts[name] = cur.replace(old, new); todo.append(name)
     if not todo: print("Already done. Nothing changed."); return 0

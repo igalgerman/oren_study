@@ -24,7 +24,7 @@ assert {n: (r / n).read_bytes() for n in FILES[1:]} == {n: before[n] for n in FI
 assert len(list((Path(os.environ["OREN_HOME"]) / "backups").glob("*.md.*"))) == 1, "the changed file (FLOW.md) backed up first"
 # the old wording (before #3343) still gets the #2885 text
 r3 = repo()
-for n, old, new_, *_ in m.EDITS[4:]: (r3 / n).write_text(f"x {old} y\n", encoding="utf-8")
+for n, old, new_, *_ in m.EDITS[-2:]: (r3 / n).write_text(f"x {old} y\n", encoding="utf-8")
 assert m.main(root=r3) == 0 and m.ORCH_NEW in (r3 / "ORCHESTRATOR.md").read_text(encoding="utf-8") and m.EXEC_NEW in (r3 / "docs/roles/EXECUTOR.md").read_text(encoding="utf-8")
 snap = {n: (r / n).read_bytes() for n in FILES}
 assert m.main(root=r) == 0 and {n: (r / n).read_bytes() for n in FILES} == snap, "already done: untouched"
