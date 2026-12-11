@@ -60,7 +60,8 @@ def infra_canary(st, start, final):
     if st.get("fail"): return FAIL, f"canary #{st['fail'].get('n')} got stuck at {st['fail'].get('step')}"
     if run.get("alarmed"): return FAIL, f"canary #{run.get('n')} step {run['alarmed'][-1]} is late"
     if (st.get("last_ok") or 0) >= start: return OK, "flow ok since the start"
-    return (FAIL if final else PENDING), "no green canary run since the start"
+    why = (st.get("blocked") or {}).get("why")               # #3363: canary.py keeps why a due canary did not start
+    return (FAIL if final else PENDING), "no green canary run since the start" + (f"; not starting: {why}" if why else "")
 
 def merges(counts, final):
     """counts: {repo: merged PRs since the start | None}."""
@@ -76,9 +77,12 @@ def access(missing):
     bad = {r: ms for r, ms in bad.items() if ms}
     return (FAIL, "; ".join(f"{r}: " + ", ".join(ms) for r, ms in bad.items())) if bad else (OK, "all repos reachable")
 
-def deploy_switch(state):
-    """state: {repo: DEPLOY_ENABLED on True | off False | unknown None} of INFRA and GAME."""
-    if None in state.values() or len(state) != 2: return UNKNOWN, "cannot read a deploy switch"
+def deploy_switch(state, read=None):
+    """state: {repo: DEPLOY_ENABLED on True | off False | unknown None} of INFRA and GAME. read: {repo: "cannot read"} from repo_access (#3363)."""
+    if None in state.values() or len(state) != 2:
+        no = sorted(r for r, v in state.items() if v is None and (read or {}).get(r) == "cannot read")
+        if no: return UNKNOWN, "cannot read DEPLOY_ENABLED of " + ", ".join(no) + ": no available token can read Actions variables (an owner item: a token with that right)"
+        return UNKNOWN, "cannot read a deploy switch"
     n = sum(1 for v in state.values() if v)
     return (OK, "one switch on") if n == 1 else (FAIL, "the switch is on in both repos" if n else "the switch is on in neither repo")
 
@@ -155,7 +159,7 @@ def run_check(start, now, final, gh=None, read_access=None):
         "infra-canary": infra_canary(_json_file("canary.json"), start, final),
         "merges": merges(counts, final),
         "access": access(miss),
-        "deploy-switch": deploy_switch({r: (rep.get(r) or {}).get("deploy") for r in (I, G)}),
+        "deploy-switch": deploy_switch({r: (rep.get(r) or {}).get("deploy") for r in (I, G)}, {r: (rep.get(r) or {}).get("deploy_read") for r in (I, G)}),
         "deploy-failed": deploy_failed(titles),
         "budget": budget(_json_file("gh_budget_watch.json"), start),
         "ci-minutes": ci_minutes(mins, {r: (rep.get(r) or {}).get("visibility") == "private" for r in mins}) if mins else (UNKNOWN, "no repos read"),

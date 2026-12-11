@@ -148,10 +148,11 @@ def warn(proj, base_proj, state, line=WARN_LINE):
     if not over: state["warned"] = False
     return "", state
 
+_STATE_TXT = {"waiting-owner": "waiting for the owner (PR merged, owner step left)"}
 def state_line(workers):
     """The orchestrator's state line: worker, where, issue, PR. workers = [{issue, where, pr, state}]."""
     if not workers: return "owner workers: none"
-    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {w.get('state','running')})" for w in workers)
+    return "owner workers: " + "; ".join(f"{term_name(w['issue'])} ({w.get('where','local')}, #{w['issue']}, PR {w.get('pr') or '-'}, {_STATE_TXT.get(w.get('state'), w.get('state', 'running'))})" for w in workers)
 
 def panel_rows(workers):
     """Separate panel rows (not lanes): one per owner worker."""
@@ -176,7 +177,7 @@ def _remote(runs, n):
 
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
-    state: running | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
+    state: running | waiting-owner (PR merged, issue open) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> or that says Fixes #<issue>."""
     gh = gh or {}; out = []
     for i in [*(gh.get("open") or []), *(gh.get("closed") or [])]:
         ls = _names(i)
@@ -187,6 +188,7 @@ def workers_of(gh, runs=None):
         done = str(i.get("state", "OPEN")).upper() == "CLOSED"
         merged = pr is not None and (str(pr.get("state", "")).upper() == "MERGED" or bool(pr.get("mergedAt")))
         st = ("merged" if merged else "closed") if done else "parked" if ls & {"blocked", "ready-for-human"} else "running"
+        if st == "running" and merged: st = "waiting-owner"      # #3504: the PR is merged, the issue stays open for the owner's step (run the script): finished, not running
         if st == "running" and pr is None and _reported(i): st = "reported"      # #2887: no PR and the worker's last RESULT line is DONE: it is finished
         out.append({"issue": n, "where": "cloud" if "cloud" in ls or _remote(runs or os.environ.get("RUNNER_RUNS"), n) else "local", "pr": f"#{pr['number']}" if pr else None, "state": st})
     return sorted(out, key=lambda w: w["issue"] or 0)
@@ -201,7 +203,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S):
     terminals = {name: {status, idle_s}} from herdr; None = herdr unknown (no stale/idle claims). -> [{issue, kind, text}]. Never for merged/closed/reported."""
     out = []
     for w in workers:
-        if w["state"] in ("merged", "closed", "reported"): continue
+        if w["state"] in ("merged", "closed", "reported", "waiting-owner"): continue
         n, name = w["issue"], term_name(w["issue"])
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") != "local" or terminals is None: continue
@@ -296,7 +298,7 @@ def close_cmds(hc, issue):
     """#2796: the hc commands that end the worker and remove its terminal (`hc` has no `close`: kill, then rm, by name like the runner does)."""
     return [[hc, "kill", term_name(issue)], [hc, "rm", term_name(issue)]]
 
-_OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged"}
+_OUTCOME = {"reported": "done-no-pr", "closed": "closed", "merged": "merged", "waiting-owner": "merged"}
 def close_finished(workers, terminals, close, hc, now, logpath=None):
     """#2887 (watchdog, every minute): a LOCAL worker that is finished (PR merged, issue closed, or no PR and its report says RESULT: DONE) and whose tab is still live
     gets its tab closed + ONE end log line. Needs no runner `end` (a no-PR task never reaches it; `manual` issues are skipped by the runner). Working, parked and

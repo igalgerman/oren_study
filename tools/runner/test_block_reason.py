@@ -14,7 +14,7 @@ assert r.block_reason("   ", "") .startswith("unknown") and "no command" in r.bl
 
 # path: block() writes the reason to the issue comment and the run log (empty reason)
 calls = []; r.gh = lambda *a, **k: (calls.append(a), (0, ""))[1]
-r.tell_orchestrator = lambda *a, **k: None; r.tell_all = lambda *a, **k: None
+r.tell_orchestrator = lambda *a, **k: None
 log = os.path.join(tempfile.mkdtemp(), "run.log"); open(log, "w").write(t)
 r.block(77, "", log)
 body = " ".join(str(c) for c in calls if "comment" in c)

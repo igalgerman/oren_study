@@ -1,7 +1,7 @@
 """#2011 the three-repos move (INFRA, GAME, DATA): its steps, each with its issue, the LIVE status read from the issues (no notes),
 one startup line, and the alarm for a ready move issue nobody started. Skill: .claude/skills/three-repos/SKILL.md. Plan: docs/plan-three-repos.md.
   python3 tools/runner/three_repos.py          every step with its issue and live status ('unknown' where no tool shows it)
-  python3 tools/runner/three_repos.py line     the one startup line (also printed by `startup.py state`)
+  python3 tools/runner/three_repos.py line     the one startup line (also printed by `startup.py state`), then the deploy-flip line (#3364)
 Never writes to GitHub. A read that fails says 'unknown'; it is never a guess."""
 import json, os, re, sys
 from pathlib import Path
@@ -130,8 +130,16 @@ def tick(alarm, now=None, gh=None):
         return al
     except Exception: return []
 
+def deploy_go_line(runs=None):
+    """#3364: `deploy flip: GO since <Israel time>` / `NO-GO since ...`, from .runs/deploy_go.json (written by the watchdog step of tools/split/go_line.py). Read-only."""
+    import israel_time
+    try:
+        d = json.loads((Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs") / "deploy_go.json").read_text(encoding="utf-8"))
+        return f"deploy flip: {'GO' if d['go'] else 'NO-GO'} since {israel_time.fmt(d['since'])}"
+    except (OSError, ValueError, KeyError, TypeError): return "deploy flip: unknown (no check recorded yet; `python3 tools/split/deploy_flip.py --check`)"
+
 def main(argv):
     rows = live_rows()
-    print(one_line(rows) if argv[:1] == ["line"] else status_lines(rows)); return 0
+    print(one_line(rows) + "\n" + deploy_go_line() if argv[:1] == ["line"] else status_lines(rows)); return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

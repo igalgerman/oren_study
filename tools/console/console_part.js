@@ -1,5 +1,8 @@
 /* #869 owner console: questions + notices in D1, first answer wins. Three separate keys (Pages secrets, never in the repo):
-   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door. */
+   CONSOLE_PUSH_KEY creates/updates, CONSOLE_READ_KEY lists, CONSOLE_ANSWER_KEY answers. One key opens only its own door.
+   #866 exception, on purpose: /api/console/pc-watch takes the READ key and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
+/* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
+const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
 const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;";
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
@@ -29,6 +32,11 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
+ /* #866 the silent-PC tick (see conPcSilence): read key, GET or POST, no body */
+ if(p==='/api/console/pc-watch'){
+  if(!(get||post))return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  return conPcWatch(env,u);}
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (read key; the page never holds the push or answer key) */
  if(p==='/api/console/vapid-key'){
   if(!get)return J({error:'method'},405);
@@ -44,7 +52,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/questions'||p==='/api/console/notices'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  if(p==='/api/console/notices')return J({notices:((await env.DB.prepare('SELECT id,repo,project,at,text_he,issue FROM notices ORDER BY id DESC LIMIT 200').all()).results)||[]});
+  if(p==='/api/console/notices')return J({notices:(((await env.DB.prepare('SELECT id,repo,project,at,text_he,issue FROM notices ORDER BY id DESC LIMIT 200').all()).results)||[]).filter(r=>!CON_AGENT_NOTICE.test(r.text_he||''))});/* #3401 the updates list shows owner-facing kinds only */
   const st=u.searchParams.get('state')||'open';if(!/^(open|answered|all)$/.test(st))return J({error:'bad request'},400);
   const W=st==='open'?' WHERE answered_at IS NULL':st==='answered'?' WHERE answered_at IS NOT NULL':'';
   const rows=((await env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+W+' ORDER BY asked_at DESC LIMIT 200').all()).results)||[];
@@ -199,7 +207,7 @@ async function consoleApi(req,env,u){
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
    return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,events:v?v.events:[],workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,added});}
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,added});}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -207,6 +215,50 @@ async function consoleApi(req,env,u){
   if(n&&n.n>=CON_JOURNAL_ADDS_PER_HOUR)return J({error:'too many (max '+CON_JOURNAL_ADDS_PER_HOUR+' an hour)'},429);
   const r=await env.DB.prepare('INSERT INTO journal_adds(at,source,kind,text,task,corrects) VALUES(?,?,?,?,?,?)').bind(now,CON_JOURNAL_ADD_SOURCE,t.kind,t.text,t.task,t.corrects).run();
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,source:CON_JOURNAL_ADD_SOURCE,at:now});}
+
+ /* #3445 Roy's read-only factory API: ONE GET that answers what the console shows (workers, queue, 48 h of journal events, owner questions as metadata, to-dos, health, review route) from the rows the factory already pushes.
+    Own key FACTORY_READ_KEY (deny by default; the owner's console read key also reads, like the journal API); opens THIS door only, none of the write, answer, merge or command doors, and no other read door.
+    No personal or game data: it reads only console_state rows now / journal / health, the question and to-do METADATA (never the question text, options, answer, merge detail or the to-do steps) and never the game's tables.
+    Removing or replacing the secret revokes the key at once. An unknown part is null / "unknown", never 0. */
+ if(p==='/api/console/factory'){
+  if(!get)return J({error:'method'},405);
+  if(!((await conAuth(req,env.FACTORY_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+  const q=u.searchParams,sev=q.get('severity'),src=q.get('source'),iss=q.get('issue'),hrs=q.get('hours');
+  if((sev!=null&&!/^(debug|info|warn|error|critical)$/.test(sev))||(src!=null&&!/^[\w.-]{1,64}$/.test(src))||(iss!=null&&!/^\d{1,9}$/.test(iss))||(hrs!=null&&!(/^\d{1,2}$/.test(hrs)&&+hrs>=1&&+hrs<=48)))return J({error:'bad request'},400);
+  const hours=hrs==null?48:+hrs,now=Date.now();
+  /* the read is cheap to repeat (D1 is shared with the kid's saves): ONE answer (all 48 h of events, no filter) is cached 60 s, AFTER the key check (a refused key never reaches the cache), and every filter is applied to that copy,
+     so a poller that changes the query string still costs at most one D1 read a minute. Cache API when there is one, else this isolate's memory. FACTORY_CACHE_S (a plain variable, 0 = off) exists for the tests. */
+  const ttl=env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0),ck=u.origin+'/__factory-cache';
+  const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
+  const view=(b,hit)=>{const t=Date.now()/1000;b.events={...b.events,hours,from:Math.floor(t-hours*3600),filters:{source:src,severity:sev,issue:iss==null?null:+iss},
+   items:b.events.items.filter(e=>e.t>=t-hours*3600&&(src==null||e.s===src)&&(sev==null||e.v===sev)&&(iss==null||String(e.k)===iss))};
+   return new Response(JSON.stringify(b),{status:200,headers:hit?{...JH,'x-factory-cache':'hit'}:JH});};
+  if(ttl>0){
+   if(cApi){const c=await cApi.match(new Request(ck));if(c)return view(await c.json(),1);}
+   else{const m=conFactoryMem.get(ck);if(m&&now-m.at<ttl*1e3)return view(JSON.parse(m.body),1);}}
+  const rows=((await env.DB.prepare("SELECT project,json,at FROM console_state WHERE project IN ('now','journal','health')").all()).results)||[],by={};
+  for(const r of rows){try{by[r.project]={v:JSON.parse(r.json),at:r.at};}catch(e){}}
+  const nw=by.now,jn=by.journal,hl=by.health,age=r=>r?now-r.at:null;
+  const st=(r,ms)=>!r?'unknown':now-r.at>ms?'stale':'ok';
+  const N=nw?nw.v:null,JV=jn?jn.v:null,cn=N?N.counts||{}:null,sNow=st(nw,CON_NOW_STALE_MS),sJn=st(jn,CON_JOURNAL_STALE_MS);
+  const lane=k=>JV&&JV.lanes&&JV.lanes[k]?JV.lanes[k].v:null;
+  const workers={state:sNow,at:nw?nw.at:null,working:cn?cn.running:null,allowed:cn?cn.allowed:null,requested:lane('requested'),cap:lane('cap'),actual:lane('actual'),lanes_state:sJn,running:N?N.running:null};
+  const tk=k=>N?(N.tasks||[]).filter(x=>x.s===k).map(x=>({n:x.n,t:x.t,p:x.p})):null;
+  const queue=N?{startable:tk('ready'),blocked:N.blocked||[],waits_for_you:tk('needs_you'),manual:tk('waiting'),parts:(N.work&&N.work.parts)||null,total:N.work?N.work.total:null,counts:cn}:null;
+  const evs=JV?(JV.events||[]).filter(e=>e.t>=now/1000-172800).sort((a,b)=>b.t-a.t):[];/* all of the 48 h: the filters are applied per request, to the cached copy */
+  const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
+  const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
+  const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
+   return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
+    ...(m?{merge:{pr:m.pr,head:m.head,state:m.state}}:{}),card:u.origin+'/console#'+encodeURIComponent(r.key)};});/* the card link opens only with the owner's own sign-in; the text and the answer stay on the card */
+  const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
+  const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
+   tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
+   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:JV&&JV.store?JV.store.routine_from:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
+   questions,todos:ts};
+  const out=JSON.stringify(base);
+  if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
+  return view(base,0);}
  return J({error:'not found'},404);}
 /* #879 Web Push without a payload (nothing to encrypt, no text leaves the site): the service worker shows a fixed Hebrew line. VAPID: ES256 JWT from two Pages secrets
    (VAPID_PUBLIC_KEY = base64url of the 65-byte public point, VAPID_PRIVATE_KEY = base64url of the 32-byte private d, VAPID_SUBJECT optional mailto:/https: contact). */
@@ -224,12 +276,40 @@ async function conPushNew(env,repo,key,origin){
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const q=await env.DB.prepare('SELECT answered_at FROM questions WHERE repo=? AND key=?').bind(repo,key).first();
   if(!q||q.answered_at!=null)return;
+  await conPushAll(env,origin);
+ }catch(e){}}
+async function conPushAll(env,origin){
+ try{
+  if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM push_subs LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
    const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410)await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();
   }catch(e){}}));
  }catch(e){}}
+/* #866 the silent-PC alarm, run from OUTSIDE the PC. The PC pushes its state here at least every 10 min while it works (console_mirror, EVERY_S), so the newest `console_state.at` is its beat.
+   ONE pure function (tested alone with a fake clock): now, last push (ms or null), the newest pc-watch notice {kind:'silent'|'back', at} or null, the limit (ms) -> 'send' | 'back' | 'no'.
+   No state of its own: an episode = a 'silent' notice with no later 'back'. No repeat inside an episode; a PC that restarted and pushes nothing (nobody signed in) is the same as any silence. */
+function conPcSilence(now,last,ev,limitMs){
+ if(last==null)return 'no';
+ if(ev&&ev.kind==='silent')return last>ev.at?'back':'no';
+ return now-last>=limitMs?'send':'no';}
+/* end conPcSilence */
+const CON_PC_SILENT_MS=30*6e4;
+/* the tick: any clock outside the PC may call it (GET or POST, the read key). The notice row is the episode record AND what the console page lists; it is inserted only if no other
+   pc-watch row appeared since this call read the table, so two callers at once give ONE notice (and one push). */
+async function conPcWatch(env,u){
+ const last=await env.DB.prepare('SELECT MAX(at) AS at,(SELECT repo FROM console_state ORDER BY at DESC LIMIT 1) AS repo FROM console_state').first(),lastAt=last&&last.at!=null?Number(last.at):null,now=Date.now();
+ const row=await env.DB.prepare("SELECT id,project,at,repo FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back') ORDER BY id DESC LIMIT 1").first();
+ const act=conPcSilence(now,lastAt,row?{kind:row.project==='pcwatch-silent'?'silent':'back',at:row.at}:null,CON_PC_SILENT_MS);
+ const age=lastAt==null?null:Math.max(0,Math.floor((now-lastAt)/6e4));
+ if(act==='no')return J({action:'no',age_min:age});
+ const repo=(last&&last.repo)||'unknown/unknown';
+ const text=act==='send'?'המחשב לא שלח כלום כבר 30 דקות — ייתכן שהוא כבוי או שאף אחד לא מחובר אליו':'המחשב חזר ושולח';
+ const r=await env.DB.prepare("INSERT INTO notices(repo,project,at,text_he,issue) SELECT ?,?,?,?,NULL WHERE (SELECT COALESCE(MAX(id),0) FROM notices WHERE project IN ('pcwatch-silent','pcwatch-back'))=?").bind(repo,act==='send'?'pcwatch-silent':'pcwatch-back',now,text,row?row.id:0).run();
+ if(!r||!r.meta||!r.meta.changes)return J({action:'no',age_min:age,raced:true});
+ await conPushAll(env,u.origin);
+ return J({action:act,age_min:age});}
 /* #949 the pushed view, checked and cut to the known fields (a link is a github.com address or nothing: the card never renders another scheme) */
 function conTopicsClean(o){
  const arr=(x,n)=>Array.isArray(x)&&x.length<=n,sx=(x,n)=>typeof x==='string'&&x.length<=n;
@@ -480,7 +560,8 @@ function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 const CON_STATE_MAX=10240;/* bytes of one project's json */
 const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
-const CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
+const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
+const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
 /* #2761 the text of an added entry: the SAME rules as the journal writer (tools/runner/factory_journal.py: secret shapes, emails, phones, short text only), a bit stricter because the cloud has no names list:
    one line of printable ASCII, 3-100 characters (a private name or a prompt cannot ride along in Hebrew or in a long text). Only these fields; the sender never sets the source, the time or the id. */
 const CON_JADD_BAD=/(\bsk-[A-Za-z0-9_-]{8,}|\bgh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{10,}|\bAKIA[0-9A-Z]{12,}|\bbearer\s+\S{8,}|[\w.+-]+@[\w-]+\.[\w.-]+|-----BEGIN [A-Z ]*KEY|(?:passw\w*|secret|token|api[_-]?key)\s*[=:]|\+\d[\d -]{8,}\d|(?<!\d)\(?\d{2,3}\)?[ -]\d{3}[ -]\d{3,4}(?!\d)|(?<![\w.])0[2-9]\d{8}(?!\w))/i;
@@ -511,11 +592,19 @@ function conNowClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
  if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean')return null;
  const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
- const c=o.counts||{};for(const k of ['running','needs_you','blocked','waiting','ready']){const v=c[k]==null?0:c[k];if(!nn(v))return null;out.counts[k]=v;}
+ const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
- if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
- out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min}));
- out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t}));
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
+ out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr}));/* #3445 lane and PR of each worker, for the read-only factory API */
+ out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):''}));
+ /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
+ if(o.tiles!=null){if(!Array.isArray(o.tiles)||o.tiles.length>6)return null;out.tiles=[];
+  for(const x of o.tiles){if(!x||!/^(needs_you|workers|can_start|done_today|health|week)$/.test(x.key)||!sx(x.why,200)||typeof x.unknown!=='boolean'||!(x.value==null||(Number.isInteger(x.value)&&x.value>=0&&x.value<=1e6)||sx(x.value,20))||!(x.at==null||(Number.isInteger(x.at)&&x.at>=0&&x.at<=4e9)))return null;
+   if(x.unknown!==(x.value==null))return null;/* never a number for an unknown tile */
+   out.tiles.push({key:x.key,value:x.value==null?null:x.value,why:x.why,unknown:x.unknown,at:x.at==null?null:Math.floor(x.at)});}}
+ if(o.work!=null){const w=o.work,P=['working','can_start','waits_for_you','blocked','parked'];if(typeof w!=='object'||Array.isArray(w)||!(w.total==null||nn(w.total))||!w.parts||typeof w.parts!=='object')return null;
+  out.work={total:w.total==null?null:w.total,parts:{}};
+  for(const k of P){const x=w.parts[k];if(!x||!nn(x.n)||!Array.isArray(x.reasons)||x.reasons.length>5||x.reasons.some(r=>!r||!sx(r.w,100)||!nn(r.n)))return null;out.work.parts[k]={n:x.n,reasons:x.reasons.map(r=>({w:r.w,n:r.n}))};}}
  out.tasks=(o.tasks||[]).map(x=>({n:x.n,t:x.t,s:x.s,p:x.p||'-'}));
  if(o.deploy!=null){if(typeof o.deploy!=='object'||!Number.isFinite(o.deploy.at)||typeof o.deploy.ok!=='boolean')return null;out.deploy={at:Math.floor(o.deploy.at),ok:o.deploy.ok};}
  return out;}
@@ -561,6 +650,10 @@ function conJournalClean(o){conJWhy='';
    if(!['issue','pr'].includes(i.k)||!sx(i.t,80)||!['open','closed','merged'].includes(i.st)||!arr(i.lb,5)||!i.lb.every(x=>sx(x,30))||!nn(i.u)||!nn(i.r))return conJW('items.fields');
    li.push({n:i.n,k:i.k,t:i.t,st:i.st,lb:i.lb,u:i.u,r:i.r,f:i.f});}
   out.items={at:it.at==null?null:it.at,list:li};}
+ /* #3402 the sample buckets: 24 h in 15-min buckets (96) and 7 days in hourly buckets (168); a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag], null = no data. Optional (an older push has none). */
+ for(const [k,max] of [['day',96],['week',168]]){const a=o[k];if(a==null)continue;
+  if(!arr(a,max)||!a.every(b=>Array.isArray(b)&&b.length===7&&b.slice(0,5).every(x=>x==null||nn(x))&&(b[5]==null||b[5]===0||b[5]===1)&&(b[6]===0||b[6]===1)))return conJW('buckets.'+k);
+  out[k]=a.map(b=>b.slice());}
  out.forecast=fc;return out;}
 /* #1726 the system-health card (project 'health', tools/runner/health_act.py build_card): the word, 'N מתוך M תקינים', the red list with its state, self-fixes in 24 h.
    Only these fields are kept (no play data can ride along, #786); at most 200 reds, 10 KB in all (checked before). */

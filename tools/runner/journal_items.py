@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import factory_journal as J
 
-WINDOW_S = 86400        # the events whose issues / PRs are cached: the same 24 h the view shows
+WINDOW_S = 172800       # the events whose issues / PRs are cached: the same 48 h the view pushes (#3445)
 STALE_S = 1800          # an entry older than this is 'stale' (the page already calls the whole row old after 30 min)
 MAX_ITEMS = 30          # the most recently mentioned issues / PRs
 TITLE_UNITS, MAX_LABELS, LABEL_LEN = 80, 5, 30
@@ -28,7 +28,7 @@ def _num(x):
     return None
 
 def mentioned(runs, now):
-    """-> the issue / PR numbers named by the events of the last 24 h (task, or detail.pr), the MAX_ITEMS most recently mentioned, in number order."""
+    """-> the issue / PR numbers named by the events of the last 48 h (task, or detail.pr), the MAX_ITEMS most recently mentioned, in number order."""
     last = {}
     for e in J.read(since=now - WINDOW_S, runs=runs):
         d = e.get("detail") if isinstance(e.get("detail"), dict) else {}

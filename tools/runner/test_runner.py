@@ -2443,7 +2443,7 @@ def _pr(files, body="Fixes #50", head="lane/50", labels=()):
     return _j.dumps({"isDraft": False, "labels": [{"name": l} for l in labels], "body": body, "headRefName": head, "files": [{"path": f} for f in files]})
 _saved = (r.gh, r.GATE); r.GATE = lambda n: "none"
 def _mb(js): r.gh = lambda *a, **k: (0, js); return r.merge_block(50)
-GAMEF, INFRAF = ["oren2/talents.js", "FLOW.md"], ["FLOW.md", "tools/runner/runner.py"]
+GAMEF, INFRAF = ["oren2/talents.js", "HOWTO.md"], ["HOWTO.md", "tools/runner/runner.py"]      # #3295: FLOW.md is a moved (Tier R) path now
 # 1 before the flip: INFRA is the source, game-tree PRs merge
 assert _mb(_pr(GAMEF)) == "" and _mb(_pr(INFRAF)) == ""
 # 2 during the flip: game-tree merges are held, infra-only PRs are not
@@ -2665,7 +2665,7 @@ print("ok #1120 queue.json written from the ready order")
 
 # #784: report-type issues: the Hebrew owner report + privacy step 0 are in every worker and reviewer prompt
 for p in (r.worker_prompt(7, "pack"), r.remote_worker_prompt(7, "pack")):
-    assert "plain-HEBREW report for the owner" in p and "hc send inspector" in p and "cannot run hc says so in its RESULT line" in p and "Privacy step 0" in p, p[-400:]
+    assert "plain-HEBREW report for the owner" in p and "hc send orchestrator" in p and "hc send inspector" not in p and "cannot run hc says so in its RESULT line" in p and "Privacy step 0" in p, p[-400:]
 assert r.remote_worker_prompt(7, "pack").rstrip().endswith("not finished until that comment is on the issue.")
 for p in (r.review_prompt(7, 8), r.remote_review_prompt(7, 8)):      # BLUE: reviewers check the worker's report, they do not write one
     assert "check that the worker posted the plain-HEBREW owner report" in p and "hc send inspector" not in p and "Privacy step 0" in p, p[-400:]

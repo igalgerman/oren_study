@@ -115,6 +115,7 @@ STATE_FILES = {
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
     "owner_days.json": lambda: m("owner_days").extras(m("owner_days").load(RUNS), {}),
+    "away.json": lambda: m("away").active(1.0e9, RUNS),
     "credit_skips.jsonl": lambda: m("credit_review").note_skip(RUNS, NOW, "plan first"),
     "pace.json": _pace,
     "pc.json": _pc,
@@ -229,6 +230,7 @@ STATE_FILES = {
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
+    "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,

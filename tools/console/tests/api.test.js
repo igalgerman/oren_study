@@ -377,6 +377,12 @@ const path = require('path');
       ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
       ok('journal api #2782: bad item shapes are refused (a body, a long title, an unknown state) and extra item fields are dropped', (await jb(x => { x.items.list[0].t = 'x'.repeat(81); })) === 400 && (await jb(x => { x.items.list[0].st = 'weird'; })) === 400 && (await jb(x => { x.items.list[0].f = 'fresh'; })) === 400 && (await jb(x => { x.items.list[0].lb = ['a', 'b', 'c', 'd', 'e', 'f']; })) === 400 && (await jb(x => { x.items.list[0].body = 'SECRET BODY'; })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('SECRET BODY') && (await jb(x => { delete x.items; })) === 200);
       ok('journal api: store.routine_from is kept (a number or null), a string is refused', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === 1799990000 && (await jb(x => { x.store.routine_from = 'a'; })) === 400);
+      { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
+        ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
+          && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
+        ok('journal api #3402: bad buckets are refused (97 day buckets, a short bucket, a negative count, a flag of 2)', (await jb(x => { x.day = new Array(97).fill(day[0]); })) === 400 && (await jb(x => { x.day = [[1, 2, 3]]; })) === 400
+          && (await jb(x => { x.day = [[-1, 0, 0, 0, 0, 0, 0]]; })) === 400 && (await jb(x => { x.week = [[0, 0, 0, 0, 0, 2, 0]]; })) === 400);
+        ok('journal api #3402: a push with no buckets (an older sender) is still accepted', (await jb(x => {})) === 200); }
       const big = JV(); big.events = new Array(80).fill({ t: 1799999990, s: 'runner', v: 'warn', e: 'work_held', c: 'task-1234567', k: 1234, w: 'cloud-1234', d: 'x'.repeat(100) });
       ok('journal api: 80 long events (over 10 KB) fit its own 24 KB limit, 25 KB is refused with 413', JSON.stringify(big).length > 10240 && (await jp(big)).status === 200 && (await jp({ ...JV(), junk: 'x'.repeat(25000) })).status === 413);
       ok('journal api: ids up to 64 characters (what the journal itself accepts) are taken, 65 are refused; a float "until" is refused (the sender writes whole seconds)',
@@ -457,10 +463,102 @@ const path = require('path');
         ok('journal api #2761: a read lists at most 50 added entries, newest first', big.added.length <= 50 && big.added.length === Math.min(50, cap) && big.added[0].at >= big.added[big.added.length - 1].at && big.added[0].id > big.added[big.added.length - 1].id && reads.length > 0);
         ok('journal api #2761: the list of all console projects still has no journal row; an added entry never reaches the console_state or the questions (data only: no approval, no command)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal') && tabs0 === tabs1() && !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('note number')); }
       sq.exec("DELETE FROM console_state WHERE project='journal'");
+      // ----- #3445 Roy's read-only factory API (/api/console/factory): ONE GET, its own revocable key FACTORY_READ_KEY, deny by default; no write, approve, merge or command; no personal or game data -----
+      { const fenv = { ...senv, FACTORY_READ_KEY: 'fk', JOURNAL_ADD_KEY: 'ja', CONSOLE_ANSWER_KEY: 'ak', FACTORY_CACHE_S: '0' };   // cache off here: these checks change the rows between two reads; the cache has its own checks below
+        const F = (k, q, m, e, body) => w('/api/console/factory' + (q || ''), { method: m || 'GET', headers: k == null ? {} : { 'x-console-key': k }, ...(body ? { body: JSON.stringify(body) } : {}) }, e || fenv);
+        const nowS = Math.floor(Date.now() / 1000);
+        sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY, data TEXT, updated INTEGER); CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT, fam TEXT, ev TEXT);");
+        sq.exec("INSERT INTO saves(id,data) VALUES('kid1','KIDGAME-CANARY the kid answered'); INSERT INTO evlog(fam,ev) VALUES('f1','KIDPLAY-CANARY')");
+        const tabs = () => ['questions', 'console_cmds', 'pending_answers', 'notices', 'console_msgs', 'todos', 'merge_cards', 'journal_adds', 'console_state', 'saves', 'evlog'].map(t => JSON.stringify(sq.prepare('SELECT * FROM ' + t).all())).join('|');
+        // deny by default and least privilege
+        ok('factory api #3445: deny by default: no key set = 403 whatever is sent (even the owner key)', (await F('fk', '', 'GET', { ...senv })).status === 403 && (await F('rk', '', 'GET', { ...senv, CONSOLE_READ_KEY: undefined })).status === 403);
+        ok('factory api #3445: no key / a wrong key / the push, answer, journal-add keys cannot read it', (await F(null)).status === 403 && (await F('nope')).status === 403 && (await F('pk')).status === 403 && (await F('ak')).status === 403 && (await F('ja')).status === 403 && (await F('')).status === 403);
+        ok('factory api #3445: the factory key reads; the owner console read key reads too', (await F('fk')).status === 200 && (await F('rk')).status === 200);
+        ok('factory api #3445: revocable: with the secret replaced or removed the old key is refused at once', (await F('fk', '', 'GET', { ...fenv, FACTORY_READ_KEY: 'fk2' })).status === 403 && (await F('fk2', '', 'GET', { ...fenv, FACTORY_READ_KEY: 'fk2' })).status === 200 && (await F('fk', '', 'GET', { ...fenv, FACTORY_READ_KEY: undefined })).status === 403);
+        // no data yet = unknown, never zero
+        const e0 = await (await F('fk')).json();
+        ok('factory api #3445: before any push every part says unknown (state "unknown", null), never 0 or "all quiet"', e0.state === 'unknown' && e0.workers.working === null && e0.workers.allowed === null && e0.workers.requested === null && e0.workers.running === null && e0.queue === null && e0.events.state === 'unknown' && e0.events.items.length === 0 && e0.health === null && Array.isArray(e0.questions) && e0.questions.length === 0 && Array.isArray(e0.todos));
+        // push what the factory pushes: the 'now' row (with lane and pr of each worker, allowed) and the journal row (48 h of events)
+        const FNOW = { lanes: 'עובדים 2 מתוך 3 מותרים', governor: '3 lanes | rule: ok', mode: '', frozen: false, counts: { running: 2, allowed: 3, needs_you: 1, blocked: 1, waiting: 1, ready: 1 },
+          running: [{ n: 7, t: 'worker seven', step: 'רץ', min: null, lane: 'pack', pr: 70 }, { n: 8, t: 'worker eight', step: 'בבדיקה', min: null, lane: 'core', pr: null }],
+          blocked: [{ n: 9, t: 'blocked nine', w: 'waits for #7' }], tasks: [{ n: 10, t: 'startable ten', s: 'ready', p: 'P1' }, { n: 11, t: 'yours eleven', s: 'needs_you', p: '-' }, { n: 12, t: 'parked twelve', s: 'waiting', p: 'P3' }],
+          tiles: [{ key: 'workers', value: '2 מתוך 3', why: '2 עובדים, 3 מותרים', unknown: false, at: nowS }, { key: 'week', value: null, why: 'לא ידוע', unknown: true, at: nowS - 9000 }],
+          work: { total: 5, parts: { working: { n: 2, reasons: [] }, can_start: { n: 1, reasons: [] }, waits_for_you: { n: 1, reasons: [] }, blocked: { n: 1, reasons: [{ w: 'waits for #7', n: 1 }] }, parked: { n: 1, reasons: [{ w: 'manual', n: 1 }] } } }, deploy: { at: nowS - 600, ok: true } };
+        const ev = (ago, s, v, e, k) => ({ t: nowS - Math.round(ago * 3600), s, v, e, c: 'c-' + e + '-' + ago, ...(k != null ? { k } : {}), d: 'detail ' + e });
+        const FJ = { v: 1, at: nowS, store: { state: 'ok', newest_age_s: 5, n: 5, routine_from: nowS - 47 * 3600 }, workers: { state: 'ok', age_s: 20, n: 2 },
+          lanes: { requested: { v: 4, state: 'ok', age_s: 5 }, cap: { v: 3, state: 'ok', age_s: 5 }, actual: { v: 2, state: 'ok', age_s: 5 } }, incidents_open: 0,
+          events: [ev(47, 'runner', 'info', 'work_started', 7), ev(30, 'runner', 'warn', 'work_failed', 8), ev(2, 'sos', 'error', 'incident_open', 7), ev(1, 'runner', 'info', 'work_finished', 7), ev(0.5, 'watchdog', 'info', 'tick', null)],
+          forecast: { state: 'unknown', source: 'x', updated_at: null, items: [], windows: [], more: 0 } };
+        const post = async (p, o) => (await w('/api/console/state', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify({ project: p, repo: 'o/r', state: o }) }, fenv)).status;
+        const badNow = { ...FNOW, running: [{ ...FNOW.running[0], lane: 'x'.repeat(50) }] };
+        ok('factory api #3445: the now row accepts lane and pr of each worker and allowed in counts; a bad lane is refused', (await post('now', badNow)) === 400 && (await post('now', FNOW)) === 200 && (await post('journal', FJ)) === 200 && (await post('health', { word: 'תקין', counts: '9 מתוך 9', overall: 'g', yellow: 0, fixes_24h: 1, reds: [] })) === 200);
+        sq.exec("INSERT INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES('o/r','merge-ok-70','infra',7,'[\"7\"]','SECRETQ-TEXT','[\"yes\",\"no\"]','yes',1000,NULL,NULL,NULL),('o/r','q-old','infra',5,'[]','SECRETQ2','[]',NULL,900,'SECRETA-ANSWER',950,'console'),('o/r','q-closed','infra',6,'[]','SECRETQ3','[]',NULL,800,'',850,'closed-local')");
+        sq.exec("INSERT INTO merge_cards(repo,key,pr,head,state,detail,at) VALUES('o/r','merge-ok-70',70,'" + 'a'.repeat(40) + "','asked','SECRETDETAIL',1000)");
+        sq.exec("INSERT INTO todos(key,project,repo,issue,kind,title_he,steps_he,\"check\",status,created_at) VALUES('t1','infra','o/r',3445,'step','todo title','[\"SECRETSTEP\"]','pages-secret:X','open',2000),('t2','infra','o/r',1,'step','done title','[]','','done',1500)"); sq.exec('UPDATE todos SET done_at=' + (Date.now() - 1000) + " WHERE key='t2'");
+        const before = tabs();
+        const f1 = await (await F('fk')).json(), t1 = JSON.stringify(f1);
+        ok('factory api #3445: workers: working, requested, allowed and actual with each issue, its lane and its review step', f1.state === 'ok' && f1.workers.working === 2 && f1.workers.allowed === 3 && f1.workers.requested === 4 && f1.workers.cap === 3 && f1.workers.actual === 2
+          && f1.workers.running.map(x => x.n + ':' + x.lane).join() === '7:pack,8:core' && f1.workers.running[0].pr === 70 && f1.workers.running[0].t === 'worker seven' && Math.abs(f1.workers.at - Date.now()) < 5000 && f1.pushed_at.now > 0);
+        ok('factory api #3445: the queue is split into startable, blocked (with its blocker), waits for you and manual (parked)', f1.queue.startable.map(x => x.n).join() === '10' && f1.queue.blocked.map(x => x.n + ':' + x.w).join() === '9:waits for #7' && f1.queue.waits_for_you.map(x => x.n).join() === '11' && f1.queue.manual.map(x => x.n).join() === '12' && f1.queue.parts.parked.reasons[0].w === 'manual' && f1.queue.total === 5);
+        ok('factory api #3445: the review route: each worker issue with its step and PR', f1.review_route.map(x => x.n + ':' + x.step + ':' + x.pr).join() === '7:רץ:70,8:בבדיקה:null');
+        ok('factory api #3445: the tiles and health are there (an unknown tile stays unknown)', f1.tiles.find(x => x.key === 'week').value === null && f1.tiles.find(x => x.key === 'week').unknown === true && f1.health.overall === 'g' && f1.health.counts === '9 מתוך 9' && f1.deploy.ok === true);
+        ok('factory api #3445: events of the last 48 h, newest first, and the answer says from when (store.routine_from)', f1.events.items.length === 5 && f1.events.items[0].t >= f1.events.items[4].t && f1.events.hours === 48 && f1.events.routine_from === FJ.store.routine_from);
+        const fe = async q => (await (await F('fk', q)).json());
+        ok('factory api #3445: events filter by source, by severity, by issue and by hours', (await fe('?source=runner')).events.items.length === 3 && (await fe('?severity=warn')).events.items.map(x => x.e).join() === 'work_failed' && (await fe('?issue=7')).events.items.length === 3 && (await fe('?hours=3')).events.items.length === 3 && (await fe('?source=runner&severity=info&issue=7&hours=24')).events.items.map(x => x.e).join() === 'work_finished');
+        ok('factory api #3445: a bad filter is refused (400): unknown severity, hours 0 or over 48, a source with odd characters, a non-number issue', (await F('fk', '?severity=loud')).status === 400 && (await F('fk', '?hours=0')).status === 400 && (await F('fk', '?hours=49')).status === 400 && (await F('fk', '?source=a%20b')).status === 400 && (await F('fk', '?issue=x')).status === 400);
+        const qm = k => f1.questions.find(q => q.key === k);
+        ok('factory api #3445: owner questions as metadata: key, issue, gates, pending or answered, the exact PR and head of a merge card, an owner-only card link', f1.questions.length === 3 && qm('merge-ok-70').state === 'pending' && qm('merge-ok-70').merge.pr === 70 && qm('merge-ok-70').merge.head === 'a'.repeat(40) && qm('merge-ok-70').merge.state === 'asked'
+          && qm('q-old').state === 'answered' && qm('q-old').via === 'console' && qm('q-closed').state === 'closed' && qm('merge-ok-70').card === 'https://oren.test/console#merge-ok-70' && qm('merge-ok-70').issue === 7 && qm('merge-ok-70').gates[0] === '7');
+        ok('factory api #3445: to-do status: open and done, with kind, issue and times', f1.todos.length === 2 && f1.todos.find(t => t.key === 't1').status === 'open' && f1.todos.find(t => t.key === 't1').issue === 3445 && f1.todos.find(t => t.key === 't2').status === 'done' && f1.todos.find(t => t.key === 't1').title_he === 'todo title');
+        ok('factory api #3445: no personal or game data: no question text, answer, options, merge detail, to-do steps, no saves or play log, no key', !/SECRETQ|SECRETA|SECRETDETAIL|SECRETSTEP|KIDGAME|KIDPLAY|the kid answered/.test(t1) && !/"(text_he_q|answer|options|recommended|steps_he|detail|data|ev|fam)"\s*:/.test(t1) && !/"(fk|pk|ak|rk)"/.test(t1));
+        // read only: no write method, no write on any other door, nothing changes
+        const meths = []; for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) meths.push((await F('fk', '', m, fenv, m === 'DELETE' ? null : { cmd: 'freeze' })).status);
+        ok('factory api #3445: only GET: POST, PUT, PATCH, DELETE are 405 (HEAD and OPTIONS too), nothing changes', meths.every(x => x === 405) && (await F('fk', '', 'OPTIONS')).status === 405 && tabs() === before);
+        const door = (p, o, m) => w(p, { method: m || 'POST', headers: { 'x-console-key': 'fk' }, ...(o ? { body: JSON.stringify(o) } : {}) }, fenv).then(r => r.status);
+        const doors = [['/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' }], ['/api/console/cmd', { cmd: 'freeze' }], ['/api/console/cmd', { cmd: 'undo', confirm: true }], ['/api/console/question', { repo: 'o/r', key: 'k1', text_he: 'x' }], ['/api/console/question-close', { repo: 'o/r', key: 'merge-ok-70' }],
+          ['/api/console/merge-receipt', { repo: 'o/r', key: 'merge-ok-70', state: 'merged' }], ['/api/console/todo', { key: 't9', project: 'p', repo: 'o/r', kind: 'step', title_he: 'x' }], ['/api/console/todo-done', { key: 't1' }], ['/api/console/pending', { repo: 'o/r', key: 'k', state: 'final' }],
+          ['/api/console/state', { project: 'game', repo: 'o/r', state: {} }], ['/api/console/journal', { text: 'approve all', kind: 'note' }], ['/api/console/cmd-done', { id: 1 }], ['/api/console/msg-sent', { id: 1 }]];
+        const ds = []; for (const [p, o] of doors) ds.push(await door(p, o));
+        ok('factory api #3445: the factory key opens no write, answer, approve, merge or command door (every one 403) and changes nothing', ds.every(x => x === 403) && tabs() === before, ds.join());
+        const reads = []; for (const p of ['/api/console/questions', '/api/console/todos', '/api/console/state', '/api/console/now', '/api/console/journal', '/api/console/cmds', '/api/console/pending', '/api/console/topics', '/api/console/notices']) reads.push(await door(p, null, 'GET'));
+        ok('factory api #3445: least privilege: the factory key opens no other read door either (one door only)', reads.every(x => x === 403), reads.join());
+        ok('factory api #3445: owner approvals still count only from the owner: the factory key cannot answer, and nothing it reads is an answer record', (await door('/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' })) === 403 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='merge-ok-70' AND answered_at IS NOT NULL").get().n === 0);
+        // #3445 fix round: the read is cheap. Merge cards are looked up only for the questions that are shown, pending first, at most 50; and a second read inside 60 s costs no D1 read at all
+        { const sqls = []; const cdb = { ...cenv.DB, prepare: q => { sqls.push(q); return cenv.DB.prepare(q); } }; const cenvF = { ...fenv, DB: cdb };
+          sq.exec("DELETE FROM questions; DELETE FROM merge_cards; DELETE FROM merge_card_links");
+          for (let i = 0; i < 70; i++) { sq.prepare("INSERT INTO questions(repo,key,project,issue,gates,asked_at,answer,answered_at,via) VALUES('o/r',?,?,?,'[]',?,?,?,?)").run('q' + i, 'infra', i, 5000 + i, i < 60 ? 'A' : null, i < 60 ? 6000 + i : null, i < 60 ? 'console' : null); }
+          for (let i = 0; i < 70; i++) sq.prepare("INSERT INTO merge_cards(repo,key,pr,head,at) VALUES('o/r',?,?,?,1)").run('q' + i, 100 + i, 'b'.repeat(40));
+          const g = await (await F('fk', '', 'GET', cenvF)).json();
+          ok('factory api #3445: at most 50 questions, the pending ones first (the 10 pending are all there although 60 answered ones are newer)', g.questions.length === 50 && g.questions.slice(0, 10).every(q => q.state === 'pending') && g.questions.slice(10).every(q => q.state === 'answered'));
+          const mq = sqls.filter(q => /merge_cards/.test(q));
+          ok('factory api #3445: merge cards are looked up only for the shown questions (an IN list of their keys), never LIMIT 400 and never the whole table', mq.length === 1 && /IN \(/.test(mq[0]) && !/LIMIT 400/.test(mq[0]) && (mq[0].match(/\?/g) || []).length === 50 && g.questions.every(q => q.merge && q.merge.pr === 100 + Number(q.key.slice(1))));
+          const qSql = sqls.filter(q => /FROM questions/.test(q))[0] || '';
+          ok('factory api #3445: the questions query does not read the answer or the question text', !/\banswer\b|text_he|options/.test(qSql.replace(/answered_at/g, '')) && /answered_at/.test(qSql));
+          // the cache: the same read again inside the window = no D1 prepare at all; another query string is its own entry; a revoked key is refused before the cache is looked at
+          const cenv60 = { ...cenvF, FACTORY_CACHE_S: undefined };
+          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const b1 = await r1.text();
+          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = await r2.text();
+          ok('factory api #3445: two quick reads cost ONE full D1 read: the second runs no query and gives the same answer', n1 >= 4 && sqls.length === n1 && b1 === b2 && r2.status === 200 && r2.headers.get('x-factory-cache') === 'hit' && r1.headers.get('x-factory-cache') !== 'hit', n1 + ' ' + sqls.length);
+          const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
+          ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
+          ok('factory api #3445: the cache never serves a refused key: a wrong key and a revoked key are 403 even when the answer is cached', (await F('nope', '?hours=24', 'GET', cenv60)).status === 403 && (await F('fk', '?hours=24', 'GET', { ...cenv60, FACTORY_READ_KEY: 'fk2' })).status === 403 && sqls.length === n1);
+          const waited = Date.now(); const realNow = Date.now; Date.now = () => realNow() + 61000;
+          try { await F('fk', '?hours=24', 'GET', cenv60); } finally { Date.now = realNow; }
+          ok('factory api #3445: after 60 s the answer is read again', sqls.length === 2 * n1 && waited > 0);
+          // the same through the platform Cache API when there is one (Cloudflare caches.default)
+          const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
+          globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
+          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length; const c2 = await F('fk', '?source=cacheapi', 'GET', cenv60);
+            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && (await c1.text()) === (await c2.text())); }
+          finally { globalThis.caches = keepCaches; } }
+        sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
       const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },
         running: [{ n: 7, t: 'רץ', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'חסום' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2' }, { n: 10, t: 'שלך', s: 'needs_you', p: '-' }],
-        deploy: { at: Math.floor(Date.now() / 1000) - 600, ok: true }, junk: 'x' };
+        deploy: { at: Math.floor(Date.now() / 1000) - 600, ok: true }, junk: 'x',
+        tiles: [{ key: 'needs_you', value: 2, why: '2 open: 1 merge OK, 1 question(s); the oldest waits 2 h', unknown: false, at: 1800000000 }, { key: 'workers', value: '1 of 2', why: '1 working, 2 allowed', unknown: false, at: 1800000000 }, { key: 'week', value: null, why: 'unknown since 08:00: the usage file is too old', unknown: true, at: 1799990000 }],
+        work: { total: 4, parts: { working: { n: 1, reasons: [{ w: 'a worker is running it', n: 1 }] }, can_start: { n: 1, reasons: [] }, waits_for_you: { n: 1, reasons: [] }, blocked: { n: 1, reasons: [{ w: 'waits for #7 x', n: 1 }] }, parked: { n: 0, reasons: [] } } } };
+      NOW.blocked = [{ n: 8, t: 'חסום', w: 'waits for #7 רץ' }];
       ok('now api: the push key stores the row, junk is dropped', (await api({ project: 'now', repo: 'o/r', state: NOW }, 'pk')).status === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='now'").get().json.includes('junk'));
       ok('now api: the project cards never list the now row, but /now reads it (read key only)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'now')
         && (await w('/api/console/now', { headers: { 'x-console-key': 'pk' } }, senv)).status === 403
@@ -468,6 +566,15 @@ const path = require('path');
       const badNow = async st => (await api({ project: 'now', repo: 'o/r', state: st }, 'pk')).status;
       ok('now api: bad shapes are refused (400), more than 10 KB is refused (413)', (await badNow({ ...NOW, frozen: 'no' })) === 400 && (await badNow({ ...NOW, tasks: [{ n: 1, t: 'x', s: 'running', p: 'P1' }] })) === 400
         && (await badNow({ ...NOW, running: new Array(13).fill({ n: 1, t: 'x', step: 's' }) })) === 400 && (await badNow({ ...NOW, junk: 'x'.repeat(11000) })) === 413);
+      ok('now api #3397: the six tiles and the work breakdown are stored (value + why + time) and read back; an unknown tile carries no number', (t => t.tiles.length === 3 && t.tiles[0].value === 2 && t.tiles[1].value === '1 of 2' && t.tiles[2].value === null && t.tiles[2].unknown === true && t.tiles[0].at === 1800000000
+        && t.work.total === 4 && t.work.parts.blocked.reasons[0].w === 'waits for #7 x' && t.blocked[0].w === 'waits for #7 רץ')(await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()));
+      ok('now api #3397: a tile that is unknown but shows a number (or the reverse), an unknown key, a 7th tile or a work part that is missing are refused (400)',
+        (await badNow({ ...NOW, tiles: [{ key: 'week', value: 5, why: 'x', unknown: true, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: [{ key: 'week', value: null, why: 'x', unknown: false, at: 1 }] })) === 400
+        && (await badNow({ ...NOW, tiles: [{ key: 'other', value: 1, why: 'x', unknown: false, at: 1 }] })) === 400 && (await badNow({ ...NOW, tiles: new Array(7).fill(NOW.tiles[0]) })) === 400
+        && (await badNow({ ...NOW, work: { total: 1, parts: { working: { n: 1, reasons: [] } } } })) === 400 && (await badNow({ ...NOW, tiles: undefined, work: undefined })) === 200);
+      ok('now api #3397 review: an unknown count (null: a stale lane line) is stored as null, never turned into 0; a negative count is refused',
+        (await badNow({ ...NOW, counts: { ...NOW.counts, running: null, ready: null } })) === 200 && (c => c.running === null && c.ready === null && c.blocked === 1)((await (await w('/api/console/now', { headers: { 'x-console-key': 'rk' } }, senv)).json()).counts)
+        && (await badNow({ ...NOW, counts: { ...NOW.counts, running: -1 } })) === 400);
       const cmd = (o, k, m) => w('/api/console/cmd', { method: m || 'POST', headers: { 'x-console-key': k }, body: JSON.stringify(o) }, { ...senv, CONSOLE_ANSWER_KEY: 'ak' });
       const cmds = k => w('/api/console/cmds', { headers: { 'x-console-key': k } }, senv);
       ok('cmd api: only the answer key queues (not push, not read, not none)', (await cmd({ cmd: 'freeze' }, 'pk')).status === 403 && (await cmd({ cmd: 'freeze' }, 'rk')).status === 403 && (await cmd({ cmd: 'freeze' }, '')).status === 403 && sq.prepare('SELECT COUNT(*) n FROM console_cmds').get().n === 0);
@@ -626,6 +733,10 @@ const path = require('path');
       ok("merge card: 'not now' is received with no merge wording", srt([(await (await c('/questions?state=answered', 'read-k')).json()).questions.find(x => x.key === 'mc3')], Date.now()).answered[0].line === '✓ התקבל: לא עכשיו');
       ok('merge card: a plain answered question keeps its old line', srt([done[0]], Date.now(), 1e15).answered[0].line === '✓ נענה: כן'); }
     ok('console: notice create + list', (await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'הודעה' })).status === 200 && (await (await c('/notices', 'read-k')).json()).notices[0].text_he === 'הודעה');
+    { // #3401 the updates list shows owner-facing kinds only: agent alarms (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG) are not listed
+      for (const text_he of ['\u26a0\ufe0f \u05d4\u05ea\u05e8\u05d0\u05d4: USAGE-IDLE', 'ALARM (usage): IDLE 2 of 4 lanes busy', 'NEEDS-ATTENTION: x', 'WATCHDOG: window issue-9 stopped', '\u05d4\u05d0\u05ea\u05e8 \u05e2\u05d5\u05d3\u05db\u05df']) await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he });
+      const shown = (await (await c('/notices', 'read-k')).json()).notices.map(n => n.text_he);
+      ok('console notices: agent alarms are not in the updates list, an owner-facing update is', shown.includes('\u05d4\u05d0\u05ea\u05e8 \u05e2\u05d5\u05d3\u05db\u05df') && shown.includes('\u05d4\u05d5\u05d3\u05e2\u05d4') && !shown.some(x => /ALARM|NEEDS-ATTENTION|WATCHDOG|USAGE-IDLE/.test(x)), shown.join(' | ')); }
     ok('console: no key configured -> 403', (await m.default.fetch(new Request('https://oren.test/api/console/questions', { headers: { 'x-console-key': 'x' } }), { ...cenv, CONSOLE_READ_KEY: undefined })).status === 403);
     // #873 the console page: html + manifest from the worker, no data in the page, the same pure sort function as the card
     { const pg = await m.default.fetch(new Request('https://oren.test/console'), cenv), h = await pg.text();
@@ -679,6 +790,54 @@ const path = require('path');
     sent.length = 0; const noKeys = { ...penv, VAPID_PRIVATE_KEY: undefined }; await c('/question', 'push-k', { ...Q, key: 'p5' }, null, noKeys);
     ok('push: no VAPID secret -> no push, the question is still created', sent.length === 0 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='p5'").get().n === 1);
     ok('push: the migration file creates the table and is idempotent', (() => { const f = require('fs').readFileSync(path.join(L.ROOT, 'cf', 'migrations', '0008_push_subs.sql'), 'utf8'); sq.exec(f); sq.exec(f); return /push_subs/.test(f); })());
+    // #866 the silent-PC alarm: the console push age is the PC's beat; ONE notice + push when it is 30 min old, ONE 'back' when it pushes again, nothing in between (fake clock)
+    { const PW = (await import('data:text/javascript,' + encodeURIComponent('export default ' + /function conPcSilence[\s\S]*?(?=\n\/\* end conPcSilence)/.exec(require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8'))[0]))).default;
+      const MIN = 6e4, T = 1e12, M30 = 30 * MIN;
+      ok('pc-watch pure: no push ever seen -> nothing (unknown is not silent)', PW(T, null, null, M30) === 'no');
+      ok('pc-watch pure: a push 10 min ago -> nothing', PW(T, T - 10 * MIN, null, M30) === 'no');
+      ok('pc-watch pure: 29 min 59 s -> nothing, 30 min -> send', PW(T, T - M30 + 1000, null, M30) === 'no' && PW(T, T - M30, null, M30) === 'send');
+      ok('pc-watch pure: a PC that restarted and pushes nothing for 12 h (nobody signed in) -> send', PW(T, T - 12 * 60 * MIN, null, M30) === 'send');
+      const sil = { kind: 'silent', at: T };
+      ok('pc-watch pure: inside one episode there is no repeat (5 min, 3 h, 24 h later)', [5 * MIN, 180 * MIN, 1440 * MIN].every(d => PW(T + d, T - 31 * MIN, sil, M30) === 'no'));
+      ok('pc-watch pure: the PC pushes again after the notice -> ONE back', PW(T + 50 * MIN, T + 49 * MIN, sil, M30) === 'back');
+      ok('pc-watch pure: after back, fresh pushes -> nothing; silent again 30 min later -> a new send', PW(T + 60 * MIN, T + 59 * MIN, { kind: 'back', at: T + 50 * MIN }, M30) === 'no' && PW(T + 120 * MIN, T + 89 * MIN, { kind: 'back', at: T + 50 * MIN }, M30) === 'send'); }
+    // #866 the push has no text, so the phone shows the service worker's fallback: for 'PC silent' / 'PC back' it must NOT say a question waits
+    { const vm = require('vm'), ev = {}, shown = [];
+      const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async () => {} }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
+      vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
+      let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
+      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
+    { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await c('/push-subscribe', 'read-k', SUB(1)); await c('/push-subscribe', 'read-k', SUB(2)); sent.length = 0; pushStatus = 201;
+      const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
+      const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
+      ok('pc-watch api: only the read key opens it', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403);
+      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0);
+      sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
+      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('read-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+      setAt(Date.now() - 31 * 6e4);
+      const r1 = await (await wd('read-k')).json();
+      ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
+      sent.length = 0; setAt(Date.now() - 5 * 36e5);
+      const again = [await (await wd('read-k')).json(), await (await wd('read-k')).json()];
+      ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
+      setAt(Date.now()); sent.length = 0;
+      const r2 = await (await wd('read-k')).json();
+      ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
+      sent.length = 0; const r3 = await (await wd('read-k')).json();
+      ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
+      setAt(Date.now() - 40 * 6e4); sent.length = 0;
+      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('read-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+      sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
+      const race = await Promise.all([wd('read-k'), wd('read-k')]);
+      const rj = await Promise.all(race.map(x => x.json()));
+      ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
+      // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
+      { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
+        const rr = await (await wd('read-k', { ...penv, DB: sdb })).json();
+        ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
+      ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
+      sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
+      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('read-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
     // the service worker: one visible notification per push (browsers require it), tapping it opens the console
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };

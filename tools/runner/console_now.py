@@ -1,8 +1,9 @@
 """#880 owner console, screens 'עכשיו' (now), 'משימות' (tasks) and 'שליטה' (control). A plain script, NO model, run by the watchdog tick.
-PUSH: ONE small json (about 10 KB at most) built from `dashboard.model` (lanes, the governor line, running / blocked / waiting issues, the last
-deploy, the stop flag and the lane mode) goes to the console API (the state endpoint of #888, project `now`, the push key) through the SAME writer as
-#888 (`console_state.post`): when something changed and at least every PUSH_EVERY_S. The model itself is rebuilt at most every BUILD_EVERY_S
-(one gh read of the issue list); the cheap local parts (stop flag, mode, governor line) are looked at every tick so a tap shows within a minute.
+PUSH: ONE small json (about 10 KB at most) goes to the console API (the state endpoint of #888, project `now`, the push key) through the SAME writer as
+#888 (`console_state.post`). #3397: it is a CUT of the ONE factory snapshot, `board.build()` (the panel's builder, local files only): the counts (working / allowed /
+can start), the six tiles (value + why + source time) and the work breakdown (working, can start, waits for you, blocked, parked; they sum to the open issues);
+this file builds no model of its own for them. Pushed when something changed (at most once a minute, MIN_GAP_S) and at least every PUSH_EVERY_S (5 min); a change of
+only a source time is no change. The old dashboard model is still read every BUILD_EVERY_S, but ONLY for the journal's forecast (`plan`, journal_view.py), never for this payload.
 COMMANDS: the owner's taps on 'שליטה' are queued in D1 (the answer key only). The watchdog PULLS them here (GET /api/console/cmds, read key; nothing
 connects into the PC; `?queued=1` = the queued rows only), runs each ONCE (the ids run are kept on disk, so a lost ack never runs it twice) and acknowledges
 (POST /cmd-done, push key; ok:false = looked at, nothing done, the page shows 'לא בוצעה'). An undo the orchestrator did not get stays queued and is tried
@@ -21,11 +22,14 @@ import runner as R
 import scrub as SC
 
 PROJECT = "now"               # the console_state row of this push (like `health`)
-PUSH_EVERY_S = 600
+PUSH_EVERY_S = 300            # #3397: at least every 5 min, even when nothing changed (the console says 'old' after that)
+MIN_GAP_S = 60                # #3397: and on a change at most once a minute (the watchdog ticks every minute; a flapping number never pushes faster)
 BUILD_EVERY_S = 600
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
-SHOWN = ("needs_you", "ready", "waiting")        # running and blocked have their own lists
+SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
+MAX_REASONS = 3
+STEP_HE = {"running": "רץ", "draft": "טיוטה", "blocked": "חסום", "conflict": "התנגשות", "ci-red": "CI אדום", "owner": "מחכה לך", "ci": "CI רץ", "review": "בבדיקה", "merging": "מתמזג"}   # the running row's word (board pr_why), kid-free parent text in Hebrew
 STATE = R.RUNS / "console_now.json"
 MODES = ("fast", "normal", "save")
 CMDS = ("mode", "freeze", "unfreeze", "undo")
@@ -42,31 +46,55 @@ def _save(st):
     try: STATE.parent.mkdir(parents=True, exist_ok=True); STATE.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
 
-# ---------- pure: model -> the pushed json ----------
-def payload(repo, m, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
-    """-> {"project", "repo", "state"}; the lists are cut (tasks first, then blocked, then running) until it fits MAX_BYTES."""
+# ---------- pure: the factory snapshot (board.build) -> the pushed json ----------
+def payload(repo, b, gov, frozen, mode, scrub=None, dot_sync="", mission=""):
+    """-> {"project", "repo", "state"}. `b` = board.build()'s result; the lists are cut (tasks first, then blocked, then running, then the reasons) until it fits MAX_BYTES."""
     scrub = scrub or SC.scrub
-    rows = m.get("rows") or []
-    by = lambda k: [r for r in rows if r.get("state") == k]
-    steps = {r["n"]: r.get("step") for r in (m.get("running") or [])}
-    mins = {r["n"]: r.get("for_s") for r in (m.get("running") or [])}
-    t = lambda r, n=100: CS.cut(scrub(r.get("title") or ""), n)
-    running = [{"n": r["n"], "t": t(r), "step": steps.get(r["n"]) or "cloud", "min": None if mins.get(r["n"]) is None else int(mins[r["n"]] // 60)} for r in by("running")]
-    blocked = [{"n": r["n"], "t": t(r)} for r in by("blocked")]
+    b = b or {}
+    parts = ((b.get("work") or {}).get("parts")) or {}
+    cn = b.get("counts") or {}
+    t = lambda x, n=100: CS.cut(scrub((x.get("title") if isinstance(x, dict) else x) or ""), n)
+    n_of = lambda k: (parts.get(k) or {}).get("n", 0) if parts else None     # #3397: an unknown work breakdown is None, never 0
+    running = [{"n": r["n"], "t": t(r), "step": CS.cut(scrub(STEP_HE.get(str(r.get("state") or "running"), str(r.get("state")))), 40), "min": None,
+                "lane": CS.cut(str(r["lane"]), 20) if r.get("lane") else None,      # the board row already holds only a lane label (board.LANES) or None
+                "pr": r["pr"]["n"] if isinstance(r.get("pr"), dict) and isinstance(r["pr"].get("n"), int) else None} for r in (b.get("running") or []) if isinstance(r, dict) and isinstance(r.get("n"), int)]
+    blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
-    for k in SHOWN: tasks += [{"n": r["n"], "t": t(r, 80), "s": k, "p": r.get("prio") or "-"} for r in by(k)]
-    ld = m.get("last_deploy")
-    s = {"lanes": CS.cut(scrub(m.get("lanes") or ""), 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
+    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-"} for x in (parts.get(part) or {}).get("items", [])]
+    num = lambda v: "?" if v is None else v
+    tiles = [{"key": x["key"], "value": x["value"] if x["value"] is None or isinstance(x["value"], int) else CS.cut(scrub(str(x["value"])), 20), "why": CS.cut(scrub(x["why"]), 200),
+              "unknown": bool(x["unknown"]), "at": x.get("at")} for x in b.get("tiles") or []]
+    work = {"total": (b.get("work") or {}).get("total"), "parts": {k: {"n": v["n"], "reasons": [{"w": CS.cut(scrub(r["why"]), 90), "n": r["n"]} for r in v["reasons"][:MAX_REASONS]]} for k, v in parts.items()}} if parts else None
+    ld = b.get("deploy")
+    s = {"lanes": CS.cut(f"עובדים {num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "dot_sync": CS.cut(scrub(dot_sync or ""), 160),      # #1982 one neutral line: last sync age + sent/acked/answered, STALE when it is
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
-         "counts": {k: len(by(k)) for k in ("running", "needs_you", "blocked", "waiting", "ready")},
+         "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
+         "tiles": tiles, "work": work,
          "running": running[:MAX_RUNNING], "blocked": blocked[:MAX_BLOCKED], "tasks": tasks[:MAX_TASKS],
-         "deploy": {"at": int(ld["ts"]), "ok": bool(ld.get("ok"))} if ld and ld.get("ts") else None}
+         "deploy": {"at": int(ld["at"]), "ok": bool(ld.get("ok"))} if ld and ld.get("at") else None}
     while len(json.dumps(s, ensure_ascii=False).encode("utf-8")) > MAX_BYTES:
         for k in ("tasks", "blocked", "running"):
             if s[k]: s[k] = s[k][:-1]; break
-        else: break
+        else:
+            if work and any(v["reasons"] for v in work["parts"].values()):
+                for v in work["parts"].values():
+                    if v["reasons"]: v["reasons"].pop(); break
+            else: break
     return {"project": PROJECT, "repo": repo, "state": s}
+
+def stable(body):
+    """The pushed json without the source times: a change of only a time is no change (#3397: on change, at most once a minute)."""
+    s = json.loads(json.dumps(body))
+    for x in (s.get("state") or {}).get("tiles") or []: x.pop("at", None)
+    return s
+
+def board_build(now):
+    """The ONE builder: board.build() (tools/herdr/factory-board), local files only, no gh, no model. The panel's writer (board_tick) uses the same function."""
+    d = str(R.ROOT / "tools" / "herdr" / "factory-board")
+    if d not in sys.path: sys.path.insert(0, d)
+    import board
+    return board.build(R.RUNS, now, R.pid_alive)
 
 # ---------- local, cheap parts ----------
 def mode_text(now):
@@ -169,7 +197,7 @@ def pull(c, st, now, http, ctl):
         if http("POST", base + "cmd-done", c["push_key"], {"id": cmd.get("id"), "ok": bool(ok), "result": res[:120]})[0] != 200: failed = True
     return failed
 
-def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl=None):
+def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl=None, board_fn=None):
     """One watchdog pass. -> True when something failed. Never raises, never calls a model."""
     now = time.time() if now is None else now
     c = c or CM.conf()
@@ -183,21 +211,22 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
                 import dashboard
                 m = (model_fn or dashboard.gather)()
                 st["model"] = {k: m.get(k) for k in ("rows", "running", "lanes", "last_deploy", "plan")}; st["built"] = now   # #2760: `plan` (the scheduler's ETAs) is read by journal_view.py's forecast
-            except BaseException as e:                            # gather() exits on a gh error: keep the last model, try next tick
-                log(f"model not built: {type(e).__name__}: {e}"); failed = failed or "model" not in st
-        if "model" in st:
-            if repo is None:
-                import ghcache; repo = ghcache.REPO
-            body = payload(repo, st["model"], (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text())
-            digest = hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()
-            if digest != st.get("digest") or now - st.get("pushed", 0) >= PUSH_EVERY_S:
-                code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
-                if code == 200: st["digest"], st["pushed"] = digest, now
-                else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True
+            except BaseException as e:                            # gather() exits on a gh error: keep the last model, try next tick (only the journal's forecast needs it, #3397)
+                log(f"model not built: {type(e).__name__}: {e}")
+        b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
+        if repo is None:
+            import ghcache; repo = ghcache.REPO
+        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), dot_sync=dot_sync_text(now), mission=mission_text())
+        digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
+        since = now - st.get("pushed", 0)
+        if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:
+            code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
+            if code == 200: st["digest"], st["pushed"] = digest, now
+            else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True
         _save(st)
         return bool(pull(c, st, now, http, ctl) or failed)
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); return True
 
 if __name__ == "__main__":
-    print(json.dumps(_load().get("model") and payload(CS.ghcache.REPO, _load()["model"], governor(), is_frozen(), mode_text(time.time())), ensure_ascii=False)[:2000])
+    print(json.dumps(payload(CS.ghcache.REPO, board_build(time.time()), governor(), is_frozen(), mode_text(time.time())), ensure_ascii=False)[:2000])

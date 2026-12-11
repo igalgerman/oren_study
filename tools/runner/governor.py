@@ -86,7 +86,7 @@ def entry(gv, now, running=None, override=None, why_diff=None, burn=None, expres
     return {"burn_by_role": dict(burn or {}), "over_p0": p0, **{"at": now, "time": _il(now), "kind": "tick", "week_pct": wp, "hours_left": hours, "need_pct_h": need, "target_pct": gv.get("plan_target", gv.get("c")), "reserve_pct": gv.get("plan_reserve", gv.get("reserve")),    # #2995: auto lanes: the target they aim at (goal - reserve), not the core plan's C
             "cost_per_lane_h": cost.get("per_agent_h", gv.get("b")), "cost_src": "measured" if cost.get("per_agent_h") is not None else (gv.get("rates") or {}).get("source") or ("fit" if gv.get("fit") else "prior"),
             "formula_lanes": formula, "cap": cap, "cap_expiry": exp,
-            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun,
+            "ci_gate": cg.get("reason") or "open", "allowed": allowed, "running": nrun, "zero": (gv.get("budget_zero") or {}).get("text"),      # #3501: why 0 workers and until when
             "running_labels": list(running.get("labels") or []), "types": types, "rule": rule, "why_diff": why_diff, "stop": bool(gv.get("stop"))}}
 
 def change(old, new, rule, now, note=""):
@@ -198,6 +198,8 @@ def extras(now, runs=None):
         import ready_hold; ol = ready_hold.owner_line_cached()      # #3118: the owner's one line (same split as the queue and the idle alarm)
         if ol: out.append("  ready now: " + ol)
         out.append("  forecast: " + forecast.line(forecast.view(w, reset, now, r, target, gv.get("owner_kept") or 0.0), r).replace("forecast: ", ""))
+        import away; al = away.line(now, _il, runs)
+        if al: out.append(al)
         import owner_days
         out.append("  kept for your busy days (points of the week per day): " + owner_days.line(owner_days.load(runs), cfg))
         lines = gov_rules.lines(gov_rules.load(runs), now, _il)
@@ -228,6 +230,7 @@ def status(now, runs=None):
     return head + "\n" + (f"  lanes: {r['allowed']} allowed, {r['running']} running" + (" (STOP)" if r.get("stop") else "") + "\n"
             f"  cap: {r['cap']}" + (f" (ends {r['cap_expiry']})" if r["cap_expiry"] else "") + "\n"
             f"  week {f(r['week_pct'], '{:.0f}')}% used, {f(r['hours_left'], '{:.0f}')} h left; {need_formula(r)}\n"
+            + (f"  0 workers: {r['zero']}\n" if r.get("zero") else "") +
             f"  reason: {r['rule']} ({r['why_diff']})\n" + "\n".join(extras(now, runs)))
 
 def _cfg():
@@ -264,7 +267,7 @@ def ask(argv, now, runs=None):
     except OSError as e: return done(f"refused: could not write the cap ({e})", 1)
     return done(f"applied: lanes {n} for {hours:g} h (ends {_il(now + hours * 3600)}), inside the core bounds", 0)
 
-USAGE = ("usage: governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q\n"
+USAGE = ("usage: governor.py away on --for <hours> | away off   (workers use the reserve, 2% stays for the owner; ends by itself)\n         governor.py log [--last 2h] | status | ask <text> --quote Q | cap <n> --for <h> --reason R --quote Q\n"
          "       governor.py rule cap|boost <lanes> --for <h> --reason R [--quote Q] | rule remove <id> [--quote Q] | rule list\n"
          "       governor.py param set <name> <value> --for <h> --reason R [--quote Q] | param reset <name> [--quote Q]")
 
@@ -296,8 +299,27 @@ def rules_cmd(argv, now, runs=None):
     write({"at": now, "time": _il(now), "kind": "ask", "cmd": kind, "text": " ".join(pos), "quote": quote, "reason": why, "answer": text}, runs)
     return (0 if ok else 1), text
 
+def away_cmd(argv, now, runs=None):
+    """#3528: `away on --for <hours>` / `away off` (away.py): workers use the reserve, 2% stays for the owner. The orchestrator runs it when the owner says so. -> (code, text)"""
+    import away
+    runs = Path(runs or RUNS); hours = None
+    if len(argv) < 2 or argv[1] not in ("on", "off"): return 2, USAGE
+    i = 2
+    while i < len(argv):
+        if argv[1] == "on" and argv[i] == "--for" and i + 1 < len(argv): hours = argv[i + 1]; i += 2
+        else: return 2, f"unknown flag {argv[i]}"
+    if argv[1] == "off": ok, text = away.turn_off(runs)
+    else:
+        try: wr = json.loads((runs / "governor.json").read_text(encoding="utf-8")).get("week_reset")
+        except (OSError, ValueError): wr = None
+        ok, text = away.turn_on(hours, now, wr, runs)
+    write({"at": now, "time": _il(now), "kind": "ask", "cmd": "away", "text": " ".join(argv[1:]), "quote": "", "reason": "", "answer": text}, runs)
+    return (0 if ok else 1), text
+
 def main(argv, now=None):
     now = now or time.time()
+    if argv[:1] == ["away"]:
+        rc, out = away_cmd(argv, now); print(out); return rc
     if argv[:1] == ["status"] and len(argv) == 1: print(status(now)); return 0
     if argv[:1] in (["ask"], ["cap"]):
         rc, out = ask(argv, now); print(out); return rc

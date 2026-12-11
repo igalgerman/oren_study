@@ -415,6 +415,19 @@
   "kind": "step"
  },
  {
+  "slug": "factory-read-key",
+  "project": "infra",
+  "issue": 3445,
+  "title_he": "מפתח קריאה בלבד לרוי כדי שיקרא את הקונסולה והיומן בעצמו (FACTORY_READ_KEY)",
+  "steps_he": [
+   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/3445_factory_read_key.py --check",
+   "אם נראה בסדר: python3 tools/owner_scripts/3445_factory_read_key.py (מגבה, יוצר מפתח, מגדיר ב-Pages, מפרסם מחדש, בודק, ומדפיס אותו פעם אחת)",
+   "להדביק את המפתח בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ). לבטל בכל רגע: אותו סקריפט עם --revoke"
+  ],
+  "check": "pages-secret:FACTORY_READ_KEY",
+  "kind": "step"
+ },
+ {
   "slug": "diag-key-actions-secret",
   "project": "game",
   "issue": 2088,
@@ -514,6 +527,18 @@
    "בדיקה: הכרטיס נסגר לבד כשהקובץ קיים; ללחוץ עשיתי"
   ],
   "check": "canary-cookie",
+  "kind": "step"
+ },
+ {
+  "slug": "claude-md-owner-merge-3295",
+  "project": "infra",
+  "issue": 3295,
+  "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
+  "steps_he": [
+   "להריץ במחשב, מתיקיית הפרויקט: python3 tools/owner_scripts/3295_owner_load.py --check ואז בלי --check",
+   "ללחוץ Merge על ה-PR שנפתח"
+  ],
+  "check": "main-has:CLAUDE.md=#3295",
   "kind": "step"
  }
 ]

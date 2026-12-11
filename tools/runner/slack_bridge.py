@@ -46,6 +46,7 @@ _SECRET = [re.compile(p) for p in (
     r"-----BEGIN [A-Z ]*PRIVATE KEY", r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}",
     r"(?i)\b(pass(word)?|passwd|secret|token|api[_-]?key)\b\s*[:=]\s*\S{6,}",
     r"(?<![A-Za-z0-9+/_-])(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])(?=[A-Za-z0-9+/_-]*[A-Z]|(?![A-Za-z0-9+_-]*/[A-Za-z0-9+_-]*/))[A-Za-z0-9+/_-]{32,}")]       # a long mixed random-looking string (#1891: 2+ slashes and no uppercase = a repo path, skipped)
+_MERGE_MARK = re.compile(r"(merge-ok PR #\d+ head )[0-9a-f]{40}(?![A-Za-z0-9+/_-])")       # #3277: the exact merge-card marker; only its head sha is exempt from the secret scan
 _PLAY = re.compile(r"(?i)playlog|\.oren[/\\]")
 
 def _norm(s): return _NIKUD.sub("", s or "").lower()
@@ -54,7 +55,8 @@ def scan(text, names=(), private=False):
     """-> a reason word ('secret' | 'name' | 'playdata') when the text must be dropped, else None. Fail closed: substring match.
     #2425 private=True (the target is a verified private channel on the allow-list): name and play data pass; a secret never does."""
     t = text or ""
-    if any(p.search(t) for p in _SECRET): return "secret"
+    ts = _MERGE_MARK.sub(r"\1<sha>", t)          # #3277: only the head sha inside the exact merge-ok marker is skipped; a bare 40-hex anywhere else is still caught
+    if any(p.search(ts) for p in _SECRET): return "secret"
     if private: return None
     n = _norm(t)
     if any(x.strip() and _norm(x) in n for x in names): return "name"
@@ -311,6 +313,8 @@ class Bridge:
             if (self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and (not ev.get("thread_ts") or self.factory.is_thread_ack(ev.get("text"))) and not ev.get("edited") and not self._effective_subtype(ev) and self.factory.result(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 a result/need for a factory task from the verified dot id (data only)
+            if self.factory is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev) and self.factory.relay_ack(ev, self.owner_id):
+                self.save(); return ack                            # #2701 the dot's ROY ACK|NACK sent through an app as the owner account: closes the ack only, never an owner answer
             if (self.approvals is not None and isinstance(ev, dict) and ev.get("type") == "message" and self._in_dot(ev)
                     and not ev.get("thread_ts") and not ev.get("edited") and not self._effective_subtype(ev) and self.approvals.message(ev.get("user"), ev.get("text") or "")):
                 self.save(); return ack                            # #1887 approval protocol line (verified dot id only, audited)
