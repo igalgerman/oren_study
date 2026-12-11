@@ -13,7 +13,8 @@ undo of a broken deploy (the express bug issue of tester.tour_fail_actions, is_u
 extra_running, usage_alarms, week_fill). Pure functions, no IO, never raise."""
 import forecast
 
-HYST = 1.0                      # points of the week: a zero starts only above target + HYST
+ON_SHARE = 0.45                 # #3541: worker off -> starts when the share (spare / one worker's cost for all hours left) reaches this
+OFF_SHARE = 0.30                # #3541: worker on -> no new starts below this share (the gap is the hysteresis)
 KEEP_LABELS = ("canary", "owner-now")     # starts a budget 0 does not hold (a cheap probe; the owner's own order, owner work is never limited)
 
 def is_undo(c):
@@ -31,37 +32,62 @@ def forecast_at(gv, now, lanes):
         return None if not r or W is None or reset is None else forecast.project(float(W), max(0.0, (float(reset) - now) / 3600), r["base_h"], r["cost"], lanes) + float(gv.get("owner_kept") or 0.0)
     except (TypeError, ValueError, KeyError): return None
 
-def restart(gv, now, target, floor=1):
-    """pure: (until epoch, enough) = when the workers may start again. enough False = even 0 workers end over the target: until = the weekly reset."""
+def share_of(gv, now, target, floor=1):
+    """pure: (share, spare, h) = how much of one worker's cost for all the hours left the week can pay (#3541).
+    reserve = base burn x hours left + the owner's kept points; spare = target - week now - reserve; share = spare / (cost x floor x hours left)."""
     r, W, reset = gv["rates"], float(gv["week_pct"]), float(gv["week_reset"])
     h = max(0.0, (reset - now) / 3600)
-    room = target - W - float(gv.get("owner_kept") or 0.0) - r["base_h"] * h
-    if room < 0 or r["cost"] * floor <= 0: return reset, False
-    return reset - room / (r["cost"] * floor) * 3600, True
+    spare = target - W - float(gv.get("owner_kept") or 0.0) - r["base_h"] * h
+    c = r["cost"] * floor * h
+    return (spare / c if c > 0 else (1.0 if spare > 0 else 0.0)), spare, h
 
-def text_of(f, target, until, enough):
+def restart(gv, now, target, floor=1, on=ON_SHARE):
+    """pure: (until epoch, enough) = when the workers may start again: when the share (it grows as the hours left shrink, the spare does not change while no worker runs)
+    reaches `on`. enough False = no spare at all: until = the weekly reset."""
+    share, spare, h = share_of(gv, now, target, floor)
+    reset, cost = float(gv["week_reset"]), gv["rates"]["cost"] * floor
+    if spare <= 0 or cost <= 0: return reset, False
+    return reset - min(h, spare / (on * cost)) * 3600, True
+
+def stop_in(gv, now, target, floor=1, off=OFF_SHARE):
+    """pure: hours a worker started now may run before the share falls to `off` (running burns spare); None when it cannot be told."""
+    share, spare, h = share_of(gv, now, target, floor)
+    cost = gv["rates"]["cost"] * floor
+    if cost <= 0 or off >= 1: return None
+    return max(0.0, (spare - off * cost * h) / (cost * (1 - off)))
+
+def text_of(f, target, until, enough, share=None):
     """pure: the one sentence: why and until when (Israel time), the same in the status, the decision log and the panel."""
     import israel_time
     when = israel_time.fmt(until)[5:]
     if not enough:
         return (f"0 workers because the week budget is gone: even with 0 workers the week would end over its target (one worker would end at {f:.0f}%, target {target:.0f}%); "
                 f"reviews and control sessions alone use the rest, so workers wait until the weekly reset {when}")
-    return (f"0 workers because the week budget would run out before the reset (one worker would end at {f:.0f}%, target {target:.0f}%); "
-            f"expected restart {when}, by itself")
+    sh = f" (a worker could run {share*100:.0f}% of the time)" if share is not None else ""
+    return (f"worker off: the week budget cannot pay a worker nonstop until the reset (one worker would end at {f:.0f}%, target {target:.0f}%){sh}; "
+            f"expected next start {when}, by itself")
 
-def apply(gv, now, target, prev_zero=False, floor=1, hyst=HYST):
-    """pure: the governor decision -> the same with 0 lanes and `budget_zero` when the week would run out, else unchanged (an old `budget_zero` key is dropped).
-    No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
+def apply(gv, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE):
+    """pure: the governor decision -> the same with 0 lanes and `budget_zero` while the worker is off, else unchanged (an old `budget_zero` key is dropped).
+    share >= 1: the normal rule. Worker off (prev_zero) and share >= on: start. Worker on and share < off: no new starts. In between: keep what it was.
+    No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
     try:
         if not isinstance(gv, dict): return gv
         out = {k: v for k, v in gv.items() if k != "budget_zero"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
         f = forecast_at(gv, now, floor)
         if f is None: return out
-        if not (f > target + (0.0 if prev_zero else hyst)): return out
-        until, enough = restart(gv, now, target, floor)
-        text = text_of(f, target, until, enough)
-        z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now}
+        share, spare, h = share_of(gv, now, target, floor)
+        if spare > 0 and share >= 1.0: return out
+        if spare > 0 and (share >= on if prev_zero else share >= off):
+            sh = stop_in(gv, now, target, floor, off)
+            if sh is not None and share < 1.0:
+                import israel_time
+                out["why"] = f"worker on (share {share:.2f}): no new starts after about {israel_time.fmt(now + sh * 3600)[5:]}; {out.get('why', '')}"
+            return out
+        until, enough = restart(gv, now, target, floor, on)
+        text = text_of(f, target, until, enough, share if enough else None)
+        z = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share}
         return {**out, "lanes": 0, "budget_zero": z, "rule": "budget zero", "why": f"budget zero: {text}; {gv.get('why', '')}"}
     except Exception: return gv
 
