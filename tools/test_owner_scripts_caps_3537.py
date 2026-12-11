@@ -38,7 +38,7 @@ r = fresh()
 for n in ALL: run(n, r)
 c, f = (r / "CLAUDE.md").read_text(encoding="utf-8"), (r / "FLOW.md").read_text(encoding="utf-8")
 for w in ("#3295", "#3290", "Talk rule (owner 9 Dec 2026)", "Opus approver"): assert w in c, w
-for w in ("## When to wake an agent", "NEEDS OWNER:", "No `FYI:` lines", "3-hour digest (#2885)", "`hc run --no-notify`"): assert w in f, w
+for w in ("## When to wake an agent", "NEEDS OWNER:", "No `FYI:` lines", "3-hour digest (#2885)", "`hc run --no-notify`", "re-sends Dot text", "failed refresh wakes"): assert w in f, w
 for n in ("ORCHESTRATOR.md", "docs/roles/EXECUTOR.md", "docs/roles/INSPECTOR_HANDOFF.template.md"): assert "Talk rule (owner 9 Dec 2026)" in (r / n).read_text(encoding="utf-8"), n
 # --check changes nothing
 r = fresh(); before = {n: (r / n).read_bytes() for n in FILES}

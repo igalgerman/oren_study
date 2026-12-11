@@ -10,13 +10,13 @@ import argparse, os, shutil, sys, time
 from pathlib import Path
 
 WAKE_SECTION = """## When to wake an agent (#2885, owner 8 Dec 2026)
-Wake an agent only if it must act or answer now: something only the owner can do -> the inspector (`NEEDS OWNER:` / `NEEDS YOU:`, even if worded as news); an answer -> the one who asked; an order -> the receiver; an alarm -> its one owner, once. News, progress and repeated reminders or copies of alarms: no wake (read `startup.py state`, or the 3-hour digest). Dot requests stay pushed; the first usage alarm of the day stays. Workers and remote launches send no exit note (`hc run --no-notify`).
+Wake an agent only if it must act or answer now: something only the owner can do -> the inspector (`NEEDS OWNER:` / `NEEDS YOU:`, even if worded as news); an answer -> the one who asked; an order -> the receiver; an alarm -> its one owner, once. News, progress and repeated reminders or copies of alarms: no wake (read `startup.py state`, or the 3-hour digest). Dot requests stay pushed; the first usage alarm of the day stays. Restart notes: no wake, but a failed refresh wakes. Workers and remote launches send no exit note (`hc run --no-notify`).
 
 """
 FLOW_ANCHOR = "## The runner does the rest\n"
 FLOW_OLD1 = "- Executor and orchestrator send the inspector at most 3 lines, each starting `NEEDS OWNER:` / `NEEDS YOU:` / `FYI:`, plus the path of the full report file (never the report itself)."
 FLOW_NEW1 = ("- Executor and orchestrator wake the inspector only with a `NEEDS OWNER:` / `NEEDS YOU:` line or an answer to what it asked, plus the path of the full report file (never the report itself). "
-             "No `FYI:` lines or progress news (#2885).")
+             "No `FYI:` lines or progress news (#2885); the orchestrator never re-sends Dot text the bridge delivered.")
 FLOW_OLD2 = "FACTORY NO, ROY REQUEST UNANSWERED, DOT NO ACK, refused posts,"
 FLOW_NEW2 = "FACTORY NO, refused posts,"
 FLOW_OLD3 = "any NEEDS OWNER line.\n"
@@ -39,6 +39,8 @@ FLOW_TRIMS = ((" State: `upkeep_*` keys in `nightly.state.json`. Test: `tools/ru
               (" (a repeated ask is `REPEAT`, keeps its first date and is listed first)", " (a repeated ask is `REPEAT`)"),
               ("Reading the card, regression layers, revert rules: [flow-health]", "Details: [flow-health]"),
               (" (the owner only sees `ready-for-human` / `needs-triage`)", ""),
+              (" Test: `tools/runner/test_backlog_upkeep.py`.", ""),
+              (" (a fix once passed its tests but never fired live, #558)", ""),
               (" (an ADD TASK that names the owner, a priority, an approval or a decision is filed AND still reaches the inspector, guard in `dot_exec.py`)", " (one that names the owner, a priority, an approval or a decision is filed AND reaches the inspector)"))
 TRIM_OLDS = {o for o, _ in FLOW_TRIMS}
 # (file, old, new[, other text that says it is already done])
