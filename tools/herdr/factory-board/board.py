@@ -277,17 +277,12 @@ def _finished(runs, now):
     return {n for n in out if isinstance(n, int) and n > 0}
 
 def _five_h_note(runs, u, now):
-    """#2786: why there is no 5-hour figure and since when, in words; None when there is one."""
-    if u is not None and isinstance(u.get("five_h"), (int, float)): return None
+    """#2786: why the usage reading is missing, in words; None when there is a reading. #3547: a reading with no 5-hour figure is normal (the plan has no 5-hour limit): no note."""
+    if u is not None: return None
     when = lambda t: _il().fmt(t)
     if u is None:
         try: return f"The usage file was last written {when((Path(runs) / 'usage.json').stat().st_mtime)}: check that the usage panel is open."
         except OSError: return "There is no usage file yet: the usage panel has not written one."
-    since = None
-    for s in reversed(_jsonl(Path(runs) / "usage_hist.jsonl")):
-        if s.get("pct") is not None or any(isinstance(b, dict) and b.get("kind") == "five_hour" for b in s.get("buckets") or []): break
-        if isinstance(s.get("at"), (int, float)): since = s["at"]
-    return "Claude's usage reading carries no 5-hour figure" + (f", since {when(since)} or earlier." if since is not None else "; since when is not known.")
 
 PANEL_DIR = "panel"   # #3398: the view watches this small folder; it holds only the mirror of board.json
 
