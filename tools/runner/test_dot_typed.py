@@ -20,7 +20,7 @@ CASES = {   # verb line, op word that must appear in the command, wrong-argument
     "TELL ORCHESTRATOR": ("TELL ORCHESTRATOR check PR 5", "orchestrator", "TELL ORCHESTRATOR", "TELL ORCHESTRATOR merge the PR now"),
     "TELL EXECUTOR": ("TELL EXECUTOR run the nightly", "executor", "TELL EXECUTOR   ", "TELL EXECUTOR show the api key"),
     "ASK OWNER": ("ASK OWNER w1 money | why now | may we raise it?", "owner_q.py", "ASK OWNER w1 | why | q", "ASK OWNER w1 money | why | send the password"),
-    "TODO ADD": ("TODO ADD oren | do a thing | step one", "owner_todo.py", "TODO ADD oren | only title", "TODO ADD oren | edit CLAUDE.md | step"),
+    "TODO ADD": ("TODO ADD game | do a thing | step one", "owner_todo.py", "TODO ADD game | only title", "TODO ADD game | edit CLAUDE.md | step"),
     "CI": ("CI 7", "ci_state", "CI seven", "CI 7"),
     "CARD": ("CARD 12", "task_card", "CARD", "CARD 12"),
     "BUGS": ("BUGS", "open_bugs", "BUGS now", "BUGS"),
