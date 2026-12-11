@@ -47,7 +47,7 @@ A question that describes how the kid plays stays in the private play-review fol
 | #1024 | Does the living sticker album give one original sticker at the end of a day as intended? | waiting | 2026-12-04 |
 | #1004 | Does the kingdom screen show one clear choice at a time as intended? | waiting | 2026-12-05 |
 | #1005 | Does the parent button stay off the child's home screen as intended? | waiting | 2026-12-05 |
-| #1018 | Does the big carry-on button on home lead back to where he stopped as intended? | waiting | 2026-12-05 |
+| #1018 | Does the big carry-on button on home lead back to where play stopped as intended? | waiting | 2026-12-05 |
 | #1019 | Does the friend's daily question with two choices work as intended? | waiting | 2026-12-05 |
 | #678 | Do the two next missions with big spoken pictures work as intended? | waiting | 2026-12-05 |
 | #1077 | Is choosing an activity clearer from the home start as intended? | waiting | 2026-12-05 |
