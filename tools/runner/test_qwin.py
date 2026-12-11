@@ -302,6 +302,7 @@ print("ok qwin #803 inspector chat channel")
 
 # ---------- #872: console mirror (fake HTTP) ----------
 import console_mirror as CM
+import card_push; card_push.tick = lambda *a, **k: []             # #3425: card_push (10-min notice) has its own test; this section checks the mirror's own calls
 REAL_ANSWER = QW.answer                                           # #971: the mirror section replaces QW.answer by a fake
 os.environ["PRIVATE_NAMES"] = "Zorvak"; os.environ["PRIVATE_NAMES_FILE"] = str(tmp / "none.txt")   # #971: the push is scrubbed and refused without a names list
 CM.STATE = tmp / "console_mirror.json"; CM.log = lambda m: None
