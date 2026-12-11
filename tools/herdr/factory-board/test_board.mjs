@@ -37,6 +37,14 @@ const L = (b = full, ag = agentsLive, ui) => layout(b, now, ag, ui)
   assert.ok(txt.includes('owner-task-9001 #9001') && !txt.includes('owner-task-9002') && txt.includes('Calm the board'), 'lane rows and the owner worker row are both there')
   assert.ok(txt.includes('0.8 % of the week (today)'), 'usage sums are shown')
 }
+{ // #3504: an owner worker that finished (PR merged, owner step left) or reported is never drawn as 'running'
+  const rowsOf = st => JSON.stringify(L({ ...full, owner_workers: { rows: [{ name: 'owner-task-9003', issue: 9003, state: st, pr: null }], warn: '', usage_line: '' } }))
+  const wo = rowsOf('waiting-owner'), rp = rowsOf('reported')
+  const pillOf = j => (j.match(/owner-task-9003 #9003","pill":(\{[^}]*\})/) || [])[1]
+  assert.ok(pillOf(wo) && pillOf(wo).includes('waiting for you') && !pillOf(wo).includes('"running"'), 'waiting-owner: ' + pillOf(wo))
+  assert.ok(pillOf(rp) && pillOf(rp).includes('done') && !pillOf(rp).includes('"running"'), 'reported: ' + pillOf(rp))
+  assert.ok(pillOf(rowsOf('running')).includes('"running"'), 'a running owner worker still says running')
+}
 const fold = (l, id) => l.folds.find(f => f.id === id)
 const sum = f => f.summary.map(x => x.text).join('')
 const flat = x => JSON.stringify(x)

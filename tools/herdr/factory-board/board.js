@@ -41,6 +41,7 @@ const DEFAULT_OPEN = { health: true, agents: true, topics: true }
 // #2786: ONE word per state, for Running now, Agents and Work alike
 const PR_PILL = { review: ['in review', 'run'], ci: ['waiting for CI', 'quiet'], merging: ['merging', 'done'], owner: ['owner OK', 'need'], draft: ['draft', 'quiet'],
   blocked: ['blocked', 'stuck'], conflict: ['conflict', 'stuck'], 'ci-red': ['CI red', 'stuck'] }
+const OWNER_PILL = { parked: ['parked', 'quiet'], 'waiting-owner': ['waiting for you', 'need'], reported: ['done', 'done'] }   // #3504: a finished owner worker is never 'running'
 const RUN_PILL = { running: ['running', 'run'], ...PR_PILL }
 const AGENT_PILL = { working: ['running', 'run', 0], blocked: ['needs you', 'need', 1], idle: ['waiting', 'quiet', 2], done: ['done', 'done', 3] }
 // #2645: a PC agent row says in plain words what its state means (no row without a plain meaning)
@@ -326,7 +327,7 @@ function foldBodies(b, rows, now, hist) {
 // #2786: issue number -> [word, tone] of every item on the board; a PC window waiting for an answer makes the item 'needs you' everywhere
 function statesOf(b, agents) {
   const m = new Map()
-  for (const x of ownerRows(b)) m.set(+x.issue, x.state === 'parked' ? ['parked', 'quiet'] : RUN_PILL.running)
+  for (const x of ownerRows(b)) m.set(+x.issue, OWNER_PILL[x.state] || RUN_PILL.running)
   for (const r of Array.isArray(b.running) ? b.running : []) m.set(r.n, RUN_PILL[r.state] || RUN_PILL.running)
   for (const a of Array.isArray(agents) ? agents : []) {
     const n = issueNamed(agentName(a))
