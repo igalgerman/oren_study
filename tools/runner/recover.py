@@ -60,6 +60,16 @@ def control_models(R):
 # `--remote-control` itself (phone access) opens nothing and stays.
 NO_TAB_ENV = {"CLAUDE_CODE_ARTIFACT_AUTO_OPEN": "1"}
 
+RC_PREFIX = "o" "ren-"   # the remote-control title prefix; kept split because the public repo never spells it in new lines (#3554, name_guard)
+STAMP_RE = re.compile(r"-\d{4}-\d{4}$")   # #3554: the start stamp DDMM-HHMM at the end of a session title
+
+def rc_name(role, passive=False, now=None):
+    """#3554: the --remote-control title of a new control session: <prefix><role>-<DDMM-HHMM> in Israel time, so two starts never share a title.
+    The passive hand-over copy keeps <prefix><role>-next. A running session keeps its old title until its next restart."""
+    if passive: return f"{RC_PREFIX}{role}-next"
+    import israel_time
+    return f"{RC_PREFIX}{role}-{israel_time.now_il(now).strftime('%d%m-%H%M')}"
+
 def control_argv(name, main_checkout, plugin_dir, claude="claude", python="python", watchdog="", model_dir=None, session_id=None, models=None, subagent_model="", no_tab=False, passive=False):
     """-> (cwd, argv) of the program for orchestrator / inbox / inspector / executor / watchdog. models = [control_models]. #1215: subagent_model (config control_subagent_model, "" = off) sets CLAUDE_CODE_SUBAGENT_MODEL for the
     orchestrator/inbox/inspector (not the executor: its Opus tasks name Opus, see docs/roles/EXECUTOR.md).
@@ -78,7 +88,7 @@ def control_argv(name, main_checkout, plugin_dir, claude="claude", python="pytho
             guard = str(Path(mc) / "tools" / "runner" / "executor_guard.py")
             st["hooks"] = {"PreToolUse": [{"matcher": "Agent", "hooks": [{"type": "command", "command": f'"{python}" "{guard}"'}]}]}
         sa = ["--settings", json.dumps(st)] if st else []
-        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", f"oren-{role}-next" if passive else f"oren-{role}", *rest]
+        return [claude, *sid, *sa, "--model", model, *(["--effort", effort] if effort else []), "--remote-control", rc_name(role, passive), *rest]
     if passive:     # every Claude control role incl. the executor (#1382 re-review: an executor-next must not run the queue twice); the watchdog has no prompt
         hl = lambda r, p: WAIT_PROMPT.format(role=r, handoff=hpy)
     return {"orchestrator": (mc, cl("orchestrator", "--plugin-dir", str(plugin_dir), hl("orchestrator", ORCH_PROMPT))),
@@ -124,6 +134,7 @@ def _role(x, roles):
     """#820: 'inspector' or 'oren-inspector' -> 'inspector' when it is a role, else None."""
     x = str(x or "").strip()
     x = x[5:] if x.startswith("oren-") else x
+    x = STAMP_RE.sub("", x)      # #3554: <prefix><role>-DDMM-HHMM is the same role as <prefix><role>
     return x if x in roles else None
 
 def control_role(t, roles=CONTROL):

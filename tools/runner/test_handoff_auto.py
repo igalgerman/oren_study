@@ -218,7 +218,7 @@ with tempfile.TemporaryDirectory() as t:
     # ---- --session-id in the argv, control_sessions.json written
     for r in RC.CONTROL:
         cw, argv = RC.control_argv(r, "/mc", "/pd", session_id="uuid-1")
-        assert argv[argv.index("--session-id") + 1] == "uuid-1" and "oren-" + r in argv and argv[-1].startswith(RC.HANDOFF_LINE.split("{")[0])
+        assert argv[argv.index("--session-id") + 1] == "uuid-1" and RC.RC_PREFIX + r in argv[argv.index("--remote-control") + 1] and argv[-1].startswith(RC.HANDOFF_LINE.split("{")[0])
     assert "--session-id" not in RC.control_argv("inbox", "/mc", "/pd")[1]
     RC.record_session(runs, "inbox", "uuid-1", "/mc", now=5)
     assert json.loads((runs / "control_sessions.json").read_text())["inbox"] == {"session": "uuid-1", "cwd": "/mc", "started": 5, "history": ["uuid-1"]}
@@ -299,6 +299,12 @@ with tempfile.TemporaryDirectory() as t:
     os.utime(ip, (NOW - 7200, NOW - 7200))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) == ip
     assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
+    # #3554: the stamped title <role>-DDMM-HHMM finds the same role as the old title
+    hand2n = t / "hand2n"; ipn = H.transcript_path(hand2n, "/w/inbox", "ibn")
+    write(ipn, [json.dumps({"type": "custom-title", "customTitle": "pfx-inbox-1112-0930"}), user("a new idea", NOW - 7200), asst(5)])
+    os.utime(ipn, (NOW - 7200, NOW - 7200))
+    assert H.find_transcript("inbox", {}, hand2n, "/w/inbox", NOW, known, UE.classify) == ipn, "new stamped title"
+    assert H.find_transcript("inspector", {}, hand2n, "/w/inbox", NOW, known, UE.classify) is None
     os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
     # #1812: a hand-started control session found by find_transcript is recorded (record_session) so the usage table attributes its tokens; a recorded one is not re-recorded
