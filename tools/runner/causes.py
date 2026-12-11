@@ -7,7 +7,7 @@ _AFTER = {"review_fix": "review_fix", "fix_done": "review_fix", "resolve": "revi
 def start_cause(count, events, upgrade):
     """Pure: first | review_fix | limit_park | blocked | retry | already_merged | restart. count = model starts so far, events = this issue's
     earlier stats events (oldest first, the new start not yet in), upgrade = the rung-upgrade reason or None."""
-    if upgrade == "blocked restart": return "blocked"
+    if (upgrade or "").startswith("blocked restart"): return "blocked"
     last = [e.get("event") for e in events if e.get("event") not in ("start", "worker_done", "ended")]
     if not (count or 0) and not events: return "first"
     return _AFTER.get(last[-1], "restart") if last else ("first" if not (count or 0) else "restart")
@@ -88,3 +88,15 @@ def line(events, since=0):
     pct = f", recorded {round(100 * sum(1 for c in fx if c != 'none') / len(fx))}%" if fx else ""
     tt = top_tags(ev, since)
     return f"CAUSES: starts {len(st)} ({_top(st) or 'none'}); fix events {len(fx)} ({_top(fx) or 'none'}){pct}" + (f"; top send-back reasons: {tt}" if tt else "") + "; " + spec_miss_share(events)
+
+MODEL_FAIL = ("no result line", "no verdict line", "worker silent", "still red after", "reviewer still red", "but no open pr", "no open pr for")
+
+def block_kind(why):
+    """Pure (#3348): why a run ended blocked: 'model' (no RESULT/VERDICT line, silent run, still RED after the fix rounds, DONE with no PR:
+    the next start climbs one rung) | 'wait' (lane, CI, lock, merge-OK/owner wait, runner or infra error: the next start keeps the rung)."""
+    w = (why or "").lower()
+    return "model" if any(m in w for m in MODEL_FAIL) else "wait"
+
+def restart_rung(marker):
+    """Pure (#3348): the rung.blocked file text -> 'model' | 'wait'. An old file ('1') or anything unknown counts as model (as before)."""
+    return "wait" if (marker or "").strip() == "wait" else "model"

@@ -165,6 +165,11 @@ def apply_shift(shift, model, effort, lane):
     if shift != 1 or lane != "core": return model, effort
     return next_rung(model, effort)
 
+def read_block_kind(n):
+    """#3348: 'model' | 'wait' | None (the last run of n did not end blocked)."""
+    try: return causes.restart_rung((RUNS / str(n) / "rung.blocked").read_text())
+    except OSError: return None
+
 def read_rung(n):
     """#716: the last (model, effort) a run of issue n used, when that run ended blocked (rung + rung.blocked files); else None."""
     try:
@@ -4633,7 +4638,7 @@ def block(n, why, log):
     gh007 = gitid.alarm(why + "\n" + tail, RUNS, tell_orchestrator, n=n)   # #889: a rejected push for e-mail privacy is named, not 'push failed'
     if gh007: why = gh007
     set_labels(n, add=stuck_labels(), remove=["in-progress"])
-    try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True); (RUNS / str(n) / "rung.blocked").write_text("1")   # #716: the next start goes one rung up
+    try: (RUNS / str(n)).mkdir(parents=True, exist_ok=True); (RUNS / str(n) / "rung.blocked").write_text(causes.block_kind(why))   # #716: model failure: the next start goes one rung up; #3348: a wait keeps the rung
     except OSError: pass
     gh("issue", "comment", str(n), "--body", redact(f"Runner blocked: {why}\n\nLast log lines:\n```\n{tail[-2500:]}\n```"))
     tell_orchestrator(f"STUCK #{n}: {why[:300]} — decide: unblock, split, or ask the owner")
@@ -5260,20 +5265,22 @@ def process_locked(issue, where="local"):
     wt = Path(CFG["worktree_prefix"] + str(n))
     wm = floors("worker", model_of(issue["labels"]))[0]
     eff = effort_of(issue["labels"]); reff0 = eff
-    upgrade = None
+    upgrade = None; kept = None
     if read_rung(n):                                                            # #716: a blocked restart starts one rung above its last run
-        wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart"
+        bk = read_block_kind(n)                                                 # #3348: only after a model failure; a wait/infra block keeps the rung
+        if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
+        else: wm, eff = next_rung(*read_rung(n)); upgrade = "blocked restart (model failure)"
         try: (RUNS / str(n) / "rung.blocked").unlink()
         except OSError: pass
     shift = 0
-    if not upgrade:                                                             # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
+    if not upgrade and not kept:                                                # #719: an upgraded task keeps its rung; else budget shift +1 (behind pace) raises a core worker
         shift = governor_now().get("shift", 0)
         m2, e2 = apply_shift(shift, wm, eff, lane)
         m2, e2 = floors("worker", m2, e2, issue["labels"])
         if (m2, e2) != (wm, eff): wm, eff, upgrade = m2, e2, "budget shift +1"
         else: shift = 0
     write_rung(n, wm, eff)
-    rstart = with_effort(remote.start, eff, wm if upgrade else None)           # #713
+    rstart = with_effort(remote.start, eff, wm if upgrade or kept else None)           # #713
     rm, reff = floors("reviewer", None, reff0, issue["labels"])                   # #714: reviewer opus, medium (high for model:opus / effort:high)
     rstart_test = with_effort(remote.start, floors("tester", "sonnet")[1])      # #714: tester medium
     resolver = lambda k: floors("resolver", "opus" if k >= 2 else "sonnet")     # #714: sonnet medium; opus medium on the 2nd failure of the same conflict
@@ -5281,7 +5288,7 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": "wait" if kept else "model"} if upgrade or kept else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)
