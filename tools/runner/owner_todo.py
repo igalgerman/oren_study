@@ -212,18 +212,24 @@ def fetch(c, state="open"):
     return d.get("todos", []) if code == 200 else None
 
 def push(c, it):
+    if it.get("why"):
+        import owner_why as OW; it = dict(it, why=OW.scrubbed(it["why"]))     # #3399: scrubbed like every payload to the console
     return CM.http("POST", _u(c, "/api/console/todo"), c["push_key"], it)[0] == 200
 
 def close(c, it, by, status="done"):
     return CM.http("POST", _u(c, "/api/console/todo-done"), c["push_key"], {"key": it["key"], "status": status, "done_by": by})[0] == 200
 
 # ---------- add / seed ----------
-def build(project, repo, issue, title, steps, check="", kind="step", slug=None):
+def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you=""):
     steps = [s.strip() for s in (steps if isinstance(steps, list) else str(steps or "").split("|")) if s.strip()]
     if len(steps) > 3: raise ValueError("at most 3 short steps")
     if kind not in KINDS: raise ValueError(f"kind must be one of {KINDS}")
-    return {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
-            "title_he": title, "steps_he": steps, "check": check or ""}
+    it = {"key": make_key(project, repo, slug or title_slug(title)), "project": project, "repo": repo, "issue": issue, "kind": kind,
+          "title_he": title, "steps_he": steps, "check": check or ""}
+    import owner_why as OW                                  # #3399: the same why / why-you fields as a question card; an item without them says 'אין סיבה רשומה' on the console
+    w = {k: OW.plain(v) for k, v in (("why", why), ("why_you", why_you)) if OW.plain(v)}
+    if w: it["why"] = w
+    return it
 
 def add(c, it, ctx, record_done=False, skip_if="", have=None):
     """Run the check once: already done -> not added (record_done: added as done, for the seed). -> 'added' | 'done' | 'exists' | 'failed'.
@@ -268,9 +274,10 @@ def daily_text(items, now):
     for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
     return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
 
-def weekly_text(items, notices):
-    """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items."""
+def weekly_text(items, notices, unseen=""):
+    """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items + (#3390) ONE idle line "N changes still unseen in play" (`unseen`, from tools/seen_in_play.py)."""
     lines = ["📋 סיכום שבועי"]
+    if unseen: lines += [unseen]
     if notices: lines += ["החלטות שהסוכנים קיבלו לפי כלל (לשנות: ענה 'לשנות <מספר>'):"] + [f"{n}. {x.get('text_he', '')}" for n, x in enumerate(notices, 1)]
     keep = [i for i in items if i.get("status") == "open" and i.get("kind") in KEEP_KINDS]
     if keep: lines += ["פתוח אצלך:"] + [f"• [{i['project']}] {i['title_he']}" for i in keep]
@@ -372,7 +379,7 @@ def push_dot(items, st, post):
             if post(it): done.append(it["key"])
         except Exception as e: log(f"dot push failed: {type(e).__name__}")
 
-def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None):
+def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=None):
     """One pass: run every open item's check (a passing one closes with ONE '✓ title' line), answer 'עשיתי' taps, ping on new items,
     the daily reminder, the Sunday 20:00 (Israel) weekly round,
     new items to the dot (#2968; only with the real sender or an explicit `dot`). -> True when something failed. Never raises."""
@@ -432,7 +439,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None):
             if notices is None:
                 code, d = CM.http("GET", _u(c, "/api/console/notices"), c.get("read_key") or "")
                 notices = [n for n in d.get("notices", []) if n.get("at", 0) / 1000 > now - 7 * DAY] if code == 200 else []
-            t = weekly_text(items, notices)
+            if unseen is None:   # #3390: lines of docs/agents/seen-in-play.md waiting more than 7 days with no real play (the weekly gate above = once a week)
+                try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
+                except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
+            t = weekly_text(items, notices, unseen)
             if t: send(t)
             st["weekly"] = week
         _save(st)
@@ -447,6 +457,7 @@ def main(argv=None):
     a = sub.add_parser("add")
     for f in ("project", "repo", "title"): a.add_argument("--" + f, required=(f != "repo"))
     a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
+    a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     args = ap.parse_args(argv)
@@ -461,7 +472,7 @@ def main(argv=None):
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
-    it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind)
+    it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you)
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 
 if __name__ == "__main__":

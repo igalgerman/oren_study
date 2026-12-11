@@ -79,12 +79,12 @@ b3, o3, H3 = mk(); assert b3.approvals.expect("q-plain1", "A") and not o3.posted
 # ---- dot_request.py: console card (owner_q.post, one window per ref) + the queued Slack op; test request shows as card ----
 import dot_request as DR
 cardsq, ops = [], []
-assert DR.request("q-dr001", "A", "Merge PR 7? Recommended: yes.", "pr-7-aa", post=lambda w, t: cardsq.append((w, t)), queue=ops.append) == "ok"
+assert DR.request("q-dr001", "A", "Merge PR 7? Recommended: yes.", "pr-7-aa", post=lambda w, t, **k: cardsq.append((w, t)), queue=ops.append) == "ok"
 assert cardsq == [("dot-pr-7-aa", "Merge PR 7? Recommended: yes.")] and ops == [{"op": "approval_expect", "key": "q-dr001", "cls": "A", "text": "Merge PR 7? Recommended: yes.", "ref": "pr-7-aa"}]
 assert DR.request("bad", "A", "x", post=lambda *a: 1 / 0, queue=lambda i: 1 / 0) == "refused" and DR.request("q-dr002", "C", "x") == "refused" and DR.request("q-dr003", "A", " ") == "refused"
 # #1968: scan BEFORE the card (nothing reaches GitHub, nothing queued, log has the kind only); one card per ref; a moved head = a new card
 DUMMY = "Dummykid"; logs = []; cq2, ops2, seen = [], [], {}
-kw = dict(post=lambda w, t: cq2.append((w, t)), queue=ops2.append, seen=seen, names=[DUMMY], log=logs.append)
+kw = dict(post=lambda w, t, **k: cq2.append((w, t)), queue=ops2.append, seen=seen, names=[DUMMY], log=logs.append)
 assert DR.request("q-dr010", "A", f"Merge PR 8? {DUMMY} asked. Recommended: yes.", "pr-8-aa", **kw) == "blocked" and not cq2 and not ops2 and not seen
 assert DR.request("q-dr011", "A", "Merge PR 8? token: abcdef123456 here", "pr-8-aa", **kw) == "blocked" and not cq2 and not ops2
 assert len(logs) == 2 and "name" in logs[0] and "secret" in logs[1] and not any(DUMMY in l or "abcdef123456" in l for l in logs), logs
@@ -94,7 +94,7 @@ assert DR.request("q-dr014", "A", "Merge PR 8? Recommended: yes.", "pr-8-bb", **
 # #1968 review: the real _names() path (names=None) sees the KID_NAME secret (dummy JSON) and blocks
 os.environ["KID_NAME"] = json.dumps({"he": "דמיקיד", "he_nikud": "דָּמִיקִיד", "en": "Dummykid"}); os.environ["PRIVATE_NAMES_FILE"] = os.path.join(tempfile.mkdtemp(), "none.txt")
 cq3, ops3, logs3 = [], [], []
-assert DR.request("q-dr020", "A", "Merge PR 9? Dummykid wants it.", "pr-9-aa", post=lambda w, t: cq3.append(w), queue=ops3.append, seen={}, log=logs3.append) == "blocked" and not cq3 and not ops3 and logs3 == ["blocked key=q-dr020 kind=name"], logs3
+assert DR.request("q-dr020", "A", "Merge PR 9? Dummykid wants it.", "pr-9-aa", post=lambda w, t, **k: cq3.append(w), queue=ops3.append, seen={}, log=logs3.append) == "blocked" and not cq3 and not ops3 and logs3 == ["blocked key=q-dr020 kind=name"], logs3
 del os.environ["KID_NAME"]
 src = (HERE / "dot_request.py").read_text(encoding="utf-8"); assert "gate" not in src.split('"""')[2], "dot_request opens no gate"
 
@@ -154,7 +154,7 @@ br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect"
 cc = code_of(out); assert br.outbox({"by": "inspector", "op": "approval_close", "key": "q-op-001"}) == "queued"
 br.handle(line(cc, YES)); assert not counted(out), "approval_close revokes the code"
 import dot_request as DR2
-ops2 = []; assert DR2.request("q-dr101", "A", "Merge PR 123?", "pr-123-abc", post=lambda w, t: 1, queue=ops2.append, action=ACT) == "ok" and ops2[0]["action"] == ACT
+ops2 = []; assert DR2.request("q-dr101", "A", "Merge PR 123?", "pr-123-abc", post=lambda w, t, **k: 1, queue=ops2.append, action=ACT) == "ok" and ops2[0]["action"] == ACT
 # ---- #2197 the route for every plain card kind: merge_ok (Tier R PR head), keep_question (options), design_override; hard-stop kinds refused with one line ----
 import dot_request as DR3
 PR_ACT = "merge PR 2197 head abc1234"
@@ -218,8 +218,8 @@ rc = PA.dot_run(req2("q-pa-002", "resume_today"), st, "2000-01-01", now[0], br.a
 br, out, H = mkc(); st = pa_state(); assert br.approvals.expect("q-pa-003", "A", kind="parent_action", action="pause_today"); now[0] += 31 * 60
 rc = PA.dot_run(req2("q-pa-003", "pause_today"), st, "2000-01-01", now[0], br.approvals.s); assert rc["status"] == "expired" and st["set"]["lim"]["today"]["min"] == 30, rc
 # the console card + queued op carry the kind; a plain kind must be class A and a merge-OK needs its PR head
-ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "refused" and not ops3 and not cards3, "#3125 the dead merge_ok route is gone: refused like any unknown kind, no card"
-assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[0]["options"] == ["a", "b"]
+ops3 = []; cards3 = []; assert DR3.request("q-dr300", "A", "Merge PR 2197?", "pr-2197-abc1234", post=lambda w, t, **k: cards3.append(w), queue=ops3.append, action=PR_ACT, kind="merge_ok", seen={}) == "refused" and not ops3 and not cards3, "#3125 the dead merge_ok route is gone: refused like any unknown kind, no card"
+assert DR3.request("q-dr301", "A", "Which button?", "r301", post=lambda w, t, **k: 1, queue=ops3.append, kind="keep_question", options=["a", "b"]) == "ok" and ops3[0]["options"] == ["a", "b"]
 assert DR3.request("q-dr302", "B", "x", kind="merge_ok") == "refused" and DR3.request("q-dr303", "A", "x", kind="nonsense") == "refused", "plain kind is class A; unknown kind refused"
 br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-op-kind", "cls": "A", "kind": "keep_question", "options": ["yes please", "no thanks"], "text": "t"}) == "queued"
 assert code_for(out, "answer q-op-kind option 1: yes please") and code_for(out, "answer q-op-kind option 2: no thanks"), "the inspector's op carries kind and options"

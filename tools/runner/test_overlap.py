@@ -1,6 +1,6 @@
 # Tests for the control-session overlap hand-over (#1382): hand-over order, exactly one copy holds the role name, close alarm, owner chat, off switch.
 # python tools/runner/test_overlap.py
-import os, sys, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import os, re, sys, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import overlap as O, recover as RC
 
@@ -115,7 +115,7 @@ O.tick({**d, "cfg": {"handoff_overlap": False}, "now": NOW + 30}); assert calls 
 for role in ("orchestrator", "inbox", "inspector", "executor"):
     _, act = RC.control_argv(role, "/mc", "/pd")
     _, pas = RC.control_argv(role, "/mc", "/pd", passive=True)
-    assert f"oren-{role}" in act and act[act.index("--remote-control") + 1] == f"oren-{role}"
+    assert re.fullmatch(re.escape(RC.RC_PREFIX) + role + r"-\d{4}-\d{4}", act[act.index("--remote-control") + 1]), "#3554: stamped title"
     assert pas[pas.index("--remote-control") + 1] == f"oren-{role}-next", "passive copy never takes the role's remote-control name"
     assert pas[-1] != act[-1] and "NOTHING" in pas[-1] and "continue as the" not in pas[-1], "passive copy gets a waiting prompt, not the act prompt"
     assert RC.act_prompt(role, "/mc") == act[-1], "promotion sends the real start prompt"

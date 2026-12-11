@@ -1,4 +1,4 @@
-"""#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] --title T --body B [--head BRANCH] [--dry-run]`
+"""#956: the one filing helper. `python3 tools/file.py issue|pr|question [--project NAME] [--path PATH ...] --title T --body B [--head BRANCH] [--dry-run]` (question: --why "..." --keep <KEEP kind> is required, #3399)
 Repo comes from projects.toml; files under a project's tree map to it (--path), else the default (INFRA). Issues get a duplicate check first."""
 import argparse, json, os, subprocess, sys
 from pathlib import Path
@@ -99,7 +99,14 @@ def main(argv=None):
     a.add_argument("--title", required=True); a.add_argument("--body", default=""); a.add_argument("--label", action="append", default=[])
     a.add_argument("--head"); a.add_argument("--dry-run", action="store_true")
     a.add_argument("--round", help="question only (#1079): voice|story|screen|weekly-report, a judgment item for the owner round"); a.add_argument("--min", type=int, help="with --round: minutes it takes")
+    a.add_argument("--why", default="", help="question only (#3399): one or two sentences: why he is asked")
+    a.add_argument("--keep", default="", help="question only (#3399): money|secret|privacy|delete|account-click|merge-system|judgment; none = refused")
     o = a.parse_args(argv)
+    if o.kind == "question":                              # #3399: the Owner load rule in code: no KEEP kind = no owner question
+        import owner_why
+        if owner_why.check(o.keep): print(owner_why.REFUSAL, file=sys.stderr); return 2
+        o.body = (o.body + "\n\n" + "\n".join(owner_why.lines_he({"why": owner_why.plain(o.why), "why_you": owner_why.KEEP[o.keep]}))).strip()
+    elif o.why or o.keep: print("--why / --keep are only for `question`", file=sys.stderr); return 2
     if o.round or o.min is not None:
         if o.kind != "question" or not o.round: print("--round KIND [--min N] is only for `question`", file=sys.stderr); return 2
         import owner_round

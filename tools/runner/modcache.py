@@ -17,7 +17,10 @@ def qs_of(qs):
     """#1233: the open owner questions (owner_q.open_list items) -> all of them (#3277: no cap) as {text, en, window, url}; None stays None (unknown).
     en = the English original (the board shows it; text is the Hebrew question)."""
     if qs is None: return None
-    return [{"text": q.get("text") or "", "en": q.get("en") or "", "window": q.get("window") or "", "url": q.get("url") or "", **({"at": q["at"]} if q.get("at") else {})} for q in qs]   # #3397: `at` (when it was asked) gives the needs-you tile its oldest wait; the list is oldest first
+    import owner_why as OW                            # #3399: the card's why / why-you / keep / blocks go into board.json too (scrubbed; an old card has none: nothing invented)
+    return [{"text": q.get("text") or "", "en": q.get("en") or "", "window": q.get("window") or "", "url": q.get("url") or "",
+             **({"at": q["at"]} if q.get("at") else {}),   # #3397: `at` (when it was asked) gives the needs-you tile its oldest wait; the list is oldest first
+             **({"why": OW.scrubbed(q)} if OW.scrubbed(q) else {})} for q in qs]
 
 def write(path, now, owner_q, prs_waiting, qs=None):
     """owner_q None = unknown (shown as '?'). qs = the open questions (see qs_of) for the factory board, None = unknown."""
