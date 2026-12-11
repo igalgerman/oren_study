@@ -137,9 +137,9 @@ def windows():
 def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
 
 def _send_to(who, text):
-    """#1860: one hc send to a control session; a failed send raises (the caller retries it next tick)."""
+    """#1860: one message to a control session; a failed send raises (the caller retries it next tick)."""
     rc = R.hc("send", who, text, timeout=30)[0]
-    if rc != 0: raise OSError(f"hc send {who} failed ({rc})")
+    if rc != 0: raise OSError(f"send to {who} failed ({rc})")
 
 _alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
 
@@ -220,7 +220,7 @@ def check_windows(ts):
                 alarm("WAITING", f"{name}-{h[:6]}", f"{needs_you_line(name, q, tail)}{chr(10)}WATCHDOG: window {name} {what}. NEW OWNER QUESTION"
                      + (f" (posted: {url})" if url else " (in the 'Questions for the owner' issue)")
                      + f": he answers on the console card or in the chat with the inspector (#875: no PC page, no popup). "
-                     f"When it tells you OWNER ANSWERED, relay the answer (hc send {name} \"..\" or the menu option he picks). Its screen ends with:{chr(10)}{tail}")
+                     f"When it tells you OWNER ANSWERED, relay the answer (`python3 tools/runner/msg.py send {name} ANSWER \"..\"` or the menu option he picks). Its screen ends with:{chr(10)}{tail}")
             m = re.match(r"(?:issue|review)-(\d+)", name)       # fallback for a runner that did not park by itself
             if m and R.should_park(since, now, R.PARK_MINUTES + 3) and R.park_issue(int(m[1]), name, tail, since):
                 log(f"parked #{m[1]} ({name} waiting since {time.strftime('%H:%M', time.localtime(since))})")

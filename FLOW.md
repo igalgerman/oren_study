@@ -87,7 +87,7 @@ Details: `docs/agents/flow-ci.md`. Read it only when you work on a workflow or a
 ## One PR path (#953)
 Every code change is an issue the runner builds, reviews and merges. The executor is not a PR source (it does non-code work and files issues); its tasks come from the orchestrator, except non-code tasks (rule below).
 
-**Task and report rule** (owner-approved wake table #2885 row 2; the one place, other docs link here; #1096, #1513, #3343): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor as `TASK <id> [mode]: ...`, with no copy to the orchestrator. The executor answers whoever asked. Code, PRs and runner work still go through the orchestrator. `hc send` needs no Enter (`hc keys <name> enter` only for HANDOFF NOW).
+**Task and report rule** (owner-approved wake table #2885 row 2; the one place, other docs link here; #1096, #1513, #3343): the inspector sends non-code tasks (checks, reports, investigations) straight to the executor as `TASK <id> [mode]: ...`, with no copy to the orchestrator. The executor answers whoever asked. Code, PRs and runner work still go through the orchestrator. Send with `python3 tools/runner/msg.py send <to> <ASK|ANSWER|TASK|RESULT|ALARM> "<text>"` (#3345; no Enter needed; `hc keys <name> enter` only for HANDOFF NOW).
 
 Runner internals that only matter when you work on them (read `docs/agents/flow-runner.md` first): GitHub budget guard (#1104), conditional GitHub reads (#1102), GitHub budget watch (#1105), console topics table (#949). Rule that always holds: background readers slow down or stop on a low GitHub budget, writes are never slowed.
 
