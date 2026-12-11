@@ -262,8 +262,9 @@ function foldBodies(b, rows, now, hist) {
   const u = b.usage, five = u && isN(u.five_h) ? u.five_h : null, week = u && isN(u.week) ? u.week : null
   const meter = (label, pct, reset) => ({ kind: 'meter', label, pct, text: pct == null ? 'no data' : `${pct}%`, tone: pct == null ? 'unknown' : 'plain',
     reset: pct == null || !reset ? '' : `resets ${reset}`, resetTone: 'mute' })   // no reset time: no line (never a bare '?')
-  const uBody = [meter('Claude 5 hours', five, u && u.five_h_reset), meter('Week', week, u && u.week_reset)]
-  if (five == null && typeof b.five_h_note === 'string') uBody.splice(1, 0, { kind: 'line', text: b.five_h_note, tone: 'unknown' })   // #2786
+  const uBody = [meter('Week', week, u && u.week_reset)]
+  if (five != null || !u) uBody.unshift(meter('Claude 5 hours', five, u && u.five_h_reset))   // #3547: a reading without a 5-hour figure (the plan has none) shows no 5-hour row
+  if (!u && typeof b.five_h_note === 'string') uBody.splice(1, 0, { kind: 'line', text: b.five_h_note, tone: 'unknown' })   // #2786
   if (u && isN(u.read_age_min)) uBody.push({ kind: 'line', text: u.read_age_min > 30 ? `These numbers have not changed since ${u.read_at_local} (${u.read_age_min} min): check the usage panel if work is running.` : `Numbers last changed at ${u.read_at_local}, ${u.read_age_min} min ago.`, tone: u.read_age_min > 30 ? 'need' : 'mute' })
   else if (u) uBody.push({ kind: 'line', text: 'The time the numbers were read is not known.', tone: 'unknown' })
   if (b.plan && isN(b.plan.allowed)) {
@@ -272,7 +273,7 @@ function foldBodies(b, rows, now, hist) {
     uBody.push({ kind: 'line', text: `Lanes: ${K ? `${Math.max(0, K.new - ex)} new` : `${isN(b.plan.busy) ? b.plan.busy : 'unknown'} working`} of ${b.plan.allowed} allowed${ex > 0 ? ` + ${ex} express` : ''}${K ? `; apart: ${K.waiting} waiting, ${K.testing} testing, ${K.other} other` : ''}${b.plan.warn ? ' (differs: check why)' : ''}${b.plan.stop ? '. The governor has stopped new work (usage limit).' : rule ? `. Why: ${rule.trim()}.` : ''}${isN(b.plan.projected) ? ` Week projected at ${b.plan.projected}%.` : ''}`, tone: 'plain' })
   }
   if (b.owner_workers && b.owner_workers.usage_line) uBody.push({ kind: 'line', text: b.owner_workers.usage_line, tone: 'plain' })   // #2654 owner workers: daily and weekly sums
-  const usageSummary = [five == null ? unk('5 שעות: אין נתונים') : seg(`5 שעות ${five}%`), seg(', ', 'mute'), week == null ? unk('שבוע: אין נתונים') : seg(`שבוע ${week}%`)]
+  const usageSummary = [...(five == null && u ? [] : [five == null ? unk('5 שעות: אין נתונים') : seg(`5 שעות ${five}%`), seg(', ', 'mute')]), week == null ? unk('שבוע: אין נתונים') : seg(`שבוע ${week}%`)]
   // Today
   const T = b.today, pair = k => T && Array.isArray(T[k]) && isN(T[k][0]) && isN(T[k][1]) ? T[k] : null
   const stat = (label, k) => { const p = pair(k); return p ? { kind: 'stat', label, value: String(p[0]), trend: trend(p[0], p[1]), tone: 'plain' } : { kind: 'stat', label, value: 'no data', trend: '', tone: 'unknown' } }

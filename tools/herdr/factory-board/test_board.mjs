@@ -291,7 +291,10 @@ t('Usage fold: two meters with bar, bold %, reset text; summary; words when unkn
   assert.deepEqual(m.map(x => [x.label, x.pct, x.text, x.reset]), [['Claude 5 hours', 12, '12%', 'resets 16:05'], ['Week', 34, '34%', 'resets Mon 09:30']])
   const u = fold(L({ ...full, usage: null }), 'usage'); assert.equal(sum(u), '5 שעות: אין נתונים, שבוע: אין נתונים')
   assert.ok(u.body.filter(b => b.kind === 'meter').every(x => x.tone === 'unknown' && x.pct == null))
-  assert.equal(fold(L({ ...full, usage: { five_h: null, week: 5, five_h_reset: null, week_reset: null } }), 'usage').summary.map(x => x.text).join(''), '5 שעות: אין נתונים, שבוע 5%')
+  assert.equal(fold(L({ ...full, usage: { five_h: null, week: 5, five_h_reset: null, week_reset: null } }), 'usage').summary.map(x => x.text).join(''), 'שבוע 5%')
+  // #3547: a reading without a 5-hour figure: no 5-hour row, no note
+  const w = fold(L({ ...full, usage: { five_h: null, week: 5, five_h_reset: null, week_reset: null }, five_h_note: null }), 'usage')
+  assert.deepEqual(w.body.filter(b => b.kind === 'meter').map(x => x.label), ['Week']); assert.ok(!flat(w.body).includes('5-hour') && !flat(w.body).includes('5 hours'))
 })
 t('Today fold: merged up / down / same, four rows with trend words, ? for unknown', () => {
   const f = fold(L(), 'today'); assert.equal(sum(f), '9 מוזגו, עלייה מ-7')
@@ -810,7 +813,6 @@ t('2786: PR counts use GitHub total, show the age of the data, and say the refre
 })
 t('2786: the 5h bar has a value, or the reason and since when', () => {
   const note = "Claude's usage reading carries no 5-hour figure, since 2027-01-01 09:00 or earlier."
-  assert.ok(flat(fold(L({ ...full, usage: { five_h: null, week: 3 }, five_h_note: note }), 'usage').body).includes('since 2027-01-01 09:00'))
   assert.ok(flat(fold(L({ ...full, usage: null, five_h_note: 'There is no usage file yet.' }), 'usage').body).includes('no usage file'))
   assert.ok(flat(fold(L(full), 'usage').body).includes('12%'))
 })
