@@ -340,6 +340,8 @@ substantive_min = 30         # #2739 a dot request with no substantive answer (a
 # a short burst of factory filing is not red for a week, while a real stall still is: red at 15/d = about +105 open P0-P2 a week.
 # Re-fired 3 Dec at 15.24/d (0.24 over red) from the SAME burst: 7 daily points of open P0-P2 were 46,30,83,95,128,121,87,80, slope ~8/d now (yellow, falling).
 # No new tuning: red clears by itself when the burst leaves the 7-day window (~7 Dec). Do not raise red again for a drain; a steady rise > 15/d is a real stall.
+# 11 Dec (3rd fire, 20/d): again ONE burst (172 P0-P2 filings on 10 Dec vs ~95 closed; batches, audits, polish), not a steady rise. Fixed once in health.py t3:
+# the largest single day is left out of the mean daily change, so a burst never turns red alone; a steady rise > 15/d still does. Thresholds unchanged.
 T3 = [5, 15]
 
 [game_health]

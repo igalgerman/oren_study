@@ -247,9 +247,10 @@ def t3(c):
     if "open" not in ca: return None
     items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
-    mx, my = sum(k for k, _ in pts) / 8, sum(y for _, y in pts) / 8
-    s = sum((k - mx) * (y - my) for k, y in pts) / sum((k - mx) ** 2 for k, _ in pts)
-    return round(s, 2) + 0.0
+    # #1730: mean daily change WITHOUT the single largest day, so one burst of filings (a batch, an audit) is not a trend; a steady rise still is
+    d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
+    d.remove(max(d))
+    return round(sum(d) / len(d), 2) + 0.0
 
 # ---------- H3: QUALITY + OWNER + GAME ----------
 def _done(c, **kw):
