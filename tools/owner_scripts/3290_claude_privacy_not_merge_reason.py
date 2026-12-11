@@ -10,7 +10,7 @@ MARK = "(#3290)"
 LINE = ("- Kid privacy is no reason for the owner's merge OK (#3290, owner 10 Dec 2026): such PRs go to the Opus approver; "
         "the privacy rules and their CI checks are unchanged.\n")
 # #3537: CLAUDE.md has a size cap (tools/runner/startup.py), so the same change also shortens nearby wording (no rule changes): the file never grows
-TRIMS = ((" (Git Bash has no tz database and prints UTC)", ""), (" (the nightly retro reports hit/miss)", ""), (" (the list: `oren2/kidname.json`)", ""), (" (example: `tests/walk.test.js`)", ""), ("; the orchestrator decides inside the bounds", ""), (" (merged? deployed? live? the window gone?)", ""))
+TRIMS = ((" (Git Bash has no tz database and prints UTC)", ""), (" (the nightly retro reports hit/miss)", ""), (" (the list: `oren2/kidname.json`)", ""), (" (example: `tests/walk.test.js`)", ""), ("; the orchestrator decides inside the bounds", ""), (" (merged? deployed? live? the window gone?)", ""))   # game-tree-ok: only wording of CLAUDE.md, nothing is read from the game tree
 
 def trimmed(txt):
     """Pure: txt with each TRIMS wording shortened once (a wording that is not there exactly once stays as it is)."""
