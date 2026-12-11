@@ -321,6 +321,11 @@ def _chat_answer(key, text, quote):
         import merge_ok as MOK
         text = (text or "").strip()
         if text not in (MOK.OK, MOK.LATER): return 1, f"refused: a merge-OK question takes only the exact option '{MOK.OK}' or '{MOK.LATER}' (his own words go in --quote)"
+        mk, u = MOK.mark_of(info["text"]), MOK.PR_URL_RE.search(info["text"] or "")
+        live = MOK.pr_live(mk[0], u[1] if u else None) if mk else None      # #3358: PR state + head read once; unreadable = no guess, the merge gate still checks the head
+        why = MOK.stale_why(info["text"], *live) if live else ""
+        if why:
+            return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
     body = OQ.chat_answer_body(key, text, quote)
     for n in dict.fromkeys([info["issue"], *info["gates"]]):
