@@ -6,7 +6,7 @@ Run from the repo root: python3 tools/owner_scripts/3596_merge_system_keep.py [-
 import argparse, shutil, sys, tempfile
 from pathlib import Path
 ANCHOR = "- Only these reach the owner (KEEP):"
-MARK = "(#3596)"
+MARK = "(#3596, owner 11 Dec 2026)"
 LINE = ("- Merge system (#3596, owner 11 Dec 2026): of the merge system (approval rules, merge guard, approver, merge-OK, owner questions) only a change that LOOSENS a gate "
         "(fewer checks, a weaker refusal, a wider auto-run, a new way to merge or to answer for the owner) is a KEEP card. Tightening, tests, alarms and docs are decided by the Opus approver "
         "(kind `approval-tightening`, `docs/agents/owner-only-areas.md`) and listed in the weekly round as a notice he can override. A merge OK he gave for a head carries to a new head "
