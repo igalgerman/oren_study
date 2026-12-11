@@ -39,11 +39,11 @@ assert i["state"] == "ok" and i["cid"].startswith("inc-stall-1-") and i["kind"] 
 assert i["resolved"] == NOW - 3600 and i["opened"] == NOW - 7200 and i["resolution"] == "worker restarted" and i["open_min"] == 60 and i["repeats"] == 0, i
 JE.incident_open(TMP, "stall-2", "sos", "sos", "owner", NOW - 1800); JE.incident_resolve(TMP, "stall-2", "owner answered", NOW - 900)
 assert JV.build(TMP, NOW, None, None, {})["incident"]["resolution"] == "owner answered", "the newest resolved incident"
-# older than the 24 h of events is still the historical one (it is read from the whole store)
+# older than the 48 h of events (#3445) is still the historical one (it is read from the whole store)
 reset()
-JE.incident_open(TMP, "old", "alarm", "alerts", "orchestrator", NOW - 40 * 3600); JE.incident_resolve(TMP, "old", "fixed", NOW - 39 * 3600)
+JE.incident_open(TMP, "old", "alarm", "alerts", "orchestrator", NOW - 60 * 3600); JE.incident_resolve(TMP, "old", "fixed", NOW - 59 * 3600)
 s = JV.build(TMP, NOW, None, None, {})
-assert s["events"] == [] and s["incident"]["state"] == "ok" and s["incident"]["resolution"] == "fixed", "a historical incident older than 24 h is still shown"
+assert s["events"] == [] and s["incident"]["state"] == "ok" and s["incident"]["resolution"] == "fixed", "a historical incident older than the 48 h of events is still shown"
 body = json.dumps(JV.payload("o/x", s)["state"])
 assert "incident" in body and len(body.encode()) <= JV.MAX_BYTES
 
