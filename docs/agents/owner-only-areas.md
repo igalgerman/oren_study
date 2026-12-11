@@ -53,6 +53,12 @@ override and a line in the weekly round. Code: `approver.TIGHT_CODE` / `TIGHT_TE
 - The approver's rule (`KIND_RULES["approval-tightening"]`): approve ONLY if every gate still holds in every case; unsure = REJECT = the owner's card as before.
 - The KEEP text of CLAUDE.md ('Owner load') says it in words; that edit is the owner script `tools/owner_scripts/3596_merge_system_keep.py` (an agent never edits CLAUDE.md).
 
+## Fewer merge-OK asks (#3596)
+- Cards per day by class, and cards asked again because the head moved: `python3 tools/runner/owner_card_stats.py [days]` (numbers only; test `test_owner_card_stats.py`).
+- A yes carries to a new head when main was merged in and the PR's OWN diff is the same (`mechsync.pr_diff_unchanged`; main may change other lines, even of the same files), also when a worker or resolver session
+  made the merge (`merge_ok.auto_carry`, read at the gate and before a card is posted). Any extra PR line, new or removed file, or unreadable git = a new head = a new card. Test: `test_hold_forward.py`.
+- The cards left for the day are ONE table in the owner round (`python3 tools/runner/owner_cards.py table`; a row per PR, one digit per row: 1 approve, 2 not now; `owner_cards.py answer "1,2,1" --quote "..."` records each row through the inspector's chat path). Test: `test_owner_table.py`.
+
 ## Three kinds go to the Opus approver first (#3049)
 Owner decision, 8 Dec 2026: three kinds of PR are no longer owner cards. The separate Opus approver (#1607, effort medium or higher, on the exact head) decides, and the owner gets ONE plain notice
 after the merge that he can override (an override is a new issue; the Sunday round lists it). Code: `approver.relaxed_kinds` / `approver.approver_first`, `merge_rules.approver_first_refusal`. Test: `tools/runner/test_approver_kinds.py`.
