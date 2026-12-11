@@ -150,7 +150,7 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None):
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None):
     """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
@@ -167,6 +167,9 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
+                if rerouted and rerouted(mk[0], mk[1], q.get("gates")):      # #3295: a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
+                    if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
+                    continue
                 if rejected and WHY_REJECTED not in q["text"] and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
                     if (escalate(q, mk[0], mk[1]) if escalate else mark(q["key"], f"retired: the approver rejected head {mk[1][:7]} (#3015)")): out.append(q["key"])
                 continue
@@ -236,6 +239,19 @@ def approver_rejected(pr, head, issues=None):
         import json, runner as R
         if not issues: issues = R.pr_issues((json.loads(R.gh("pr", "view", str(pr), "--json", "body")[1] or "{}").get("body")) or "")
         return R.APPROVER_STUCK(pr, head, [int(n) for n in issues]) == "rejected"
+    except Exception: return False
+
+def approver_working(pr, head, issues=None):
+    """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays)."""
+    try:
+        import json, runner as R
+        rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
+        if rc != 0: return False
+        d = json.loads(out or "{}")
+        if not issues: issues = R.pr_issues(d.get("body") or "")
+        if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
+        return R.approver_first_stuck(pr, head, [int(n) for n in issues]) == ""
     except Exception: return False
 
 def log_verdict(pr, head, runs=None):

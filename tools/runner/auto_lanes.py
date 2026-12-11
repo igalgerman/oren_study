@@ -3,8 +3,10 @@ Soft daily limit (uniform use over the week), all from the week meter, the hours
   day            = the pace day containing now (pace.day_bounds: starts at the weekly reset's time of day)
   W0             = week % at the start of today (last sample at or before the day start; none -> the oldest sample of today; none at all -> now)
   limit          = (TARGET - W0) / days left including today, at most BAND_HI (18), never more than TARGET - W0, at least MIN_LIMIT
+                   #3501 (owner 10 Dec): the days left are WEIGHTED: Friday and Saturday count 1 + week_shape.fri_sat_bonus (config, small), so they get a little more of
+                   the week and Sunday to Thursday a little less; the sum over the week is the same target (shape_fn)
                    #2875 (owner): no minimum any more. A week that cannot afford 16 % a day gets less; it rises again by itself when days run lighter.
-                   The last ENDGAME_H (48 h) before the reset have no upper band either: what is left is spread evenly over them (nothing lost, no burst).
+                   The last ENDGAME_H (48 h) before the reset have no upper band either: what is left is spread over them by the same weights (nothing lost, no burst).
   used_today     = week_pct - W0
   today's room   = limit - used_today ; room <= 0 -> the floor (a burst day is slowed, never stopped hard)
   rate per hour  = room / hours left in the day ; lanes = round((rate - base) / cost). base and cost = forecast.py's measured rates (#2875, the SAME
@@ -21,6 +23,22 @@ PRIOR_COST = 0.20       # %/h per busy agent until a cost is measured
 DAY = 86400
 MIN_LIMIT = 1.0         # #2571: the day limit is never 0.0 (week at the target at day start): the floor lane still starts work
 
+def shape_fn(bonus):
+    """pure (#3501, owner 10 Dec): the weekly plan weighs Friday and Saturday (Israel days) a little more: weight 1 + bonus, every other day 1. -> f(a, b) = the weight of
+    [a, b) in day units (hour by hour, by the Israel weekday), or None for no bonus (the old even plan). The week target does not change: only how it is spread."""
+    try: bonus = float(bonus or 0)
+    except (TypeError, ValueError): return None
+    if bonus <= 0: return None
+    import israel_time
+    def f(a, b):
+        total, t = 0.0, float(a)
+        while t < b:
+            step = min(3600.0, b - t)
+            total += (1.0 + bonus if israel_time.now_il(t + step / 2).weekday() in (4, 5) else 1.0) * step / DAY
+            t += step
+        return total
+    return f
+
 def week_at_day_start(hist, day_start, week_pct, now):
     """pure: the week % when today started (see module doc). A week meter that dropped inside today (reset) does not occur: today starts at or after the week start."""
     rows = sorted((h for h in hist or [] if isinstance(h, dict) and isinstance(h.get("at"), (int, float)) and isinstance(h.get("week"), (int, float))
@@ -31,10 +49,13 @@ def week_at_day_start(hist, day_start, week_pct, now):
     if today: return float(today[0]["week"])
     return float(week_pct)
 
-def soft_limit(w0, week_reset, day_start, target=TARGET, day_max=BAND_HI, kept=0.0, kept_today=0.0):
+def soft_limit(w0, week_reset, day_start, target=TARGET, day_max=BAND_HI, kept=0.0, kept_today=0.0, shape=None):
     """pure: today's soft limit, points of the week: what is left to the target spread over the days left (today included); at most `day_max` except in the
     last ENDGAME_H; at least MIN_LIMIT (#2571), so it may pass the target by that little."""
     days_left = max(1.0, (week_reset - day_start) / DAY)
+    if shape:          # #3501: today's share of the WEIGHTED days left (Friday and Saturday weigh a little more); no shape = 1 / days left
+        left, today = shape(day_start, week_reset), shape(day_start, min(day_start + DAY, week_reset))
+        if left > 0 and today > 0: days_left = left / today
     share = max(0.0, target - w0 - kept) / days_left        # #2875: `kept` = the owner's busy-day points still ahead (owner_days.py), spread over no other day
     if week_reset - day_start > ENDGAME_H * 3600: share = min(share, day_max)
     return max(MIN_LIMIT, min(share + kept_today, target - w0))
@@ -50,17 +71,18 @@ def plan_need(gv, target):
         return None if None in (need, c, h) or not h else need + (target - c) / max(float(h), 0.05)
     except (TypeError, ValueError): return None
 
-def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, margin=None):
+def status(week_pct, week_reset, hist, now, target=TARGET, day_max=BAND_HI, margin=None, shape=None):
     """pure: {limit, used, w0, room, hours_left, kept} for today, or None without a week reading. margin(a, b) = the points kept for the owner between a and b."""
     if week_pct is None or week_reset is None or week_reset <= now: return None
     ds, de = pace.day_bounds(week_reset, now)
     w0 = week_at_day_start(hist, ds, week_pct, now)
     end = min(de, week_reset)
     m = margin or (lambda a, b: 0.0)
-    limit = soft_limit(w0, week_reset, ds, target, day_max, m(ds, week_reset), m(ds, end))
+    limit = soft_limit(w0, week_reset, ds, target, day_max, m(ds, week_reset), m(ds, end), shape)
     used = max(0.0, float(week_pct) - w0)
     kept = m(now, end)                  # what today's limit still holds for the owner: never the factory's room
-    return {"limit": limit, "used": used, "w0": w0, "room": limit - used - kept, "kept": kept, "hours_left": max(1.0, (end - now) / 3600)}
+    weight = shape(ds, end) / ((end - ds) / DAY) if shape and end > ds else 1.0      # #3501: today's weight against a plain day (Friday and Saturday > 1)
+    return {"limit": limit, "used": used, "w0": w0, "room": limit - used - kept, "kept": kept, "hours_left": max(1.0, (end - now) / 3600), "weight": weight}
 
 def plan(st, control, cost, lo, hi):
     """pure: lanes for the rest of today. Over the limit -> the floor."""
@@ -75,7 +97,7 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
     try:
         gv = dict(gv); gv["lanes"] = core_lanes
         if gv.get("stop") or gv.get("n_hi") is None: return gv
-        st = status(gv.get("week_pct"), gv.get("week_reset"), hist, now, target_of(g), float(g.get("day_max") or BAND_HI), g.get("margin"))
+        st = status(gv.get("week_pct"), gv.get("week_reset"), hist, now, target_of(g), float(g.get("day_max") or BAND_HI), g.get("margin"), g.get("shape"))
         if st is None: return gv
         lo = int(gv.get("n_lo") or 0); hi = min(int(gv["n_hi"]), int(g.get("ceiling") or gv["n_hi"]))
         r = g.get("rates")

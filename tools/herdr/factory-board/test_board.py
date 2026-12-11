@@ -489,13 +489,26 @@ class Install(unittest.TestCase):
         gh = {"ts": NOW, "open": [{"number": 5, "title": "x", "labels": [{"name": "in-progress"}]}], "prs": [{"number": 50, "state": "OPEN", "headRefName": "lane/5", "statusCheckRollup": [{"state": "PENDING"}], "labels": []}]}
         b = B.build(mk({"gh_cache.json": gh}), NOW)
         self.assertEqual(b["running"][0]["state"], "ci")
-    def test_1413_history_snapshots_are_kept_and_capped(self):
+    def test_3402_the_24h_strip_is_drawn_from_the_journal_samples(self):
+        import journal_events as JE
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
-        for i in range(B.HIST_MAX + 5): B.write(d, d / "board.json", NOW + i * B.HIST_EVERY_S)
+        JE.record_sample(d, NOW - 300, why="governor", workers=2, allowed=4, can_start=1, waits_you=0, blocked=1, prs=3, merged=1, problems=0)
+        JE.record_sample(d, NOW - 3600, why="governor", workers=3, allowed=4, can_start=0, waits_you=0, blocked=2, prs=3, merged="unknown", problems=1)
+        B.write(d, d / "board.json", NOW)
         h = json.loads((d / "board.json").read_text())["history"]
-        self.assertEqual(len(h), B.HIST_MAX); self.assertEqual(h[-1]["running"], 1); self.assertLess(h[0]["at"], h[-1]["at"])
-        B.write(d, d / "board.json", NOW + (B.HIST_MAX + 5) * B.HIST_EVERY_S + 10)   # < HIST_EVERY_S later: no new point
-        self.assertEqual(len(json.loads((d / "board.json").read_text())["history"]), B.HIST_MAX)
+        self.assertEqual(len(h), 96); self.assertLess(h[0]["at"], h[-1]["at"])
+        hn = next(x for x in h if x["at"] <= NOW - 300 < x["at"] + B.STRIP_STEP_S)
+        self.assertEqual((hn["running"], hn["allowed"], hn["can_start"], hn["blocked"], hn["merges"], hn["unknown"]), (2, 4, 1, 1, 1, 0))
+        hr = next(x for x in h if x["at"] <= NOW - 3600 < x["at"] + B.STRIP_STEP_S)
+        self.assertEqual((hr["running"], hr["problem"], hr["unknown"]), (3, 1, 1), "an unknown count in the bucket sets the unknown flag")
+        gap = h[40]
+        self.assertEqual([gap[k] for k in ("running", "allowed", "can_start", "blocked", "merges", "problem")], [None] * 6)
+        self.assertEqual(gap["unknown"], 1, "no samples = no data, never the last value")
+    def test_3402_the_board_keeps_no_history_points_of_its_own(self):
+        d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
+        B.write(d, d / "board.json", NOW)
+        self.assertTrue(all(x["running"] is None and x["unknown"] == 1 for x in json.loads((d / "board.json").read_text())["history"]), "no samples: every point is no data")
+        self.assertFalse(hasattr(B, "_history") or hasattr(B, "HIST_MAX"), "the old history code is gone")
 
     def test_no_working_python_changes_nothing(self):
         home, e = self.env(BOARD_PYTHON="")
@@ -1226,6 +1239,8 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual(B._rule_he("floor 2 (ready work): 0 -> 2 lanes; owner override cap 1"), "מינימום לעבודה מוכנה")
         self.assertEqual(B._rule_he("CI gate: main red: 2 -> 1 lanes; ready/5h cap"), "שער ה־CI: המצב הרע הוריד נתיבים")
         self.assertNotIn("הגבלה", "".join(he for _, he in B.RULE_HE))
+        self.assertIn("תקציב השבוע", B._rule_he("budget zero"))      # #3501: the week budget 0 has its own Hebrew reason, not the generic one
+        self.assertEqual(B._zero_until({"budget_zero": {"until": 1_800_000_000.5}}), 1_800_000_000); self.assertIsNone(B._zero_until({})); self.assertIsNone(B._zero_until({"budget_zero": None}))
         self.assertEqual(B._rule_he(""), "סיבת המווסת לא רשומה"); self.assertEqual(B._rule_he("xyz"), "כלל של מווסת הנתיבים")
         self.assertEqual(B._gov_rule({"line": "2 lanes | rule: floor 2 (ready work) | week 9%"}), "floor 2 (ready work)")
         self.assertEqual(B._gov_rule({"lane_rule": "credit: slow", "rule": "week pace"}), "credit: slow")
