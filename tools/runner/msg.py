@@ -4,8 +4,8 @@ KIND = ASK, ANSWER, TASK, RESULT, ALARM. The text goes through runner.hc and sta
 so the receiver tells an agent's text from the owner's typing (the owner-ask recorder of #3310 skips a head that starts with `[`).
 - Journal (journal_events, source `messages`, event `msg_sent`): from, to, kind, id, re, rc. Never the text.
 - An ASK or TASK that was delivered stays open in .runs/msg_open.json until an ANSWER or RESULT carrying `--re <id>` is sent. Still open after
-  ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`). This replaces the first-line check of role_answer.py (#3205).
-- Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag: exit 2. Never edit an id by hand.
+  ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`; a failed alarm send is retried at the next tick; an id is dropped a day after its alarm, or after a day of failed alarms). This replaces the first-line check of role_answer.py (#3205).
+- Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag, or no sender (`--from` or OREN_ROLE, set at role start by recover.control_argv): exit 2. Never edit an id by hand.
 State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed"}}}. Only ids, role names and times, never text."""
 import json, os, sys, time, secrets
 from pathlib import Path
@@ -13,6 +13,7 @@ from pathlib import Path
 KINDS = ("ASK", "ANSWER", "TASK", "RESULT", "ALARM")
 OPENS, CLOSES = ("ASK", "TASK"), ("ANSWER", "RESULT")
 ALARM_S = 30 * 60
+DROP_S = 24 * 3600
 STATE = "msg_open.json"
 HERE = Path(__file__).resolve().parent
 
@@ -58,12 +59,15 @@ def tick(runs, alarm, now=None):
     got = []
     try:
         now = time.time() if now is None else now; st = load(runs); ch = False
+        for mid in [m for m, a in st["open"].items() if now - a.get("done_at", a.get("at", now)) > DROP_S]: st["open"].pop(mid); ch = True     # forget an alarmed id after a day, and an alarm that could not be delivered for a day
         for mid, a in sorted(st["open"].items(), key=lambda kv: kv[1].get("at", 0)):
             if a.get("alarmed") or now - a.get("at", now) < ALARM_S: continue
-            a["alarmed"] = True; ch = True; got.append(mid); mins = int((now - a["at"]) // 60)
-            try: alarm(a.get("from", ""), mid, f"{a.get('kind')} {mid} to the {a.get('to')} has no {'ANSWER' if a.get('kind') == 'ASK' else 'RESULT'} with --re {mid} after {mins} min. "
-                                          f"Ask again or check its window.")
-            except Exception: pass
+            mins = int((now - a["at"]) // 60)
+            try: r = alarm(a.get("from", ""), mid, f"{a.get('kind')} {mid} to the {a.get('to')} has no {'ANSWER' if a.get('kind') == 'ASK' else 'RESULT'} with --re {mid} after {mins} min. "
+                                              f"Ask again or check its window.")
+            except Exception: r = False
+            if r is False or (isinstance(r, dict) and r.get("rc") != 0): continue          # not delivered: the next tick tries again (still ONE alarm per id)
+            a["alarmed"] = True; ch = True; got.append(mid); a["done_at"] = now
         if ch: save(st, runs)
     except Exception: pass
     return got
@@ -74,10 +78,12 @@ def main(argv):
         print(usage, file=sys.stderr); return 2
     to, kind, rest = argv[1], argv[2].upper(), argv[3:]
     if kind not in KINDS or not rest or rest[0].startswith("--"): print(usage, file=sys.stderr); return 2
-    text, opts, i = rest[0], {"--re": None, "--from": os.environ.get("OREN_ROLE") or "agent"}, 1
+    text, opts, i = rest[0], {"--re": None, "--from": os.environ.get("OREN_ROLE") or ""}, 1
     while i < len(rest):
         if rest[i] not in opts or i + 1 >= len(rest): print(usage, file=sys.stderr); return 2
         opts[rest[i]] = rest[i + 1]; i += 2
+    if not opts["--from"].strip():      # #3344: no sender = no way to alarm it; OREN_ROLE is set at role start (recover.control_argv)
+        print("msg.py: no sender: OREN_ROLE is not set; pass --from <role>", file=sys.stderr); return 2
     r = send(opts["--from"], to, kind, text, re=opts["--re"])
     print(r["header"] + (" (OREN_TEST: not sent)" if r.get("skipped") else "")); return 0 if r["rc"] == 0 else 1
 

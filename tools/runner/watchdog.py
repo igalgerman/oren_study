@@ -722,7 +722,8 @@ def msg_tick(ts=None, send=None, now=None):
     """#3344: an ASK/TASK sent with msg.py that has no ANSWER/RESULT with its id after 30 min -> ONE alarm line to its sender (msg.tick). Replaces answer_tick (#3205)."""
     import msg
     def alarm(sender, mid, text):
-        if sender: (send or (lambda *a, **k: msg.send(*a, **k)))("watchdog", sender, "ALARM", text)
+        if not sender: return True        # nobody to tell (no old record has this: msg.py needs a sender)
+        return (send or msg.send)("watchdog", sender, "ALARM", text)      # {"rc": 0} = delivered; anything else is retried at the next tick (msg.tick)
     got = msg.tick(R.RUNS, alarm, now=now)
     for mid in got: log(f"msg {mid}: no reply after 30 min, alarm sent to its sender")
     return got

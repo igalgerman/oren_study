@@ -11,7 +11,7 @@ import msg as M
 sent = []
 def hc(*a, **k): sent.append(a); return 0, ""
 def journal():
-    p = RUNS / "journal"; out = []
+    out = []
     for f in sorted(RUNS.rglob("*.jsonl")):
         out += [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
     return [e for e in out if e.get("event") == "msg_sent"]
@@ -38,7 +38,7 @@ assert M.tick(RUNS, al, now=1000.0 + 90 * 60) == [] and len(alarms) == 1, "no du
 sent.clear(); alarms.clear()
 a = M.send("executor", "orchestrator", "TASK", "do x", runs=RUNS, hc=hc, now=5000.0)
 M.send("orchestrator", "executor", "ANSWER", "wrong", re="nope", runs=RUNS, hc=hc, now=5100.0)
-assert "header" and sent[-1][2].startswith(f"[orchestrator>executor ANSWER ") and "nope" in sent[-1][2].split("]")[0], sent[-1]
+assert sent[-1][2].startswith(f"[orchestrator>executor ANSWER ") and "nope" in sent[-1][2].split("]")[0], sent[-1]
 assert M.tick(RUNS, al, now=5000.0 + 31 * 60) == [a["id"]], "a reply with another id closes nothing"
 b = M.send("executor", "orchestrator", "ASK", "q", runs=RUNS, hc=hc, now=9000.0)
 M.send("orchestrator", "executor", "ANSWER", "yes", re=b["id"], runs=RUNS, hc=hc, now=9100.0)
@@ -72,9 +72,36 @@ assert len(L.load()["items"]) == before + 1, "control: the same words without th
 # 9 the watchdog step: msg_tick sends the ONE alarm to the sender as an ALARM message with the header
 import watchdog as W
 gone = []
+fake = lambda *a, **k: (gone.append(a), {"rc": 0})[1]
 b2 = M.send("inspector", "executor", "ASK", "q2", runs=RUNS, hc=hc, now=50000.0)
 W.R.RUNS = RUNS
-assert W.msg_tick(send=lambda *a, **k: gone.append(a), now=50000.0 + 31 * 60) == [b2["id"]]
+assert W.msg_tick(send=fake, now=50000.0 + 31 * 60) == [b2["id"]]
 assert gone and gone[0][:3] == ("watchdog", "inspector", "ALARM") and b2["id"] in gone[0][3], gone
-assert W.msg_tick(send=lambda *a, **k: gone.append(a), now=50000.0 + 99 * 60) == [] and len(gone) == 1
+assert W.msg_tick(send=fake, now=50000.0 + 99 * 60) == [] and len(gone) == 1
+# 10 no sender -> exit 2 (the alarm would go to no session); the sender from OREN_ROLE makes the header and the journal `from`
+def cli_env(env, *a): return subprocess.run([sys.executable, str(HERE / "msg.py"), *a], env=env, capture_output=True, text=True)
+e0 = {k: v for k, v in os.environ.items() if k != "OREN_ROLE"}
+no = cli_env(e0, "send", "orchestrator", "ASK", "x"); assert no.returncode == 2 and "no sender" in no.stderr, (no.returncode, no.stderr)
+yes = cli_env({**e0, "OREN_ROLE": "inbox"}, "send", "orchestrator", "ASK", "x"); assert yes.returncode == 0 and yes.stdout.startswith("[inbox>orchestrator ASK "), yes.stdout
+assert cli_env({**e0, "OREN_ROLE": "inbox"}, "send", "orchestrator", "ASK", "x", "--from", "executor").stdout.startswith("[executor>"), "--from wins"
+os.environ["OREN_ROLE"] = "inbox"; r_env = M.send(os.environ["OREN_ROLE"], "orchestrator", "ASK", "q", runs=RUNS, hc=hc, now=60000.0); del os.environ["OREN_ROLE"]
+assert (journal()[-1].get("detail") or {})["from"] == "inbox" and r_env["header"].startswith("[inbox>orchestrator ASK ")
+# 11 a failed alarm send is retried at the next tick, then ONE alarm only; a day of failures drops the id
+f1 = M.send("inspector", "executor", "ASK", "q3", runs=RUNS, hc=hc, now=70000.0); tries = []
+def flaky(sender, mid, text):
+    if mid != f1["id"]: return {"rc": 0}
+    tries.append(mid); return {"rc": 1} if len(tries) == 1 else {"rc": 0}
+assert M.tick(RUNS, flaky, now=70000.0 + 31 * 60).count(f1["id"]) == 0 and len(tries) == 1, "failed: not marked"
+assert f1["id"] in M.tick(RUNS, flaky, now=70000.0 + 32 * 60) and len(tries) == 2, "retried"
+assert f1["id"] not in M.tick(RUNS, flaky, now=70000.0 + 33 * 60) and len(tries) == 2, "still one alarm per id"
+f2 = M.send("inspector", "executor", "ASK", "q4", runs=RUNS, hc=hc, now=80000.0)
+M.tick(RUNS, lambda *a: {"rc": 1}, now=80000.0 + 31 * 60); assert f2["id"] in M.load(RUNS)["open"]
+M.tick(RUNS, lambda *a: {"rc": 1}, now=80000.0 + 25 * 3600); assert f2["id"] not in M.load(RUNS)["open"], "dropped after a day of failed alarms"
+M.tick(RUNS, flaky, now=70000.0 + 25 * 3600); assert f1["id"] not in M.load(RUNS)["open"], "an alarmed id is forgotten after a day"
+# 12 every role session starts with OREN_ROLE (the settings env of recover.control_argv)
+import recover as C
+for role in ("orchestrator", "inbox", "inspector", "executor"):
+    argv = C.control_argv(role, "/x/repo", "/x/plug", role_env=True)[1]
+    assert json.loads(argv[argv.index("--settings") + 1])["env"]["OREN_ROLE"] == role, role
+assert "role_env=True" in (HERE / "recover.py").read_text(encoding="utf-8").split("def start_control")[1], "start_control (the real launch) turns it on"
 print("ok test_msg")
