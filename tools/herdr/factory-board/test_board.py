@@ -1,12 +1,12 @@
 """board.py unit tests: synthetic fixtures, no network (#1119). Run: python3 tools/herdr/factory-board/test_board.py"""
 import atexit, json, os, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
 os.environ.setdefault("OREN_TEST", "1")
 import board as B
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
 from ghcache import main_ci_of   # #1327: the tests build main_ci.json with the writer's own function
 
 _TMPS = []
