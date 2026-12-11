@@ -56,10 +56,35 @@ import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
 
-def _pl_read(fields):
-    """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list."""
+PR_SNAP_FIELDS = "number,title,labels,state,isDraft,mergeable,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files"
+_pr_snap_box = {}      # repo key ("" = the current repo) -> the open PRs read once in this loop
+_pr_snap_lock = threading.Lock()
+
+def _pr_snap_reset():
+    """#3153: a new loop starts: the next PR read is live again."""
+    with _pr_snap_lock: _pr_snap_box.clear()
+
+def _pr_snap(key, gh, repo=""):
+    """#3153: the open PRs of one repo with every field any watchdog reader asks for, read ONCE per loop (sos_tick, orch_idle_tick, review_gap_tick, sweep, green_waiting shared one re-read each before). Outside a tick: a live read. Unreadable = None, never cached."""
     import pr_list
-    prs = pr_list.read(_gh_read, fields)
+    if not _in_tick["on"]: return pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+    with _pr_snap_lock:
+        if key not in _pr_snap_box:
+            prs = pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+            if prs is None: return None
+            _pr_snap_box[key] = prs
+        return _pr_snap_box[key]
+
+def _pl_read(fields):
+    """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
+    #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields."""
+    import pr_list
+    if not _in_tick["on"]:
+        prs = pr_list.read(_gh_read, fields)
+    else:
+        snap = _pr_snap("", _gh_read)
+        want = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
+        prs = None if snap is None else [{k: p[k] for k in want if k in p} for p in snap]
     return (1, "") if prs is None else (0, json.dumps(prs))
 
 def _gh_read(*a):
@@ -1341,6 +1366,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     took = time.monotonic() - t0
     if t.is_alive():
         _abandoned[name] = (t, started)
+        _times[name] = float(limit)       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
         _beat_write("")
         return None
@@ -1407,6 +1433,7 @@ def tick():
     #445: every step runs through step(), so one failing step never skips the later ones.
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
+    _pr_snap_reset()    # #3153: the loop's one open-PR snapshot starts empty
     with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
@@ -2425,7 +2452,7 @@ def _bulk_refuse(issues):
             rc, out = R.remote.rest1(R.run, *a)
             return (rc, out) if rc == 0 else R.run(["gh", *a])
         import pr_list
-        prs[rp] = pr_list.read(one, "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt,body", repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable
+        prs[rp] = _pr_snap("" if rp == R.remote.REPO else rp, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
         out = ""
         if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
