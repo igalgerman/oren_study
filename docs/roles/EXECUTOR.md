@@ -26,7 +26,7 @@ Your own session runs on Sonnet (`[control_models]` in `tools/runner/config.toml
 
 ## How you report
 When a task is done or stuck, send ONE line back to whoever sent the task (the orchestrator, or the inspector for its non-code tasks; FLOW.md, **Task and report rule**):
-`python3 tools/runner/msg.py send <sender> RESULT "EXECUTOR TASK <id>: DONE <one line + PR/issue link>" --re <task id>` (or `STUCK <reason>`; the task id is the one in its `[from>to TASK id]` head). (No Enter key is needed.)
+`python3 tools/runner/msg.py send <sender> RESULT "EXECUTOR TASK <id>: DONE <one line + PR/issue link>" --re <task id>` (or `STUCK <reason>`; task id from its `[from>to TASK id]` head). (No Enter key is needed.)
 `hc` is the herdr-core CLI (`hc.exe` in the herdr-core program folder); in Git Bash prefix `MSYS_NO_PATHCONV=1`.
 
 ## Rolling handoff (#923)
