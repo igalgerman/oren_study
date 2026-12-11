@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""#3344 One send command between roles: `python3 tools/runner/msg.py send <to> <KIND> <text> [--re <id>] [--from <role>]`.
+KIND = ASK, ANSWER, TASK, RESULT, ALARM. The text goes through runner.hc and starts with the header `[from>to KIND id]` (a reply: `[from>to KIND id re=<id>]`),
+so the receiver tells an agent's text from the owner's typing (the owner-ask recorder of #3310 skips a head that starts with `[`).
+- Journal (journal_events, source `messages`, event `msg_sent`): from, to, kind, id, re, rc. Never the text.
+- An ASK or TASK that was delivered stays open in .runs/msg_open.json until an ANSWER or RESULT carrying `--re <id>` is sent. Still open after
+  ALARM_S (30 min) -> tick() raises ONE alarm to the sender (one per id; the watchdog step `msg_tick`). This replaces the first-line check of role_answer.py (#3205).
+- Under OREN_TEST nothing is sent (#2802) unless a fake `hc` is passed. Unknown kind or flag: exit 2. Never edit an id by hand.
+State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed"}}}. Only ids, role names and times, never text."""
+import json, os, sys, time, secrets
+from pathlib import Path
+
+KINDS = ("ASK", "ANSWER", "TASK", "RESULT", "ALARM")
+OPENS, CLOSES = ("ASK", "TASK"), ("ANSWER", "RESULT")
+ALARM_S = 30 * 60
+STATE = "msg_open.json"
+HERE = Path(__file__).resolve().parent
+
+def _runs(runs=None): return Path(runs or os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+def new_id(): return "m" + secrets.token_hex(3)
+def header(frm, to, kind, mid, re=None): return f"[{frm}>{to} {kind} {mid}" + (f" re={re}" if re else "") + "]"
+
+def load(runs=None):
+    try: d = json.loads((_runs(runs) / STATE).read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    o = d.get("open") if isinstance(d, dict) else None
+    return {"open": o if isinstance(o, dict) else {}}
+
+def save(st, runs=None):
+    p = _runs(runs) / STATE; p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(f".{os.getpid()}.tmp"); tmp.write_text(json.dumps(st), encoding="utf-8"); os.replace(tmp, p)
+
+def _real_hc(*a, **k):
+    sys.path.insert(0, str(HERE)); import runner; return runner.hc(*a, **k)
+
+def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None):
+    """-> {"id", "rc", "header", "skipped"?}. Delivered (rc 0) ASK/TASK opens an ask; ANSWER/RESULT with re closes that ask. Never raises on bookkeeping."""
+    kind = str(kind).upper()
+    if kind not in KINDS: raise ValueError(f"unknown kind {kind}")
+    now = time.time() if now is None else now
+    mid = new_id(); head = header(frm, to, kind, mid, re); out = {"id": mid, "header": head}
+    if hc is None and os.environ.get("OREN_TEST") == "1": return {**out, "rc": 0, "skipped": True}      # #2802
+    rc = (hc or _real_hc)("send", to, f"{head} {text}", timeout=30)[0]; out["rc"] = rc
+    try:
+        import journal_events
+        journal_events.note(_runs(runs), "messages", "msg_sent", "info" if rc == 0 else "warn", detail={"from": frm, "to": to, "kind": kind, "id": mid, "re": re, "rc": rc}, ts=now)
+    except Exception: pass
+    try:
+        st = load(runs); o = st["open"]; ch = False
+        if rc == 0 and kind in OPENS: o[mid] = {"from": frm, "to": to, "kind": kind, "at": now, "alarmed": False}; ch = True
+        if rc == 0 and kind in CLOSES and re and re in o: o.pop(re); ch = True
+        if ch: save(st, runs)
+    except Exception: pass
+    return out
+
+def tick(runs, alarm, now=None):
+    """One pass: an ask open for ALARM_S or more -> alarm(sender, id, text) ONCE (marked), -> the ids alarmed. Never raises. Text holds ids and roles only."""
+    got = []
+    try:
+        now = time.time() if now is None else now; st = load(runs); ch = False
+        for mid, a in sorted(st["open"].items(), key=lambda kv: kv[1].get("at", 0)):
+            if a.get("alarmed") or now - a.get("at", now) < ALARM_S: continue
+            a["alarmed"] = True; ch = True; got.append(mid); mins = int((now - a["at"]) // 60)
+            try: alarm(a.get("from", ""), mid, f"{a.get('kind')} {mid} to the {a.get('to')} has no {'ANSWER' if a.get('kind') == 'ASK' else 'RESULT'} with --re {mid} after {mins} min. "
+                                          f"Ask again or check its window.")
+            except Exception: pass
+        if ch: save(st, runs)
+    except Exception: pass
+    return got
+
+def main(argv):
+    usage = "usage: msg.py send <to> <ASK|ANSWER|TASK|RESULT|ALARM> <text> [--re <id>] [--from <role>]"
+    if len(argv) < 4 or argv[0] != "send":
+        print(usage, file=sys.stderr); return 2
+    to, kind, rest = argv[1], argv[2].upper(), argv[3:]
+    if kind not in KINDS or not rest or rest[0].startswith("--"): print(usage, file=sys.stderr); return 2
+    text, opts, i = rest[0], {"--re": None, "--from": os.environ.get("OREN_ROLE") or "agent"}, 1
+    while i < len(rest):
+        if rest[i] not in opts or i + 1 >= len(rest): print(usage, file=sys.stderr); return 2
+        opts[rest[i]] = rest[i + 1]; i += 2
+    r = send(opts["--from"], to, kind, text, re=opts["--re"])
+    print(r["header"] + (" (OREN_TEST: not sent)" if r.get("skipped") else "")); return 0 if r["rc"] == 0 else 1
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
