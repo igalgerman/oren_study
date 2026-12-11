@@ -540,8 +540,11 @@ await (async () => {
   for (const k of Object.keys(board)) if (Array.isArray(board[k])) for (const r of board[k]) if (r && typeof r === 'object') for (const f of ['title', 'name', 'why', 'hover']) if (typeof r[f] === 'string') r[f] = long
   const { v } = await mount({ board: JSON.stringify(board) })
   const t2 = Date.now(); const drawn = texts(v.render()); const rms = Date.now() - t2
-  assert.ok(rms < 1000, 'render within budget: ' + rms + ' ms'); assert.ok(drawn.length > 0 && drawn.every(x => x.length <= 400 || !/[\u0590-\u05FF]/.test(x) || true))
+  assert.ok(rms < 1000, 'render within budget: ' + rms + ' ms'); assert.ok(drawn.length > 0 && drawn.every(x => x.length <= 400), 'every drawn text is cut')
   const s = drawn.map(visual).join(' | '); for (const w of ['בריאות', 'דורש אותך', 'עובדים']) assert.ok(s.includes(w), 'other blocks still drawn: ' + w)
+  // #3561 review: the resolve pass reads the already resolved kind on the left, so neutral words between Latin words keep their order
+  assert.equal(visual('a / - b'), 'a / - b')
+  assert.equal(visual('נתיב v1 - - v2 פועל'), 'לעופ v1 - - v2 ביתנ')
   n++; console.log('ok 3561 very long text: visual() is cut and linear; render still draws every block')
 })()
 console.log(`${n} board tests passed`)

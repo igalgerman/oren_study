@@ -31,8 +31,10 @@ export function visual(text) {
     for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
     put(w.slice(at), 'H')
   }
-  let after   // kind of the next non-N item, one pass from the right (was a slice per item: quadratic)
-  for (let i = items.length - 1; i >= 0; i--) { const it = items[i]; if (it.k !== 'N') { after = it.k; continue } const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && after === 'L' ? 'L' : 'H' }
+  // #3561: the kind of the next non-N item, from one pass from the right (was a slice per item: quadratic); the resolve pass stays left to right, so items[i - 1].k is already resolved
+  const next = new Array(items.length); let k
+  for (let i = items.length - 1; i >= 0; i--) { next[i] = k; if (items[i].k !== 'N') k = items[i].k }
+  items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && next[i] === 'L' ? 'L' : 'H' } })
   const runs = []
   for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
   let out = ''
