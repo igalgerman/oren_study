@@ -5265,7 +5265,7 @@ def process_locked(issue, where="local"):
     wt = Path(CFG["worktree_prefix"] + str(n))
     wm = floors("worker", model_of(issue["labels"]))[0]
     eff = effort_of(issue["labels"]); reff0 = eff
-    upgrade = None; kept = None
+    upgrade = None; kept = None; bk = None
     if read_rung(n):                                                            # #716: a blocked restart starts one rung above its last run
         bk = read_block_kind(n)                                                 # #3348: only after a model failure; a wait/infra block keeps the rung
         if bk == "wait": wm, eff = read_rung(n); kept = "blocked restart (kept rung: wait or infra)"
@@ -5288,7 +5288,7 @@ def process_locked(issue, where="local"):
     started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")      # remote: only issue comments after this count as the cloud worker's report
     base0, resumed, fixed = starts.count(n), [False], [False]               # #1662: a resume run that only waits gives its starts back (settle_waiting)
     try:
-        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": "wait" if kept else "model"} if upgrade or kept else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
+        stat(n, lane, "start", cause=causes.start_cause(base0, [e for e in stats.read_events(RUNS / "stats.jsonl") if e.get("issue") == n], upgrade or kept), **({"block_cause": bk} if bk else {}), model=wm, effort=eff, where=where, code_mode=code_mode(n), shift=shift, **({"batch": True} if (issue.get("title") or "").startswith("Batch:") else {}))   # #2054: the EFFICIENCY line
         set_labels(n, add=["in-progress"]); gh("issue", "comment", str(n), "--body", f"Runner: started ({lane} lane, {where}, worker {wm}, effort {eff}, reviewer {rm}" + (", shift +1" if shift else "") + ").")
         if upgrade: gh("issue", "comment", str(n), "--body", f"Runner: upgraded to {rung_name(wm, eff)} ({upgrade}).")
         run(["git", "fetch", "-q", REMOTE], cwd=ROOT, log=log)

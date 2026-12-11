@@ -147,3 +147,6 @@ src2 = inspect.getsource(r.process_locked)
 assert 'upgrade = "blocked restart (model failure)"' in src2 and 'kept = "blocked restart (kept rung' in src2 and "block_cause" in src2
 assert "if upgrade: gh(" in src2 and "if kept" not in src2.split("Runner: upgraded to {rung_name(wm, eff)}")[0].rsplit("\n", 1)[-1]   # a kept rung writes no upgrade comment
 print("ok kept rung")
+# #3348 fix: block_cause comes only from the rung.blocked kind, never from a budget-shift upgrade
+assert "bk = None" in src2 and '**({"block_cause": bk} if bk else {})' in src2 and '"wait" if kept else "model"' not in src2
+print("ok block_cause")
