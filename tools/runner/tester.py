@@ -8,6 +8,7 @@ After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> 
 import json, os, re, sys
 import remote, trust
 
+UNDO_TITLE = "Live tour failed after deploy"    # #3501: the title of the post-deploy tour's bug issue; with the express label and TESTER_MARK it marks the automatic undo (budget_zero.is_undo)
 TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
 
 def tour_fail_actions(repro, sha, merge_title, prev, game=True):
@@ -15,7 +16,7 @@ def tour_fail_actions(repro, sha, merge_title, prev, game=True):
     the /undo of .claude/commands/undo.md through the normal flow) only when the tour passed on the previous deploy
     (prev = 'pass') AND that merge changed a game file (game; #1541: a tooling-only merge shipped nothing, a revert cannot fix the site); otherwise the bug was there before, a revert would not fix it. (#815: moved from oren2/ci/deploy_ci.py.)"""
     undo = prev == "pass" and bool(game)
-    title = f"Live tour failed after deploy {sha[:7]}"
+    title = f"{UNDO_TITLE} {sha[:7]}"
     body = (f"The post-deploy regression tour (oren2/ci/tour.js) failed on https://oren-game.pages.dev after deploy {sha[:7]} ({merge_title}).\n\n"
             f"Repro: {repro}\n\n")
     if undo:
