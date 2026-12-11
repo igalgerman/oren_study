@@ -215,6 +215,50 @@ async function consoleApi(req,env,u){
   if(n&&n.n>=CON_JOURNAL_ADDS_PER_HOUR)return J({error:'too many (max '+CON_JOURNAL_ADDS_PER_HOUR+' an hour)'},429);
   const r=await env.DB.prepare('INSERT INTO journal_adds(at,source,kind,text,task,corrects) VALUES(?,?,?,?,?,?)').bind(now,CON_JOURNAL_ADD_SOURCE,t.kind,t.text,t.task,t.corrects).run();
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,source:CON_JOURNAL_ADD_SOURCE,at:now});}
+
+ /* #3445 Roy's read-only factory API: ONE GET that answers what the console shows (workers, queue, 48 h of journal events, owner questions as metadata, to-dos, health, review route) from the rows the factory already pushes.
+    Own key FACTORY_READ_KEY (deny by default; the owner's console read key also reads, like the journal API); opens THIS door only, none of the write, answer, merge or command doors, and no other read door.
+    No personal or game data: it reads only console_state rows now / journal / health, the question and to-do METADATA (never the question text, options, answer, merge detail or the to-do steps) and never the game's tables.
+    Removing or replacing the secret revokes the key at once. An unknown part is null / "unknown", never 0. */
+ if(p==='/api/console/factory'){
+  if(!get)return J({error:'method'},405);
+  if(!((await conAuth(req,env.FACTORY_READ_KEY))||(await conAuth(req,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
+  const q=u.searchParams,sev=q.get('severity'),src=q.get('source'),iss=q.get('issue'),hrs=q.get('hours');
+  if((sev!=null&&!/^(debug|info|warn|error|critical)$/.test(sev))||(src!=null&&!/^[\w.-]{1,64}$/.test(src))||(iss!=null&&!/^\d{1,9}$/.test(iss))||(hrs!=null&&!(/^\d{1,2}$/.test(hrs)&&+hrs>=1&&+hrs<=48)))return J({error:'bad request'},400);
+  const hours=hrs==null?48:+hrs,now=Date.now();
+  /* the read is cheap to repeat (D1 is shared with the kid's saves): ONE answer (all 48 h of events, no filter) is cached 60 s, AFTER the key check (a refused key never reaches the cache), and every filter is applied to that copy,
+     so a poller that changes the query string still costs at most one D1 read a minute. Cache API when there is one, else this isolate's memory. FACTORY_CACHE_S (a plain variable, 0 = off) exists for the tests. */
+  const ttl=env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0),ck=u.origin+'/__factory-cache';
+  const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
+  const view=(b,hit)=>{const t=Date.now()/1000;b.events={...b.events,hours,from:Math.floor(t-hours*3600),filters:{source:src,severity:sev,issue:iss==null?null:+iss},
+   items:b.events.items.filter(e=>e.t>=t-hours*3600&&(src==null||e.s===src)&&(sev==null||e.v===sev)&&(iss==null||String(e.k)===iss))};
+   return new Response(JSON.stringify(b),{status:200,headers:hit?{...JH,'x-factory-cache':'hit'}:JH});};
+  if(ttl>0){
+   if(cApi){const c=await cApi.match(new Request(ck));if(c)return view(await c.json(),1);}
+   else{const m=conFactoryMem.get(ck);if(m&&now-m.at<ttl*1e3)return view(JSON.parse(m.body),1);}}
+  const rows=((await env.DB.prepare("SELECT project,json,at FROM console_state WHERE project IN ('now','journal','health')").all()).results)||[],by={};
+  for(const r of rows){try{by[r.project]={v:JSON.parse(r.json),at:r.at};}catch(e){}}
+  const nw=by.now,jn=by.journal,hl=by.health,age=r=>r?now-r.at:null;
+  const st=(r,ms)=>!r?'unknown':now-r.at>ms?'stale':'ok';
+  const N=nw?nw.v:null,JV=jn?jn.v:null,cn=N?N.counts||{}:null,sNow=st(nw,CON_NOW_STALE_MS),sJn=st(jn,CON_JOURNAL_STALE_MS);
+  const lane=k=>JV&&JV.lanes&&JV.lanes[k]?JV.lanes[k].v:null;
+  const workers={state:sNow,at:nw?nw.at:null,working:cn?cn.running:null,allowed:cn?cn.allowed:null,requested:lane('requested'),cap:lane('cap'),actual:lane('actual'),lanes_state:sJn,running:N?N.running:null};
+  const tk=k=>N?(N.tasks||[]).filter(x=>x.s===k).map(x=>({n:x.n,t:x.t,p:x.p})):null;
+  const queue=N?{startable:tk('ready'),blocked:N.blocked||[],waits_for_you:tk('needs_you'),manual:tk('waiting'),parts:(N.work&&N.work.parts)||null,total:N.work?N.work.total:null,counts:cn}:null;
+  const evs=JV?(JV.events||[]).filter(e=>e.t>=now/1000-172800).sort((a,b)=>b.t-a.t):[];/* all of the 48 h: the filters are applied per request, to the cached copy */
+  const qs=((await env.DB.prepare('SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions ORDER BY (answered_at IS NULL) DESC, asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
+  const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
+  const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
+   return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
+    ...(m?{merge:{pr:m.pr,head:m.head,state:m.state}}:{}),card:u.origin+'/console#'+encodeURIComponent(r.key)};});/* the card link opens only with the owner's own sign-in; the text and the answer stay on the card */
+  const ts=((await env.DB.prepare('SELECT key,project,repo,issue,kind,title_he,status,created_at,done_at,done_by FROM todos WHERE status=\'open\' OR done_at>? ORDER BY created_at DESC LIMIT 50').bind(now-864e5).all()).results)||[];
+  const base={api:1,at:now,state:sNow,pushed_at:{now:nw?nw.at:null,journal:jn?jn.at:null,health:hl?hl.at:null},workers,queue,review_route:N?(N.running||[]).map(x=>({n:x.n,step:x.step,pr:x.pr==null?null:x.pr})):null,
+   tiles:N?N.tiles||null:null,health:hl?{...hl.v,at:hl.at,state:st(hl,CON_NOW_STALE_MS)}:null,deploy:N?N.deploy:null,governor:N?N.governor:null,
+   events:{state:sJn,hours:48,from:Math.floor(now/1000-172800),routine_from:JV&&JV.store?JV.store.routine_from:null,incidents_open:JV?JV.incidents_open:null,filters:{source:null,severity:null,issue:null},items:evs},
+   questions,todos:ts};
+  const out=JSON.stringify(base);
+  if(ttl>0){if(cApi)await cApi.put(new Request(ck),new Response(out,{headers:{'cache-control':'public, s-maxage='+ttl}}));else{if(conFactoryMem.size>40)conFactoryMem.clear();conFactoryMem.set(ck,{at:now,body:out});}}
+  return view(base,0);}
  return J({error:'not found'},404);}
 /* #879 Web Push without a payload (nothing to encrypt, no text leaves the site): the service worker shows a fixed Hebrew line. VAPID: ES256 JWT from two Pages secrets
    (VAPID_PUBLIC_KEY = base64url of the 65-byte public point, VAPID_PRIVATE_KEY = base64url of the 32-byte private d, VAPID_SUBJECT optional mailto:/https: contact). */
@@ -516,7 +560,8 @@ function conTopicsHtml(){return '<!doctype html><html lang="he" dir="rtl"><head>
 const CON_STATE_MAX=10240;/* bytes of one project's json */
 const CON_JOURNAL_MAX=24576;/* #2760 the journal view (project 'journal') carries up to 120 events and a 24 h forecast */
 const CON_JOURNAL_ADDS_PER_HOUR=20;/* #2761 D1 budget: at most 20 added rows an hour (one count read + one write each); a read lists at most 50 rows */
-const CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
+const conFactoryMem=new Map();/* #3445 the 60 s answer cache of /api/console/factory when the platform has no Cache API (per isolate) */
+const CON_NOW_STALE_MS=9e5,CON_JOURNAL_STALE_MS=18e5,CON_JOURNAL_ADD_SOURCE='dot-api';
 /* #2761 the text of an added entry: the SAME rules as the journal writer (tools/runner/factory_journal.py: secret shapes, emails, phones, short text only), a bit stricter because the cloud has no names list:
    one line of printable ASCII, 3-100 characters (a private name or a prompt cannot ride along in Hebrew or in a long text). Only these fields; the sender never sets the source, the time or the id. */
 const CON_JADD_BAD=/(\bsk-[A-Za-z0-9_-]{8,}|\bgh[pousr]_[A-Za-z0-9]{16,}|github_pat_\w{10,}|\bAKIA[0-9A-Z]{12,}|\bbearer\s+\S{8,}|[\w.+-]+@[\w-]+\.[\w.-]+|-----BEGIN [A-Z ]*KEY|(?:passw\w*|secret|token|api[_-]?key)\s*[=:]|\+\d[\d -]{8,}\d|(?<!\d)\(?\d{2,3}\)?[ -]\d{3}[ -]\d{3,4}(?!\d)|(?<![\w.])0[2-9]\d{8}(?!\w))/i;
@@ -547,10 +592,10 @@ function conNowClean(o){
  const nn=x=>Number.isInteger(x)&&x>=0&&x<=100000,sx=(x,n)=>typeof x==='string'&&x.length<=n;
  if(!o||typeof o!=='object'||Array.isArray(o)||!sx(o.lanes||'',300)||!sx(o.governor||'',300)||!sx(o.mode||'',60)||!sx(o.dot_sync||'',160)||typeof o.frozen!=='boolean')return null;
  const out={lanes:o.lanes||'',governor:o.governor||'',mode:o.mode||'',dot_sync:o.dot_sync||'',frozen:o.frozen,counts:{},running:[],blocked:[],tasks:[],deploy:null};
- const c=o.counts||{};for(const k of ['running','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
+ const c=o.counts||{};for(const k of ['running','allowed','needs_you','blocked','waiting','ready']){const v=c[k]==null?null:c[k];if(v!==null&&!nn(v))return null;out.counts[k]=v;}/* #3397: null = unknown (a stale lane line), kept as null, never shown as 0 */
  const list=(a,max,f)=>{if(a==null)return true;if(!Array.isArray(a)||a.length>max)return false;for(const x of a){if(!x||!Number.isInteger(x.n)||!sx(x.t,120)||!f(x))return false;}return true;};
- if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
- out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min}));
+ if(!list(o.running,12,x=>sx(x.step||'',40)&&(x.min==null||nn(x.min))&&(x.lane==null||(typeof x.lane==='string'&&/^[\w-]{1,20}$/.test(x.lane)))&&(x.pr==null||(Number.isInteger(x.pr)&&x.pr>=0&&x.pr<=1e7)))||!list(o.blocked,10,x=>true)||!list(o.tasks,30,x=>/^(needs_you|ready|waiting)$/.test(x.s)&&sx(x.p||'',4)))return null;
+ out.running=(o.running||[]).map(x=>({n:x.n,t:x.t,step:x.step||'',min:x.min==null?null:x.min,lane:x.lane||null,pr:x.pr==null?null:x.pr}));/* #3445 lane and PR of each worker, for the read-only factory API */
  out.blocked=(o.blocked||[]).map(x=>({n:x.n,t:x.t,w:typeof x.w==='string'?x.w.slice(0,100):''}));
  /* #3397 the six tiles (value + why + source time; an unknown one has value null) and the work breakdown (five parts that sum to the open issues, each with its top reasons): ONE snapshot with the panel. Both optional (an older push has neither). */
  if(o.tiles!=null){if(!Array.isArray(o.tiles)||o.tiles.length>6)return null;out.tiles=[];
