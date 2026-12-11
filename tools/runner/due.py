@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
+import pc_down as PD
 
 EVERY_S = 600
 DUE_RE = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
@@ -49,8 +50,8 @@ def candidates(issues, now):
     """Open issues whose Due time has passed (whether already reminded is checked on their comments)."""
     return [i for i in issues if i.get("state", "OPEN") == "OPEN" and (d := due_of(i.get("body"))) and d[1] <= now]
 
-def comment_text(due):
-    return f"Due reached ({due}). Reminder from the watchdog (#241)."
+def comment_text(due, missed=False):
+    return f"Due reached ({due}). Reminder from the watchdog (#241)." + (" Fired at start: missed during PC off (#3564)." if missed else "")
 
 def reminded(due, comments):
     return any((c.get("body") or "").startswith(f"Due reached ({due})") for c in comments)
@@ -80,8 +81,9 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None
         rc, out = gh("issue", "view", str(n), "--json", "comments")
         if rc: continue
         if reminded(due, json.loads(out or "{}").get("comments", [])): continue
-        if gh("issue", "comment", str(n), "--body", comment_text(due))[0]: continue   # not posted: retried next pass, nobody told yet
-        tell(f"DUE REACHED (#241): #{n} {i.get('title', '')} (Due: {due}). Do what it says now.")
+        missed = PD.missed_due(due_of(i["body"])[1], PD.load())
+        if gh("issue", "comment", str(n), "--body", comment_text(due, missed))[0]: continue   # not posted: retried next pass, nobody told yet
+        tell(f"DUE REACHED (#241): #{n} {i.get('title', '')} (Due: {due}){' - missed during PC off' if missed else ''}. Do what it says now.")
         log(f"due: #{n} reminded ({due})")
         if "owner" in i["labels"]: ask(f"#{n}", f"QUESTION: תזכורת: הגיע הזמן ({due}) - {i.get('title', '')}")
         done.append(n)
