@@ -8,7 +8,8 @@ with a decision brief (scope + revision, background, options incl. defer, trade-
 The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
 #3553 With the private owner channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
 can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). Only a merge-OK card is registered for a plain Dot yes; a registration older than the 2 h limit while the card is still open on the same head is pushed and registered again with a fresh pid (the old pid is closed). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
-Every other card (a KEEP question: money, keys, privacy, deletes) is pushed for the Dot to show but stays console-only: its class is not known to be A (RED1 of the #3553 review)."""
+Every other card (a KEEP question: money, keys, privacy, deletes) is never registered as class A (RED1 of the #3553 review). Owner decision 11 Dec 2026 (no console tap): such a card IS registered as
+class B (a hard stop), so his plain yes in the Dot counts on its own with the same rules; a card with numbered options stays console-only (a plain yes names no option)."""
 import hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -20,6 +21,7 @@ ALARM_S, TEXT_MAX, PART_MAX = 10 * 60, 1400, 260
 URL_RE = re.compile(r"<[^>]*>|https?://\S+|www\.\S+|\b[\w.-]+\.(?:com|io|dev|org|net)/\S*")
 MONEY_RE = re.compile(r"[$€£]\s?\d[\d.,]*|\b\d[\d.,]*\s?(?:dollars?|usd|nis|shekels?)\b|\bdollars?\b", re.I)
 PR_RE = re.compile(r"\bPR\s*#?(\d+)", re.I); HEAD_RE = re.compile(r"\bhead\s+([0-9a-f]{6,40})\b", re.I)
+OPTION_RE = re.compile(r"(?:^|\s)[1-9]\)\s")      # #3553 a numbered option in the card ("1) small 2) big"): a plain yes names none
 REC_RE = re.compile(r"Recommend(?:ed|ation)?:?\s*([^.\n]{1,200})", re.I)
 
 def _safe(t, n=PART_MAX):
@@ -51,9 +53,13 @@ def is_merge_card(c):
 
 def route_op(c, rev, pid):
     """#3553 -> the `approval_expect` op that registers this pushed card so the owner's plain yes through the Dot can count, or None (console only).
-    Only a card that is POSITIVELY class A is registered: a merge-OK card with its exact PR head. An owner_q card carries no class or kind (a KEEP question is by definition a money / key /
-    privacy / delete / owner-only decision), so every other card stays console-only: the Dot shows it, the answer is the console card (a hard stop also needs the owner's tap)."""
-    if not is_merge_card(c) or str(c.get("kind") or "") in DA.HARD_KINDS: return None
+    Class A only for a card that is POSITIVELY class A: a merge-OK card with its exact PR head. An owner_q card carries no class or kind (a KEEP question is by definition a money / key /
+    privacy / delete / owner-only decision), so every other card is registered as class B (owner decision 11 Dec: a hard stop counts from the Dot on its own, no code), bound to this push id;
+    a card with numbered options stays console-only."""
+    if not is_merge_card(c):
+        if OPTION_RE.search(f"{c.get('en') or ''} {c.get('text') or ''}"): return None
+        return {"op": "approval_expect", "key": pid[:40], "cls": "B", "action": plain(c)[0].replace('"', "'")[:80]}
+    if str(c.get("kind") or "") in DA.HARD_KINDS: return None
     mark = c.get("mark")
     if isinstance(mark, (list, tuple)) and len(mark) == 2: pr, r = str(mark[0]), str(mark[1]).lower()
     else: _, r, pr = ident(c)

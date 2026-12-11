@@ -71,25 +71,41 @@ assert b6.approvals.expect(KEY2, "A", ref=NEW, action=f"merge PR 2197 head {NEW}
 b6.handle(msg(f'ROY APPROVE {KEY} "yes"', ts="9.3")); assert not counted(o6), "the old yes does not approve the new head"
 b6.handle(msg(f'ROY APPROVE {KEY2} "yes"', ts="9.4")); c6 = counted(o6); assert len(c6) == 1 and NEW in c6[0][1] and HEAD not in c6[0][1], "only the new head is approved"
 
-# ---- 7. hard stops (class B): the dot's yes + ONE tap from the owner's own console login (no Slack); a relayed or Duet-typed tap never counts ----
-def dot_yes_b(b, key, ts="8.1"):      # class B keeps the two-step dot yes (ROY APPROVE, then ROY CONFIRM) and needs the owner's own tap on top
-    b.handle(msg(f'ROY APPROVE {key} "yes do it"', ts=ts)); b.handle(msg(f'ROY CONFIRM {key} yes "yes me"', ts=ts + "1"))
-b7, o7, H7 = mk(); assert b7.approvals.expect("q-hard1", "B"); dot_yes_b(b7, "q-hard1")
-assert not counted(o7), "the dot's yes alone is not enough for a hard stop"
-for via in ("duet", "slack", "dot", "", "relay", "hc", "inspector-chat"):
-    assert not b7.approvals.owner_tap("q-hard1", via, "כן") and not counted(o7), f"a tap via {via!r} does not count"
-assert b7.approvals.owner_tap("q-hard1", "console", "כן"); assert len(counted(o7)) == 1 and "q-hard1" in counted(o7)[0][1], "the console tap completes it"
-assert not b7.approvals.owner_tap("q-hard1", "console", "כן") and len(counted(o7)) == 1, "one use"
-b8, o8, H8 = mk(); b8.approvals.expect("q-hard2", "B"); b8.approvals.owner_tap("q-hard2", "chat-card", "כן"); assert not counted(o8); dot_yes_b(b8, "q-hard2"); assert len(counted(o8)) == 1, "the tap may come first (the Claude chat card is the owner's own login too)"
+# ---- 7. hard stops (class B), OWNER DECISION 11 Dec 2026 (console-tap question: NO): the owner's plain yes in the Dot counts ON ITS OWN, no console tap, no Slack card;
+#         the same rules as class A: verified dot id, plain yes, one open question, one use, expiry, read-back, audit ----
+def dot_yes(b, key, words="yes", ts="8.1", user=DOT): b.handle(msg(f'ROY APPROVE {key} "{words}"', ts=ts, user=user))
+b7, o7, H7 = mk(); assert b7.approvals.expect("q-hard1", "B", action="pay the monthly invoice")
+assert not [p for p in o7.posted if p[0] == ICH], "no Slack thumbs-up card for a hard stop any more"
+assert not [p for p in o7.posted if "Approval code" in p[1]], "a hard stop never gets a one-time code"
+for w in ("no", "yes do it", "yes if it is cheap", "כן אבל מחר", "?"):
+    dot_yes(b7, "q-hard1", w, ts="7." + str(len(w))); assert not counted(o7), f"not a plain yes: {w!r}"
+dot_yes(b7, "q-hard1", "yes", user=OTHER, ts="7.9"); dot_yes(b7, "q-hard1", "yes", user="U0DUET001", ts="7.8"); assert not counted(o7), "another sender / Duet is not the verified dot id"
+dot_yes(b7, "q-hard1", "כן"); c7 = counted(o7)
+assert len(c7) == 1 and "q-hard1" in c7[0][1] and "class B" in c7[0][1] and "pay the monthly invoice" in c7[0][1], "the dot yes alone counts for a hard stop: " + str(c7)
+rb7 = readbacks(o7); assert len(rb7) == 1 and rb7[0][0] == OCH and "pay the monthly invoice" in rb7[0][1] and "כן" in rb7[0][1], "read-back to the owner with his words and the exact action"
+assert any(e["action"] == "dot_approval" and e["result"] == "done" for e in audit(H7)), "audit line"
+dot_yes(b7, "q-hard1", "yes", ts="8.2"); assert len(counted(o7)) == 1, "one use"
+assert not b7.approvals.owner_tap("q-hard1", "console", "כן") and len(counted(o7)) == 1, "no tap needed or taken after the count"
+b8, o8, H8 = mk(); b8.approvals.expect("q-hard2", "B"); now[0] += DA.APPROVE_S + 1; dot_yes(b8, "q-hard2"); assert not counted(o8), "expired"; now[0] = 1000.0
 b9, o9, H9 = mk(); assert not b9.approvals.owner_tap("q-none-1", "console", "כן"), "unknown question"
-b9.approvals.expect("q-hard3", "B"); b9.approvals.close("q-hard3"); assert not b9.approvals.owner_tap("q-hard3", "console", "כן"), "closed question"
-assert any(e["action"] == "owner_tap" and e["result"] == "refused" for e in audit(H7)), "a refused tap is audited"
-b10, o10, H10 = mk(); b10.approvals.expect("q-hard4", "B"); dot_yes_b(b10, "q-hard4"); now[0] += DA.APPROVE_S + 1
-assert not b10.approvals.owner_tap("q-hard4", "console", "כן") and not counted(o10), "an expired hard-stop approval does not count"; now[0] = 1000.0
+b9.approvals.expect("q-hard3", "B"); b9.approvals.close("q-hard3"); dot_yes(b9, "q-hard3"); assert not counted(o9), "closed question"
+# a hard-stop KIND (money, key, delete, ...) registers as class B (no code) and counts the same way; as class A it is refused
+for hk in DA.HARD_KINDS:
+    bh, oh, Hh = mk(); assert not bh.approvals.expect(f"q-{hk}-a", "A", kind=hk, action="do it"), f"{hk} as class A is refused"
+    assert bh.approvals.expect(f"q-{hk}-b", "B", kind=hk, action="do it") and not [p for p in oh.posted if "Approval code" in p[1]], f"{hk} as class B: registered, no code"
+    dot_yes(bh, f"q-{hk}-b"); assert len(counted(oh)) == 1, f"{hk}: the plain dot yes counts"
+# the owner's own console NO first: the approval is closed, a later dot yes cannot count; a tap from anything but his console login is refused
+b10, o10, H10 = mk(); b10.approvals.expect("q-hard4", "B")
+for via in ("duet", "slack", "dot", "", "relay", "hc", "inspector-chat"):
+    assert not b10.approvals.owner_tap("q-hard4", via, "לא"), f"a tap via {via!r} is refused"
+assert b10.approvals.s["q-hard4"]["state"] == "waiting", "a refused via changes nothing"
+assert any(e["action"] == "owner_tap" and e["result"] == "refused" for e in audit(H10)), "a refused tap is audited"
+assert not b10.approvals.owner_tap("q-hard4", "console", "לא") and b10.approvals.s["q-hard4"]["state"] == "closed"
+dot_yes(b10, "q-hard4"); assert not counted(o10), "his console no beats a later dot yes"
 # the op the watchdog/inspector queues
-b11, o11, H11 = mk(); b11.approvals.expect("q-hard5", "B"); dot_yes_b(b11, "q-hard5")
-assert b11.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "q-hard5", "via": "duet"}) == "dropped" and not counted(o11)
-assert b11.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "q-hard5", "via": "console", "answer": "כן"}) == "queued" and len(counted(o11)) == 1
+b11, o11, H11 = mk(); b11.approvals.expect("q-hard5", "B")
+assert b11.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "q-hard5", "via": "duet", "answer": "לא"}) == "dropped" and b11.approvals.s["q-hard5"]["state"] == "waiting"
+assert b11.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "q-hard5", "via": "console", "answer": "לא"}) == "dropped" and b11.approvals.s["q-hard5"]["state"] == "closed"
 
 # ---- 8. Claude Duet: a message relayed by the owner's Claude is text, not his login: it never counts, in any route ----
 for via in ("duet", "claude-duet", "orchestrator-chat", "hc", "slack", "comment"):
@@ -145,21 +161,28 @@ _oq.question_comments = lambda *a, **k: cs; _sio.queue_as = lambda op, who: q.ap
 RP._private = lambda: True; RP.tick(now=1000.0)
 exp = [o for o in q if o.get("op") == "approval_expect"]
 assert len(p) == 6, "every card is still pushed so the Dot can show it"
-assert len(exp) == 1 and exp[0]["cls"] == "A" and exp[0]["kind"] == "merge_ok" and exp[0]["ref"] == FULL and exp[0]["action"] == f"merge PR 2197 head {FULL}" and "aaaaaaaaaaaa" in exp[0]["key"], exp
-assert not [o for o in exp if o["cls"] == "A" and not o.get("kind")], "no class A plain-yes registration for money / key / delete / privacy / option cards"
-for pushed in p[1:]: assert "ROY APPROVE" not in pushed, "the push does not offer a Dot yes for a console-only card"
-assert "ROY APPROVE oq-aaaaaaaaaaaa-" in p[0]
-# and a plain Dot yes to such a card (never registered) is refused
-b13, o13, H13 = mk(); b13.handle(msg('ROY APPROVE oq-bbbbbbbbbbbb-123456 "yes"')); assert not counted(o13), "a plain yes for an unregistered money card does not count"
+ea = [o for o in exp if o["cls"] == "A"]
+assert len(ea) == 1 and ea[0]["kind"] == "merge_ok" and ea[0]["ref"] == FULL and ea[0]["action"] == f"merge PR 2197 head {FULL}" and "aaaaaaaaaaaa" in ea[0]["key"], exp
+assert not [o for o in exp if o["cls"] == "A" and not o.get("kind")], "RED1 stays: no class A plain-yes registration for money / key / delete / privacy / option cards"
+eb = [o for o in exp if o["cls"] == "B"]      # owner decision 11 Dec: a hard-stop card counts from the Dot on its own, as class B
+assert sorted(o["key"][3:15] for o in eb) == ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"] and all(not o.get("kind") and o["action"] for o in eb), eb
+assert not [o for o in exp if "ffffffffffff" in o["key"]] and "ROY APPROVE" not in p[5], "a card with numbered options stays console-only: a plain yes names no option"
+for pushed in p[:5]: assert "ROY APPROVE oq-" in pushed, "the push tells the Dot the exact line to relay"
+# the real ops reach the bridge: a plain Dot yes to the money card counts on its own (class B, no tap), the options card is not registered
+b13, o13, H13 = mk()
+for o in exp: assert b13.outbox({"by": "inspector", **o}) == "queued", o
+mk_b = next(o["key"] for o in eb if "bbbbbbbbbbbb" in o["key"]); b13.handle(msg(f'ROY APPROVE {mk_b} "yes"')); assert len(counted(o13)) == 1 and mk_b in counted(o13)[0][1]
+b13.handle(msg('ROY APPROVE oq-ffffffffffff-123456 "yes"', ts="9.2")); assert len(counted(o13)) == 1, "the unregistered options card does not count"
 
-# ---- 12. RED2: the console answer path reaches owner_tap. console_mirror.pull sees the owner's console answer to a hard-stop card (the key dot_request gave the card) and queues approval_owner_tap ----
+# ---- 12. a hard stop requested by dot_request (console card + registration, class B): the Dot yes counts without any tap; console_mirror.pull still sends the owner's console answer,
+#         so a console NO given before the Dot yes closes the approval ----
 import console_mirror as CM, qwin as QW, contextlib
 ops12 = []; _sio.queue_as = lambda op, who: ops12.append(op)
 b14, o14, H14 = mk(); WIN_TEXT = "Pay the invoice? Recommended: yes."
 dq = []; assert DR.request("q-hard9", "B", WIN_TEXT, "", post=lambda w, t: 1, queue=dq.append, seen={}) == "ok"
 QK = dq[0]["qkey"]; assert QK == _oq.key_of("dot-q-hard9", WIN_TEXT), "the op carries the console card's key"
 assert b14.outbox({"by": "inspector", **dq[0]}) == "queued"
-dot_yes_b(b14, "q-hard9"); assert not counted(o14), "the dot's yes alone is not enough"
+dot_yes(b14, "q-hard9"); assert len(counted(o14)) == 1 and "q-hard9" in counted(o14)[0][1], "the Dot yes alone counts for a hard stop (no console tap, no Slack)"
 class Net:
     def __init__(s): s.rows = []
     def http(s, method, url, key, body=None): return 200, {"questions": s.rows}
@@ -169,25 +192,22 @@ _oq.in_repo = lambda repo: contextlib.nullcontext()
 import runner as R
 CONF = {"url": "https://c.test", "push_key": "pk", "read_key": "rk"}
 for via in ("console", "chat-card"):
-    ops12.clear(); answers.clear(); net.rows = [{"repo": R.REPO, "key": QK, "answer": "כן", "via": via, "answered_at": 1}]
-    CM.pull({R.REPO: {QK}}, CONF, {}); assert answers == [(QK, via)] and ops12 == [{"op": "approval_owner_tap", "key": QK, "via": via, "answer": "כן"}], (via, ops12)
-assert b14.outbox({"by": "inspector", **ops12[0]}) == "queued" and len(counted(o14)) == 1 and "q-hard9" in counted(o14)[0][1], "the console answer is the owner's tap: the hard stop counts without Slack"
-# the words matter: Dot yes + the owner's console NO (or anything but a plain yes, or no words at all) -> nothing counts, an audited refusal, the approval is closed
+    ops12.clear(); answers.clear(); net.rows = [{"repo": R.REPO, "key": QK, "answer": "לא", "via": via, "answered_at": 1}]
+    CM.pull({R.REPO: {QK}}, CONF, {}); assert answers == [(QK, via)] and ops12 == [{"op": "approval_owner_tap", "key": QK, "via": via, "answer": "לא"}], (via, ops12)
+# the words matter: the owner's console NO (or anything but a plain yes, or no words at all) BEFORE the Dot yes -> closed, audited, the Dot yes cannot count
 for words in ("לא", "no", "לא עכשיו", "yes but not today", "כן אבל רק מחר", "", None, "2) לא"):
     b16, o16, H16 = mk(); dq16 = []; assert DR.request("q-hard8", "B", "Pay the invoice? Recommended: yes.", "", post=lambda w, t: 1, queue=dq16.append, seen={}) == "ok"
-    assert b16.outbox({"by": "inspector", **dq16[0]}) == "queued"; dot_yes_b(b16, "q-hard8")
+    assert b16.outbox({"by": "inspector", **dq16[0]}) == "queued"
     assert b16.outbox({"by": "inspector", "op": "approval_owner_tap", "key": dq16[0]["qkey"], "via": "console", **({} if words is None else {"answer": words})}) == "dropped", words
-    assert not counted(o16) and not readbacks(o16), f"console answer {words!r} does not count"
     assert any(e["action"] == "owner_tap" and e["result"] == "refused" and "not a plain yes" in e["why"] for e in audit(H16)), f"audited refusal for {words!r}"
     assert b16.approvals.s["q-hard8"]["state"] == "closed" and any("not a plain yes" in x[1] for x in o16.sent), "the approval is closed and the inspector told"
-    b16.handle(msg('ROY CONFIRM q-hard8 yes "yes me"', ts="8.9")); b16.approvals.owner_tap("q-hard8", "console", "כן"); assert not counted(o16), "closed: a later yes cannot complete it"
-# end to end through console_mirror.pull with a console NO
-b17, o17, H17 = mk(); dq17 = []; DR.request("q-hard7", "B", "Delete it for good? Recommended: no.", "", post=lambda w, t: 1, queue=dq17.append, seen={}); b17.outbox({"by": "inspector", **dq17[0]}); dot_yes_b(b17, "q-hard7")
+    dot_yes(b16, "q-hard8", ts="8.9"); assert not counted(o16) and not readbacks(o16), f"closed by console answer {words!r}: a later Dot yes cannot count"
+# end to end through console_mirror.pull with a console NO before the Dot yes
+b17, o17, H17 = mk(); dq17 = []; DR.request("q-hard7", "B", "Delete it for good? Recommended: no.", "", post=lambda w, t: 1, queue=dq17.append, seen={}); b17.outbox({"by": "inspector", **dq17[0]})
 ops12.clear(); net.rows = [{"repo": R.REPO, "key": dq17[0]["qkey"], "answer": "לא", "via": "console", "answered_at": 1}]; CM.pull({R.REPO: {dq17[0]["qkey"]}}, CONF, {})
-assert ops12 and ops12[0]["answer"] == "לא" and b17.outbox({"by": "inspector", **ops12[0]}) == "dropped" and not counted(o17), "a console NO after the dot's yes never completes the hard stop"
+assert ops12 and ops12[0]["answer"] == "לא" and b17.outbox({"by": "inspector", **ops12[0]}) == "dropped"; dot_yes(b17, "q-hard7"); assert not counted(o17), "a console NO first: the hard stop never counts"
 # an answer to a card with no dot approval: dropped silently (nothing audited, nothing counted)
 b15, o15, H15 = mk(); n_before = len(audit(H15)); assert b15.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "999999999999", "via": "console"}) == "dropped" and len(audit(H15)) == n_before
-# a question the owner answered another way (not console / chat-card) never taps: console_mirror only maps those two to a tap
 ops12.clear(); CM.tap_hard_stop("999999999999", "console"); assert ops12 and ops12[0]["via"] == "console"
 
 # ---- 18. expiry has a re-ask: a late yes does not count and tells the owner; a stale registration of a still-open card is pushed and registered again with a fresh pid ----

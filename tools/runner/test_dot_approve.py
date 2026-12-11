@@ -1,4 +1,4 @@
-"""#1887 approval through the dot: ROY APPROVE + FACTORY CONFIRM (class A: merge-OK, T2), hard stops (class B) also need the owner's own 👍. Fakes only.
+"""#1887 approval through the dot: ROY APPROVE + FACTORY CONFIRM (class A: merge-OK, T2), hard stops (class B): #3553 owner decision 11 Dec, the plain dot yes counts on its own (no 👍, no console tap). Fakes only.
 Run: python3 tools/runner/test_dot_approve.py"""
 import os, sys, tempfile, json
 from pathlib import Path
@@ -54,15 +54,14 @@ br.handle(msg('ROY APPROVE q-hk1 "yes pay"')); assert not counted(out), "a hard-
 for i, w in enumerate(("ok", "yes", "Yes, please!", "ok go ahead", "approve it", "merge it now", "yes approved", "כן", "מאשר מיזוג")):
     br, out, H = mk(); br.approvals.expect("q-yes1", "A"); br.handle(msg(f'ROY APPROVE q-yes1 "{w}"', ts=f"6.{i}")); assert len(counted(out)) == 1, f"allow list: a plain yes counts: {w}"
 
-# ---- class B: dot yes alone refused; dot yes + owner 👍 on the card passes, either order ----
+# ---- class B (#3553, owner decision 11 Dec: no console tap, no Slack tap): no thumbs-up card; only a plain dot yes counts, on its own; the old ROY CONFIRM step is refused ----
 br, out, H = mk(); br.approvals.expect("q-hard", "B")
-card = [p for p in out.posted if p[0] == ICH]; assert len(card) == 1, "the card for the owner's thumbs-up is posted"
+assert not [p for p in out.posted if p[0] == ICH], "no card for a thumbs-up any more"
 br.handle(msg('ROY APPROVE q-hard "force push ok"')); br.handle(msg('ROY CONFIRM q-hard yes "yes me"', ts="9.2"))
-assert not counted(out), "B with only the dot yes is refused"
-br.handle(react(OTHER, "card1")); assert not counted(out), "a reaction from another user does not count"
-br.handle(react(OWNER, "card1")); assert len(counted(out)) == 1, "B with dot yes + owner reaction passes"
-br, out, H = mk(); br.approvals.expect("q-hard", "B"); br.handle(react(OWNER, "card1"))
-br.handle(msg('ROY APPROVE q-hard "go"')); br.handle(msg('ROY CONFIRM q-hard yes "me"', ts="9.2")); assert len(counted(out)) == 1, "reaction first also passes"
+assert not counted(out), "B: words that are not a plain yes never count, and ROY CONFIRM is no second step"
+br.handle(msg('ROY APPROVE q-hard "yes"', user=OTHER, ts="9.3")); assert not counted(out), "another sender does not count"
+br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.4")); assert len(counted(out)) == 1, "B: the plain dot yes counts on its own"
+br.handle(msg('ROY APPROVE q-hard "yes"', ts="9.5")); assert len(counted(out)) == 1, "one use"
 
 # ---- #1961 a dot request with text: the same text to Slack (dot channel); one request per key and per PR head; ACK opens nothing ----
 T = "Merge the change for PR 5? Recommended: yes. It only changes a test."
@@ -260,14 +259,16 @@ assert not counted(out) and br.approvals.s["q-nopt-1"]["state"] == "waiting", "#
 br, out, H = mkc(); assert br.outbox({"by": "inspector", "op": "approval_expect", "key": "q-nopt-2", "cls": "A", "kind": "keep_question", "text": "t"}) == "queued"; plain(br, "q-nopt-2"); assert not counted(out), "#3018 same through the inspector op"
 br, out, H = mkc(); assert br.approvals.expect("q-nopt-3", "A", text="Which button?", kind="keep_question", action="start the small button"); plain(br, "q-nopt-3"); assert len(counted(out)) == 1, "#3018 a single-action keep_question still counts"
 br, out, H = mkc(); assert br.approvals.expect("q-nopt-4", "A", text="Merge?", kind="design_override", action="override notice d-1"); plain(br, "q-nopt-4"); assert len(counted(out)) == 1, "#3018 other kinds with an action still count"
-# hard-stop kinds (and unknown kinds): refused from the dot with ONE line to the dot channel, no code, no card, audited
+# hard-stop kinds: as class A refused with ONE line to the dot channel, no code, audited; as class B (#3553, owner 11 Dec) registered with no code: only a plain dot yes counts
 for hk in ("secret", "key", "login", "money", "delete", "permission", "settings"):
-    for cls in ("A", "B"):
-        br, out, H = mkc(); n0 = len(out.posted)
-        assert not br.approvals.expect(f"q-hard-{hk}-{cls}", cls, text="t", action="do it now", kind=hk) and f"q-hard-{hk}-{cls}" not in br.approvals.s, hk
-        assert len(out.posted) == n0 + 1 and out.posted[-1][0] == DCH and "script or the console" in out.posted[-1][1] and hk in out.posted[-1][1], f"{hk}: one refusal line to the dot"
-        assert code_of(out) is None and not owner_posts(out) and refused(H, "hard stop"), f"{hk}: no code, refused and logged"
-        br.handle(line("ABCDEFGH", "yes, do it now")); assert not counted(out), f"{hk}: no relay approves it"
+    br, out, H = mkc(); n0 = len(out.posted)
+    assert not br.approvals.expect(f"q-hard-{hk}-A", "A", text="t", action="do it now", kind=hk) and f"q-hard-{hk}-A" not in br.approvals.s, hk
+    assert len(out.posted) == n0 + 1 and out.posted[-1][0] == DCH and "script or the console" in out.posted[-1][1] and hk in out.posted[-1][1], f"{hk}: one refusal line to the dot"
+    assert code_of(out) is None and not owner_posts(out) and refused(H, "hard stop"), f"{hk}: no code, refused and logged"
+    br, out, H = mkc(); assert br.approvals.expect(f"q-hard-{hk}-B", "B", text="t", action="do it now", kind=hk), hk
+    assert code_of(out) is None and not owner_posts(out), f"{hk}: class B gets no code"
+    br.handle(line("ABCDEFGH", "yes, do it now")); assert not counted(out), f"{hk}: no code relay approves it"
+    br.handle(msg(f'ROY APPROVE q-hard-{hk}-B "yes"', ts="9.7")); assert len(counted(out)) == 1, f"{hk}: the plain dot yes counts"
 br, out, H = mkc(); assert not br.approvals.expect("q-unk-1", "A", action="x y", kind="nonsense") and "script or the console" not in out.posted[-1][1] and refused(H, "unknown kind"), "an unknown kind is refused too"
 # the bridge itself never opens a gate or writes an owner_q record
 src2 = (HERE / "dot_approve.py").read_text(encoding="utf-8"); assert "import owner_q" not in src2 and "record_answer" not in src2 and "chat_answer_body" not in src2, "the route only tells the inspector"
@@ -293,7 +294,7 @@ W = walk(); assert any("approved q-walk" in l or "DOT APPROVAL COUNTS" in l for 
 if os.environ.get("WALK"): print("\n".join(W))
 H = H_OLD
 # ---- every step audited; texts with secrets refused ----
-steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "owner_card_reaction"} <= steps, steps
+steps = {e["action"] for e in audit(H)}; assert {"dot_approve", "dot_confirm", "dot_approval"} <= steps, steps      # #3553 no owner_card_reaction: a hard stop has no thumbs-up card any more
 # ---- owner script: adds the dot exception text; --check changes nothing; unknown flag exit 2; never run by an agent here (temp root only) ----
 import importlib.util, subprocess
 spec = importlib.util.spec_from_file_location("s1887", HERE.parent / "owner_scripts" / "1887_dot_approval.py")

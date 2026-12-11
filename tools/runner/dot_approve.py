@@ -5,7 +5,10 @@
   class B (hard stops): the same AND one 👍 from the owner's own Slack account on a card the bridge posts (either order).
 Counting = ONE hc message to the inspector (`DOT APPROVAL COUNTS`, key, quote, sender=dot-relay) to record through the chat-answer path. This module opens no gate itself.
 #3553 (replaces #3114/#3125): a merge-OK question is class A kind `merge_ok`, bound to its exact PR head (`ref`) and the action `merge PR <n> head <head>`. A plain yes counts for ONE open question, once, within APPROVE_S (2 h);
-  every count is read back to the owner (private channel, else the dot chat) with his words and the exact action, and audited. A hard stop (class B) takes the owner's console tap (`owner_tap`, via console|chat-card) instead of the Slack thumbs-up.
+  every count is read back to the owner (private channel, else the dot chat) with his words and the exact action, and audited.
+  OWNER DECISION 11 Dec 2026 (#3553, console-tap question answered NO): a hard stop (class B: money, keys and logins, irreversible deletes, the kid's privacy) counts from the Dot ON ITS OWN, by the same plain-yes path and the
+  same rules as class A (verified dot id, plain yes, one open question, one use, APPROVE_S, read-back, audit). No console tap and no Slack thumbs-up is needed for any class; a hard stop never gets a one-time code.
+  The owner's own console NO to the card (`owner_tap` with a non-yes answer) still closes the approval, so a later dot yes cannot count.
   Claude Duet / any relayed text is NOT an owner source: only the verified dot id (this module) and the owner's own console login (page or chat card) count (see docs/agents/dot-protocol.md section 5d).
 Every step goes to the private audit log (no text, only role/tier/action/result/reason).
 #2087 one-time code route (class A only, owner decision 4 Dec, recorded in docs/agents/dot-protocol.md): the Factory posts a random code + the exact action to the PRIVATE owner channel only;
@@ -25,7 +28,7 @@ CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0/O/1/I: the owner typ
 ACTION_MAX = 200
 PLAIN_KINDS = ("keep_question", "design_override", "parent_action", "merge_ok")                # #2197 plain decisions: a one-time code may approve them
 PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= parent_actions.DOT_ACTIONS, checked by test); a timed pause or next-by-topic is a later reviewed issue
-HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
+HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never a one-time code; #3553 (owner 11 Dec) registered as class B, a plain dot yes counts
 OPTIONS_MAX = 4
 APPROVE_S = 2 * 3600      # #3553 a plain yes (and a hard-stop yes waiting for its tap) counts only this long after the question was registered; later = refused, the owner is asked again
 CONSOLE_VIA = ("console", "chat-card")      # #3553 the owner's own console login: the page, or the card in the Claude chat (OAuth + one-time code). The only owner sources besides his thumbs-up on a hard-stop card; relayed text (Duet, hc, Slack text, a comment) is never one
@@ -42,7 +45,7 @@ def plain_yes(text):
     if not ws: return False
     if " ".join(ws) in HE_YES: return True
     return ws[0] in YES_WORDS and all(re.fullmatch(r"[a-z]+", w) and w in FILLER_WORDS for w in ws[1:])
-HARD_LINE = "Not through the dot: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). It goes through the owner script or the console."
+HARD_LINE = "Not as an ordinary question: a {kind} card is a hard stop (secrets, keys, logins, money, irreversible deletes, permission or settings edits). Register it as class B (no code); it also goes through the owner script or the console."
 CODE_RE = re.compile(r'ROY CODE ([A-Z2-9]{8}) "([^"]{1,300})"')
 APPROVE_RE = re.compile(r'ROY APPROVE ([A-Za-z0-9_-]{4,40}) "([^"]{1,300})"')
 CONFIRM_RE = re.compile(r'ROY CONFIRM ([A-Za-z0-9_-]{4,40}) (yes|no) "([^"]{1,300})"')
@@ -61,7 +64,7 @@ class Approvals:
         for r in self.s.values():      # #3553 an expired open record of the same PR head must not block its re-registration under a fresh pid
             if ref and r.get("ref") == str(ref)[:80] and self._stale(r): r["state"] = "expired"
         kind = str(kind or "")
-        if kind in HARD_KINDS or (kind and kind not in PLAIN_KINDS): return self._refuse_kind(key, kind)      # #2197 hard or unknown kind: one line, no code, no card
+        if (kind in HARD_KINDS and cls != "B") or (kind and kind not in PLAIN_KINDS + HARD_KINDS): return self._refuse_kind(key, kind)      # #2197 unknown kind, or a hard kind not as class B: one line, no code; #3553 a hard kind as class B is registered (no code)
         if kind == "merge_ok":      # #3553 merge OK (the Dot route is back, replacing #3114/#3125): class A only, the exact PR head in `ref` and in the action
             m = MERGE_ACT_RE.fullmatch(" ".join(B.clean(action).split()))
             if cls != "A" or not m or not ref or ref != m[2] and not str(ref).endswith("-" + m[2]):
@@ -75,14 +78,11 @@ class Approvals:
         if text and B.scan(text, self.names): return False                              # a name/secret never leaves
         if action and (B.scan(action, self.names) or '"' in action or len(action) > ACTION_MAX): return False
         if ref and any(r.get("ref") == ref and r["state"] in ("waiting", "confirming") for r in self.s.values()): return False
-        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": cls == "A", "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o], "action": action, "qkey": qkey if re.fullmatch(r"[0-9a-f]{12}", qkey or "") else ""}      # #2918 kept so a plain yes can be refused when several options exist; #3018 the action marks a single-action question
+        rec = self.s[key] = {"cls": cls, "state": "waiting", "card": None, "owner_ok": True, "dot_ok": False, "at": self.clock(), "quote": "", "ref": ref, "kind": kind, "options": [o for o in options if o], "action": action, "qkey": qkey if re.fullmatch(r"[0-9a-f]{12}", qkey or "") else ""}      # #2918 kept so a plain yes can be refused when several options exist; #3018 the action marks a single-action question
         if text:
             ch = self.br.dot_channel
             if ch and self.br.post: self.br.post(ch, text)                              # the second route (the console card already exists)
-        if cls == "B":
-            ch = self.card_channel() if callable(self.card_channel) else self.card_channel      # resolved now, not at startup (no network at start)
-            if not ch or not self.br.post: del self.s[key]; return False
-            rec["card"] = self.br.post(ch, f"Hard-stop approval {key}: the dot says yes. React 👍 on THIS message from your own account to confirm (one time).")
+        # #3553 (owner 11 Dec) no Slack thumbs-up card for a hard stop any more: the dot yes counts on its own (owner_ok is True for every class)
         self.br.save()
         if options and options != [""]: self.issue_codes(key, [f"answer {key} option {i}: {o}" for i, o in enumerate(options, 1)])      # #2197 one code per option
         elif action: self.issue_code(key, action)                                          # #2087 (a class B question is refused there: hard stops get no code)
@@ -166,7 +166,7 @@ class Approvals:
             ch = self.br.owner_channel or self.br.dot_channel
             if ch and self.br.post: self.br.post(ch, f"Not counted: your yes for {rec.get('action') or 'question ' + key} came too late (more than {APPROVE_S // 60} min after the question). You will be asked again; say yes to the new question.")
             return True
-        if a and rec["cls"] == "A":      # #2865 ordinary approval: the owner's yes in the dot chat counts at once, no FACTORY CONFIRM step (the dot cannot attest who typed it, and the sender id is already verified)
+        if a:      # #2865 the owner's yes in the dot chat counts at once, no FACTORY CONFIRM step (the dot cannot attest who typed it, and the sender id is already verified); #3553 the same for a hard stop (class B)
             if rec["state"] != "waiting": return True
             if not plain_yes(quote):      # only a bare yes counts; a condition, a negation or a question does not
                 self._audit("dot", "dot_approve", "refused", "no explicit unconditional yes in the words")
@@ -177,11 +177,6 @@ class Approvals:
                 self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: it has several options and a plain yes names none. Use the code for one option (ROY CODE <code> \"yes, answer ... option N\"). The owner is asked again.")
                 return True
             rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_approve", "done", "counted without a second step"); self._count(key, rec, via="dot chat"); self.br.save(); return True
-        if a:
-            if rec["state"] != "waiting": return True
-            rec.update(state="confirming", quote=quote, asked=self.clock())
-            self.br.outbox({"by": "inspector", "op": "instant", "topic": "dot", "text": f"FACTORY CONFIRM {key}: is this approval from the owner?"})
-            self._audit("dot", "dot_approve", "done", "confirm asked"); self.br.save(); return True
         if rec["state"] != "confirming": self._audit("dot", "dot_confirm", "refused", "no approval to confirm"); return True
         if self.clock() - rec["asked"] > CONFIRM_S: return self._fail(key, rec, "no answer in 10 min")
         if c[2] != "yes": return self._fail(key, rec, "the dot answered no")
@@ -194,9 +189,10 @@ class Approvals:
         if rec is not None: return key
         return next((k for k, r in self.s.items() if key and r.get("qkey") == key and r["state"] in ("waiting", "confirming")), None)
     def owner_tap(self, key, via, answer=None):
-        """#3553 The hard-stop tap WITHOUT Slack: the owner's own console login (the page or the card in the Claude chat) is the same owner source as his thumbs-up. Anything else
-        (Duet or any relayed text, hc, Slack text, a comment, an unknown source) is refused. The owner's console ANSWER must be a plain yes (`plain_yes`; no answer words = no tap): any other
-        answer (a no, a condition, another option) is refused, audited, and CLOSES the approval (the owner said no on his own console: a later dot yes cannot complete it). Only an open, unexpired class B question; one use. -> True when it was taken."""
+        """#3553 The owner's own console answer (the page or the card in the Claude chat) to a hard-stop card that has a dot approval. Since the owner decision of 11 Dec it is NOT needed for a count
+        (the dot yes counts on its own); what it still does: any answer that is not a plain yes (a no, a condition, another option, no words) is refused, audited, and CLOSES the approval, so a later
+        dot yes cannot count against his own console no. A plain yes is noted (and counts only together with the dot yes, which counts anyway). Duet or any relayed text, hc, Slack text, a comment
+        or an unknown source is refused. Only an open, unexpired class B question; one use. -> True when the yes was taken."""
         key = self.find(key) or key; rec = self.s.get(key)
         why = ("unknown or closed question" if rec is None or rec["state"] not in ("waiting", "confirming") else "not a hard stop" if rec["cls"] != "B" else
                "expired" if self.expired(rec) else "not the owner's console login" if via not in CONSOLE_VIA else "")
