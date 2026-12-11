@@ -44,9 +44,9 @@ r.owner_margin = r.owner_margin   # real one, away on:
 assert abs(r.owner_margin(NOW, None, RATES, RESET)(NOW, RESET) - 2.0) < 1e-6
 gv = r.forecast_step({"week_pct": 60.0, "week_reset": RESET, "lanes": 3}, RATES, NOW, [])
 assert abs(gv["owner_kept"] - 2.0) < 1e-6, gv
-# budget 0 with 12 kept points holds (60 + 0.4 x 100 + 12 = 112 > 100); with 2 kept (102 > 100) still holds, 58 -> 100 ok
+# budget 0 with 12 kept points holds (share (100-72-12-10)/30 = 0.2 < 0.30); with only 2 kept the same week has room (#3541)
 tgt = 100.0
-assert B.apply({**gv, "week_pct": 58.0, "owner_kept": 12.0, "stop": False}, NOW, tgt)["lanes"] == 0
+assert B.apply({**gv, "week_pct": 72.0, "owner_kept": 12.0, "stop": False}, NOW, tgt)["lanes"] == 0
 assert "budget_zero" not in B.apply({**gv, "week_pct": 57.9, "owner_kept": A.AWAY_KEPT, "stop": False}, NOW, tgt), "away: workers start at once while the week has room"
 A.turn_on(10, NOW, RESET, r.RUNS); A.turn_off(r.RUNS)
 assert r.owner_margin(NOW, None, RATES, RESET)(NOW, NOW + 3600) >= 0.0   # off: the normal margin function
