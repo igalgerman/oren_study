@@ -283,8 +283,12 @@ def start_tabs(d, lines):
     live = {t.get("name") for t in ts if t.get("state") == "live"} | live_roles(ts)
     for name in CONTROL:
         if name in live: continue
+        old = d["outgoing"](name, {}) if d.get("outgoing") else None      # #3572: the dead previous session, read BEFORE start_control records the new one
         rc = d["start"](name, ctl)
         lines.append(f"started {name}" + (f" (FAILED, rc {rc})" if rc else ""))
+        if old and not rc and d.get("archive_old"):
+            try: d["archive_old"](name, old, [t for t in d["terminals"]() if t.get("state") == "live" and control_role(t) == name])
+            except Exception as e: lines.append(f"archive: {name} failed ({e!r})")
     return live
 
 def start_watchdog(d, live, lines):
@@ -633,13 +637,29 @@ def _archive_old(R, role, old, live, log):
     return archive_old.archive_outgoing(role, old, live, dict(
         archive=archive_old.archive_fn(str(R.CFG.get("archive_cmd", "") or "")),
         has_question=lambda r: _open_question(R, r), log=log, now=time.time,
-        alarm=lambda m: (log(m), R.hc("send", "orchestrator", m, timeout=30))))
+        alarm=lambda m: _alarm_daily(R, role, m, log)))
+
+def _alarm_daily(R, role, m, log, now=None):
+    """#3572: the journal always gets the line; the orchestrator gets it once per role per day (an empty archive_cmd must not nag on every refresh)."""
+    log(m)
+    p = R.RUNS / "handoff.json"; now = now or time.time()      # the handoff state file (key _archive_alarm: role -> time of the last alarm sent)
+    try: st = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    al = st.setdefault("_archive_alarm", {})
+    if now - float(al.get(role, 0)) < 86400: return
+    al[role] = now
+    try: p.write_text(json.dumps(st), encoding="utf-8")
+    except OSError: pass
+    R.hc("send", "orchestrator", m, timeout=30)
 
 def _open_question(R, role):
     """True when the role has a queued, unanswered owner question (the question store), or when that cannot be read (then nothing is archived)."""
     try:
         import owner_q
-        return any(p.get("window") == role for p in owner_q._state().get("pending", []))      # questions queued and not yet answered/posted
+        if any(p.get("window") == role for p in owner_q._state().get("pending", [])): return True      # queued, not posted yet
+        cs = owner_q.question_comments()      # posted and still unanswered on the questions issue (the usual case)
+        if cs is None: return True
+        return any(q.get("window") == role or q.get("source") == role for q in owner_q.open_questions(cs))
     except Exception: return True
 
 def refresh_cmd(role):
@@ -706,6 +726,7 @@ def main():
                          terminals=terminals, rm=lambda a: R.hc("rm", a, timeout=30), spaces=lambda: spaces(R),
                          control_space=control_space(R), worker_space=R.CFG["herdr_space"],
                          start=lambda name, sid: start_control(R, name, sid), issues=issues, where=R.where_of,
+                         outgoing=lambda r, t: _outgoing(R, r, t), archive_old=lambda r, old, lv: _archive_old(R, r, old, lv, lambda m: __import__("handoff")._log(R.RUNS, m)),
                          lock_held=lambda n: R.FileLock(f"issue-{n}").held_by_other(), reset_merge=reset_merge,
                          relabel=lambda n: R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]),
                          unfreeze=lambda: freeze.unfreeze(R.RUNS), comment=comment, tell=tell))

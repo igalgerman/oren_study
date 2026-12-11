@@ -527,5 +527,18 @@
   ],
   "check": "main-has:CLAUDE.md=#3295",
   "kind": "step"
+ },
+ {
+  "slug": "archive-cmd",
+  "project": "infra",
+  "issue": 3572,
+  "title_he": "להגדיר איך מעבירים לארכיון סשן בקרה ישן אחרי העברת שרביט",
+  "steps_he": [
+   "בתיקיית הריפו: git pull ואז C:\\Users\\97254\\miniforge3\\python.exe tools/owner_scripts/3572_archive_cmd.py --check --cmd \"<הפקודה שמעבירה לארכיון> {session}\"",
+   "אם נראה בסדר: להריץ בלי --check (ביטול: --undo)",
+   "בדיקה: ההעברה הבאה של סשן בקרה כותבת שורת archive בלוג; ללחוץ עשיתי"
+  ],
+  "check": "archive-cmd",
+  "kind": "step"
  }
 ]

@@ -14,6 +14,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   canary-cookie (#3151: the private folder's canary_cookie holds the test device's cookie; present / missing only)
   app-key-present (#2634: the file named by github_app_key in the config exists and is a PEM private key; present / missing only)
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
+  archive-cmd (#3572: the PC's tools/runner/config.local.toml sets a non-empty archive_cmd)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
@@ -138,6 +139,9 @@ def run_check(check, repo, ctx):
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
+        if name == "archive-cmd":   # #3572: the owner script wrote archive_cmd; unreadable = stays open
+            try: import tomllib; return bool(str(tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("archive_cmd") or "").strip())
+            except (OSError, ValueError): return False
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 (the owner script ran); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop") == 99
             except (OSError, ValueError): return None
