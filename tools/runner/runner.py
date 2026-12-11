@@ -2010,6 +2010,8 @@ def week_shape():
 def owner_margin(now, hist=None, rates=None, reset=None):
     """#2875: f(a, b) = points of the week kept for the owner between two times (busy Fridays and Saturdays, from history; owner_days.py)."""
     try:
+        import away
+        if away.active(now, RUNS) and reset: return away.margin(now, reset)      # #3528: away: 2 points kept, not the busy days'
         import gov_rules, owner_days
         return owner_days.plan(CFG, RUNS, now, hist, rates, reset, gov_rules.param("margin_scale", 1.0, now, runs=RUNS), GOV["ceiling"])
     except Exception: return lambda a, b: 0.0
@@ -2046,6 +2048,13 @@ def cost_step(gv, core_lanes, hist, now, prev):
         import lane_cost, pace
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
     except Exception: return {**gv, "lanes": core_lanes}
+
+def away_step(gv, now):
+    """#3528: while away, a week at 98 % or more starts no new worker (away.py). Never raises."""
+    try:
+        import away
+        return away.stop_step(gv, now, RUNS)
+    except Exception: return gv
 
 def budget_zero_step(gv, now, prev_zero=False):
     """#3501: the LAST step of the pass: the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
@@ -2185,7 +2194,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
     core_lanes = gv["lanes"]                         # #1342: the core plan's count; the AI step below never sets the count
-    if DRY: return budget_zero_step(rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready, waiting=waiting), now), now, prev_zero)
+    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(use_it_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now, ready), now), ready, waiting=waiting), now), now), now, prev_zero)
     try:                                             # #707: the AI step decides inside the core's bounds; any failure -> the core alone
         if not CFG.get("ai_governor", False): AI_ORDER.clear()          # #1137/#2479: off (the default): the core plan alone (no step, no order)
         elif gv.get("n_hi") is not None and not gv.get("stop"):
@@ -2203,6 +2212,7 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), AFTER the AI, inside the core's bounds
     gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
     gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
+    gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
     gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
     try:
         RUNS.mkdir(exist_ok=True)

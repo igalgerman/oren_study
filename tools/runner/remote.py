@@ -352,7 +352,14 @@ def live_session(n, run=sh, now=None):
     import time, doublework
     rc, out = rest(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
     if rc != 0: raise OSError(f"gh issue view: {out[:100]}")
-    return doublework.live_session(json.loads(out).get("comments", []), time.time() if now is None else now, current_run, state_from, _epoch)
+    comments = json.loads(out).get("comments", [])
+    cur = current_run(comments)
+    since = (cur[0].get("createdAt", "") if cur and (cur[0].get("body") or "").startswith(STARTED) else "")
+    merged = False
+    if since:                                        # #3523: a PR of this run merged = the run ended, even with no RESULT line
+        try: merged = bool(pr_where(n, run, "merged", merged_since=since)[0])
+        except (ReadRefused, OSError): merged = False
+    return doublework.live_session(comments, time.time() if now is None else now, current_run, state_from, _epoch, merged=merged)
 
 def fixes(body, n, repo=None):
     """#246: the PR body says Fixes/Closes/Resolves #n (not #n0); #453: or Refs #n (a PR that must not close its issue).
