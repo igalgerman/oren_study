@@ -22,14 +22,18 @@ def fresh_branch(branches, n, now, epoch, hours=FRESH_H):
 LIVE_MIN = 20   # #2751: a cloud session with no comment for this long is stale (never hold an issue for hours)
 REFUSED = "Runner: cloud start refused"
 
-def live_session(comments, now, current_run, state_from, epoch, hours=LIVE_MIN / 60):
+CANARY = "Canary run"   # #3523: the canary's own trigger comment is not a sign of life of a worker
+
+def live_session(comments, now, current_run, state_from, epoch, hours=LIVE_MIN / 60, merged=False):
     """Pure: the issue comments (gh JSON) -> True when this run has no RESULT/QUESTION line yet, the start was not refused
-    (#2751: the refusal comment ends the run) and its newest comment is younger than `hours` h (default 20 min: older = stale)."""
+    (#2751: the refusal comment ends the run) and its newest comment is younger than `hours` h (default 20 min: older = stale).
+    #3523: merged=True (a PR of this run merged) ends the run even with no RESULT line; a "Canary run" comment never counts as life."""
+    if merged: return False
     cur = current_run(comments)
     if not cur or not (cur[0].get("body") or "").startswith("Runner: started ("): return False
     if state_from([c.get("body", "") for c in cur], None)["state"] != "working": return False
     if any((c.get("body") or "").startswith(REFUSED) or ((c.get("body") or "").startswith("Runner:") and "back in the queue" in (c.get("body") or "")) for c in cur): return False   # #2833: a requeue comment ends the run too
-    t = max((epoch(c.get("createdAt", "")) for c in cur), default=0)
+    t = max((epoch(c.get("createdAt", "")) for c in cur if not (c.get("body") or "").startswith(CANARY)), default=0)
     return t > 0 and now - t <= hours * 3600
 
 def skip_fresh(chosen, probe):
