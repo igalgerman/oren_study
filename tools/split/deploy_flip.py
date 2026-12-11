@@ -10,6 +10,7 @@ Never both on: on both on it refuses and changes nothing; a failed second step t
 A failed GAME deploy (could not start, job red or skipped, timed out) returns to the state before the switch: GAME off, INFRA on, and the line says
 which one is on; if even that fails, exactly one stays on and the line says so.
   python3 tools/split/deploy_flip.py --game DIR [--src DIR] [--back]
+  python3 tools/split/deploy_flip.py --check [--game DIR]   #3364: read-only, prints every precondition, ends with GO or NO-GO: <list> (go_line.py)
   python3 tools/split/deploy_flip.py --init     the starting state, once, BEFORE the switch (#815) is merged: DEPLOY_ENABLED=1 in INFRA,
                                                 read back; the App cannot write it, or gets a 403 reading it (#1346) -> ONE owner to-do item (#895) with its done check
 Repo names come from config.toml (tools/runner/repos.py); gh runs through runner.run (App token, the #783 scrub)."""
@@ -203,11 +204,17 @@ def note_watch(back, rc, line):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--src", default=str(C.ROOT)); ap.add_argument("--game"); ap.add_argument("--back", action="store_true")
+    ap.add_argument("--check", action="store_true", help="read-only: every precondition, then GO or NO-GO: <list> (#3364)")
     ap.add_argument("--init", action="store_true", help="DEPLOY_ENABLED=1 in INFRA (the state before the flip), read back")
     a = ap.parse_args(argv)
     import repos
     if a.init:
         rc, line = init(repos.INFRA, repos.GAME); print(line); return rc
+    if a.check:
+        import go_line, cutover_watch
+        if not repos.GAME or repos.GAME == repos.INFRA: print("NO-GO: no GAME repo in config.toml"); return 1
+        lag0 = (lambda: mirror_lag0(Path(a.src), Path(a.game))) if a.game else (lambda: False)
+        return go_line.main_check(repos.INFRA, repos.GAME, lag0, default_run, cutover_watch.run_check)
     if not a.game: ap.error("--game DIR is needed for the flip")
     if not repos.GAME or repos.GAME == repos.INFRA: print("refused: no GAME repo in config.toml"); return 1
     t0 = time.time()

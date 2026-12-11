@@ -229,6 +229,7 @@ STATE_FILES = {
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "starts_per_pr.json": _spp,
     "three_repos.json": _three,
+    "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "pool_wait.json": _pool_wait,
     "wait_checkpoint.json": _waitcp,
