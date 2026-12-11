@@ -21,7 +21,7 @@ PROMPT = ("You are the USAGE REVIEW of the Oren study flow for {slot} in {repo}:
           "Play data never goes to GitHub (#786): no play numbers, answers or kid words. Size cap: stay under 40 tool calls and never write more than 25 lines. "
           "If the issue 'Usage review {slot}' exists: stop. Else, in this order: "
           "(1) if one decision needs the owner, file it ONCE with `python3 tools/file.py question --path tools/runner/usage_review.py --title '<short Hebrew question>' "
-          "--body '<Hebrew: the decision, the options, your recommended option first>'` (one decision = one question; none if nothing needs him). "
+          "--body '<Hebrew: the decision, the options, your recommended option first>' --why '<Hebrew: one sentence, why he is asked>' --keep money` (one decision = one question; none if nothing needs him; without --keep it is refused, #3399). "
           "(2) create the issue with `python3 tools/file.py issue --path tools/runner/usage_review.py --label P2 --title 'Usage review {slot}' --body '<body>'` "
           "where the body has exactly: up to 6 lines 'SUMMARY: <finding or proposal>', one line 'COST: <a number: your own cost of this run>' and, "
           "only if you filed a question in step 1, one line 'QUESTION: #<its number> <the question>'. "
@@ -64,8 +64,9 @@ def owner_report(comments):
         if b and not b.startswith(("RESULT:", "Runner:", "VERDICT:", "TEST:", "QUESTION:", "SUMMARY:")): return b
     return ""
 
-def send_inspector(text):
-    if getattr(R, "USE_HERDR", False): return R.hc("send", "inspector", text, timeout=30)[0]
+def send_report(text):
+    """#3356: report texts go to the orchestrator (it forwards them to the reports page), not to the inspector."""
+    if getattr(R, "USE_HERDR", False): return R.hc("send", "orchestrator", text, timeout=30)[0]
     return None
 
 def tick(tell, log, alarm=None, now=None, launch=None, gh=None, inspector=None):
@@ -90,7 +91,7 @@ def tick(tell, log, alarm=None, now=None, launch=None, gh=None, inspector=None):
             if text:
                 rec["relayed"] = True; st[slot] = rec; save(st); tell(text)
                 rep = owner_report(found.get("comments"))
-                if rep: (inspector or send_inspector)(f"REPORT usage review {slot} {url}:\n{rep}")   # #784: reaches the owner's reports page
+                if rep: (inspector or send_report)(f"REPORT usage review {slot} {url}:\n{rep}")   # #784: reaches the owner's reports page
                 return True
             return False
         if launches and now - rec.get("launched_at", 0) >= MISSING_H * 3600 and rec.get("alarms", 0) < launches:

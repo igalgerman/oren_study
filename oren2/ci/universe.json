@@ -317,7 +317,7 @@
     {"id":"nat-home","gate":"always"},
     {"id":"nat-il","gate":"always"},
     {"id":"nik-mix","gate":"always"},
-    {"id":"num-boss","gate":"unlock"},
+    {"id":"num-boss","gate":"always"},
     {"id":"num-cmp1","gate":"unlock"},
     {"id":"num-cmp2","gate":"unlock"},
     {"id":"num-eo","gate":"unlock"},

@@ -91,7 +91,7 @@ print("ok auto_resume cap 2")
 pj = {"number": 251, "mergeable": "CONFLICTING", "headRefOid": "abc",
       "commits": [{"committedDate": "2026-11-26T10:00:00Z"}, {"committedDate": "2026-11-26T11:00:00Z"}],
       "comments": [{"body": "VERDICT: PASS", "createdAt": "2026-11-26T12:00:00Z"}]}
-assert r.pr_resume_info(pj) == {"pr": 251, "mergeable": "CONFLICTING", "verdict": "VERDICT: PASS", "sha": "abc", "review": "VERDICT: PASS", "test": ""}
+assert r.pr_resume_info(pj) == {"pr": 251, "mergeable": "CONFLICTING", "verdict": "VERDICT: PASS", "sha": "abc", "review": "VERDICT: PASS", "test": "", "ci_red": []}
 print("ok pr_resume_info")
 
 # #618: the tester's result for the head counts in the resume: TEST: FAIL after a PASS -> fix with the repro, never merge
@@ -298,6 +298,20 @@ assert dwl([C("Runner: started (pack lane)", mins(25)), C("STATUS: working", min
 assert dwl([C("Runner: started (pack lane)", mins(15))])
 # #2833: the dead-session requeue comment must not keep the issue held as live
 assert not dwl([C("Runner: started (pack lane)", mins(50)), C("Runner: the cloud session https://x showed no sign of life for 45 min (no comment, commit, branch or status change); back in the queue.", mins(1))])
+# #3523: the canary's own comment is no life sign; a merged run is over; a really live session still holds
+assert not dwl([C("Runner: started (pack lane)", mins(30)), C("Canary run 2026-12-11 05:47 (x): append a line", mins(2))])
+assert dwl([C("Runner: started (pack lane)", mins(30)), C("STATUS: working", mins(5)), C("Canary run 2026-12-11 05:47 (x)", mins(2))])
+assert dwl([C("Runner: started (pack lane)", mins(2))])
+assert not dw.live_session([C("Runner: started (pack lane)", mins(2))], NOW, remote.current_run, remote.state_from, remote._epoch, merged=True)
+_pw = remote.pr_where
+remote.pr_where = lambda n, run=None, state="open", repo=None, merged_since=None: (3526, "lane/653", remote.REPO) if state == "merged" and merged_since else (None, None, None)
+_rest = remote.rest
+remote.rest = lambda run, *a, **k: (0, json.dumps({"comments": [C("Runner: started (pack lane)", mins(2))]}))
+try:
+    assert not remote.live_session(653, None, NOW)
+    remote.pr_where = lambda *a, **k: (None, None, None)
+    assert remote.live_session(653, None, NOW)
+finally: remote.pr_where, remote.rest = _pw, _rest
 # fresh claude/* branch without a PR -> no start; a free issue starts; the skip is counted for the dashboard
 probe = lambda n: {800: "branch claude/github-issue-800-x has a commit in the last 2 h"}.get(n, "")
 recs = []; logs = []

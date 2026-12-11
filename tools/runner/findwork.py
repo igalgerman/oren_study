@@ -21,10 +21,13 @@ def usd_estimate(credit):
     """pure: the extra USD a day the credit lane may add = the gap to the needed daily spend (never above it, never negative)."""
     return round(max(0.0, float(credit.get("need_per_day") or 0) - float(credit.get("spent_24h") or 0)), 2)
 
-def decide(alarms, live, credit, groom_open=False):
+def decide(alarms, live, credit, groom_open=False, owner_held=0):
     """pure: -> {'groom': bool, 'credit': bool, 'why': [...]} or None when there is nothing to find. live = (ready, busy, lanes) or None; credit = credit_pace.compute()."""
     why, groom, cred = [], False, False
     hit = [r for r in RULES if r in (alarms or ())]
+    if owner_held > 0 and live and not groom_open and not hit:      # #3294: startable work is 0 only because owner cards hold the rest -> refill the backlog now, no usage alarm needed
+        ready, busy, lanes = live
+        if ready == 0 and lanes - busy > 0: groom = True; why.append(f"0 startable issues, {owner_held} held by owner cards, {lanes - busy} free lane(s)")
     if hit and live:
         ready, busy, lanes = live; free = max(0, lanes - busy)
         if ready < free and not groom_open: groom = True; why.append(f"{hit[0]} with {ready} ready issue(s) and {free} free lane(s)")
@@ -63,12 +66,12 @@ BODY = ("Find work (filed by the watchdog, #2005): the usage alarms say budget i
         "## Acceptance\n- Every open issue not ready has a label saying why, or was made ready-for-agent.\n- One comment here lists what was groomed (issue numbers only).\n"
         "Privacy: no play data, no kid's words, never the kid's name.")
 
-def tick(now, runs, cfg, send, file_issue, alarms, live, credit, start_credit_job=None, log=print, groom_open=False):
+def tick(now, runs, cfg, send, file_issue, alarms, live, credit, start_credit_job=None, log=print, groom_open=False, owner_held=0):
     """Watchdog hook. -> the decision dict (with only what was really done) when something happened (and ONE push sent), else None.
     file_issue(title, body) -> (rc, output); start_credit_job() -> the name of the job started now, or None."""
     runs = Path(runs or RUNS); st = _state(runs)
     if now - float(st.get("at", 0)) < EVERY_S or now - float(st.get("tried_at", 0)) < RETRY_S: return None
-    d = decide(alarms, live, credit, groom_open)
+    d = decide(alarms, live, credit, groom_open, owner_held)
     if not d: return None
     done, why = [], []
     if d["groom"]:

@@ -106,8 +106,9 @@ def show(role, d):
 
 # ---------- #924: the watchdog refreshes a control session by itself when its context is long ----------
 TAIL_BYTES, FIRST_BYTES = 256 * 1024, 64 * 1024
-BACKOFF_H = (1, 2, 4)      # retry after a handoff that was not written: 1 h, then 2 h, then 4 h
-MAX_FAILS = 2              # 2 failures in a row: one alarm, no more auto refresh until a manual refresh works
+BACKOFF_H = (1, 2)         # #3350: retry after a handoff that was not written: 1 h, then every 2 h (never switched off)
+MAX_FAILS = 3              # #3350: 3 failures in a row: ONE named alarm to the agents; the auto refresh keeps retrying (no "off after 2 failures")
+WAIT_SCALE_MAX = 4         # #3350: a retry waits for the handoff file this many times longer (rc 124 / not written), 1x, 2x, 3x, 4x
 
 def slug(cwd): return re.sub(r"[^A-Za-z0-9]", "-", str(cwd))
 def transcript_path(root, cwd, session): return Path(root) / slug(cwd) / f"{session}.jsonl"
@@ -205,12 +206,16 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
     # #1213: an idle hand-started session (the inbox) has not written for > 10 min and its first prompt may be the owner's own words: its name still says the role
     try: old = sorted((f for f in (Path(root) / slug(cwd)).glob("*.jsonl") if now - f.stat().st_mtime < title_window_s), key=lambda f: f.stat().st_mtime, reverse=True)
     except OSError: return None
-    return next((f for f in old if re.sub(r"^oren-", "", session_title(f).strip().lower()) == role), None)
+    import recover      # #3554: the stamped title <prefix><role>-DDMM-HHMM is the same role as the old <prefix><role>
+    def named(f):
+        t = recover.STAMP_RE.sub("", session_title(f).strip().lower())
+        return t == role or t.endswith("-" + role)      # <prefix>-<role>
+    return next((f for f in old if named(f)), None)
 
 def screen_hash(text): return hashlib.sha1((text or "").encode("utf-8", "replace")).hexdigest()
 
 def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, owner_age_min, quiet_min, busy="",
-                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why=""):
+                frozen=False, locked=False, last_refresh_age_h=None, every_h=4, retry_in_s=0, disabled=False, overdue=False, force=False, hard=False, hard_gap_h=None, never_idle=False, fail_why="", screen_waited=False):
     """Pure. -> '' when ALL conditions hold (refresh now), else the first reason why not.
     #1213 overdue (over the limit for 30+ min): refresh at the next turn end: a screen that keeps redrawing does not count (never busy, never idle-for-3-min sessions).
     #1383 hard (over the hard size): handoff_every_h does not hold it; only the short hard_gap_h (config) does, so it cannot loop."""
@@ -220,7 +225,7 @@ def refresh_due(tokens, threshold, status, status_ms, idle_s, screen_still_s, ow
     if not never_idle:      # #1654 never_idle: over the limit, still working, the handoff was asked for and saved, the owner quiet: no turn end will come, so the turn-end checks do not apply
         if status not in ("done", "idle"): return f"status {status}"
         if status_ms is None or status_ms < idle_s * 1000: return "status changed lately"
-        if screen_still_s < idle_s and not overdue: return "screen changed lately"
+        if screen_still_s < idle_s and not overdue and not screen_waited: return "screen changed lately"      # #3350 screen_waited: over the limit longer than handoff_screen_max_min = the deferral ends
     if owner_age_min is not None and owner_age_min < quiet_min and not force: return "owner active"
     if busy and not force: return busy      # #1262 force (overdue or over the hard size): the busy-by-screen/subagent guess does not hold it back; status done/idle (turn ended) still does
     if locked: return "recover running"      # #1279: frozen does not block (a frozen runner still needs its control sessions refreshed); only the recover lock does
@@ -258,19 +263,11 @@ def refresh_line(events, now):
     if dfr: out += " · deferred " + ", ".join(f"{r} {len(v)}" for r, v in sorted(dfr.items())) + f" (last: {list(dfr.values())[-1][-1].get('why', 'busy')})"
     return out
 
-OWNER_FACING = ("inspector", "inbox")     # #1213: the roles the owner talks to: told by owner push before an overdue refresh (cfg handoff_owner_facing)
-TG_OVER = "\U0001F534 \u05d4\u05d4\u05e7\u05e9\u05e8 \u05e9\u05dc {role} \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9 \u05d0\u05d5 \u05dc\u05d0 \u05e0\u05d9\u05ea\u05df \u05dc\u05e7\u05e8\u05d5\u05d0, \u05d5\u05d4\u05e8\u05d9\u05e2\u05e0\u05d5\u05df \u05d4\u05d0\u05d5\u05d8\u05d5\u05de\u05d8\u05d9 \u05dc\u05d0 \u05e2\u05d1\u05d3 \u05d1\u05d7\u05e6\u05d9 \u05d4\u05e9\u05e2\u05d4 \u05d4\u05d0\u05d7\u05e8\u05d5\u05e0\u05d4"
-TG_RESTART = "\U0001F7E1 {role}: \u05d4\u05d4\u05e7\u05e9\u05e8 \u05d2\u05d3\u05d5\u05dc \u05de\u05d3\u05d9. \u05d4\u05d5\u05d0 \u05d9\u05ea\u05d7\u05d9\u05dc \u05de\u05d7\u05d3\u05e9 \u05d1\u05e8\u05d2\u05e2 \u05d4\u05e9\u05e7\u05d8 \u05d4\u05d1\u05d0"   # "<role>: the context is too big. It restarts fresh at the next quiet moment"
 
-def over_alarm(role, text, tg, alarm, log):
-    """#1213: the red alarm AND the Hebrew owner push, with the send RESULT logged (owner_push.send returns 1 when sent, 0 = not sent).
-    Not sent -> a second, loud alarm says so (the owner has not been told)."""
-    alarm("CONTEXT-OVER", role, "NEEDS-ATTENTION: " + text)
-    try: sent = tg(TG_OVER.format(role=role))
-    except Exception: sent = 0
-    if sent: log(f"handoff: CONTEXT-OVER {role} owner push sent id={sent}"); return sent
-    log(f"handoff: CONTEXT-OVER {role} owner push NOT sent")
-    alarm("CONTEXT-OVER-NOT-SENT", role, f"NEEDS-ATTENTION: CONTEXT-OVER {role}: the owner push was NOT sent (no console card and no phone push); the owner does not know. {text}", info=False)
+def over_alarm(role, text, tell, log):
+    """#3374: a session stays over the limit / unreadable: ONE line in the handoff log, nobody is told (the alarm CONTEXT-OVER had no recorded action in 7 days; the
+    handoff / restart acts on its own, #3350). `tell` is kept for the caller's signature and never called. -> 0."""
+    log(f"handoff: CONTEXT-OVER {role} (not sent, #3374): {text}")
     return 0
 
 HANDOFF_NOW = "HANDOFF NOW: update your state file, run `python tools/runner/handoff.py save {role}`, reply HANDOFF SAVED. Finish the owner's current request first, start no side work; you are restarted at the next quiet moment."     # #1383 fallback; the watchdog passes the absolute-path text (recover.handoff_now_text)
@@ -317,7 +314,8 @@ def _watch(d, ctx):
             hard = bad == "over" and 0 < hard_thr <= tokens      # #1383: over the hard size _tick raises its own single alarm (with the reason); no second, hourly one here
             if now - e["since"] >= after and now - e.get("alarm_at", 0) >= ALARM_EVERY_H * 3600 and d.get("alarm") and not hard:
                 mins = int((now - e["since"]) / 60)
-                d["alarm"](role, f"{role} context {'over ' + str(rthr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed")
+                fbn = (d.get("_fb") or {}).get(role)
+                d["alarm"](role, f"{role} context {'over ' + str(rthr // 1000) + 'k' if bad == 'over' else 'cannot be read'} for {mins} min, not refreshed" + (f" (fallback used: {fbn})" if fbn else ""))
                 e["alarm_at"] = now
     st["_ctx"], st["_ctx_limit"] = out, thr
     try:
@@ -328,7 +326,7 @@ def _watch(d, ctx):
 
 def _tick(d):
     """One pass (#924). d: roles (list), live{role: addr}, cfg, now, sessions, root, cwd(role), known, classify, get(addr)->dict, read(addr)->str,
-    busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), log(msg), state_file, mem (dict kept by the caller).
+    busy(role, status, addr, screen)->str, frozen, locked, refresh(role)->(rc, line), tell(to, text), orch_alarm(role, text) (optional: alerts.py route), log(msg), state_file, mem (dict kept by the caller).
     At most ONE role is refreshed per tick. -> the line logged or ''."""
     cfg, now = d["cfg"], d["now"]
     if cfg.get("handoff_auto", True) is False: return ""
@@ -363,14 +361,31 @@ def _tick(d):
         addr = d["live"].get(role)
         if not addr: mem.pop(role, None); continue
         tp = find_transcript(role, d["sessions"], d["root"], d["cwd"](role), now, d["known"], d["classify"])
+        if tp and not tp.exists(): tp = None      # #3350: the recorded session has no file: the same as no transcript
+        fb = ""      # #3350: the fallback used when the context cannot be read ("" = the real reading)
+        lastr0 = st.get(role) if isinstance(st.get(role), (int, float)) else None
         if not tp:
-            ctx[role] = None
-            if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, no auto refresh")
-            continue
-        if d.get("adopt") and tp.stem != ((d["sessions"] or {}).get(role) or {}).get("session"):      # #1812: a hand-started/resumed session is recorded too (recover.record_session), so its tokens are attributed, not 'unknown'
+            if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, using the time fallback")
+            first = mem.setdefault("_blind", {}).setdefault(role, now)
+            age_h = (now - (lastr0 if lastr0 is not None else first)) / 3600
+            if age_h < float(cfg.get("handoff_blind_h", 6)): ctx[role] = None; continue      # #3350: no transcript at all: after handoff_blind_h since the last refresh the session counts as over the limit
+            tokens, fb = role_limit(cfg, role), "time since the last refresh"
+        else: mem.get("_blind", {}).pop(role, None)
+        if tp and d.get("adopt") and tp.stem != ((d["sessions"] or {}).get(role) or {}).get("session"):      # #1812: a hand-started/resumed session is recorded too (recover.record_session), so its tokens are attributed, not 'unknown'
             try: d["adopt"](role, tp.stem, d["cwd"](role))
             except Exception as e: d["log"](f"handoff: could not record the session of {role}: {e!r}")
-        tokens = context_tokens(tp); ctx[role] = tokens
+        if tp:
+            tokens = context_tokens(tp)
+            if tokens is None:      # #3350: unreadable: the transcript file size (bytes per token from config) is the estimate
+                try: size = tp.stat().st_size
+                except OSError: size = 0
+                est = int(size / float(cfg.get("handoff_bytes_per_token", 4)))
+                if est >= role_limit(cfg, role): tokens, fb = est, "transcript size"
+        ctx[role] = tokens
+        if fb:
+            d.setdefault("_fb", {})[role] = fb
+            if mem.setdefault("_fblog", {}).get(role) != fb: mem["_fblog"][role] = fb; d["log"](f"handoff: context of {role} unreadable, fallback used: {fb} (~{int((tokens or 0) / 1000)}k)")
+        else: mem.get("_fblog", {}).pop(role, None)
         lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if pending and not (tokens is not None and tokens >= req_min): pending = False      # #1482: a usage alarm never refreshes a session smaller than this (a fresh session costs more than it saves); the request stays and counts once the context has grown
@@ -391,9 +406,9 @@ def _tick(d):
         if not m or m["h"] != h: m = mem[role] = {"h": h, "since": now}
         a = auto.get(role) or {}
         last = st.get(role) if isinstance(st.get(role), (int, float)) else None
-        disabled = bool(a.get("disabled")) and not (last and last > a.get("disabled_at", 0))   # a manual refresh that worked clears it
-        oa = owner_last(tp)
-        busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if recent_subagent(tp, now) else "")
+        disabled = False      # #3350: the auto refresh is never switched off by failures (backoff only); a legacy "disabled" flag in the state file is ignored
+        oa = owner_last(tp) if tp else None
+        busy = d["busy"](role, stt.get("state") or "", addr, screen) or ("a subagent transcript changed in the last 5 min" if tp and recent_subagent(tp, now) else "")
         w = watch.get(role) or {}
         overdue = w.get("kind") == "over" and now - w.get("since", now) >= over_after
         hard = bool(tokens) and tokens >= hard_thr > 0       # #1262: a hard upper size forces the refresh (handoff saved first by refresh())
@@ -414,17 +429,9 @@ def _tick(d):
             elif nv: never_idle = now - nv.get("sent_at", now) >= never_wait; nsent = nv.get("sent_at")
         if hard and never_on and ep.get("sent_at") and stt.get("state") == "working":      # #2098: over the hard cap and still busy: HANDOFF NOW went out, a short wait later it is restarted mid-turn (owner active or not)
             never_idle = now - ep["sent_at"] >= never_wait; nsent = ep["sent_at"]
+        screen_waited = w.get("kind") == "over" and now - w.get("since", now) >= float(cfg.get("handoff_screen_max_min", 10)) * 60      # #3350: the screen-changed deferral ends after this long over the limit
         why = refresh_due(tokens if not pending else max(tokens or 0, rthr), rthr, stt.get("state") or "", stt.get("status_ms"), overdue_idle if overdue else idle_s, now - m["since"], None if oa is None else (now - oa) / 60, req_quiet if (pending or overdue) else quiet,
-                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""))
-        told_now = False
-        if overdue and role in tuple(cfg.get("handoff_owner_facing", OWNER_FACING)) and d.get("tg") and not w.get("told_at"):
-            sent = d["tg"](TG_RESTART.format(role=role))      # #1213: ONE line to the owner before an owner-facing role restarts; the refresh follows at a later tick
-            told_now = True
-            (st.setdefault("_watch", {}).setdefault(role, dict(w)))["told_at"] = now
-            d["log"](f"handoff: told the owner {role} restarts fresh at the next quiet moment (owner push " + (f"sent id={sent})" if sent else "NOT sent)"))
-            try: sf.write_text(json.dumps(st), encoding="utf-8")
-            except OSError: pass
-        if told_now and not why: why = "owner told just now, refresh at the next tick"
+                          busy, d["frozen"], d["locked"], None if last is None else (now - last) / 3600, float(every_by_role.get(role, every)), max(0, a.get("retry_at", 0) - now), disabled, overdue, force, hard, hard_gap_h, never_idle, a.get("last_fail", ""), screen_waited)
         key = why or "due"                                  # #1213: the log names, per role, which condition holds the refresh back (once per change)
         if mem.setdefault("_why", {}).get(role) != key:
             mem["_why"][role] = key
@@ -455,21 +462,21 @@ def _tick(d):
     role, tokens, force, sent_at, tp, was_hard = cands[0]
     t_start = time.time()
     # #1262: the real refresh skips its own busy-by-screen check when forced; #1654: a never-idle role is refreshed mid-turn, after its handoff file is newer than sent_at
-    rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}))   # #1353: owner_last = checked again before the kill
+    rc, line = d["refresh"](role, force=force, owner_last=lambda: owner_last(tp) if tp else None, wait_scale=min(WAIT_SCALE_MAX, 1 + (auto.get(role) or {}).get("fails", 0)), **({"mid_turn": True, "sent_at": sent_at, "hard": was_hard} if sent_at is not None else {}))      # #3350: a retry waits longer for the handoff   # #1353: owner_last = checked again before the kill
     a = auto.setdefault(role, {})
     if rc == 3:           # the handoff was not written in time: nothing was killed
         a["fails"] = a.get("fails", 0) + 1
         a["last_fail"] = str(line or "no output")[:120]      # #2831: why the last failure happened, shown in the log and the alarm
         a["retry_at"] = now + BACKOFF_H[min(a["fails"] - 1, len(BACKOFF_H) - 1)] * 3600
-        if a["fails"] >= MAX_FAILS and not a.get("disabled"):
-            a["disabled"], a["disabled_at"] = True, now
-            d["tell"]("orchestrator" if role == "inspector" else "inspector", f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); off until `python tools/runner/recover.py refresh {role}` works")
+        if a["fails"] >= MAX_FAILS and not a.get("alarmed"):
+            a["alarmed"] = now      # #3350: ONE named alarm (agents only, never the owner); the auto refresh keeps retrying with the backoff
+            (d.get("orch_alarm") or (lambda r, t: d["tell"]("orchestrator", t)))(role, f"HANDOFF ALARM: auto refresh of {role} failed {a['fails']} times in a row (last: {a['last_fail']}); it keeps retrying (backoff up to {BACKOFF_H[-1]} h); by hand: `python tools/runner/recover.py refresh {role}`")
         msg = f"handoff: auto refresh of {role} failed ({line}); retry in {BACKOFF_H[min(a['fails'] - 1, len(BACKOFF_H) - 1)]} h"
     elif rc == 4:         # busy at the last moment: just try again next tick
         msg = f"handoff: {role} busy at refresh time, retry next tick"
         event(sf.parent, now, role, "deferred", why=(line or "busy")[:80])
     else:
-        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None)
+        a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)

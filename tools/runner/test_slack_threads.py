@@ -331,3 +331,14 @@ fl.clear(); edit = lambda who: br.handle({"type": "events_api", "envelope_id": "
 br.own_ids = {BOT, "B0BRIDGE"}; edit({"user": BOT, "bot_id": "B0BRIDGE"}); edit({"bot_id": "B0BRIDGE"}); edit({"user": BOT}); assert fl == [], "#1959 the bridge's own message_changed edit (the ~60 s pin refresh) is no drop"
 edit({"user": "U0STRANGER"}); assert fl == ["in:subtype"], "#1959 a stranger's edit is still flagged"
 print("OK #1867 slack wiring")
+# #3367 flush() with the dot reminder and DotTasks on the SAME home: no tasks:failed flag, the idle alarm fires once
+import dot_reminder as RM_
+clk[0] += 3600; br, hc, slack, home = wired(lambda: clk[0]); fl3 = []; br.flag = fl3.append
+RM_.record("https://github.com/o/r/issues/31", home=home, now=clk[0])      # the reminder writes its state first ...
+br.outbox({"op": "dot_task", "number": 9, "labels": ["for-dot"], "title": "idle one", "by": "inspector"})      # ... then DotTasks writes its own
+RM_.record("https://github.com/o/r/issues/32", home=home, now=clk[0])      # ... and the reminder again
+clk[0] += 25 * 3600; hc.clear(); br.flush(); br.flush()
+assert "tasks:failed" not in fl3, f"#3367 no tasks:failed flag: {fl3}"
+idle = [t for _, t in hc if "DOT TASK IDLE" in t]; assert len(idle) == 1 and "#9" in idle[0], "#3367 the idle alarm fires once for the idle task"
+assert set(RM_.load(home)["tasks"]) == {"31", "32"}, "#3367 the reminder kept its own tasks"
+print("OK #3367 dot state split")

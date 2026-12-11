@@ -16,6 +16,12 @@ def ev(text="hello", user=OWNER, ts="1.001", **kw):
 
 # ---------- owner filter + dedupe ----------
 seen = []
+SHA = "0123456789abcdef0123456789abcdef01234567"
+assert B.scan(f"<!-- merge-ok PR #12 head {SHA} -->", NAMES) is None, "#3277: the head sha inside the exact merge-ok marker passes"
+assert B.scan(f"merge-ok PR #12 head {SHA} and also {SHA}") == "secret", "#3277: a second bare 40-hex next to the marker is still caught"
+assert B.scan(SHA) == "secret" and B.scan("commit " + SHA) == "secret" and B.scan(f"merge-ok PR 12 head {SHA}") == "secret", "#3277: a bare 40-hex elsewhere (or a marker not exact) is still caught"
+assert SHA not in B.redact(f"merge-ok PR #12 head {SHA}") and "[REDACTED]" in B.redact("x " + SHA), "#3277: redact() is unchanged: it still hides a bare 40-hex"
+assert B.scan("key " + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bD1fH3j", NAMES), "#3277: a real mixed-case token is still refused"
 assert B.accept(ev(), OWNER, seen) is True, "the owner id text is accepted"
 assert B.accept(ev(), OWNER, seen) is False, "same ts again: forwarded once"
 assert B.accept(ev(user="U0OTHER", ts="2.0"), OWNER, []) is False, "another user id is ignored"
@@ -31,7 +37,7 @@ assert len(big) <= B.SEEN_MAX, "the dedupe list is bounded"
 
 # ---------- secret / kid-name filter ----------
 for bad in ("my token xoxb-123456789012-abcdefabcdef", "xapp-1-A0123-4567-abcdef0123456789", "ghp_" + "a" * 36, "password: hunter2hunter2",
-            "-----BEGIN PRIVATE KEY-----", "api_key=abcdef1234567890", "Bearer " + "A" * 30, "AKIA" + "B" * 16, "x" * 10 + " " + "a1" * 20,
+            "-----BEGIN PRIVATE KEY-----", "api_key=abcdef1234567890", "Bearer " + "A" * 30, "AKIA" + "B" * 16, "x" * 10 + " " + "q1" * 20,
             f"hi {KID} how are you", f"לְ{KID}", "dummykid played", "see ~/.oren/play/log.jsonl"):
     assert B.scan(bad, NAMES), f"must be dropped: {bad[:25]}"
 for ok in ("merge the PR please", "מה המצב של הבדיקות?", "what is the status of 1831"):
@@ -123,6 +129,11 @@ tree = ast.parse(src); mods = set()
 for n in ast.walk(tree):
     if isinstance(n, ast.Import): mods |= {a.name.split(".")[0] for a in n.names}
     if isinstance(n, ast.ImportFrom): mods.add((n.module or "").split(".")[0])
+_local = [m for m in mods if (HERE / (m + ".py")).exists()]      # #3286 the bridge's own local imports are checked too (no side door to subprocess)
+for m in _local:
+    for n in ast.walk(ast.parse((HERE / (m + ".py")).read_text(encoding="utf-8"))):
+        if isinstance(n, ast.Import): assert "subprocess" not in {a.name.split(".")[0] for a in n.names}, f"{m}.py (imported by slack_bridge.py) must not import subprocess"
+        if isinstance(n, ast.ImportFrom): assert (n.module or "").split(".")[0] != "subprocess", f"{m}.py (imported by slack_bridge.py) must not import subprocess"
 for forbidden in ("subprocess", "runner", "owner_q", "ghcache", "merge", "merge_ok", "console_mirror", "shlex", "ctypes"):
     assert forbidden not in mods, f"slack_bridge.py must not import {forbidden}"
 for token in ("shell=", "os.system", "os.popen", "exec(", "eval(", "__import__", "gh pr merge", "owner-answer", "chat_answer_body"):
@@ -238,6 +249,23 @@ assert br.outbox(ins_r(channel="C0DOTCH", thread="1700.5", text="FACTORY NO 1 " 
 assert len(replies) == 1
 br.handle({"envelope_id": "R2", "type": "events_api", "payload": {"event": ev("owner says hi", user=OWNER, ts="1701.1", channel="C0DOTCH")}})
 assert br.outbox(ins_r(channel="C0DOTCH", thread="1701.1", text="FACTORY OK 2")) == "refused", "an owner post is no dot thread"
+# ---------- #3286: a reply to a dot FOLLOW-UP thread, a sha in the text, and every failure names its reason ----------
+res3286 = {}
+br, out = mkr(); br.result = lambda rid, d: res3286.__setitem__(rid, d)
+br.readback = lambda ch, ts, th=None: [{"ts": ts, "text": replies[-1][2]}]
+br.handle({"envelope_id": "F1", "type": "events_api", "payload": {"event": ev("follow-up question", user=DOT, bot_id="B0DOT", ts="1800.7", thread_ts="1800.1", channel="C0DOTCH")}})
+assert "C0DOTCH:1800.1" in br.state.get("dot_threads", []), "#3286 a dot message INSIDE a thread remembers the thread root, so the inspector may reply there"
+n0 = len(replies)
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 done", rid="f1")) == "posted" and len(replies) == n0 + 1, "#3286 a reply to a dot follow-up thread posts"
+SHA = "0123456789abcdef0123456789abcdef01234567"
+assert B.scan("FACTORY OK 3 merged " + SHA) == "secret", "#3286 a 40-hex string is dropped by the named secret rule (the bridge runs no git)"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA, rid="f2")) == "dropped" and res3286["f2"]["status"] == "DROPPED" and res3286["f2"]["rule"] == "secret" and "secret" in res3286["f2"]["why"], "#3286 a reply with a 40-hex sha fails naming the secret rule"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 merged " + SHA[:12], rid="f2b")) == "posted", "#3286 the short sha form posts"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.99", text="FACTORY OK 3", rid="f3")) == "refused" and "reply-not-allowed" in res3286["f3"]["why"] and "1800.99" in res3286["f3"]["why"], "#3286 an unknown thread is refused with the reason and the thread id"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="hello", rid="f4")) == "refused" and "reply-form" in res3286["f4"]["why"], "#3286 a wrong form is refused naming reply-form"
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 token: abcdefgh12345", rid="f5")) == "dropped" and res3286["f5"]["status"] == "DROPPED" and "secret" in res3286["f5"]["why"], "#3286 a filtered text names the filter"
+br.readback = lambda ch, ts, th=None: []
+assert br.outbox(ins_r(channel="C0DOTCH", thread="1800.1", text="FACTORY OK 3 again", rid="f6")) == "posted" and res3286["f6"]["status"] == "NOT VERIFIED" and "thread 1800.1" in res3286["f6"]["why"], "#3286 a read-back miss names the lookup (channel, thread)"
 br.bot_id = "B0BRIDGE"; n = len(out.flags)
 br.handle({"envelope_id": "R3", "type": "events_api", "payload": {"event": ev("digest", user="U0BOT", bot_id="B0BRIDGE", ts="1702.1")}})
 assert len(out.flags) == n, "the bridge's own bot posts are not flagged"

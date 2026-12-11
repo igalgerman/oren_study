@@ -25,7 +25,10 @@ governor_no_reading_lanes = 0   # #864: 0 = off (the #704 rule: hold, then the f
 auto_lanes = true             # #2412/#2875: lanes are automatic and week-only (auto_lanes.py: today = what is left to the target spread over the days left, at most 18%, lower when the week cannot afford it); `--lanes-mode` is refused, use `governor.py rule`. false = the old measured-cost + override rules
 auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 100 % (was 99). The 99 % limit-hit stop and governor_week_stop stay, so it never runs out early
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
-governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py) or at the safety stop
+governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501: hours, until the forecast has room) or at the safety stop
+budget_zero = true              # #3501 (owner 10 Dec): the week would run out before the reset even with the floor of workers -> 0 workers for hours (no 1 h limit) until the forecast has room, then they start again by themselves (budget_zero.py). false = off, the floor of 1 again
+budget_on_share = 0.45        # #3541: worker off -> start one when the week can pay this share of a nonstop worker (spare / cost of one worker for all hours left)
+budget_off_share = 0.30       # #3541: worker on -> no new starts below this share (running tasks finish); share 1.0 = the normal rule
 governor_week_stop = 97         # #698 owner 28 Nov: week at/above this %: no new run (runs in flight finish) until the weekly reset
 week_end_free_h = 3             # #2875 (owner 8 Dec: 100 % is the must goal): in the last hours before the weekly reset no reserve and no stop below 100; 0 = off
 ai_governor = false             # #2479: off by default (24 of 24 AI decisions equalled the core plan; ~48 headless starts per 2.5 days). #1137: true = the AI overlay on the lane plan again (rollback); false = the core plan + your --lanes-mode override alone
@@ -84,7 +87,7 @@ cloud_watch = false             # #2482: retired. The 10-min GitHub cron ran ~3 
 observer_minutes = 10   # 0 = off
 ai_observer_minutes = 60   # #203: AI observer (ai_observer.py, headless Sonnet, read-only), findings to the orchestrator; 0 = off
 ai_observer_period_h = 3   # #1265: the cloud observer task runs every N hours; silence note, owner item and PC fallback fire only after 1.5 x N h
-ai_observer_where = "cloud"     # #289: "cloud" = an hourly cloud scheduled task posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
+ai_observer_where = "cloud"     # #289: "cloud" = a cloud scheduled task (every ai_observer_period_h) posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
@@ -107,10 +110,12 @@ handoff_alarm_min = 30             # #1213: over the limit or unreadable this lo
 handoff_busy_patterns = ["running in the background", "\\d+ (background )?(tasks?|agents?) running"]   # #923: screen text = a background task or agent is still running
 handoff_auto = true             # #924: the watchdog refreshes a control session by itself when its context is long (false = off)
 handoff_context_tokens = 150000 # #924, #1213 (was 300000): refresh at this many tokens in context (newest assistant line of the transcript)
-handoff_context_tokens_role = { orchestrator = 70000, inspector = 70000, executor = 70000, inbox = 90000 }   # #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_context_tokens_role = { orchestrator = 60000, inspector = 70000, executor = 70000, inbox = 90000 }   # #3330: orchestrator 70000 -> 60000 (measured 6-9 Dec: it was refreshed at 136k avg / 185k max, the 70k limit never bit because the 1.5 h gap held it; the gap is now 1 h). #2880 (owner order 7 Dec, was 100000 / inbox 150000): control sessions restart from their handoff at 70k (inbox 90k), at the usual quiet moment; no model or effort change. #1758: soft refresh at ~100k for the long-lived control roles (was 150k); inbox keeps the common limit. Same quiet-moment rules, never mid-merge
+handoff_screen_max_min = 10     # #3350: "screen changed lately" holds a refresh at most this long after the session went over its limit
+handoff_bytes_per_token = 4     # #3350: fallback when the context cannot be read: transcript file size / this = the estimated tokens (the alarm line names "transcript size")
+handoff_blind_h = 6             # #3350: fallback when there is no transcript at all: this many hours since the last refresh = counts as over the limit
 handoff_idle_s = 180            # #924: hc status done/idle and the screen unchanged this long
 handoff_overdue_idle_s = 20     # #1213: over the limit 30+ min (handoff_alarm_min): status done/idle this long is enough (screen redraws and owner chat <2 min ago aside); never mid-turn
-handoff_owner_facing = ["inspector", "inbox"]   # #1213: the owner gets ONE owner push line before one of these restarts fresh (over the limit 30+ min)
 handoff_hard_tokens = 130000    # #1262, #2098, #2880 (was 200000): at this size the refresh is forced at the next turn end (busy guesses and owner quiet do not hold it; the handoff is saved first)
 handoff_overdue_force = true    # #1262: false = turns the forcing back (over 30 min / hard size then wait for the busy and quiet checks again)
 handoff_hard_min_gap_min = 20   # #1383: over the hard size handoff_every_h does not hold the refresh; only this short gap since the last refresh does (no loop)
@@ -125,7 +130,7 @@ handoff_never_idle_after_min = 5   # #1654: over the limit this long and still w
 handoff_never_idle_wait_s = 120   # #1654: time the session gets to write its handoff after HANDOFF NOW
 handoff_owner_quiet_min = 20    # #924: the owner wrote nothing to the session for this long
 handoff_every_h = 4             # #924: at most one refresh per role per this many hours
-handoff_every_h_role = { orchestrator = 1.5 }   # #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)
+handoff_every_h_role = { orchestrator = 1.0 }   # #3330: 1.5 -> 1.0 h (13 refreshes/day at ~136k context = the gap, not the limit, set the pace; the limit can only act if the gap is shorter). #1513: per-role override of handoff_every_h (the orchestrator re-reads its own long context: refresh again after 1.5 h when over handoff_context_tokens)
 handoff_request_min_tokens = 120000   # #1482: a usage alarm never refreshes a session smaller than this many tokens (0 = no minimum)
 inspector_handoff = "C:/work/Oren_study/INSPECTOR_HANDOFF.md"   # #219: the nightly run refreshes its UPDATE section
 pregen = false   # #325: voice pregen runs in GitHub Actions after each deploy (deploy_in_ci); the PC never starts it
@@ -298,6 +303,11 @@ enabled = true
 fri = 6
 sat = 6
 
+# #3501 (owner 10 Dec): Friday and Saturday get a little more of the week, so there is room for you (Sunday to Thursday a little less). The weekly plan counts
+# those two days as 1 + this (0.15 = 15 % more than a plain day); the week still aims at the same target at the Saturday 17:00 reset. 0 = an even week.
+[week_shape]
+fri_sat_bonus = 0.15
+
 # #2875: the fast credit spend was ordered to finish THIS cycle's credit. From the renewal day these normal values are back by themselves.
 [credit_cap_normal]
 from = "2026-12-29"
@@ -330,6 +340,8 @@ substantive_min = 30         # #2739 a dot request with no substantive answer (a
 # a short burst of factory filing is not red for a week, while a real stall still is: red at 15/d = about +105 open P0-P2 a week.
 # Re-fired 3 Dec at 15.24/d (0.24 over red) from the SAME burst: 7 daily points of open P0-P2 were 46,30,83,95,128,121,87,80, slope ~8/d now (yellow, falling).
 # No new tuning: red clears by itself when the burst leaves the 7-day window (~7 Dec). Do not raise red again for a drain; a steady rise > 15/d is a real stall.
+# 11 Dec (3rd fire, 20/d): again ONE burst (172 P0-P2 filings on 10 Dec vs ~95 closed; batches, audits, polish), not a steady rise. Fixed once in health.py t3:
+# the largest single day is left out of the mean daily change, so a burst never turns red alone; a steady rise > 15/d still does. Thresholds unchanged.
 T3 = [5, 15]
 
 [game_health]

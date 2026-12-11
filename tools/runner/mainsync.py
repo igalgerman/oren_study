@@ -1,5 +1,5 @@
 """#326: the main checkout's sync health and the reloads a sync makes necessary. The watchdog's sync_tick calls it.
-  - alarm (orchestrator + inspector) when the main checkout is behind origin/main for BEHIND_MIN+ minutes or the sync is
+  - alarm (orchestrator; the inspector only via the alerts.py fallback, #3356) when the main checkout is behind origin/main for BEHIND_MIN+ minutes or the sync is
     skipped SKIPS times in a row; the alarm names the dirty files; again at most once an hour while it lasts
   - a sync that changed tools/mods/oren-lanes/** -> '/reload-plugins' to the orchestrator (the mod API has no hot reload)
   - a sync that changed CLAUDE.md / ORCHESTRATOR.md / the inbox prompt (INBOX_PROMPT in recover.py) -> ONE message to that
@@ -221,7 +221,7 @@ def after_game(info, now, say, log, path):
     save(st)
 
 def after_sync(info, now, say, log):
-    """After one sync: health alarm (say = orchestrator + inspector) and, after a pull, the reload sends to queue."""
+    """After one sync: health alarm (say = alerts.py: orchestrator, inspector only as fallback) and, after a pull, the reload sends to queue."""
     st = load()
     st["health"], alarm = health(st.get("health") or {}, info, now)
     if alarm: say(alarm); log(alarm)

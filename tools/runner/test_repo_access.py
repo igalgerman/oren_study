@@ -169,6 +169,15 @@ seen = []; g = fake([NEW]); A.check_target(NEW, lambda p: (seen.append(p), g(p))
 assert seen and not any(x.startswith("-") for x in seen)
 print("repo_access target tests ok")
 
+# #3363: a 403 for the App token is retried with the owner reader (gh_owner); when that can read, the switch is known (deploy_read = owner); both refused = 'cannot read'
+own_ok = lambda p: ({"value": "1"} if p == f"repos/{I}/actions/variables/DEPLOY_ENABLED" else g403(p))
+r = A.run_check(gate, installation="all", probe="all", gh_owner=own_ok)
+assert r[I]["report"]["deploy"] is True and r[I]["report"]["deploy_read"] == "owner" and "cannot read" not in A.report(r), r[I]["report"]
+own_no = lambda p: A.FORBIDDEN if p == f"repos/{I}/actions/variables/DEPLOY_ENABLED" else g403(p)
+r = A.run_check(gate, installation="all", probe="all", gh_owner=own_no)
+assert r[I]["report"]["deploy"] is None and r[I]["report"]["deploy_read"] == "cannot read", r[I]["report"]
+print("repo_access owner read of the deploy switch ok")
+
 # #2710: `target` with no repo argument prints usage and exits 2 (it used to take the word "target" as the repo)
 import subprocess as _sp, sys as _sys
 _r = _sp.run([_sys.executable, str(os.path.join(os.path.dirname(os.path.abspath(__file__)), "repo_access.py")), "target"], capture_output=True, text=True, timeout=60)

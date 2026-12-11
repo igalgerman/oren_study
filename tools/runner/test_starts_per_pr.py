@@ -18,11 +18,13 @@ assert (after["prs"], after["starts"]) == (3, 6) and after["per_pr"] == 2.0, aft
 assert (base["prs"], base["starts"]) == (2, 6) and base["per_pr"] == 3.0, base
 assert S.compute([], B, B + D)["per_pr"] is None                      # no merges = unknown, never 0
 assert S.compute(ev, B + 3 * D, B + 4 * D)["per_pr"] is None
-l = S.line(ev, B + 3 * D, batch_ts=B)
-assert "2.0" in l and "3.0" in l and "3 PRs" in l and "unknown" not in l, l
-assert "unknown" in S.line([], B + 3 * D, batch_ts=B)
-# before the batch merged: the line says so
-assert "not merged" in S.line(ev, B, batch_ts=None)
+# #3332: rolling window = the last 3 days before `now` (and the 3 days before that); two different dates give two different results
+l = S.line(ev, B + 3 * D)
+assert "last 3 days" in l and "2.0 (3 PRs)" in l and "3.0 (2 PRs)" in l and "unknown" not in l, l
+l2 = S.line(ev, B + 9 * D + 1)
+assert "9.0 (1 PRs)" in l2 and l2 != l, l2
+assert S.line(ev, B + 30 * D).count("unknown") == 2                  # nothing merged lately: unknown, never 0
+assert "unknown" in S.line([], B + 3 * D)
 
 # daily comment: once per date (marker in an existing comment or in the state file), only when the retro issue exists, no play data
 calls = []
@@ -32,19 +34,19 @@ def fake_gh(*a):
     if a[0] == "api" and "-X" not in a: return 0, "[]"
     return 0, "ok"
 (Path(RUNS) / "usage_report.txt").write_text("USAGE 2026-12-04: old\nUSAGE 2026-12-05: week points since 12-05 00:00 3.0/14 | wasted-run minutes 5\n")
-r = S.comment_once("2026-12-05", fake_gh, ev, B + 3 * D, batch_ts=B)
+r = S.comment_once("2026-12-05", fake_gh, ev, B + 3 * D)
 posts = [c for c in calls if "-X" in c and "POST" in c]
 assert r and len(posts) == 1, (r, calls)
 body = " ".join(posts[0]); assert "<!-- usage-line 2026-12-05 -->" in body and "week points" in body and "old" not in body and "per merged PR" in body, body
-calls.clear(); assert S.comment_once("2026-12-05", fake_gh, ev, B + 3 * D, batch_ts=B) is None and not calls      # state: same date, nothing
+calls.clear(); assert S.comment_once("2026-12-05", fake_gh, ev, B + 3 * D) is None and not calls      # state: same date, nothing
 os.remove(Path(RUNS) / "starts_per_pr.json")
 def gh_has(*a):
     if a[0] == "api" and "-X" not in a: return 0, json.dumps([{"body": "x <!-- usage-line 2026-12-05 --> y"}])
     return fake_gh(*a)
-calls.clear(); assert S.comment_once("2026-12-05", gh_has, ev, B + 3 * D, batch_ts=B) is None      # marker on the issue: deduplicated
+calls.clear(); assert S.comment_once("2026-12-05", gh_has, ev, B + 3 * D) is None      # marker on the issue: deduplicated
 assert not [c for c in calls if "POST" in c]
 def gh_none(*a): return 0, "[]"
 os.remove(Path(RUNS) / "starts_per_pr.json")
-assert S.comment_once("2026-12-06", gh_none, ev, B, batch_ts=B) is None                              # no retro issue yet: retry later
+assert S.comment_once("2026-12-06", gh_none, ev, B) is None                              # no retro issue yet: retry later
 assert not (Path(RUNS) / "starts_per_pr.json").exists()
 print("OK")

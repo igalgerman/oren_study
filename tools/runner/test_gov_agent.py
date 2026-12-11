@@ -31,7 +31,7 @@ def snap(now=T, week=40.0, reset=T + 80 * H, alarms=(), stalled=False, r=rates):
 
 # hooks: each named event, once per occurrence
 names = lambda s, mem: [n for n, _, _ in A.fired(s, mem, c)]
-assert [n for n, _ in A.HOOKS] == ["schedule", "behind_goal", "owner_day", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled"]
+assert [n for n, _ in A.HOOKS] == ["schedule", "behind_goal", "owner_day", "week_started", "week_ending", "usage_alarm", "forecast_change", "credit_stalled", "budget_zero"]
 mem = {"last_run": T - H, "reset": T + 80 * H, "forecast": 80.0, "alarms": []}
 assert names(snap(), mem) == [], names(snap(), mem)
 assert names(snap(), {**mem, "last_run": T - 7 * H}) == ["schedule"]
@@ -204,3 +204,28 @@ if shutil.which("claude"):
     except (OSError, subprocess.SubprocessError): helptext = ""
 for flag in ("--disallowedTools", "--strict-mcp-config"):
     assert not helptext or flag in helptext, f"claude --help has no {flag}"
+
+# #3543: wake-up when a budget 0 starts or the worker has been off more than 3 h; the caps are the same
+A.HOOKS = tuple(h for h in A.HOOKS if h[0] != "mine")
+assert [n for n, _ in A.HOOKS][-1] == "budget_zero"
+zs = lambda **k: {**snap(), "gv": {**snap()["gv"], "budget_zero": {"until": T + 9 * H}}, **k}
+base = {"last_run": T - H, "reset": T + 80 * H, "forecast": 80.0, "alarms": []}
+assert "budget_zero" not in names(snap(), base)                                              # worker on: no wake
+assert "budget_zero" in names(zs(), base)                                                    # a budget 0 started
+hz = A.fired(zs(), base, c); aft = A.remember(base, zs(), hz, T)
+assert aft["zero_since"] == T and "budget_zero" not in names(zs(), aft)                       # once
+assert "budget_zero" not in names(zs(now=T + 2 * H), {**aft, "last_run": T}), "off 2 h: no wake"
+assert "budget_zero" in names(zs(now=T + 3 * H + 60), {**aft, "last_run": T})                # off more than 3 h
+assert A.remember(aft, snap(), [], T + 5 * H)["zero_since"] is None                          # worker back on
+assert A.may_run({"last_run": T}, T + 60, c) and len(c) and c["max_per_day"] == 8 and c["min_gap_min"] == 60.0     # caps unchanged
+# the page: planned blocks under three dial settings, computed by the script
+gvz = {"lanes": 0}
+pg = A.brief(snap(), "t", [])
+assert "WORK BLOCKS" in pg and pg.count("start share") == 3, pg
+assert "on_share" in pg and "off_share" in pg                                                 # listed as dials
+# the agent cannot touch the budget 0, the target, the stops, the model or the effort
+for nm in ("budget_zero", "week_goal", "governor_week_stop", "model", "effort"):
+    assert A.apply_actions([{"type": "param", "name": nm, "value": 1, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, {}, c)[1][0].startswith("refused"), nm
+r_ = A.apply_actions([{"type": "param", "name": "on_share", "value": 0.9, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, {}, c)[1]
+assert r_[0].startswith("refused") and "between" in r_[0], r_
+print("ok #3543")

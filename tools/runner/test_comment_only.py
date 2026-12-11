@@ -45,10 +45,10 @@ cm = {"tools/vapid_secrets.py": patch("-# a", "+# b"), "tools/playlog.py": patch
       "tools/runner/api_credit.py": patch("-a = 1  # x", "+a = 1  # y"), "tools/runner/slack_io.py": patch("-# a", "+# b"),
       "tools/runner/three_repos.py": patch("-# a", "+# b")}
 for p in cm:
-    assert A.needs_owner(F(p)), p                              # no patch read: the old, safe answer
-    assert A.needs_owner(F(p), (), {}), p
-    assert A.needs_owner(F(p), (), {p: None}), p
-    assert A.needs_owner(F(p), (), cm) == "", (p, A.needs_owner(F(p), (), cm))
+    keep = "api_credit" in p or "secrets" in p                  # #3295: money / secret names stay the owner's; the others go to the approver
+    for pt in (None, {}, {p: None}):                           # no patch read: the old, safe answer (owner, or the approver for a moved kind)
+        assert (A.needs_owner(F(p), (), pt) != "") if keep else (A.approver_first(F(p), (), pt) != ""), (p, pt)
+    assert A.needs_owner(F(p), (), cm) == "" and (A.approver_first(F(p), (), cm) == "" or "slack_io" in p), (p, A.needs_owner(F(p), (), cm))     # slack_io: kind slack-notify (#3049)
     assert M.owner_reason(F(p), (), cm) == "", p               # the no-card merge rule agrees
 # the game tests' time budget is no money, whatever the change; other 'budget' files still are
 assert A.needs_owner(F("oren2/tests/budget.txt", "oren2/tests/budget.test.sh")) == "" and A.needs_owner(F("oren2/tests/budget.txt"), (), None, narrow=False)
@@ -56,8 +56,8 @@ assert A.needs_owner(F("tools/runner/d1_budget.json")) and A.needs_owner(F("tool
 # a real code change in the same files still reaches the owner
 code = {"tools/vapid_secrets.py": patch("-    return a", "+    return b"), "tools/playlog.py": patch("+x = 2"), "tools/runner/api_credit.py": patch("-a = 1", "+a = 2"),
         "tools/runner/slack_io.py": patch("+import os"), "tools/runner/three_repos.py": patch("+x = 1")}
-for p in code: assert A.needs_owner(F(p), (), code), p
-assert "privacy" in A.needs_owner(F("tools/playlog.py"), (), code)
+for p in code: assert A.needs_owner(F(p), (), code) or A.approver_first(F(p), (), code), p      # #3295: the owner (money / secrets) or the approver (privacy, areas)
+assert A.approver_first(F("tools/playlog.py"), (), code) == "privacy"
 # a rename, a deletion or an added file is never exempt, even with a comment-only patch
 for st in ("renamed", "removed", "added"):
     f = [{"path": "tools/vapid_secrets.py", "previous": "tools/old.py" if st == "renamed" else "", "status": st}]
@@ -68,11 +68,11 @@ cmt = patch("-# a", "+# b")
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py",
           "tools/runner/trust.py", "CLAUDE.md", ".claude/hooks/x.py", "tools/runner/config.toml", "tools/split/guards.py"):
     assert "approval rules" in A.needs_owner(F(p), (), {p: cmt}), p
-for p in ("FLOW.md", ".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
+for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
     assert M.owner_reason(F(p), (), {p: cmt}), p
 assert A.needs_owner(F("tools/runner/vapid_secrets.py"), [{"name": "keep-owner"}], {"tools/runner/vapid_secrets.py": cmt}) == "labelled keep-owner"
 # a mixed PR: one exempt file + one real owner file -> owner
-assert A.needs_owner(F("tools/playlog.py", "tools/runner/merge.py"), (), {"tools/playlog.py": cmt, "tools/runner/merge.py": cmt})
+assert A.needs_owner(F("tools/runner/vapid_secrets.py", "tools/runner/merge.py"), (), {"tools/runner/vapid_secrets.py": cmt, "tools/runner/merge.py": cmt})
 assert A.needs_owner(F("tools/playlog.py", "tools/vapid_secrets.py"), (), {"tools/playlog.py": cmt, "tools/vapid_secrets.py": code["tools/vapid_secrets.py"]})
 # workflows keep their own rule: a comment change in a workflow that touches secrets still reaches the owner
 wf = ".github/workflows/deploy.yml"
@@ -89,7 +89,7 @@ assert not c("tools/playlog.py", patch("-    scrub(d)", "     send(d)", "+    sc
 assert not c("tools/playlog.py", patch("-    scrub(d)", "-    send(d)", "+    send(d)", "+    scrub(d)"))         # reordered in one block
 assert not c("tools/playlog.py", "@@ -1,2 +1,2 @@\n-    scrub(d)\n x\n@@ -9,2 +9,2 @@\n+    scrub(d)\n")           # moved across hunks
 assert c("tools/playlog.py", patch("-    a(d)  # one", "-# note", "+# note2", "+    a(d)  # two"))                  # same block, same order: fine
-assert A.needs_owner(F("tools/playlog.py"), (), {"tools/playlog.py": patch("-    scrub(d)", "     send(d)", "+    scrub(d)")})
+assert A.approver_first(F("tools/playlog.py"), (), {"tools/playlog.py": patch("-    scrub(d)", "     send(d)", "+    scrub(d)")}) == "privacy"      # #3295: a real code change: the approver
 # (b) a '/* */' line with code around the comment
 assert not c("tools/a.js", patch("-x = 1", "+/* a */ sendToServer(x); // */"))
 assert not c("tools/a.js", patch("-// a", "+/* a */ f(); /* b */"))
@@ -112,7 +112,7 @@ assert "approval rules" in A.needs_owner(F(RUN), (), {RUN: cmt})            # ev
 assert "approval rules" in A.needs_owner(F("tools/runner/merge_ok.py", "tools/runner/config.toml"), (), {})
 
 # ---- owner_cards: one short list, one plain sentence each ----
-rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/playlog.py"), "patches": {"tools/playlog.py": cmt}, "labels": []},
+rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/runner/api_credit.py"), "patches": {"tools/runner/api_credit.py": cmt}, "labels": []},
         {"number": 12, "title": "Change the merge guard", "files": F("tools/runner/merge.py"), "patches": {"tools/runner/merge.py": cmt}, "labels": []},
         {"number": 13, "title": "Rotate the key code", "files": F("tools/vapid_secrets.py"), "patches": {"tools/vapid_secrets.py": code["tools/vapid_secrets.py"]}, "labels": []},
         {"number": 14, "title": "Plain tool fix", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": []},

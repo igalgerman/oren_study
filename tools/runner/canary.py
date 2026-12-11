@@ -6,16 +6,15 @@ ONE rolling issue (TITLE): each run reopens it, sets its body to the new line, m
 own express lane, so all normal lanes busy never delay it; it never starts on a governor STOP, and its 'start' clock waits meanwhile:
   start (in-progress or a PR) -> PR -> review (a VERDICT comment) -> merge -> issue closed.
 Each step has a deadline (STEPS, minutes), counted from the time the step before it was seen done (start: from the opening).
-A missed deadline -> ONE alarm per step to the orchestrator and the inspector naming the step, a NEEDS-ATTENTION line, and
+A missed deadline -> ONE alarm per step to the orchestrator (the inspector only via the alerts.py fallback) naming the step, a NEEDS-ATTENTION line, and
 ONE P0 issue 'Canary: step <s> of the flow is broken' (searched first, so never twice while open; owner 19:50).
 Green (closed after its PR merged) -> 'flow ok HH:MM'. Still not green GIVE_UP_H after opening -> the canary closes its own
 PR and issue (no leftovers); leftover open canary issues are closed before the next one opens.
-Side paths, read-only, every hour (the popup once a day): the question popup (the real tools/ask page, started with no browser
-and answered by this check itself: no GitHub post, no owner prompt), the cloud inbox/ask desks (.runs/desks.json, #306),
+Side paths, read-only, every hour: the cloud inbox/ask desks (.runs/desks.json, #306),
 the GitHub budget (gh_cache.json, #329) > BUDGET_PCT. A new problem is told once; it stays on the NEEDS-ATTENTION line.
 Panel + dashboard read .runs/canary.json {"text": ...}.
 Usage: python tools/runner/canary.py   (prints the line)"""
-import json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import json, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -33,7 +32,7 @@ TITLE = "Canary: rolling end-to-end flow check (#330, #538)"
 STEPS = (("start", 10), ("pr", 30), ("review", 20), ("merge", 20), ("close", 20))   # minutes per step
 GIVE_UP_H = 3
 CHECK_S = 120                   # GitHub is read at most this often while a canary runs
-SIDE_EVERY_S, POPUP_EVERY_S = 3600, 86400
+SIDE_EVERY_S = 3600
 BUDGET_PCT = 20
 LABEL, FILE = "canary", "tools/runner/.canary.md"
 WATCH = ("tools/runner", "tools/mods", f":(exclude){FILE}")   # the canary's own merge does not start another one
@@ -148,7 +147,7 @@ def gov_stop():
     except Exception: return False
 
 def _say(text):
-    for w in ("orchestrator", "inspector"): R.hc("send", w, text, timeout=30)
+    R.hc("send", "orchestrator", text, timeout=30)      # #3356: orchestrator only; the inspector gets it through the alerts.py fallback (the watchdog passes alerts)
 
 def _log(msg):
     R.RUNS.mkdir(parents=True, exist_ok=True)
@@ -171,42 +170,12 @@ def _cache():
     import ghcache
     return ghcache.load()
 
-def popup_check(timeout=20):
-    """The question popup page (tools/ask, as qwin starts it) answered by this check itself -> '' ok, else what broke."""
-    import qwin
-    d = Path(tempfile.mkdtemp(prefix="canary-q-"))
-    qf = d / "q.json"
-    qf.write_text(json.dumps(qwin.page_data({"text": "בדיקת מערכת (canary)"}), ensure_ascii=False), encoding="utf-8")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    try: p = subprocess.Popen([sys.executable, qwin.ASK, str(qf), "--timeout-min", "2"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              text=True, encoding="utf-8", env={**os.environ, "ASK_NO_BROWSER": "1"}, creationflags=flags)
-    except OSError:
-        shutil.rmtree(d, ignore_errors=True); return "page did not start (no process)"
-    web = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 127.0.0.1: never through a proxy
-    try:
-        url = (p.stderr.readline() or "").strip()
-        if not url.startswith("http"): return "page did not start"
-        if "שאלה ממערכת המשחק" not in web.open(url, timeout=timeout).read().decode("utf-8"): return "page has no question"
-        req = urllib.request.Request(url + "answer", data=json.dumps({"a": "canary"}).encode(), method="POST")
-        if web.open(req, timeout=timeout).read() != b"ok": return "page did not take the answer"
-        p.wait(timeout)
-        a = json.loads((d / "q.answers.json").read_text(encoding="utf-8")).get("answers", {}).get("a")
-        return "" if a == "canary" else "answer not recorded"
-    except Exception as e: return f"page failed: {e!r}"[:200]
-    finally:
-        if p.poll() is None: p.kill()
-        for s in (p.stdout, p.stderr): s.close()
-        p.wait()
-        shutil.rmtree(d, ignore_errors=True)
-
-def side_tick(st, now, say=_say, log=_log, cache=_cache, desks=_desks, popup=popup_check):
-    """Every SIDE_EVERY_S: budget + desks; the popup once a day. New problems told once. -> current problems."""
+def side_tick(st, now, say=_say, log=_log, cache=_cache, desks=_desks):
+    """Every SIDE_EVERY_S: budget + desks. New problems told once. -> current problems."""
     if now - st.get("side_at", 0) < SIDE_EVERY_S: return st.get("side", [])
     st["side_at"] = now
     probs = budget_problems(cache()) + desks_problems(desks())
-    if now - st.get("popup_at", 0) >= POPUP_EVERY_S:
-        st["popup_at"], st["popup_err"] = now, popup()
-    if st.get("popup_err"): probs.append(f"question popup: {st['popup_err']}")
+    st.pop("popup_at", None); st.pop("popup_err", None)     # #875: the daily popup check is gone; drop its old state
     new = [x for x in probs if x not in st.get("side", [])]
     if new:
         say("CANARY ALARM (#330, side path): " + " · ".join(new) + ". Fix it now.")
@@ -271,9 +240,14 @@ def _open(run, st, now, why, log):
     log(f"#{n} run started ({why})")
     return True
 
-def _blocked(run, stopped):
-    """#538: why no canary may start now (governor STOP, a P0 waiting for a lane), or '' when it may."""
+def _own_slot(): return int(R.CFG.get("canary_slot", 0)) > 0
+
+def _blocked(run, stopped, own_slot=None):
+    """#538: why no canary may start now (governor STOP, a P0 waiting for a lane), or '' when it may.
+    #3432: with its own slot (canary_slot > 0, #910) the canary takes no lane from a P0, so a waiting P0 never blocks it
+    (many P0 issues stay ready for days: the canary never started again after 3 Dec)."""
     if stopped(): return "governor STOP"
+    if _own_slot() if own_slot is None else own_slot: return ""
     rc, out = run(["gh", "issue", "list", "--repo", R.REPO, "--state", "open", "--label", "P0", "--limit", "100", "--json", "number,title,labels"])
     if rc: return "GitHub unreadable"
     w = p0_waiting(_json(rc, out, []))
@@ -348,7 +322,13 @@ def tick(run=_sh, say=_say, log=_log, now=None, st=None, changed=last_tool_chang
     if now - st.get("checked", 0) >= CHECK_S:
         st["checked"] = now
         if st.get("run"): _check(run, st, now, say, log, stopped)
-        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())) and not _blocked(run, stopped): _open(run, st, now, why, log)
+        if not st.get("run") and (why := st.get("queued") or due(st, now, changed())):
+            if (b := _blocked(run, stopped)):     # #3432: a due canary that cannot start says why (panel, cutover_watch)
+                if (st.get("blocked") or {}).get("why") != b: st["blocked"] = {"why": b, "at": now}
+            else:
+                st.pop("blocked", None)
+                _open(run, st, now, why, log)
+        else: st.pop("blocked", None)
     side(st, now)
     _save(st)
     return st

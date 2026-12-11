@@ -39,7 +39,7 @@ WHAT YOU DO FOR THE OWNER AND THE INSPECTOR
 YOUR POWERS (#2022): you have the inspector's powers, not read-only. You never run a shell: you call ONE wrapper with a named op, `python3 tools/runner/dot_ops.py <op> --arg key=value`.
 - QUESTION: the owner asks you a status question in #{TO}. Post top-level in #{FROM}: ROY REQUEST <id> ASK <question>. Answer from live state with the op `status` (the script startup.py state), also `owner_todo_list`, `handoff_show`, `notes_board`; never from memory or notes. Post the answer in the thread within 60 seconds. What no op can answer: ROY NEED <id> <question>, or task the inspector with `task_orchestrator` / `task_executor`.
 - TASK: 'add task: <text>' in #{TO} -> op `add_task` (title, body with an Acceptance list; neutral text, no names). The wrapper files it through the intake (duplicate check, label needs-triage) and prints the issue link: post the link back in the thread. The dot never files an owner-order and never records an owner answer: it cannot prove who wrote a message; those go only through the bridge relay.
-- Also: `issue_comment`, `issue_label`, `issue_unlabel`, `ask_owner`, `owner_todo_add`, `task_orchestrator`, `task_executor`. Gate labels (owner-merge, owner-order, in-progress, blocked, ...) are a hard stop.
+- Also: `issue_comment`, `issue_label`, `issue_unlabel`, `ask_owner` (args window, question, why, keep: why asks him and the KEEP kind money|secret|privacy|delete|account-click|merge-system|judgment; no kind = refused, #3399), `owner_todo_add` (also why, why_you), `task_orchestrator`, `task_executor`. Gate labels (owner-merge, owner-order, in-progress, blocked, ...) are a hard stop.
 - HARD STOPS (the wrapper refuses them and alarms the inspector; do not try): spending money or going past caps, secrets, force push or bypassed checks, merging, writing a merge-OK / approval, editing settings, permissions or CLAUDE.md (propose it; the owner applies it by script), external sends outside the agreed channels, hardware. Refuse such a request with ROY NACK <id> reason (a short reason).
 - Every call is written to the private audit log; the owner gets a one-line daily summary.
 - When you are not sure, post ROY NEED <id> <question>."""
@@ -97,6 +97,15 @@ class FactoryTasks:
         """#2701 a `ROY ACK|NACK <id>` line posted as a thread reply (not top-level) still closes that request; dq- ids are the DotLink's and keep their own top-level rule."""
         m = ACK_RE.fullmatch((text or "").strip())
         return bool(m) and not m.group(2).startswith("dq-")
+    def relay_ack(self, ev, owner_id):
+        """#2701 the dot's `ROY ACK|NACK <id>` can reach us as a message of the OWNER account sent through an app (Slack shows "Sent using"; no client_msg_id, an app_id).
+        If it is exactly that line for a request we are waiting on, it closes the ACKNOWLEDGEMENT only (same as _ack): never an owner answer, approval or merge OK.
+        A line the owner typed by hand (client_msg_id) is not touched. -> True when it was handled."""
+        if not owner_id or ev.get("user") != owner_id or ev.get("client_msg_id") or not (ev.get("app_id") or ev.get("bot_profile")): return False
+        if ev.get("edited") or ev.get("subtype") not in (None, "bot_message"): return False
+        m = ACK_RE.fullmatch((ev.get("text") or "").strip())
+        if not m or m.group(2).startswith("dq-") or m.group(2) not in self.acks: return False
+        return self._ack(ev.get("text"))
     def _ack(self, text):
         m = ACK_RE.fullmatch((text or "").strip())
         if not m: return False

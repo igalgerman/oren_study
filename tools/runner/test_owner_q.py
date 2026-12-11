@@ -78,7 +78,7 @@ assert "Yes" not in by["#6"] and "tell Claude" not in by["#6"]
 _tx = {q["window"]: q["text"] for q in OQ.open_list(g)}                      # the text comes from the private local store
 assert "PR #5: להוסיף מפתח סודי? המלצה: כן (כן / לא)" in _tx["#5"] and OQ.FALLBACK_HE in _tx["#7"], _tx
 assert clock[0] - start <= 240 and all(any(f"#{n}" in t or f"-{n}" in t for t in told) for n in (5, 7, 9, 6)), told
-assert all("NEW OWNER QUESTION" in t and "PushNotification" in t for t in told), told
+assert all("NEW OWNER QUESTION" in t and "console card" in t and "PushNotification" not in t for t in told), told
 assert sum("issue-5" in t for t in told) == 1                  # the orchestrator is told once per question
 # blocked menu seen for under 90 s: nothing posted yet (the runner answers short menus at once)
 g2 = FakeGH(); OQ.STATE = tmp / "b.json"
@@ -148,7 +148,7 @@ try:
     assert OQ.post("issue-77", "QUESTION: PR #77: למחוק את הסוד, כן או לא? המלצה: כן") is None
     assert sum(slept) <= 10, slept
     slept.clear()
-    assert OQ.main(["ask", "#78", "צבע?"]) == 0, "ask: queued, not an error"
+    assert OQ.main(["ask", "#78", "צבע?", "--why", "בדיקה", "--keep", "judgment"]) == 0, "ask: queued, not an error"
 finally:
     R.subprocess.run, ghauth.token, GC._clock, GC.time.sleep, OQ.GH = real
     GC.LIMITED.unlink(missing_ok=True)
@@ -244,13 +244,14 @@ gq[0]["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"totalCount": 1, "
 assert OQ.gate(64, [], gq) == ["reaction THUMBS_UP"]
 # #3105: `--gates` with no value (or no number) is a usage error (exit 2), never silently ignored; nothing is posted
 for bad in (["ask", "orchestrator", "q?", "--gates"], ["ask", "orchestrator", "--gates", "q?"], ["ask", "orchestrator", "--gates", "x", "q?"]):
+    bad = bad + ["--why", "בדיקה", "--keep", "judgment"]          # #3399: with the fields, so it is the usage error being tested, not the refusal
     gz = FakeGH(); OQ.STATE = tmp / "owner_q_gates0.json"; OQ.GH = gz; out = _Out()
     with contextlib.redirect_stdout(out): rc = OQ.main(bad)
     assert rc == 2 and "usage" in out.getvalue().lower() and not any(i["title"] == OQ.TITLE for i in gz.issues.values()), (bad, rc, out.getvalue())
 # the CLI: ask --gates 64 posts the marker; gate #64 is OPEN after the answer record on #64
 g4 = FakeGH(); OQ.STATE = tmp / "owner_q_gates.json"; OQ.GH = g4
 out = _Out()
-with contextlib.redirect_stdout(out): rc = OQ.main(["ask", "orchestrator", "building world design ok?", "--gates", "64"])
+with contextlib.redirect_stdout(out): rc = OQ.main(["ask", "orchestrator", "building world design ok?", "--gates", "64", "--why", "בדיקה", "--keep", "judgment"])
 qn = next(n for n, i in g4.issues.items() if i["title"] == OQ.TITLE)
 assert rc == 0 and OQ.gates_of(g4.issues[qn]["comments"][-1]["body"]) == [64], g4.issues
 g4.issues[64] = {"title": "x", "comments": [{"body": OQ.answer_body(GK, "approve")}]}
@@ -398,7 +399,16 @@ OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited")); assert told2 == [
 time.time = lambda: 1000.0 + OQ.ALARM_S + 1
 OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited")); OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited"))
 time.time = _t; R.hc = _hc_real
-assert len(told2) == 1 and told2[0].startswith("ALARM") and len(sent2) == 1 and sent2[0][:2] == ("send", "inspector"), (told2, sent2)
+assert len(told2) == 1 and told2[0].startswith("ALARM") and sent2 == [], (told2, sent2)      # #3356: the orchestrator only (told2); no direct inspector send
+# #3356: through alerts.py: the orchestrator unreachable (its send fails) -> the inspector gets the late-answer alarm
+import alerts as AL, tempfile
+_st = OQ._state()
+for _p in _st.get("pending_answers", []): _p.pop("alarmed", None)
+OQ._save(_st); got3 = []
+time.time = lambda: 1000.0 + OQ.ALARM_S + 1
+OQ.answers_tick(told2.append, lambda *a, **k: (1, "limited"), alarm=lambda t: AL.raise_alarm("OWNER-ANSWER", "late", t, tell=lambda x: 1, inspector=got3.append, push=lambda *a, **k: None, orch_state="live", health={}, inspector_state="live", digest_h=0, path=Path(tempfile.mkdtemp()) / "al.json"))
+time.time = _t
+assert len(got3) == 1 and got3[0].startswith("ALARM") and len(told2) == 1, (got3, told2)
 # the next flush (App can write) posts the records, the queue empties
 OQ.flush_pending(lambda *a, **k: (0, "")); assert OQ._state()["pending_answers"] == [] and OQ.queued_keys() == set()
 # one-time repair: the owner-login record is posted again by the App, only for the given key; never twice
@@ -697,10 +707,10 @@ kl = OQ.key_of("#5", "QUESTION: x", LEARN)
 assert kl == hashlib.sha1(f"{LEARN}|#5|QUESTION: x".encode()).hexdigest()[:12] and kl != OQ.key_of("#5", "QUESTION: x") and kl != OQ.key_of("#5", "QUESTION: x", "igalgerman/family-vault")
 # ask --repo learn: the question lands in LEARN's own "Questions for the owner" issue, not in the main repo's
 OQ.TRANSLATE = lambda t: None
-assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)"]) == 0
-assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)"]) == 0         # twice: one comment
+assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)", "--why", "בדיקה", "--keep", "judgment"]) == 0
+assert OQ.main(["ask", "--repo", "learn", "#5", "אשר את הצבע? (כחול / ירוק)", "--why", "בדיקה", "--keep", "judgment"]) == 0         # twice: one comment
 assert OQ.main(["ask", "--repo", "nope", "#5", "x"]) == 2
-assert OQ.main(["ask", "#5", "אשר את הצבע? (כחול / ירוק)"]) == 0                        # same window + text, main repo
+assert OQ.main(["ask", "#5", "אשר את הצבע? (כחול / ירוק)", "--why", "בדיקה", "--keep", "judgment"]) == 0                        # same window + text, main repo
 lq, mq = posts(mg.of(LEARN)), posts(mg.of(MAIN))
 assert len(lq) == 1 and len(mq) == 1, (lq, mq)
 lkey, mkey = OQ.KEY_RE.search(lq[0]["body"])[1], OQ.KEY_RE.search(mq[0]["body"])[1]
@@ -990,7 +1000,7 @@ import io as _io2, contextlib as _cl2
 class _SIO(_io2.StringIO):
     def reconfigure(self, **kw): pass
 _b = _SIO(); OQ.nd_alarm = lambda m, w="": None
-with _cl2.redirect_stdout(_b): assert OQ.main(["ask", "#2354", "the reviewer text is missing"]) == 0
+with _cl2.redirect_stdout(_b): assert OQ.main(["ask", "#2354", "the reviewer text is missing", "--why", "בדיקה", "--keep", "judgment"]) == 0
 assert "refused: not an owner decision" in _b.getvalue() and "already posted" not in _b.getvalue(), _b.getvalue()
 OQ.nd_alarm = _oa
 # owner_q open lists only real decisions: sweep finds and closes the old non-decision cards
@@ -1178,5 +1188,54 @@ print("ok owner_q #2980 hold words and non-approving reactions")
 import factory_journal as _J
 _q = _J.read(event="owner_question", runs=R.RUNS); _a = _J.read(event="owner_answer", runs=R.RUNS)
 assert _q and all(set(e["detail"]) <= {"window", "key"} for e in _q), _q
-assert _a and all(e["detail"].get("count", 0) >= 1 for e in _a) and "Cloudflare" not in json.dumps(_J.read(runs=R.RUNS)), _a
+assert _a and all(e["detail"].get("count", 0) >= 1 or set(e["detail"]) == {"key", "via"} for e in _a) and "Cloudflare" not in json.dumps(_J.read(runs=R.RUNS)), _a
 print("ok owner_q #2895 journal events")
+
+# #3278: the state file is saved atomically and an unreadable one is never overwritten with an empty state
+_sd = Path(tempfile.mkdtemp()); OQ.STATE = _sd / "owner_q_3278.json"
+_good = {"issue": 77, "posted": ["k1"], "texts": {"k1": {"text": "שאלה", "en": "a question"}}}
+OQ._save(_good); assert OQ._state() == _good and not [p for p in _sd.iterdir() if p.name != OQ.STATE.name], "#3278: a normal save+read works, no temp file is left"
+_before = OQ.STATE.read_bytes()
+_real_replace = OQ.os.replace
+def _boom(*a, **k): raise KeyboardInterrupt("killed between the temp write and the replace")
+OQ.os.replace = _boom
+try:
+    try: OQ._save({"issue": 1, "posted": []}); raise AssertionError("the interrupt must propagate")
+    except KeyboardInterrupt: pass
+finally: OQ.os.replace = _real_replace
+assert OQ.STATE.read_bytes() == _before and OQ._state() == _good, "#3278: an interrupted save leaves the old state file complete and readable"
+assert [p.name for p in _sd.iterdir()] == [OQ.STATE.name], "#3278: the temp file of an interrupted save is cleaned up"
+try: OQ._save({"bad": object()}); raise AssertionError("unserializable state must raise")
+except TypeError: pass
+assert OQ.STATE.read_bytes() == _before, "#3278: a failed serialization never touches the old file"
+# an unreadable file: bad JSON, partial file, OSError
+_real_state_alarm = OQ.state_alarm; _a3278 = []; OQ.state_alarm = _a3278.append
+for _label, _bytes in (("bad json", b"{not json"), ("partial", _before[: len(_before) // 2]), ("empty", b"")):
+    for _p in _sd.iterdir(): _p.unlink()
+    OQ.STATE.write_bytes(_bytes); _a3278.clear(); OQ._SEEN_BAD.clear()
+    s1 = OQ._state(); s1["issue"] = 5; OQ._save(s1)                       # the normal load -> change -> save path
+    OQ._state(); OQ._state(); OQ._save({"issue": 9, "posted": []})
+    assert OQ.STATE.read_bytes() == _bytes, f"#3278 {_label}: the unreadable file is never overwritten"
+    _aside = [p for p in _sd.iterdir() if p.name != OQ.STATE.name]
+    assert len(_aside) == 1 and _aside[0].read_bytes() == _bytes, f"#3278 {_label}: one copy kept aside: {_aside}"
+    assert len(_a3278) == 1 and OQ.STATE.name in _a3278[0], f"#3278 {_label}: exactly one alarm, not one per call: {_a3278}"
+# a fresh process (no in-memory memory) does not alarm or copy again for the same bytes
+OQ._SEEN_BAD.clear(); OQ._state(); assert len(_a3278) == 1 and len([p for p in _sd.iterdir()]) == 2, "#3278: same bad bytes: no second alarm or copy"
+# OSError on read (a directory where the file should be)
+for _p in _sd.iterdir(): _p.unlink()
+OQ.STATE.mkdir(); _a3278.clear(); OQ._SEEN_BAD.clear()
+OQ._state(); OQ._save({"issue": 3, "posted": []})
+assert OQ.STATE.is_dir() and len(_a3278) == 1, "#3278: an OSError read is not overwritten and alarms once"
+OQ.STATE.rmdir()
+# a missing file is a normal first start: empty state, no alarm, and it saves
+_a3278.clear(); assert OQ._state() == {"issue": 0, "posted": []} and not _a3278
+OQ._save({"issue": 4, "posted": []}); assert OQ._state()["issue"] == 4 and not _a3278, "#3278: a missing file starts empty and saves without an alarm"
+# the real alarm goes through alerts.py (the file's existing alert route)
+_raised = []; _ra = alerts.raise_alarm; alerts.raise_alarm = lambda rule, subject, text, **kw: _raised.append((rule, subject, text))
+try: OQ.state_alarm = _real_state_alarm; OQ.state_alarm("owner_q state unreadable: x.json")
+finally: alerts.raise_alarm = _ra
+assert len(_raised) == 1 and _raised[0][0] == "owner-q-state-unreadable", _raised
+print("ok owner_q #3278 atomic save and unreadable state")
+import alerts as _al
+_got = []; assert _al._raise_alarm("owner-q-state-unreadable", "owner_q", "x", path=tmp / "alerts_3278.json", inspector=lambda t: _got.append(t) or 0, tell=lambda t: (_ for _ in ()).throw(AssertionError("must not wake the orchestrator"))) == "inspector" and len(_got) == 1, "#3278: the alarm reaches the inspector only"
+print("ok owner_q #3278 alarm route")

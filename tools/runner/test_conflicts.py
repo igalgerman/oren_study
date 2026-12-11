@@ -113,6 +113,29 @@ print("ok tick")
 import dashboard
 assert "PRs with conflicts: 2" in dashboard.conflicts_line([10, 20]) and dashboard.conflicts_line([]) == "PRs with conflicts: 0"
 print("ok dashboard")
+
+# #3496: fewer resolve runs. (a) a PR that only waits for the owner's merge-OK (owner-merge / no-automerge, no auto-merge set) gets none
+def lab(p, *names): return {**p, "labels": [{"name": n} for n in names]}
+st = {}
+assert C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), "owner-merge")], set(), set(), st) == [] and st == {}
+assert C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), "no-automerge")], set(), set(), {}) == []
+assert [a["do"] for a in C.decide([lab(pr(30, "lane/330", auto=True), "owner-merge")], set(), set(), {})] == ["start"]   # auto-merge set (owner OK given): it must merge
+assert [a["do"] for a in C.decide([lab(pr(30, "lane/330", comments=["VERDICT: PASS"]), "tier-2")], set(), set(), {})] == ["start"]
+print("ok owner-waiting PR gets no resolve")
+
+# (b) cooldown: a PR resolved less than COOLDOWN_MIN ago is not resolved again after main moved, unless auto-merge is set (it is about to merge)
+st = {}; T0 = 2_000_000
+assert len(C.decide([pr(40, "lane/340", comments=["VERDICT: PASS"])], set(), set(), st, now=T0)) == 1
+c = C.COOLDOWN_MIN * 60
+assert C.decide([pr(40, "lane/340", comments=["VERDICT: PASS"], head="b2")], set(), set(), st, now=T0 + 50 * 60) == []   # pushed, main moved again, 50 min later: wait
+assert C.decide([pr(40, "lane/340", "MERGEABLE", comments=["VERDICT: PASS"], head="b2")], set(), set(), st, now=T0 + 51 * 60) == [] and "40" in st   # resolved: the record stays through the cooldown
+assert [a["round"] for a in C.decide([pr(40, "lane/340", auto=True, head="b3")], set(), set(), st, now=T0 + 52 * 60)] == [1]   # auto-merge set: no cooldown
+st = {"40": {"n": 340, "rounds": 1, "head": "a1", "told": False, "at": T0}}
+assert len(C.decide([pr(40, "lane/340", comments=["VERDICT: PASS"], head="b2")], set(), set(), st, now=T0 + c + 1)) == 1   # cooldown over
+st = {"40": {"n": 340, "rounds": 1, "head": "a1", "told": False, "at": T0}}
+C.decide([pr(40, "lane/340", "MERGEABLE")], set(), set(), st, now=T0 + c + 1)
+assert st == {}                                                                   # clean after the cooldown: record dropped
+print("ok cooldown")
 print("ALL OK")
 
 # #289: the resolve run is a CLOUD session on the PR branch (no local worker): the watchdog launches it without waiting

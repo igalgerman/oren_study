@@ -4,9 +4,9 @@ Flow: independent Opus review PASS on the head + green `tests` -> ONE owner ques
 PR's issues. The merge (runner.merge_block, tools/runner/merge.py) lets such a PR through ONLY when an owner-answer record with the
 answer 'מאשר מיזוג' exists for a merge-ok question of THIS head sha; a new head is a new question, so the gate closes again.
 The labels never come off by any other path. Review and CI stay required: this only changes where the owner clicks.
-Pure functions here; runner.py wires them in (merge_block, ci_integrate); qwin.py keeps these questions off pages / pushes / reminders.
-#1301: ONE exception: while the owner console is unavailable (`console_down`) the question gets the local question page on the PC, with exactly the two
-options; his tap there is the normal owner-answer record (the exact OK string) and opens the gate. Still no phone push, no reminder."""
+Pure functions here; runner.py wires them in (merge_block, ci_integrate).
+#875: while the owner console is unavailable the question is answered in the chat with the inspector only (`qwin.py chat-answer`, exactly one of the two
+options; his own words go in --quote). There is no PC question page any more (it was the fallback of #1301)."""
 import contextlib, os, re, sys, threading, time
 from pathlib import Path
 
@@ -24,18 +24,7 @@ def owner_labels(labels):
     names = [l.get("name") if isinstance(l, dict) else l for l in labels or []]
     return [n for n in names if n in OWNER_LABELS]
 
-CARD_WAIT_S = 1800                          # #1301: a question that is still not on the card after this long counts as "console unavailable"
-
-def console_down(conf_ok, answers_on, carded, asked_at, now):
-    """Pure (#1301): why the owner console cannot carry this merge-ok question, '' when it can. Three cases: no usable console connection
-    file, console answers switched off in config, or the question could not be put on the card for CARD_WAIT_S (asked_at = epoch seconds,
-    None = unknown, never counts). Then, and only then, the question also gets the local Hebrew question page on the PC (qwin.plan)."""
-    if not conf_ok: return "no usable console connection file"
-    if not answers_on: return "console answers are switched off"
-    if not carded and asked_at is not None and now - asked_at >= CARD_WAIT_S: return "not on the card for 30 minutes"
-    return ""
-
-WHERE = " - answer the merge-OK question on the console card, or on the PC question page while the console is unavailable (#1301)"
+WHERE = " - answer the merge-OK question on the console card, or in the chat with the inspector while the console is down (#875)"
 
 def refusal_hint(why):
     """Pure (#1301): the merge refusal for a Tier R label also says where the owner answers ('' stays '')."""
@@ -161,7 +150,7 @@ def pending_stale(question, live=None):
     u = URL_RE.search(question or "")
     return stale_reason((live or pr_live)(mk[0], u[1] if u else None), mk[1])
 
-def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None):
+def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None, rerouted=None):
     """(#1389) each OPEN merge-ok question whose PR is merged/closed, or whose head is no longer the PR head, is marked done with `mark(key, text)`
     (the ANSWERED line only: no answer is recorded for the owner, the gate is untouched) and leaves the owner's list. An unreadable PR leaves it.
     #3015: `rejected(pr, head, issues) -> bool`: an approver REJECT for the card's head replaces the card that says PASS: `escalate(q, pr, head)` posts the deliberate card that says the
@@ -178,6 +167,9 @@ def retire_stale(open_qs, live, mark, carried=None, rejected=None, escalate=None
             why = stale_reason(lv, mk[1])
             if why is None: continue
             if not why:
+                if rerouted and rerouted(mk[0], mk[1], q.get("gates")):      # #3295: a card of a kind that moved to the Opus approver while it waited: the approver decides, the card leaves the owner's list
+                    if mark(q["key"], f"retired: rerouted to the Opus approver (#3295)"): out.append(q["key"])
+                    continue
                 if rejected and WHY_REJECTED not in q["text"] and rejected(mk[0], mk[1], q.get("gates")):      # #3015: the card says PASS, the approver said REJECT
                     if (escalate(q, mk[0], mk[1]) if escalate else mark(q["key"], f"retired: the approver rejected head {mk[1][:7]} (#3015)")): out.append(q["key"])
                 continue
@@ -247,6 +239,19 @@ def approver_rejected(pr, head, issues=None):
         import json, runner as R
         if not issues: issues = R.pr_issues((json.loads(R.gh("pr", "view", str(pr), "--json", "body")[1] or "{}").get("body")) or "")
         return R.APPROVER_STUCK(pr, head, [int(n) for n in issues]) == "rejected"
+    except Exception: return False
+
+def approver_working(pr, head, issues=None):
+    """(#3295) True when this open card's PR is now an approver-first kind (the owner's card for it was removed) and the Opus approver works on exactly this head
+    (not rejected, not stuck). Then the card is moot. Any unreadable input -> False (the card stays)."""
+    try:
+        import json, runner as R
+        rc, out = R.gh("pr", "view", str(pr), "--json", "body,labels")
+        if rc != 0: return False
+        d = json.loads(out or "{}")
+        if not issues: issues = R.pr_issues(d.get("body") or "")
+        if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
+        return R.approver_first_stuck(pr, head, [int(n) for n in issues]) == ""
     except Exception: return False
 
 def log_verdict(pr, head, runs=None):

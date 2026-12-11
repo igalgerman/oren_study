@@ -1,39 +1,312 @@
 <!doctype html>
 <html lang="he" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>מסך הבית - דוגמה</title>
+<title>הקונסולה החדשה - דוגמה</title>
 <style>
-:root{--bg:#f4f5f9;--card:#fff;--fg:#1b1d29;--mute:#6c7080;--line:#eceef4;--shadow:0 1px 2px rgba(20,24,50,.05),0 8px 24px rgba(20,24,50,.07);
---amber:#b45309;--amber-bg:#fef3dc;--blue:#1d4ed8;--green:#15803d;--accent:#343850;--accent2:#1b1d29}
-@media(prefers-color-scheme:dark){:root{--bg:#0e0f15;--card:#191b25;--fg:#f2f3f8;--mute:#9a9eb2;--line:#262938;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
---amber:#fbbf24;--amber-bg:#3a2c0e;--blue:#7aa2ff;--green:#4ade80;--accent:#4a4f70;--accent2:#363a55}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.5 system-ui,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:560px;margin:0 auto;padding:32px 16px 24px}
-h1{font-size:30px;line-height:1.25;margin:0 0 20px;font-weight:700;letter-spacing:-.01em}
-.card{background:var(--card);border-radius:20px;box-shadow:var(--shadow);overflow:hidden}
-ul{list-style:none;padding:0;margin:0}
-li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 20px}
-li+li{border-top:1px solid var(--line)}
-.s{font-size:15px;font-weight:600;white-space:nowrap;padding:4px 12px;border-radius:999px}
-.need{color:var(--amber);background:var(--amber-bg)}
-button{display:block;width:100%;min-height:56px;font:inherit;font-weight:700;border:0;border-radius:16px;color:#fff;margin:16px 0 28px;
-background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 16px rgba(20,24,50,.25);cursor:pointer}
-a{display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:0 20px;color:var(--fg);text-decoration:none}
-a+a{border-top:1px solid var(--line)}
-a b{color:var(--mute);font-weight:600}
-a:nth-child(1) b{color:var(--blue)}a:nth-child(2) b{color:var(--green)}
-.t{color:var(--mute);font-size:14px;margin-top:24px;text-align:center}
-</style></head><body><main>
-<h1>2 דברים מחכים לך</h1>
-<div class="card"><ul>
-<li>לאשר מראה של הקונסולה <span class="s need">● מחכה לך</span></li>
-<li>מפתח חדש לשמירת קול <span class="s need">● מחכה לך</span></li>
-</ul></div>
-<button>לאשר את הראשון</button>
-<div class="card">
-<a href="#">בעבודה עכשיו <b>3 ‹</b></a>
-<a href="#">הסתיימו היום <b>7 ‹</b></a>
+/* #3400: one self-contained page, no network, no library. Invented sample data only. */
+:root{--bg:#eef0f6;--card:#fff;--fg:#1b1d29;--mute:#5d6176;--line:#e4e6ee;--shadow:0 1px 2px rgba(20,24,50,.06),0 6px 18px rgba(20,24,50,.08);
+--amber:#b45309;--amber-bg:#fef3dc;--blue:#1d4ed8;--blue-bg:#e3ebff;--green:#15803d;--green-bg:#dcf5e5;--red:#b91c1c;--red-bg:#fde4e4;--grey:#6b6f82;--grey-bg:#e9eaf0;--accent:#343850}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0f15;--card:#191b25;--fg:#f2f3f8;--mute:#a3a7ba;--line:#2a2d3d;--shadow:0 1px 2px rgba(0,0,0,.4),0 6px 18px rgba(0,0,0,.35);
+--amber:#fbbf24;--amber-bg:#3a2c0e;--blue:#8fb0ff;--blue-bg:#1a2a55;--green:#4ade80;--green-bg:#12331f;--red:#ff8a8a;--red-bg:#401818;--grey:#9a9eb2;--grey-bg:#262938;--accent:#6a70a0}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.page{max-width:1500px;margin:0 auto;padding:20px 16px 40px}
+.page>h1{font-size:22px;margin:0 0 4px}
+.page>p{margin:0 0 20px;color:var(--mute);max-width:760px}
+.grid{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
+section[data-screen]{flex:0 0 auto}
+section[data-screen]>h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
+.dev{width:390px;max-width:100%;background:var(--bg);border:1px solid var(--line);border-radius:28px;padding:16px;box-shadow:var(--shadow);position:relative;min-height:200px}
+.dev.panel{width:320px;background:#12141c;color:#eef0f8;--card:#1c1f2b;--fg:#eef0f8;--mute:#a3a7ba;--line:#2a2d3d;--amber:#fbbf24;--amber-bg:#3a2c0e;--blue:#8fb0ff;--blue-bg:#1a2a55;--green:#4ade80;--green-bg:#12331f;--red:#ff8a8a;--red-bg:#401818;--grey:#9a9eb2;--grey-bg:#262938;border-radius:12px;font-size:14px}
+h3{font-size:26px;line-height:1.2;margin:4px 0 14px}
+.panel h3{font-size:18px}
+.card{background:var(--card);border-radius:18px;box-shadow:var(--shadow);padding:14px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px}
+.sp{flex:1}
+.mut{color:var(--mute);font-size:14px}
+.ico{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+.s-amber{color:var(--amber);background:var(--amber-bg)}.s-blue{color:var(--blue);background:var(--blue-bg)}.s-green{color:var(--green);background:var(--green-bg)}.s-red{color:var(--red);background:var(--red-bg)}.s-grey{color:var(--grey);background:var(--grey-bg)}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.panel .tiles{grid-template-columns:1fr 1fr 1fr;gap:8px}
+.tile{position:relative;background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:12px;min-height:128px;display:flex;flex-direction:column;gap:2px;border:0;font:inherit;color:inherit;text-align:start;cursor:pointer}
+.panel .tile{min-height:104px;padding:8px;border-radius:12px}
+.tile .num{font-size:34px;font-weight:700;line-height:1.1}
+.panel .tile .num{font-size:26px}
+.panel .tile .st{padding-inline-end:26px;font-size:12px}
+.tile .nm{font-weight:600}
+.tile .sub{font-size:13px;color:var(--mute);margin-top:auto}
+.panel .tile .sub{font-size:12px}
+.tile .st{display:flex;align-items:center;gap:6px}
+.tile.amber .st{color:var(--amber)}.tile.blue .st{color:var(--blue)}.tile.green .st{color:var(--green)}.tile.red .st{color:var(--red)}.tile.grey .st{color:var(--grey)}
+.why{position:absolute;inset-block-start:6px;inset-inline-end:6px;width:44px;height:44px;border:0;background:none;color:var(--mute);font:inherit;cursor:pointer;display:grid;place-items:center}
+.why i{font-style:normal;width:22px;height:22px;border:1.5px solid currentColor;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700}
+.panel .why{width:28px;height:28px;inset-block-start:2px;inset-inline-end:2px}
+.bubble{display:none;background:var(--fg);color:var(--bg);border-radius:12px;padding:8px 10px;font-size:14px;margin:0 0 12px;box-shadow:var(--shadow)}
+.panel .bubble{background:#eef0f8;color:#12141c}
+.bubble.on{display:block}
+.strip{display:flex;align-items:flex-end;gap:2px;height:44px;margin:6px 0}
+.strip b{flex:1;background:var(--blue);border-radius:2px 2px 0 0;min-height:3px}
+.strip b.g{background:var(--grey-bg)}
+a.link,button.link{background:none;border:0;color:var(--blue);font:inherit;font-weight:600;padding:10px 4px;min-height:44px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.foot{text-align:center;color:var(--mute);font-size:13px;margin-top:8px}
+.back{display:inline-flex;align-items:center;gap:4px;min-height:44px;color:var(--blue);font-weight:600;background:none;border:0;font-size:16px;padding:0;cursor:pointer}
+.seg{display:flex;background:var(--grey-bg);border-radius:12px;padding:3px;margin-bottom:12px}
+.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;color:var(--mute);font:inherit;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--fg);box-shadow:var(--shadow)}
+.box{border-radius:12px;padding:8px 10px;margin:8px 0;font-size:15px}
+.box b{display:block;font-size:13px}
+.b-green{background:var(--green-bg);color:var(--green)}.b-amber{background:var(--amber-bg);color:var(--amber)}.b-grey{background:var(--grey-bg);color:var(--fg)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}
+.btn{min-height:48px;padding:0 16px;border-radius:14px;border:1.5px solid var(--accent);background:none;color:var(--fg);font:inherit;font-weight:700;cursor:pointer}
+.btn.main{background:var(--accent);color:#fff}
+.dash{display:flex;gap:4px;margin-bottom:8px}.dash i{flex:1;height:5px;border-radius:3px;background:var(--grey-bg)}.dash i.on{background:var(--blue)}
+.done{color:var(--green);font-weight:700;padding:8px 0}
+.bar5{display:flex;height:44px;border-radius:12px;overflow:hidden;gap:2px;margin:8px 0}
+.bar5 button{border:0;color:#fff;font:inherit;font-weight:700;cursor:pointer;min-width:0}
+.k1{background:var(--blue)}.k2{background:#0f766e}.k3{background:#b45309}.k4{background:#b91c1c}.k5{background:#6b6f82}
+.bar5 button[aria-pressed=true]{outline:3px solid var(--fg);outline-offset:-3px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--mute)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:5px;background:var(--c)}
+.item{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.hr{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.hr:first-child{border-top:0}
+.prog{height:10px;border-radius:6px;background:var(--grey-bg);overflow:hidden}.prog i{display:block;height:100%;background:var(--green);width:62%}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
+.chips button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);font-weight:700}
+.tl{direction:ltr;background:var(--card);border-radius:14px;padding:8px 6px 4px;box-shadow:var(--shadow);margin-bottom:10px}
+.tl svg{display:block;width:100%;height:auto}
+.tl text{fill:var(--mute);font-size:9px;font-family:inherit}
+.tl .nod{fill:var(--grey-bg);stroke:var(--grey);stroke-dasharray:3 3}
+.sel{fill:none;stroke:var(--fg);stroke-width:2}
+.hour{font-weight:700;color:var(--mute);font-size:13px;margin:10px 0 2px}
+.ev{display:flex;gap:10px;align-items:center;padding:6px 0}
+.ev time{color:var(--mute);font-size:14px;min-width:44px;direction:ltr;text-align:end}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;font-size:14px;margin-top:6px}
+.kv span{color:var(--mute)}
+.panel .pill{font-size:12px}
+.panel .btn{min-height:32px;font-size:13px;padding:0 10px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+<symbol id="i-work" viewBox="0 0 24 24"><path d="M14 6l4 4-9 9H5v-4zM12 8l4 4"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11z"/></symbol>
+<symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h4a1.7 1.7 0 0 1 0 3.5h-3a1.7 1.7 0 0 0 0 3.5h4"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="4"/><path d="M12 12h9M18 12v3M21 12v2"/></symbol>
+<symbol id="i-look" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+<symbol id="i-merge" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8.5v7M8.5 6h3a4 4 0 0 1 4 4v0"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3zM12 10v4M12 17v.5"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+<symbol id="i-pc" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></symbol>
+<symbol id="i-site" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+<symbol id="i-meter" viewBox="0 0 24 24"><path d="M4 17a8 8 0 1 1 16 0M12 17l4-6"/></symbol>
+<symbol id="i-rocket" viewBox="0 0 24 24"><path d="M12 3c3 2 4 6 3 11H9c-1-5 0-9 3-11zM9 14l-3 4h12l-3-4M12 9v.5"/></symbol>
+<symbol id="i-redo" viewBox="0 0 24 24"><path d="M20 6v5h-5M19 11a7 7 0 1 0 1 4"/></symbol>
+<symbol id="i-q" viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.6c-1 .6-1.5 1.2-1.5 2.4M12 17.5v.5"/></symbol>
+</defs></svg>
+
+<div class="page">
+<h1>הקונסולה והפאנל - דוגמה (#3400)</h1>
+<p>שישה מסכים עם נתונים בדויים בלבד. ליד כל מספר יש "?" (נגיעה) ובמחשב גם מעבר עכבר: משפט אחד, מאז מתי ובן כמה המספר. הצבעים תמיד באים עם סמל או מילה.</p>
+<div class="grid">
+
+<!-- 1. panel -->
+<section data-screen="panel"><h2>1. פאנל (מחשב, 320 פיקסל)</h2>
+<div class="dev panel">
+<div class="row"><b style="font-size:16px">המפעל</b><span class="sp"></span><span class="mut">נתונים מ-<bdi>14:05</bdi>, טריים</span></div>
+<h3 style="margin-top:10px">שישה ריבועים</h3>
+<div class="tiles">
+<button class="tile amber" title="3 שאלות מחכות לך. הוותיקה מהן מחכה 40 דקות. מחושב עכשיו."><span class="why" data-why="3 שאלות מחכות לך. הוותיקה מחכה 40 דקות. מחושב מחדש בכל רענון, בן 10 שניות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-bell"/></svg></span><span class="num">3</span><span class="nm">מחכה לך</span><span class="sub">ממתין</span></button>
+<button class="tile blue" title="2 עובדים רצים מתוך 3 מותרים. מחושב עכשיו."><span class="why" data-why="2 עובדים רצים עכשיו מתוך 3 מותרים. מאז 12:10. בן 10 שניות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-work"/></svg></span><span class="num"><bdi>2/3</bdi></span><span class="nm">עובדים</span><span class="sub">רצים</span></button>
+<button class="tile green" title="7 משימות מוכנות להתחלה."><span class="why" data-why="7 משימות מוכנות ואף אחת לא חוסמת אותן. מחושב עכשיו, בן 10 שניות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-play"/></svg></span><span class="num">7</span><span class="nm">אפשר להתחיל</span><span class="sub">מוכנות</span></button>
+<button class="tile green" title="9 משימות הסתיימו היום."><span class="why" data-why="9 משימות מוזגו מאז חצות. בן דקה."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-check"/></svg></span><span class="num">9</span><span class="nm">הסתיימו</span><span class="sub">היום</span></button>
+<button class="tile red" title="בעיה אחת: הבדיקות הראשיות נכשלות."><span class="why" data-why="הבדיקות הראשיות נכשלות מאז 13:20. בן 5 דקות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-warn"/></svg> נכשל</span><span class="num">1</span><span class="nm">בריאות</span><span class="sub">בעיה אחת</span></button>
+<button class="tile green" title="התקציב השבועי בקצב."><span class="why" data-why="62 אחוז מהתקציב נוצלו ו-57 אחוז מהשבוע עבר. מאז חצות, בן 3 דקות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-meter"/></svg> בקצב</span><span class="num"><bdi>62%</bdi></span><span class="nm">שבוע</span><span class="sub">תקציב</span></button>
 </div>
-<div class="t">נתונים מ-<bdi>14:05</bdi></div>
-</main></body></html>
+<div class="bubble"></div>
+<div class="mut">עובדים ב-24 השעות האחרונות</div>
+<div class="strip" data-strip="24"></div>
+<div class="card"><div class="row"><b>מחכה לך (3)</b><span class="sp"></span><a class="link" href="#needs">אחד אחד</a></div>
+<div class="item"><svg class="ico"><use href="#i-look"/></svg><span>מראה של הקונסולה</span><span class="sp"></span><span class="pill s-amber">אשר</span></div>
+<div class="item"><svg class="ico"><use href="#i-key"/></svg><span>מפתח חדש לקול</span><span class="sp"></span><span class="pill s-amber">צור</span></div>
+<div class="item"><svg class="ico"><use href="#i-coin"/></svg><span>העלאת תקרה</span><span class="sp"></span><span class="pill s-amber">לא</span></div></div>
+<div class="card"><b>עובדים עכשיו (2 מתוך 3)</b>
+<div class="item"><svg class="ico"><use href="#i-work"/></svg><span>מסך חדש לשיעור</span><span class="sp"></span><span class="pill s-blue">בונה <bdi>12</bdi> דק'</span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>תיקון קול</span><span class="sp"></span><span class="pill s-blue">בבדיקה <bdi>4</bdi> דק'</span></div>
+<div class="mut">עובד שלישי לא רץ: שתי משימות מחכות לאותו קובץ.</div></div>
+<div class="card"><b>כל המשימות הפתוחות (21)</b>
+<div class="bar5"><button class="k1" style="flex:2">2</button><button class="k2" style="flex:7">7</button><button class="k3" style="flex:3">3</button><button class="k4" style="flex:5">5</button><button class="k5" style="flex:4">4</button></div>
+<div class="legend"><span style="--c:#1d4ed8">בעבודה</span><span style="--c:#0f766e">אפשר להתחיל</span><span style="--c:#b45309">מחכות לך</span><span style="--c:#b91c1c">חסומות</span><span style="--c:#6b6f82">בצד</span></div></div>
+<div class="card"><b>בריאות</b>
+<div class="item"><span class="pill s-red">נכשל</span><span>בדיקות ראשיות</span></div>
+<div class="item"><span class="pill s-green">תקין</span><span>פריסה אחרונה</span></div>
+<div class="item"><span class="pill s-green">תקין</span><span>המחשב הזה</span></div>
+<div class="item"><span class="pill s-green">תקין</span><span>אתר המשחק</span></div>
+<div class="item"><span class="pill s-grey">אין נתון</span><span>קריאת השימוש</span></div>
+<div class="mut">4 התראות של סוכנים, לא בשבילך</div></div>
+</div></section>
+
+<!-- 2. home -->
+<section data-screen="home"><h2>2. ראשי (טלפון, 390 פיקסל)</h2>
+<div class="dev">
+<div class="row"><h3 style="margin:0">3 דברים מחכים לך</h3><span class="sp"></span><button class="link" title="בקרה" aria-label="בקרה"><svg class="ico"><use href="#i-gear"/></svg></button></div>
+<div style="height:12px"></div>
+<div class="tiles">
+<button class="tile amber"><span class="why" data-why="3 שאלות מחכות לך. הוותיקה מחכה 40 דקות. בן 10 שניות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-bell"/></svg> מחכה</span><span class="num">3</span><span class="nm">מחכה לך</span><span class="sub">הוותיקה: 40 דקות</span></button>
+<button class="tile blue"><span class="why" data-why="2 עובדים רצים מתוך 3 מותרים. מאז 12:10. בן 10 שניות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-work"/></svg> רצים</span><span class="num"><bdi>2/3</bdi></span><span class="nm">עובדים עכשיו</span><span class="sub">הבא מתחיל בעוד 6 דקות</span></button>
+<button class="tile green"><span class="why" data-why="7 משימות מוכנות להתחלה, 5 חסומות ומחכות. בן 10 שניות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-play"/></svg> מוכנות</span><span class="num">7</span><span class="nm">אפשר להתחיל</span><span class="sub">5 חסומות ומחכות</span></button>
+<button class="tile green"><span class="why" data-why="9 משימות מוזגו מאז חצות, אתמול היו 11. בן דקה."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-check"/></svg> הסתיימו</span><span class="num">9</span><span class="nm">הסתיימו היום</span><span class="sub">אתמול: 11</span></button>
+<button class="tile red"><span class="why" data-why="הבדיקות הראשיות נכשלות מאז 13:20. בן 5 דקות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-warn"/></svg> נכשל</span><span class="num">1</span><span class="nm">בריאות</span><span class="sub">הבדיקות הראשיות</span></button>
+<button class="tile green"><span class="why" data-why="62 אחוז מהתקציב נוצלו ו-57 אחוז מהשבוע עבר. בן 3 דקות."><i>?</i></span><span class="st"><svg class="ico"><use href="#i-meter"/></svg> בקצב</span><span class="num"><bdi>62%</bdi></span><span class="nm">תקציב שבועי</span><span class="sub">בקצב</span></button>
+</div>
+<div class="bubble"></div>
+<a class="card" href="#timeline" style="display:block;color:inherit;text-decoration:none"><div class="row"><b>עובדים ב-24 השעות האחרונות</b><span class="sp"></span><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg></div><div class="strip" data-strip="24"></div></a>
+<div class="foot">נתונים מ-<bdi>14:05</bdi> · מתעדכן לבד</div>
+</div></section>
+
+<!-- 3. needs you -->
+<section data-screen="needs" id="needs"><h2>3. מחכה לך</h2>
+<div class="dev">
+<button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
+<h3>3 דברים מחכים לך</h3>
+<div class="seg"><button aria-pressed="false" data-mode="all">הכול יחד</button><button aria-pressed="true" data-mode="one">אחד אחד</button></div>
+<div data-needs>
+<div class="dash"><i class="on"></i><i></i><i></i></div><div class="mut" style="margin-bottom:8px">1 מתוך 3</div>
+<div class="card" data-card>
+<div class="row"><svg class="ico"><use href="#i-look"/></svg><b>אישור מראה</b><span class="sp"></span><span class="pill s-amber">מחכה 40 דקות</span></div>
+<p style="font-weight:700;margin:10px 0 2px">מראה חדש לקונסולה</p>
+<p class="mut" style="margin:0">לאשר את הצבעים והסמלים לפני שבונים?</p>
+<div class="box b-green"><b>ההמלצה</b>לאשר: זו רק הצעה ואפשר לשנות אחר כך.</div>
+<div class="box b-grey" data-more><b>למה</b>המראה כבר נבדק על טלפון, ואין בו שום דבר בלתי הפיך.</div>
+<div class="box b-amber" data-more><b>למה זה צריך אותך (ולא אושר אוטומטית)</b>זו החלטה על איך הדברים נראים לך.</div>
+<div class="box b-grey" data-more><b>מה זה חוסם</b>ארבע משימות של המסכים החדשים.</div>
+<div class="btns"><button class="btn main">★ לאשר</button><button class="btn">לשנות</button></div>
+<div data-more><button class="link">שאל את ה-AI</button><button class="link">תשובה אחרת…</button><button class="link">פרטים</button></div>
+<button class="link" data-fold hidden>עוד</button>
+<div class="done" data-done hidden>התקבל</div>
+</div>
+<div class="row"><button class="btn">הקודם</button><span class="sp"></span><button class="btn">דלג</button></div>
+</div>
+<div class="card" style="margin-top:12px"><div class="row"><svg class="ico"><use href="#i-key"/></svg><b>צעד שלך: מפתח חדש לקול</b></div>
+<div class="btns"><button class="btn main">עשיתי, לבדוק</button><button class="btn">לא עכשיו</button></div></div>
+<div class="mut">נענו לאחרונה: 2</div>
+</div></section>
+
+<!-- 4. work -->
+<section data-screen="work"><h2>4. עבודה</h2>
+<div class="dev">
+<button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
+<h3>2 מתוך 3 עובדים</h3>
+<p class="mut" style="margin:0 0 12px">עובד שלישי לא רץ: שתי משימות מחכות לאותו קובץ.</p>
+<div class="card">
+<div class="item"><svg class="ico"><use href="#i-work"/></svg><span>מסך חדש לשיעור</span><span class="sp"></span><span class="mut"><bdi>12</bdi> דק'</span><span class="pill s-blue">בונה</span></div>
+<div class="item"><svg class="ico"><use href="#i-merge"/></svg><span>תיקון קול</span><span class="sp"></span><span class="mut"><bdi>4</bdi> דק'</span><span class="pill s-blue">בבדיקה</span></div></div>
+<div class="card"><b>כל המשימות הפתוחות (21)</b>
+<div class="bar5" data-bar>
+<button class="k1" style="flex:2" data-k="0" aria-pressed="false">2</button><button class="k2" style="flex:7" data-k="1" aria-pressed="false">7</button><button class="k3" style="flex:3" data-k="2" aria-pressed="false">3</button><button class="k4" style="flex:5" data-k="3" aria-pressed="true">5</button><button class="k5" style="flex:4" data-k="4" aria-pressed="false">4</button></div>
+<div class="legend"><span style="--c:#1d4ed8">בעבודה</span><span style="--c:#0f766e">אפשר להתחיל</span><span style="--c:#b45309">מחכות לך</span><span style="--c:#b91c1c">חסומות</span><span style="--c:#6b6f82">בצד</span></div>
+<p data-reason style="font-weight:600;margin:12px 0 4px"></p>
+<div data-rows></div></div>
+</div></section>
+
+<!-- 5. health -->
+<section data-screen="health"><h2>5. בריאות</h2>
+<div class="dev">
+<button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
+<h3>בעיה אחת, בטיפול</h3>
+<div class="card">
+<div class="hr"><svg class="ico" style="color:var(--red)"><use href="#i-warn"/></svg><span>הבדיקות הראשיות<br><span class="mut">נכשלות מאז 13:20</span></span><span class="sp"></span><span class="pill s-red">נכשל</span></div>
+<div class="hr"><svg class="ico" style="color:var(--green)"><use href="#i-rocket"/></svg><span>פריסה אחרונה<br><span class="mut">הצליחה בבוקר, לפני 5 שעות</span></span><span class="sp"></span><span class="pill s-green">תקין</span></div>
+<div class="hr"><svg class="ico" style="color:var(--green)"><use href="#i-pc"/></svg><span>המחשב<br><span class="mut">מחובר ועובד</span></span><span class="sp"></span><span class="pill s-green">תקין</span></div>
+<div class="hr"><svg class="ico" style="color:var(--green)"><use href="#i-site"/></svg><span>אתר המשחק<br><span class="mut">עונה, נבדק לפני דקה</span></span><span class="sp"></span><span class="pill s-green">תקין</span></div>
+<div class="hr"><svg class="ico" style="color:var(--grey)"><use href="#i-meter"/></svg><span>קריאת השימוש<br><span class="mut">אין נתונים מאז 11:30</span></span><span class="sp"></span><span class="pill s-grey">אין נתון</span></div>
+</div>
+<div class="card"><div class="row"><b>תקציב שבועי</b><span class="sp"></span><span class="mut"><bdi>62%</bdi></span></div><div class="prog" style="margin-top:8px"><i></i></div><div class="mut" style="margin-top:6px">בקצב: 57 אחוז מהשבוע עבר</div></div>
+<div class="card"><b>לא בשבילך</b><div class="mut">4 התראות של סוכנים. הסוכנים מטפלים.</div></div>
+<div class="card"><div class="row"><svg class="ico"><use href="#i-check"/></svg><span>הדוח השבועי</span><span class="sp"></span><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg></div></div>
+<div class="foot">נתונים מ-<bdi>14:05</bdi> · מתעדכן לבד</div>
+</div></section>
+
+<!-- 6. timeline -->
+<section data-screen="timeline" id="timeline"><h2>6. ציר הזמן</h2>
+<div class="dev">
+<button class="back"><svg class="ico" style="transform:scaleX(-1)"><use href="#i-back"/></svg> ראשי</button>
+<h3>ציר הזמן</h3>
+<div class="chips" data-range><button aria-pressed="false">6 שעות</button><button aria-pressed="true">24 שעות</button><button aria-pressed="false">7 ימים</button></div>
+<div class="tl"><svg viewBox="0 0 360 150" data-tl role="img" aria-label="ציר זמן"></svg></div>
+<div class="card" data-card2></div>
+<div class="chips" data-filter><button aria-pressed="true">הכול</button><button aria-pressed="false">בעיות</button><button aria-pressed="false">מיזוגים</button><button aria-pressed="false">עובדים</button><button aria-pressed="false">שאלות</button><button aria-pressed="false">הפעלות מחדש</button></div>
+<div data-events></div>
+</div></section>
+
+</div></div>
+<script>
+(function(){
+var $=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+// why: hover shows title, tap on "?" opens a bubble under the tiles of that screen
+$('.why').forEach(function(w){w.addEventListener('click',function(e){e.stopPropagation();
+ var b=w.closest('.dev').querySelector('.bubble');b.textContent=w.getAttribute('data-why');b.classList.add('on');});
+ w.setAttribute('role','button');w.setAttribute('aria-label','למה המספר הזה?');w.setAttribute('tabindex','0');
+ w.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();w.click();}});
+ w.setAttribute('title',w.getAttribute('data-why'));});
+$('.bubble').forEach(function(b){b.addEventListener('click',function(){b.classList.remove('on');});});
+// strips (invented hourly worker counts; zero-height grey = no data)
+$('[data-strip]').forEach(function(s){var d=[0,1,1,2,2,3,3,2,3,3,2,1,0,0,2,3,3,3,2,2,3,2,2,2];
+ s.innerHTML=d.map(function(v,i){return i>=12&&i<14?'<b class="g" style="height:8px" title="אין נתונים"></b>':'<b style="height:'+(6+v*12)+'px"></b>';}).join('');});
+// needs: all together / one by one
+var nd=$('[data-needs]')[0],card=$('[data-card]')[0];
+$('[data-mode]').forEach(function(b){b.addEventListener('click',function(){
+ $('[data-mode]').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});
+ var all=b.getAttribute('data-mode')==='all';
+ $('[data-more]',card).forEach(function(m){m.hidden=all;});
+ $('[data-fold]',card)[0].hidden=!all;
+ $('.dash',nd)[0].hidden=$('.mut',nd)[0].hidden=all;});});
+$('.btn',card).forEach(function(b){b.addEventListener('click',function(){$('[data-done]',card)[0].hidden=false;});});
+// work: the five-part bar
+var K=[['משימות בעבודה: כל אחת עם עובד שרץ עליה עכשיו.',[['מסך חדש לשיעור','עובד רץ 12 דקות'],['תיקון קול','בבדיקה 4 דקות']]],
+ ['מוכנות להתחיל ומחכות לעובד פנוי.',[['שיפור צליל','מחכה לתור'],['מסך הגדרות','מחכה לתור']]],
+ ['מחכות לך: הן צריכות החלטה שלך.',[['אישור מראה','מחכה 40 דקות'],['מפתח קול','מחכה שעה']]],
+ ['חסומות: כל אחת מחכה למשימה אחרת או לשינוי באותו קובץ.',[['דוח שבועי','מחכה למשימה של הבריאות'],['סמלים חדשים','מחכה לאישור המראה'],['מסך המשחק','אותו קובץ כמו תיקון קול']]],
+ ['בצד: לא עכשיו, בהחלטה.',[['רעיון לשיעור נוסף','בצד מאתמול']]]];
+function showK(i){$('[data-bar] button').forEach(function(b,j){b.setAttribute('aria-pressed',j===i?'true':'false');});
+ $('[data-reason]')[0].textContent=K[i][0];
+ var n=[2,7,3,5,4][i];
+ $('[data-rows]')[0].innerHTML=K[i][1].map(function(r){return '<div class="item"><span>'+r[0]+'<br><span class="mut">'+r[1]+'</span></span></div>';}).join('')+(n>K[i][1].length?'<button class="link">עוד '+(n-K[i][1].length)+'</button>':'');}
+$('[data-bar] button').forEach(function(b,i){b.addEventListener('click',function(){showK(i);});});showK(3);
+// timeline: 24 quarter-hour-ish slots drawn as svg; time runs left to right
+var NS='http://www.w3.org/2000/svg',svg=$('[data-tl]')[0],W=360,L=66,R=354,N=24,sw=(R-L)/N;
+function el(n,a,t){var e=document.createElementNS(NS,n);for(var k in a)e.setAttribute(k,a[k]);if(t)e.textContent=t;svg.appendChild(e);return e;}
+var data=[];for(var i=0;i<N;i++){var nod=i>=12&&i<14;data.push({nod:nod,w:nod?0:[0,1,1,2,2,3,3,2,3,3,2,1,0,0,2,3,3,3,2,2,3,2,2,2][i],can:[4,5,5,6,6,7,7,7,8,8,7,7,0,0,6,7,7,7,7,7,7,7,7,7][i],blk:[2,2,3,3,4,4,5,5,5,5,5,5,0,0,5,5,5,5,5,5,5,5,5,5][i],mg:[0,1,0,0,1,0,1,1,0,1,0,0,0,0,0,1,0,1,0,1,1,0,1,0][i],prob:i>=19&&i<=22,q:[0,0,1,1,1,2,2,2,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3][i]});}
+var rows=[['עובדים',20],['אפשר להתחיל',50],['חסומות',80],['מיזוגים',108],['בעיות',134]];
+rows.forEach(function(r){el('text',{x:L-4,y:r[1]+4,'text-anchor':'end'},r[0]);});
+function slot(i){return L+i*sw;}
+data.forEach(function(d,i){var x=slot(i);
+ if(d.nod){[20,50,80,108,134].forEach(function(y,k){if(k<3||k>=3)el('rect',{x:x,y:y-9,width:sw,height:18,class:'nod'});});return;}
+ el('rect',{x:x+1,y:20+9-d.w*5,width:sw-2,height:Math.max(d.w*5,2),fill:'#1d4ed8',rx:2});
+ el('line',{x1:x,x2:x+sw,y1:20-9+1,y2:20-9+1,stroke:'#6b6f82','stroke-dasharray':'3 2'});
+ el('rect',{x:x+1,y:50+9-d.can*2,width:sw-2,height:Math.max(d.can*2,2),fill:'#0f766e',rx:2});
+ el('rect',{x:x+1,y:80+9-d.blk*2,width:sw-2,height:Math.max(d.blk*2,2),fill:'#b91c1c',rx:2,opacity:.75});
+ for(var m=0;m<d.mg;m++)el('circle',{cx:x+sw/2,cy:108-3+m*6,r:2.6,fill:'#15803d'});
+ if(d.prob)el('rect',{x:x,y:126,width:sw,height:16,fill:'#b91c1c',opacity:.85});});
+el('text',{x:slot(12)+sw,y:60,'text-anchor':'middle'},'אין נתונים');
+[0,6,12,18,23].forEach(function(i){el('text',{x:slot(i)+sw/2,y:148,'text-anchor':'middle'},('0'+((i+14)%24)).slice(-2)+':00');});
+var selR=el('rect',{x:0,y:4,width:sw,height:140,class:'sel',rx:3});
+function pick(i){var d=data[i],t=('0'+((i+14)%24)).slice(-2)+':00';selR.setAttribute('x',slot(i));
+ var c=$('[data-card2]')[0];
+ c.innerHTML=d.nod?'<b>'+t+'</b><div class="mut">אין נתונים בשעה הזאת.</div>':'<b>'+t+'</b><div>'+(d.prob?'הבדיקות הראשיות נכשלו ועובדים טיפלו בהן.':'העבודה התנהלה כרגיל.')+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+d.w+'/3</bdi></b><span>אפשר להתחיל</span><b>'+d.can+'</b><span>חסומות</span><b>'+d.blk+'</b><span>מוזגו ברבע שעה</span><b>'+d.mg+'</b><span>בעיות פתוחות</span><b>'+(d.prob?1:0)+'</b><span>מחכות לך</span><b>'+d.q+'</b></div>';}
+svg.addEventListener('click',function(e){var r=svg.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,i=Math.floor((x-L)/sw);if(i>=0&&i<N)pick(i);});pick(20);
+$('[data-range] button').forEach(function(b){b.addEventListener('click',function(){$('[data-range] button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});});});
+// events grouped by hour, with filter chips
+var EV=[['13:50','warn','בעיות','הבדיקות הראשיות נכשלו.'],['13:20','merge','מיזוגים','תיקון קול מוזג למשחק.'],['13:05','work','עובדים','עובד התחיל לבנות מסך חדש לשיעור.'],['12:40','q','שאלות','שאלה חדשה מחכה לך: אישור מראה.'],['12:10','redo','הפעלות מחדש','המחשב הופעל מחדש ועלה אחרי דקה.'],['12:02','merge','מיזוגים','שיפור צליל מוזג.']];
+var ic={warn:'i-warn',merge:'i-merge',work:'i-work',q:'i-q',redo:'i-redo'};
+function ev(f){var g={};EV.filter(function(e){return f==='הכול'||e[2]===f;}).forEach(function(e){var h=e[0].slice(0,2);(g[h]=g[h]||[]).push(e);});
+ $('[data-events]')[0].innerHTML=Object.keys(g).map(function(h){return '<div class="hour"><bdi>'+h+':00</bdi></div>'+g[h].map(function(e){return '<div class="ev"><time><bdi>'+e[0]+'</bdi></time><svg class="ico"><use href="#'+ic[e[1]]+'"/></svg><span>'+e[3]+'</span></div>';}).join('');}).join('')||'<div class="mut">אין אירועים כאלה.</div>';}
+$('[data-filter] button').forEach(function(b){b.addEventListener('click',function(){$('[data-filter] button').forEach(function(x){x.setAttribute('aria-pressed',x===b?'true':'false');});ev(b.textContent);});});ev('הכול');
+})();
+</script>
+</body></html>

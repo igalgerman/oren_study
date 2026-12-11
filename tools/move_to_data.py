@@ -27,7 +27,7 @@ import owner_q
 import utf8run   # #1111: one UTF-8 helper
 yes_in = owner_q.yes_in          # #1381: one shared rule (a real yes, no "no"; a bare reaction is not a yes)
 def GATE(): return owner_q.yes_gate(ISSUE)
-def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE)])
+def ASK(text): subprocess.run([sys.executable, str(HERE / "runner" / "owner_q.py"), "ask", f"#{ISSUE}", text, "--gates", str(ISSUE), "--why", "הקבצים האלה מראים משחק אמיתי של הילד ולכן ההעברה לריפו הפרטי דורשת את האישור שלך", "--keep", "privacy"])   # #3399
 
 def plan_path(): return scrub.HOME / "move_to_data_plan.txt"
 def result_path(): return scrub.HOME / "move_to_data_result.txt"

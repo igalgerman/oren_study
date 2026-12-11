@@ -217,3 +217,31 @@ assert W.asked_issues(_rows) == {5, 64, 70, 3, 4}, W.asked_issues(_rows)    # in
 assert W.asked_prs(_pq, {7}) == {7} and W.asked_prs(_pq, {8}) == set()
 assert W.idle_alarms([], _pq, NOW, None, 3, owner_wait=W.asked_prs(_pq, {7})) == []
 assert any(k == "pr7" for k, _t in W.idle_alarms([], _pq, NOW, None, 3, owner_wait=W.asked_prs(_pq, set())))
+
+
+# ---- #3448: `journal_events.py prs` lists approved, unmerged PRs from the saved snapshot only ----
+import journal_events as JE, time as _t
+def snap_tick(prs, **kw):
+    d = Path(tempfile.mkdtemp(prefix="mg3448-")); calls = []
+    gh = lambda *a: (0, json.dumps(prs)) if a[:2] == ("pr", "list") else (0, "[]")
+    MG.tick(gh, lambda p_, **k2: calls.append(p_) or kw.get("res", (0, "merged")), lambda *a, **k2: None, d / "mergegap.json", now=NOW, **{k: v for k, v in kw.items() if k == "where"})
+    return d
+d = snap_tick([pr(1, ago=45, labels=["owner-merge"]), pr(2, green=False), pr(3, mergeable="CONFLICTING"), pr(4, labels=["blocked"]), pr(5, auto=True),
+               pr(6, level="T2", files=("oren2/talents.js",)), pr(7, verdict=""), pr(8, verdict="VERDICT: FIX x")], where="actions")
+out = JE.prs_lines(d, NOW + 60)
+reason = {int(re.match(r"PR #(\d+)", l).group(1)): l for l in out}
+assert sorted(reason) == [1, 2, 3, 4, 5, 6], out                       # review PASS only; red and conflicting ones are listed (stalled() skips them)
+for k, w in {1: "owner merge OK | acts: owner", 2: "red", 3: "conflict", 4: "blocked label", 5: "auto-merge armed", 6: "waits for tester | acts: tester"}.items():
+    assert w in reason[k], (k, reason[k])
+assert "issue #1" in reason[1] and "waits 46min" in reason[1], reason[1]
+# the merge guard's refusal is the reason, and it survives the next tick on the same head
+d = snap_tick([pr(9, ago=45)], res=(1, "REFUSED: head moved"))
+assert "merge refused: REFUSED: head moved" in JE.prs_lines(d, NOW + 60)[0]
+MG.tick(lambda *a: (0, json.dumps([pr(9, ago=45)])) if a[:2] == ("pr", "list") else (0, "[]"), lambda *a, **k: (0, "merged"), lambda *a, **k: None, d / "mergegap.json", now=NOW + 300)
+assert "merge refused" in JE.prs_lines(d, NOW + 360)[0]
+# no GitHub call: reading works with the snapshot only; old data is "unknown since", never an empty list
+assert JE.prs_lines(d, NOW + 360 + 20 * 60)[0].startswith("unknown since "), JE.prs_lines(d, NOW + 3000)
+assert JE.prs_lines(Path(tempfile.mkdtemp()), NOW)[0].startswith("unknown")
+d2 = snap_tick([]); assert JE.prs_lines(d2, NOW + 1)[0].startswith("no approved PR is open")
+assert "gh(" not in open(JE.__file__).read().split("def prs_lines")[1].split("def main")[0]
+print("ok #3448 prs")

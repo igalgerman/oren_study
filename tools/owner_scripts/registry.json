@@ -333,6 +333,48 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-09T22:30:00Z"
+  },
+  {
+   "id": "3295",
+   "file": "3295_owner_load.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-10T08:00:00Z"
+  },
+  {
+   "id": "3290",
+   "file": "3290_claude_privacy_not_merge_reason.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-10T08:00:00Z"
+  },
+  {
+   "id": "3385",
+   "file": "3319_signin_after_update.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-10T13:30:00Z"
+  },
+  {
+   "id": "3303",
+   "file": "3303_ask_page_off.py",
+   "status": "retired",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-10T08:00:00Z",
+   "retired": "#875: the PC question page is deleted, nothing to switch off"
+  },
+  {
+   "id": "3445",
+   "file": "3445_factory_read_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-10T17:20:00Z"
   }
  ]
 }

@@ -27,7 +27,9 @@ subprocess.run(["git", "clone", "-q", str(gbare), str(gw)], check=True, capture_
 calls = []
 def fake_gh(cmd, input=None):
     calls.append(cmd)
-    if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"state": pr_state[0], "autoMergeRequest": {"mergeMethod": "SQUASH"} if armed[0] else None})
+    if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"state": pr_state[0], "autoMergeRequest": {"mergeMethod": "SQUASH"} if armed[0] else None, "statusCheckRollup": checks[0]})
+    if "rerun-failed-jobs" in " ".join(cmd): reruns.append(cmd); return 0, ""
+    if cmd[:3] == ["gh", "pr", "close"]: closes.append(cmd); pr_state[0] = "CLOSED"; sh(gbare, "branch", "-D", "mirror/" + sh(infra, "rev-parse", "HEAD")[:12]) if "--delete-branch" in cmd else None; return 0, ""
     if cmd[:3] == ["gh", "pr", "merge"]:
         if refuse_arm[0]: return 1, "GraphQL refused"
         armed[0] = True; return 0, ""
@@ -35,6 +37,7 @@ def fake_gh(cmd, input=None):
         prs.append(cmd); return 0, json.dumps({"html_url": f"https://example.test/o/g/pull/{len(prs)}"})
     return 0, ""
 prs, pr_state, alarms, armed, refuse_arm = [], ["OPEN"], [], [False], [False]
+checks, reruns, closes = [[]], [], []
 E.RUN = fake_gh
 with contextlib.redirect_stdout(io.StringIO()): assert E.sync(infra, gw, "o/g") == 0          # first import
 assert sh(gbare, "for-each-ref", "--format=%(refname:short)").split() == ["main"]             # #1370: the first import IS main, no rename step
@@ -181,6 +184,25 @@ try:
     assert not [c for c in _calls if c and c[0] and c[0][0] == "git" and "fetch" in c[0]], _calls   # no fetch, so no console-window flash
 finally: _sp.run = _real
 print("ok idle tick skips git (#2450)")
+
+# ---- #3362: a mirror PR with a red check is rerun once; still red -> closed and replaced at the current head; the lag alarm repeats daily and names the red check
+RED = [{"name": "tests (5)", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://github.com/o/g/actions/runs/777/job/1"}, {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/o/g/actions/runs/777/job/2"}]
+M.resume(); M.save({**M.load(), "stopped": False, "pr": None, "paused": "", "behind_since": None, "lag_alarmed": False, "seen": ""})
+commit_infra({"oren2/c3362.js": "// a\n"}); pr_state[0] = "OPEN"; armed[0] = True; prs.clear(); alarms.clear(); reruns.clear(); closes.clear(); checks[0] = []
+K0 = 300000.0; r = tick(K0); assert r.startswith("mirror PR"), r; first = M.load()["pr"]
+checks[0] = RED; r = tick(K0 + 60); assert len(reruns) == 1 and "777" in " ".join(reruns[0]) and not closes and "rerun" in r, (r, reruns)
+checks[0] = [{**RED[0], "status": "IN_PROGRESS", "conclusion": ""}]; tick(K0 + 120); assert len(reruns) == 1 and not closes   # rerun running: wait
+checks[0] = RED; prs.clear(); r = tick(K0 + 240)                                                                       # still red after the rerun
+assert len(closes) == 1 and r.startswith("mirror PR") and len(prs) == 1, (r, closes, prs)
+print("ok red mirror PR: rerun once, then replace (#3362)")
+# lag alarm: after 24 h behind it repeats once a day and names the red check
+st = {**M.load(), "pr": 5, "paused": "", "behind_since": K0, "lag_alarmed": False, "red": "tests (5)"}; alarms.clear()
+M.lag_check(st, alarms.append, K0 + 31 * 60); assert len(alarms) == 1 and "tests (5)" in alarms[0], alarms
+M.lag_check(st, alarms.append, K0 + 10 * 3600); assert len(alarms) == 1                                                  # not daily yet
+M.lag_check(st, alarms.append, K0 + 25 * 3600); assert len(alarms) == 2 and "tests (5)" in alarms[1], alarms
+M.lag_check(st, alarms.append, K0 + 26 * 3600); assert len(alarms) == 2                                                  # once a day
+M.lag_check(st, alarms.append, K0 + 50 * 3600 + 120); assert len(alarms) == 3
+print("ok lag alarm repeats daily and names the red check (#3362)")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself

@@ -57,6 +57,8 @@ assert _fit.startswith("# Orch\n\nrules " + "r" * 7000 + "\n\n") and _fit.endswi
 _body = _fit.split(N.ORCH_HEADING + "\n", 1)[1].split("\n\n## Tail")[0]
 assert _body.endswith(N.CUT_MARK) and _body.startswith("Sentence number 0 is here. Sentence number 1") and "number 399" not in _body
 assert _body[:-len(N.CUT_MARK)].rstrip().endswith(".")                      # whole sentences only
+# #3516: the handoff leaves headroom, so a PR merged at the same time cannot push the file over the cap (main stayed red for hours)
+assert N.ORCH_CAP() <= _cap - 300 and N.ORCH_CAP() > _cap - 1000, N.ORCH_CAP()
 _short = "Start with #166. Then #210."
 assert N.fit_section(_base, N.ORCH_HEADING, _short, _cap) == N.replace_section(_base, N.ORCH_HEADING, _short) and N.CUT_MARK not in N.fit_section(_base, N.ORCH_HEADING, _short, _cap)
 assert N.project_dir("C:/work/Oren_study/a") == "C--work-Oren-study-a"
@@ -158,6 +160,7 @@ import health as _H
 _st0 = N.STATE; N.STATE = tmp / "flaky.state.json"
 _t = N.night_report_if_due([].append, lambda s: None, hour=23, now=lt(23), data=lambda: (iss, [], set()))
 assert "Q6 flaky causes: 2x shard (2) / Run suites" in _t, _t
+assert "SCOREBOARD:" in _t, _t      # #3334
 (_H.hdir() / "state.json").unlink(); N.STATE = _st0
 assert N.night_report_if_due(told.append, lambda s: None, hour=23, now=lt(23) + 60, data=lambda: (iss, [], set())) is None and len(told) == 1   # once a day
 print("nightly #282 night report OK")

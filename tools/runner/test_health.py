@@ -108,6 +108,13 @@ _f = H.snapshot(T0 + 610 * M, _rn, _fs, cache=_fc, conf={}, R=_R(2))
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "brake time between two free stretches not counted in F4"
 _f = H.snapshot(T0 + 620 * M, _rn, _fs, cache={"open": []}, conf={}, R=_R(2))   # issue started: no longer ready
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "entry kept after the start"
+# C1 busy = the ONE lane count (#3422, lane_count.counted): an in-progress issue that holds no lane (off_lane) is not busy, as for the IDLE alarm
+class _RO(_R):
+    def off_lane(s, n): return n == 8
+    CANARY_SLOT = 0
+_oc = {"open": [{"number": 7, "labels": ["in-progress"]}, {"number": 8, "labels": ["in-progress"]}, {"number": 9, "labels": ["in-progress", "manual"]}]}
+_o = H.snapshot(T0, _rn, {}, cache=_oc, conf={}, R=_RO(1))
+assert (_o["lanes_busy"], _o["lanes_allowed"]) == (1, 1), ("C1 busy must equal lane_count.counted, not the raw in-progress count", _o["lanes_busy"])
 # F5: same rule
 _bc = {"open": [{"number": 9, "labels": ["blocked"]}]}
 _bs = {}
@@ -267,6 +274,21 @@ lowb = []
 st2 = {}; out = H.fetch_runs(st2, T0, "o/r", fake_gh, lambda r: lowb.append(r) or (False, "budget under 40%")); assert len(calls) == 2 and out == [] and lowb == ["health"], "no call when the budget is low"
 assert "budget" in st2["runs_skip"]
 st3 = {}; assert H.fetch_runs(st3, T0, "o/r", lambda p: (_ for _ in ()).throw(OSError("net")), lambda r: (True, "")) == [], "a failing read is no data, not a crash"
+# #2027: Q2 needs ALL PR runs of the last 24 h: the read pages past the newest 100 and stops at the first run older than 25 h
+paged = []
+def page_gh(path):
+    paged.append(path); n = int(path.split("&page=")[1])
+    if n > 3: return json.dumps({"workflow_runs": []})
+    return json.dumps({"workflow_runs": [{**run(name="tests", event="pull_request", conc="failure" if n == 2 and i < 40 else "success", end=T0 - n * HR - i), "id": n * 1000 + i} for i in range(100)]})
+st5 = {}; got = H.fetch_runs(st5, T0, "o/r", page_gh, lambda r: (True, ""))
+assert len(paged) == 4 and "page=2" in paged[1], "pages until a short page"
+assert len(got) == 300, "no 150-run cap: every run of the window is kept"
+assert val("Q2", {**base, "runs": got}) == (0.1333, "g"), "the rate counts every PR run of the window, not the newest 100"
+old_gh_calls = []
+def old_gh(path):
+    old_gh_calls.append(path); n = int(path.split("&page=")[1])
+    return json.dumps({"workflow_runs": [run(name="tests", event="pull_request", end=T0 - (30 if n == 1 else 40) * HR)] * 100})
+st6 = {}; H.fetch_runs(st6, T0, "o/r", old_gh, lambda r: (True, "")); assert len(old_gh_calls) == 1, "stops at the first page older than 25 h"
 st4 = {}; assert H.flaky_update(st4, [run(att=2, sha="x"), run(att=1, sha="y"), run(att=2, sha="w", conc="failure")], T0) == {"x": T0}
 # #2160: a flaky commit record holds the failed job + step of attempt 1 (no play data), kept in step with the 7-day window, read from the jobs API once per commit
 jobs1 = {"jobs": [{"name": "shard (2)", "conclusion": "failure", "steps": [{"name": "Checkout", "conclusion": "success"}, {"name": "Run suites", "conclusion": "failure"}]},
@@ -391,6 +413,9 @@ def slope(x):
     return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
 DAY_ = 86400
 table("T3", lambda x: {**base, "cache": slope(x)}, [(-1, "g"), (0, "g"), (1, "y"), (5, "y"), (6, "r")], [base])
+burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed": []}   # #1730: ONE day of 120 filings, nothing else
+assert val("T3", {**base, "cache": burst}) == (0.0, "g"), "a one-day burst of filings is not a trend (the largest daily jump is left out)"
+assert val("T3", {**base, "cache": slope(20)})[1] == "r", "a steady rise is still red"
 assert val("T3", {**base, "cache": slope(5)})[0] == 5.0 and val("T3", {**base, "cache": slope(-1)})[0] == -1.0
 table("Q2", lambda x: {**base, "runs": prs(x, 20 - x)}, [(3, "g"), (4, "y"), (6, "y"), (7, "r")], [base, {**base, "runs": prs(1, 3)}])
 table("Q3", lambda x: {**base, "runs": [run(conc="failure" if x else "success", end=T0 - x * M)]}, [(0, "g"), (1, "y"), (15, "y"), (16, "r")], [base, {**base, "runs": [run(event="pull_request")]}])

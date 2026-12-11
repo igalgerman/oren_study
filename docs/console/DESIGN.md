@@ -1,51 +1,52 @@
-# Console design guide (#1033)
+# מדריך עיצוב לקונסולה ולפאנל (#1033, עודכן ב-#3400)
 
-Owner, 28 Nov 2026: "I want the console to be minimalistic and show the data in an easy way. Many times AI adds too much and it is hard for a human to understand."
+הבעלים, 28 בנובמבר 2026: "אני רוצה שהקונסולה תהיה מינימליסטית ותציג את הנתונים בצורה קלה. הרבה פעמים ה-AI מוסיף יותר מדי וקשה לאדם להבין."
 
-Every console screen follows this guide. Every console PR is checked against it (see "Review step").
-The reader is ONE non-technical person, mostly on a phone, in Hebrew (RTL).
+הבעלים, 10 בדצמבר 2026 (#3313): "אני רוצה קונסולה שהיא לוח מחוונים קל, עם סמלים וירידה לפרטים (drill-down), לא קיר של טקסט. והיומן יוצג כציר זמן."
 
-## Research (online, 28 Nov 2026)
-What the sources agree on, and the rule we took from it:
+כל מסך בקונסולה ובפאנל עומד במדריך הזה. כל PR של קונסולה או פאנל נבדק מולו (ראו "שלב הבדיקה").
+הקורא הוא אדם אחד, לא טכני, בעיקר בטלפון, בעברית (מימין לשמאל). מסכי הקונסולה, המדריך והדוגמה בעברית, מימין לשמאל. לפאנל במחשב אותו מבנה ואותן מילים, והמילים שלו באנגלית כשהוא נבנה (#3313).
+הדוגמה `mock.html` היא ההצעה הוויזואלית, עם נתונים בדויים בלבד. הערות של הבעלים עליה הופכות לשינויים בקריטריוני הקבלה של משימות הקונסולה והפאנל.
 
-| Finding | Rule |
-|---|---|
-| A dashboard is a single-screen display of the most important information; the key items are the largest and most prominent; no scrolling to see the main answer (Stephen Few, via the [UXmatters review](https://uxmatters.com/mt/archives/2007/04/book-review-information-dashboard-design.php) and the [BI book chapter](https://ljkelly3141.github.io/bi-book/15.4-dashboard-design-principles.html)) | R1, R2 |
-| Top level of 4-6 KPIs; detail only on click; "if everything is important, nothing is" ([BI book](https://ljkelly3141.github.io/bi-book/15.4-dashboard-design-principles.html), [UX Pilot](https://uxpilot.ai/blogs/dashboard-design-principles)) | R2, R3 |
-| Glanceable: big bold status, minimal clutter; the test is "where am I and what do I do next in a few seconds" ([Smashing Magazine, real-time dashboards](https://smashingmagazine.com/2025/09/ux-strategies-real-time-dashboards/), [AdminLTE](https://adminlte.io/blog/25-best-dashboard-design-examples-for-2026-real-products-principles/)) | R1, R4 |
-| Do not rely on colour alone; pair colour with an icon or word; avoid red/green-only ([Smashing](https://smashingmagazine.com/2025/09/ux-strategies-real-time-dashboards/)) | R6 |
-| Overview first, then drill down step by step ([Toptal](https://www.toptal.com/designers/ui/dashboard-design-best-practices), [The New Stack](https://thenewstack.io/5-dashboard-design-best-practices/)) | R3 |
-| Show how fresh the data is (real-time dashboard guidance, Smashing) | R7 |
-| RTL: set `dir="rtl"`, mirror the layout, use logical CSS properties (`margin-inline-start`, not `margin-left`), flip directional icons, isolate Latin text and numbers inside Hebrew ([W3C Hebrew layout requirements](https://www.w3.org/TR/2024/DNOTE-hebr-lreq-20240709), [Material bidirectionality](https://m2.material.io/go/design-bidirectionality), [Apple RTL](https://developer.apple.com/design/human-interface-guidelines/right-to-left), [Mozilla RTL guidelines](https://firefox-source-docs.mozilla.org/code-quality/coding-style/rtl_guidelines.html)) | R8 |
+## שבעה כללים
 
-Caveat: most sources are practitioner guides, not studies; the numbers (4-6 items) are heuristics. We pick 5.
+1. **תמונת מצב אחת.** בונה אחד. הפאנל במחשב והקונסולה מציגים את אותם שישה ריבועים, באותו סדר, באותן מילים ובאותם מספרים. שני בונים = באג.
+2. **ריבוע = סמל + מספר גדול אחד + שתי מילים + מצב.** צבע לעולם לא לבדו: תמיד גם סמל או מילה. ששת הריבועים: מחכה לך, עובדים עכשיו, אפשר להתחיל, הסתיימו היום, בריאות, תקציב שבועי. לכל ריבוע שורה שנייה קצרה אחת.
+3. **כל מספר עונה "למה".** במחשב: מעבר עכבר. בטלפון: נוגעים ב-"?" הקטן. התשובה היא משפט פשוט אחד, מאז מתי, ובן כמה המספר.
+4. **ירידה לפרטים, לכל היותר שלוש דרגות: ריבוע, רשימה, פריט.** בלי שורת לשוניות. כפתור חזרה אחד בראש כל מסך פנימי.
+5. **רק מה שנכון עכשיו.** כל שורה מחושבת מחדש בכל רענון. מה שהסתיים נעלם. אין נתון = אפור "אין נתונים מאז ...", לעולם לא אדום ולא ירוק.
+6. **שום דבר לא נפתח מעצמו במחשב:** לא לשונית דפדפן, לא חלון, לא הודעה קופצת ולא צליל. שאלה חדשה משנה רק מספר.
+7. **רק דברים של הבעלים.** התראות של סוכנים הן שורה אחת מקופלת: "לא בשבילך". ממצאי בודקים ושומרים לא מגיעים לבעלים (CLAUDE.md, "Owner load").
 
-## The rules
-1. **R1. One question per screen.** Each screen answers exactly one: "what needs me?", "what is happening?", "what got done?". The title is that question. A second question = a second screen.
-2. **R2. One sentence or number first, then the list.** Top line, large: e.g. "2 things need you" / "הכול בסדר". Then the list. Nothing above it (no logo, no menu bar bigger than one row).
-3. **R3. At most 5 items on the first view.** The rest sits behind one "עוד N" button (progressive disclosure). Details (issue numbers, PR links, logs, ids) appear only inside an item's detail view, never on the first view.
-4. **R4. One main action per screen.** At most one prominent button. Other actions are small text links or inside the detail view. If nothing needs the owner, there is no button.
-5. **R5. Nothing appears just because the data exists.** Every element must answer the screen's question. Before adding an element, name the question it answers; if you cannot, leave it out. Prefer removing to adding (CLAUDE.md, Simplicity first).
-6. **R6. Colour only for state, always with a word or icon.** Four states, four colours, no others: needs you (amber), running (blue), done (green), stuck (red). Everything else is grey/black on white. Never colour alone.
-7. **R7. Data time always visible.** Small grey line at the bottom of every screen: "נתונים מ-14:05". Older than 10 minutes: the line turns amber and says "הנתונים ישנים".
-8. **R8. Hebrew first, plain, short, RTL.** Lines of at most ~6 words; no jargon (lane, PR, merge, runner, governor) on the first view; plain words ("בעבודה", "מחכה לך", "הסתיים", "תקוע"). Parent-facing, so no nikud needed. `dir="rtl"`, logical CSS properties, numbers and Latin names isolated with `<bdi>`, back arrow mirrored.
-9. **R9. Phone first.** Design at 390 px wide; the desktop view is the same single column, centred, max 560 px, never extra panels. Touch targets at least 44 px, text at least 16 px, no horizontal scroll, no hover-only information.
-10. **R10. No charts unless a number cannot say it.** Prefer one number, then a short sentence. A trend is an arrow word ("יותר מאתמול"), not a graph.
-11. **R11. Never ask twice, never show noise.** Observer/watchdog findings do not appear here (CLAUDE.md, Owner load). Only the owner-facing kinds do: what needs him, what is happening, what got done.
+## צבעים וסמלים
+- חמישה מצבים, חמישה צבעים, ללא אחרים: מחכה לך = ענבר, רץ = כחול, תקין או הסתיים = ירוק, נכשל = אדום, לא ידוע = אפור. כל השאר שחור או אפור על לבן (או הפוך בכהה).
+- סמלים: ערכה אחת קטנה של SVG בתוך הדף. בלי ספרייה, בלי פונט סמלים, בלי רשת.
+- RTL: `dir="rtl"`, תכונות CSS לוגיות (`margin-inline-start`, לא `margin-left`), חיצים הפוכים, מספרים ושמות לטיניים בתוך `<bdi>`. ציר הזמן הוא החריג: הזמן רץ משמאל לימין.
 
-## Home screen (see `mock.html`)
-Question: "what needs me?"
-- Top: one sentence ("2 דברים מחכים לך" or "הכול בסדר, אין מה לעשות").
-- List of at most 5 items that need him, each one line plus one state word. One main button on the first item only.
-- Below, one quiet line each: "בעבודה עכשיו: 3" and "הסתיימו היום: 7" (each opens its own single-question screen).
-- Bottom: "נתונים מ-HH:MM".
-That is the whole screen.
+## מסכים
+שישה מסכים, כולם ב-`mock.html`: פאנל (מחשב, כהה, 320 פיקסל), ראשי (טלפון, 390), מחכה לך, עבודה, בריאות, ציר הזמן.
+- ראשי: משפט פתיחה ("3 דברים מחכים לך"), שישה ריבועים ב-2 על 3, פס "עובדים ב-24 השעות האחרונות" שמוביל לציר הזמן, ובתחתית "נתונים מ-HH:MM · מתעדכן לבד".
+- מחכה לך: כרטיס לכל שאלה, ההמלצה ראשונה וממולאת עם כוכב. "הכול יחד" או "אחד אחד". שלב ידני של הבעלים הוא אותו כרטיס עם "עשיתי, לבדוק" ו-"לא עכשיו".
+- עבודה: "N מתוך M עובדים", משפט אחד למה לא יותר, פס אחד בחמישה חלקים (בעבודה, אפשר להתחיל, מחכות לך, חסומות, בצד). נוגעים בחלק ורואים את הסיבה ואת שורות המשימות.
+- בריאות: חמש שורות (הבדיקות הראשיות, פריסה אחרונה, המחשב, אתר המשחק, קריאת השימוש), כל אחת תקין / נכשל / אין נתון, ואחריהן תקציב שבועי ו"לא בשבילך".
+- ציר הזמן: חמישה פסים על ציר אחד, כרטיס לרגע שנבחר, מסננים, ואירועים לפי שעה.
+- בכל מסך: זמן הנתונים בתחתית. ישן מ-10 דקות: הצבע הופך לענבר והשורה אומרת "הנתונים ישנים".
 
-## Review step
-Every console PR is checked against this guide. The reviewer adds one line before the VERDICT:
-`CONSOLE: PASS` or `CONSOLE: too much on screen <rule numbers>`.
-A violation is RED (`VERDICT: FIX`) for: more than 5 items on the first view, a second main button, a first-view issue number or jargon word, colour without a word, no data time, a non-RTL layout. Polish (spacing, wording) is BLUE.
-Open screens that must follow this: #873, #887, #949, #888, #879, #880.
+## עיצוב לטלפון
+רוחב 390 פיקסל. נקודות מגע לפחות 44 פיקסל, טקסט לפחות 16, בלי גלילה אופקית. "למה" לא קיים רק במעבר עכבר: בטלפון תמיד יש "?" שאפשר לגעת בו.
 
-## Owner approval
-The owner approves the look of the mock once. Until `python3 tools/runner/owner_q.py gate #1033` prints OPEN, the mock is a proposal only.
+## שלב הבדיקה
+כל PR של קונסולה או פאנל נבדק מול המדריך הזה. הבודק מוסיף שורה אחת לפני ה-VERDICT:
+`CONSOLE: PASS` או `CONSOLE: הפרה <מספרי כללים>`.
+RED (`VERDICT: FIX`) כשיש:
+- שני בונים או שני מקורות לאותו מספר, או שהפאנל והקונסולה לא מראים אותם ריבועים, סדר, מילים ומספרים (כלל 1);
+- ריבוע בלי סמל או בלי מספר, או צבע בלי סמל או מילה (כלל 2);
+- מספר בלי "למה" בריחוף ובנגיעה (כלל 3);
+- יותר משלוש דרגות, או שורת לשוניות (כלל 4);
+- שורה שאינה נכונה עכשיו (הסתיימה וממשיכה להופיע), או "אין נתון" שמוצג באדום או בירוק (כלל 5);
+- לשונית, חלון, הודעה קופצת או צליל שנפתחים מעצמם במחשב (כלל 6);
+- התראת סוכן שמוצגת כפריט של הבעלים (כלל 7);
+- מסך קונסולה שאינו מימין לשמאל או שאינו בעברית, זמן נתונים חסר, או ערכת סמלים חיצונית.
+
+BLUE (לא חוסם): ריווח וניסוח.
+לא מוסיפים רכיב רק כי הנתון קיים: כל תוספת עונה על שאלה של הבעלים (CLAUDE.md, "Simplicity first").

@@ -7,7 +7,7 @@ So the cloud side adds no table and no read of its own; the page reads ONE row, 
 the open page reads that one row every 30 s while the tab is open).
 
 WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in backwards):
-  events    the last 24 h of the ONE journal (factory_journal.read, #2757-#2759), every incident event (incident_*, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
+  events    the last 48 h (#3445) of the ONE journal (factory_journal.read, #2757-#2759), every kept event (incident_* and every warn / error / critical one, newest MAX_INCIDENT_EVENTS) plus the newest MAX_EVENTS routine (info) ones, cut to fit (routine first, #3004); store.routine_from = where the routine events start; a cut detail ends with an ellipsis; the page filters them (time, source, severity,
             worker, task, event). Fields are short: t time, s source, v severity, e event, w worker, k task, c correlation id, d detail line.
   store     ok | stale (the newest event is over 24 h old) | unknown (nothing was ever recorded: an empty store is NOT 'all quiet')
   workers / lanes / incidents_open   journal_events.workers_view / lanes_view / incidents_view (requested, cap and actual stay three values)
@@ -17,21 +17,29 @@ WHAT IS IN IT (every part says when it is unknown or stale; nothing is filled in
             last updated (`source`, `updated_at`); an ETA the scheduler does not have is None with its reason (`why`), never a guess.
   items     #2782 cached title / state / labels / last-updated of the issues and PRs the events name (journal_items.py, copied once per tick from the existing gh_cache snapshot: no gh call).
             The page and the API answer from this; an entry older than 30 min is 'stale' (with its refresh time), one the cache never had is 'missing' (no title invented).
+  day, week #3402 the `sample` events (one every 5 min, lane_count) in 15-min buckets over 24 h and hourly buckets over 7 days; a bucket = [most workers, allowed, can start,
+            blocked, merges, problem flag, unknown flag]; no sample in it = [null x6, 1] (no data, never filled in). Both arrays are never cut: the events give way (payload()).
 Only counts, short ids and scrubbed titles; never play data (#786), never a prompt or a credential (the journal refuses them on write)."""
 import hashlib, json, os, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import factory_journal as J
+import pc_down as PD
 import journal_events as JE
 import journal_items as JI
 
 PROJECT = "journal"
 PUSH_EVERY_S = 600            # pushed when it changed, and at least this often (the page calls data older than 30 min 'old')
 MIN_GAP_S = 300               # a CHANGE is pushed at most this often: at most 12 row writes an hour (a new event every minute must not mean a write every minute)
-WINDOW_S = 86400              # the events shown and the forecast horizon
+WINDOW_S = 86400              # the forecast horizon, and "stale" = the newest event is older than this
+EVENTS_S = 172800             # #3445 the events pushed: the last 48 h (Roy reads them through the factory API; the console tab filters its list to 1 h / 6 h / 24 h)
+KEPT_SEV = ("warn", "error", "critical")      # #3445 events of these severities (failures, refusals) are kept for the whole window (the newest MAX_WARN_EVENTS) next to the incident events; info events are cut first
 MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
+ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left for the events beside them
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
+MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps than this (arr(o.pc_off,20) in console_part.js): only the newest are sent
+MAX_WARN_EVENTS, MAX_PUSHED = 40, 200      # #3445 the newest warn+ events that are not incidents (failures); the console takes at most 200 events
 FORECAST_STALE_S = 1800
 SHOWN = ("running", "ready", "waiting", "blocked", "needs_you")      # the states of the scheduler's list that belong in a forecast
 SOURCE = "dashboard eta_plan (measured merge rate), via the console model"
@@ -67,6 +75,9 @@ def _event(e):
 
 def _units(t): return sum(2 if ord(ch) > 0xFFFF else 1 for ch in str(t))
 def _is_incident(e): return str(e.get("event", "")).startswith("incident_")
+def _is_warn(e):
+    """#3445 a warn / error / critical event that is not an incident (a failure, a refusal): kept apart from the routine info events."""
+    return not _is_incident(e) and e.get("severity") in KEPT_SEV
 
 def _next_hour(now, hour):
     """epoch of the next local `hour`:00 after now (within 24 h)."""
@@ -131,10 +142,11 @@ def build(runs, now, model, model_at, windows):
     else:
         age = max(0, int(now - newest))
         st = {"state": "stale" if age > WINDOW_S else "ok", "newest_age_s": age}
-    allev = sorted(J.read(since=now - WINDOW_S, runs=runs), key=lambda e: e["ts"])
-    inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 24 h first, routine events fill the rest
-    rou = [e for e in allev if not _is_incident(e)][-MAX_EVENTS:]
-    evs = sorted(inc + rou, key=lambda e: e["ts"])
+    allev = sorted(J.read(since=now - EVENTS_S, runs=runs), key=lambda e: e["ts"])
+    inc = [e for e in allev if _is_incident(e)][-MAX_INCIDENT_EVENTS:]          # #3004 every incident of the last 48 h first
+    wrn = [e for e in allev if _is_warn(e)][-MAX_WARN_EVENTS:]                   # #3445 then the warn or worse events (failures), then the routine info events fill the rest
+    rou = [e for e in allev if not _is_incident(e) and not _is_warn(e)][-MAX_EVENTS:]
+    evs = sorted(inc + wrn + rou, key=lambda e: e["ts"])
     st["n"] = len(evs)
     st["routine_from"] = int(rou[0]["ts"]) if rou else None   # #2910 a WHOLE number: the journal stamps float seconds, the console refuses a fraction (rule top); routine events are shown from this time on (None: none)
     w = JE.workers_view(runs, now)
@@ -143,26 +155,32 @@ def build(runs, now, model, model_at, windows):
     return {"v": 1, "at": int(now), "store": st, "events": [_event(e) for e in evs],
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
-            "items": JI.lookup(runs, now)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
+            "items": JI.lookup(runs, now),
+            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in PD.load(runs) if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
+            "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))
 
 def payload(repo, state):
     """-> {"project", "repo", "state"}, cut to MAX_BYTES: the oldest ROUTINE events go first (down to 10), then the last forecast rows (down to 3), then the rest of the routine events,
-    then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones). store.routine_from follows the cut."""
+    then the oldest warn+ events (failures, #3445), then the oldest incident events, then the rest of the forecast (#3004: incident events outlast routine ones), the 7 d and 24 h sample arrays (#3402) are never cut, they are left out only when the limit is under 4 KB above them. store.routine_from follows the cut."""
     s = dict(state); s["events"] = list(s["events"]); fc = dict(s["forecast"]); fc["items"] = list(fc["items"]); s["forecast"] = fc
     s["store"] = dict(s["store"]); s["items"] = dict(s["items"]); s["items"]["list"] = list(s["items"]["list"])
-    def drop_routine():
+    if _size({"day": s.get("day"), "week": s.get("week")}) + ARRAYS_ROOM > MAX_BYTES: s["day"] = s["week"] = []      # #3402 only a limit far below the real one (24 KB) drops them
+    def tier(e): return 2 if e["e"].startswith("incident_") else 1 if e["v"] in KEPT_SEV else 0      # #3445 routine info, then warn+ (failures), then incidents
+    def drop_oldest(t):
         for i, e in enumerate(s["events"]):
-            if not _is_incident({"event": e["e"]}): s["events"].pop(i); return True
+            if tier(e) == t: s["events"].pop(i); return True
         return False
-    def routine_n(): return sum(1 for e in s["events"] if not e["e"].startswith("incident_"))
+    def drop_routine(): return drop_oldest(0)
+    def routine_n(): return sum(1 for e in s["events"] if tier(e) == 0)
+    while len(s["events"]) > MAX_PUSHED and (drop_oldest(0) or drop_oldest(1) or drop_oldest(2)): pass
     while _size(s) > MAX_BYTES and s["items"]["list"]: s["items"]["list"].pop()          # #2782 cached item info goes first: the events are the journal
     while _size(s) > MAX_BYTES and (routine_n() > 10 or len(fc["items"]) > 3 or s["events"]):
         if routine_n() > 10: drop_routine()
         elif len(fc["items"]) > 3: fc["items"].pop(); fc["more"] = fc.get("more", 0) + 1
-        elif not drop_routine(): s["events"].pop(0)
-    r = [e["t"] for e in s["events"] if not e["e"].startswith("incident_")]
+        elif not (drop_oldest(0) or drop_oldest(1) or drop_oldest(2)): break      # routine first, then the oldest failure, the incidents last
+    r = [e["t"] for e in s["events"] if tier(e) == 0]
     if "routine_from" in s["store"]: s["store"]["routine_from"] = int(min(r)) if r else None
     while _size(s) > MAX_BYTES and (fc["items"] or fc["windows"]): (fc["items"] or fc["windows"]).pop()      # last resort: the push must never be refused for size (HTTP 413 every tick)
     return {"project": PROJECT, "repo": repo, "state": s}

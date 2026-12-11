@@ -51,6 +51,7 @@ assert not R.ghcache.tick_cap(), "tick mode leaked out of the tick"
 
 # remote.sh (cloud polls inside the tick) is bounded the same way
 import remote
+R.OUTAGE["until"] = 0   # #3153: the earlier phase's timeouts opened the shared outage window; each phase starts clean
 with R.tick_mode(1):
     rc, out = remote.sh(["gh", "api", "x"]); assert rc == 124 and "timed out" in out, (rc, out)
 
@@ -58,6 +59,7 @@ with R.tick_mode(1):
 calls.clear()
 try: R.run(["gh", "x"], timeout=1); raise AssertionError("expected TimeoutExpired outside the tick")
 except subprocess.TimeoutExpired: pass
+R.OUTAGE["until"] = 0
 with R.tick_mode(1):
     assert R.tick_timeout(None) == 1 and R.tick_timeout(300) == 120 and R.tick_timeout(30) == 30
     rc, out = R.run(["gh", "y"])

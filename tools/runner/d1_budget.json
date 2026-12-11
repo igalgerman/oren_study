@@ -1,5 +1,5 @@
 {
- "note": "#2658 (#2761 the shared journal API: journal_api_add 40 = at most 20 added rows an hour (CON_JOURNAL_ADDS_PER_HOUR) x 2 rows read (the count of the hour + the id a correction names) and 20 writes; journal_api_read 3120 = one reader once a minute x (1 journal row + at most 50 added rows + a margin), the answer says nothing newer is needed within 30 s; (#2895: journal_merges_tick reads no D1 row and writes none: one cached GitHub read every 10 min, a local file write; #2760: journal_view_tick reads no D1 rows; it WRITES one small row: a change at most every 5 min, no change every 10 min = at most 12 an hour; the page reads that one row every 30 s, only while its tab is open): rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. A new step must add its entry; test_d1_budget.py fails without it.",
+ "note": "#2658 (#2761 the shared journal API: journal_api_add 40 = at most 20 added rows an hour (CON_JOURNAL_ADDS_PER_HOUR) x 2 rows read (the count of the hour + the id a correction names) and 20 writes; journal_api_read 3120 = one reader once a minute x (1 journal row + at most 50 added rows + a margin), the answer says nothing newer is needed within 30 s; (#2895: journal_merges_tick reads no D1 row and writes none: one cached GitHub read every 10 min, a local file write; #2760: journal_view_tick reads no D1 rows; it WRITES one small row: a change at most every 5 min, no change every 10 min = at most 12 an hour; the page reads that one row every 30 s, only while its tab is open): rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. console_now_tick 1200 (#3397): the command pull reads the queued commands once a minute, at most 20 rows (60 x 20); the state push reads no row and writes one (INSERT OR REPLACE): on a change at most once a minute, unchanged at least every 5 min = 60 writes an hour at most, 12 when quiet (test_d1_budget.py measures both). (#3445 factory_api_read 66000 = Roy's read-only GET /api/console/factory, at most one UNCACHED read a minute (the answer is cached 60 s, one entry for every filter) x the worst case of its LIMITs: 3 pushed rows + 50 questions + 50 to-dos + at most 50 merge cards (only the shown questions); it writes nothing.) A new step must add its entry; test_d1_budget.py fails without it.",
  "steps": {
   "ai_governor_refresh_tick": 0,
   "ai_observer_tick": 0,
@@ -21,7 +21,7 @@
   "cleanup": 0,
   "conflicts_tick": 0,
   "console_msgs_tick": 0,
-  "console_now_tick": 0,
+  "console_now_tick": 1200,
   "console_views_tick": 0,
   "console_probe_tick": 0,
   "console_state_tick": 0,
@@ -55,7 +55,9 @@
   "issues_stuck_tick": 0,
   "journal_api_add": 40,
   "journal_api_read": 3120,
+  "factory_api_read": 9600,
   "journal_merges_tick": 0,
+  "pc_down_tick": 0,
   "journal_view_tick": 0,
   "lane_count_tick": 0,
   "live_check_tick": 0,
@@ -104,6 +106,7 @@
   "sweep_tick": 0,
   "sync_tick": 0,
   "three_repos_tick": 0,
+  "deploy_go_tick": 0,
   "ticket_groom_tick": 0,
   "todo_tick": 6000,
   "topics_tick": 0,

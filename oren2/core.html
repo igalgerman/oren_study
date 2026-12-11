@@ -184,6 +184,7 @@ body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over
 .bubble svg{width:22px;height:22px;flex:none;color:var(--blue)}
 .badge{font-weight:900;font-size:15px;color:#fff;background:var(--purple);padding:3px 10px}
 .bossrow{display:flex;align-items:center;gap:18px}
+.bossoffer{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:10px}.bossoffer .frms svg{width:72px;height:auto}.bossoffer .frmt{font-size:20px;font-weight:700;text-align:center}
 .giant svg{width:100px}
 .giant.hit{animation:hit .5s}.giant.laugh{animation:laugh .6s}.giant.down{animation:down 1s forwards}
 @keyframes hit{20%{transform:translateX(10px) rotate(6deg);filter:brightness(1.8)}50%{transform:translateX(-6px)}}
@@ -1189,8 +1190,8 @@ function mergeIn(o){if(!o||typeof o!=='object')return;ftStamp();/* #1613 a chang
   if(save.cz){if(isRs(rsW))save.cz.rs=JSON.parse(JSON.stringify(rsW));else delete save.cz.rs;}
   if(o.en2&&window.ENGLISH2)window.ENGLISH2.merge(save,o);
   if(o.trio&&typeof o.trio==='object'){const a=save.trio=(save.trio&&typeof save.trio==='object')?save.trio:{};if(o.trio.met)a.met=1;if((o.trio.n|0)>(a.n|0))a.n=o.trio.n|0;if(o.trio.day===a.day){a.used=[...new Set([...(a.used||[]),...(o.trio.used||[])])];}}/* #1558 the first meeting is once, on every device */
-  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}
-  if(o.mixIntro)save.mixIntro=1;/* #1565 the Mixer's opening is shown once per family: a device that saw it tells the others (it was never merged, so every device/load showed it again) *//* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
+  if(o.mix&&window.STORYMIX){const m=window.STORYMIX.merge(save.mix,o.mix);if(m&&typeof m==='object')save.mix=m;}/* #1325 the story mixer (chapter/scene/lap): the device further on wins, a stale one never pulls it back */
+  if(o.mixIntro)save.mixIntro=1;/* #1565 the Mixer's opening is shown once per family: a device that saw it tells the others (it was never merged, so every device/load showed it again) */
   if(window.THINK){if(o.th)save.th=window.THINK.mergeTh(save.th,o.th);if(o.alog)save.alog=window.THINK.mergeLog(save.alog,o.alog);}
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
@@ -1382,7 +1383,7 @@ function evSan(d){const o={};if(d&&typeof d==='object')for(const k in d){const v
    Every event carries the game version (gv). Facts and timestamps only, never raw answers. */
 const EV_ATT=new Set(['q','ans','fi','coach','mdone','mend','mskip','mleft','res']),EV_ONCE=new Set(['mdone','mend','res']);EV.attN=0;EV.att='';EV.endSeen=new Set();EV.fiQ='';
 function track(k,d,force){try{if(kidSave)return;if(EV.att&&EV_ONCE.has(k)){const ek=k+EV.att+JSON.stringify(evSan(d));if(EV.endSeen.has(ek))return;EV.endSeen.add(ek);if(EV.endSeen.size>200)EV.endSeen=new Set([ek]);}if(EV.n>=EV.cap&&!force){EV.drop++;return;}EV.n++;
-  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k,gv:BUILD});if(EV.att&&EV_ATT.has(k)&&e.att==null)e.att=EV.att;if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;/* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(window.SHOTS)SHOTS.on(e);}catch(x){}}
+  const e=Object.assign({s:EV.s,m:EV.m},evSan(d),{i:EV.n,t:Date.now(),k,gv:BUILD});if(EV.att&&EV_ATT.has(k)&&e.att==null)e.att=EV.att;if(!e.s)delete e.s;if(!e.m)delete e.m;if(isAuto())e.bot=1;/* #1604 every event of an automated page says so, a lost session start cannot unmark it */if(k==='tap')EV.tap={s:e.s,tg:e.tg,t:e.t};EV.buf.push(e);evTrim();if(EV.buf.length===(EV.max*2/3|0))setTimeout(()=>evFlush('sync'),0);/* #3249 a burst of more than 200 events in one gap would outrun the 200-per-send tick and be cut at EV.max: at 400 buffered it flushes at once (once per crossing: a failed send is not retried in a loop), the backlog then goes out in a row */if(window.SHOTS)SHOTS.on(e);}catch(x){}}
 /* the state an error is attached to: screen, mission, question id, level, stars */
 function evSnap(){let st=0;try{st=EV.lv&&save.s[EV.lv]!=null?save.s[EV.lv]|0:((save.tl||{})[EV.m]||{}).s|0;}catch(e){}return {s:EV.s,m:EV.m,q:EV.q,lv:EV.lv||EV.m,st};}
 const evHash=s=>{let h=5381;s=String(s);for(let i=0;i<s.length;i++)h=(h*33+s.charCodeAt(i))>>>0;return h.toString(36);};
@@ -1617,7 +1618,9 @@ const freed=Wd=>stars(Wd.units[Wd.units.length-1].id)>0;
 const worldOpen=Wd=>Wd.id!=='fin'||WORLDS.filter(x=>x.id!=='fin').every(x=>freed(x)||!!(save.set&&save.set.offW&&save.set.offW[x.id]));
 /* #359: a level the parent marked "he already knows" counts as passed (no stars); pk/pkx = set/undone times, both max-merged */
 const known=id=>(+(save.pk||{})[id]||0)>(+(save.pkx||{})[id]||0);
-const unlocked=lv=>!!(save.set&&save.set.all)||(worldOpen(lv.w)&&(lv.i===0||stars(lv.w.levels[lv.i-1].id)>0||known(lv.w.levels[lv.i-1].id)||stars(lv.id)>0));
+/* #3393 the big test (boss) of the world the kid is on opens at any time, even with levels left; the levels left stay playable in their order */
+const bossEarly=lv=>lv.type==='boss'&&worldOpen(lv.w)&&!freed(lv.w)&&lv.w===entryWorld();
+const unlocked=lv=>!!(save.set&&save.set.all)||bossEarly(lv)||(worldOpen(lv.w)&&(lv.i===0||stars(lv.w.levels[lv.i-1].id)>0||known(lv.w.levels[lv.i-1].id)||stars(lv.id)>0));
 const markFact=(k,n,bit)=>{for(const key of [k+'x'+n,n+'x'+k])save.m[key]=(save.m[key]|0)|bit;};
 const masteredCount=()=>{let c=0;for(let a=1;a<=10;a++)for(let b=1;b<=10;b++)if((save.m[a+'x'+b]|0)&1)c++;return c;};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
@@ -2072,7 +2075,18 @@ const wipeEl=$('#wipe');wipeEl.innerHTML='<i></i>'.repeat(70);
 function wipe(){if(window.__fast||RM())return;sfx.whoosh();wipeEl.hidden=false;[...wipeEl.children].forEach((c,i)=>{const r=i/10|0,col=i%10;c.style.animation='none';void c.offsetWidth;c.style.animation='';c.style.animationDelay=((r+col)*8)+'ms';});clearTimeout(wipe.t);wipe.t=setTimeout(()=>wipeEl.hidden=true,400);}/* #1015 the one transition of a screen change is under half a second (last tile: 120 ms delay + 240 ms), never covers a tap (pointer-events none) and never touches the speech */
 let QUIET=0;/* #1451 a redraw nobody asked for (a change from another device): no cut of the voice, no auto-read of the screen line */
 function quiet(fn){QUIET++;try{fn();}finally{QUIET--;AUTO.cur=sayNow;AUTO.seen=AUTO.gen;AUTO.wait=false;}}
-function setScreen(id,w,back){if(id!=='sTal'&&window.TAL&&TAL.endQ)TAL.endQ();/* #3190 outside the quest screens no quest is running */{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
+/* #3391 a desktop browser: the start tap also asks for full screen (a refusal or a phone changes nothing) */
+function fullAsk(){try{if(!matchMedia('(hover:hover) and (pointer:fine)').matches||document.fullscreenElement)return;const d=document.documentElement,q=d.requestFullscreen&&d.requestFullscreen();if(q&&q.catch)q.catch(()=>{});}catch(e){}}
+/* #3391 a short desktop window (wide and low, with a mouse): the open screen is scaled down just enough to show all of it; a tall window, a phone and a tablet are left as designed */
+function fitDesktop(){return innerWidth>=900&&innerHeight<=600&&matchMedia('(hover:hover) and (pointer:fine)').matches;}
+function fitNow(){const box=$('#screens'),sc=[...box.children].find(e=>e.classList.contains('screen')&&!e.hidden);for(const e of box.children)if(e.style.zoom)e.style.zoom='';
+  const on=fitDesktop();document.documentElement.classList.toggle('fitshort',on);if(!on||!sc)return;
+  const over=()=>box.scrollHeight>box.clientHeight+1;if(!over())return;
+  let lo=.4,hi=1;sc.style.zoom=lo;if(over())return;/* never smaller than 40%: past that the screen scrolls */
+  for(let i=0;i<6;i++){const m=(lo+hi)/2;sc.style.zoom=m;if(over())hi=m;else lo=m;}sc.style.zoom=lo;}
+{let ft=0;const later=()=>{clearTimeout(ft);ft=setTimeout(fitNow,60);};addEventListener('resize',later);document.addEventListener('fullscreenchange',later);
+ new MutationObserver(()=>{clearTimeout(ft);ft=setTimeout(()=>{if(fitDesktop()&&$('#screens').scrollHeight>$('#screens').clientHeight+1)fitNow();},120);}).observe($('#screens'),{childList:true,subtree:true});}
+function setScreen(id,w,back){if(id!=='sTal'&&window.TAL&&TAL.endQ)TAL.endQ();/* #3190 outside the quest screens no quest is running */{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */fitNow();setTimeout(fitNow,90);/* #3391 a short window: this screen is scaled to fit once it is drawn */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
   if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);cv.style.visibility=id==='sPar'?'hidden':'';/* #2845 no effects over the parent panel text */emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
@@ -2107,7 +2121,7 @@ $('#ov').addEventListener('click',e=>{if(e.target.closest&&e.target.closest('but
 function animTitle(){const t=$('.title');if(!t||t.dataset.a)return;t.dataset.a=1;const gs=graphemes(t.textContent);t.innerHTML=gs.map((g,i)=>g===' '?'<span class="tl sp"> </span>':`<span class="tl" style="animation-delay:${i*55}ms,${900+i*90}ms">${g}</span>`).join('');}
 function renderStart(){$('#startScene').innerHTML=`<div class="s-av bob">${AV()}</div><div class="s-castle">${castle(revealedFor(pts()))}</div><div class="s-mix bob" style="animation-delay:-.8s">${SPR.mixer}</div><div class="s-pet bob" style="animation-delay:-1.4s">${PET().s()}</div>`;}
 renderStart();animTitle();
-$('#btnStart').onclick=()=>{audio();musicStart();if(save.story.intro&&hereResume())return;if(!save.story.intro){story(INTRO,()=>{save.story.intro=1;persist();studio(true);});}else showMap(true);};
+$('#btnStart').onclick=()=>{audio();musicStart();fullAsk();if(save.story.intro&&hereResume())return;if(!save.story.intro){story(INTRO,()=>{save.story.intro=1;persist();studio(true);});}else showMap(true);};
 
 /* ---------- STORY dialogs ---------- */
 const SPK={mixer:()=>[SPR.mixer,'הַמְּבַלְבֵּל'],pet:()=>[PET().s(),PET().n],nar:()=>[SPR.book,'הַמְּסַפֵּר']};
@@ -2525,6 +2539,10 @@ function startLevel(lv){hush();const u=lv.u;
   if(lv.type==='learn'&&!save.seen[u.id]){if(u.table)return learnMul(lv);if(u.div)return learnDiv(lv);if(u.lesson)return lesson(lv);}
   playLevel(lv);}
 function openLesson(lv){hush();const u=lv.u;if(u.table)return learnMul(lv);if(u.div)return learnDiv(lv);if(u.lesson)return lesson(lv);}
+/* #3393 the big test: its spoken line (pregen says it in advance) and the friend's offer */
+const BIGTEST='זֶה הַמִּבְחָן הַגָּדוֹל!';
+const BOSSOFFER={ask:'אַתָּה מַצְלִיחַ בְּלִי טָעֻיּוֹת! רוֹצֶה לְנַסּוֹת אֶת הַמִּבְחָן הַגָּדוֹל?',yes:'כֵּן, בּוֹא נְנַסֶּה!',no:'לֹא עַכְשָׁו'};
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([BIGTEST,BOSSOFFER.ask,BOSSOFFER.yes,BOSSOFFER.no]);
 const PRAISE=['כָּל הַכָּבוֹד!','מְצֻיָּן!','נָכוֹן!','יוֹפִי!','אַלּוּף!','בְּדִיּוּק!','וָאוּ!','גָּאוֹן!'];
 function trainingSet(){const done=ALLU.filter(u=>!u.boss&&stars(u.id+'-0'));const qs=[];const used=new Set();save.rq=save.rq.filter(x=>x&&x.q&&x.q.k);
   for(const x of save.rq.slice(0,6)){qs.push(Object.assign({fromRq:1},x.q));used.add(qkey(x.q));}
@@ -2557,7 +2575,7 @@ function playLevel(lv,preset){
   ['1','2','3','4','5','6','7','8','9','del','0','go'].forEach(k=>{const b=h('button','key'+(k==='go'?' go':''),k==='del'?ICON.del:k==='go'?ICON.check:k);b.dataset.k=k;b.setAttribute('aria-label',k==='del'?'מחק':k==='go'?'בדוק':k);b.onclick=()=>{if(!tapTooSoon())press(k);};pad.appendChild(b);});
   wrap.append(left,pad);s.appendChild(wrap);
   const bub=$('#bubble');if(bub)bub.onclick=()=>say(sayNow);
-  if(mode==='boss'){sayNow=u.final?'המבלבל! הקרב האחרון.':'ענק הבלוקים! כל תשובה נכונה מורידה לו בלוק.';}
+  if(mode==='boss'){sayNow=u.final?'המבלבל! הקרב האחרון.':'ענק הבלוקים! כל תשובה נכונה מורידה לו בלוק.';if(!back4)play.lead=BIGTEST;/* #3393 said once, before the first question */}
   if(play.done)for(let k=0;k<play.done;k++){const m=$('#mb'+k),o=$('#ob'+k),pl=$('#pl'+k);if(m)m.classList.add('br');if(o)o.classList.add('done');if(pl)pl.classList.add('on');}
   if(play.done&&mode==='run'){const r=$('#runner');if(r)r.style.right=(8+play.done*(84/play.N))+'%';}
   showQ();}
@@ -2580,7 +2598,7 @@ function showQ(){hush();/* #398: the next question: nothing of the last one (pra
   $('#hint').hidden=true;$('#hint').innerHTML='';helpStart(q);helpBtn(q);
   if(q.k==='col')colPrep(q,p.col);
   setBubble(q.k==='word'?'קְרָא וְחַשֵּׁב':q.k==='col'?'מַתְחִילִים מִיָּמִין':q.k==='rem'?'כַּמָּה, וּמָה הַשְּׁאֵרִית?':q.k==='ch'?(q.hand?(q.hand.t==='clock'?'גְּרֹר אֶת הַמְּחוֹגִים':q.hand.t==='coins'?'הַקֵּשׁ עַל הַמַּטְבְּעוֹת':'הַקֵּשׁ עַל הַפְּרוּסוֹת'):'בְּחַר תְּשׁוּבָה'):'כַּמָּה זֶה?');
-  sayNow=qSpeech(q);hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402; known cost (#583): a question that is never shown (early exit, re-queue) still got its audio fetched: a few quota calls, accepted */
+  sayNow=qSpeech(q);if(p.lead){leadTxt=p.lead;sayNow=p.lead+' '+sayNow;p.lead='';}hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402; known cost (#583): a question that is never shown (early exit, re-queue) still got its audio fetched: a few quota calls, accepted */
   if(p.mode!=='speed'){let qj=null;try{qj=JSON.parse(JSON.stringify(p.qs));if(JSON.stringify(qj).length>60000)qj=null;}catch(e){qj=null;}
     hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
 function renderBoxes(){const p=play;p.boxes.forEach((b,i)=>{if(b.done)return;b.el.className='ans'+(b.val?'':' empty')+(i===p.bi&&p.boxes.length>1?' foc':'');b.el.textContent=b.val||'?';});}
@@ -2715,11 +2733,25 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
   if(st.ct>=3){p.revealed=true;p.lock=true;colAdvance(q,st,st.R[st.c],true);setBubble('הַסִּפְרָה הִיא '+st.typed[st.c-1]);renderCol(q,st);
     setTimeout(()=>{if(play!==p||p.qs[p.i]!==q||p.col!==st)return;if(st.c>=st.R.length){requeue();questionDone(false);p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();}else{p.lock=false;colPrep(q,st);}},D(900));}
   else setBubble('כִּמְעַט! הִסְתַּכֵּל עַל הָרֶמֶז');}
+/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake and no hint;
+   a mistake, a hint or a level of another world starts the count again; asked once, answered either way, never again in that world. */
+const bossRun={w:'',n:0};
+function bossOfferDue(lv,p,first,nextLv){if(lv.type==='boss'||lv.type==='train'||!lv.w)return false;
+  if(bossRun.w!==lv.w.id){bossRun.w=lv.w.id;bossRun.n=0;}
+  if(first)bossRun.n=(p.errors+p.hints===0)?bossRun.n+1:0;
+  const b=lv.w.levels.find(l=>l.type==='boss');
+  return bossRun.n>=2&&!!b&&!save.story[lv.w.id+'-bo']&&!stars(b.id)&&bossEarly(b)&&nextLv!==b;}
+function bossOffer(card,row,b){save.story[b.w.id+'-bo']=1;persist();
+  const box=h('div','bossoffer',`<div class="frms">${window.TAL&&TAL.friend?TAL.friend():PET().s()}</div><div class="frmt">${BOSSOFFER.ask}</div>`),btns=h('div','btnrow');
+  const y=h('button','bigbtn','<span>'+BOSSOFFER.yes+'</span>'),n=h('button','bigbtn plain','<span>'+BOSSOFFER.no+'</span>');y.dataset.act='boss-yes';n.dataset.act='boss-no';
+  y.onclick=()=>{$('#ov').hidden=true;startLevel(b);};
+  n.onclick=()=>{box.remove();row.hidden=false;sfx.pop(1);const c=row.lastChild;c&&c.focus();};
+  btns.append(y,n);box.appendChild(btns);row.hidden=true;card.appendChild(box);later(D(900),()=>{if(box.isConnected)say(BOSSOFFER.ask);},'lead');}
 function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.lock=true;const lv=p.lv,u=p.u;
   if(lv.type==='train'){herePut(null);save.trains++;const tb=p.dry?0:10;if(tb)addGems(tb);bdMark(p.hk);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2>${p.gemsEarned+tb?`<div class="gain">+${p.gemsEarned+tb} ${SPR.gem}</div>`:''}<div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
       const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
-  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;
+  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;const first0=!stars(lv.id);
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=p.dry?0:5+st*3+(lv.type==='boss'?20:0);if(bonus)addGems(bonus);bdMark(p.hk);persist();emit('levelDone',lv,st);
   const r0=revealedFor(before),r1=revealedFor(after);
@@ -2729,13 +2761,16 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
     ov.innerHTML=`<div class="card">${winHTML(null,r1>r0)}<h2>${title}</h2>${lv.type==='boss'?'':`<div class="sub">${u.name} · ${({learn:'לִמּוּד',game:'מִשְׂחָק',chal:'אֶתְגָּר'})[lv.type]}</div>`}<div class="stars">${[0,1,2].map(k=>`<span style="animation-delay:${.3+k*.35}s">${k<st?SPR.star:SPR.starOff}</span>`).join('')}</div>${p.gemsEarned+bonus?`<div class="gain">+${p.gemsEarned+bonus} ${SPR.gem}</div>`:''}${r1>r0?`<div class="cs">${castle(r1,r0)}</div>`:''}</div>`;
     const card=ov.firstChild;const row=h('div','btnrow');
     const nextLv=lv.w.levels[lv.i+1];
+    /* #3393 a big test passed with levels skipped: the next world opens (the skipped levels stay playable from the world's map and the daily path) */
+    const goW=()=>lv.type==='boss'&&!u.final&&lv.w.levels.some(l=>l.type!=='boss'&&!stars(l.id)&&!known(l.id))?entryWorld():lv.w;
     const cont=()=>{walkFrom=lv.i;
-      if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;/* #2854 the win card does not stay behind the outro */story(outroPanels(lv.w,!!u.final),()=>{save.story[lv.w.id+'-out']=1;persist();u.final?showFinal():showWorld(lv.w);});return;}
-      if(u.final)return showFinal();showWorld(lv.w);};
+      if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;/* #2854 the win card does not stay behind the outro */story(outroPanels(lv.w,!!u.final),()=>{save.story[lv.w.id+'-out']=1;persist();u.final?showFinal():showWorld(goW());});return;}
+      if(u.final)return showFinal();showWorld(goW());};
     const viaPath=pathLv===lv.id&&!u.final&&window.TAL&&TAL.nextStep;if(viaPath)pathLv=null;
     const pathCont=()=>{walkFrom=lv.i;if(lv.type==='boss'&&!save.story[lv.w.id+'-out']){$('#ov').hidden=true;story(outroPanels(lv.w,false),()=>{save.story[lv.w.id+'-out']=1;persist();TAL.nextStep();});return;}TAL.nextStep();};
     const n=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');n.onclick=viaPath?pathCont:nextLv?()=>{walkFrom=lv.i;startLevel(nextLv);}:cont;
     row.appendChild(n);card.appendChild(row);
+    if(bossOfferDue(lv,p,first0,nextLv))bossOffer(card,row,lv.w.levels.find(l=>l.type==='boss'));
     winRun(card);celebrate(card);
     setTimeout(()=>{const b=row.lastChild;b&&b.focus();},300);},D(lv.type==='boss'?900:300));}
 
@@ -2842,9 +2877,9 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,evFlush,evBuf:()=>EV.buf.slice(),evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd;save=blank();save.snd=snd;Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
