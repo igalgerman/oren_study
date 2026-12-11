@@ -116,9 +116,7 @@ export default class FactoryBoard extends View {
     const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address
-    // #3561: one bad row shows a calm line, the rest of the view draws
-    const row = (r) => { try { return row1(r) } catch { return text("—", "mute", { size: 12.5 }) } };
-    const row1 = (r) => tip(linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : [])), r.url), r.hover);
+    const row = (r) => tip(linked(S(hrow(), ["w_full"], ["items_center"], ["gap", 8], ["py", 3], ["child", icon(r.icon, r.pill ? r.pill.tone : "plain", 14)], ["child", grow(text(r.text, "plain", { cut: true }))], ...(r.pill ? [["child", pill(r.pill)]] : [])), r.url), r.hover);
     const card = (title, hover, ...kids) => S(vflex(), ["w_full"], ["gap", 2], ["child", tip(text(title, "plain", { bold: true }), hover)], ...kids.filter(Boolean).map((k) => ["child", k]));
 
     // 2. the strip: blue = busy, grey = no data, red = no worker while work could start
