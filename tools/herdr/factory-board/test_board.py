@@ -968,8 +968,7 @@ class Panel2786(unittest.TestCase):
         s = lambda ago, bk, pct=None: json.dumps({"at": NOW - ago, "pct": pct, "buckets": bk})
         d = mk({"usage.json": {"at": NOW, "week_pct": 3, "buckets": week}})
         (d / "usage_hist.jsonl").write_text("\n".join([s(9000, [{"kind": "five_hour", "pct": 1}], 1), s(7200, week), s(60, week)]), encoding="utf-8")
-        note = B.build(d, NOW)["five_h_note"]
-        self.assertIn("no 5-hour figure", note); self.assertIn(B._il().fmt(NOW - 7200), note)
+        self.assertIsNone(B.build(d, NOW)["five_h_note"])   # #3547: a reading without a 5-hour figure is normal, no note
         self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "five_h_pct": 7}}), NOW)["five_h_note"])
         self.assertIn("no usage file", B.build(mk({}), NOW)["five_h_note"])
         stale = mk({"usage.json": {"at": NOW - 5000, "five_h_pct": 7}})
