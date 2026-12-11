@@ -139,7 +139,8 @@ def _questions(insp, by=None):
     s = lambda q, k: q[k] if isinstance(q.get(k), str) else ""
     title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
     out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
-            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK), "since": _epoch(str(q.get("at") or ""))}   # #3404: since = when it was asked (None = unknown): the row says how long it waits
+            "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK), "since": _epoch(str(q.get("at") or "")),   # #3404: since = when it was asked (None = unknown): the row says how long it waits
+            **({"why": q["why"]} if isinstance(q.get("why"), dict) and q["why"] else {})}      # #3399: why / why-you / keep / blocks, already scrubbed by modcache.qs_of
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out
 
@@ -461,6 +462,8 @@ def _side(r, names):
     game = next((n for n, pr in allp.items() if n != d and pr.get("kind") == "game"), None)
     return game if game and names & GAME_LABELS else d or ""
 
+LANES = ("core", "pack", "review")   # #3445 the lane labels (FLOW.md "Lanes"); the one place the running rows read them (console_now passes the value on)
+
 def _running(lanes, gh, base, prs_raw, proj=None):
     """#1233 owner round: the cloud lanes as rows {n, title, url, state, pr}: state = 'running', or the word of its open PR (pr_why) once there is one; the link is the issue.
     lanes None (unknown) -> None; no lane process -> []."""
@@ -473,7 +476,8 @@ def _running(lanes, gh, base, prs_raw, proj=None):
     for n in lanes.get("issues") or []:
         p = open_pr.get(n)
         out.append({"n": n, "project": _side(proj, _names(by.get(n))), "title": str(by.get(n, {}).get("title") or ""), "url": _url(by.get(n), base, "issues", n),
-                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None})
+                    "state": pr_why(p) if p else "running", "pr": {"n": p.get("number"), "url": _url(p, base, "pull", p.get("number"))} if p else None,
+                    "lane": next((x for x in LANES if x in _names(by.get(n))), None)})      # #3445 the lane label of the issue (core / pack / review), None when it has none
     return out
 
 def _epoch(iso):

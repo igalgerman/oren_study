@@ -23,7 +23,7 @@ h1{font-size:21px;margin:4px 0 2px}.pr{color:#666;font-size:15px;margin:4px 0 10
 button{font:inherit;border:0;border-radius:14px;cursor:pointer;color:#fff}button:disabled{opacity:.6}
 .play{background:#3a8fc4;font-size:22px;padding:14px;width:100%}.row{display:flex;gap:10px;margin-top:12px}.row button{flex:1;font-size:20px;padding:16px 8px}
 .ok{background:#4fbf63}.no{background:#e4572e}.var{display:flex;gap:8px;margin:10px 0}.var .play{flex:1;width:auto;font-size:19px;padding:13px}
-.var .pick{background:#4fbf63;font-size:17px;padding:13px 14px}.lnk{background:none;color:#3a8fc4;text-decoration:underline;font-size:15px;padding:8px 0}
+.var .pick{background:#4fbf63;font-size:17px;padding:13px 14px}.lnk{background:none;color:#3a8fc4;text-decoration:underline;font-size:15px;padding:8px 0;min-height:44px}
 .w{display:inline-block;background:#eee;color:#222;font-size:21px;padding:6px 10px;margin:4px 3px;border-radius:10px}.w.on{background:#e4572e;color:#fff}
 .done{text-align:center;font-size:21px;padding:30px 0}.top{background:#fff3c4;border-radius:10px;padding:6px 10px;font-size:15px;color:#555}
 .var .half{background:#f5a623;font-size:16px;padding:13px 10px}.var .half.on{background:#b36b00}.hint{background:#e8f3fb;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:16px}
@@ -56,9 +56,9 @@ function choose(){const x=D.pend[ci];if(!x){mode='s';return draw(false);}
   m.querySelectorAll('.half').forEach(b=>b.onclick=()=>{const v=x.vars[b.dataset.i];half.has(v)?half.delete(v):half.add(v);b.classList.toggle('on');nb.textContent=half.size?'שמירה והבא':'אף אחת לא נכונה — הבא';});
   m.querySelectorAll('.pick').forEach(b=>b.onclick=()=>vote(x.id||x.w,{v:x.vars[b.dataset.i],half:[...half],note:nt.value.trim()}));
   nb.onclick=()=>vote(x.id||x.w,{v:'',half:[...half],note:nt.value.trim()});document.getElementById('skip').onclick=()=>{mode='s';draw(false);};}
-function vote(w,o){D.votes[w]=o;fetch('/api/tts/listen/vote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({w,...o})});ci++;draw(false);}
+function vote(w,o){D.votes[w]=o;fetch('/api/tts/listen/vote',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({w,...o}),keepalive:true});ci++;draw(false);}
 function sample(auto){const L=D.sample||[],x=L[si];
-  if(!x){flush();m.innerHTML='<div class="done">סיימת, תודה!<br><small>'+L.length+' משפטים</small></div>';return;}
+  if(!x){flush();m.innerHTML='<div class="done">סיימת, תודה!<br><small>'+L.length+' משפטים · אפשר לסגור את הדף</small></div>';return;}
   const words=bad?esc(x.t).replace(HW,t=>'<span class="w'+(bad.has(t)?' on':'')+'">'+t+'</span>'):esc(x.t);
   m.innerHTML=topBar()+'<h1>'+(bad?'איזו מילה לא טובה?':'איך זה נשמע?')+'</h1><div class="pr">'+(si+1)+' מתוך '+L.length+(bad?' · לגעת במילה (לא חובה)':'')+'</div><div class="card"><div class="sent"'+(/[a-z]/i.test(x.t)&&!/[א-ת]/.test(x.t)?' dir="ltr"':'')+'>'+words+'</div><button class="play" id="pl">▶ השמעה</button>'+
    (bad?'<textarea id="nt" placeholder="'+NOTE+'"></textarea><div class="row"><button class="ok" id="nx">הבא</button></div>':'<div class="row"><button class="ok" id="g">✓ טוב</button><button class="no" id="b">✗ משהו לא טוב</button></div>')+'</div>';
@@ -67,7 +67,7 @@ function sample(auto){const L=D.sample||[],x=L[si];
     document.getElementById('nx').onclick=()=>mark(x,false);}
   else{document.getElementById('g').onclick=()=>mark(x,true);document.getElementById('b').onclick=()=>{bad=new Set();sample(false);};}}
 function mark(x,ok){const nt=document.getElementById('nt');marks.push({t:x.t,v:x.v,r:x.r,ok,w:bad?[...bad]:[],note:nt?nt.value.trim().slice(0,300):''});bad=null;si++;LS.si=si;keep();if(marks.length>=5)flush();sample(true);}
-load().catch(()=>{m.textContent='שגיאה בטעינה';});
+load().catch(()=>{m.textContent='שגיאה בטעינה. נסו לרענן את הדף.';});
 </script></html>'''
 NUMJS=r'''/* Numbers in Hebrew words for the Hebrew voice (Chirp reads digits badly and without gender agreement).
    A number before a noun agrees with it (NG: m/f), "2" before a noun is שני/שתי; a bare number, a list or arithmetic uses

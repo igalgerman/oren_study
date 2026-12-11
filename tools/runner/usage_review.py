@@ -21,7 +21,7 @@ PROMPT = ("You are the USAGE REVIEW of the Oren study flow for {slot} in {repo}:
           "Play data never goes to GitHub (#786): no play numbers, answers or kid words. Size cap: stay under 40 tool calls and never write more than 25 lines. "
           "If the issue 'Usage review {slot}' exists: stop. Else, in this order: "
           "(1) if one decision needs the owner, file it ONCE with `python3 tools/file.py question --path tools/runner/usage_review.py --title '<short Hebrew question>' "
-          "--body '<Hebrew: the decision, the options, your recommended option first>'` (one decision = one question; none if nothing needs him). "
+          "--body '<Hebrew: the decision, the options, your recommended option first>' --why '<Hebrew: one sentence, why he is asked>' --keep money` (one decision = one question; none if nothing needs him; without --keep it is refused, #3399). "
           "(2) create the issue with `python3 tools/file.py issue --path tools/runner/usage_review.py --label P2 --title 'Usage review {slot}' --body '<body>'` "
           "where the body has exactly: up to 6 lines 'SUMMARY: <finding or proposal>', one line 'COST: <a number: your own cost of this run>' and, "
           "only if you filed a question in step 1, one line 'QUESTION: #<its number> <the question>'. "

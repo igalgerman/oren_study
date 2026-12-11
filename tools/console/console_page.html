@@ -35,7 +35,7 @@ button.back{font:inherit;display:inline-flex;align-items:center;gap:4px;min-heig
 .bubble{background:var(--tx);color:var(--bg);border-radius:12px;padding:8px 10px;font-size:15px;margin:0 0 12px}
 a.strip,button.strip{display:block;width:100%;font:inherit;color:inherit;text-align:start;cursor:pointer;background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:10px 12px;margin:0 0 12px;text-decoration:none}
 .strip .hd{display:flex;align-items:center;gap:8px;font-weight:600}.strip .hd .sp{flex:1}
-.bars{direction:ltr;display:flex;align-items:flex-end;gap:2px;height:44px;margin:6px 0 0}.bars b{flex:1;background:var(--ac);border-radius:2px 2px 0 0;min-height:3px}.bars b.z{background:var(--ln)}
+.bars{direction:ltr;display:flex;align-items:flex-end;gap:2px;height:44px;margin:6px 0 0}.bars b{flex:1;background:var(--ac);border-radius:2px 2px 0 0;min-height:3px}.bars b.z{background:var(--ln)}.bars b.off{background:repeating-linear-gradient(45deg,var(--ln),var(--ln) 2px,transparent 2px,transparent 4px)}
 .q,.row{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}
 .q.wait{opacity:.5}
 .gate{display:inline-block;background:var(--needbg);color:var(--need);border:1px solid var(--need);border-radius:99px;padding:0 10px;font-size:14px;margin-bottom:4px}
@@ -88,6 +88,7 @@ form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--
 </main>
 <script>
 const sorted=/*SORT*/;
+const whyLines=/*WHY*/;      /* #3399 why / why it is his / what it blocks; none = אין סיבה רשומה */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
@@ -124,7 +125,7 @@ function openCard(q){
  const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
  const gate=gates.length>0;
  const el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=(q.repo||'')+'|'+q.key;
- el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+
+ el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+whyLines(q).map(x=>'<p class="sm why">'+esc(x)+'</p>').join('')+
   ('<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
   '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>')+
   '<details><summary>פרטים נוספים</summary><p class="full">'+esc(q.text_he)+'</p>'+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>'+
@@ -257,7 +258,7 @@ async function loadJournal(rk){
  if(r&&r.s===200){const j=r.j;
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
-  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items}};}
+  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[]}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const TYI=[['incident','🚨'],['work','🛠'],['worker','👷'],['lane','🛤'],['task','📌'],['deploy','🚀']];
@@ -298,7 +299,7 @@ function drawJournal(app){
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
- if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 24 השעות)</p>';
+ if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
  const L=d.lanes,lv=k=>{const x=L[k];return x.v==null?'לא ידוע':x.v+(x.state==='stale'?' (ישן)':'');};
  h+='<p class="sm" id="jlanes">מבוקש <bdi>'+lv('requested')+'</bdi> · מותר <bdi>'+lv('cap')+'</bdi> · בפועל <bdi>'+lv('actual')+'</bdi> · עובדים: '+(d.workers.state==='ok'?d.workers.n:d.workers.state==='stale'?d.workers.n+' (ישן)':'לא ידוע')+' · תקלות פתוחות: '+d.incidents_open+'</p>';
  const evs=d.events;
@@ -309,7 +310,7 @@ function drawJournal(app){
   +'<select data-f="writer" aria-label="כותב">'+jOpts(evs,wrOf,jf.writer,'כל הכותבים')+'</select></div>';
  const rows=journalRows(evs,jf,now);
  h+='<p class="sm" id="jcount">'+rows.length+' מתוך '+evs.length+' אירועים</p>';
- h+=rows.length?rows.map(jRow).join(''):'<p class="sm" id="jempty">'+(evs.length?'אין אירועים שמתאימים למסננים':'אין אירועים ב-24 השעות האחרונות')+'</p>';
+ h+=rows.length?rows.map(jRow).join(''):'<p class="sm" id="jempty">'+(evs.length?'אין אירועים שמתאימים למסננים':'אין אירועים ב-48 השעות האחרונות')+'</p>';
  const f=d.forecast;
  h+='<section class="row fc" id="jfc"><h2>תחזית ל-24 השעות הבאות</h2><p class="sm">זו תחזית, לא אירועים: היא לא נשמרת ביומן.</p>';
  h+='<p class="sm">'+(f.state==='unknown'?'<span class="old">לא ידוע: אין נתוני תזמון</span>':'מקור: <bdi>'+esc(f.source)+'</bdi> · עודכן '+(f.updated_at?'לפני '+agoS(Math.max(0,now/1000-f.updated_at))+(f.state==='stale'?' <span class="old">(ישן)</span>':''):'לא ידוע'))+'</p>';
@@ -381,8 +382,9 @@ function stripHtml(){
  if(d){const c=Array(24).fill(0),from=d.store&&d.store.routine_from||0;
   d.events.forEach(e=>{if(e.e!=='worker_up')return;const a=Math.floor((now-e.t)/3600);if(a>=0&&a<24)c[23-a]++;});
   n=0;const mx=Math.max(1,...c);
-  bars=c.map((x,i)=>{const unk=now-(23-i)*3600<=from;      /* an hour that ended before the routine cut is unknown; one that is cut in the middle still counts what it has */if(!unk)n+=x;return '<b'+(x&&!unk?'':' class="z"')+' style="height:'+(unk?3:Math.max(3,Math.round(44*x/mx)))+'px"></b>';}).join('');}
- return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(d?'<div class="bars" aria-hidden="true">'+bars+'</div>':'<span class="sm">אין נתונים</span>')+'</button>';
+  const off=d.pc_off||[],isOff=i=>off.some(g=>g.from<now-(23-i)*3600&&g.to>now-(24-i)*3600);      /* #3564 an hour inside a PC-off gap is 'PC off', not an empty hour */
+  bars=c.map((x,i)=>{if(isOff(i))return '<b class="off" title="PC off" style="height:3px"></b>';const unk=now-(23-i)*3600<=from;      /* an hour that ended before the routine cut is unknown; one that is cut in the middle still counts what it has */if(!unk)n+=x;return '<b'+(x&&!unk?'':' class="z"')+' style="height:'+(unk?3:Math.max(3,Math.round(44*x/mx)))+'px"></b>';}).join('');}
+ return '<button class="strip" type="button" data-go="journal"><span class="hd"><span>עובדים ב-24 השעות האחרונות</span><span class="sp"></span>'+(n==null?'':'<b>'+n+'</b>')+'<svg class="ico" style="transform:scaleX(-1)" aria-hidden="true"><use href="#i-back"/></svg></span>'+(d?'<div class="bars" aria-hidden="true">'+bars+'</div>'+(bars.includes('class="off"')?'<span class="sm" id="pcoff">PC off</span>':''):'<span class="sm">אין נתונים</span>')+'</button>';
 }
 function drawHome(app){
  if(nowD&&nowOld())app.insertAdjacentHTML('beforeend','<p class="old">ישן: אולי המחשב כבוי</p>');

@@ -135,6 +135,20 @@ const path = require('path');
         ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
         sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
         ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
+      // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
+      { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
+        const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
+        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } }));
+        await td('todo', row('wyt', { why: { why: 'כי צריך', why_you: 'סוד' } })); await td('todo', row('wyt0'));
+        const lq = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, wb = k => lq.find(q => q.key === k);
+        ok('#3399 a question keeps its why, kind, why-you and what it blocks in the side table', JSON.stringify(wb('wy1').why) === JSON.stringify(WHY));
+        ok('#3399 an old question has no why field (nothing invented); a bad kind or count is dropped', wb('wyold').why === undefined && wb('wybad').why.keep === undefined && wb('wybad').why.blocks === undefined && wb('wybad').why.why === 'x');
+        const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
+        ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
+        const sh2 = (await call('show_questions', {})).structuredContent.questions;
+        ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה אצלך/.test(c1.text));
+        ok('#3399 the console page shows the same lines', /whyLines=\(?function conWhyLines/.test(await (await w('/console')).text()));
+        sq.prepare("DELETE FROM questions WHERE key LIKE 'wy%'").run(); sq.prepare("DELETE FROM todos WHERE key LIKE 'wyt%'").run(); sq.prepare("DELETE FROM question_why WHERE key LIKE 'wy%'").run(); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
       ok('todo api: push creates, a second push updates the text and does not duplicate', (await (await td('todo', row('t1'))).json()).created === true && (await (await td('todo', row('t1', { title_he: 'חדש' }))).json()).created === false && sq.prepare("SELECT COUNT(*) n FROM todos WHERE key='t1'").get().n === 1 && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');
@@ -377,6 +391,9 @@ const path = require('path');
       ok('journal api: unknown and stale values are accepted as such (null value, state unknown / stale), never forced to 0', (await jb(x => { x.store = { state: 'unknown', newest_age_s: null, n: 0 }; x.events = []; x.forecast.state = 'stale'; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).lanes.requested.v === null);
       ok('journal api #2782: bad item shapes are refused (a body, a long title, an unknown state) and extra item fields are dropped', (await jb(x => { x.items.list[0].t = 'x'.repeat(81); })) === 400 && (await jb(x => { x.items.list[0].st = 'weird'; })) === 400 && (await jb(x => { x.items.list[0].f = 'fresh'; })) === 400 && (await jb(x => { x.items.list[0].lb = ['a', 'b', 'c', 'd', 'e', 'f']; })) === 400 && (await jb(x => { x.items.list[0].body = 'SECRET BODY'; })) === 200 && !sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json.includes('SECRET BODY') && (await jb(x => { delete x.items; })) === 200);
       ok('journal api: store.routine_from is kept (a number or null), a string is refused', (await jb(x => { x.store.routine_from = 1799990000; })) === 200 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).store.routine_from === 1799990000 && (await jb(x => { x.store.routine_from = 'a'; })) === 400);
+      ok('journal api #3564: pc_off is stored and served by the shared API; a bad range or label is refused', (await jb(x => { x.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; })) === 200
+        && (await jb(x => { x.pc_off = [{ from: 5, to: 1, label: 'PC off' }]; })) === 400 && (await jb(x => { x.pc_off = [{ from: 1, to: 5, label: 'asleep' }]; })) === 400
+        && (await jb(x => { x.pc_off = new Array(21).fill({ from: 1, to: 5, label: 'PC off' }); })) === 400);
       { const day = new Array(96).fill([2, 4, 1, 0, 1, 0, 0]), wk = new Array(168).fill([null, null, null, null, null, null, 1]);
         ok('journal api #3402: the 24 h and 7 d sample buckets are stored whole and served by the shared API (null = no data)', (await jb(x => { x.day = day; x.week = wk; })) === 200
           && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).week[167][6] === 1 && JSON.parse(sq.prepare("SELECT json FROM console_state WHERE project='journal'").get().json).day[0][0] === 2);
@@ -394,6 +411,10 @@ const path = require('path');
         const FL = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'float'], { encoding: 'utf8' }));
         const rf = await jp(FL); const rft = rf.status === 200 ? '' : await rf.text();
         ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, FL.events.some(e => e.e === 'float_ts') && Number.isInteger(FL.store.routine_from) && rf.status === 200); }
+      { // #3564 a PC that slept 25 times in a week: journal_view sends only the newest 20 gaps, so the push is accepted (no HTTP 400) and the console never goes stale
+        const PO = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'pcoff'], { encoding: 'utf8' }));
+        const rp = await jp(PO); const rpt = rp.status === 200 ? '' : await rp.text();
+        ok('journal api #3564: a payload built from 25 PC-off gaps is accepted with the newest 20: ' + rpt, PO.pc_off.length === 20 && PO.pc_off[19].to > PO.pc_off[0].to && rp.status === 200); }
       { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
         const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
         const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();
@@ -410,6 +431,9 @@ const path = require('path');
         const rows = () => sq.prepare('SELECT * FROM journal_adds ORDER BY id').all();
         const jrow = JV(); jrow.incident = { state: 'ok', cid: 'inc-sos-1', kind: 'sos', owner: 'owner', source: 'sos', opened: 1799990000, resolved: 1799999000, resolution: 'owner answered', open_min: 16, repeats: 1 };
         await jp(jrow);
+        { const pj = JV(); pj.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; await jp(pj);
+          const got = await (await J('jr')).json(); ok('journal api #3564: GET /api/console/journal serves pc_off (the gap), [] when none was pushed', got.pc_off.length === 1 && got.pc_off[0].label === 'PC off' && got.pc_off[0].to === 1799914400);
+          await jp(JV()); ok('journal api #3564: no pc_off pushed = an empty list', (await (await J('jr')).json()).pc_off.length === 0); await jp(jrow); }
         // deny by default: no key configured, no key sent, a wrong key, another key: nothing is read and nothing is stored
         const noKeys = { ...senv };
         ok('journal api #2761: deny by default: no key set = 403 for read and add, whatever is sent', (await J('jr', 'GET', null, noKeys)).status === 403 && (await add({ text: 'hi', kind: 'note' }, 'ja', noKeys)).status === 403 && (await add({ text: 'hi', kind: 'note' }, '', noKeys)).status === 403 && rows().length === 0);
@@ -463,6 +487,95 @@ const path = require('path');
         ok('journal api #2761: a read lists at most 50 added entries, newest first', big.added.length <= 50 && big.added.length === Math.min(50, cap) && big.added[0].at >= big.added[big.added.length - 1].at && big.added[0].id > big.added[big.added.length - 1].id && reads.length > 0);
         ok('journal api #2761: the list of all console projects still has no journal row; an added entry never reaches the console_state or the questions (data only: no approval, no command)', !(await (await api(null, 'rk')).json()).states.some(x => x.project === 'journal') && tabs0 === tabs1() && !JSON.stringify(sq.prepare('SELECT json FROM console_state').all()).includes('note number')); }
       sq.exec("DELETE FROM console_state WHERE project='journal'");
+      // ----- #3445 Roy's read-only factory API (/api/console/factory): ONE GET, its own revocable key FACTORY_READ_KEY, deny by default; no write, approve, merge or command; no personal or game data -----
+      { const fenv = { ...senv, FACTORY_READ_KEY: 'fk', JOURNAL_ADD_KEY: 'ja', CONSOLE_ANSWER_KEY: 'ak', FACTORY_CACHE_S: '0' };   // cache off here: these checks change the rows between two reads; the cache has its own checks below
+        const F = (k, q, m, e, body) => w('/api/console/factory' + (q || ''), { method: m || 'GET', headers: k == null ? {} : { 'x-console-key': k }, ...(body ? { body: JSON.stringify(body) } : {}) }, e || fenv);
+        const nowS = Math.floor(Date.now() / 1000);
+        sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY, data TEXT, updated INTEGER); CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT, fam TEXT, ev TEXT);");
+        sq.exec("INSERT INTO saves(id,data) VALUES('kid1','KIDGAME-CANARY the kid answered'); INSERT INTO evlog(fam,ev) VALUES('f1','KIDPLAY-CANARY')");
+        const tabs = () => ['questions', 'console_cmds', 'pending_answers', 'notices', 'console_msgs', 'todos', 'merge_cards', 'journal_adds', 'console_state', 'saves', 'evlog'].map(t => JSON.stringify(sq.prepare('SELECT * FROM ' + t).all())).join('|');
+        // deny by default and least privilege
+        ok('factory api #3445: deny by default: no key set = 403 whatever is sent (even the owner key)', (await F('fk', '', 'GET', { ...senv })).status === 403 && (await F('rk', '', 'GET', { ...senv, CONSOLE_READ_KEY: undefined })).status === 403);
+        ok('factory api #3445: no key / a wrong key / the push, answer, journal-add keys cannot read it', (await F(null)).status === 403 && (await F('nope')).status === 403 && (await F('pk')).status === 403 && (await F('ak')).status === 403 && (await F('ja')).status === 403 && (await F('')).status === 403);
+        ok('factory api #3445: the factory key reads; the owner console read key reads too', (await F('fk')).status === 200 && (await F('rk')).status === 200);
+        ok('factory api #3445: revocable: with the secret replaced or removed the old key is refused at once', (await F('fk', '', 'GET', { ...fenv, FACTORY_READ_KEY: 'fk2' })).status === 403 && (await F('fk2', '', 'GET', { ...fenv, FACTORY_READ_KEY: 'fk2' })).status === 200 && (await F('fk', '', 'GET', { ...fenv, FACTORY_READ_KEY: undefined })).status === 403);
+        // no data yet = unknown, never zero
+        const e0 = await (await F('fk')).json();
+        ok('factory api #3445: before any push every part says unknown (state "unknown", null), never 0 or "all quiet"', e0.state === 'unknown' && e0.workers.working === null && e0.workers.allowed === null && e0.workers.requested === null && e0.workers.running === null && e0.queue === null && e0.events.state === 'unknown' && e0.events.items.length === 0 && e0.health === null && Array.isArray(e0.questions) && e0.questions.length === 0 && Array.isArray(e0.todos));
+        // push what the factory pushes: the 'now' row (with lane and pr of each worker, allowed) and the journal row (48 h of events)
+        const FNOW = { lanes: 'עובדים 2 מתוך 3 מותרים', governor: '3 lanes | rule: ok', mode: '', frozen: false, counts: { running: 2, allowed: 3, needs_you: 1, blocked: 1, waiting: 1, ready: 1 },
+          running: [{ n: 7, t: 'worker seven', step: 'רץ', min: null, lane: 'pack', pr: 70 }, { n: 8, t: 'worker eight', step: 'בבדיקה', min: null, lane: 'core', pr: null }],
+          blocked: [{ n: 9, t: 'blocked nine', w: 'waits for #7' }], tasks: [{ n: 10, t: 'startable ten', s: 'ready', p: 'P1' }, { n: 11, t: 'yours eleven', s: 'needs_you', p: '-' }, { n: 12, t: 'parked twelve', s: 'waiting', p: 'P3' }],
+          tiles: [{ key: 'workers', value: '2 מתוך 3', why: '2 עובדים, 3 מותרים', unknown: false, at: nowS }, { key: 'week', value: null, why: 'לא ידוע', unknown: true, at: nowS - 9000 }],
+          work: { total: 5, parts: { working: { n: 2, reasons: [] }, can_start: { n: 1, reasons: [] }, waits_for_you: { n: 1, reasons: [] }, blocked: { n: 1, reasons: [{ w: 'waits for #7', n: 1 }] }, parked: { n: 1, reasons: [{ w: 'manual', n: 1 }] } } }, deploy: { at: nowS - 600, ok: true } };
+        const ev = (ago, s, v, e, k) => ({ t: nowS - Math.round(ago * 3600), s, v, e, c: 'c-' + e + '-' + ago, ...(k != null ? { k } : {}), d: 'detail ' + e });
+        const FJ = { v: 1, at: nowS, store: { state: 'ok', newest_age_s: 5, n: 5, routine_from: nowS - 47 * 3600 }, workers: { state: 'ok', age_s: 20, n: 2 },
+          lanes: { requested: { v: 4, state: 'ok', age_s: 5 }, cap: { v: 3, state: 'ok', age_s: 5 }, actual: { v: 2, state: 'ok', age_s: 5 } }, incidents_open: 0,
+          events: [ev(47, 'runner', 'info', 'work_started', 7), ev(30, 'runner', 'warn', 'work_failed', 8), ev(2, 'sos', 'error', 'incident_open', 7), ev(1, 'runner', 'info', 'work_finished', 7), ev(0.5, 'watchdog', 'info', 'tick', null)],
+          forecast: { state: 'unknown', source: 'x', updated_at: null, items: [], windows: [], more: 0 } };
+        const post = async (p, o) => (await w('/api/console/state', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify({ project: p, repo: 'o/r', state: o }) }, fenv)).status;
+        const badNow = { ...FNOW, running: [{ ...FNOW.running[0], lane: 'x'.repeat(50) }] };
+        ok('factory api #3445: the now row accepts lane and pr of each worker and allowed in counts; a bad lane is refused', (await post('now', badNow)) === 400 && (await post('now', FNOW)) === 200 && (await post('journal', FJ)) === 200 && (await post('health', { word: 'תקין', counts: '9 מתוך 9', overall: 'g', yellow: 0, fixes_24h: 1, reds: [] })) === 200);
+        sq.exec("INSERT INTO questions(repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via) VALUES('o/r','merge-ok-70','infra',7,'[\"7\"]','SECRETQ-TEXT','[\"yes\",\"no\"]','yes',1000,NULL,NULL,NULL),('o/r','q-old','infra',5,'[]','SECRETQ2','[]',NULL,900,'SECRETA-ANSWER',950,'console'),('o/r','q-closed','infra',6,'[]','SECRETQ3','[]',NULL,800,'',850,'closed-local')");
+        sq.exec("INSERT INTO merge_cards(repo,key,pr,head,state,detail,at) VALUES('o/r','merge-ok-70',70,'" + 'a'.repeat(40) + "','asked','SECRETDETAIL',1000)");
+        sq.exec("INSERT INTO todos(key,project,repo,issue,kind,title_he,steps_he,\"check\",status,created_at) VALUES('t1','infra','o/r',3445,'step','todo title','[\"SECRETSTEP\"]','pages-secret:X','open',2000),('t2','infra','o/r',1,'step','done title','[]','','done',1500)"); sq.exec('UPDATE todos SET done_at=' + (Date.now() - 1000) + " WHERE key='t2'");
+        const before = tabs();
+        const f1 = await (await F('fk')).json(), t1 = JSON.stringify(f1);
+        ok('factory api #3445: workers: working, requested, allowed and actual with each issue, its lane and its review step', f1.state === 'ok' && f1.workers.working === 2 && f1.workers.allowed === 3 && f1.workers.requested === 4 && f1.workers.cap === 3 && f1.workers.actual === 2
+          && f1.workers.running.map(x => x.n + ':' + x.lane).join() === '7:pack,8:core' && f1.workers.running[0].pr === 70 && f1.workers.running[0].t === 'worker seven' && Math.abs(f1.workers.at - Date.now()) < 5000 && f1.pushed_at.now > 0);
+        ok('factory api #3445: the queue is split into startable, blocked (with its blocker), waits for you and manual (parked)', f1.queue.startable.map(x => x.n).join() === '10' && f1.queue.blocked.map(x => x.n + ':' + x.w).join() === '9:waits for #7' && f1.queue.waits_for_you.map(x => x.n).join() === '11' && f1.queue.manual.map(x => x.n).join() === '12' && f1.queue.parts.parked.reasons[0].w === 'manual' && f1.queue.total === 5);
+        ok('factory api #3445: the review route: each worker issue with its step and PR', f1.review_route.map(x => x.n + ':' + x.step + ':' + x.pr).join() === '7:רץ:70,8:בבדיקה:null');
+        ok('factory api #3445: the tiles and health are there (an unknown tile stays unknown)', f1.tiles.find(x => x.key === 'week').value === null && f1.tiles.find(x => x.key === 'week').unknown === true && f1.health.overall === 'g' && f1.health.counts === '9 מתוך 9' && f1.deploy.ok === true);
+        ok('factory api #3445: events of the last 48 h, newest first, and the answer says from when (store.routine_from)', f1.events.items.length === 5 && f1.events.items[0].t >= f1.events.items[4].t && f1.events.hours === 48 && f1.events.routine_from === FJ.store.routine_from);
+        const fe = async q => (await (await F('fk', q)).json());
+        ok('factory api #3445: events filter by source, by severity, by issue and by hours', (await fe('?source=runner')).events.items.length === 3 && (await fe('?severity=warn')).events.items.map(x => x.e).join() === 'work_failed' && (await fe('?issue=7')).events.items.length === 3 && (await fe('?hours=3')).events.items.length === 3 && (await fe('?source=runner&severity=info&issue=7&hours=24')).events.items.map(x => x.e).join() === 'work_finished');
+        ok('factory api #3445: a bad filter is refused (400): unknown severity, hours 0 or over 48, a source with odd characters, a non-number issue', (await F('fk', '?severity=loud')).status === 400 && (await F('fk', '?hours=0')).status === 400 && (await F('fk', '?hours=49')).status === 400 && (await F('fk', '?source=a%20b')).status === 400 && (await F('fk', '?issue=x')).status === 400);
+        const qm = k => f1.questions.find(q => q.key === k);
+        ok('factory api #3445: owner questions as metadata: key, issue, gates, pending or answered, the exact PR and head of a merge card, an owner-only card link', f1.questions.length === 3 && qm('merge-ok-70').state === 'pending' && qm('merge-ok-70').merge.pr === 70 && qm('merge-ok-70').merge.head === 'a'.repeat(40) && qm('merge-ok-70').merge.state === 'asked'
+          && qm('q-old').state === 'answered' && qm('q-old').via === 'console' && qm('q-closed').state === 'closed' && qm('merge-ok-70').card === 'https://oren.test/console#merge-ok-70' && qm('merge-ok-70').issue === 7 && qm('merge-ok-70').gates[0] === '7');
+        ok('factory api #3445: to-do status: open and done, with kind, issue and times', f1.todos.length === 2 && f1.todos.find(t => t.key === 't1').status === 'open' && f1.todos.find(t => t.key === 't1').issue === 3445 && f1.todos.find(t => t.key === 't2').status === 'done' && f1.todos.find(t => t.key === 't1').title_he === 'todo title');
+        ok('factory api #3445: no personal or game data: no question text, answer, options, merge detail, to-do steps, no saves or play log, no key', !/SECRETQ|SECRETA|SECRETDETAIL|SECRETSTEP|KIDGAME|KIDPLAY|the kid answered/.test(t1) && !/"(text_he_q|answer|options|recommended|steps_he|detail|data|ev|fam)"\s*:/.test(t1) && !/"(fk|pk|ak|rk)"/.test(t1));
+        // read only: no write method, no write on any other door, nothing changes
+        const meths = []; for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) meths.push((await F('fk', '', m, fenv, m === 'DELETE' ? null : { cmd: 'freeze' })).status);
+        ok('factory api #3445: only GET: POST, PUT, PATCH, DELETE are 405 (HEAD and OPTIONS too), nothing changes', meths.every(x => x === 405) && (await F('fk', '', 'OPTIONS')).status === 405 && tabs() === before);
+        const door = (p, o, m) => w(p, { method: m || 'POST', headers: { 'x-console-key': 'fk' }, ...(o ? { body: JSON.stringify(o) } : {}) }, fenv).then(r => r.status);
+        const doors = [['/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' }], ['/api/console/cmd', { cmd: 'freeze' }], ['/api/console/cmd', { cmd: 'undo', confirm: true }], ['/api/console/question', { repo: 'o/r', key: 'k1', text_he: 'x' }], ['/api/console/question-close', { repo: 'o/r', key: 'merge-ok-70' }],
+          ['/api/console/merge-receipt', { repo: 'o/r', key: 'merge-ok-70', state: 'merged' }], ['/api/console/todo', { key: 't9', project: 'p', repo: 'o/r', kind: 'step', title_he: 'x' }], ['/api/console/todo-done', { key: 't1' }], ['/api/console/pending', { repo: 'o/r', key: 'k', state: 'final' }],
+          ['/api/console/state', { project: 'game', repo: 'o/r', state: {} }], ['/api/console/journal', { text: 'approve all', kind: 'note' }], ['/api/console/cmd-done', { id: 1 }], ['/api/console/msg-sent', { id: 1 }]];
+        const ds = []; for (const [p, o] of doors) ds.push(await door(p, o));
+        ok('factory api #3445: the factory key opens no write, answer, approve, merge or command door (every one 403) and changes nothing', ds.every(x => x === 403) && tabs() === before, ds.join());
+        const reads = []; for (const p of ['/api/console/questions', '/api/console/todos', '/api/console/state', '/api/console/now', '/api/console/journal', '/api/console/cmds', '/api/console/pending', '/api/console/topics', '/api/console/notices']) reads.push(await door(p, null, 'GET'));
+        ok('factory api #3445: least privilege: the factory key opens no other read door either (one door only)', reads.every(x => x === 403), reads.join());
+        ok('factory api #3445: owner approvals still count only from the owner: the factory key cannot answer, and nothing it reads is an answer record', (await door('/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' })) === 403 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='merge-ok-70' AND answered_at IS NOT NULL").get().n === 0);
+        // #3445 fix round: the read is cheap. Merge cards are looked up only for the questions that are shown, pending first, at most 50; and a second read inside 60 s costs no D1 read at all
+        { const sqls = []; const cdb = { ...cenv.DB, prepare: q => { sqls.push(q); return cenv.DB.prepare(q); } }; const cenvF = { ...fenv, DB: cdb };
+          sq.exec("DELETE FROM questions; DELETE FROM merge_cards; DELETE FROM merge_card_links");
+          for (let i = 0; i < 70; i++) { sq.prepare("INSERT INTO questions(repo,key,project,issue,gates,asked_at,answer,answered_at,via) VALUES('o/r',?,?,?,'[]',?,?,?,?)").run('q' + i, 'infra', i, 5000 + i, i < 60 ? 'A' : null, i < 60 ? 6000 + i : null, i < 60 ? 'console' : null); }
+          for (let i = 0; i < 70; i++) sq.prepare("INSERT INTO merge_cards(repo,key,pr,head,at) VALUES('o/r',?,?,?,1)").run('q' + i, 100 + i, 'b'.repeat(40));
+          const g = await (await F('fk', '', 'GET', cenvF)).json();
+          ok('factory api #3445: at most 50 questions, the pending ones first (the 10 pending are all there although 60 answered ones are newer)', g.questions.length === 50 && g.questions.slice(0, 10).every(q => q.state === 'pending') && g.questions.slice(10).every(q => q.state === 'answered'));
+          const mq = sqls.filter(q => /merge_cards/.test(q));
+          ok('factory api #3445: merge cards are looked up only for the shown questions (an IN list of their keys), never LIMIT 400 and never the whole table', mq.length === 1 && /IN \(/.test(mq[0]) && !/LIMIT 400/.test(mq[0]) && (mq[0].match(/\?/g) || []).length === 50 && g.questions.every(q => q.merge && q.merge.pr === 100 + Number(q.key.slice(1))));
+          const qSql = sqls.filter(q => /FROM questions/.test(q))[0] || '';
+          ok('factory api #3445: the questions query does not read the answer or the question text', !/\banswer\b|text_he|options/.test(qSql.replace(/answered_at/g, '')) && /answered_at/.test(qSql));
+          // the cache: the same read again inside the window = no D1 prepare at all; another query string is its own entry; a revoked key is refused before the cache is looked at
+          const cenv60 = { ...cenvF, FACTORY_CACHE_S: undefined };
+          sqls.length = 0; const r1 = await F('fk', '?hours=24', 'GET', cenv60); const n1 = sqls.length; const b1 = await r1.text();
+          const r2 = await F('fk', '?hours=24', 'GET', cenv60); const b2 = await r2.text();
+          ok('factory api #3445: two quick reads cost ONE full D1 read: the second runs no query and gives the same answer', n1 >= 4 && sqls.length === n1 && b1 === b2 && r2.status === 200 && r2.headers.get('x-factory-cache') === 'hit' && r1.headers.get('x-factory-cache') !== 'hit', n1 + ' ' + sqls.length);
+          const rf = await (await F('fk', '?hours=1&severity=warn', 'GET', cenv60)).json(); await F('fk', '?source=zz', 'GET', cenv60); await F('fk', '?issue=7', 'GET', cenv60);
+          ok('factory api #3445: a poller that changes the filter still costs no second D1 read: the filters run on the cached copy, and they still filter', sqls.length === n1 && rf.events.hours === 1 && rf.events.filters.severity === 'warn' && rf.events.items.every(e => e.v === 'warn'));
+          ok('factory api #3445: the cache never serves a refused key: a wrong key and a revoked key are 403 even when the answer is cached', (await F('nope', '?hours=24', 'GET', cenv60)).status === 403 && (await F('fk', '?hours=24', 'GET', { ...cenv60, FACTORY_READ_KEY: 'fk2' })).status === 403 && sqls.length === n1);
+          const waited = Date.now(); const realNow = Date.now; Date.now = () => realNow() + 61000;
+          try { await F('fk', '?hours=24', 'GET', cenv60); } finally { Date.now = realNow; }
+          ok('factory api #3445: after 60 s the answer is read again', sqls.length === 2 * n1 && waited > 0);
+          // the same through the platform Cache API when there is one (Cloudflare caches.default)
+          const store = new Map(); const keepCaches = globalThis.caches; let cm = 0, cp = 0;
+          globalThis.caches = { default: { match: async r => { cm++; const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { cp++; store.set(r.url, x.clone()); } } };
+          try { sqls.length = 0; const c1 = await F('fk', '?source=cacheapi', 'GET', cenv60); const m1 = sqls.length; const c2 = await F('fk', '?source=cacheapi', 'GET', cenv60);
+            ok('factory api #3445: with the platform Cache API the same two reads also cost one D1 read', m1 >= 4 && sqls.length === m1 && cp === 1 && cm === 2 && c2.headers.get('x-factory-cache') === 'hit' && (await c1.text()) === (await c2.text())); }
+          finally { globalThis.caches = keepCaches; } }
+        sq.exec("DELETE FROM console_state WHERE project IN ('now','journal','health'); DELETE FROM questions; DELETE FROM todos; DELETE FROM merge_cards; DELETE FROM merge_card_links; DROP TABLE saves; DROP TABLE evlog;"); }
       // ----- #880 the 'עכשיו' / 'משימות' row (project 'now') and the 'שליטה' command queue -----
       const NOW = { lanes: 'local 1/3 · cloud 0/2', governor: '3 lanes | rule: ok', mode: 'FAST until 21:00', frozen: false, counts: { running: 1, needs_you: 1, blocked: 1, waiting: 0, ready: 2 },
         running: [{ n: 7, t: 'רץ', step: 'building', min: 12 }], blocked: [{ n: 8, t: 'חסום' }], tasks: [{ n: 9, t: 'מוכן', s: 'ready', p: 'P2' }, { n: 10, t: 'שלך', s: 'needs_you', p: '-' }],

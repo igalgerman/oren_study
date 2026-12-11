@@ -56,10 +56,47 @@ import ghauth     # #363: GitHub App token for the bots
 import runner as R   # config, gh(), select(), hc paths
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
 
-def _pl_read(fields):
-    """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list."""
+PR_SNAP_FIELDS = "number,title,labels,state,isDraft,mergeable,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files"
+_pr_snap_box = {}      # repo key ("" = the current repo) -> {"ev": Event, "prs": list or None}: the open PRs read once in this loop
+_pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a network read (an abandoned read must not block the next loop)
+SNAP_WAIT_S = 30
+
+def _pr_snap_reset():
+    """#3153: a new loop starts: the next PR read is live again. Never waits for a read still running (it fills the old dict, nobody reads that)."""
+    global _pr_snap_box
+    with _pr_snap_lock: _pr_snap_box = {}
+
+def _pr_snap(key, gh, repo=""):
+    """#3153: the open PRs of one repo with every field any watchdog reader asks for, read ONCE per loop. Outside a tick: a live read. Unreadable = None, never cached.
+    The read runs outside the lock; a second reader of the same key waits for it at most SNAP_WAIT_S, then reads on its own."""
     import pr_list
-    prs = pr_list.read(_gh_read, fields)
+    if not _in_tick["on"]: return pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+    with _pr_snap_lock:
+        box = _pr_snap_box
+        e = box.get(key)
+        mine = e is None
+        if mine: e = box[key] = {"ev": threading.Event(), "prs": None}
+    if not mine:
+        if e["ev"].wait(SNAP_WAIT_S) and e["prs"] is not None: return e["prs"]
+        return pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+    try: e["prs"] = pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+    finally:
+        if e["prs"] is None:
+            with _pr_snap_lock:
+                if box.get(key) is e: del box[key]        # a failed read is never cached
+        e["ev"].set()
+    return e["prs"]
+
+def _pl_read(fields):
+    """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
+    #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields."""
+    import pr_list
+    if not _in_tick["on"]:
+        prs = pr_list.read(_gh_read, fields)
+    else:
+        snap = _pr_snap("", _gh_read)
+        want = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
+        prs = None if snap is None else [{k: p[k] for k in want if k in p} for p in snap]
     return (1, "") if prs is None else (0, json.dumps(prs))
 
 def _gh_read(*a):
@@ -73,6 +110,7 @@ import merge_rules  # #2805: the one green-rollup rule
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
+import pc_down as PD   # #3564
 import freeze   # #1268: the frozen flag gates tick steps and alarms
 
 EVERY = int(R.CFG.get("watchdog_seconds", 60))
@@ -173,7 +211,7 @@ def check_windows(ts):
             if status == "blocked" and "trust this folder" in screen and now - since < 120: continue   # the runner accepts this dialog itself
             if status == "blocked" and now - since < 90: continue                                        # short menus the runner/owner answers at once: no alarm
             h = hashlib.sha1((q or tail[-600:]).encode()).hexdigest()
-            url = OQ.post(name, q, tail)                        # #193: into the pinned owner-questions issue (once; retried while gh fails)
+            url = OQ.post(name, q, tail, why="חלון העבודה נעצר ומחכה לתשובה לפני שימשיך", keep="judgment")                        # #193: into the pinned owner-questions issue (once; retried while gh fails)
             if url: log(f"posted owner question for {name}: {url}")
             if told.get(name) != h:
                 told[name] = h
@@ -223,7 +261,8 @@ def gov_stale(gv, now, startable=0):
     """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed."""
     try:
         if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
-        return now - float(gv["at"]) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
+        if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
+        return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
     except (KeyError, TypeError, ValueError): return True
 
 def refresh_governor(issues, now=None):
@@ -750,6 +789,20 @@ def journal_view_tick():
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
+def _gov_catchup():
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "200", "--json", "number,labels,createdAt,updatedAt,title,body")
+    if not rc: refresh_governor([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # gov_stale is true after a pc_down
+
+def pc_down_tick():
+    """#3564: heartbeat stamp + one pc_down event after an off gap, ONE note to the orchestrator, then ONE catch-up pass at once: governor, console sync, stuck check."""
+    gap = PD.check()
+    if not gap: return
+    log("pc_down: " + PD.line(*gap))
+    tell(PD.note(gap))
+    for name, fn in (("governor", _gov_catchup), ("console_state", console_state_tick), ("stuck", lambda: stuck_tick(windows() or []))):
+        try: fn()
+        except Exception as e: log(f"pc_down catch-up {name} failed: {e!r}")
+
 def journal_merges_tick():
     """#2895: every merge GitHub made becomes an event of the factory journal (one cached read of the merged PRs every 10 min, local write only); the first run also backfills."""
     import journal_merges; importlib.reload(journal_merges)
@@ -1011,7 +1064,7 @@ def alarms_once(now=None):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
     import lane_count; off = {n for n in lane_count.working(issues) if R.off_lane(n)}   # #2329: lanes count runs, not PRs waiting
-    running = len(lane_count.working(issues, lambda n: n in off))      # #3062: the one lane definition
+    running = len(lane_count.counted(issues, R.RUNS, now, json.loads(out2)))      # #3422: the one count (live fix rounds and finished workers like the lane line)
     free = running < R.total_lanes() and bool(R.select(issues, R.total_lanes(), off=off))
     record_idle(now, running, R.total_lanes(), R.ready_count(issues))
     if not free: _alarm["free_since"] = None
@@ -1341,6 +1394,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
     took = time.monotonic() - t0
     if t.is_alive():
         _abandoned[name] = (t, started)
+        _times[name] = float(limit)       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         log(f"step {name} abandoned after {limit} s (still running; the loop goes on)")
         _beat_write("")
         return None
@@ -1407,8 +1461,10 @@ def tick():
     #445: every step runs through step(), so one failing step never skips the later ones.
     #1224 H13: the pass duration is written as ONE number (.runs/health/tick.json), the scorecard's Watchdog loop time; it never raises."""
     t0 = time.time()
+    _pr_snap_reset()    # #3153: the loop's one open-PR snapshot starts empty
     with R.tick_mode(), _between_steps():
         _beat_write("")   # #171: liveness for the dashboard (#1871: + watchdog.step names the running step)
+        step("pc_down_tick", pc_down_tick)    # #3564: heartbeat + PC-off detection first, so every later step sees the gap: liveness for the dashboard (#1871: + watchdog.step names the running step)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
@@ -1581,7 +1637,7 @@ def run_mtime(n):
     try: return max([d.stat().st_mtime] + [f.stat().st_mtime for f in d.iterdir()])
     except OSError: return None
 
-def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None):
+def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
     """Pure (#248): -> (alarms [(n, text)], stuck_lanes [n]). First alarm when .runs/<n> is unchanged for stuck_hours; if it is STILL
     unchanged STUCK_AGAIN_MIN later: reported again once, and counted as a stuck lane (until it moves or the window is gone).
     #521: held = issue numbers still labelled in-progress (None = unknown): a run whose issue lost it was requeued -> dropped."""
@@ -1589,16 +1645,17 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None):
     if held is not None: live &= set(held)
     for n in [n for n in st if n not in live]: st.pop(n)
     alarms = []
+    age = lambda t: PD.up_age(t, now, gaps)      # #3564: the PC-off hours do not count
     for n in sorted(live):
         mt = mtimes.get(n)
-        if mt is None or now - mt < stuck_hours * 3600: st.pop(n, None); continue
+        if mt is None or age(mt) < stuck_hours * 3600: st.pop(n, None); continue
         s = st.get(n)
         if not s or s["m"] != mt:
             st[n] = {"m": mt, "at": now, "again": False}
-            alarms.append((n, f"run-{n} has not changed for {(now - mt) / 3600:.1f} h (stuck_hours {stuck_hours:g})"))
-        elif not s["again"] and now - s["at"] >= STUCK_AGAIN_MIN * 60:
+            alarms.append((n, f"run-{n} has not changed for {age(mt) / 3600:.1f} h (stuck_hours {stuck_hours:g})"))
+        elif not s["again"] and age(s["at"]) >= STUCK_AGAIN_MIN * 60:
             s["again"] = True
-            alarms.append((n, f"run-{n} is STILL stuck {int((now - s['at']) / 60)} min after the first alarm: counted as a stuck lane"))
+            alarms.append((n, f"run-{n} is STILL stuck {int(age(s['at']) / 60)} min after the first alarm: counted as a stuck lane"))
     return alarms, sorted(n for n, s in st.items() if s["again"])
 
 def in_progress_nums():
@@ -1611,7 +1668,7 @@ def stuck_tick(ts, now=None):
     now = now or time.time()
     nums = [int(m.group(1)) for t in ts if t.get("state") == "live" for m in [re.match(r"^run-(\d+)$", t.get("name") or "")] if m]
     held = in_progress_nums() if nums else None
-    alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held)
+    alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held, gaps=PD.load())
     for n, text in alarms: log("#248 " + text)
     for n, t in alarms: alarm("STUCK", f"run-{n}", f"STUCK RUN (watchdog #248): {t}")
     try: (R.RUNS / "stuck_lanes.json").write_text(json.dumps(lanes), encoding="utf-8")
@@ -2090,7 +2147,7 @@ def live_idle_full():
         c = ghcache.load()
         if not c or ghcache.freshness(max_age=600)[0] != "ok": return None      # #3273: a stale cache (same 600 s limit as lane_count_tick) is no reading: stay quiet
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
-        import lane_count; busy = len(lane_count.running(issues, R.RUNS, time.time(), R.off_lane, R.CANARY_SLOT > 0, lane_count.pr_heads(c.get("prs"))))      # #3062/#3136: the one lane definition, same input as the lane line
+        import lane_count; busy = len(lane_count.counted(issues, R.RUNS, time.time(), c.get("prs")))      # #3422: the one count (same as the lane line, startup state and the start gate)
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
         import stats; owp = len(stats.owner_wait_prs(c.get("prs") or [], read_state(R.RUNS / "mergegap.json", {})))      # #3200: open PRs that wait only for the owner's merge card
@@ -2425,7 +2482,7 @@ def _bulk_refuse(issues):
             rc, out = R.remote.rest1(R.run, *a)
             return (rc, out) if rc == 0 else R.run(["gh", *a])
         import pr_list
-        prs[rp] = pr_list.read(one, "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,createdAt,body", repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable
+        prs[rp] = _pr_snap("" if rp == R.remote.REPO else rp, one, repo=rp)      # #3274: a refused (too large) read retries on the small form; None = unreadable; #3153: one read per repo per loop, shared with the other PR steps
         out = ""
         if prs[rp] is None:                           # a failed read is no 'no PRs': every issue stays out of this tick (refuse_unreadable), like the per-issue ReadRefused
             err = R.remote.ReadRefused(f"GitHub read refused: pr list {rp}: {(out or 'no answer').strip()[:100]}")
