@@ -13,10 +13,15 @@ const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0
   return cl.reverse().join('') }   // #3474: brackets are NOT swapped: herdr already mirrors them in right-to-left text
 // A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
 const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
+// #3561: the view draws every text through visual() on each render; a long free text (a writer's why_no_more, a hover) must not use up the render time.
+// So visual() cuts its input at MAX_VISUAL characters (an ellipsis marks the cut) and is linear in its length.
+const MAX_VISUAL = 400
 export function visual(text) {
+  let t = String(text == null ? '' : text)
+  if (t.length > MAX_VISUAL) t = t.slice(0, MAX_VISUAL - 1) + '…'
   const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
-  const hebrew = /[\u0590-\u05FF]/.test(String(text == null ? '' : text))   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
-  for (const w of String(text == null ? '' : text).split(/\s+/).filter(Boolean)) {
+  const hebrew = /[\u0590-\u05FF]/.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
+  for (const w of t.split(/\s+/).filter(Boolean)) {
     if (!/[\u0590-\u05FF]/.test(w)) {
       const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
       if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue }
@@ -26,7 +31,10 @@ export function visual(text) {
     for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
     put(w.slice(at), 'H')
   }
-  items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k, b = (items.slice(i + 1).find((x) => x.k !== 'N') || {}).k; it.k = a === 'L' && b === 'L' ? 'L' : 'H' } })
+  // #3561: the kind of the next non-N item, from one pass from the right (was a slice per item: quadratic); the resolve pass stays left to right, so items[i - 1].k is already resolved
+  const next = new Array(items.length); let k
+  for (let i = items.length - 1; i >= 0; i--) { next[i] = k; if (items[i].k !== 'N') k = items[i].k }
+  items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && next[i] === 'L' ? 'L' : 'H' } })
   const runs = []
   for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
   let out = ''
