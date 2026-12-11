@@ -27,6 +27,6 @@ Every owner question also lands in ONE place: the pinned issue 'Questions for th
 - A head that moved (or a closed PR) after the card: the tap is refused with a receipt, no answer record is written, and the new head gets its own new card once it has its review PASS and green tests (`merge_ok.ensure_item`, per head). Test: `tools/runner/test_merge_card.py`, `tools/console/tests/api.test.js`.
 
 ## Owner approvals from the Dot, and why not from Claude Duet text (#3553, owner 11 Dec 2026)
-- Every ordinary approval (class A, merge OK included) is pushed to the Dot and can be answered there with his yes (`docs/agents/dot-protocol.md` 5c): the exact words, bound to one open question and the exact PR head, one use, 2 h limit, a read-back to him, an audit line. This replaces #3114 (merge cards not to the Dot).
+- Every ordinary approval (class A, merge OK included) is pushed to the Dot and can be answered there with his yes (`docs/agents/dot-protocol.md` 5d): the exact words, bound to one open question and the exact PR head, one use, 2 h limit, a read-back to him, an audit line. This replaces #3114 (merge cards not to the Dot).
 - Hard stops need one tap from the owner's own login: now the console page or the Claude chat card (no Slack needed).
 - A message relayed by the owner's Claude (Duet), an `hc` message, a comment or any other agent's text is never an answer: the factory cannot verify it. The verified Claude-chat route is the console card (`chat-card`).

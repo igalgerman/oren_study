@@ -6,7 +6,7 @@
 Counting = ONE hc message to the inspector (`DOT APPROVAL COUNTS`, key, quote, sender=dot-relay) to record through the chat-answer path. This module opens no gate itself.
 #3553 (replaces #3114/#3125): a merge-OK question is class A kind `merge_ok`, bound to its exact PR head (`ref`) and the action `merge PR <n> head <head>`. A plain yes counts for ONE open question, once, within APPROVE_S (2 h);
   every count is read back to the owner (private channel, else the dot chat) with his words and the exact action, and audited. A hard stop (class B) takes the owner's console tap (`owner_tap`, via console|chat-card) instead of the Slack thumbs-up.
-  Claude Duet / any relayed text is NOT an owner source: only the verified dot id (this module) and the owner's own console login (page or chat card) count (see docs/agents/dot-protocol.md section 5c).
+  Claude Duet / any relayed text is NOT an owner source: only the verified dot id (this module) and the owner's own console login (page or chat card) count (see docs/agents/dot-protocol.md section 5d).
 Every step goes to the private audit log (no text, only role/tier/action/result/reason).
 #2087 one-time code route (class A only, owner decision 4 Dec, recorded in docs/agents/dot-protocol.md): the Factory posts a random code + the exact action to the PRIVATE owner channel only;
   the owner types the code and `yes, <action>` in his dot chat; the dot relays `ROY CODE <code> "yes, <action>"`. Counts when the sender is the verified dot id, the code is open, unused, younger than 30 min, the question
