@@ -298,7 +298,7 @@ function drawJournal(app){
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
- if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 24 השעות)</p>';
+ if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
  const L=d.lanes,lv=k=>{const x=L[k];return x.v==null?'לא ידוע':x.v+(x.state==='stale'?' (ישן)':'');};
  h+='<p class="sm" id="jlanes">מבוקש <bdi>'+lv('requested')+'</bdi> · מותר <bdi>'+lv('cap')+'</bdi> · בפועל <bdi>'+lv('actual')+'</bdi> · עובדים: '+(d.workers.state==='ok'?d.workers.n:d.workers.state==='stale'?d.workers.n+' (ישן)':'לא ידוע')+' · תקלות פתוחות: '+d.incidents_open+'</p>';
  const evs=d.events;
@@ -309,7 +309,7 @@ function drawJournal(app){
   +'<select data-f="writer" aria-label="כותב">'+jOpts(evs,wrOf,jf.writer,'כל הכותבים')+'</select></div>';
  const rows=journalRows(evs,jf,now);
  h+='<p class="sm" id="jcount">'+rows.length+' מתוך '+evs.length+' אירועים</p>';
- h+=rows.length?rows.map(jRow).join(''):'<p class="sm" id="jempty">'+(evs.length?'אין אירועים שמתאימים למסננים':'אין אירועים ב-24 השעות האחרונות')+'</p>';
+ h+=rows.length?rows.map(jRow).join(''):'<p class="sm" id="jempty">'+(evs.length?'אין אירועים שמתאימים למסננים':'אין אירועים ב-48 השעות האחרונות')+'</p>';
  const f=d.forecast;
  h+='<section class="row fc" id="jfc"><h2>תחזית ל-24 השעות הבאות</h2><p class="sm">זו תחזית, לא אירועים: היא לא נשמרת ביומן.</p>';
  h+='<p class="sm">'+(f.state==='unknown'?'<span class="old">לא ידוע: אין נתוני תזמון</span>':'מקור: <bdi>'+esc(f.source)+'</bdi> · עודכן '+(f.updated_at?'לפני '+agoS(Math.max(0,now/1000-f.updated_at))+(f.state==='stale'?' <span class="old">(ישן)</span>':''):'לא ידוע'))+'</p>';
