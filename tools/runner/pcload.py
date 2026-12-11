@@ -16,6 +16,7 @@ EVERY_S, CPU_MAX, CPU_FOR_S, RAM_MIN, CHROME_MAX, CLAUDE_EXTRA = 120, 85, 240, 1
 ALARM_EVERY_S = 3600      # the alarm at most once per 60 min
 RAM_LOW_S = 1800          # #1144: RAM low for more than this AND local work failing = the alarm
 FRESH_S = 600             # pc.json older than this (watchdog not running) counts as not busy
+STAMP_RE = re.compile(r"-\d{4}-\d{4}$")   # #3554: same as recover.STAMP_RE (a variable: no backslash inside an f-string before Python 3.12)
 PC_FAIL_RE = re.compile(r"MemoryError|not enough memory|paging file|WinError (?:8|1450|1455)\b|TimeoutExpired", re.I)
 WATCH = ("chrome-headless-shell", "node", "claude", "python", "gh", "conhost")
 CONTROL = ("orchestrator", "inbox", "inspector", "executor")   # #688: recover.CONTROL + the executor (EXECUTOR.md): expected Claude sessions
@@ -64,7 +65,7 @@ def owner(pid, procs, terms):
         if not p: break
         if claude is None and kind(p.get("name")) == "claude":
             m = re.search(r"--remote-control\s+(?:oren-)?(\S+)", p.get("cmd") or "")
-            claude = f"claude session {re.sub(r'-\d{4}-\d{4}$', '', m[1])}" if m else f"claude session pid {pid}"
+            claude = f"claude session {STAMP_RE.sub('', m[1])}" if m else f"claude session pid {pid}"
         pid = p.get("ppid")
     return claude or "unknown"
 

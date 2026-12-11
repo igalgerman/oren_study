@@ -299,6 +299,12 @@ with tempfile.TemporaryDirectory() as t:
     os.utime(ip, (NOW - 7200, NOW - 7200))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) == ip
     assert H.find_transcript("inspector", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None
+    # #3554: the stamped title <role>-DDMM-HHMM finds the same role as the old title
+    hand2n = t / "hand2n"; ipn = H.transcript_path(hand2n, "/w/inbox", "ibn")
+    write(ipn, [json.dumps({"type": "custom-title", "customTitle": "pfx-inbox-1112-0930"}), user("a new idea", NOW - 7200), asst(5)])
+    os.utime(ipn, (NOW - 7200, NOW - 7200))
+    assert H.find_transcript("inbox", {}, hand2n, "/w/inbox", NOW, known, UE.classify) == ipn, "new stamped title"
+    assert H.find_transcript("inspector", {}, hand2n, "/w/inbox", NOW, known, UE.classify) is None
     os.utime(ip, (NOW - 3 * 86400, NOW - 3 * 86400))
     assert H.find_transcript("inbox", {}, hand2, "/w/inbox", NOW, known, UE.classify) is None, "older than a day: not this session"
     # #1812: a hand-started control session found by find_transcript is recorded (record_session) so the usage table attributes its tokens; a recorded one is not re-recorded
