@@ -118,9 +118,9 @@ assert not counted(o12), "a Duet / other-agent sender is not the verified dot id
 
 # ---- 9. dot_request: a merge-OK request is class A and needs its head and exact action; the console card is made first ----
 ops, cards = [], []
-assert DR.request("q-dr3553", "A", "Merge the change? Recommended: yes.", HEAD, post=lambda w, t: cards.append(w), queue=ops.append, action=ACT, kind="merge_ok", seen={}) == "ok"
+assert DR.request("q-dr3553", "A", "Merge the change? Recommended: yes.", HEAD, post=lambda w, t, **kw: cards.append(w), queue=ops.append, action=ACT, kind="merge_ok", seen={}) == "ok"
 assert ops[0]["kind"] == "merge_ok" and ops[0]["ref"] == HEAD and ops[0]["action"] == ACT and cards == [f"dot-{HEAD}"]
-assert DR.request("q-dr3554", "B", "x", HEAD, post=lambda w, t: 1, queue=ops.append, action=ACT, kind="merge_ok", seen={}) == "refused", "merge OK is class A"
+assert DR.request("q-dr3554", "B", "x", HEAD, post=lambda w, t, **kw: 1, queue=ops.append, action=ACT, kind="merge_ok", seen={}) == "refused", "merge OK is class A"
 
 # ---- 10. roy_push: a merge card now reaches the Dot (this replaces #3114), once per PR head, and is registered through `route` with the exact head ----
 def mcard(key="a1b2c3d4e5f6", n=2197, head=HEAD):
@@ -179,7 +179,7 @@ b13.handle(msg('ROY APPROVE oq-ffffffffffff-123456 "yes"', ts="9.2")); assert le
 import console_mirror as CM, qwin as QW, contextlib
 ops12 = []; _sio.queue_as = lambda op, who: ops12.append(op)
 b14, o14, H14 = mk(); WIN_TEXT = "Pay the invoice? Recommended: yes."
-dq = []; assert DR.request("q-hard9", "B", WIN_TEXT, "", post=lambda w, t: 1, queue=dq.append, seen={}) == "ok"
+dq = []; assert DR.request("q-hard9", "B", WIN_TEXT, "", post=lambda w, t, **kw: 1, queue=dq.append, seen={}) == "ok"
 QK = dq[0]["qkey"]; assert QK == _oq.key_of("dot-q-hard9", WIN_TEXT), "the op carries the console card's key"
 assert b14.outbox({"by": "inspector", **dq[0]}) == "queued"
 dot_yes(b14, "q-hard9"); assert len(counted(o14)) == 1 and "q-hard9" in counted(o14)[0][1], "the Dot yes alone counts for a hard stop (no console tap, no Slack)"
@@ -196,14 +196,14 @@ for via in ("console", "chat-card"):
     CM.pull({R.REPO: {QK}}, CONF, {}); assert answers == [(QK, via)] and ops12 == [{"op": "approval_owner_tap", "key": QK, "via": via, "answer": "לא"}], (via, ops12)
 # the words matter: the owner's console NO (or anything but a plain yes, or no words at all) BEFORE the Dot yes -> closed, audited, the Dot yes cannot count
 for words in ("לא", "no", "לא עכשיו", "yes but not today", "כן אבל רק מחר", "", None, "2) לא"):
-    b16, o16, H16 = mk(); dq16 = []; assert DR.request("q-hard8", "B", "Pay the invoice? Recommended: yes.", "", post=lambda w, t: 1, queue=dq16.append, seen={}) == "ok"
+    b16, o16, H16 = mk(); dq16 = []; assert DR.request("q-hard8", "B", "Pay the invoice? Recommended: yes.", "", post=lambda w, t, **kw: 1, queue=dq16.append, seen={}) == "ok"
     assert b16.outbox({"by": "inspector", **dq16[0]}) == "queued"
     assert b16.outbox({"by": "inspector", "op": "approval_owner_tap", "key": dq16[0]["qkey"], "via": "console", **({} if words is None else {"answer": words})}) == "dropped", words
     assert any(e["action"] == "owner_tap" and e["result"] == "refused" and "not a plain yes" in e["why"] for e in audit(H16)), f"audited refusal for {words!r}"
     assert b16.approvals.s["q-hard8"]["state"] == "closed" and any("not a plain yes" in x[1] for x in o16.sent), "the approval is closed and the inspector told"
     dot_yes(b16, "q-hard8", ts="8.9"); assert not counted(o16) and not readbacks(o16), f"closed by console answer {words!r}: a later Dot yes cannot count"
 # end to end through console_mirror.pull with a console NO before the Dot yes
-b17, o17, H17 = mk(); dq17 = []; DR.request("q-hard7", "B", "Delete it for good? Recommended: no.", "", post=lambda w, t: 1, queue=dq17.append, seen={}); b17.outbox({"by": "inspector", **dq17[0]})
+b17, o17, H17 = mk(); dq17 = []; DR.request("q-hard7", "B", "Delete it for good? Recommended: no.", "", post=lambda w, t, **kw: 1, queue=dq17.append, seen={}); b17.outbox({"by": "inspector", **dq17[0]})
 ops12.clear(); net.rows = [{"repo": R.REPO, "key": dq17[0]["qkey"], "answer": "לא", "via": "console", "answered_at": 1}]; CM.pull({R.REPO: {dq17[0]["qkey"]}}, CONF, {})
 assert ops12 and ops12[0]["answer"] == "לא" and b17.outbox({"by": "inspector", **ops12[0]}) == "dropped"; dot_yes(b17, "q-hard7"); assert not counted(o17), "a console NO first: the hard stop never counts"
 # an answer to a card with no dot approval: dropped silently (nothing audited, nothing counted)
