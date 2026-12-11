@@ -397,6 +397,10 @@ const path = require('path');
         const FL = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'float'], { encoding: 'utf8' }));
         const rf = await jp(FL); const rft = rf.status === 200 ? '' : await rf.text();
         ok('journal api: a payload built from float timestamps is accepted (no HTTP 400 "top"): ' + rft, FL.events.some(e => e.e === 'float_ts') && Number.isInteger(FL.store.routine_from) && rf.status === 200); }
+      { // #3564 a PC that slept 25 times in a week: journal_view sends only the newest 20 gaps, so the push is accepted (no HTTP 400) and the console never goes stale
+        const PO = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'pcoff'], { encoding: 'utf8' }));
+        const rp = await jp(PO); const rpt = rp.status === 200 ? '' : await rp.text();
+        ok('journal api #3564: a payload built from 25 PC-off gaps is accepted with the newest 20: ' + rpt, PO.pc_off.length === 20 && PO.pc_off[19].to > PO.pc_off[0].to && rp.status === 200); }
       { // #2910 numbers as ids, a task over 1e12 and a 2-unit-character incident must pass too; a refusal names the failing rule (never the payload)
         const OD = JSON.parse(require('child_process').execFileSync('python3', [path.join(__dirname, 'journal_fixture.py'), String(Math.floor(Date.now() / 1000)), 'odd'], { encoding: 'utf8' }));
         const ro = await jp(OD); const rt = ro.status === 200 ? '' : await ro.text();

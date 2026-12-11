@@ -36,6 +36,7 @@ WINDOW_S = 86400              # the events shown and the forecast horizon
 MAX_BYTES = 24000             # the console API accepts this much for project `journal` (CON_JOURNAL_MAX in console_part.js)
 ARRAYS_ROOM = 4000            # #3402 the sample arrays stay whole when this much room is left for the events beside them
 MAX_EVENTS, MAX_INCIDENT_EVENTS, MAX_FORECAST = 120, 80, 12      # routine / incident events (#3004: incidents are kept first)
+MAX_PC_OFF = 20               # #3564 the console API refuses more PC-off gaps than this (arr(o.pc_off,20) in console_part.js): only the newest are sent
 FORECAST_STALE_S = 1800
 SHOWN = ("running", "ready", "waiting", "blocked", "needs_you")      # the states of the scheduler's list that belong in a forecast
 SOURCE = "dashboard eta_plan (measured merge rate), via the console model"
@@ -148,7 +149,7 @@ def build(runs, now, model, model_at, windows):
             "workers": {"state": w["state"], "age_s": w["age_s"], "n": len(w["workers"])}, "lanes": lanes,
             "incidents_open": len(JE.incidents_view(runs, now)["open"]), "incident": _incident(J.read(runs=runs)), "forecast": _forecast(now, model, model_at, windows),
             "items": JI.lookup(runs, now),
-            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in PD.load(runs) if b >= now - 7 * 86400],      # #3564 a PC-off gap is shown as PC off, not as empty samples
+            "pc_off": [{"from": int(a), "to": int(b), "label": "PC off"} for a, b in [g for g in PD.load(runs) if g[1] >= now - 7 * 86400][-MAX_PC_OFF:]],      # #3564 a PC-off gap is shown as PC off, not as empty samples
             "day": JE.buckets(runs, now, 86400, 900), "week": JE.buckets(runs, now, 7 * 86400, 3600)}      # #2782 cached title / state / labels of the issues and PRs the events name: from the local cache, never from GitHub
 
 def _size(s): return len(json.dumps(s, ensure_ascii=False).encode("utf-8"))

@@ -69,3 +69,17 @@ import journal_view as JV
 v = JV.build(runs, now + 60, None, None, [])
 assert v["pc_off"] == [{"from": int(now - 4 * H), "to": int(now), "label": "PC off"}], v["pc_off"]
 print("test_pc_down console OK")
+
+# 7b) more gaps than the console API takes (a PC that sleeps often): only the newest MAX_PC_OFF are sent, so the push is never refused (HTTP 400)
+import re
+js = (Path(__file__).resolve().parents[2] / "tools/console/console_part.js").read_text(encoding="utf-8")
+cap = int(re.search(r"arr\(o\.pc_off,(\d+)\)", js).group(1))
+assert JV.MAX_PC_OFF == cap, (JV.MAX_PC_OFF, cap)
+many = [(now + 2 * H + i * 1800, now + 2 * H + i * 1800 + 900) for i in range(25)]   # 25 gaps of 15 min, oldest first
+P._save(many, runs)
+end = many[-1][1] + 60
+v = JV.build(runs, end, None, None, [])
+assert len(v["pc_off"]) == cap == 20, len(v["pc_off"])
+assert [(g["from"], g["to"]) for g in v["pc_off"]] == [(int(a), int(b)) for a, b in many[-20:]], "the newest 20 are kept"
+assert all(isinstance(g["from"], int) and g["to"] >= g["from"] and g["label"] == "PC off" for g in v["pc_off"])
+print("test_pc_down cap OK")
