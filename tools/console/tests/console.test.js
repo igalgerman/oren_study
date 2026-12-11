@@ -79,6 +79,11 @@ function fakeD1() {
   await apiAnswer('new', 'כן', 'phone');
   await p.locator('.q[data-k=new] .bt button.o').first().click(); await p.waitForSelector('.q[data-k=new] .err');
   ok('a lost race shows "כבר נענה (via, time)"', /^כבר נענה \(phone, .+\)$/.test(await p.locator('.q[data-k=new] .err').innerText()), await p.locator('.q[data-k=new] .err').innerText());
+  // #3589 a card that was replaced/removed on the server: the tap never leaves a dead card with 'לא נשמר'; the list reloads and the card is gone
+  await push('ghost', {}); await p.reload(); await p.waitForSelector('.q[data-k=ghost]');
+  D1.db.prepare("DELETE FROM questions WHERE key='ghost'").run();
+  await p.locator('.q[data-k=ghost] .bt button.o').first().click(); await p.waitForFunction(() => !document.querySelector('.q[data-k=ghost]'), null, { timeout: 5000 }).catch(() => {});
+  ok('#3589 a tap on a card that no longer exists drops the dead card (no "לא נשמר")', (await p.locator('.q[data-k=ghost]').count()) === 0);
   // a real tap answers through the API
   await p.locator('.q[data-k=old] .bt button.o').first().click();
   await p.waitForFunction(() => !document.querySelector('.q[data-k=old]'));
