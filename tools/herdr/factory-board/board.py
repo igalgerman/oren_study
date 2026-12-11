@@ -132,7 +132,7 @@ def _window_n(window):
     return int(m[1]) if m else None
 
 def _questions(insp, by=None):
-    """The first 5 open questions: Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
+    """Every open question (#3277: no cap): Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
     merge (a merge-OK question). #1233 owner round: title + merge give a Hebrew-only question one line of what it asks."""
     qs = (insp or {}).get("qs")
     if not isinstance(qs, list): return None
@@ -141,7 +141,7 @@ def _questions(insp, by=None):
     out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
             "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK)}
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
-    return out[:5]
+    return out
 
 def _alarms(runs, now):
     """#1413: active usage alarms {name, since (time last sent), age_min}."""
