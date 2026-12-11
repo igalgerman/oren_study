@@ -957,8 +957,7 @@ class Panel2786(unittest.TestCase):
         s = lambda ago, bk, pct=None: json.dumps({"at": NOW - ago, "pct": pct, "buckets": bk})
         d = mk({"usage.json": {"at": NOW, "week_pct": 3, "buckets": week}})
         (d / "usage_hist.jsonl").write_text("\n".join([s(9000, [{"kind": "five_hour", "pct": 1}], 1), s(7200, week), s(60, week)]), encoding="utf-8")
-        note = B.build(d, NOW)["five_h_note"]
-        self.assertIn("no 5-hour figure", note); self.assertIn(B._il().fmt(NOW - 7200), note)
+        self.assertIsNone(B.build(d, NOW)["five_h_note"])   # #3547: a reading without a 5-hour figure is normal, no note
         self.assertIsNone(B.build(mk({"usage.json": {"at": NOW, "five_h_pct": 7}}), NOW)["five_h_note"])
         self.assertIn("no usage file", B.build(mk({}), NOW)["five_h_note"])
         stale = mk({"usage.json": {"at": NOW - 5000, "five_h_pct": 7}})
@@ -1172,6 +1171,28 @@ class Snapshot3397(unittest.TestCase):
         self.assertTrue(any("אצווה" in r["why"] for r in w["parts"]["parked"]["reasons"]), "the not-ready member is parked as part of a batch")
         self.assertEqual(w["parts"]["can_start"]["n"], b["counts"]["can_start"], "a ready batch member is still can start: ONE number in one snapshot")
         self.assertIn(5, [x["n"] for x in w["parts"]["can_start"]["items"]])
+
+    def test_3546_express_worker_with_a_live_lock_shows_as_running(self):
+        """#3546: an express / hand-started worker (labels manual + in-progress) holds a lock but the lane line does not count it: the board still shows it running within the minute."""
+        d = self.fixture(extra=[self.issue(10, ["in-progress", "manual", "express"])])
+        self.lane_line(d)
+        (d / "issue-10.lock").write_text("111\n", encoding="utf-8"); (d / "issue-11.lock").write_text("222\n", encoding="utf-8")   # 222 = dead pid
+        b = B.build(d, NOW, lambda pid: int(pid) == 111)
+        self.assertEqual(b["lanes"]["issues"], [10]); self.assertEqual(b["counts"]["working"], 1)
+        self.assertEqual([r["n"] for r in b["running"]], [10])
+        self.assertEqual({x["key"]: x for x in b["tiles"]}["workers"]["value"], "1 מתוך 1")
+
+    def test_3546_no_number_older_than_15_min_is_shown_as_current(self):
+        """#3546: a source older than 15 min makes its tile unknown ('unknown since HH:MM'), never the old value; usage counts by when the panel READ it, not by the file time."""
+        d = self.fixture(); self.lane_line(d)
+        (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 7200, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")   # the file is fresh, its numbers are 2 h old
+        (d / "inspector_mod.json").write_text(json.dumps({"at": NOW - 1000, "owner_q": 2, "qs": []}), encoding="utf-8")                                    # 16.7 min old
+        by = {x["key"]: x for x in B.build(d, NOW)["tiles"]}
+        for k in ("week", "needs_you"):
+            self.assertTrue(by[k]["unknown"], k); self.assertIsNone(by[k]["value"], k); self.assertIn("לא ידוע מאז", by[k]["why"]); self.assertIsNotNone(by[k]["at"], k)
+        self.assertFalse({x["key"]: x for x in B.build(self.fixture(), NOW)["tiles"]}["week"]["unknown"])
+        (d / "usage.json").write_text(json.dumps({"at": NOW, "read_at": NOW - 600, "buckets": [{"kind": "seven_day", "pct": 41}]}), encoding="utf-8")
+        self.assertFalse({x["key"]: x for x in B.build(d, NOW)["tiles"]}["week"]["unknown"])      # read 10 min ago = still current
 
     def test_six_tiles_value_why_and_source_time(self):
         d = self.fixture(); self.lane_line(d)

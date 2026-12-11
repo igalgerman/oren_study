@@ -277,17 +277,12 @@ def _finished(runs, now):
     return {n for n in out if isinstance(n, int) and n > 0}
 
 def _five_h_note(runs, u, now):
-    """#2786: why there is no 5-hour figure and since when, in words; None when there is one."""
-    if u is not None and isinstance(u.get("five_h"), (int, float)): return None
+    """#2786: why the usage reading is missing, in words; None when there is a reading. #3547: a reading with no 5-hour figure is normal (the plan has no 5-hour limit): no note."""
+    if u is not None: return None
     when = lambda t: _il().fmt(t)
     if u is None:
         try: return f"The usage file was last written {when((Path(runs) / 'usage.json').stat().st_mtime)}: check that the usage panel is open."
         except OSError: return "There is no usage file yet: the usage panel has not written one."
-    since = None
-    for s in reversed(_jsonl(Path(runs) / "usage_hist.jsonl")):
-        if s.get("pct") is not None or any(isinstance(b, dict) and b.get("kind") == "five_hour" for b in s.get("buckets") or []): break
-        if isinstance(s.get("at"), (int, float)): since = s["at"]
-    return "Claude's usage reading carries no 5-hour figure" + (f", since {when(since)} or earlier." if since is not None else "; since when is not known.")
 
 PANEL_DIR = "panel"   # #3398: the view watches this small folder; it holds only the mirror of board.json
 
@@ -952,7 +947,14 @@ def _tiles(runs, now, c):
         pr = (c["plan"] or {}).get("projected")
         why = "הקצב לא ידוע" if pr is None else f"בקצב (צפי {pr}% באיפוס)" if pr <= 100 else f"מעל הקצב (צפי {pr}% באיפוס)"
         out.append(_known("week", round(u["week"]), why, c["at_usage"]))
-    return out
+    return [_fresh_or_unknown(t, now) for t in out]
+
+TILE_FRESH_S = 900       # #3546: while the factory is on, no tile number is older than 15 min: an older source says "unknown since <time>", never the old value as current
+TILE_SOURCE_HE = {"needs_you": "קובץ המפקח", "workers": "שורת הנתיבים", "can_start": "שורת הנתיבים", "done_today": "קריאת GitHub", "health": "מקורות הבריאות", "week": "קריאת השימוש"}
+
+def _fresh_or_unknown(t, now):
+    if t["unknown"] or t.get("at") is None or now - t["at"] <= TILE_FRESH_S: return t
+    return _unknown(t["key"], TILE_SOURCE_HE.get(t["key"], t["key"]), t["at"])
 
 def build(runs, now=None, alive=None, windows=None, prev_health=None):
     now = time.time() if now is None else now
@@ -986,7 +988,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
     if merged is not None:
         age, waiting = merged["last_age_s"], sum(p["why"] in RUNNER_CAN_MERGE for p in prs or [])
         moving = "red" if waiting and (age is None or age > MOVING_RED_S) else "ok"
-    u = None
+    u, ra = None, None
     if usage is not None:
         bk = {b.get("kind"): b for b in usage.get("buckets") or [] if isinstance(b, dict)}   # #706 shape (buckets) or the old flat fields
         five, week = bk.get("five_hour") or {}, bk.get("seven_day") or {}
@@ -1002,7 +1004,10 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
     done = _finished(runs, now)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
     ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
-    if ll_mode == "ok": lanes = {"issues": sorted(n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool))}
+    if ll_mode == "ok":
+        # #3546: the lane line does not count hand-started / express runs (`manual` + in-progress), but they hold a live lock: they still show as running (a finished run is dropped by `done`)
+        held = {n for n in _locked(runs, alive) | _windowed(windows) if n not in done}
+        lanes = {"issues": sorted({n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool)} | held)}
     gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
@@ -1029,7 +1034,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
     tiles = _tiles(runs, now, {"part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
-                               "health": health, "health_at": int(now), "usage": u, "at_usage": _last_at(runs, "usage.json")})
+                               "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py): separate rows, not lanes; ONE warning when the week projection goes over the line
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
     owner_workers = None if ow is None else {"rows": [{**r, "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
