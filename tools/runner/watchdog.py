@@ -57,23 +57,35 @@ import runner as R   # config, gh(), select(), hc paths
 import restread as RR    # #2271: open issue/PR list reads by one REST call (GraphQL refused or not)
 
 PR_SNAP_FIELDS = "number,title,labels,state,isDraft,mergeable,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,commits,comments,files"
-_pr_snap_box = {}      # repo key ("" = the current repo) -> the open PRs read once in this loop
-_pr_snap_lock = threading.Lock()
+_pr_snap_box = {}      # repo key ("" = the current repo) -> {"ev": Event, "prs": list or None}: the open PRs read once in this loop
+_pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a network read (an abandoned read must not block the next loop)
+SNAP_WAIT_S = 30
 
 def _pr_snap_reset():
-    """#3153: a new loop starts: the next PR read is live again."""
-    with _pr_snap_lock: _pr_snap_box.clear()
+    """#3153: a new loop starts: the next PR read is live again. Never waits for a read still running (it fills the old dict, nobody reads that)."""
+    global _pr_snap_box
+    with _pr_snap_lock: _pr_snap_box = {}
 
 def _pr_snap(key, gh, repo=""):
-    """#3153: the open PRs of one repo with every field any watchdog reader asks for, read ONCE per loop (sos_tick, orch_idle_tick, review_gap_tick, sweep, green_waiting shared one re-read each before). Outside a tick: a live read. Unreadable = None, never cached."""
+    """#3153: the open PRs of one repo with every field any watchdog reader asks for, read ONCE per loop. Outside a tick: a live read. Unreadable = None, never cached.
+    The read runs outside the lock; a second reader of the same key waits for it at most SNAP_WAIT_S, then reads on its own."""
     import pr_list
     if not _in_tick["on"]: return pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
     with _pr_snap_lock:
-        if key not in _pr_snap_box:
-            prs = pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
-            if prs is None: return None
-            _pr_snap_box[key] = prs
-        return _pr_snap_box[key]
+        box = _pr_snap_box
+        e = box.get(key)
+        mine = e is None
+        if mine: e = box[key] = {"ev": threading.Event(), "prs": None}
+    if not mine:
+        if e["ev"].wait(SNAP_WAIT_S) and e["prs"] is not None: return e["prs"]
+        return pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+    try: e["prs"] = pr_list.read(gh, PR_SNAP_FIELDS, repo=repo)
+    finally:
+        if e["prs"] is None:
+            with _pr_snap_lock:
+                if box.get(key) is e: del box[key]        # a failed read is never cached
+        e["ev"].set()
+    return e["prs"]
 
 def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.

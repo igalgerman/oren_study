@@ -45,6 +45,29 @@ with W._between_steps():
     prs = W._pr_snap("", lambda *a: (_ for _ in ()).throw(AssertionError("second read")))
 assert prs and prs[0]["number"] == 1 and len(calls) == 1, (prs, calls)
 
+# an abandoned slow snapshot read never blocks the next loop's reset or first read
+W._pr_snap_reset(); gate2 = threading.Event(); n = []
+def slow_gh(*a): n.append(1); gate2.wait(3); return 0, json.dumps([{"number": 1}])
+W._gh_read = slow_gh
+W.step("slow_snap", lambda: W._pl_read("number"), limit=0.2)   # abandoned: its thread still holds the read
+t0 = time.time(); W._pr_snap_reset()
+W._gh_read = fake_gh
+with W._between_steps(): W._pl_read("number")
+assert time.time() - t0 < 1, time.time() - t0
+gate2.set()
+
+# measurement: the three readers cost 3 live reads before, 1 now (the timed fake takes 0.2 s per read)
+def timed(*a): time.sleep(0.2); calls.append(a); return 0, json.dumps([{"number": 1}])
+W._gh_read = timed
+calls.clear(); t0 = time.time()
+for f in ("number,isDraft", "number,title", "number,labels"): W._pl_read(f)
+before = (len(calls), round(time.time() - t0, 1))
+W._pr_snap_reset(); calls.clear(); t0 = time.time()
+with W._between_steps():
+    for f in ("number,isDraft", "number,title", "number,labels"): W._pl_read(f)
+after = (len(calls), round(time.time() - t0, 1))
+print("measure before (calls, s):", before, "after:", after); assert before[0] == 3 and after[0] == 1
+
 # an abandoned step records its limit as its duration
 W._times.pop("slow_y", None); gate = threading.Event()
 W.step("slow_y", lambda: gate.wait(5), limit=0.2)
