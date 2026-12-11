@@ -530,4 +530,21 @@ t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay r
   assert.equal(visual('hello world'), 'hello world'); assert.equal(visual(''), ''); assert.equal(visual(null), '')
   assert.equal(visual('שָׁלוֹם'), 'םוֹלשָׁ')   // a vowel mark stays with its letter
 })
+// #3561: very long writer text (why_no_more, titles) went through visual() on every render, quadratic in its length, and ran the panel out of render time ('interrupted')
+await (async () => {
+  const long = Array.from({ length: 20000 }, (_, i) => ['שלום', '/', 'abc', ',', '12', '->', 'עולם'][i % 7]).join(' ')
+  const t0 = Date.now(); const out = visual(long); const ms = Date.now() - t0
+  assert.ok(out.length <= 400 && ms < 200, 'long text is cut and fast: ' + ms + ' ms')
+  const t1 = Date.now(); visual(long.slice(0, 2000)); visual(long.slice(0, 200000)); assert.ok(Date.now() - t1 < 200, 'time does not grow with the input length')
+  const board = fresh(); board.why_no_more = long
+  for (const k of Object.keys(board)) if (Array.isArray(board[k])) for (const r of board[k]) if (r && typeof r === 'object') for (const f of ['title', 'name', 'why', 'hover']) if (typeof r[f] === 'string') r[f] = long
+  const { v } = await mount({ board: JSON.stringify(board) })
+  const t2 = Date.now(); const drawn = texts(v.render()); const rms = Date.now() - t2
+  assert.ok(rms < 1000, 'render within budget: ' + rms + ' ms'); assert.ok(drawn.length > 0 && drawn.every(x => x.length <= 400), 'every drawn text is cut')
+  const s = drawn.map(visual).join(' | '); for (const w of ['בריאות', 'דורש אותך', 'עובדים']) assert.ok(s.includes(w), 'other blocks still drawn: ' + w)
+  // #3561 review: the resolve pass reads the already resolved kind on the left, so neutral words between Latin words keep their order
+  assert.equal(visual('a / - b'), 'a / - b')
+  assert.equal(visual('נתיב v1 - - v2 פועל'), 'לעופ v1 - - v2 ביתנ')
+  n++; console.log('ok 3561 very long text: visual() is cut and linear; render still draws every block')
+})()
 console.log(`${n} board tests passed`)
