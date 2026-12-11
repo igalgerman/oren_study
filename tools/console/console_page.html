@@ -232,9 +232,10 @@ function modeSwitch(app){const s=document.createElement('div');s.className='seg'
 function drawOne(app,all){
  const i=all.findIndex(q=>dkey(q)===oneKey);
  pos=i>=0?i:Math.min(pos,all.length);oneKey=pos<all.length?dkey(all[pos]):'';
- if(pos>=all.length){
-  app.insertAdjacentHTML('beforeend','<p class="none" id="alldone">✓ סיימת את כל הכרטיסים</p><p class="sm" id="left">נשארו '+all.length+' שדילגת עליהם</p><div class="bt"><button class="o main" type="button" id="again">מההתחלה</button></div>');
-  app.querySelector('#again').onclick=()=>{pos=0;oneKey=dkey(all[0]);draw();};return;}
+ if(!all.length){app.insertAdjacentHTML('beforeend','<p class="none" id="empty">אין מה לעשות ✓</p>');return;}      /* #3406 an empty list (also an empty project filter) is the normal empty state, never 'done with 0 left' */
+ if(pos>=all.length){      /* the end of the list with open cards left (skipped): NOT 'all done' */
+  app.insertAdjacentHTML('beforeend','<p class="none" id="endlist">הגעת לסוף הרשימה</p><p class="sm" id="left">נשארו '+all.length+' שדילגת עליהם</p><div class="bt"><button class="o main" type="button" id="again">מההתחלה</button></div>');
+  app.querySelector('#again').onclick=()=>{pos=0;oneKey=all.length?dkey(all[0]):'';draw();};return;}
  app.insertAdjacentHTML('beforeend','<div class="dash" aria-hidden="true">'+all.map((x,j)=>'<i'+(j===pos?' class="on"':'')+'></i>').join('')+'</div><p class="sm" id="pos">'+(pos+1)+' מתוך '+all.length+'</p>');
  const el=openCard(all[pos],true);app.appendChild(el);restoreDraft(el,el.dataset.d);
  const nav=document.createElement('div');nav.className='nav';nav.innerHTML='<button class="o" type="button" data-prev'+(pos?'':' disabled')+'>הקודם</button><span class="sp"></span><button class="o" type="button" data-skip>דלג</button>';app.appendChild(nav);
@@ -249,6 +250,7 @@ function drawOpen(app,v){
  if(todoErr)app.insertAdjacentHTML('beforeend','<p class="err" id="terr">לא הצלחתי לקרוא את הצעדים שלך</p>');
  if(!v.count){app.insertAdjacentHTML('beforeend',mode==='one'?'<p class="none" id="alldone">✓ סיימת: אין מה לעשות</p>':'<p class="none">אין מה לעשות ✓</p>');doneBtn();return;}
  if(v.projects.length>1){const s=document.createElement('select');s.id='pf';s.setAttribute('aria-label','סינון לפי פרויקט');s.innerHTML='<option value="">כל הפרויקטים</option>'+v.projects.map(p=>'<option value="'+esc(p)+'"'+(p===projFilter?' selected':'')+'>'+esc(p)+'</option>').join('');s.onchange=()=>{projFilter=s.value;showAll=false;oneKey='';pos=0;draw();};app.appendChild(s);}
+ if(projFilter&&!v.projects.includes(projFilter))projFilter='';/* a filter whose project has no open card any more is dropped */
  const all=openList(v);/* 'לא עכשיו' cards go last, they are still counted and listed */
  if(mode==='one'){drawOne(app,all);doneBtn();return;}
  const list=showAll?all:all.slice(0,FIRST);

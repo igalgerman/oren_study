@@ -427,11 +427,24 @@ function fakeD1() {
     ok('#3406 an answered card moves on to the next open one (w2, now 1 מתוך 4), the "התקבל" line is shown', await cur() === 'w2' && await pos() === '1 מתוך 4' && /✓ התקבל: לא/.test(await p.locator('.rc[data-k=w1]').innerText()));
     // skipped cards stay open; the end is the "all done" screen
     for (let i = 0; i < 4; i++) await p.locator('[data-skip]').click();
-    ok('#3406 skipping a card answers nothing: past the last one comes the "all done" screen with what was skipped', await p.locator('#alldone').count() === 1 && (await p.locator('.q').count()) === 0 && /נשארו 4 שדילגת עליהם/.test(await p.locator('#left').innerText()) && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('w2','w3','w4','w5') AND answered_at IS NOT NULL").get().n === 0);
+    ok('#3406 skipping a card answers nothing: past the last one comes the "all done" screen with what was skipped', await p.locator('#alldone').count() === 0 && await p.locator('#endlist').count() === 1 && (await p.locator('.q').count()) === 0 && /נשארו 4 שדילגת עליהם/.test(await p.locator('#left').innerText()) && D1.db.prepare("SELECT COUNT(*) n FROM questions WHERE key IN ('w2','w3','w4','w5') AND answered_at IS NOT NULL").get().n === 0);
     await p.locator('#again').click(); ok('#3406 "מההתחלה" starts again at the first open card', await cur() === 'w2' && await pos() === '1 מתוך 4');
     for (const k of ['w2', 'w3', 'w4', 'w5']) { await p.locator('.q[data-k=' + k + '] .bt button.o').first().click(); await p.waitForFunction(k => !document.querySelector('.q[data-k=' + k + ']'), k); }
     ok('#3406 the last card answered: the "all done" screen, nothing left to do', await p.locator('#alldone').count() === 1 && /סיימת/.test(await p.locator('#alldone').innerText()) && (await p.locator('.q').count()) === 0 && (await p.title()) === 'מחכה לך');
     await snap('mode-done');
+    // #3406 review: (1) an empty project filter, (2) restart with an empty list does not throw, (3) pending cards are not "all done"
+    { await p.evaluate(() => localStorage.removeItem('conSnooze')); D1.db.exec("UPDATE questions SET answer=NULL,answered_at=NULL,via=NULL WHERE key='w2'"); await p.reload(); await p.waitForSelector('.q');
+      const errs = []; p.on('pageerror', e => errs.push(String(e)));
+      await p.evaluate(() => { projFilter = 'no-such-project'; mode = 'one'; oneKey = ''; pos = 0; draw(); });
+      ok('#3406 an empty project filter shows the normal empty state, not "done with 0 left"', await p.locator('#alldone').count() === 0 && await p.locator('#left').count() === 0 && await p.locator('.q').count() === 1);
+      await p.evaluate(() => { projFilter = ''; oneKey = ''; pos = 0; draw(); });
+      await p.locator('[data-skip]').click();
+      ok('#3406 pending (skipped) cards are not "all done": the end of the list, with restart', await p.locator('#alldone').count() === 0 && await p.locator('#endlist').count() === 1);
+      await p.locator('#again').click();
+      ok('#3406 restart works with cards pending: the first card again', await p.locator('.q').count() === 1 && await p.locator('#pos').innerText() === '1 מתוך 1');
+      await p.evaluate(() => { rows = []; oneKey = ''; pos = 0; draw(); });
+      ok('#3406 draw with an empty list throws nothing', errs.length === 0, errs.join(';'));
+      D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); }
     await p.evaluate(() => localStorage.removeItem('conMode')); }
   // empty state
   D1.db.exec("UPDATE questions SET answer='x',answered_at=1,via='t' WHERE answered_at IS NULL"); await p.reload(); await p.waitForSelector('.none');
