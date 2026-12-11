@@ -50,3 +50,10 @@ The inbox adds the label `owner-reported` to a bug the owner reported himself. I
 
 ## Inbox for the dot's add_task (#2354)
 `needs-triage` IS the Inbox for an issue made by the dot's `ADD TASK` (`tools/file.py issue --label needs-triage`): the inbox role gives it a P-level, an Acceptance list and a lane, then swaps it for `ready-for-agent`. No separate inbox entry exists. Each request id -> issue number -> label state is kept in the private `intake_trace.json` (`tools/runner/intake_trace.py`), the sender gets a `Receipt: request <id> -> #<n> (needs-triage)` line, and an issue from a request with neither `needs-triage` nor `ready-for-agent` for 30 min gets ONE alarm (inspector + dot).
+
+## Evidence rule for new factory issues (#3337, epic #3309)
+A new factory (infra) issue names the evidence it fixes: an incident issue, an alarm, or a number from the SCOREBOARD line (#3334).
+With none, the inbox labels it `later` and says why in one line ("no evidence named: add an incident, alarm or SCOREBOARD number").
+Exempt, never held: P0, main-red, security, kid privacy, `owner-order` issues.
+The nightly SCOREBOARD line shows the factory share of new issues after a week; baseline before this rule (plan `docs/plans/epic-3309-topic-3.md`, F1): about 46 % factory, 21 % game.
+Out of scope: closing existing issues (topic 11).
