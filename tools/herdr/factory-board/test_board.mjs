@@ -1,5 +1,5 @@
 // node test_board.mjs : synthetic fixtures, no network (#1119)
-import { layout, STALE_S, visual, visualStats, ageHe } from './board.js'
+import { layout, STALE_S, visual, ageHe } from './board.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -546,23 +546,5 @@ await (async () => {
   assert.equal(visual('a / - b'), 'a / - b')
   assert.equal(visual('נתיב v1 - - v2 פועל'), 'לעופ v1 - - v2 ביתנ')
   n++; console.log('ok 3561 very long text: visual() is cut and linear; render still draws every block')
-})()
-// #3588: the panel still ended 'interrupted' (host time budget) after #3561: render draws every text through visual() again on every pass. Fix: visual() is cached per text, so a repeat render does no word work.
-await (async () => {
-  const words = ['שלום', '/', 'abc', ',', '12', '->', 'עולם', 'כ-$19', 'בדיקה.', 'GitHub']
-  const card = (i) => Array.from({ length: 60 }, (_, j) => words[(i + j) % words.length]).join(' ')
-  const a = card(1), c0 = visualStats.computed
-  const first = visual(a); assert.equal(visualStats.computed, c0 + 1, 'first call computes'); assert.equal(visual(a), first); assert.equal(visualStats.computed, c0 + 1, 'same text again: from the cache, no word work')
-  assert.equal(visual('a / - b'), 'a / - b'); assert.equal(visual(null), ''); assert.equal(visual(undefined), '')
-  for (let i = 0; i < 5000; i++) visual(card(i))   // the cache is bounded: it never grows without limit and stays correct after a reset
-  assert.ok(visualStats.size <= 2000, 'cache is bounded: ' + visualStats.size); assert.equal(visual(a), first, 'same answer after the cache was reset')
-  // the real long cards: the mounted panel renders twice; the second render computes nothing new and both fit well inside the budget
-  const board = fresh(); let i = 0
-  for (const k of Object.keys(board)) if (Array.isArray(board[k])) for (const r of board[k]) if (r && typeof r === 'object') for (const f of ['title', 'name', 'why', 'hover']) if (typeof r[f] === 'string') r[f] = card(i++)
-  const { v } = await mount({ board: JSON.stringify(board) })
-  const t0 = performance.now(); v.render(); const r1 = performance.now() - t0
-  const c1 = visualStats.computed, t1 = performance.now(); v.render(); const r2 = performance.now() - t1
-  assert.equal(visualStats.computed, c1, 'second render: no visual() work at all'); assert.ok(r1 < 300 && r2 < 300, `render within budget: ${r1.toFixed(1)} / ${r2.toFixed(1)} ms`)
-  n++; console.log(`ok 3588 visual() cached per text: repeat render does no word work (${r1.toFixed(1)} ms first, ${r2.toFixed(1)} ms second)`)
 })()
 console.log(`${n} board tests passed`)

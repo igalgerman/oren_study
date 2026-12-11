@@ -16,31 +16,16 @@ const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 // #3561: the view draws every text through visual() on each render; a long free text (a writer's why_no_more, a hover) must not use up the render time.
 // So visual() cuts its input at MAX_VISUAL characters (an ellipsis marks the cut) and is linear in its length.
 const MAX_VISUAL = 400
-// #3588: after #3561 the panel still ended 'interrupted' (host time budget): render drew every text through visual() again on every pass (tip() for each card).
-// So the result is cached per text (bounded: reset when it is full), and the per-word patterns are built once. visualStats is only read by the tests.
-const CACHE_MAX = 2000, HEB = /[\u0590-\u05FF]/, LAT = /[A-Za-z0-9]/, WS = /\s+/, COMMA_AFTER = /^(.*[A-Za-z0-9%])([,.:;!?]+)$/
-const vcache = new Map()
-export const visualStats = { computed: 0, get size() { return vcache.size } }
 export function visual(text) {
-  const key = text == null ? '' : typeof text === 'string' ? text : String(text)
-  const hit = vcache.get(key)
-  if (hit !== undefined) return hit
-  if (vcache.size >= CACHE_MAX) vcache.clear()
-  const out = visualCompute(key)
-  vcache.set(key, out)
-  return out
-}
-function visualCompute(text) {
-  visualStats.computed++
-  let t = text
+  let t = String(text == null ? '' : text)
   if (t.length > MAX_VISUAL) t = t.slice(0, MAX_VISUAL - 1) + '…'
   const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
-  const hebrew = HEB.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
-  for (const w of t.split(WS).filter(Boolean)) {
-    if (!HEB.test(w)) {
-      const m = hebrew && COMMA_AFTER.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
+  const hebrew = /[\u0590-\u05FF]/.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
+  for (const w of t.split(/\s+/).filter(Boolean)) {
+    if (!/[\u0590-\u05FF]/.test(w)) {
+      const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
       if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue }
-      items.push({ t: w, k: LAT.test(w) ? 'L' : 'N', glue: false }); continue }
+      items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
     let at = 0, first = true
     const put = (t, k) => { if (t) { items.push({ t, k, glue: !first }); first = false } }
     for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
