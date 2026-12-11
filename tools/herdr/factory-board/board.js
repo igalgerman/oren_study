@@ -50,11 +50,12 @@ const day = d => `${+d.slice(8, 10)}.${+d.slice(5, 7)}`
 const FOLDS = [['topics', 'נושאים'], ['credit', 'קרדיט API']]
 const DEFAULT_OPEN = { topics: true }
 const LANE_HE = { on: 'פועל', off: 'כבוי', 'not built': 'לא נבנה', 'credit used up': 'הקרדיט נגמר', 'key problem': 'בעיית מפתח' }, PACE_HE = { behind: 'בפיגור', ahead: 'מקדים', 'on pace': 'בקצב' }
+const LANE_WHY_HE = { 'not built': 'נתיב הבדיקות (#1460) עוד לא ברץ', off: 'כבוי בהגדרות, או שהטעינה האוטומטית לא אושרה ככבויה', 'key problem': 'קובץ המפתח חסר, פג, בוטל או לא תקין', 'credit used up': 'הבדיקות רצות על התוכנית עד המענק הבא' }
+const REVIEW_HE = { ok: 'תקינה', unread: 'לא נקראה' }
 const laneHe = x => LANE_HE[x] || x, paceHe = x => PACE_HE[x] || x
-const pl = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`   // credit fold only (its lines are still English, #3313)
-const paceLines = p => [{ kind: 'line', text: `API credit: $${Math.round(p.left)} left. Spent $${p.per_day.toFixed(2)} in 24 h, needs $${p.need_per_day.toFixed(2)} a day: ${p.status}.`, tone: p.status === 'behind' ? 'need' : 'plain' },
+const paceLines = p => [{ kind: 'line', text: `קרדיט API: נשארו $${Math.round(p.left)}. הוצאו $${p.per_day.toFixed(2)} ב-24 שעות, צריך $${p.need_per_day.toFixed(2)} ליום: ${paceHe(p.status)}`, tone: p.status === 'behind' ? 'need' : 'plain' },
   { kind: 'line', text: isN(p.runs_out_days) ? `בקצב הזה הקרדיט נגמר בעוד כ-${p.runs_out_days.toFixed(1)} ימים, לפני ${day(p.ends)}, הערכה` : `בקצב הזה יישארו כ-$${Math.round(p.unused)} לא מנוצלים בסיום ב-${day(p.ends)}, הערכה`, tone: 'plain' },
-  ...(p.console_note ? [{ kind: 'line', text: `Based on the Console numbers noted on ${day(p.console_note)}, minus our own spend log since.`, tone: 'mute' }] : [])]
+  ...(p.console_note ? [{ kind: 'line', text: `לפי המספרים מהקונסולה מ-${day(p.console_note)}, פחות יומן ההוצאות שלנו מאז`, tone: 'mute' }] : [])]
 
 // ---- ages: every block says how old its number is (#3398, #3404)
 const TARGET_S = { lanes: 60, usage: 60, github: 180, ci: 180 }
@@ -68,8 +69,7 @@ function freshness(b, now) {   // -> 'טרי' | 'הנתון הישן ביותר:
   return age.some(([k, a]) => a > TARGET_S[k]) ? `הנתון הישן ביותר: ${ageHe(Math.max(...age.map(x => x[1])))}` : 'טרי'
 }
 
-// ---- icons: the NAMES of the console home (tools/console/console_page.html symbols); main.js draws each name
-const ICON_NAMES = ['bell', 'work', 'play', 'check', 'heart', 'warn', 'meter', 'q']
+// ---- icons: the NAMES of the console home (tools/console/console_page.html symbols) are used below; main.js draws each name
 
 // 1. the six tiles, from the ONE snapshot (board.py `tiles`: value + why + source time). Hover = the why + the age of the number.
 const TILE_DEF = [['needs_you', 'needs', 'דורש אותך', 'bell'], ['workers', 'workers', 'עובדים', 'work'], ['can_start', 'start', 'אפשר להתחיל', 'play'],
@@ -79,7 +79,7 @@ function tilesOf(b, now) {
   const cn = b.counts || {}
   return TILE_DEF.map(([src, key, label, icon]) => {
     const t = by.get(src), known = t && !t.unknown && t.value != null
-    const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: key }
+    const o = { key, label, icon, value: 'אין נתון', tone: 'unknown', sub: '', hover: hov(now, t && t.at, t ? t.why : `${label}: אין נתון בתמונת המצב`), opens: ['needs', 'workers', 'start', 'health'].includes(key) ? key : null }   // a click opens a list only where there is a list; done and week have just their hover
     if (!known) return { ...o, icon: 'q' }
     const v = t.value
     if (key === 'needs') return { ...o, value: String(v), tone: v > 0 ? 'need' : 'plain', sub: v > 0 ? 'ממתינות' : 'שום דבר' }
@@ -102,7 +102,7 @@ function stripOf(b, now) {
     const none = p.unknown === 1 || !isN(p.running)
     const kind = none ? 'none' : p.running > 0 ? 'busy' : isN(p.can_start) && p.can_start > 0 && isN(p.allowed) && p.allowed > 0 ? 'zero' : 'idle'
     const what = { none: 'אין נתונים', busy: plh(p.running, 'עובד אחד', 'עובדים'), zero: `אף עובד, ו-${p.can_start} משימות מוכנות`, idle: 'אין עובדים ואין מה להתחיל' }[kind]
-    return { kind, hover: `${p.at_local}: ${what}.` }
+    return { kind, hover: hov(now, p.at, `${p.at_local}: ${what}`) }
   })
   const n = k => points.filter(p => p.kind === k).length
   return { title, points, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
@@ -119,7 +119,7 @@ function needsOf(b, now) {
     const first = String(x.text || '').split(/\n/).find(l => l.trim() && !/[0-9a-f]{12,}/i.test(l)) || ''
     const text = merge ? `אישור מיזוג ל-${nn ? nameOf(nn, x.title) : cut(x.title, 40) || 'משימה'}` : cut(first.replace(/https?:\/\/\S+/g, ''), 60) || (nn ? `שאלה על #${nn}` : 'שאלה מחכה')
     const why = merge ? 'ה-PR מוכן וממתין לאישור המיזוג שלך' : 'החלטה שרק אתה יכול לקבל'
-    const h = hov(now, x.since || at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
+    const h = hov(now, at, merge ? 'אישור מיזוג' : 'שאלה', waitText(now, x.since), why)
     return { icon: merge ? 'play' : 'bell', text, pill: pill(merge ? 'אשר' : 'ענה', 'need', h), url: link(x.url), hover: h }
   })
   const first = qs && qs[0] ? link(qs[0].url) : null
@@ -134,7 +134,8 @@ function workingOf(b, now) {
   const cn = b.counts || {}, done = new Set(Array.isArray(b.done) ? b.done : [])
   const at = b.input_at && b.input_at.lanes
   const known = isN(cn.working) && isN(cn.allowed)
-  const title = known ? `עובדים עכשיו (${cn.working} מתוך ${cn.allowed})` : 'עובדים עכשיו'
+  const gone = Array.isArray(b.running) ? b.running.filter(r => done.has(r.n)).length : 0   // finished work leaves the rows, so it leaves the count too
+  const title = known ? `עובדים עכשיו (${Math.max(0, cn.working - gone)} מתוך ${cn.allowed})` : 'עובדים עכשיו'
   if (!Array.isArray(b.running)) return { title, rows: [], why: seg('אין נתוני עבודה רצה', 'unknown'), hover: hov(now, at, 'אין נתון על המשימות שרצות') }
   const rows = b.running.filter(r => !done.has(r.n)).map(r => {
     const [w, tone] = RUN_WORD[r.state] || RUN_WORD.running
@@ -165,9 +166,9 @@ function healthOf(b, now) {
   const Hr = Array.isArray(b.health) ? b.health : null
   const at = b.input_at && b.input_at.ci
   const A = b.agent_alarms
-  const alarm = !A || !Array.isArray(A.items) ? { text: 'אין נתוני התראות סוכנים', tone: 'unknown', hover: hov(now, null, 'אין נתון על התראות של סוכנים') }
+  const alarm = !A || !Array.isArray(A.items) ? { text: 'אין נתוני התראות סוכנים', tone: 'unknown', hover: hov(now, b.at, 'אין נתון על התראות של סוכנים') }
     : { text: A.count ? `${plh(A.count, 'התראה אחת', 'התראות')} של סוכנים, לא בשבילך` : 'אין התראות של סוכנים', tone: 'mute',
-      hover: hov(now, null, A.items.slice(0, 5).map(x => `${x.name} מאז ${x.since_local || '?'} (${x.who || 'לא ידוע'})${x.quiet ? ', שקטה' : ''}`).join('; ') || 'התראות הסוכנים הן עניין של הסוכנים') }
+      hover: hov(now, b.at, A.items.slice(0, 5).map(x => `${x.name} מאז ${x.since_local || '?'} (${x.who || 'לא ידוע'})${x.quiet ? ', שקטה' : ''}`).join('; ') || 'התראות הסוכנים הן עניין של הסוכנים') }
   if (!Hr) return { title: 'בריאות', rows: [], alarm, note: unk('אין נתוני בריאות'), hover: hov(now, at, 'אין נתוני בריאות') }
   const rows = HEALTH_SHOWN.map(k => Hr.find(r => r.key === k)).filter(Boolean).map(r => {
     const [w, tone] = H_WORD[r.state] || H_WORD.unknown
@@ -180,47 +181,47 @@ function healthOf(b, now) {
 
 // in place: the list a tile opens (no new screen): its own rows, or its why
 function listOf(key, V, b, now) {
-  const tile = V.tiles.find(x => x.key === key)
   if (key === 'needs') return V.needs.rows
   if (key === 'workers') return V.working.rows
   if (key === 'start') { const p = b.work && b.work.parts && b.work.parts.can_start
-    return p ? p.items.map(x => ({ icon: 'play', text: nameOf(x.n, x.title), pill: x.p ? pill(x.p, 'quiet', hov(now, null, `עדיפות ${x.p}`)) : null, url: issueUrl(b, x.n), hover: hov(now, null, `${nameOf(x.n, x.title, 60)}. ${x.why}`) })) : [] }
+    return p ? p.items.map(x => ({ icon: 'play', text: nameOf(x.n, x.title), pill: x.p ? pill(x.p, 'quiet', hov(now, b.input_at && b.input_at.github, `עדיפות ${x.p}`)) : null, url: issueUrl(b, x.n), hover: hov(now, b.input_at && b.input_at.github, `${nameOf(x.n, x.title, 60)}. ${x.why}`) })) : [] }
   if (key === 'health') return V.health.rows
-  return [{ icon: tile.icon, text: tile.hover, pill: null, url: null, hover: tile.hover }]
+  return []
 }
 
 // folds below: the owner's topic rows (as before, #1362) and the API credit (#1464)
 function foldBodies(b) {
   const none = text => ({ kind: 'none', text })
   const T_ = Array.isArray(b.topics) ? b.topics.filter(x => x && typeof x === 'object' && typeof x.title === 'string') : null
-  const tBody_ = T_ == null ? [{ kind: 'line', text: 'No topic data.', tone: 'unknown' }] : T_.length ? T_.map(x => ({ kind: 'topic', title: x.title, status: String(x.status || 'no status'), tone: x.stale || !x.status ? 'unknown' : x.tone || 'plain', url: link(x.url) })) : [none('No topics in the board config.')]
+  const tBody_ = T_ == null ? [{ kind: 'line', text: 'אין נתוני נושאים.', tone: 'unknown' }] : T_.length ? T_.map(x => ({ kind: 'topic', title: x.title, status: String(x.status || 'אין סטטוס'), tone: x.stale || !x.status ? 'unknown' : x.tone || 'plain', url: link(x.url) })) : [none('אין נושאים בהגדרות הלוח.')]
   const stale_ = T_ ? T_.filter(x => x.stale).length : 0, need_ = T_ ? T_.filter(x => x.needs_owner).length : 0
   const topicsSummary = T_ == null ? [unk('אין נתוני נושאים')] : [seg(plh(T_.length, 'נושא אחד', 'נושאים'), T_.length ? 'plain' : 'dim'), ...(stale_ ? [seg(', ', 'mute'), seg(`${stale_} ישנים`, 'unknown')] : []), ...(need_ ? [seg(', ', 'mute'), seg(need_ === 1 ? 'אחד דורש אותך' : `${need_} דורשים אותך`, 'need')] : [])]
   // API credit (#1464): lane state, estimated spend, estimated left per grant (expiry in Israel time, days left), next grant, unused warning. All numbers are local ESTIMATES.
   const C = b.credit, LANE_TONE = { on: 'done', off: 'quiet', 'not built': 'quiet', 'credit used up': 'need', 'key problem': 'stuck' }
   const cBody = []
   let creditSummary
-  if (!C || typeof C !== 'object' || typeof C.lane !== 'string') { cBody.push({ kind: 'line', text: 'No API credit data.', tone: 'unknown' }); creditSummary = [unk('אין נתוני קרדיט')] }
+  if (!C || typeof C !== 'object' || typeof C.lane !== 'string') { cBody.push({ kind: 'line', text: 'אין נתוני קרדיט API.', tone: 'unknown' }); creditSummary = [unk('אין נתוני קרדיט')] }
   else {
-    cBody.push({ kind: 'line', text: `Review lane: ${C.lane}${C.why ? ` (${C.why})` : ''}`, tone: LANE_TONE[C.lane] || 'plain' })
-    cBody.push({ kind: 'line', text: `${pl(isN(C.reviews) ? C.reviews : 0, 'review')} done, about ${isN(C.spent) ? C.spent.toFixed(2) : '0.00'} USD spent (estimate) since the log began`, tone: 'plain' })
+    const usd = x => `$${x.toFixed(2)}`
+    cBody.push({ kind: 'line', text: `נתיב הבדיקות: ${laneHe(C.lane)}${LANE_WHY_HE[C.lane] ? ` (${LANE_WHY_HE[C.lane]})` : ''}`, tone: LANE_TONE[C.lane] || 'plain' })
+    cBody.push({ kind: 'line', text: `${plh(isN(C.reviews) ? C.reviews : 0, 'בדיקה אחת', 'בדיקות')} הסתיימו, בערך ${usd(isN(C.spent) ? C.spent : 0)} הוצאו (הערכה) מאז תחילת הרישום`, tone: 'plain' })
     if (C.pace) cBody.push(...paceLines(C.pace))
     // #1772: spend as x / y, today, reviews ok / unread, last review, total balance (unknown in words when there is no grant file)
-    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.cap) ? `Credit spent ${(isN(C.spent_of_cap) ? C.spent_of_cap : 0).toFixed(2)} / ${C.cap.toFixed(0)} USD` : `Credit spent ${(isN(C.spent) ? C.spent : 0).toFixed(2)} USD (cap unknown)`, tone: isN(C.cap) ? 'plain' : 'unknown' })
+    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.cap) ? `הוצאו ${usd(isN(C.spent_of_cap) ? C.spent_of_cap : 0)} מתוך $${C.cap.toFixed(0)}` : `הוצאו ${usd(isN(C.spent) ? C.spent : 0)} (התקרה לא ידועה)`, tone: isN(C.cap) ? 'plain' : 'unknown' })
     const tok = isN(C.today_ok) ? C.today_ok : 0, tun = isN(C.today_unread) ? C.today_unread : 0
-    cBody.push({ kind: 'line', text: `Today ${(isN(C.today_usd) ? C.today_usd : 0).toFixed(2)} USD, ${pl(tok + tun, 'review')} (${tok} ok, ${tun} unread)`, tone: 'plain' })
-    cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `Last review: ${C.last.status} at ${C.last.at_local}${C.last.today === false ? ' (earlier day)' : ''}` : 'Last review: none yet', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
-    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.balance) ? `Balance left: about ${C.balance.toFixed(2)} USD${isN(C.next_refill_days) ? `, refill in ${pl(C.next_refill_days, 'day')}` : ''} (estimate)` : 'Balance left: unknown (no budget file ~/.oren/credit_budget.json)', tone: isN(C.balance) ? 'plain' : 'unknown' })
+    cBody.push({ kind: 'line', text: `היום ${usd(isN(C.today_usd) ? C.today_usd : 0)}, ${plh(tok + tun, 'בדיקה אחת', 'בדיקות')} (${tok} תקינות, ${tun} לא נקראו)`, tone: 'plain' })
+    cBody.push({ kind: 'line', text: C.last && typeof C.last === 'object' ? `הבדיקה האחרונה: ${REVIEW_HE[C.last.status] || C.last.status} ב-${C.last.at_local}${C.last.today === false ? ' (יום קודם)' : ''}` : 'הבדיקה האחרונה: עוד אין', tone: C.last ? (C.last.status === 'ok' ? 'plain' : 'need') : 'mute' })
+    if (!C.pace) cBody.push({ kind: 'line', text: isN(C.balance) ? `נשארו בערך ${usd(C.balance)}${isN(C.next_refill_days) ? `, מילוי בעוד ${plh(C.next_refill_days, 'יום', 'ימים')}` : ''} (הערכה)` : 'היתרה לא ידועה (אין קובץ תקציב)', tone: isN(C.balance) ? 'plain' : 'unknown' })
     // #2226: time until empty at the last 24 h pace; no balance, zero or missing burn = plain no-estimate text, never infinity
-    if (!C.pace && isN(C.balance)) cBody.push({ kind: 'line', text: isN(C.days_left_at_pace) && isFinite(C.days_left_at_pace) ? `Runs out in about ${C.days_left_at_pace.toFixed(1)} days at the last 24 h pace (estimate)` : 'Runs out in: no estimate (no spend in the last 24 h)', tone: 'plain' })
-    if (!C.pace && isN(C.balance) && isN(C.snapshot_age_h)) cBody.push({ kind: 'line', text: `Balance snapshot is ${C.snapshot_age_h} h old (set by hand)${C.snapshot_age_h > 24 ? ': refresh it (owner script 1951_credit_snapshot.py)' : ''}`, tone: C.snapshot_age_h > 24 ? 'need' : 'mute' })
+    if (!C.pace && isN(C.balance)) cBody.push({ kind: 'line', text: isN(C.days_left_at_pace) && isFinite(C.days_left_at_pace) ? `בקצב של 24 השעות האחרונות היתרה נגמרת בעוד כ-${C.days_left_at_pace.toFixed(1)} ימים (הערכה)` : 'מתי היתרה נגמרת: אין הערכה (לא הייתה הוצאה ב-24 השעות האחרונות)', tone: 'plain' })
+    if (!C.pace && isN(C.balance) && isN(C.snapshot_age_h)) cBody.push({ kind: 'line', text: `תמונת היתרה בת ${C.snapshot_age_h} שעות (נקבעה ביד)${C.snapshot_age_h > 24 ? ': צריך לרענן אותה (סקריפט הבעלים 1951_credit_snapshot.py)' : ''}`, tone: C.snapshot_age_h > 24 ? 'need' : 'mute' })
     if (C.pace) { /* one figure only: no second set of grant numbers */ }
-    else if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'No grant data (local file ~/.oren/api_credit.json).', tone: 'unknown' })
-    else if (!C.grants.length) cBody.push(none('No grant is active.'))
-    else for (const g of C.grants) cBody.push({ kind: 'line', text: `About ${g.left.toFixed(2)} of ${g.usd.toFixed(0)} USD left (estimate), ends ${g.expires} Israel time, ${pl(g.days_left, 'day')} left`, tone: g.left > 0 ? 'plain' : 'need' })
-    if (!C.pace && Array.isArray(C.grants) && typeof C.next_grant === 'string') cBody.push({ kind: 'line', text: `Next grant: ${C.next_grant}${isN(C.next_in_days) ? ` (in ${pl(C.next_in_days, 'day')})` : ''}`, tone: 'plain' })
+    else if (!Array.isArray(C.grants)) cBody.push({ kind: 'line', text: 'אין נתוני מענקים (קובץ מקומי).', tone: 'unknown' })
+    else if (!C.grants.length) cBody.push(none('אין מענק פעיל.'))
+    else for (const g of C.grants) cBody.push({ kind: 'line', text: `נשארו בערך ${usd(g.left)} מתוך $${g.usd.toFixed(0)} (הערכה), מסתיים ב-${g.expires} שעון ישראל, ${plh(g.days_left, 'יום אחד', 'ימים')} נשארו`, tone: g.left > 0 ? 'plain' : 'need' })
+    if (!C.pace && Array.isArray(C.grants) && typeof C.next_grant === 'string') cBody.push({ kind: 'line', text: `המענק הבא: ${C.next_grant}${isN(C.next_in_days) ? ` (בעוד ${plh(C.next_in_days, 'יום', 'ימים')})` : ''}`, tone: 'plain' })
     if (!C.pace && typeof C.warn === 'string' && C.warn) cBody.push({ kind: 'line', text: C.warn, tone: 'need' })
-    cBody.push({ kind: 'line', text: 'Estimates from local logs. The real balance is on the Console billing page (console.anthropic.com, Settings, Billing).', tone: 'mute' })
+    cBody.push({ kind: 'line', text: 'אלה הערכות מרישומים מקומיים. היתרה האמיתית בדף החיוב של הקונסולה.', tone: 'mute' })
     const left = Array.isArray(C.grants) ? C.grants.reduce((a, g) => a + g.left, 0) : null
     creditSummary = C.pace ? [seg(laneHe(C.lane), LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), seg(', ', 'mute'), seg(`$${Math.round(C.pace.left)} נשארו`), seg(', ', 'mute'), seg(paceHe(C.pace.status), C.pace.status === 'behind' ? 'need' : 'plain')] : [seg(laneHe(C.lane), LANE_TONE[C.lane] === 'stuck' ? 'stuck' : 'plain'), ...(left == null ? [] : [seg(', ', 'mute'), seg(`~${left.toFixed(0)} דולר נשארו`)]), ...(C.warn ? [seg(', ', 'mute'), seg('עלול לפוג בלי שימוש', 'need')] : [])]
   }
@@ -243,7 +244,7 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const V = { tiles: tilesOf(b, now), strip: stripOf(b, now), needs: needsOf(b, now), working: workingOf(b, now), bar: barOf(b, now), health: healthOf(b, now) }
   const bodies = foldBodies(b)
   const folds = FOLDS.filter(([id]) => !hidden[id]).map(([id, title]) => ({ id, title, summary: bodies[id][0], body: bodies[id][1], open: id in openUi ? !!openUi[id] : !!DEFAULT_OPEN[id] }))
-  const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile) : null
+  const openTile = ui && typeof ui.tile === 'string' ? V.tiles.find(x => x.key === ui.tile && x.opens) : null
   const dataAt = typeof b.at_local === 'string' ? `נתונים ${b.at_local}` : 'זמן הנתונים לא ידוע'
   return { ...base, ...V, view: 'fresh', header: { title: 'המפעל', fresh: `${dataAt}, ${freshness(b, now)}` }, headline: null, folds,
     list: openTile ? { key: openTile.key, title: openTile.label, rows: listOf(openTile.key, V, b, now) } : null, footer: null }

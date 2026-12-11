@@ -106,10 +106,13 @@ export default class FactoryBoard extends View {
     const headline = L.headline ? text(L.headline.text, L.headline.tone, { size: 19, bold: true }) : null;   // only the stale / missing message
 
     // 1. six tiles in 3 x 2: icon, big number, label; a click opens the tile's list in place
-    const tileEl = (x) => tip(clickable(S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
-      ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
-      ["child", text(x.value, x.tone, { size: 22, bold: true })],
-      ["child", text(x.sub, "mute", { size: 11.5 })]), "tile-" + x.key, () => this.openTile(x.key)), x.hover);
+    const tileEl = (x) => {
+      const inner = S(vflex(), ["w", 92], ["min_h", 84], ["flex_none"], ["p", 8], ["gap", 2], ["rounded", 10], ["bg", this.tile === x.key ? t.border : t.hover],
+        ["child", S(hrow(), ["items_center"], ["gap", 4], ["child", icon(x.icon, x.tone, 15)], ["child", text(x.label, "mute", { size: 12 })])],
+        ["child", text(x.value, x.tone, { size: 22, bold: true })],
+        ["child", text(x.sub, "mute", { size: 11.5 })]);
+      return tip(x.opens ? clickable(inner, "tile-" + x.key, () => this.openTile(x.key)) : inner, x.hover);   // done and week have no list: only the hover
+    };
     const tiles = L.tiles.length ? S(hrow(), ["w_full"], ["flex_wrap"], ["gap", 8], ["children", L.tiles.map(tileEl)]) : null;
 
     // one row: icon, one line, a pill; a link when it has an address

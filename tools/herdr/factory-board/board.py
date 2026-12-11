@@ -665,7 +665,7 @@ def _credit(runs, now, cfg=None):
         cur = next((g for g in grants if g["left"] > 0), None)
         rate = sum(u for t, u in pts if now - 7 * 86400 <= t <= now) / 7.0
         if cur and cur["days_left"] <= UNUSED_DAYS and cur["left"] > rate * cur["days_left"]:
-            out["warn"] = f"About {cur['left']:.0f} USD (estimate) of the grant that ends {cur['expires'][:10]} will likely expire unused at the recent pace"
+            out["warn"] = f"בערך ${cur['left']:.0f} (הערכה) מהמענק שמסתיים ב-{cur['expires'][:10]} כנראה יפוגו בלי שימוש בקצב האחרון"
     out["balance"], nxr = _balance(pts, now)   # #1777
     try: sa = _day_epoch(json.loads(_budget_path().read_text(encoding="utf-8")).get("snapshot_time"))   # #1951: how old the hand snapshot is
     except Exception: sa = None
@@ -837,6 +837,7 @@ def _fix_issue(gh, run, part_of):
     return "אין משימת תיקון פתוחה"
 
 HEALTH_KEYS = ("main_tests", "deploy", "this_pc", "game_site", "usage", "no_worker")
+HEALTH_SHOWN = HEALTH_KEYS[:5]   # the rows the owner sees listed (#3404); the sixth, no worker while work waits, shows as the strip's red mark
 HEALTH_LABEL = {"main_tests": "בדיקות הענף הראשי", "deploy": "הפריסה האחרונה", "this_pc": "המחשב הזה", "game_site": "אתר המשחק", "usage": "קריאת השימוש", "no_worker": "עובד כשיש עבודה"}
 LIVE_STALE_S = 1800      # the live check runs at most every 10 min: older than this is unknown
 USAGE_READ_MAX_MIN = 30  # the panel's last read of the usage numbers older than this = failing (the file itself is fresh)
@@ -894,7 +895,7 @@ def _health(runs, now, c, prev=None):
     # no worker while work can start (the workers tile's counts and reason)
     if cn["working"] is None or cn["allowed"] is None or cn["can_start"] is None: put("no_worker", "unknown", "אין נתון עדכני על העובדים או על העבודה המוכנה")
     elif cn["working"] == 0 and cn["can_start"] > 0 and cn["allowed"] > 0:
-        put("no_worker", "failing", f"אף עובד לא רץ וגם {cn['can_start']} משימות מוכנות. {_why_no_worker(runs, now, c['plan'], cn, c['work'])}")
+        put("no_worker", "failing", f"אף עובד לא רץ וגם {cn['can_start']} משימות מוכנות. {c['why_no']}")
     else: put("no_worker", "ok", "יש עובדים, או שאין עבודה שיכולה להתחיל")
     return [rows[k] for k in HEALTH_KEYS]
 
@@ -922,7 +923,7 @@ def _tiles(runs, now, c):
         reason = _rule_he((c["plan"] or {}).get("rule")) if c["plan"] else "אין שורת מווסת"
         zu = (c["plan"] or {}).get("zero_until")
         if zu: reason += f", חזרה צפויה {_il().now_il(zu):%d.%m %H:%M}"      # #3501: the budget 0 says until when
-        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {_why_no_worker(runs, now, c['plan'], cn, c['work'])}", min(c["at_working"], c["at_gov"])))
+        out.append(_known("workers", f"{cn['working']} מתוך {cn['allowed']}", f"{cn['working']} עובדים, {cn['allowed']} מותרים ({reason}). {c['why_no']}", min(c["at_working"], c["at_gov"])))
     # 3 can start
     if cn["can_start"] is None: out.append(_unknown("can_start", "שורת הנתיבים או קובץ התור", c["at_ready_last"]))
     else:
@@ -938,7 +939,7 @@ def _tiles(runs, now, c):
                f"הפריסה האחרונה ב-{_hhmm(dep['ts'])} נכשלה" if dep.get("ok") is False else f"עדיין לא באוויר (הפריסה האחרונה ב-{_hhmm(dep['ts'])} ישנה מהמיזוג האחרון)"
         out.append(_known("done_today", mt[0], f"אתמול {mt[1]}; מיזוג אחרון " + (_hhmm(last) if last is not None else "לא רשום") + f"; {live}", c["gh_at"]))
     # 5 health (#3401: the fixed list of six rows, never the alarms)
-    rows = c["health"]
+    rows = [r for r in c["health"] if r["key"] in HEALTH_SHOWN]   # #3404: the tile counts the five rows the panel and the console list; no_worker is the strip's red mark
     bad = [r for r in rows if r["state"] == "failing"]; unk = [r for r in rows if r["state"] == "unknown"]
     at_h = c["health_at"]
     if not bad and unk: out.append(_unknown("health", "מקורות הבריאות: " + ", ".join(r["label"] for r in unk[:3]), None if c["health_at"] is None else c["health_at"]))
@@ -1025,8 +1026,9 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []), ready_set, (ll or {}).get("held") if ll_mode == "ok" else None)
     today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     dep = max(_deploys(runs), key=lambda e: e["ts"], default=None)
-    health = _health(runs, now, {"part_of": part_of, "dep": dep, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
-    tiles = _tiles(runs, now, {"part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
+    why_no = _why_no_worker(runs, now, plan, counts, wk)   # #3404: ONE call per build; the no-worker row, the workers tile and the panel sentence read the same text
+    health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u}, prev_health)
+    tiles = _tiles(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "insp": insp, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
                                "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": _last_at(runs, "usage.json")})
@@ -1050,7 +1052,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
             "usage": u,
             "projects": proj_rows,
             "today": today,
-            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else _why_no_worker(runs, now, plan, counts, wk),   # #3404: the one sentence under Working now
+            "counts": counts, "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now
             "work": wk, "tiles": tiles, "deploy": None if dep is None else {"at": int(dep["ts"]), "ok": dep.get("ok") is not False},   # #3397
             "credit": credit,
             "frozen": (Path(runs) / "frozen").exists(),   # #1772: freeze flag (freeze.py)

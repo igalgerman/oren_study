@@ -79,7 +79,7 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
     need(`${name} working`, l.working); l.working.rows.forEach((r, i) => { need(`${name} working row ${i}`, r); need(`${name} working pill ${i}`, r.pill) })
     need(`${name} bar`, l.bar); l.bar.parts.forEach(p => need(`${name} bar part ${p.key}`, p))
     need(`${name} health`, l.health); l.health.rows.forEach(r => { need(`${name} health row ${r.text}`, r); need(`${name} health pill ${r.text}`, r.pill) }); need(`${name} alarm line`, l.health.alarm)
-    for (const key of ['needs', 'workers', 'start', 'done', 'health', 'week']) { const o = layout({ ...(name === 'full' ? full : unknownBoard) }, now, { tile: key }).list; o.rows.forEach((r, i) => need(`${name} list ${key} row ${i}`, r)) }
+    for (const key of ['needs', 'workers', 'start', 'health']) { const o = layout({ ...(name === 'full' ? full : unknownBoard) }, now, { tile: key }).list; o.rows.forEach((r, i) => need(`${name} list ${key} row ${i}`, r)) }
   }
   cover('full', L()); cover('unknown', L(unknownBoard)); cover('nulls', L({ at: now }))
   assert.deepEqual(missing, [])
@@ -89,7 +89,7 @@ t('3404: every tile, row, pill and bar part has a hover text with the why and th
 t('3404: the strip: busy, no data, zero workers while work could start, idle; a click leads to the console topic link', () => {
   const s = L().strip
   assert.equal(s.points.length, 96); const kinds = new Set(s.points.map(p => p.kind)); assert.deepEqual([...kinds].sort(), ['busy', 'none', 'zero'])
-  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); assert.ok(s.points[65].hover.includes('4 משימות מוכנות'))
+  assert.deepEqual(s.points.slice(0, 11).map(p => p.kind), [...Array(10).fill('none'), 'busy']); assert.equal(s.points[65].kind, 'zero'); assert.ok(s.points[65].hover.includes('4 משימות מוכנות') && s.points[65].hover.includes('גיל הנתון'))
   assert.equal(s.url, 'https://github.com/o/r/console')
   assert.equal(L({ ...full, history: full.history.map(p => ({ ...p, running: 0, can_start: 0, unknown: 0 })) }).strip.points[0].kind, 'idle')
   assert.equal(L({ ...full, topics: [] }).strip.url, null, 'no link when the console address is not known')
@@ -137,12 +137,13 @@ t('3404: Health: five rows with a word and a mark, the no-worker row is the stri
   const none = L({ ...full, health: null, agent_alarms: null }).health; assert.deepEqual(none.rows, []); assert.equal(none.alarm.tone, 'unknown')
 })
 t('3404: a click on a tile opens its list in place; the owner\'s topic rows stay', () => {
+  const l_opens = () => L().tiles.filter(x => x.opens).map(x => x.key)
   assert.equal(L().list, null)
   assert.deepEqual(L(full, { tile: 'needs' }).list.rows.map(r => r.text), L().needs.rows.map(r => r.text))
   assert.deepEqual(L(full, { tile: 'workers' }).list.rows.map(r => r.text), L().working.rows.map(r => r.text))
   assert.deepEqual(L(full, { tile: 'start' }).list.rows.map(r => [r.text, r.pill && r.pill.text, r.url]), [['First ready (#21)', 'P1', 'https://github.com/o/r/issues/21'], ['Second ready (#22)', null, 'https://github.com/o/r/issues/22']])
   assert.deepEqual(L(full, { tile: 'health' }).list.rows.map(r => r.text), L().health.rows.map(r => r.text))
-  assert.equal(L(full, { tile: 'week' }).list.rows[0].text, tile(L(), 'week').hover); assert.equal(L(full, { tile: 'week' }).list.title, 'שבוע'); assert.equal(L(full, { tile: 'nonsense' }).list, null)
+  assert.deepEqual(l_opens(), ['needs', 'workers', 'start', 'health'], 'done and week have no list: not clickable'); assert.equal(L(full, { tile: 'week' }).list, null); assert.equal(L(full, { tile: 'done' }).list, null); assert.equal(L(full, { tile: 'nonsense' }).list, null)
   const f = L({ ...full, topics }), tp = fold(f, 'topics'); assert.equal(tp.open, true); assert.equal(tp.body.filter(b => b.kind === 'topic').length, 4)
 })
 t('3404: all visible text is Hebrew: no Latin letter in the header, titles, tiles, pills, legend, notes and hovers (names from data excepted)', () => {
@@ -161,6 +162,26 @@ t('3404: all visible text is Hebrew: no Latin letter in the header, titles, tile
   for (const b of [null, { ...full, at: now - 700 }]) { const l = L(b); check('headline', l.headline.text); check('footer', l.footer.text) }
   assert.deepEqual(bad, [], 'Latin letters left in the visible text')
 })
+t('3404: all visible text is Hebrew also in the open fold bodies (credit and topics), every lane state and every fallback', () => {
+  const bad = [], DATA = /Game|Console|Other|Factory|PRs?|stale|no status pushed yet|stuck|update|last|mirror|ok|min|pull requests wait|issues open|\$|API|USD|1951_credit_snapshot\.py/g   // a file name; topic rows are free text pushed by agents and board_topics.py
+  const credit = { lane: 'on', why: 'x', reviews: 3, spent: 4.5, cap: 40, spent_of_cap: 11.25, balance: 28.75, today_usd: 2.25, today_ok: 2, today_unread: 1, last: { status: 'unread', at_local: '13:51', today: false }, snapshot_age_h: 30, days_left_at_pace: 3,
+    grants: [{ usd: 20, left: 15.5, expires: '2026-12-31 23:59', days_left: 12 }], next_grant: '2027-01-01', next_in_days: 13, next_refill_days: 2, warn: 'בערך $16 (הערכה) מהמענק כנראה יפוגו בלי שימוש' }
+  const pace = { status: 'behind', left: 66.4, per_day: 2.17, need_per_day: 3.02, days: 22, ends: '2027-01-29', unused: 18.6, runs_out_days: null, console_note: '2027-01-04' }
+  const boards = [{ ...full, credit, topics: [{ id: 'a', title: 'T', status: '', tone: 'plain', url: '' }] }, { ...full, credit: { ...credit, pace } }, { ...full, credit: { ...credit, lane: 'key problem', grants: null, last: null, balance: null, cap: null } }, { ...full, credit: { ...credit, grants: [] } },
+    { ...full, credit: null, topics: null }, { ...full, topics: [] }, ...['not built', 'off', 'credit used up'].map(lane => ({ ...full, credit: { ...credit, lane } }))]
+  for (const b of boards) for (const f of L(b, { open: { topics: true, credit: true } }).folds) { f.summary.forEach(x => LATIN.test(x.text.replace(DATA, '')) && bad.push('summary: ' + x.text)); f.body.forEach(x => { if (x.kind !== 'topic' && LATIN.test(String(x.text).replace(DATA, ''))) bad.push(f.id + ': ' + x.text) }) }
+  assert.deepEqual([...new Set(bad)], [], 'Latin letters left in a fold body')
+  assert.equal(fold(L({ ...full, topics: [{ id: 'a', title: 'T', status: '', tone: 'plain', url: '' }] }), 'topics').body[0].status, 'אין סטטוס')
+})
+t('3404 review: the question row age is the GitHub read time, not its wait; the can-start rows, the alarm line and the strip cells say their age', () => {
+  const r = L().needs.rows[0].hover; assert.ok(r.includes('מחכה 40 דקות') && r.includes('גיל הנתון: לפני 2 דקות') && !r.includes('גיל הנתון: לפני 40'), r)
+  const l = L(full, { tile: 'start' }); assert.ok(l.list.rows.every(x => x.hover.includes('גיל הנתון: לפני 2 דקות')), 'can-start rows'); assert.ok(l.list.rows[0].pill.hover.includes('גיל הנתון'))
+  assert.ok(L().health.alarm.hover.includes('גיל הנתון: לפני 5 שניות')); assert.ok(L().strip.points.every(p => p.hover.includes('גיל הנתון')))
+})
+t('3404 review: Working now counts only the rows that stay (finished work leaves the N too)', () => {
+  const b = { ...full, counts: { working: 3, allowed: 3, can_start: 7 }, running: [...full.running, { n: 103, title: 'Done one', url: '', state: 'running', pr: null, since: null }], done: [103] }
+  assert.equal(L(b).working.title, 'עובדים עכשיו (2 מתוך 3)'); assert.equal(L(b).working.rows.length, 2); assert.equal(L({ ...b, done: [] }).working.title, 'עובדים עכשיו (3 מתוך 3)')
+})
 t('3404: the icons are the console home\'s icon names, and no row or tile is drawn without one', () => {
   const names = new Set(); const walk = x => { if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (k === 'icon' && typeof v === 'string') names.add(v); else walk(v) } }
   for (const o of [undefined, unknownBoard]) for (const key of [undefined, 'needs', 'workers', 'start', 'health']) walk(L(o, { tile: key }))
@@ -171,7 +192,7 @@ t('3404: the icons are the console home\'s icon names, and no row or tile is dra
 t('3404: unknown data is said in words, never red or green, never a bare question mark or NaN', () => {
   const texts = (x, out = []) => { if (typeof x === 'string') out.push(x); else if (x && typeof x === 'object') for (const v of Object.values(x)) texts(v, out); return out }
   const bad = []
-  for (const [name, b] of Object.entries({ full, unknownBoard, nulls: { at: now }, oldFile: { at: now - 601 }, missing: null })) for (const ui of [undefined, { tile: 'needs' }, { tile: 'week' }])
+  for (const [name, b] of Object.entries({ full, unknownBoard, nulls: { at: now }, oldFile: { at: now - 601 }, missing: null })) for (const ui of [undefined, { tile: 'needs' }, { tile: 'start' }])
     for (const x of texts(L(b, ui))) if (/(^|\s)\?(\s|$)/.test(x) || /undefined|NaN|null/.test(x)) bad.push(`${name}: ${x}`)
   assert.deepEqual([...new Set(bad)], [])
   const u = L(unknownBoard); assert.ok(u.tiles.every(x => x.tone === 'unknown')); assert.ok(u.strip.points.length === 0)
@@ -193,6 +214,11 @@ t('3404: layout never mutates its input, ignores unknown fields, and raises noth
   const before = flat(full); L(full, { tile: 'needs' }); assert.equal(flat(full), before)
   assert.doesNotThrow(() => L({ ...full, surprise: { a: 1 } }))
   const out = flat(L(full, { tile: 'needs' })); for (const bad of ['toast', 'sound', 'beep', 'notify', 'popup', 'window', 'alert(']) assert.ok(!out.includes(bad), bad)
+})
+t('3404 review: trailing punctuation after a number or Latin word in a Hebrew line sits on its left, for every mark; English-only lines keep theirs', () => {
+  assert.equal(visual('נשארו 3: הכול'), 'לוכה :3 וראשנ'); assert.equal(visual('12:30. סיום'), 'םויס .12:30'); assert.equal(visual('נגמר ב-14:05; מחר'), 'רחמ ;14:05-ב רמגנ')
+  assert.equal(visual('USAGE-X, שקטה'), 'הטקש ,USAGE-X'); assert.equal(visual('50%, לפני'), 'ינפל ,50%'); assert.equal(visual('כל הכבוד!'), '!דובכה לכ'); assert.equal(visual('3.5'), '3.5')
+  for (const en of ['No API credit data.', 'a, b', 'stale: no update (last: ok)']) assert.equal(visual(en), en, 'English only: unchanged')
 })
 t('3404 / 3474: the comma after a number or date sits on its left in right-to-left text (the pace line)', () => {
   assert.equal(visual('לפני 24.12, הערכה'), 'הכרעה ,24.12 ינפל'); assert.equal(visual('לפני 24.12. הערכה'), 'הכרעה .24.12 ינפל'); assert.equal(visual('3.0 ימים'), 'םימי 3.0'); assert.equal(visual('a, b'), 'a, b')
@@ -278,7 +304,7 @@ await (async () => {
     const { v } = await mount(); const board = JSON.parse(globalThis.__boardText)
     const l0 = layout(board, Date.now() / 1000), drawn = new Set(calls(v.render(), 'tooltip').map(c => c[1])), l1 = layout(board, Date.now() / 1000)   // the clock may tick between the two
     const h0 = hovers(l0), h1 = hovers(l1)
-    assert.ok(h0.length >= 6 + 96 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && (h.includes('גיל הנתון') || /^\d\d:00: /.test(h))), 'every hover says how old the number is (a strip cell names its own time)')
+    assert.ok(h0.length >= 6 + 96 + 3 + 2 + 5 + 5, String(h0.length)); assert.ok(h0.every(h => h && h.includes('גיל הנתון')), 'every hover says how old the number is')
     const missing = h0.filter((h, i) => !drawn.has(visual(h)) && !drawn.has(visual(h1[i])))
     assert.deepEqual(missing, [], 'hover texts that the view does not attach')
   })
@@ -287,7 +313,7 @@ await (async () => {
     assert.ok(!shown(v).includes('First ready (#21)'))
     find(v.render(), 'tile-start').handlers.click(); assert.ok(cx.n > n0); assert.ok(shown(v).includes('First ready (#21)') && shown(v).includes('P1'))
     find(v.render(), 'tile-start').handlers.click(); assert.ok(!shown(v).includes('First ready (#21)'))
-    find(v.render(), 'tile-week').handlers.click(); assert.ok(shown(v).includes('בקצב (צפי 80% באיפוס)'))
+    assert.equal(find(v.render(), 'tile-week'), undefined, 'week and done are not clickable'); assert.equal(find(v.render(), 'tile-done'), undefined)
     assert.equal(globalThis.__shared, null, 'a tile list is not saved, no write')
   })
   await run('3398 main.js: the board file is read when its folder changes (watchFolder on the folder, 20 s timer is the fallback)', async () => {
@@ -311,7 +337,7 @@ await (async () => {
     assert.equal(hdr.kids[0]._id, 'factory-menu', 'menu button on the left (first)'); assert.deepEqual(texts(hdr.kids[hdr.kids.length - 1]), [visual(l.header.title)], 'title on the right (last)')
     const tilesRow = (function f(e) { return e && typeof e === 'object' ? ((e.kids || []).length === 6 && e.calls.some(c => c[0] === 'flex_wrap') ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
     assert.deepEqual(tilesRow.kids.map(k => texts(k)[1]), l.tiles.map(x => visual(x.label)), 'six tiles in source order'); assert.ok(tilesRow.calls.some(c => c[0] === 'flex_row_reverse'), 'first tile on the right')
-    assert.deepEqual(tilesRow.kids.map(k => k._id), l.tiles.map(x => 'tile-' + x.key))
+    assert.deepEqual(tilesRow.kids.map(k => k._id).filter(Boolean), l.tiles.filter(x => x.opens).map(x => 'tile-' + x.key))
     const rowOf = (needle) => (function f(e) { return e && typeof e === 'object' ? (e.calls.some(c => c[0] === 'flex_row_reverse') && texts(e).includes(visual(needle)) && e.kids.length >= 2 ? e : (e.kids || []).map(f).find(Boolean)) : undefined })(v.render())
     assert.ok(rowOf('Calm the board (#101)') && rowOf('בדיקות הענף הראשי'), 'rows run right to left')
     assert.ok(texts(rowOf('בדיקות הענף הראשי').kids[0]).includes(visual('נכשל')), 'a health row starts (right) with its word')
@@ -340,7 +366,7 @@ await (async () => {
   })
   await run('main.js: fold click opens and closes, the state is saved with setShared; the menu lists two sections and hides one', async () => {
     const { v, cx } = await mount(); const n0 = cx.n
-    find(v.render(), 'fold-credit').handlers.click(); assert.ok(cx.n > n0); assert.ok(shown(v).includes('No API credit data.'))
+    find(v.render(), 'fold-credit').handlers.click(); assert.ok(cx.n > n0); assert.ok(texts(v.render()).includes(visual('אין נתוני קרדיט API.')))
     assert.deepEqual(globalThis.__shared, ['factory-board.ui', { open: { credit: true }, hidden: {} }])
     find(v.render(), 'fold-topics').handlers.click(); assert.equal(globalThis.__shared[1].open.topics, false)
     find(v.render(), 'factory-menu').handlers.click(); const s = shown(v); assert.ok(s.includes('מדורים') && s.includes('נושאים') && s.includes('קרדיט API'))
@@ -349,7 +375,7 @@ await (async () => {
   })
   await run('main.js: saved open / hidden sections come back; icons of the folds are svg(path)', async () => {
     const { v } = await mount({ shared: { junk: 1 } }); assert.ok(find(v.render(), 'fold-topics'), 'an unknown saved shape changes nothing')
-    const m = await mount({ shared: { open: { credit: true }, hidden: { topics: true } } }); assert.ok(find(m.v.render(), 'fold-credit') && !find(m.v.render(), 'fold-topics')); assert.ok(shown(m.v).includes('No API credit data.'))
+    const m = await mount({ shared: { open: { credit: true }, hidden: { topics: true } } }); assert.ok(find(m.v.render(), 'fold-credit') && !find(m.v.render(), 'fold-topics')); assert.ok(texts(m.v.render()).includes(visual('אין נתוני קרדיט API.')))
     const sv = (e) => e && typeof e === 'object' ? [...(e.tag === 'svg' ? [e.svgPath] : []), ...(e.kids || []).flatMap(sv)] : []
     assert.ok(sv(v.render()).includes('mods/workspace-chrome/chevron-down.svg') && sv(v.render()).includes('mods/workspace-chrome/chevron-right.svg')); assert.equal(globalThis.__sharedKey, 'factory-board.ui', 'open sections are read with shared(key)')
     assert.ok(!main.includes('getShared') && !/svg\(\)/.test(main) && !main.includes('.path('))
@@ -438,12 +464,12 @@ t('install without a layout to clone says so and exits non-zero (mod still insta
 })
 t('1464: API credit fold shows lane state, estimates, grants in Israel time, next grant, warning, console pointer', () => {
   const credit = { lane: 'on', why: '', reviews: 3, spent: 4.5, grants: [{ usd: 20, left: 15.5, expires: '2026-12-31 23:59', days_left: 12 }, { usd: 20, left: 20, expires: '2027-01-31 23:59', days_left: 43 }],
-    next_grant: '2027-01-01', next_in_days: 13, warn: 'About 16 USD (estimate) of the grant that ends 2026-12-31 will likely expire unused at the recent pace' }
+    next_grant: '2027-01-01', next_in_days: 13, warn: 'בערך $16 (הערכה) מהמענק שמסתיים ב-2026-12-31 כנראה יפוגו בלי שימוש בקצב האחרון' }
   const f = fold(L({ ...full, credit }), 'credit'), body = flat(f.body)
   assert.equal(sum(f), 'פועל, ~36 דולר נשארו, עלול לפוג בלי שימוש')
-  for (const x of ['Review lane: on', '3 reviews done', '4.50 USD spent (estimate)', 'About 15.50 of 20 USD left (estimate), ends 2026-12-31 23:59 Israel time, 12 days left', 'Next grant: 2027-01-01 (in 13 days)', 'likely expire unused', 'real balance is on the Console billing page']) assert.ok(body.includes(x), x)
+  for (const x of ['נתיב הבדיקות: פועל', '3 בדיקות הסתיימו', 'בערך $4.50 הוצאו (הערכה)', 'נשארו בערך $15.50 מתוך $20 (הערכה), מסתיים ב-2026-12-31 23:59 שעון ישראל, 12 ימים נשארו', 'המענק הבא: 2027-01-01 (בעוד 13 ימים)', 'יפוגו בלי שימוש', 'היתרה האמיתית בדף החיוב של הקונסולה']) assert.ok(body.includes(x), x)
   assert.equal(f.open, false)
-  for (const lane of ['not built', 'off', 'credit used up', 'key problem']) assert.ok(flat(fold(L({ ...full, credit: { ...credit, lane, why: 'because', warn: null } }), 'credit').body).includes(`Review lane: ${lane} (because)`))
+  for (const [lane, he, why] of [['not built', 'לא נבנה', 'עוד לא ברץ'], ['off', 'כבוי', 'כבוי בהגדרות'], ['credit used up', 'הקרדיט נגמר', 'עד המענק הבא'], ['key problem', 'בעיית מפתח', 'קובץ המפתח חסר']]) { const b = flat(fold(L({ ...full, credit: { ...credit, lane, why: 'because', warn: null } }), 'credit').body); assert.ok(b.includes(`נתיב הבדיקות: ${he} (`) && b.includes(why) && !b.includes('because'), lane) }
   assert.equal(fold(L({ ...full, credit: { ...credit, lane: 'key problem' } }), 'credit').summary[0].tone, 'stuck')
 })
 // ---- #1772 x/y glance + credit block
@@ -451,14 +477,14 @@ t('1772: credit fold has spend x/y, today, reviews ok/unread, last review, balan
   const credit = { lane: 'on', why: '', reviews: 3, spent: 11.25, cap: 40, spent_of_cap: 11.25, balance: 28.75, today_usd: 2.25, today_ok: 2, today_unread: 1, last: { status: 'unread', at_local: '13:51', today: true },
     grants: [{ usd: 20, left: 8.75, expires: '2026-12-31 23:59', days_left: 12 }], next_grant: null, next_in_days: null, warn: null }
   const body = flat(fold(L({ ...full, credit }), 'credit').body)
-  for (const x of ['Credit spent 11.25 / 40 USD', 'Today 2.25 USD, 3 reviews (2 ok, 1 unread)', 'Last review: unread at 13:51', 'Balance left: about 28.75 USD (estimate)']) assert.ok(body.includes(x), x)
+  for (const x of ['הוצאו $11.25 מתוך $40', 'היום $2.25, 3 בדיקות (2 תקינות, 1 לא נקראו)', 'הבדיקה האחרונה: לא נקראה ב-13:51', 'נשארו בערך $28.75 (הערכה)']) assert.ok(body.includes(x), x)
   const none = flat(fold(L({ ...full, credit: { ...credit, cap: null, spent_of_cap: null, balance: null, grants: null, last: null, today_usd: 0, today_ok: 0, today_unread: 0 } }), 'credit').body)
-  for (const x of ['Credit spent 11.25 USD (cap unknown)', 'Today 0.00 USD, 0 reviews (0 ok, 0 unread)', 'Last review: none yet', 'Balance left: unknown']) assert.ok(none.includes(x), x)
+  for (const x of ['הוצאו $11.25 (התקרה לא ידועה)', 'היום $0.00, 0 בדיקות (0 תקינות, 0 לא נקראו)', 'הבדיקה האחרונה: עוד אין', 'היתרה לא ידועה']) assert.ok(none.includes(x), x)
   // #2226 days left at pace: number, null (zero burn), and a bad value never prints infinity
-  assert.ok(flat(fold(L({ ...full, credit: { ...credit, days_left_at_pace: 14 } }), 'credit').body).includes('Runs out in about 14.0 days at the last 24 h pace (estimate)'))
-  for (const v of [null, undefined, Infinity]) { const b = flat(fold(L({ ...full, credit: { ...credit, days_left_at_pace: v } }), 'credit').body); assert.ok(b.includes('Runs out in: no estimate') && !b.includes('Infinity')) }
-  assert.ok(flat(fold(L({ ...full, credit: { ...credit, last: { status: 'ok', at_local: '09:00', today: false } } }), 'credit').body).includes('Last review: ok at 09:00 (earlier day)'))
-  assert.ok(flat(fold(L({ ...full, credit: { ...credit, snapshot_age_h: 30 } }), 'credit').body).includes('Balance snapshot is 30 h old (set by hand): refresh it (owner script 1951_credit_snapshot.py)'))   // #1951
+  assert.ok(flat(fold(L({ ...full, credit: { ...credit, days_left_at_pace: 14 } }), 'credit').body).includes('בקצב של 24 השעות האחרונות היתרה נגמרת בעוד כ-14.0 ימים (הערכה)'))
+  for (const v of [null, undefined, Infinity]) { const b = flat(fold(L({ ...full, credit: { ...credit, days_left_at_pace: v } }), 'credit').body); assert.ok(b.includes('מתי היתרה נגמרת: אין הערכה') && !b.includes('Infinity')) }
+  assert.ok(flat(fold(L({ ...full, credit: { ...credit, last: { status: 'ok', at_local: '09:00', today: false } } }), 'credit').body).includes('הבדיקה האחרונה: תקינה ב-09:00 (יום קודם)'))
+  assert.ok(flat(fold(L({ ...full, credit: { ...credit, snapshot_age_h: 30 } }), 'credit').body).includes('תמונת היתרה בת 30 שעות (נקבעה ביד): צריך לרענן אותה (סקריפט הבעלים 1951_credit_snapshot.py)'))   // #1951
 })
 t('1362: Topics fold: one row per topic with status in words, tone and an https link only; summary counts stale and owner topics', () => {
   const f = fold(L({ ...full, topics }), 'topics')
@@ -471,9 +497,9 @@ t('1362: Topics fold: one row per topic with status in words, tone and an https 
   assert.equal(sum(fold(L({ ...full, topics: topics.slice(0, 1) }), 'topics')), 'נושא אחד')
 })
 t('1362: Topics fold with no topics or no topic data says why', () => {
-  assert.deepEqual(fold(L({ ...full, topics: [] }), 'topics').body.map(b => b.text), ['No topics in the board config.'])
+  assert.deepEqual(fold(L({ ...full, topics: [] }), 'topics').body.map(b => b.text), ['אין נושאים בהגדרות הלוח.'])
   const f = fold(L({ ...full, topics: undefined }), 'topics')
-  assert.equal(f.body[0].text, 'No topic data.'); assert.equal(f.body[0].tone, 'unknown'); assert.equal(sum(f), 'אין נתוני נושאים')
+  assert.equal(f.body[0].text, 'אין נתוני נושאים.'); assert.equal(f.body[0].tone, 'unknown'); assert.equal(sum(f), 'אין נתוני נושאים')
 })
 t('1362: a stale or empty topic row is never green or red and never a bare question mark', () => {
   const rows = fold(L({ ...full, topics }), 'topics').body.filter(b => b.kind === 'topic')
@@ -481,11 +507,11 @@ t('1362: a stale or empty topic row is never green or red and never a bare quest
   assert.ok(!rows.some(r => /^\?$/.test(r.status)))
 })
 t('1464: missing credit data says so in words; no grant file is unknown, not zero', () => {
-  assert.ok(flat(fold(L(full), 'credit').body).includes('No API credit data'))
+  assert.ok(flat(fold(L(full), 'credit').body).includes('אין נתוני קרדיט API'))
   assert.equal(sum(fold(L(full), 'credit')), 'אין נתוני קרדיט')
   const f = fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: null, next_grant: null, next_in_days: null, warn: null } }), 'credit')
-  assert.ok(flat(f.body).includes('No grant data')); assert.equal(sum(f), 'כבוי')
-  assert.ok(flat(fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [], warn: null } }), 'credit').body).includes('No grant is active'))
+  assert.ok(flat(f.body).includes('אין נתוני מענקים')); assert.equal(sum(f), 'כבוי')
+  assert.ok(flat(fold(L({ ...full, credit: { lane: 'off', why: '', reviews: 0, spent: 0, grants: [], warn: null } }), 'credit').body).includes('אין מענק פעיל'))
 })
 
 t('3470 visual(): Hebrew words are ordered for display, numbers and Latin stay readable', () => {
