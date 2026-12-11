@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""#2281 Every new open owner question (a KEEP card; #3114: never a merge-OK card, those stay in the owner console and chat) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
+"""#2281 Every new open owner question (a KEEP card, and #3553: a merge-OK card too, which replaces #3114/#3125) is pushed automatically to Roy as ONE top-level `FACTORY CONFIRM <id> ...` in #factory-to-dot,
 with a decision brief (scope + revision, background, options incl. defer, trade-offs, recommendation, answer route). Slack-safe: no link, no dollar amount, no secret.
 - Works on the older route (the public-to-dot channel post); when the private owner channel exists the #2087/#2197 code route is queued too (`route`).
 - Once per card; again only when the PR head changes; two cards for the same PR head push once; a test card is never pushed.
 - A card that is closed or answered posts nothing: it is marked closed and its code is revoked (`close`).
 - Alarm (once per card) when a card has been open over ALARM_S and was not pushed.
-The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`."""
+The push is not an approval: the answer stays in owner_q / the private code route. Watchdog hook: `tick()`.
+#3553 With the private owner channel each pushed card is also REGISTERED (`route_op`: an `approval_expect` op, key = the push id) so the owner's plain yes, relayed by the Dot as `ROY APPROVE <push id> "<his words>"`,
+can count (dot_approve.py: verified dot id, one use, 2 h limit, read-back, audit). A merge-OK card is registered with kind merge_ok, its PR head as ref and the action `merge PR <n> head <head>`; a head that moves closes the old push id.
+A card with numbered options, a hard-stop kind or a kind that needs options stays console-only (a plain yes names no option)."""
 import hashlib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import slack_bridge as B
+import dot_approve as DA
 
 ALARM_S, TEXT_MAX, PART_MAX = 10 * 60, 1400, 260
 URL_RE = re.compile(r"<[^>]*>|https?://\S+|www\.\S+|\b[\w.-]+\.(?:com|io|dev|org|net)/\S*")
@@ -39,12 +43,24 @@ def plain(c):
     first, _, rest = t.partition(". ")
     return _safe(first, 80) or "Owner decision", _safe(rest or first, 220)
 
+OPTS_RE = re.compile(r"(?<!\d)1[.)]\s.*?(?<!\d)2[.)]\s", re.S)
+
 def is_merge_card(c):
-    """#3114: a merge-OK card (kind merge_ok, or the merge-OK words the card text starts with; a PR number or head alone does not count, #3125) is answered only in the owner console and the owner chat, never pushed to the Dot."""
+    """A merge-OK card (kind merge_ok, or the merge-OK words the card text starts with; a PR number or head alone does not count, #3125). #3553: it IS pushed to the Dot now (it was not, #3114)."""
     txt = f"{c.get('en') or ''} {c.get('text') or ''}".lstrip()
     return c.get("kind") == "merge_ok" or txt.startswith("Merge OK") or txt.startswith("אישור מיזוג")
 
-def brief(c, rev, pr, private):
+def route_op(c, rev, pid):
+    """#3553 -> the `approval_expect` op that registers this pushed card so the owner's plain yes through the Dot can count, or None (console only)."""
+    if str(c.get("kind") or "") in DA.HARD_KINDS: return None
+    if is_merge_card(c):
+        _, r, pr = ident(c)
+        if not pr or not re.fullmatch(r"[0-9a-f]{6,40}", r): return None      # no exact PR head in the card: nothing to bind a yes to
+        return {"op": "approval_expect", "key": pid[:40], "cls": "A", "kind": "merge_ok", "ref": r, "action": f"merge PR {pr} head {r}"}
+    if c.get("kind") or OPTS_RE.search(f"{c.get('en') or ''} {c.get('text') or ''}"): return None      # options / another kind: a plain yes names nothing
+    return {"op": "approval_expect", "key": pid[:40], "cls": "A"}
+
+def brief(c, rev, pr, private, pid=""):
     raw = c.get("en") or c.get("text") or ""
     name, sent = plain(c)
     rec, dot = REC_RE.search(raw), DOT_RE.search(raw)
@@ -54,7 +70,7 @@ def brief(c, rev, pr, private):
              "TRADE-OFFS: approving moves the work on now; deferring or no change keeps it blocked, nothing is lost; waiting only costs time and a stuck lane",
              f"FACTORY RECOMMENDATION: {_safe(rec[1], 160) if rec else 'none recorded, the owner decides'}",
              f"DOT RECOMMENDATION: {_safe(dot[1], 160) if dot else 'Dot adds its own when it reviews this'}",
-             "ANSWER ROUTE: " + ("owner console card, and a one-time code in the private owner channel" if private else "owner console card"),
+             "ANSWER ROUTE: " + (f"owner says yes in the Dot chat, the Dot relays exactly: ROY APPROVE {pid} \"<his words>\" (one use, 2 h, read back to him); or the owner console card" if private and pid and route_op(c, rev, pid) else "owner console card"),
              f"SCOPE: {ref}, revision {rev}"]
     return " | ".join(parts)[:TEXT_MAX]
 
@@ -65,13 +81,12 @@ def push_tick(cards, st, now, post, alarm, close=None, route=None, private=False
     for c in cards:
         key = c["key"]
         if str(key).startswith("7e57") or str(c.get("window", "")).startswith("test-"): continue      # a test card never reaches Roy
-        if is_merge_card(c): continue                                      # #3114: a merge card never reaches the Dot (no push, no code route, no alarm)
         k = known.setdefault(key, {"seen": now})
         dedupe, rev, pr = ident(c); k.update(dedupe=dedupe, rev=rev); k.pop("closed", None)
         if sent.get(dedupe) == rev:
             k["pushed"] = True; continue                                  # already pushed (same head), or a duplicate card for it
-        text = brief(c, rev, pr, private)
         pid = f"oq-{key}-{hashlib.sha1(rev.encode()).hexdigest()[:6]}"
+        text = brief(c, rev, pr, private, pid)
         ok = False
         if not B.scan(text, names): ok = bool(post(f"FACTORY CONFIRM {pid} {text}"))
         if ok:
@@ -115,7 +130,10 @@ def tick(now=None):
         def alarm(k, m):
             import alerts; alerts.raise_alarm("owner-card-not-pushed", k, m)
         def close(pid): slack_io.queue_as({"op": "approval_close", "key": pid[:40]}, "inspector")
-        push_tick(cards, st, now, post, alarm, close=close, private=_private(), names=dot_request._names())
+        def route(c, rev, pid):      # #3553 register the pushed card so the owner's yes through the Dot can count
+            op = route_op(c, rev, pid)
+            if op: slack_io.queue_as(op, "inspector")
+        push_tick(cards, st, now, post, alarm, close=close, route=route, private=_private(), names=dot_request._names())
         R.RUNS.mkdir(parents=True, exist_ok=True); path.write_text(json.dumps(st), encoding="utf-8")
         return len(cards)
     except Exception as e:

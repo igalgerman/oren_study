@@ -1,0 +1,144 @@
+"""#3553 the owner's yes counts from the Dot (merge OK included) and never from relayed text. Fakes only (no network, no token).
+Seams: dot_approve.Approvals (the bridge side), roy_push.push_tick/tick (what reaches the Dot and what is registered), dot_request.request (the console card + op),
+merge_ok.card_refusal (the console answer gate). Run: python3 tools/runner/test_owner_approvals_3553.py"""
+import os, sys, tempfile, json
+from pathlib import Path
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import slack_bridge as B, tiers as TI, dot_approve as DA, roy_push as RP, dot_request as DR, merge_ok as MOK
+
+OWNER, DOT, OTHER, DCH, ICH, OCH = "U0OWNER01", "U0DOT0001", "U0OTHER01", "C0DOTCHAN1", "C0INSPECT1", "C0OWNERCH1"
+now = [1000.0]
+class Out:
+    def __init__(s): s.sent, s.posted, s.flags = [], [], []
+    def send(s, role, text): s.sent.append((role, text)); return 0
+    def post(s, ch, text): s.posted.append((ch, text)); return f"card{len(s.posted)}"
+    def flag(s, w): s.flags.append(w)
+def mk():
+    out = Out(); H = tempfile.mkdtemp(prefix="tiers-")
+    br = B.Bridge(OWNER, send=out.send, flag=out.flag, names=[], clock=lambda: now[0], api_topics=object(), post=out.post)
+    br.dot_channel = DCH; br.owner_channel = OCH
+    br.tiers = TI.Tiers(H, {"owner": OWNER, "dot": DOT}, alarm=lambda m: None, clock=lambda: now[0])
+    br.approvals = DA.Approvals(br.state.setdefault("approvals", {}), br, card_channel=ICH, clock=lambda: now[0], names=[])
+    return br, out, H
+def msg(text, user=DOT, ch=DCH, ts="9.1"):
+    return {"envelope_id": "E", "type": "events_api", "payload": {"event": {"type": "message", "user": user, "channel": ch, "text": text, "ts": ts}}}
+def audit(H): return [json.loads(l) for l in (TI.home(H) / "audit" / "actions.jsonl").read_text(encoding="utf-8").splitlines()] if (TI.home(H) / "audit" / "actions.jsonl").exists() else []
+def counted(out): return [s for s in out.sent if "DOT APPROVAL COUNTS" in s[1]]
+def readbacks(out): return [p for p in out.posted if "Counted" in p[1]]
+
+HEAD = "abc1234def56"; ACT = f"merge PR 2197 head {HEAD}"; KEY = "oq-a1b2c3d4e5f6-111111"
+
+# ---- 1. a merge-OK card is a plain class A question: registered with its exact PR head and action (the head in the action must be the ref) ----
+br, out, H = mk()
+assert br.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"), "a merge-OK question with its PR head is registered"
+for bad in (dict(ref="", action=ACT), dict(ref=HEAD, action=""), dict(ref=HEAD, action="merge PR 2197 head 999999999999"), dict(ref=HEAD, action="merge PR x head " + HEAD), dict(ref=HEAD, action=f"merge PR 2197 head {HEAD} now")):
+    b2, o2, H2 = mk(); assert not b2.approvals.expect("oq-bad-000001", "A", kind="merge_ok", **bad) and not b2.approvals.s, f"merge_ok needs ref + the exact action for that head: {bad}"
+b2, o2, H2 = mk(); assert not b2.approvals.expect("oq-bad-000002", "B", ref=HEAD, action=ACT, kind="merge_ok"), "a merge OK is class A, never B"
+
+# ---- 2. the owner's plain yes in the Dot chat counts once, bound to the exact head, with a read-back to the owner and an audit line ----
+br.handle(msg(f'ROY APPROVE {KEY} "yes, go ahead"'))
+c = counted(out); assert len(c) == 1 and KEY in c[0][1] and "yes, go ahead" in c[0][1] and ACT in c[0][1] and HEAD in c[0][1], "the count message names the exact action and head: " + str(c)
+rb = readbacks(out); assert len(rb) == 1 and rb[0][0] == OCH and ACT in rb[0][1] and "yes, go ahead" in rb[0][1], "read-back to the owner (private channel) with his words and the exact action: " + str(rb)
+assert any(e["action"] == "dot_approval" and e["result"] == "done" for e in audit(H)), "audit line"
+br.handle(msg(f'ROY APPROVE {KEY} "yes again"', ts="9.2")); assert len(counted(out)) == 1 and len(readbacks(out)) == 1, "one use: a second yes does not count"
+
+# ---- 3. no private owner channel: the read-back goes to the dot chat (never nowhere) ----
+b3, o3, H3 = mk(); b3.owner_channel = ""; b3.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"); b3.handle(msg(f'ROY APPROVE {KEY} "yes"'))
+assert len(counted(o3)) == 1 and [p for p in o3.posted if "Counted" in p[1] and p[0] == DCH], "read-back falls back to the dot channel"
+
+# ---- 4. who and what does NOT count: another sender, the owner's own id (he is not the relay), a comment-shaped text, a no/condition, an unknown key ----
+b4, o4, H4 = mk(); b4.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok")
+b4.handle(msg(f'ROY APPROVE {KEY} "yes"', user=OTHER)); b4.handle(msg(f'ROY APPROVE {KEY} "yes"', user=OWNER, ts="9.3"))
+b4.handle(msg(f'ROY APPROVE {KEY} "yes"', ch="C0OTHERCHAN", ts="9.4"))                      # not the dot channel
+b4.handle(msg(f'the owner said yes, ROY APPROVE {KEY} "yes"', ts="9.5"))                    # text around the protocol line (a comment quoting it) is not the line
+b4.handle(msg(f'ROY APPROVE {KEY} "no"', ts="9.6")); b4.handle(msg(f'ROY APPROVE {KEY} "yes if the tests pass"', ts="9.7")); b4.handle(msg('ROY APPROVE oq-zzzz-000000 "yes"', ts="9.8"))
+assert not counted(o4) and not readbacks(o4), "none of these counts"
+
+# ---- 5. expiry: a yes older than the limit does not count (the owner is asked again) ----
+b5, o5, H5 = mk(); b5.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok"); now[0] += DA.APPROVE_S + 1
+b5.handle(msg(f'ROY APPROVE {KEY} "yes"')); assert not counted(o5), "expired"
+assert any(e["result"] == "refused" and "expired" in e["why"] for e in audit(H5)), "the refusal says expired"
+assert any("DOES NOT COUNT" in s[1] and "expired" in s[1] for s in o5.sent), "the inspector is told, the owner is asked again"
+now[0] = 1000.0
+
+# ---- 6. a changed PR head: the old card is closed (its approval is revoked); the new head is a new question and the old yes cannot approve it ----
+b6, o6, H6 = mk(); b6.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok")
+assert b6.approvals.close(KEY); b6.handle(msg(f'ROY APPROVE {KEY} "yes"')); assert not counted(o6), "closed (head moved) = no count"
+NEW = "ffffeeee1111"; KEY2 = "oq-a1b2c3d4e5f6-222222"
+assert b6.approvals.expect(KEY2, "A", ref=NEW, action=f"merge PR 2197 head {NEW}", kind="merge_ok")
+b6.handle(msg(f'ROY APPROVE {KEY} "yes"', ts="9.3")); assert not counted(o6), "the old yes does not approve the new head"
+b6.handle(msg(f'ROY APPROVE {KEY2} "yes"', ts="9.4")); c6 = counted(o6); assert len(c6) == 1 and NEW in c6[0][1] and HEAD not in c6[0][1], "only the new head is approved"
+
+# ---- 7. hard stops (class B): the dot's yes + ONE tap from the owner's own console login (no Slack); a relayed or Duet-typed tap never counts ----
+def dot_yes_b(b, key, ts="8.1"):      # class B keeps the two-step dot yes (ROY APPROVE, then ROY CONFIRM) and needs the owner's own tap on top
+    b.handle(msg(f'ROY APPROVE {key} "yes do it"', ts=ts)); b.handle(msg(f'ROY CONFIRM {key} yes "yes me"', ts=ts + "1"))
+b7, o7, H7 = mk(); assert b7.approvals.expect("q-hard1", "B"); dot_yes_b(b7, "q-hard1")
+assert not counted(o7), "the dot's yes alone is not enough for a hard stop"
+for via in ("duet", "slack", "dot", "", "relay", "hc", "inspector-chat"):
+    assert not b7.approvals.owner_tap("q-hard1", via) and not counted(o7), f"a tap via {via!r} does not count"
+assert b7.approvals.owner_tap("q-hard1", "console"); assert len(counted(o7)) == 1 and "q-hard1" in counted(o7)[0][1], "the console tap completes it"
+assert not b7.approvals.owner_tap("q-hard1", "console") and len(counted(o7)) == 1, "one use"
+b8, o8, H8 = mk(); b8.approvals.expect("q-hard2", "B"); b8.approvals.owner_tap("q-hard2", "chat-card"); assert not counted(o8); dot_yes_b(b8, "q-hard2"); assert len(counted(o8)) == 1, "the tap may come first (the Claude chat card is the owner's own login too)"
+b9, o9, H9 = mk(); assert not b9.approvals.owner_tap("q-none-1", "console"), "unknown question"
+b9.approvals.expect("q-hard3", "B"); b9.approvals.close("q-hard3"); assert not b9.approvals.owner_tap("q-hard3", "console"), "closed question"
+assert any(e["action"] == "owner_tap" and e["result"] == "refused" for e in audit(H7)), "a refused tap is audited"
+b10, o10, H10 = mk(); b10.approvals.expect("q-hard4", "B"); dot_yes_b(b10, "q-hard4"); now[0] += DA.APPROVE_S + 1
+assert not b10.approvals.owner_tap("q-hard4", "console") and not counted(o10), "an expired hard-stop approval does not count"; now[0] = 1000.0
+# the op the watchdog/inspector queues
+b11, o11, H11 = mk(); b11.approvals.expect("q-hard5", "B"); dot_yes_b(b11, "q-hard5")
+assert b11.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "q-hard5", "via": "duet"}) == "dropped" and not counted(o11)
+assert b11.outbox({"by": "inspector", "op": "approval_owner_tap", "key": "q-hard5", "via": "console"}) == "queued" and len(counted(o11)) == 1
+
+# ---- 8. Claude Duet: a message relayed by the owner's Claude is text, not his login: it never counts, in any route ----
+for via in ("duet", "claude-duet", "orchestrator-chat", "hc", "slack", "comment"):
+    assert MOK.card_refusal(via, ("OPEN", HEAD), HEAD) == MOK.WHY_RELAY, f"merge card: a relayed answer via {via!r} is refused"
+assert MOK.card_refusal("console", ("OPEN", HEAD), HEAD) == "" and MOK.card_refusal("chat-card", ("OPEN", HEAD), HEAD) == "", "the owner's console login (page or the Claude chat card) is the only owner source"
+assert MOK.card_refusal("chat-card", ("OPEN", NEW), HEAD) == MOK.WHY_MOVED, "a changed PR head: refused"
+b12, o12, H12 = mk(); b12.approvals.expect(KEY, "A", ref=HEAD, action=ACT, kind="merge_ok")
+b12.handle(msg(f'ROY APPROVE {KEY} "yes"', user="U0DUET001")); b12.handle(msg(f'ROY CODE ABCDEFGH "yes, {ACT}"', user="U0DUET001", ts="9.2"))
+assert not counted(o12), "a Duet / other-agent sender is not the verified dot id"
+
+# ---- 9. dot_request: a merge-OK request is class A and needs its head and exact action; the console card is made first ----
+ops, cards = [], []
+assert DR.request("q-dr3553", "A", "Merge the change? Recommended: yes.", HEAD, post=lambda w, t: cards.append(w), queue=ops.append, action=ACT, kind="merge_ok", seen={}) == "ok"
+assert ops[0]["kind"] == "merge_ok" and ops[0]["ref"] == HEAD and ops[0]["action"] == ACT and cards == [f"dot-{HEAD}"]
+assert DR.request("q-dr3554", "B", "x", HEAD, post=lambda w, t: 1, queue=ops.append, action=ACT, kind="merge_ok", seen={}) == "refused", "merge OK is class A"
+
+# ---- 10. roy_push: a merge card now reaches the Dot (this replaces #3114), once per PR head, and is registered through `route` with the exact head ----
+def mcard(key="a1b2c3d4e5f6", n=2197, head=HEAD):
+    return {"key": key, "window": f"#{n}", "text": "", "at": "", "en": f"Merge OK for PR {n} head {head}? It changes one test file and the checks are green. Recommended: yes, merge."}
+class Sink:
+    def __init__(s): s.posts, s.alarms, s.closed, s.routed = [], [], [], []
+    def post(s, t): s.posts.append(t); return True
+    def alarm(s, k, m): s.alarms.append((k, m))
+    def close(s, k): s.closed.append(k)
+    def route(s, c, rev, pid): s.routed.append((c["key"], rev, pid))
+def run(cards, st, t, s, **kw): return RP.push_tick(cards, st, t, s.post, s.alarm, close=s.close, route=s.route, **kw)
+for priv in (False, True):
+    st, s = {}, Sink(); run([mcard()], st, 1000.0, s, private=priv)
+    assert len(s.posts) == 1 and "PR 2197" in s.posts[0] and HEAD[:12] in s.posts[0], "the merge card is pushed to the Dot with its PR and head"
+    assert (len(s.routed) == 1 and s.routed[0][1] == HEAD) if priv else not s.routed
+st, s = {}, Sink(); run([mcard()], st, 1000.0, s, private=True); run([mcard()], st, 1100.0, s, private=True); assert len(s.posts) == 1, "once per head"
+run([mcard(head=NEW)], st, 1200.0, s, private=True); assert len(s.posts) == 2 and s.routed[-1][1] == NEW and len(s.closed) == 1, "a new head: new push, the old head's approval closed"
+run([], st, 1300.0, s, private=True); assert len(s.closed) == 2, "an answered or retired card closes its approval"
+import re
+assert "ROY APPROVE" in s.posts[0] and re.search(r"ROY APPROVE oq-a1b2c3d4e5f6-[0-9a-f]{6}", s.posts[0]), "the push tells the Dot the exact line to relay"
+
+# ---- 11. the real glue: tick() registers every pushed card (merge OK with its head and action; a plain KEEP card as a plain yes; a card with numbered options or a hard kind is console-only) ----
+import owner_q as _oq, slack_io as _sio, dot_digest as _dd
+q = []; p = []
+keep = {"key": "k1k2k3k4k5k6", "window": "#900", "text": "", "at": "", "en": "Allow the small cleanup? Recommended: yes."}
+opts = {"key": "o1o2o3o4o5o6", "window": "#901", "text": "", "at": "", "en": "Which button? 1) small 2) big. Recommended: 1."}
+hard = {"key": "h1h2h3h4h5h6", "window": "#902", "text": "", "at": "", "en": "Pay the invoice? Recommended: yes.", "kind": "money"}
+_oq.question_comments = lambda *a, **k: [1]; _oq.open_questions = lambda cs: [mcard(), keep, opts, hard]
+_sio.queue_as = lambda op, who: q.append(op); _dd.slack_post = lambda run, t: p.append(t) or True
+RP._private = lambda: True; RP.tick(now=1000.0)
+exp = {o["key"]: o for o in q if o.get("op") == "approval_expect"}
+m = next(o for k, o in exp.items() if "a1b2c3d4e5f6" in k); assert m["kind"] == "merge_ok" and m["ref"] == HEAD and m["action"] == ACT and m["cls"] == "A", m
+k = next(o for k2, o in exp.items() if "k1k2k3k4k5k6" in k2); assert k["cls"] == "A" and not k.get("kind") and not k.get("options"), k
+assert not [x for x in exp if "o1o2o3o4o5o6" in x or "h1h2h3h4h5h6" in x], "numbered options / hard kind: not registered for a plain yes"
+assert len(p) == 4, "every card is still pushed so the Dot can show it"
+
+print("test_owner_approvals_3553: all ok")

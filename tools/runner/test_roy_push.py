@@ -10,7 +10,7 @@ def card(key="a1b2c3d4e5f6", n=2255, head="abc1234", extra=""):
     return {"key": key, "window": f"#{n}", "text": "", "at": "", "url": "https://github.com/x/y/issues/1#c1",
             "en": f"Merge OK for PR {n} head {head}? It changes one test file and the checks are green. Recommended: yes, merge. {extra}Link https://example.com/secret and cost $5 ignored."}
 def keep(key="a1b2c3d4e5f6", extra=""):
-    """a KEEP question (no PR head): still pushed to the Dot (#3114 only stops merge cards)."""
+    """a KEEP question (no PR head)."""
     return {"key": key, "window": "#900", "text": "", "at": "", "url": "https://github.com/x/y/issues/1#c1",
             "en": f"Allow the paid plan to renew? It is a money question. Recommended: yes, renew. {extra}Link https://example.com/secret and cost $5 ignored."}
 class Sink:
@@ -55,25 +55,22 @@ st6, s6 = {}, Sink(); run([keep()], st6, 1000.0, s6, private=False); assert not 
 pid1 = s5.routed[0][2]
 run([keep()], st5, 1100.0, s5, private=True); assert not s5.closed and len(s5.routed) == 1, "same card: nothing new"
 run([], st5, 1300.0, s5, private=True); assert s5.closed == [pid1], "answered card revokes the registered code"
-# ---- #3114 merge cards never go to the Dot: no push, no code route, in either channel mode; a KEEP card beside it still does ----
+# ---- #3553 merge cards DO go to the Dot now (this replaces #3114/#3125): pushed once per PR head, registered through `route` only with the private channel ----
 for priv in (False, True):
     stm, sm = {}, Sink(); run([card(), keep(key="c1c2c3c4c5c6")], stm, 1000.0, sm, private=priv)
-    assert len(sm.posts) == 1 and "c1c2c3c4c5c6" in sm.posts[0] and "a1b2c3d4e5f6" not in sm.posts[0], "only the KEEP card is pushed"
-    assert [r[0] for r in sm.routed] == (["c1c2c3c4c5c6"] if priv else []), "no merge code route"
-stm, sm = {}, Sink(); run([card()], stm, 1000.0, sm, private=True); run([card()], stm, 1000.0 + 900, sm, private=True)
-assert not sm.posts and not sm.routed and not sm.alarms, "a merge card: nothing posted, nothing routed, no 'not pushed' alarm"
-hc = card(); hc["en"] = "אישור מיזוג: PR 5 head abc1234"; sm = Sink(); run([hc], {}, 1000.0, sm, private=True); assert not sm.posts and not sm.routed, "Hebrew merge-OK prefix too"
-# ---- #3125 the check is narrow: a KEEP / decision question that only mentions a PR number or head still reaches the Dot; the kind merge_ok stays off ----
+    assert len(sm.posts) == 2 and any("a1b2c3d4e5f6" in p and "PR 2197" not in p.split("SCOPE:")[0] for p in sm.posts), "both the merge card and the KEEP card are pushed"
+    assert sorted(r[0] for r in sm.routed) == (["a1b2c3d4e5f6", "c1c2c3c4c5c6"] if priv else []), "registered only with the private channel"
+hc = card(); hc["en"] = "אישור מיזוג: PR 5 head abc1234"; sm = Sink(); run([hc], {}, 1000.0, sm, private=True); assert len(sm.posts) == 1 and len(sm.routed) == 1, "Hebrew merge-OK prefix too"
+# ---- the check stays narrow (#3125): a question that only mentions a PR number or head is a plain KEEP card (no merge_ok kind, no action) ----
 mk = keep(key="d1d2d3d4d5d6"); mk["en"] = "Allow the paid plan to renew? Related to PR 77 head abc1234. Recommended: yes."
 sm = Sink(); run([mk], {}, 1000.0, sm, private=True); assert len(sm.posts) == 1 and "d1d2d3d4d5d6" in sm.posts[0], "a decision question that mentions a PR head is pushed"
-kc = keep(key="e1e2e3e4e5e6"); kc["kind"] = "merge_ok"; sm = Sink(); run([kc], {}, 1000.0, sm, private=True); assert not sm.posts and not sm.routed, "kind merge_ok stays off the Dot"
-# ---- #3125 tick() queues no merge_ok op (the old PR-head route is gone): a KEEP card that mentions a PR head is posted and queues nothing else ----
+assert OP.route_op(mk, "abc1234", "oq-d1d2d3d4d5d6-111111") == {"op": "approval_expect", "key": "oq-d1d2d3d4d5d6-111111", "cls": "A"}, "registered as a plain yes, not as a merge OK"
 import owner_q as _oq, slack_io as _sio, dot_digest as _dd, runner as _R
 _q = []; _p = []
 _oq.question_comments = lambda *a, **k: [1]; _oq.open_questions = lambda cs: [mk]
 _sio.queue_as = lambda op, who: _q.append(op); _dd.slack_post = lambda run, t: _p.append(t) or True
 OP._private = lambda: True; OP.tick(now=1000.0)
-assert len(_p) == 1 and not [o for o in _q if o.get("op") == "approval_expect" or o.get("kind") == "merge_ok"], "no merge_ok / approval_expect op for a KEEP card that mentions a PR head"
+assert len(_p) == 1 and [o["cls"] for o in _q if o.get("op") == "approval_expect"] == ["A"] and not [o for o in _q if o.get("kind") == "merge_ok"], "a KEEP card that mentions a PR head: one registration, no merge_ok op"
 # ---- watchdog glue (#445): GitHub unreadable (-1) is quiet and retried next tick; a failed tick (-2) is logged once per hour by step() ----
 import owner_q, watchdog as W
 owner_q.question_comments = lambda *a, **k: None

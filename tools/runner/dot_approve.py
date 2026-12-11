@@ -4,6 +4,9 @@
     approval from the owner?` to the dot -> `ROY CONFIRM <key> yes "<owner words>"` within 10 min counts. A no, a wrong id/sender or no answer: does not count, the owner is asked again.
   class B (hard stops): the same AND one 👍 from the owner's own Slack account on a card the bridge posts (either order).
 Counting = ONE hc message to the inspector (`DOT APPROVAL COUNTS`, key, quote, sender=dot-relay) to record through the chat-answer path. This module opens no gate itself.
+#3553 (replaces #3114/#3125): a merge-OK question is class A kind `merge_ok`, bound to its exact PR head (`ref`) and the action `merge PR <n> head <head>`. A plain yes counts for ONE open question, once, within APPROVE_S (2 h);
+  every count is read back to the owner (private channel, else the dot chat) with his words and the exact action, and audited. A hard stop (class B) takes the owner's console tap (`owner_tap`, via console|chat-card) instead of the Slack thumbs-up.
+  Claude Duet / any relayed text is NOT an owner source: only the verified dot id (this module) and the owner's own console login (page or chat card) count (see docs/agents/dot-protocol.md section 5c).
 Every step goes to the private audit log (no text, only role/tier/action/result/reason).
 #2087 one-time code route (class A only, owner decision 4 Dec, recorded in docs/agents/dot-protocol.md): the Factory posts a random code + the exact action to the PRIVATE owner channel only;
   the owner types the code and `yes, <action>` in his dot chat; the dot relays `ROY CODE <code> "yes, <action>"`. Counts when the sender is the verified dot id, the code is open, unused, younger than 30 min, the question
@@ -20,10 +23,13 @@ CONFIRM_S = 10 * 60
 CODE_S = 30 * 60
 CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0/O/1/I: the owner types it by hand
 ACTION_MAX = 200
-PLAIN_KINDS = ("keep_question", "design_override", "parent_action")                # #2197 plain decisions: a one-time code may approve them
+PLAIN_KINDS = ("keep_question", "design_override", "parent_action", "merge_ok")                # #2197 plain decisions: a one-time code may approve them
 PARENT_ACTIONS = ("pause_today", "resume_today")      # #2330 the only parent actions a code may approve (= parent_actions.DOT_ACTIONS, checked by test); a timed pause or next-by-topic is a later reviewed issue
 HARD_KINDS = ("secret", "key", "login", "money", "delete", "permission", "settings")      # #2197 hard stops: never from the dot
 OPTIONS_MAX = 4
+APPROVE_S = 2 * 3600      # #3553 a plain yes (and a hard-stop yes waiting for its tap) counts only this long after the question was registered; later = refused, the owner is asked again
+CONSOLE_VIA = ("console", "chat-card")      # #3553 the owner's own console login: the page, or the card in the Claude chat (OAuth + one-time code). The only owner sources besides his thumbs-up on a hard-stop card; relayed text (Duet, hc, Slack text, a comment) is never one
+MERGE_ACT_RE = re.compile(r"merge PR (\d{1,7}) head ([0-9a-f]{6,40})")      # #3553 a merge-OK question is bound to this one action and its exact PR head
 FILLER_WORDS = ("it", "please", "now", "go", "ahead", "this", "approved")      # #2865 the only words allowed after the yes word; any other word, a question mark or other letters = no count
 HE_YES = ("כן", "מאשר", "מאשר מיזוג", "כן מאשר", "כן מאשר מיזוג", "אישור")      # #2865 Hebrew yes answers count only as these exact phrases (after the same punctuation strip)
 YES_WORDS = ("yes", "ok", "okay", "approve", "approved", "go", "merge")      # #2865 the first word of the owner's relayed answer
@@ -54,6 +60,10 @@ class Approvals:
         if cls not in ("A", "B") or not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", key or "") or key in self.s: return False
         kind = str(kind or "")
         if kind in HARD_KINDS or (kind and kind not in PLAIN_KINDS): return self._refuse_kind(key, kind)      # #2197 hard or unknown kind: one line, no code, no card
+        if kind == "merge_ok":      # #3553 merge OK (the Dot route is back, replacing #3114/#3125): class A only, the exact PR head in `ref` and in the action
+            m = MERGE_ACT_RE.fullmatch(" ".join(B.clean(action).split()))
+            if cls != "A" or not m or not ref or ref != m[2] and not str(ref).endswith("-" + m[2]):
+                self._audit("dot", "dot_code", "refused", f"merge_ok {key}: needs class A, its PR head as ref and the action `merge PR <n> head <head>` for that head"); return False
         if kind == "parent_action" and (cls != "A" or " ".join(B.clean(action).split()) not in PARENT_ACTIONS):      # #2330 only the two catalog actions get a code
             self._audit("dot", "dot_code", "refused", f"parent_action {key}: action is not pause_today / resume_today"); return False
         options = [" ".join(B.clean(str(o)).split()) for o in (options or ())]
@@ -147,6 +157,9 @@ class Approvals:
         if rec is None or rec["state"] not in ("waiting", "confirming"): self._audit("dot", "dot_approve" if a else "dot_confirm", "refused", "unknown or closed question key"); return True
         quote = B.clean((a or c)[3] if c else a[2])
         if B.scan(quote, self.names): self.br.flag("in:approval-text"); self._audit("dot", "dot_approve", "refused", "secret or name in the words"); return True
+        if a and self.expired(rec):      # #3553 the answer is too old: no count, the owner is asked again
+            self._audit("dot", "dot_approve", "refused", "expired: the question is older than the approval limit")
+            self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the answer came too late (expired after {APPROVE_S // 60} min). The owner is asked again."); return True
         if a and rec["cls"] == "A":      # #2865 ordinary approval: the owner's yes in the dot chat counts at once, no FACTORY CONFIRM step (the dot cannot attest who typed it, and the sender id is already verified)
             if rec["state"] != "waiting": return True
             if not plain_yes(quote):      # only a bare yes counts; a condition, a negation or a question does not
@@ -167,6 +180,15 @@ class Approvals:
         if self.clock() - rec["asked"] > CONFIRM_S: return self._fail(key, rec, "no answer in 10 min")
         if c[2] != "yes": return self._fail(key, rec, "the dot answered no")
         rec.update(dot_ok=True, quote=quote); self._audit("dot", "dot_confirm", "done", "yes"); self._count(key, rec); self.br.save(); return True
+    def expired(self, rec): return self.clock() - rec["at"] > APPROVE_S
+    def owner_tap(self, key, via):
+        """#3553 The hard-stop tap WITHOUT Slack: the owner's own console login (the page or the card in the Claude chat) is the same owner source as his thumbs-up. Anything else
+        (Duet or any relayed text, hc, Slack text, a comment, an unknown source) is refused. Only an open, unexpired class B question; one use. -> True when it was taken."""
+        rec = self.s.get(key)
+        why = ("unknown or closed question" if rec is None or rec["state"] not in ("waiting", "confirming") else "not a hard stop" if rec["cls"] != "B" else
+               "expired" if self.expired(rec) else "not the owner's console login" if via not in CONSOLE_VIA else "")
+        if why: self._audit("owner", "owner_tap", "refused", f"{why} ({key}, via {via or 'none'})"); return False
+        rec["owner_ok"] = True; self._audit("owner", "owner_tap", "done", f"console tap {key} via {via}"); self._count(key, rec, via=via); self.br.save(); return True
     def reaction(self, ev):
         """The owner's 👍 on a class B card: his id, that card's ts, once. -> True when it was the card."""
         item = ev.get("item") or {}
@@ -178,9 +200,17 @@ class Approvals:
     def _count(self, key, rec, via=""):
         if rec["state"] == "done" or not (rec["dot_ok"] and rec["owner_ok"]): return
         rec["state"] = "done"
+        bound = rec.get("action") or ""
         self.br.send("inspector", B.HEADER.replace("typed by the owner in Slack", "approval relayed by the dot, verified") +
-                     B.quote(f"DOT APPROVAL COUNTS for question {key} (class {rec['cls']}), sender=dot-relay{', via=' + via if via else ''}{', kind=' + rec['kind'] if rec.get('kind') else ''}, owner words: {rec['quote']}{'. Approved action: ' + rec['answer'] if rec.get('answer') else ''}. Record it through the chat-answer path with this quote; this relay is not the answer record."))
+                     B.quote(f"DOT APPROVAL COUNTS for question {key} (class {rec['cls']}), sender=dot-relay{', via=' + via if via else ''}{', kind=' + rec['kind'] if rec.get('kind') else ''}, owner words: {rec['quote']}{'. Approved action: ' + rec['answer'] if rec.get('answer') else ''}{'. Bound to: ' + bound + (' (ref ' + rec['ref'] + ')' if rec.get('ref') else '') if bound else ''}. Record it through the chat-answer path with this quote; this relay is not the answer record."))
         self._audit("dot", "dot_approval", "done", f"counted {key} sender=dot-relay")
+        self._readback(key, rec, via)
+    def _readback(self, key, rec, via):
+        """#3553 read-back: what was counted, on which exact action and head, with his words, to the owner's private channel (else the dot chat); so a wrong count is seen at once."""
+        ch = self.br.owner_channel or self.br.dot_channel
+        if not ch or not self.br.post: return
+        what = rec.get("answer") or rec.get("action") or f"question {key}"
+        self.br.post(ch, f"Counted: your yes for {what}{' (ref ' + rec['ref'] + ')' if rec.get('ref') else ''}, from your words: \"{rec['quote']}\" (via {via or 'dot chat'}). One use. If this was not you, say so in the console now.")
     def _fail(self, key, rec, why):
         rec["state"] = "failed"; self._audit("dot", "dot_confirm", "refused", why)
         self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: {why}. The owner is asked again.")
