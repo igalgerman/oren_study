@@ -186,13 +186,17 @@ class Approvals:
         rec = self.s.get(key)
         if rec is not None: return key
         return next((k for k, r in self.s.items() if key and r.get("qkey") == key and r["state"] in ("waiting", "confirming")), None)
-    def owner_tap(self, key, via):
+    def owner_tap(self, key, via, answer=None):
         """#3553 The hard-stop tap WITHOUT Slack: the owner's own console login (the page or the card in the Claude chat) is the same owner source as his thumbs-up. Anything else
-        (Duet or any relayed text, hc, Slack text, a comment, an unknown source) is refused. Only an open, unexpired class B question; one use. -> True when it was taken."""
+        (Duet or any relayed text, hc, Slack text, a comment, an unknown source) is refused. The owner's console ANSWER must be a plain yes (`plain_yes`; no answer words = no tap): any other
+        answer (a no, a condition, another option) is refused, audited, and CLOSES the approval (the owner said no on his own console: a later dot yes cannot complete it). Only an open, unexpired class B question; one use. -> True when it was taken."""
         key = self.find(key) or key; rec = self.s.get(key)
         why = ("unknown or closed question" if rec is None or rec["state"] not in ("waiting", "confirming") else "not a hard stop" if rec["cls"] != "B" else
                "expired" if self.expired(rec) else "not the owner's console login" if via not in CONSOLE_VIA else "")
         if why: self._audit("owner", "owner_tap", "refused", f"{why} ({key}, via {via or 'none'})"); return False
+        if not isinstance(answer, str) or B.scan(answer, self.names) or not plain_yes(B.clean(answer)):
+            rec["state"] = "closed"; self._audit("owner", "owner_tap", "refused", f"the console answer is not a plain yes: owner said no or something else, approval closed ({key}, via {via})")
+            self.br.send("inspector", f"DOT APPROVAL DOES NOT COUNT for question {key}: the owner's console answer is not a plain yes. The approval is closed."); self.br.save(); return False
         rec["owner_ok"] = True; self._audit("owner", "owner_tap", "done", f"console tap {key} via {via}"); self._count(key, rec, via=via); self.br.save(); return True
     def reaction(self, ev):
         """The owner's 👍 on a class B card: his id, that card's ts, once. -> True when it was the card."""

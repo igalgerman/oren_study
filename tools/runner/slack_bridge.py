@@ -612,7 +612,7 @@ class Bridge:
                 return "queued" if self.approvals is not None and self.approvals.expect(str(item.get("key") or ""), str(item.get("cls") or ""), str(item.get("text") or ""), str(item.get("ref") or ""), str(item.get("action") or ""), str(item.get("kind") or ""), item.get("options") if isinstance(item.get("options"), list) else (), str(item.get("qkey") or "")) else "dropped"
             if op == "approval_owner_tap":                                      # #3553 the owner's console tap on a hard-stop card (via console|chat-card only; anything else is dropped)
                 if self.approvals is None or self.approvals.find(str(item.get("key") or "")) is None: return "dropped"      # a console answer to a card with no dot approval: nothing to tap, nothing audited
-                return "queued" if self.approvals.owner_tap(str(item.get("key") or ""), str(item.get("via") or "")) else "dropped"
+                return "queued" if self.approvals.owner_tap(str(item.get("key") or ""), str(item.get("via") or ""), item.get("answer") if isinstance(item.get("answer"), str) else None) else "dropped"
             if op == "approval_close":                                          # #2087 closing a question revokes its one-time code
                 return "queued" if self.approvals is not None and self.approvals.close(str(item.get("key") or "")) else "dropped"
             if op == "t2":                                                     # #1867 a T2 action waits for the owner's reaction on THIS message; the bridge runs nothing
