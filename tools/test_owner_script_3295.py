@@ -48,10 +48,10 @@ assert S.main(w3, open_pr=lambda root: 1, tmp=t3 / "tmp") == 2
 root = HERE.parent
 main_text = subprocess.run(["git", "show", "origin/main:CLAUDE.md"], cwd=root, capture_output=True, text=True).stdout or (root / "CLAUDE.md").read_text(encoding="utf-8")
 if S.OLD in main_text:
-    new_text = main_text.replace(S.OLD, S.NEW)
+    new_text = main_text.replace(S.OLD2, S.NEW2).replace(S.OLD, S.NEW)
     cap = re.search(r'\("CLAUDE.md", (\d+)\)', (HERE / "runner" / "startup.py").read_text(encoding="utf-8")).group(1)
-    assert len(new_text) <= int(cap), (len(new_text), cap)
-for word in ("merge system", "money", "keys/logins", "deletes", "Opus", "#3295"): assert word in S.NEW, word
+    assert len(new_text) <= int(cap) - 50, (len(new_text), cap)   # margin >= 50 chars
+    for word in ("merge-system", "money", "keys/logins", "deletes", "after the Opus review", "#3295"): assert word in S.NEW2 + S.NEW, word
 # an old branch exists (older try, PR 3506) -> the script uses the next free name itself (no manual steps), deletes nothing; --check changes nothing
 t4, w4 = setup("# rules\n" + LINE)
 g(w4, "checkout", "-q", "-b", S.BRANCH); g(w4, "push", "-q", "-u", "origin", S.BRANCH); g(w4, "checkout", "-q", "main")

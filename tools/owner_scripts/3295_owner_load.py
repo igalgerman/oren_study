@@ -12,7 +12,9 @@ from pathlib import Path
 
 BASE = BRANCH = "owner/3295-claude-md"
 OLD = "and the merge OK of a Tier R / `owner-merge` PR after its Opus review."
-NEW = "and the merge OK of a PR on merge system, money, keys/logins or deletes; else Opus approves #3295."
+NEW = "and the merge OK of a merge-system PR after the Opus review (#3295)."
+OLD2 = "money or paid limits, secrets/keys/logins, the kid's privacy, irreversible deletes, clicks only his account can make, "
+NEW2 = "money, keys/logins, the kid's privacy, irreversible deletes, his-account clicks, "
 TITLE = "CLAUDE.md: the owner merge OK only for money, keys, deletes and the merge system (#3295)"
 BODY = ("Owner script `tools/owner_scripts/3295_owner_load.py`: updates the KEEP line of 'Owner load' in CLAUDE.md for #3295 (owner decision 10 Dec 2026). "
         "Undo: close this PR, or revert it after the merge.")
@@ -56,7 +58,7 @@ def main(root=None, open_pr=None, tmp=None, check=False):
     rc, out = git(root, "worktree", "add", "-q", "-b", BRANCH, str(wt), "origin/main")
     if rc: print(f"Cannot make the temporary worktree: {out.strip()[:200]}. Nothing changed."); return 1
     try:
-        (wt / "CLAUDE.md").write_text(text.replace(OLD, NEW), encoding="utf-8")
+        (wt / "CLAUDE.md").write_text(text.replace(OLD2, NEW2).replace(OLD, NEW), encoding="utf-8")
         for step in (("commit", "-q", "-am", TITLE), ("push", "-q", "-u", "origin", BRANCH)):
             rc, out = git(wt, *step)
             if rc:
