@@ -3,7 +3,6 @@
 // forward is hidden or works), help (the rule line / the instruction is on screen, in Hebrew with nikud, so the kid can see and replay it), button size (every visible tap target >= 44 px on phone and desktop).
 // Synthetic fixtures only: a fresh save, the dummy name. Run as: node tests/arcwalk.test.js [phone|desktop] (L.VIEWPORT picks the size).
 const W = require('./walk'); const L = require('./lib'); const { chromium } = require('playwright');
-const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
 (async () => {
   const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT);
@@ -44,7 +43,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   res.push(W.walkLine('back/forward: every arcade screen has a visible, labelled back that goes one step up', wBack));
   // help: the instruction is on screen (the rule line, or the hall's choices named) in Hebrew with nikud
   const wHelp = await W.walkScreens(ids, open, async id => p.evaluate(() => {
-    const sc = document.querySelector('#sTal'); const rule = sc.querySelector('.rule'); const txt = ((rule && rule.textContent) || (sc.querySelector('.arch') || {}).textContent || sc.textContent || '').trim();
+    const sc = document.querySelector('#sTal'); const rule = sc.querySelector('.rule'); const txt = ((rule && rule.textContent) || (sc.querySelector('.arch') || {}).textContent || '').trim();
     const mid = (document.getElementById('hudMid') || {}).textContent || '';
     if (!txt && !mid.trim()) return 'no instruction or title on screen';
     const he = (txt + mid).match(/[א-ת]/); if (!he) return 'no Hebrew text';
