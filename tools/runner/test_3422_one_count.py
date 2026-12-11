@@ -19,6 +19,18 @@ assert L.counted(issues, runs, now) == [1]
 GV = {"lanes": 2, "stop": False}
 picks = R.pass_choice(issues, 0, 2, GV, 0, lambda n: False, off=lambda n: False)
 assert picks == [], f"third start with 2 allowed and 2 running: {picks}"
+# 3a. PC idle (1 local lane) + 2 cloud allowed: allowed 2 and 2 running = no third start (main started a 3rd on the local lane: cap was allowed + local)
+picks = R.pass_choice(issues, 1, 2, GV, 0, lambda n: False, off=lambda n: False)
+assert picks == [], f"third start on the local lane with 2 allowed and 2 running: {picks}"
+# 3b. the 11 Dec leak: the two running cloud runs have NO `where` record in this runner's .runs (PC off gap, runs started elsewhere): where_of says "local", the PC is busy
+# (local lanes 0), so the cloud slots looked free and a third issue started. Running holders beyond the local lanes count against the cloud slots.
+R.RUNS = Path(tempfile.mkdtemp(prefix="runs-nowhere-"))
+assert R.where_of(1) == "local"
+picks = R.pass_choice(issues, 0, 2, GV, 0, lambda n: False, off=lambda n: False)
+assert picks == [], f"third start with 2 allowed and 2 running (no where record): {picks}"
+# a live fix round (no in-progress label) holds a lane too; a worker whose RESULT is out holds none
+picks = R.pass_choice([it(1, "in-progress"), it(3), it(4)], 0, 2, GV, 0, lambda n: False, off=lambda n: False, fx={5}, fin=lambda n: False)
+assert len(picks) <= 1
 # 4. startup.py state reads the same count
 import startup
 assert startup.lane_numbers(issues, runs, now) == L.counted(issues, runs, now)

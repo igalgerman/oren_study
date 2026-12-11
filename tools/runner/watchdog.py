@@ -2090,7 +2090,7 @@ def live_idle_full():
         c = ghcache.load()
         if not c or ghcache.freshness(max_age=600)[0] != "ok": return None      # #3273: a stale cache (same 600 s limit as lane_count_tick) is no reading: stay quiet
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
-        import lane_count; busy = len(lane_count.running(issues, R.RUNS, time.time(), R.off_lane, R.CANARY_SLOT > 0, lane_count.pr_heads(c.get("prs"))))      # #3062/#3136: the one lane definition, same input as the lane line
+        import lane_count; busy = len(lane_count.counted(issues, R.RUNS, time.time(), c.get("prs")))      # #3422: the one count (same as the lane line, startup state and the start gate)
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R)      # the live core limit (#903), not the slot ceiling MAX_CORE
         import stats; owp = len(stats.owner_wait_prs(c.get("prs") or [], read_state(R.RUNS / "mergegap.json", {})))      # #3200: open PRs that wait only for the owner's merge card
