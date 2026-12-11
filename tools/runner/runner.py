@@ -3498,6 +3498,7 @@ def is_dirty(status):
 def sync_decision(branch, into, dirty, behind):
     """Pure: ('pull', '') | ('skip', reason). reason '' = nothing to report."""
     if behind <= 0: return ("skip", "")
+    if dirty: return ("skip", "main checkout has uncommitted changes")
     if branch != into: return ("skip", f"main checkout is on {branch}, not {into}")
     if dirty: return ("skip", "main checkout has uncommitted changes")
     return ("pull", "")
@@ -3519,6 +3520,11 @@ def sync_main(log=None, info=None, checkout=None):
         behind = int(g("rev-list", "--count", f"HEAD..{REMOTE}/{BRANCH}")[1].strip() or 0)
         dirty = dirty_files(g("status", "--porcelain")[1])
         blocking = dirty
+        if branch == "HEAD" and not dirty:   # #3555: a clean DETACHED head (the mirror leaves the game checkout so on purpose) goes back to main; a named other branch or a dirty tree is never touched
+            rc, out = g("checkout", "-q", BRANCH)
+            if rc: info.update(behind=behind, why=f"detached head, checkout {BRANCH} failed: {out.strip()[:200]}", dirty=dirty, act="skip"); return f"sync skipped ({behind} behind): {info['why']}"
+            branch = BRANCH
+            behind = int(g("rev-list", "--count", f"HEAD..{REMOTE}/{BRANCH}")[1].strip() or 0)
         if dirty == [CONFIG_TOML] and behind > 0:   # #2067: the owner's local edit of config.toml alone does not block while main leaves that file alone
             incoming = g("diff", "--name-only", f"HEAD..{REMOTE}/{BRANCH}")[1].split()
             if CONFIG_TOML not in incoming: blocking = []
