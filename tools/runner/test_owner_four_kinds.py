@@ -22,7 +22,10 @@ assert route("tools/runner/paid_limits.py") == "owner" and route("tools/runner/b
 assert route("tools/vapid_secrets.py") == "owner" and route("tools/runner/login_helper.py") == "owner"      # secrets / keys / logins
 assert route("tools/runner/some_token.py") == "owner"
 assert route("tools/x.py", "removed", None) == "owner"                      # an irreversible delete
-assert route("tools/runner/merge.py") == "owner" and route("tools/runner/approver.py") == "owner" and route("tools/runner/merge_ok.py") == "owner"      # the merge system
+assert route("tools/runner/trust.py") == "owner" and route("tools/runner/runner.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # the merge system (identity, the gate itself)
+loosen = patch("-    if not green: return 'red checks'", "+    pass")       # #3596: of merge.py, approver.py, merge_ok.py only a change that LOOSENS a gate is the owner's
+assert all(route(f"tools/runner/{n}.py", pt=loosen) == "owner" for n in ("merge", "approver", "merge_ok", "owner_q", "qwin"))
+assert route("tools/runner/merge.py") == "approver:approval-tightening" and route("tools/runner/approver.py") == "approver:approval-tightening"
 assert route("CLAUDE.md") == "owner" and route(".claude/hooks/x.py") == "owner"
 assert route(".github/workflows/merge.yml", pt=patch("+      KEY: ${{ secrets.NEW }}")) == "owner"           # their workflows
 assert route(".github/workflows/merge.yml", pt=patch("+      run: gh pr merge 5")) == "owner"
@@ -30,7 +33,7 @@ assert route("tools/runner/merge_rules.py") == "owner" and route("tools/runner/t
 assert route(".claude/settings.json") == "owner"                           # agents cannot loosen their own permissions
 assert route("tools/x.py", labels=[{"name": "keep-owner"}]) == "owner"      # the owner's own mark
 # a moved kind next to a kept kind: the owner keeps the whole PR
-fl = [{"path": "tools/runner/three_repos.py", "status": "modified"}, {"path": "tools/runner/merge.py", "status": "modified"}]
+fl = [{"path": "tools/runner/three_repos.py", "status": "modified"}, {"path": "tools/runner/trust.py", "status": "modified"}]
 assert M.owner_reason(fl, (), {}) and A.approver_first(fl, (), {}) == ""
 
 # ---- REMOVED: these go to the Opus approver, not the owner, one test each ----
@@ -67,7 +70,7 @@ for k in ("privacy", "working-rules", "stable-release", "hardware", "outward-sen
 # ---- the owner's list: only the kept kinds are cards ----
 rows = [{"number": n, "title": t, "files": F(p), "patches": {p: code}, "labels": []} for n, t, p in (
     (1, "money", "tools/runner/api_credit.py"), (2, "privacy", "tools/playlog.py"), (3, "release", "tools/release_stable.py"), (4, "flow", "FLOW.md"),
-    (5, "gate", "tools/runner/merge.py"), (6, "cutover", "tools/runner/three_repos.py"))]
+    (5, "gate", "tools/runner/trust.py"), (6, "cutover", "tools/runner/three_repos.py"))]
 assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [1, 5]
 
 # ---- open merge cards of removed kinds are re-routed (retired, not asked of the owner) ----

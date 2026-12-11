@@ -42,6 +42,17 @@ CLAUDE.md, `.claude/hooks/`), the rule and settings files (FLOW.md, `.claude/set
 The owner's cards as ONE short list, one plain Hebrew sentence each (the owner-round skill calls it): `python3 tools/runner/owner_cards.py list`. The 7-day audit (old trigger rule vs. now):
 `python3 tools/runner/owner_cards.py audit [days]`. Tests: `tools/runner/test_comment_only.py`.
 
+## Merge system: only a change that LOOSENS a gate is an owner card (#3596, owner 11 Dec 2026)
+The owner was asked 7 times in one night for merge-system PRs (runner, approval rules). Of the merge system only a change that LOOSENS a gate (fewer checks, a weaker refusal, a wider
+auto-run, a new way to merge or to answer for him) stays his card. Tightening, tests, alarms and docs go to the Opus approver first (kind 4 `approval-tightening`), with the same notice he can
+override and a line in the weekly round. Code: `approver.TIGHT_CODE` / `TIGHT_TESTS`, `_kind_of`; test: `tools/runner/test_approver_kinds.py` (a case per rule, including loosening = card).
+- Floor, read from the patch of a plain modification (`merge.py`, `merge_ok.py`, `approver.py`, `owner_q.py`, `qwin.py`, `console_mirror.py`, `test_approver.py`, `test_merge_ok.py`):
+  a removed line with a gate word (refusal, check, gate, owner, label, trust, answer, verdict, sha, head ...) that is not re-added, an added bypass (merge call, `--admin`, `--no-verify`, auto-merge, skip-ci,
+  `or True`, an `approved` / `OPEN` literal, an answer-forging call, force, a delete), a secret-looking string, a removed `assert` in a test = loosening = the owner. A delete, rename, new file, no patch = the owner.
+- Never narrowed (still the owner): `trust.py`, `ghauth.py`, `runner.py` (the gate itself), `config.toml`, `guards.py`, `CLAUDE.md`, hooks, settings, `merge_rules.py`, `tester.py`, workflows (`workflow_sensitive`), and a PR that also touches one of them.
+- The approver's rule (`KIND_RULES["approval-tightening"]`): approve ONLY if every gate still holds in every case; unsure = REJECT = the owner's card as before.
+- The KEEP text of CLAUDE.md ('Owner load') says it in words; that edit is the owner script `tools/owner_scripts/3596_merge_system_keep.py` (an agent never edits CLAUDE.md).
+
 ## Three kinds go to the Opus approver first (#3049)
 Owner decision, 8 Dec 2026: three kinds of PR are no longer owner cards. The separate Opus approver (#1607, effort medium or higher, on the exact head) decides, and the owner gets ONE plain notice
 after the merge that he can override (an override is a new issue; the Sunday round lists it). Code: `approver.relaxed_kinds` / `approver.approver_first`, `merge_rules.approver_first_refusal`. Test: `tools/runner/test_approver_kinds.py`.

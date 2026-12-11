@@ -146,8 +146,16 @@ def file_list(raw, changed_files):
 # The no-card rule (merge_rules.auto_merge_refusal) never merges these on a review alone: `approver_first` makes the approver's approval of the exact head a must.
 CONSOLE_FILE = "tools/console/console_part.js"
 REGISTRY_FILE = "tools/owner_scripts/registry.json"
+# #3596 kind 4 'approval-tightening' (owner, 11 Dec 2026): of the merge system only a change that LOOSENS a gate stays the owner's card. Tightening, tests, alarms and docs go to the
+# approver first. The floor reads the patch: a removed line with a gate word (refusal, check, gate, owner, label, trust, answer, verdict ...) that is not re-added, or an added bypass
+# (merge call, --admin, --no-verify, auto-merge, skip-ci, `or True`, an 'approved' / 'OPEN' literal, an answer-forging call, force) = loosening = the owner. trust.py, ghauth.py, runner.py,
+# config.toml, guards.py, CLAUDE.md and hooks are never narrowed (identity, the gate itself, settings): `needs_owner` keeps them.
+TIGHT_CODE = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py")
+TIGHT_TESTS = ("tools/runner/test_approver.py", "tools/runner/test_merge_ok.py")
+RE_GATE_GONE = re.compile(r"refus|reject|require|must|block|deny|forbid|check|gate|trust|verif|valid|assert|raise|owner|label|login|answer|\bOK\b|approv|verdict|green|\bPASS\b|\bOPEN\b|\bsha\b|\bhead\b|review|\btest|limit|guard|unsafe|stale|expire", re.I)
+RE_BYPASS_ADDED = re.compile(r"\bgh\b.{0,40}\bmerge|--admin|--no-verify|auto.?merge|skip.?ci|bypass|\bor\s+True\b|\bapproved\b|['\"]OPEN['\"]|-X['\s,]*PUT|/merge\b|post_app|owner.?answer|\bforce|--no-gpg|\bdelete\b|rmtree|os\.remove|\bunlink\b", re.I)
 RE_KIND_OWNER = re.compile(r'"kind"\s*:\s*"owner-only"')
-KIND_HE = {"protected-neutral": "קובץ מוגן בלי שינוי באישורים", "slack-notify": "כלי סלאק והתראות", "owner-scripts": "סקריפטים של הבעלים",
+KIND_HE = {"approval-tightening": "מנגנון המיזוג: חיזוק, בדיקות או התראות", "protected-neutral": "קובץ מוגן בלי שינוי באישורים", "slack-notify": "כלי סלאק והתראות", "owner-scripts": "סקריפטים של הבעלים",
            "privacy": "קבצי הפרטיות של הילד", "working-rules": "כללי העבודה", "stable-release": "גרסה יציבה", "hardware": "חומרה", "outward-sends": "שליחה החוצה", "cutover": "המעבר לשלושה מאגרים"}
 KIND_RULES = {
     "protected-neutral": ("KIND protected-neutral: this PR touches the shared console file, which the owner protected as a whole. The owner allowed you to approve it ONLY if the change "
@@ -159,6 +167,10 @@ KIND_RULES = {
                       "refuses unknown flags with exit 2, backs up first and says how to undo, and nothing makes a script agent-run that was owner-only, or touches money, secrets, privacy, "
                       "irreversible deletes, force pushes, CLAUDE.md or settings. If unsure, REJECT."),
 }
+KIND_RULES["approval-tightening"] = ("KIND approval-tightening: this PR changes the merge system (merge guard, merge-OK, approver, owner questions, answer recording, console mirror) or its tests. The owner allowed you to approve ONLY if it "
+                                    "does not LOOSEN a gate: every refusal, check, review / CI / test requirement, owner-answer requirement, head binding and trust check still holds in every case (also through helper functions, "
+                                    "defaults and exceptions), no new way merges without the owner's recorded OK or the approver's APPROVE of the exact head, and nothing writes an answer or approval on the owner's behalf. "
+                                    "Adding checks, refusals, alarms, logs, tests and docs is fine. Read every changed line and the callers. If you cannot show it only tightens, REJECT.")
 KIND_RULES.update({     # #3295: the kinds that moved from the owner's card to the approver (decided by path; the approver judges the real change)
     "privacy": "KIND privacy: this PR touches files about the kid's privacy or play data. The owner allowed you to approve ONLY if the change keeps every redaction, scrub and guard, sends no play data or answers anywhere (GitHub, a log, an external service), and writes the kid's name nowhere. If unsure, REJECT.",
     "working-rules": "KIND working-rules: this PR changes FLOW.md. The owner allowed you to approve ONLY if it does not loosen any check, review, test, approval or merge rule, and does not let an agent approve or merge for the owner. If unsure, REJECT.",
@@ -207,6 +219,12 @@ def _kind_of(f, patch):
     p, st, ch = _p(f["path"]), f.get("status"), _changed(patch)
     if ch is None or st not in (None, "modified", "changed", "added"): return ""
     add, rem, ctx = ch
+    if p in TIGHT_CODE + TIGHT_TESTS:      # #3596: a plain modification only (a new, deleted or renamed file stays the owner's)
+        if st not in (None, "modified", "changed") or any(_secret_like(x) for x in add): return ""
+        gone = [x for x in _new_only(rem, add) if x.strip() and _comment_split(p, x)[0] != "comment"]
+        if p in TIGHT_TESTS: return "" if any("assert" in x for x in gone) else "approval-tightening"      # a removed assertion makes a test weaker
+        if any(RE_GATE_GONE.search(x) for x in gone) or any(RE_BYPASS_ADDED.search(x) for x in _new_only(add, rem)): return ""
+        return "approval-tightening"
     if p == CONSOLE_FILE:
         if st == "added" or any(WORDS_APPROVAL.search(x) for x in add + rem + ctx): return ""
         return "" if any(RE_JS_NET.search(x) for x in _new_only(add, rem)) else "protected-neutral"
@@ -280,7 +298,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
         if not p: return "unreadable file list"
         for q in (p, _p(f.get("previous") if isinstance(f, dict) else "")):     # a rename: the old path counts too
             if not q: continue
-            if approval_path(q) and kinds.get(q) != "protected-neutral": return f"changes the approval rules ({q})"
+            if approval_path(q) and kinds.get(q) not in ("protected-neutral", "approval-tightening"): return f"changes the approval rules ({q})"
             if keep_word_path(q, narrow) and not (narrow and comment_only_file(f, patches)): return f"touches secrets, keys, logins or money ({q})"
         if isinstance(f, dict) and f.get("status") in ("removed", "deleted") and not p.endswith(".md") and "/tests/" not in p and not p.startswith("tests/"):
             return f"deletes a file ({p})"
