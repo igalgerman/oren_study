@@ -11,9 +11,11 @@ def archive_fn(cmd, run=None):
     parts = shlex.split(cmd or "")
     if not parts: return None
     if run is None:
-        import subprocess
+        import subprocess, sys, os
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        import utf8run
         def run(a):
-            try: p = subprocess.run(a, capture_output=True, text=True, timeout=60); return p.returncode, (p.stdout or p.stderr or "")
+            try: p = utf8run.run(a, capture_output=True, timeout=60); return p.returncode, (p.stdout or p.stderr or "")
             except (OSError, subprocess.SubprocessError) as e: return 1, repr(e)
     return lambda session: run([x.replace("{session}", session) for x in parts])
 

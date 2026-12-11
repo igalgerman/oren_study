@@ -1,5 +1,6 @@
 # #3572: the outgoing control session is archived at a handover, only when safe: python tools/runner/test_3572_archive_old.py
-import os, sys
+import os, sys, tempfile
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import archive_old as A
 
