@@ -298,7 +298,7 @@ def merge_ok_items(project=None):
 
 # ---------- #2469: the merge-OK cards as ONE batched list at fixed Israel hours (the gate and who approves stay as they are) ----------
 MERGE_OK_SLOTS = (9, 13, 17, 21)
-CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. בדיקה", re.S)
+CARD_RE = re.compile(r"PR #(\d+) - (.*?)\. (?:בדיקה|סקירת הקוד:)", re.S)      # #3500: the review is named 'סקירת הקוד' now; cards posted before say 'בדיקה עצמאית'
 
 def merge_ok_slots(cfg):
     """Hours (Israel) of the batched list: config `merge_ok_slots = "9,13,17,21"`; bad value -> the default."""
