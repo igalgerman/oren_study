@@ -75,13 +75,13 @@ def commands(op, a, repo):
         "handoff_show": [py, f"{R}/handoff.py", "show", a.get("role", "")],
         "notes_board": [py, f"{R}/notes.py", "board"],
         "add_task": [py, f"{T}/file.py", "issue", "--title", a.get("title", ""), "--body", a.get("body", ""), "--label", "needs-triage"] + (["--dry-run"] if a.get("dry") == 1 else []),   # #2196
-        "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", "")],
+        "ask_owner": [py, f"{R}/owner_q.py", "ask", a.get("window", ""), a.get("question", ""), "--why", a.get("why", ""), "--keep", a.get("keep", "")],   # #3399: the dot names why and the KEEP kind; none = refused (the orchestrator decides)
         "task_orchestrator": ["hc", "send", "orchestrator", "[from the dot] " + a.get("text", "")],
         "task_executor": ["hc", "send", "executor", "[from the dot] " + a.get("text", "")],
         "issue_comment": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/comments", "-f", "body=" + a.get("text", "")])[0],
         "issue_label": scrub.scrub_cmd(["gh", "api", "-X", "POST", f"{g}/issues/{n}/labels", "-f", "labels[]=" + a.get("label", "")])[0],
         "issue_unlabel": scrub.scrub_cmd(["gh", "api", "-X", "DELETE", f"{g}/issues/{n}/labels/{a.get('label', '')}"])[0],
-        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", "")],
+        "owner_todo_add": [py, f"{R}/owner_todo.py", "add", "--project", a.get("project", ""), "--title", a.get("title", ""), "--steps", a.get("steps", ""), "--why", a.get("why", ""), "--why-you", a.get("why_you", "")],   # #3399
     }[op]
 
 def call(op, args=None, home=None, run=None, alarm=None, rules=None, repo=None, clock=time.time):

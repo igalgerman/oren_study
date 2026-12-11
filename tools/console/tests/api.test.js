@@ -135,6 +135,20 @@ const path = require('path');
         ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
         sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
         ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
+      // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
+      { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
+        const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
+        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } }));
+        await td('todo', row('wyt', { why: { why: 'כי צריך', why_you: 'סוד' } })); await td('todo', row('wyt0'));
+        const lq = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, wb = k => lq.find(q => q.key === k);
+        ok('#3399 a question keeps its why, kind, why-you and what it blocks in the side table', JSON.stringify(wb('wy1').why) === JSON.stringify(WHY));
+        ok('#3399 an old question has no why field (nothing invented); a bad kind or count is dropped', wb('wyold').why === undefined && wb('wybad').why.keep === undefined && wb('wybad').why.blocks === undefined && wb('wybad').why.why === 'x');
+        const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
+        ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
+        const sh2 = (await call('show_questions', {})).structuredContent.questions;
+        ok('#3399 the chat card gets the fields too, and says "אין סיבה רשומה" for a card without them', sh2.find(q => q.key === 'wy1').why.why_you === 'כסף או מגבלת תשלום' && sh2.find(q => q.key === 'wyold').why === undefined && /אין סיבה רשומה/.test(c1.text) && /למה אצלך/.test(c1.text));
+        ok('#3399 the console page shows the same lines', /whyLines=\(?function conWhyLines/.test(await (await w('/console')).text()));
+        sq.prepare("DELETE FROM questions WHERE key LIKE 'wy%'").run(); sq.prepare("DELETE FROM todos WHERE key LIKE 'wyt%'").run(); sq.prepare("DELETE FROM question_why WHERE key LIKE 'wy%'").run(); }
       ok('todo api: a push without the key / with the read key is forbidden', (await td('todo', row('t1'), '')).status === 403 && (await td('todo', row('t1'), 'rk')).status === 403 && (await td('todos', null, 'pk', 'GET')).status === 403);
       ok('todo api: more than 3 steps, a bad kind or a bad check is refused', (await td('todo', row('t1', { steps_he: ['1', '2', '3', '4'] }))).status === 400 && (await td('todo', row('t1', { kind: 'x' }))).status === 400 && (await td('todo', row('t1', { check: 'a b' }))).status === 400);
       ok('todo api: push creates, a second push updates the text and does not duplicate', (await (await td('todo', row('t1'))).json()).created === true && (await (await td('todo', row('t1', { title_he: 'חדש' }))).json()).created === false && sq.prepare("SELECT COUNT(*) n FROM todos WHERE key='t1'").get().n === 1 && sq.prepare("SELECT title_he t FROM todos WHERE key='t1'").get().t === 'חדש');

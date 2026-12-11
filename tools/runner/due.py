@@ -58,7 +58,7 @@ def reminded(due, comments):
 
 def _ask(window, question):
     import owner_q
-    return owner_q.post(window, question)
+    return owner_q.post(window, question, why="הגיע מועד שנקבע למשימה והיא מחכה להחלטה שלך", keep="judgment")   # #3399
 
 def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, scope=None):
     """-> [issue numbers reminded now], or None when not run (too soon / gh error).

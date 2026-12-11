@@ -88,6 +88,7 @@ form#setup input{width:100%;font:inherit;min-height:44px;border:1px solid var(--
 </main>
 <script>
 const sorted=/*SORT*/;
+const whyLines=/*WHY*/;      /* #3399 why / why it is his / what it blocks; none = אין סיבה רשומה */
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS={get(k){try{return localStorage.getItem(k)||'';}catch(e){return '';}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
@@ -124,7 +125,7 @@ function openCard(q){
  const gates=(q.gates||[]).map(g=>String(g).includes('#')?g:'#'+g);
  const gate=gates.length>0;
  const el=document.createElement('section');el.className='q';el.dataset.k=q.key;el.dataset.d=(q.repo||'')+'|'+q.key;
- el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+
+ el.innerHTML=(gate?'<span class="gate">שער מיזוג</span>':'')+'<p class="tx">'+esc(short(q.text_he))+'</p>'+whyLines(q).map(x=>'<p class="sm why">'+esc(x)+'</p>').join('')+
   ('<div class="bt">'+opts.map(o=>'<button class="o'+(o===rec?' main':'')+'" data-a="'+esc(o)+'">'+(o===rec?'⭐ מומלץ: ':'')+esc(o)+'</button>').join('')+'<button class="o" data-other="1">תשובה אחרת</button></div>'+
   '<div class="free" hidden><textarea rows="2" maxlength="2000" aria-label="תשובה אחרת"></textarea><button class="o send main" data-free="1">שליחה</button></div>')+
   '<details><summary>פרטים נוספים</summary><p class="full">'+esc(q.text_he)+'</p>'+(gh(q)?'<a href="'+esc(gh(q))+'" target="_blank" rel="noopener"><bdi>'+esc(q.repo)+'#'+q.issue+'</bdi></a>':'')+'</details>'+
