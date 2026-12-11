@@ -146,3 +146,21 @@ assert _r and _r["by"] == G.OWNER, _
 assert G.apply({"lanes": 1, "n_hi": 5, "why": "ahead of pace", "stop": False}, _st, T + 60)["lanes"] == 3
 assert G.apply({"lanes": 1, "n_hi": 1, "why": "ahead of pace", "stop": False}, _st, T + 60)["lanes"] == 1
 print("ok #3206 owner boost beats pace, not n_hi")
+
+# #3543: two dials for the part-time worker (start share, stop share): range, stop below start, defaults, expiry, no power over the stops
+assert G.PARAMS["on_share"][:2] == (0.35, 0.70) and G.PARAMS["off_share"][:2] == (0.20, 0.50)
+assert G.shares(0.45, 0.30, T, st=fresh()) == (0.45, 0.30)                                  # no dial: the defaults
+p, ok, _ = G.set_param(fresh(), "on_share", 0.55, 10, "r", G.GOVERNOR, T); assert ok
+assert G.shares(0.45, 0.30, T + H, st=p) == (0.55, 0.30) and G.shares(0.45, 0.30, T + 11 * H, st=p) == (0.45, 0.30)      # expired: defaults
+for name, v in (("on_share", 0.34), ("on_share", 0.71), ("off_share", 0.19), ("off_share", 0.51), ("on_share", "x"), ("off_share", float("nan"))):
+    assert G.set_param(fresh(), name, v, 10, "r", G.GOVERNOR, T)[1] is False, (name, v)      # out of range is refused (the text is logged by the agent)
+assert G.set_param(p, "off_share", 0.50, 10, "r", G.GOVERNOR, T)[1] is True               # 0.50 < 0.55
+assert G.set_param(fresh(), "off_share", 0.50, 10, "r", G.GOVERNOR, T)[1] is False       # 0.50 >= default start 0.45: stop must stay below start
+q = G.set_param(fresh(), "off_share", 0.40, 10, "r", G.GOVERNOR, T)[0]
+assert G.set_param(q, "on_share", 0.35, 10, "r", G.GOVERNOR, T)[1] is False             # start 0.35 <= stop 0.40
+# a pair that would end up crossed (a bad file) never reaches the rule: both fall back
+bad = {**fresh(), "params": {"on_share": {"value": 0.36, "start": T, "end": T + H, "by": "governor", "reason": "x"}, "off_share": {"value": 0.50, "start": T, "end": T + H, "by": "governor", "reason": "x"}}}
+assert G.shares(0.45, 0.30, T + 1, st=bad) == (0.45, 0.30)
+# the agent cannot lift the budget 0, the weekly target or the safety stops, nor change a model or effort: none of these is a dial
+assert not any(k for k in G.PARAMS if any(w in k for w in ("zero", "target", "goal", "stop", "model", "effort")))
+print("ok #3543 dials")
