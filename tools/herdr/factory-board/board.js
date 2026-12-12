@@ -9,36 +9,59 @@ export const STALE_S = 600
 // #3470: herdr's text drawing does no bidi reordering, so the view orders Hebrew for display itself (right-to-left paragraph).
 // Words with Hebrew letters are 'H', words with Latin letters or digits only are 'L' (kept as they are), a neutral word (/ , -> ...) between two L words is L, else H.
 // The runs are laid out in reverse order; an H run is mirrored as a whole (word order + letters, brackets left as they are: herdr mirrors them, #3474; a vowel mark stays with its letter).
-const flipH = (t) => { const cl = []; for (const c of Array.from(t)) { if (/[\u0591-\u05C7]/.test(c) && cl.length) cl[cl.length - 1] += c; else cl.push(c) }
+const flipH = (t) => { const cl = []; for (const c of t) { const u = c.charCodeAt(0); if (u >= 0x591 && u <= 0x5C7 && cl.length) cl[cl.length - 1] += c; else cl.push(c) }   // #3591: a code compare, not a regex per letter
   return cl.reverse().join('') }   // #3474: brackets are NOT swapped: herdr already mirrors them in right-to-left text
 // A word with Hebrew letters is split into Hebrew pieces and number / Latin pieces (כ-$19 -> 'כ-' + '$19'), so the number keeps its reading order (#3470 review).
 const LATIN_PIECE = /[$#]?[0-9A-Za-z]+(?:[.,:\/%-][0-9A-Za-z]+)*%?/g
 // #3561: the view draws every text through visual() on each render; a long free text (a writer's why_no_more, a hover) must not use up the render time.
 // So visual() cuts its input at MAX_VISUAL characters (an ellipsis marks the cut) and is linear in its length.
-const MAX_VISUAL = 400
-export function visual(text) {
-  let t = String(text == null ? '' : text)
-  if (t.length > MAX_VISUAL) t = t.slice(0, MAX_VISUAL - 1) + '…'
-  const items = []   // { t, k: 'H' | 'L' | 'N', glue: no space before it }
-  const hebrew = /[\u0590-\u05FF]/.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
-  for (const w of t.split(/\s+/).filter(Boolean)) {
-    if (!/[\u0590-\u05FF]/.test(w)) {
-      const m = hebrew && /^(.*[A-Za-z0-9%])([,.:;!?]+)$/.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
-      if (m) { items.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true }); continue }
-      items.push({ t: w, k: /[A-Za-z0-9]/.test(w) ? 'L' : 'N', glue: false }); continue }
+// #3591: the host stops a render script that runs too long ('interrupted'); the strip alone draws ~100 hover texts per render, each split into words and tested with several regexes.
+// So the work is remembered: the finished display text per text (TEXTS) and the word classification per word (WORDS: a word like 'גיל' is classified once, not on every render).
+// Both caches are cleared whole when they reach CACHE_MAX entries (a day's texts are far fewer; #3588 first cached the finished text, #3591 added the word cache and a code compare in flipH). isCached() lets the view skip a NEW text once its render budget is spent.
+const MAX_VISUAL = 400, CACHE_MAX = 2000
+const TEXTS = new Map(), WORDS = new Map()
+const HEB = /[\u0590-\u05FF]/, SPACES = /\s+/, NUM_COMMA = /^(.*[A-Za-z0-9%])([,.:;!?]+)$/, LATIN_ANY = /[A-Za-z0-9]/
+const clip = (text) => { const t = String(text == null ? '' : text); return t.length > MAX_VISUAL ? t.slice(0, MAX_VISUAL - 1) + '…' : t }
+export const visualStats = { computed: 0, get size() { return TEXTS.size }, clear() { TEXTS.clear(); WORDS.clear() } }   // read by the tests (#3588); clear() = the caches were lost
+export const isCached = (text) => TEXTS.has(clip(text))
+// the items of one word: { t, k: 'H' | 'L' | 'N', glue: no space before it }; they depend only on the word and on whether the line has Hebrew
+function wordItems(w, hebrew) {
+  const key = (hebrew ? '1' : '0') + w
+  let r = WORDS.get(key)
+  if (r) return r
+  r = []
+  if (!HEB.test(w)) {
+    const m = hebrew && NUM_COMMA.exec(w)   // #3404: a comma after a number belongs on its left in right-to-left text
+    if (m) r.push({ t: m[1], k: 'L', glue: false }, { t: m[2], k: 'H', glue: true })
+    else r.push({ t: w, k: LATIN_ANY.test(w) ? 'L' : 'N', glue: false })
+  } else {
     let at = 0, first = true
-    const put = (t, k) => { if (t) { items.push({ t, k, glue: !first }); first = false } }
+    const put = (t, k) => { if (t) { r.push({ t, k, glue: !first }); first = false } }
     for (const m of w.matchAll(LATIN_PIECE)) { put(w.slice(at, m.index), 'H'); put(m[0], 'L'); at = m.index + m[0].length }
     put(w.slice(at), 'H')
   }
+  if (WORDS.size >= CACHE_MAX) WORDS.clear()
+  WORDS.set(key, r)
+  return r
+}
+export function visual(text) {
+  const t = clip(text)
+  let out = TEXTS.get(t)
+  if (out !== undefined) return out
+  visualStats.computed++
+  const hebrew = HEB.test(t)   // a line with no Hebrew at all (an English fold line) keeps its punctuation where it is
+  const items = []
+  for (const w of t.split(SPACES)) if (w) for (const x of wordItems(w, hebrew)) items.push({ t: x.t, k: x.k, glue: x.glue })   // copies: the resolve pass below changes k
   // #3561: the kind of the next non-N item, from one pass from the right (was a slice per item: quadratic); the resolve pass stays left to right, so items[i - 1].k is already resolved
   const next = new Array(items.length); let k
   for (let i = items.length - 1; i >= 0; i--) { next[i] = k; if (items[i].k !== 'N') k = items[i].k }
   items.forEach((it, i) => { if (it.k === 'N') { const a = items[i - 1] && items[i - 1].k; it.k = a === 'L' && next[i] === 'L' ? 'L' : 'H' } })
   const runs = []
   for (const it of items) { const r = runs[runs.length - 1]; if (r && r.k === it.k) r.t += (it.glue ? '' : ' ') + it.t; else runs.push({ k: it.k, t: it.t, glue: it.glue }) }
-  let out = ''
+  out = ''
   for (let i = runs.length - 1; i >= 0; i--) { const r = runs[i]; out += (out && !runs[i + 1].glue ? ' ' : '') + (r.k === 'H' ? flipH(r.t) : r.t) }
+  if (TEXTS.size >= CACHE_MAX) TEXTS.clear()
+  TEXTS.set(t, out)
   return out
 }
 
@@ -105,15 +128,20 @@ function stripOf(b, now) {
   const title = 'עובדים ב-24 השעות האחרונות'
   const con = (Array.isArray(b.topics) ? b.topics : []).find(x => x && x.id === 'console')
   const url = con ? link(con.url) : null
-  if (!H || !H.length) return { title, points: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
-  const points = H.map(p => {
+  if (!H || !H.length) return { title, points: [], runs: [], url, note: unk('אין נתוני היסטוריה'), hover: hov(now, null, 'אין נתוני היסטוריה, הציר מתמלא מדגימות היומן') }
+  // #3591: the host stops a render after ~100 ms and the strip was a third of all the drawing (96 cells, each with a hover): neighbouring quarters of the same state are ONE run (one block, one hover: 'from–to: what')
+  const points = [], runs = []
+  for (const p of H) {
     const none = p.unknown === 1 || !isN(p.running)
     const kind = none ? 'none' : p.running > 0 ? 'busy' : isN(p.can_start) && p.can_start > 0 && isN(p.allowed) && p.allowed > 0 ? 'zero' : 'idle'
     const what = { none: 'אין נתונים', busy: plh(p.running, 'עובד אחד', 'עובדים'), zero: `אף עובד, ו-${p.can_start} משימות מוכנות`, idle: 'אין עובדים ואין מה להתחיל' }[kind]
-    return { kind, hover: hov(now, p.at, `${p.at_local}: ${what}`) }
-  })
+    points.push({ kind })
+    const r = runs[runs.length - 1]
+    if (r && r.what === what) { r.n++; r.to = p.at_local; r.at = p.at } else runs.push({ kind, what, n: 1, from: p.at_local, to: p.at_local, at: p.at })
+  }
+  for (const r of runs) { r.hover = hov(now, r.at, `${r.from === r.to ? r.from : `${r.from}–${r.to}`}: ${r.what}`); delete r.what; delete r.from; delete r.to; delete r.at }
   const n = k => points.filter(p => p.kind === k).length
-  return { title, points, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
+  return { title, points, runs, url, hover: hov(now, H[H.length - 1].at, `עובדים ב-${n('busy')} מתוך ${points.length} קטעים של רבע שעה, ${n('none')} בלי נתונים, ${n('zero')} בלי עובדים כשיש עבודה מוכנה`, url ? 'לחיצה פותחת את ציר הזמן' : '') }
 }
 
 // 3. Needs you: one row per open question: icon, one-line title, a pill with the action; "one by one" opens the first
