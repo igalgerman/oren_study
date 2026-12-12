@@ -105,7 +105,7 @@ assert "local 1, cloud 2" in logs[0], logs
 w9 = L.read_working(r9, T + 2); assert (w9["local"], w9["cloud"]) == (1, 2), w9
 assert seen9 and seen9[-1] == ([91, 92, 93], [91, 93]), seen9
 # 7) #2668 review: a stale worker1.out is cleared at run start (runner.process_locked) and a local fix stage keeps the lane
-import inspect, runner as _R
+import inspect, runner as _R; _R.FACTORY_MAX = 100   # #3766
 assert 'glob("worker*.out")' in inspect.getsource(_R.process_locked), "old worker outputs must be removed at run start"
 assert 'staged_call("fix"' in inspect.getsource(_R.process_locked), "the local fix agent must be staged"
 sd = Path(tempfile.mkdtemp()); (sd / "70").mkdir(); (sd / "70" / "worker1.out").write_text("RESULT: STUCK x\n", encoding="utf-8")
