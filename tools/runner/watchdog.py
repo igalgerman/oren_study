@@ -335,16 +335,18 @@ LANE_READ_BUDGET_S = 80   # #3719: reads of the lane check stop after this (step
 def refuse_unreadable(refuse, key="check_lanes", budget_s=None, clock=time.monotonic):
     """#2247: a pass_choice refusal that reads GitHub, safe for the watchdog: a refused read (budget guard, ReadRefused) = unknown, so the issue is not
     a candidate this tick (True) and the step goes on; one log line per hour per key. (run_pass has the same in runner.refuse_safe.)"""
-    t_start = clock()
+    t_start, asked = clock(), {}
     def f(n):
         if R.remote.step_cancelled(): raise R.remote.StepCancelled("step abandoned (#3719)")   # #3719: the loop over the issues ends at once
-        if budget_s is not None and clock() - t_start > budget_s: return True                # #3719: out of time: start from the issues checked so far
-        try: return refuse(n)
+        if n in asked: return asked[n]                                                       # #3739: one check per issue and tick, also after the budget ran out (a cleared issue stays a candidate)
+        if budget_s is not None and clock() - t_start > budget_s: return True                # #3719: out of time: start from the issues checked so far (not kept: never checked)
+        try: asked[n] = refuse(n)
         except R.remote.ReadRefused as e:
+            asked[n] = True
             k, t = (key, "read refused"), time.time()
             if t - _step_err.get(k, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
                 _step_err[k] = t; log(f"{key}: #{n} not started this tick: {e} (#2247)")
-            return True
+        return asked[n]
     return f
 
 def check_lanes(ts):
