@@ -119,6 +119,25 @@ Test: `tools/runner/test_dot_approve.py` (per kind: valid, reused, wrong code, u
 - A relayed answer with a condition or a negation after the yes word (`ok but not yet`, `merge later`, `ok do not merge`, `yes, if ...`) does not count (an allow list: `yes when the tests pass`, `ok tonight`, `ok cancel it`, `ok?`, `merge #2891 instead`, `ok אבל לא עכשיו` are all refused). The bridge sends the inspector one `DOT APPROVAL DOES NOT COUNT ... The owner is asked again.` line, and the inspector asks the owner.
 - How 5a fits the merge card (#2869, `flow-owner-questions.md`): the card is answered on the console, or (since #3553, section 5d) by the owner's plain yes in the Dot to the pushed card, bound to its exact head; 5a covers a plain yes the owner typed in the Dot chat, which the inspector then records through the chat-answer path (`merge_ok` accepts it as the exact option `מאשר מיזוג`). The relay is never the record.
 
+## The Dot's verbs (#3351)
+The Dot has no shell and no HTTP client (section 5c): it only posts and reads Slack. Its prompt (`DOT_PROMPT` in `tools/runner/dot_factory.py`) names only these verbs; `test_dot_factory.py` checks that each one is parsed by the bridge or `dot_exec`. Tier: T0 = read, automatic; T1 = automatic write that is undone by a normal issue edit; none = a message only.
+
+| Verb | What it does | Tier | Answered by |
+|---|---|---|---|
+| `ROY ACK <id>` / `ROY NACK <id> <reason>` | seen and will do / refused or cannot, for a FACTORY TASK, CONFIRM, ACTION or SYNC | none | script (bridge records it) |
+| `ROY RESULT <id> <text>` / `ROY NEED <id> <question>` | the finished work / one question back | none | script (bridge records it) |
+| `ROY STATUS <id> <summary>` | tells the owner the factory status | none | inspector |
+| `ROY REQUEST <id> STATUS` | live factory status snapshot | T0 | script (`dot_exec`, `snapshot` op) |
+| `ROY REQUEST <id> ASK <question>` | a status question; a hard stop is refused, the rest goes on | T0 | script for the refusal, else inspector |
+| `ROY REQUEST <id> ADD TASK <text>` | files a task through the intake (needs-triage, never an owner order) | T1 | script (`dot_exec`, `add_task` op); owner words in the text also go to the inspector |
+| `ROY REQUEST <id> COMMENT <issue> <text>` / `LABEL <issue> <label>` / `UNLABEL <issue> <label>` | comment on or (un)label an issue; gate labels are refused | T1 | script (`dot_exec.TYPED`, `issue_*` ops); comment text is marked untrusted |
+| `ROY REQUEST <id> TELL ORCHESTRATOR <text>` / `TELL EXECUTOR <text>` | a message to that role, marked as untrusted text from the Dot | T1 | script (`task_*` ops) |
+| `ROY REQUEST <id> ASK OWNER <window> <keep> \| <why> \| <question>` / `TODO ADD <project> \| <title> \| <steps> [\| <why> [\| <why_you>]]` | an owner question (needs a KEEP kind) / an owner to-do item | T1 | script (`ask_owner`, `owner_todo_add` ops) |
+| `ROY REQUEST <id> CI [<pr>]` / `CARD <issue>` / `BUGS` / `QUESTIONS` / `USAGE` / `THROUGHPUT` / `CUTOVER` | the cached reads | T0 | script (`dot_reads`) |
+
+Typed verbs answer `FACTORY OK|NO <id> <text>` with no inspector turn. Wrong arguments and hard stops (DENY list, gate labels) are `FACTORY NO`, one audit line each (no text), and ONE inspector alarm per refusal kind and hour.
+| `ROY REQUEST <new id> <text>` | any other ask (comment, label, owner question, task for a role) | decided by the inspector | inspector (`FACTORY OK` / `FACTORY NO`) |
+
 ## What the dot does (for its own prompt)
 Wait for `FACTORY ACK <id>`, then the answer line. No answer line after 10 min: expect `FACTORY ETA`. Nudge in the request's thread when you need it sooner. Our `FACTORY TASK`: answer `ROY ACK <id>` within 15 min.
 

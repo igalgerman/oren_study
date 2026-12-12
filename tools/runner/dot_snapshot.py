@@ -98,12 +98,14 @@ def snapshot(now=None):
         age, st = _part(k, km, now, LIMITS["card"]); out.append(f"health card: {_text(k.get('word') or k.get('status') or 'present', 40)} ({_age(age, st)})")
     return "\n".join(out)
 
-def write_pass(runs, ready, started, why, now=None, code="", issues=()):
+def write_pass(runs, ready, started, why, now=None, code="", issues=(), picked=None, dropped=None, free=None):
     """the runner pass: ready count + why nothing started -> .runs/pass.json (board.py puts it in board.json). #2747: + the reason code and the issues it names. Never raises."""
     try:
         p = Path(runs) / "pass.json"; tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps({"at": int(time.time() if now is None else now), "ready": int(ready), "idle_cause": "" if started else _text(why, 120),
-                                  "code": "" if started else _text(code, 20), "issues": [] if started else [int(n) for n in list(issues)[:20]]}), encoding="utf-8"); os.replace(tmp, p)
+                                  "code": "" if started else _text(code, 20), "issues": [] if started else [int(n) for n in list(issues)[:20]],
+                                  "picked": [int(n) for n in picked or []], "dropped": {str(n): _text(w, 80) for n, w in (dropped or {}).items()}, "free": free}),     # #3643: what the pass picked, dropped (reason), free slots
+ encoding="utf-8"); os.replace(tmp, p)
     except Exception: pass
 
 if __name__ == "__main__": print(snapshot())
