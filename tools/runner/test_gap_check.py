@@ -1,0 +1,179 @@
+"""#3731: governor gap check every 5 min (gap_check.py). Run: python3 tools/runner/test_gap_check.py
+Seams: explain() (reason codes, pure), tick() (modes OK / EXPLAINED / HELD, remedies, alerts; every effect injected), governor_cap() (the request the governor honours)."""
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import calendar, json
+from pathlib import Path
+import gap_check as G
+
+NOON = calendar.timegm((2026, 12, 12, 10, 0, 0))     # 12:00 Israel (UTC+2 in December)
+NIGHT = calendar.timegm((2026, 12, 12, 0, 30, 0))    # 02:30 Israel
+
+def snap(wanted=24, startable=40, running=0, tasks=None, **glob):
+    """a collected snapshot; tasks = {issue: facts}; default: `startable` bare tasks (no known reason)."""
+    t = tasks if tasks is not None else {n: {} for n in range(1, startable + 1)}
+    return {"wanted": wanted, "startable": len(t), "running": running, "tasks": t, "global": glob}
+
+class Env:
+    """every effect injected: what was logged, alerted, remedied; the world can change between ticks."""
+    def __init__(self, runs=None):
+        self.runs = Path(runs or tempfile.mkdtemp(prefix="gap-")); self.logs, self.alerts, self.remedies = [], [], []
+        self.world = snap(); self.fixed_by = {}              # fixed_by: remedy name -> world after that remedy
+    def remedy(self, name):
+        self.remedies.append(name)
+        if name in self.fixed_by: self.world = self.fixed_by[name]
+        return True
+    def tick(self, now, **kw):
+        return G.tick(now, self.runs, lambda: self.world, {n: (lambda n=n: self.remedy(n)) for n in G.REMEDIES.values()},
+                      lambda text, push: self.alerts.append((text, push)), self.logs.append, settle=lambda: None, **kw)
+
+# ---------- explain: every unstarted task gets ONE reason code ----------
+s = snap(tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {"wait_review": True}, 4: {"wait_merge": True}, 5: {}}, frozen=False, cap=False)
+ex = G.explain(s)
+assert [ex["per_task"][n] for n in (1, 2, 3, 4)] == ["SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE"], ex
+assert ex["per_task"][5] == "UNKNOWN" and ex["bad"] and ex["codes"] == ["UNKNOWN"]
+g = G.explain(snap(tasks={1: {}, 2: {}}, frozen=True))
+assert set(g["per_task"].values()) == {"FREEZE"} and not g["bad"]               # a global GOOD reason explains the bare tasks
+for flag, code in (("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("cap", "CAP")):
+    assert set(G.explain(snap(tasks={1: {}}, **{flag: True}))["per_task"].values()) == {code}
+b = G.explain(snap(tasks={1: {}, 2: {"same_file": True}}, gh_read_failed=True, poller_dead=True))
+assert b["per_task"] == {1: "GH-READ-FAILED", 2: "SAME-FILE"} and b["bad"]
+assert b["codes"] == ["GH-READ-FAILED", "POLLER-DEAD"], b          # the incident key: every active BAD flag, even when a task shows only the first; GOOD codes of other tasks are not in it
+assert G.explain(snap(tasks={1: {}}, usage_read_failed=True))["per_task"][1] == "USAGE-READ-FAILED"
+assert G.explain(snap(tasks={1: {}}, start_crash=[1]))["per_task"][1] == "START-CRASH"
+assert G.gap(snap(wanted=24, startable=40, running=0)) == 24 and G.gap(snap(wanted=5, startable=3, running=1)) == 2 and G.gap(snap(wanted=2, startable=9, running=3)) == -1
+
+# ---------- no gap, or the first check with a gap: nothing happens ----------
+e = Env(); e.world = snap(wanted=3, startable=3, running=3, tasks={})
+assert e.tick(NOON)["mode"] == "OK" and not e.alerts and not e.logs
+e = Env(); e.world = snap(tasks={1: {"same_file": True}})
+assert e.tick(NOON)["mode"] == "OK" and not e.logs and not e.remedies           # gap > 0 once: wait for the second check
+
+# ---------- all GOOD: EXPLAINED, request lowered to what can run, one log line, no alert ----------
+e = Env(); e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {}}, frozen=True)
+e.tick(NOON); st = e.tick(NOON + 300)
+assert st["mode"] == "EXPLAINED" and st["request"] == 2 and not e.alerts and not e.remedies, st    # frozen explains task 3 too: nothing can run beyond the running 2
+assert len(e.logs) == 1 and "EXPLAINED" in e.logs[0] and "SAME-FILE" in e.logs[0]
+e.tick(NOON + 600); assert len(e.logs) == 1                                      # same set: no second line
+assert G.governor_cap(e.runs, NOON + 700) == 2
+e.world = snap(wanted=24, running=2, tasks={1: {"same_file": True}, 2: {"blocked_by": True}, 3: {}})     # the freeze ends: task 3 is unexplained -> the set changes
+e.tick(NOON + 900); assert e.logs and G.governor_cap(e.runs, NOON + 900) in (None, 2)
+e = Env(); e.world = snap(wanted=24, running=1, tasks={1: {"same_file": True}, 2: {}, 3: {}}, cap=False); e.world["global"] = {}
+e.world["tasks"][2] = {"core_full": True}; e.world["tasks"][3] = {"core_full": True}
+e.tick(NOON); st = e.tick(NOON + 300)
+assert st["mode"] == "EXPLAINED" and st["request"] == 1 and "CAP" in e.logs[0], (st, e.logs)             # a core-limit full task is a CAP reason
+
+# the gap closes by itself: back to OK, request removed
+e.world = snap(wanted=1, startable=1, running=1, tasks={}); st = e.tick(NOON + 600)
+assert st["mode"] == "OK" and G.governor_cap(e.runs, NOON + 600) is None
+
+# ---------- a BAD reason: its fixed remedy, then verify; a worked remedy ends the incident ----------
+e = Env(); e.world = snap(tasks={1: {}, 2: {}}, usage_read_failed=True)
+e.fixed_by["refresh_usage"] = snap(wanted=24, running=2, tasks={})
+e.tick(NOON); st = e.tick(NOON + 300)
+assert e.remedies == ["refresh_usage"] and st["mode"] == "OK" and not e.alerts, (e.remedies, st)
+assert any("worked" in l for l in e.logs)
+want = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage"}
+assert G.REMEDIES == want, G.REMEDIES
+
+# at most 3 per incident: three failed remedies -> HELD, one alert, request = running
+e = Env(); e.world = snap(running=1, tasks={1: {}, 2: {}}, poller_dead=True)
+for k in range(8): e.tick(NOON + 300 * k, )
+assert e.remedies == ["restart_poller"] * 3, e.remedies
+assert len(e.alerts) == 1 and "HELD" in e.alerts[0][0] and e.alerts[0][1] is True    # daytime: push allowed
+st = G.load(e.runs); assert st["mode"] == "HELD" and st["request"] == 1
+assert G.governor_cap(e.runs, NOON + 3000) == 1                                      # HELD: request = running, no more remedies
+assert any("remedy" in l for l in e.logs)
+
+# an UNKNOWN reason has no remedy: held at once (after the second check)
+e = Env(); e.world = snap(running=0, tasks={1: {}})
+e.tick(NOON); st = e.tick(NOON + 300)
+assert st["mode"] == "HELD" and not e.remedies and len(e.alerts) == 1
+
+# ---------- HELD: one reminder after 4 h, no push at night ----------
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)
+assert len(e.alerts) == 1
+e.tick(NOON + 4 * 3600 - 600); assert len(e.alerts) == 1                              # not yet
+e.tick(NOON + 4 * 3600 + 1500); assert len(e.alerts) == 2 and "still" in e.alerts[1][0].lower()
+e.tick(NOON + 9 * 3600); assert len(e.alerts) == 2                                     # ONE reminder only
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NIGHT + 300 * k)
+assert len(e.alerts) == 1 and e.alerts[0][1] is False                                # night: the alert is told, never pushed to the phone
+
+# ---------- the incident key is the set of codes, not task ids ----------
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)
+assert len(e.alerts) == 1
+e.world = snap(tasks={7: {}, 8: {}, 9: {}}, poller_dead=True)                         # other task ids, same codes: still the same held incident
+e.tick(NOON + 3000); assert G.load(e.runs)["mode"] == "HELD" and len(e.alerts) == 1 and e.remedies == ["restart_poller"] * 3
+# HELD ends when the set changes ...
+e.world = snap(tasks={7: {}}, usage_read_failed=True); st = e.tick(NOON + 3300)
+assert st["mode"] != "HELD" and G.governor_cap(e.runs, NOON + 3300) is None
+# ... when a worker starts ...
+e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)
+assert G.load(e.runs)["mode"] == "HELD"
+e.world = snap(running=1, tasks={1: {}}, poller_dead=True); st = e.tick(NOON + 2000)
+assert st["mode"] == "OK" and G.governor_cap(e.runs, NOON + 2000) is None
+# ... and on a manual clear
+e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)
+G.clear(e.runs); st = e.tick(NOON + 2000)
+assert st["mode"] != "HELD" and G.governor_cap(e.runs, NOON + 2000) is None
+
+# ---------- 6 remedies a day ----------
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True)
+for k in range(6): e.tick(NOON + 300 * k)            # incident 1: 3 remedies, HELD
+G.clear(e.runs)
+for k in range(6, 12): e.tick(NOON + 300 * k)        # incident 2: 3 more
+G.clear(e.runs)
+for k in range(12, 20): e.tick(NOON + 300 * k)       # budget of the day is used: no 7th remedy, straight to HELD
+assert len(e.remedies) == 6, e.remedies
+assert G.load(e.runs)["mode"] == "HELD"
+e.remedies.clear(); G.clear(e.runs)
+for k in range(0, 6): e.tick(NOON + 86400 + 300 * k)  # next day: the budget is back
+assert e.remedies == ["restart_poller"] * 3
+
+# ---------- the 12 Dec 15:15 case: 0 running, 24 allowed, 40 startable, reads refused, poller gone ----------
+e = Env(); e.world = snap(wanted=24, running=0, tasks={n: {} for n in range(100, 140)}, gh_read_failed=True, poller_dead=True)
+assert G.gap(e.world) == 24 and len(e.world["tasks"]) == 40
+e.tick(NOON); e.tick(NOON + 300)
+assert e.remedies == ["backoff_retry", "restart_poller"], e.remedies               # a remedy per BAD code, not silence
+# never silent: after the budget the owner side hears ONE alert
+for k in range(2, 8): e.tick(NOON + 300 * k)
+assert len(e.alerts) == 1 and "GH-READ-FAILED" in e.alerts[0][0] and "POLLER-DEAD" in e.alerts[0][0]
+
+# ---------- the governor honours the request, and an old one expires ----------
+runs = Path(tempfile.mkdtemp()); G.save(runs, {"mode": "EXPLAINED", "request": 2, "at": NOON})
+assert G.governor_cap(runs, NOON + 60) == 2 and G.governor_cap(runs, NOON + 3 * 3600) is None      # the thread died: the cap lapses
+assert G.governor_cap(Path(tempfile.mkdtemp()), NOON) is None
+gv = G.apply_cap({"lanes": 24, "stop": False}, runs, NOON + 60)
+assert gv["lanes"] == 2 and gv["gap_uncapped"] == 24 and gv["lane_rule"].startswith("gap check")
+assert G.apply_cap({"lanes": 1, "stop": False}, runs, NOON + 60)["lanes"] == 1                      # never raises the count
+assert G.apply_cap({"lanes": 0, "stop": True}, runs, NOON + 60)["lanes"] == 0
+
+# ---------- collect(): the real snapshot from the gh cache and the runner files ----------
+import time, runner as R, ghcache
+runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
+ACC = "\n## Acceptance\n- [ ] a\n- [ ] b\n- [ ] c\n"
+mk = lambda n, labels, body="x": {"number": n, "labels": [{"name": l} for l in labels], "body": body + ACC, "state": "OPEN"}
+ghcache._save({"ts": now, "prs": [{"number": 90, "state": "OPEN", "headRefName": "lane/11", "body": "Fixes #11", "labels": []}],
+               "open": [mk(10, ["ready-for-agent"], "edit tools/runner/aa.py"), mk(11, ["ready-for-agent"]), mk(13, ["ready-for-agent"]), mk(12, ["in-progress"], "edit tools/runner/aa.py")]})
+(runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": False, "gap_uncapped": 6, "at": now}))
+c = G.collect(R, now, runs)
+assert c["wanted"] == 6 and c["running"] == 1 and c["startable"] == 3, c               # the uncapped number, not the capped lanes
+assert c["tasks"][10].get("same_file") and c["tasks"][11].get("wait_review") and not c["tasks"][13], c["tasks"]
+assert c["global"]["usage_read_failed"] and not c["global"]["gh_read_failed"], c["global"]       # no usage.json in the test runs folder
+assert c["global"]["poller_dead"]                                                      # no lanes poller state in the test runs folder
+ex = G.explain(c); assert ex["per_task"] == {10: "SAME-FILE", 11: "WAIT-REVIEW", 13: "POLLER-DEAD"} and ex["codes"] == ["POLLER-DEAD", "USAGE-READ-FAILED"], ex
+(runs / "usage.json").write_text("{}"); assert not G.collect(R, now, runs)["global"]["usage_read_failed"]
+(runs / "frozen").write_text("1"); assert G.collect(R, now, runs)["global"]["frozen"]; (runs / "frozen").unlink()
+os.utime(ghcache.CACHE, None); ghcache._save({**json.loads(ghcache.CACHE.read_text()), "ts": now - 3600})
+assert G.collect(R, now, runs)["global"]["gh_read_failed"]                              # an old cache = the GitHub read failed (the stale list still counts the tasks)
+(runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": True})); assert G.collect(R, now, runs)["wanted"] == 0
+ghcache.CACHE.unlink(); assert G.collect(R, now, runs) is None                         # no cache at all: no verdict
+
+# ---------- never raises: a broken read is no verdict ----------
+e = Env(); e.world = None
+assert e.tick(NOON)["mode"] == "OK"
+print("test_gap_check: ok")

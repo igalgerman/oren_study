@@ -1,0 +1,269 @@
+"""#3731 governor gap check, every 5 min, no AI. The governor says N lanes are wanted, the runner has M startable tasks, yet fewer run: nobody asked why (12 Dec 15:15: 0 running, 24 allowed, 40 startable).
+gap = min(wanted, startable) - running. Act only when gap > 0 two checks in a row. Every unstarted task gets ONE reason code:
+  GOOD (explained): SAME-FILE, BLOCKED-BY, WAIT-REVIEW, WAIT-MERGE, CAP, FREEZE, PACE-BRAKE, USAGE-RESET.
+  BAD  (a fault):   GH-READ-FAILED, POLLER-DEAD, START-CRASH, USAGE-READ-FAILED, UNKNOWN.
+Modes (.runs/gap_check.json, which is also the governor's request file):
+  OK        no gap, or the first check with one.
+  EXPLAINED every reason is GOOD: the governor request is lowered to what can run (running; a GOOD reason means that task cannot start), ONE log line per change, no alert.
+  HELD      a BAD reason the remedy did not fix (or UNKNOWN, which has none): ONE alert (no phone push at night), request = running, no more remedies, ONE reminder after 4 h.
+A BAD reason has a fixed remedy (REMEDIES), then the check is read again to see that it worked; at most 3 rounds per incident and 6 per day.
+The incident key is the set of BAD reason codes (never task ids). HELD ends when that set changes, a worker starts, the gap closes, or by a manual clear (`gap_check.py clear`).
+The request is only honoured while fresh (REQUEST_TTL_S): a dead checker never keeps lanes capped. Runs in its own daemon thread (start_thread, one per process) so a slow watchdog loop
+cannot delay it; `python3 tools/runner/gap_check.py once|loop|status|clear` runs it by hand. #3373 (one reason + one idle alarm) reuses GOOD / BAD / explain(). Never raises into the caller."""
+import json, os, sys, threading, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+STATE = "gap_check.json"
+CLEAR = "gap_clear"
+EVERY_S = 300
+REQUEST_TTL_S = 15 * 60
+REMIND_S = 4 * 3600
+MAX_ROUNDS, MAX_DAY = 3, 6
+NIGHT = (23, 7)            # Israel hours with no phone push
+
+GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET")
+BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "UNKNOWN")
+REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage"}
+TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
+GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("cap", "CAP"))
+GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"))
+
+# ---------- pure ----------
+def gap(s):
+    """snapshot {wanted, startable, running, tasks, global} -> min(wanted, startable) - running."""
+    return min(int(s.get("wanted") or 0), int(s.get("startable") or 0)) - int(s.get("running") or 0)
+
+def explain(s):
+    """-> {per_task: {issue: code}, codes: sorted incident key, bad: bool}. A task fact (same file, blocked by, waiting PR) wins, then a global GOOD reason, then the first active BAD flag, else UNKNOWN.
+    codes = the BAD codes (every active BAD flag when any task is BAD) or, when nothing is BAD, the GOOD codes seen."""
+    g = s.get("global") or {}
+    flags = [code for key, code in GLOBAL_BAD if g.get(key)]
+    glob_good = next((code for key, code in GLOBAL_GOOD if g.get(key)), None)
+    per = {}
+    for n, facts in (s.get("tasks") or {}).items():
+        code = next((c for key, c in TASK_GOOD if (facts or {}).get(key)), None) or glob_good or (flags[0] if flags else "UNKNOWN")
+        per[n] = code
+    bad = sorted({c for c in per.values() if c in BAD} | (set(flags) if any(c in BAD for c in per.values()) else set()))
+    return {"per_task": per, "codes": bad or sorted(set(per.values())), "bad": bool(bad)}
+
+def is_night(now):
+    import israel_time
+    h = israel_time.now_il(now).hour
+    return h >= NIGHT[0] or h < NIGHT[1]
+
+def day_key(now):
+    import israel_time
+    return israel_time.fmt(now)[:10]
+
+def apply_cap(gv, runs=None, now=None):
+    """The governor step: lower gv['lanes'] to the fresh request (never raises the count, never touches a stop); the uncapped number stays in gv['gap_uncapped'] for the next check."""
+    try:
+        gv = dict(gv); lanes = int(gv.get("lanes") or 0)
+        if gv.get("stop"): return gv
+        cap = governor_cap(runs, now)
+        gv["gap_uncapped"] = lanes
+        if cap is None or cap >= lanes: return gv
+        st = load(runs)
+        return {**gv, "lanes": cap, "lane_rule": f"gap check {st.get('mode', '')}: request {cap} of {lanes} ({', '.join(st.get('codes') or [])})"[:140]}
+    except Exception: return gv
+
+# ---------- state ----------
+def _path(runs=None): return Path(runs or RUNS) / STATE
+
+def load(runs=None):
+    try: d = json.loads(_path(runs).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def save(runs, st):
+    try:
+        p = _path(runs); p.parent.mkdir(parents=True, exist_ok=True); tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
+    except OSError: pass
+
+def governor_cap(runs=None, now=None):
+    """The lane count the governor must not exceed (None = no request, or an old one)."""
+    st = load(runs); now = time.time() if now is None else now
+    if st.get("request") is None or now - float(st.get("at", 0) or 0) > REQUEST_TTL_S: return None
+    return int(st["request"])
+
+def clear(runs=None):
+    """Manual clear: the next check ends a HELD incident."""
+    try: p = Path(runs or RUNS) / CLEAR; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("1", encoding="utf-8"); return True
+    except OSError: return False
+
+# ---------- one check ----------
+def _fresh_incident(st, key, now):
+    return {**st, "codes": key, "rounds": 0, "since": now, "alerted_at": None, "reminded": False}
+
+def tick(now, runs, collect, remedies, alert, log, settle=None):
+    """One check. collect() -> snapshot (or None = unreadable); remedies = {name: fn()}; alert(text, push); log(line); settle() waits a moment before the re-read. -> the saved state. Never raises."""
+    runs = Path(runs); st = load(runs)
+    try: return _tick(now, runs, st, collect, remedies, alert, log, settle or (lambda: time.sleep(20)))
+    except Exception as e:
+        try: log(f"gap check failed: {e!r}")
+        except Exception: pass
+        return st or {"mode": "OK"}
+
+def _tick(now, runs, st, collect, remedies, alert, log, settle):
+    st = dict(st); st.setdefault("mode", "OK"); st.setdefault("streak", 0)
+    cleared = (runs / CLEAR).exists()
+    if cleared:
+        try: (runs / CLEAR).unlink()
+        except OSError: pass
+    s = collect()
+    if not s:                                    # unreadable: no verdict, keep what is there
+        st["at"] = now; save(runs, st); return st
+    if st.get("day") != day_key(now): st["day"], st["day_rounds"] = day_key(now), 0
+    st["at"], st["running"] = now, int(s.get("running") or 0)
+    g = gap(s)
+    if g <= 0:
+        if st["mode"] != "OK": log(f"gap check: gap closed ({st['mode']} -> OK), running {s.get('running')}")
+        st.update(mode="OK", streak=0, request=None, codes=[], rounds=0); save(runs, st); return st
+    st["streak"] = int(st.get("streak", 0)) + 1
+    ex = explain(s); key = ex["codes"]
+    if st["mode"] == "HELD":
+        if cleared or key != st.get("codes") or st["running"] > int(st.get("held_running", 0)):
+            log("gap check: HELD ended (" + ("manual clear" if cleared else "reasons changed" if key != st.get("codes") else "a worker started") + ")")
+            st.update(mode="OK", streak=1, request=None, codes=[], rounds=0, reminded=False, alerted_at=None)
+            save(runs, st); return st
+        st["request"] = st["held_running"]
+        if not st.get("reminded") and now - float(st.get("alerted_at") or now) >= REMIND_S:
+            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; the governor request stays at the running count.", not is_night(now))
+        save(runs, st); return st
+    if st["streak"] < 2: save(runs, st); return st
+    if key != st.get("codes"): st = _fresh_incident(st, key, now)
+    if not ex["bad"]:
+        if st.get("logged") != key: log(f"gap check EXPLAINED: gap {g}, running {s.get('running')}, {_why(ex, s)}"); st["logged"] = key
+        st.update(mode="EXPLAINED", request=int(s.get("running") or 0)); save(runs, st); return st
+    st["logged"] = None
+    todo = [REMEDIES[c] for c in key if c in REMEDIES]
+    if todo and st["rounds"] < MAX_ROUNDS and st["day_rounds"] < MAX_DAY:
+        st["rounds"] += 1; st["day_rounds"] += 1; st["mode"] = "OK"; st["request"] = None
+        for name in todo:
+            try: remedies[name](); log(f"gap check remedy {st['rounds']}/{MAX_ROUNDS}: {name} ({', '.join(key)})")
+            except Exception as e: log(f"gap check remedy {name} failed: {e!r}")
+        try: settle()
+        except Exception: pass
+        s2 = None
+        try: s2 = collect()
+        except Exception: pass
+        if s2 and (gap(s2) <= 0 or not explain(s2)["bad"]):
+            log(f"gap check: remedy worked ({', '.join(key)}), gap now {gap(s2)}")
+            st.update(streak=0, codes=[], rounds=0)
+        else: log(f"gap check: remedy did not fix it yet (round {st['rounds']}/{MAX_ROUNDS})")
+        save(runs, st); return st
+    why = "no remedy exists for it" if not todo else "3 remedy rounds did not fix it" if st["rounds"] >= MAX_ROUNDS else "the 6 remedies of the day are used"
+    st.update(mode="HELD", held_running=int(s.get("running") or 0), request=int(s.get("running") or 0), alerted_at=now, reminded=False)
+    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The governor request is held at the running count ({st['request']}) until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
+    log(f"gap check HELD: {', '.join(key)} ({why})")
+    save(runs, st); return st
+
+def _why(ex, s):
+    c = {}
+    for code in ex["per_task"].values(): c[code] = c.get(code, 0) + 1
+    return f"gap {gap(s)} (wanted {s.get('wanted')}, startable {s.get('startable')}, running {s.get('running')}): " + ", ".join(f"{k} x{v}" for k, v in sorted(c.items()))
+
+# ---------- the real world (thin, best effort) ----------
+def _rj(runs, name):
+    try: d = json.loads((Path(runs) / name).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError): return {}
+
+def collect(R, now=None, runs=None):
+    """The live snapshot from the runner's own files and the gh cache (no new gh call). None when there is no cache at all."""
+    runs = Path(runs or R.RUNS); now = time.time() if now is None else now
+    import ghcache, health, freeze, lanes
+    c = ghcache.load()
+    if not c: return None
+    gv = _rj(runs, "governor.json")
+    wanted = 0 if gv.get("stop") else int(gv.get("gap_uncapped", gv.get("lanes", 0)) or 0)
+    open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in c.get("open") or []]
+    sp = health.ready_split(c, R) or {"startable": []}
+    prs = [p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]
+    by_issue, progress = {}, []
+    import re
+    for p in prs:
+        m = re.fullmatch(r"lane/(\d+)", p.get("headRefName") or "")
+        if m: by_issue[int(m[1])] = p
+    running = sum(1 for i in open_ if "in-progress" in i["labels"] and "manual" not in i["labels"])
+    progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
+    import doublework
+    tasks = {}
+    for n in sp.get("startable", []):
+        body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
+        f = {}
+        try:
+            if doublework.overlap_why(n, body, progress): f["same_file"] = True
+        except Exception: pass
+        p = by_issue.get(n)
+        if p: f["wait_merge" if p.get("autoMergeRequest") else "wait_review"] = True
+        tasks[n] = f
+    usage_age = None
+    try: usage_age = now - (runs / "usage.json").stat().st_mtime
+    except OSError: pass
+    pass_ = _rj(runs, "pass.json"); crash = []
+    if pass_.get("code") == "NO-START" and "start failed" in str(pass_.get("idle_cause")) and now - float(pass_.get("at", 0)) < 900: crash = pass_.get("issues") or [1]
+    pause = ""
+    try: pause = R.pause_why(R.refusal_state(), now)
+    except Exception: pass
+    g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 1200,
+         "poller_dead": bool(wanted and tasks) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop"))}
+    return {"wanted": wanted, "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
+
+def default_remedies(R, runs=None):
+    """The fixed remedies. Each is one small, reversible action; the re-read after it says whether it worked."""
+    runs = Path(runs or R.RUNS)
+    def backoff_retry():           # re-read GitHub into the cache through the shared backoff (a failing read waits 2, 4, 8 ... min, never a hot loop)
+        import backoff, ghcache
+        if not backoff.due("gap_gh_retry"): return
+        try: ghcache.refresh(R.run); backoff.ok("gap_gh_retry")
+        except Exception as e: backoff.failed("gap_gh_retry", reason=repr(e)[:120])
+    def spawn_pass():              # a runner pass re-reads usage + governor and brings the lanes poller up for queued issues
+        if not R.FileLock("pass").held_by_other(): R.spawn_out([])
+    def requeue_once():            # hand a crashed start to the poller once more
+        import lanes
+        for n in (_rj(runs, "pass.json").get("issues") or [])[:3]:
+            if not lanes.is_queued(runs, n): lanes.queue(runs, n)
+        spawn_pass()
+    return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "requeue_once": requeue_once, "refresh_usage": spawn_pass}
+
+# ---------- own thread / process ----------
+_thread = {"t": None}
+
+def run_once(R, log, alert, now=None, runs=None, settle=None):
+    runs = Path(runs or R.RUNS); now = time.time() if now is None else now
+    return tick(now, runs, lambda: collect(R, time.time(), runs), default_remedies(R, runs), alert, log, settle=settle)
+
+def start_thread(R, log, alert, every=EVERY_S):
+    """ONE daemon thread per process, its own 5 min clock: independent of the watchdog loop. Calling again while it lives does nothing. -> True when started."""
+    t = _thread["t"]
+    if t is not None and t.is_alive(): return False
+    def loop():
+        while True:
+            try: run_once(R, log, alert)
+            except Exception as e:
+                try: log(f"gap check thread: {e!r}")
+                except Exception: pass
+            time.sleep(every)
+    _thread["t"] = threading.Thread(target=loop, name="gap-check", daemon=True); _thread["t"].start()
+    return True
+
+def status(runs=None, now=None):
+    st = load(runs); now = time.time() if now is None else now
+    return f"gap check: {st.get('mode', 'OK')}, request {st.get('request')}, codes {', '.join(st.get('codes') or []) or '-'}, last check {int(now - st['at'])} s ago" if st.get("at") else "gap check: no check yet"
+
+def main(argv):
+    cmd = argv[0] if argv else "status"
+    if cmd == "clear": print("cleared" if clear() else "could not clear"); return 0
+    if cmd == "status": print(status()); return 0
+    if cmd in ("once", "loop"):
+        sys.path.insert(0, str(HERE)); import runner as R
+        log = lambda l: print(time.strftime("%H:%M:%S"), l, flush=True)
+        alert = lambda text, push: print("ALERT" + ("" if push else " (night, no push)") + ":", text, flush=True)
+        if cmd == "once": run_once(R, log, alert); print(status()); return 0
+        while True: run_once(R, log, alert); time.sleep(EVERY_S)
+    print("usage: gap_check.py once|loop|status|clear", file=sys.stderr); return 2
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

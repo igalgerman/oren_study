@@ -126,3 +126,14 @@ Review savings (#1478, `runner.review_plan`): the canary's review runs on Sonnet
 - Over pace (`pace_far` / budget zero) the governor tightens both (`run_cap_min` 3, ceiling x0.75; `governor.json` `run_cap`, read by `starts.limit()`).
 - At the cap (or over the ceiling, or in-progress with no state change for `stall_park_hours` = 6): blocked + park flag, ONE diagnosis issue, ONE planner run (re-spec or split). When the planner frees the labels the watchdog (`run_cap_tick`, 5 min) releases the counter. A second failure parks it for good (`blocked` + `parked-final`), no alarm, no new issue; it shows only in the daily summary line `RUN-CAP:` (rounds per task, downgrade rate = share of reviews that ended with notes only). The same tick adds a missing `blocked` label when only the park flag was set (#3388).
 - Tests: `tools/runner/test_run_cap.py`.
+
+## Governor gap check (#3731)
+`tools/runner/gap_check.py`, every 5 min, no AI, in its own daemon thread (`gap_check_tick` in the watchdog only starts it; a slow watchdog loop cannot delay it). `gap = min(wanted, startable) - running`; it acts only when the gap is above 0 two checks in a row. Every unstarted task gets one reason code (shared with #3373):
+- GOOD: `SAME-FILE`, `BLOCKED-BY`, `WAIT-REVIEW`, `WAIT-MERGE`, `CAP`, `FREEZE`, `PACE-BRAKE`, `USAGE-RESET`.
+- BAD: `GH-READ-FAILED`, `POLLER-DEAD`, `START-CRASH`, `USAGE-READ-FAILED`, `UNKNOWN`.
+Modes (`.runs/gap_check.json`, also the governor's request file, honoured by `runner.gap_step` only while younger than 15 min):
+- `OK`: no gap, or the first check with one.
+- `EXPLAINED`: all reasons GOOD. The request is lowered to what can run, ONE log line per change, no alert.
+- `HELD`: a BAD reason the remedy did not fix. ONE alert (the night 23-07 Israel sends it silent, no phone push), request = running, no more remedies, ONE reminder after 4 h.
+Remedies (fixed): `GH-READ-FAILED` backoff retry of the gh cache read; `POLLER-DEAD` a runner pass (brings the lanes poller up); `START-CRASH` requeue once + a pass; `USAGE-READ-FAILED` a pass (re-reads `usage.json`; the panel writes it). Each round is re-read to see if it worked. At most 3 rounds per incident, 6 per day; `UNKNOWN` has no remedy and is held at once.
+The incident key is the set of BAD codes, never task ids. HELD ends when that set changes, a worker starts, the gap closes, or `python3 tools/runner/gap_check.py clear`. By hand: `gap_check.py once|status`. Test: `tools/runner/test_gap_check.py` (includes the 12 Dec 15:15 case: 0 running, 24 allowed, 40 startable, reads refused, poller gone -> remedies, then one alert).
