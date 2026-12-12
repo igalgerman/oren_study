@@ -65,14 +65,13 @@ for st in ("renamed", "removed", "added"):
 assert "approval rules" in A.needs_owner([{"path": "tools/x.py", "previous": "tools/runner/merge_ok.py", "status": "renamed"}], (), {"tools/x.py": patch("-# a", "+# b")})
 # the approval rules, CLAUDE.md, hooks, the merge gate, settings and keep-owner are NEVER exempt, comment or not
 cmt = patch("-# a", "+# b")
-for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py",
-          "tools/runner/trust.py", "CLAUDE.md", ".claude/hooks/x.py", "tools/runner/config.toml", "tools/split/guards.py"):
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/runner.py", "CLAUDE.md", ".claude/hooks/x.py", "tools/runner/config.toml", "tools/split/guards.py"):
     assert "approval rules" in A.needs_owner(F(p), (), {p: cmt}), p
 for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
     assert M.owner_reason(F(p), (), {p: cmt}), p
 assert A.needs_owner(F("tools/runner/vapid_secrets.py"), [{"name": "keep-owner"}], {"tools/runner/vapid_secrets.py": cmt}) == "labelled keep-owner"
 # a mixed PR: one exempt file + one real owner file -> owner
-assert A.needs_owner(F("tools/runner/vapid_secrets.py", "tools/runner/merge.py"), (), {"tools/runner/vapid_secrets.py": cmt, "tools/runner/merge.py": cmt})
+assert A.needs_owner(F("tools/runner/vapid_secrets.py", "tools/runner/trust.py"), (), {"tools/runner/vapid_secrets.py": cmt, "tools/runner/trust.py": cmt})
 assert A.needs_owner(F("tools/playlog.py", "tools/vapid_secrets.py"), (), {"tools/playlog.py": cmt, "tools/vapid_secrets.py": code["tools/vapid_secrets.py"]})
 # workflows keep their own rule: a comment change in a workflow that touches secrets still reaches the owner
 wf = ".github/workflows/deploy.yml"
@@ -113,7 +112,7 @@ assert "approval rules" in A.needs_owner(F("tools/runner/merge_ok.py", "tools/ru
 
 # ---- owner_cards: one short list, one plain sentence each ----
 rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/runner/api_credit.py"), "patches": {"tools/runner/api_credit.py": cmt}, "labels": []},
-        {"number": 12, "title": "Change the merge guard", "files": F("tools/runner/merge.py"), "patches": {"tools/runner/merge.py": cmt}, "labels": []},
+        {"number": 12, "title": "Change the merge guard", "files": F("tools/runner/trust.py"), "patches": {"tools/runner/trust.py": cmt}, "labels": []},
         {"number": 13, "title": "Rotate the key code", "files": F("tools/vapid_secrets.py"), "patches": {"tools/vapid_secrets.py": code["tools/vapid_secrets.py"]}, "labels": []},
         {"number": 14, "title": "Plain tool fix", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": []},
         {"number": 15, "title": "Owner label", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": [{"name": "owner-merge"}]}]

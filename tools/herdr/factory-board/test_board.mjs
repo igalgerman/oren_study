@@ -137,6 +137,67 @@ t('3404: Health: five rows with a word and a mark, the no-worker row is the stri
   const unk = L({ ...full, health: withRow('deploy', 'unknown', 'אין רישום של פריסה') }).health.rows[1]; assert.deepEqual([unk.pill.text, unk.pill.tone], ['אין נתון', 'unknown'])
   const none = L({ ...full, health: null, agent_alarms: null }).health; assert.deepEqual(none.rows, []); assert.equal(none.alarm.tone, 'unknown')
 })
+// #3409 (fallback: step 0, the parent-process proof, needs the PC, so the dialog SHOWS the card and every button opens that exact card in the console)
+const CON = 'https://console.test/console#'   // made-up console address
+const QD = [{ key: 'k1', console: CON + 'k1', text: 'להעלות את התקרה? 1) כן (מומלץ) 2) לא\nעוד שורה של פרטים', en: '', window: '#31', url: 'https://github.com/x/y/issues/1#c1', title: '', merge: false, since: now - 2400,
+    why: { why: 'התקרה נמוכה מדי', why_you: 'כסף או מגבלת תשלום', keep: 'money', blocks: { n: 2, titles: ['#5 משהו', '#6 עוד'] } } },
+  { key: 'k2', console: CON + 'k2', text: 'אישור מיזוג: PR #32 - תיקון. בדיקה עצמאית: PASS. בדיקות אוטומטיות: עברו. 1) אשר מיזוג 2) לא עכשיו', en: '', window: '#32', url: 'https://github.com/x/y/issues/2#c2', title: 'Fix the voice', merge: true, since: now - 600 },
+  { text: 'שאלה בלי כפתורים', en: '', window: '', url: '', title: '', merge: false, since: null }]
+const DB = { ...full, owner_q: 3, owner_qs: QD }
+t('3409: no dialog unless one is asked for; a bad index, a stale board or no question gives none', () => {
+  assert.equal(L(DB).dialog, null); assert.equal(L(DB, {}).dialog, null)
+  for (const d of [-1, 3, 1.5, '0', 'gone', null, NaN]) assert.equal(L(DB, { dialog: d }).dialog, null, String(d))
+  assert.equal(L({ ...DB, owner_q: 0, owner_qs: [] }, { dialog: 0 }).dialog, null); assert.equal(L({ ...DB, owner_q: null, owner_qs: null }, { dialog: 0 }).dialog, null)
+  assert.equal(layout({ ...DB, at: now - 700 }, now, { dialog: 0 }).dialog, null, 'a stale board shows no old question')
+})
+t('3409: the dialog has the card fields of the console: kind, wait, position, title, ask, recommended, why, why-you, blocks, options with the recommended first', () => {
+  const d = L(DB, { dialog: 0 }).dialog
+  assert.deepEqual([d.kind, d.position, d.waits], ['שאלה', '1 מתוך 3', 'מחכה 40 דקות'])
+  assert.equal(d.title, 'להעלות את התקרה?'); assert.deepEqual(d.details, ['עוד שורה של פרטים'])
+  assert.deepEqual(d.options.map(o => [o.n, o.text, o.recommended]), [[1, 'כן', true], [2, 'לא', false]])
+  assert.equal(d.recommended.text, 'כן'); assert.equal(d.why.text, 'התקרה נמוכה מדי'); assert.equal(d.whyYou.text, 'כסף או מגבלת תשלום')
+  assert.ok(d.blocks.text.includes('2 משימות') && d.blocks.text.includes('#5 משהו'), d.blocks.text)
+  assert.deepEqual([d.recommended.label, d.why.label, d.whyYou.label, d.blocks.label], ['מומלץ', 'למה', 'למה זה אצלך (לא מאושר אוטומטית)', 'מה זה חוסם'])
+  const m = L(DB, { dialog: 1 }).dialog
+  assert.equal(m.kind, 'אישור מיזוג'); assert.deepEqual(m.options.map(o => o.text), ['אשר מיזוג', 'לא עכשיו']); assert.equal(m.position, '2 מתוך 3')
+  assert.ok(m.hover.includes('גיל הנתון'), m.hover)
+})
+t('3409: a recommended option is listed first; nothing is invented for a card with no why, no options or no address', () => {
+  const rec2 = L({ ...DB, owner_qs: [{ ...QD[0], text: 'מה לעשות? 1) לא 2) כן (מומלץ)' }, QD[1], QD[2]] }, { dialog: 0 }).dialog
+  assert.deepEqual(rec2.options.map(o => [o.n, o.text, o.recommended]), [[2, 'כן', true], [1, 'לא', false]], 'recommended first, own number kept')
+  const bare = L(DB, { dialog: 2 }).dialog
+  assert.deepEqual(bare.options, []); assert.equal(bare.recommended.text, 'אין המלצה רשומה'); assert.equal(bare.why.text, 'אין סיבה רשומה'); assert.equal(bare.whyYou.text, 'אין סיבה רשומה'); assert.equal(bare.blocks.text, 'לא רשום מה זה חוסם')
+  assert.equal(bare.url, null); assert.equal(bare.waits, 'לא ידוע כמה זמן מחכה')
+  assert.equal(L({ ...DB, owner_qs: [{ ...QD[0], console: 'http://x.test' }, QD[1], QD[2]] }, { dialog: 0 }).dialog.url, null, 'a non-https address is no link'); assert.equal(L({ ...DB, owner_qs: [{ ...QD[0], console: null }, QD[1], QD[2]] }, { dialog: 0 }).dialog.url, null, 'no console address: plain text and a notice')
+  assert.ok(bare.notice.includes('אין כרגע קישור'), bare.notice)
+})
+t('3409: the dialog follows the card by its key: a refresh that moves or removes the list never shows another card', () => {
+  assert.equal(L(DB, { dialog: 'k2' }).dialog.title, 'אישור מיזוג ל-Fix the voice (#32)')
+  const moved = { ...DB, owner_qs: [QD[2], QD[0], QD[1]] }; assert.equal(L(moved, { dialog: 'k2' }).dialog.kind, 'אישור מיזוג'); assert.equal(L(moved, { dialog: 'k2' }).dialog.position, '3 מתוך 3')
+  assert.equal(L({ ...DB, owner_qs: [QD[0]] }, { dialog: 'k2' }).dialog, null, 'its card is gone: no dialog'); assert.equal(L(DB).needs.rows[0].dialog, 'k1'); assert.equal(L(DB).needs.rows[2].dialog, 2)
+  assert.equal(tile(L(DB), 'needs').dialog, 'k1', 'the Needs you tile opens the first question'); assert.equal(tile(L({ ...DB, owner_q: 0, owner_qs: [] }), 'needs').dialog, undefined)
+})
+t('3409: the recommended mark is the console one: (מומלץ), [מומלץ], מומלץ and recommended, any case', () => {
+  for (const mark of ['(מומלץ)', '[מומלץ]', 'מומלץ', '(Recommended)', '[recommended]']) {
+    const d = L({ ...DB, owner_qs: [{ ...QD[0], text: `מה? 1) לא 2) כן ${mark}` }, QD[1], QD[2]] }, { dialog: 0 }).dialog
+    assert.deepEqual(d.options.map(o => [o.text, o.recommended]), [['כן', true], ['לא', false]], mark) }
+})
+t('3409: previous / next stay inside the list; every button opens the exact card in the console (no answer is recorded from the panel)', () => {
+  assert.deepEqual([L(DB, { dialog: 'k1' }).dialog.prev, L(DB, { dialog: 'k1' }).dialog.next], [null, 'k2']); assert.deepEqual([L(DB, { dialog: 'k2' }).dialog.prev, L(DB, { dialog: 'k2' }).dialog.next], ['k1', 2]); assert.deepEqual([L(DB, { dialog: 2 }).dialog.prev, L(DB, { dialog: 2 }).dialog.next], ['k2', null], 'a card with no key is followed by its place')
+  const d = L(DB, { dialog: 'k1' }).dialog
+  assert.equal(d.url, CON + 'k1', 'the console card, not the GitHub comment'); assert.ok(!JSON.stringify(d).includes('issues/1#c1')); assert.ok(d.options.every(o => o.url === d.url), 'an option opens the card'); assert.equal(d.other.url, d.url); assert.equal(d.detailsLink.url, d.url)
+  assert.ok(d.notice.includes('הקונסולה') && d.notice.includes('התשובה'), d.notice)
+  const keys = JSON.stringify(Object.keys(d)); for (const bad of ['answer', 'command', 'token', 'key', 'run', 'received']) assert.ok(!keys.includes(bad), 'no ' + bad)
+})
+t('3409: the dialog text is all Hebrew (no Latin letter except names from data)', () => {
+  const bad = []
+  for (const i of [0, 1, 2]) { const d = L(DB, { dialog: i }).dialog; const strs = [d.kind, d.position, d.waits, d.title, ...d.details, d.recommended.label, d.recommended.text, d.why.label, d.why.text, d.whyYou.label, d.whyYou.text, d.blocks.label, d.blocks.text, d.notice, d.other.text, d.detailsLink.text, d.prevText, d.nextText, d.closeText, d.hover, ...d.options.map(o => o.text)]
+    for (const s of strs) if (typeof s !== 'string' || !s.trim()) bad.push(`${i}: empty ${s}`); else if (LATIN.test(s.replace(/PR|PASS|#\d+|Fix the voice/g, ''))) bad.push(`${i}: ${s}`) }
+  assert.deepEqual(bad, [])
+})
+t('3409: asking for a dialog changes nothing else and the board is not touched', () => {
+  const before = flat(DB); const a = L(DB), b2 = L(DB, { dialog: 1 }); assert.equal(flat(DB), before); assert.deepEqual({ ...b2, dialog: null }, a)
+})
 t('3404: a click on a tile opens its list in place; the owner\'s topic rows stay', () => {
   const l_opens = () => L().tiles.filter(x => x.opens).map(x => x.key)
   assert.equal(L().list, null)
@@ -282,6 +343,11 @@ t('main.js: read-only guard, theme tokens (ansi2 green, no t.done), listed insta
   assert.ok(main.includes('t.ansi2')); assert.ok(!main.includes('t.done')); assert.ok(!main.includes('t.blocked')); assert.match(main, /export default class \w+ extends View/)
   assert.deepEqual(readdirSync(new URL('.', import.meta.url)).filter(f => ['board.js', 'main.js', 'mod.json'].includes(f)).sort(), ['board.js', 'main.js', 'mod.json'])
 })
+t('3409: the mod holds no key, token or answer command (the fallback dialog only shows the card and opens it in the console)', () => {
+  const all = (main + readFileSync(new URL('./board.js', import.meta.url), 'utf8') + readFileSync(new URL('./mod.json', import.meta.url), 'utf8'))
+  for (const bad of ['panel-answer', 'qwin', 'owner_q.py', 'push_key', 'read_key']) assert.ok(!all.includes(bad), bad)
+  assert.ok(!/authorization|bearer|api[_-]?key|secret|password|(?<!theme )tokens?\b/i.test(all), 'no key, token or secret (theme tokens are colours)')
+})
 t('3404: main.js raises nothing by itself: no toast, sound, window, notification or run call', () => {
   for (const bad of ['toast', 'beep', 'sound', 'popup', 'openWindow', 'open_window', 'showMessage', 'Notification', 'notify_user', 'spawnTerminal', 'terminal.open', 'openUrl', 'H.open', 'shell('])
     assert.ok(!main.includes(bad), bad)
@@ -349,11 +415,40 @@ await (async () => {
     const { v } = await mount()
     const hrefs = []; const walk = (e) => { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push([e.linkId, e.calls.find(c => c[0] === 'href')[1]]); (e.kids || []).forEach(walk) } }; walk(v.render())
     const urls = hrefs.map(h => h[1])
-    for (const u of ['https://github.com/x/y/issues/1#c1', 'https://github.com/x/y/issues/2#c2', 'https://github.com/o/r/issues/101', 'https://github.com/o/r/pull/55', 'https://github.com/o/r/console']) assert.ok(urls.includes(u), u)
-    assert.ok(urls.filter(u => u === 'https://github.com/x/y/issues/1#c1').length >= 2, 'the row and "one by one"')
+    for (const u of ['https://github.com/x/y/issues/1#c1', 'https://github.com/o/r/issues/101', 'https://github.com/o/r/pull/55', 'https://github.com/o/r/console']) assert.ok(urls.includes(u), u)
+    assert.ok(urls.filter(u => u === 'https://github.com/x/y/issues/1#c1').length >= 1, '"one by one" (a question row opens the dialog since #3409)')
     assert.equal(new Set(hrefs.map(h => h[0])).size, hrefs.length, 'every link has its own id')
     for (const l of (function f(e, o = []) { if (e && typeof e === 'object') { if (e.tag === 'link') o.push(e); (e.kids || []).forEach(k => f(k, o)) } return o })(v.render())) assert.ok(texts(l).includes('↗') || texts(l).includes(visual('אחד אחד')) || l.kids.length, 'a link has content')
     const plain = await mount({ link: false }); assert.ok(shown(plain.v).includes('Calm the board (#101)')); assert.equal(anyLink(plain.v.render()), undefined)
+  })
+  await run('3409 main.js: a click on a question row opens the dialog over the panel; previous / next / close; the option buttons open the card in the console; nothing is written or sent', async () => {
+    const { v, cx } = await mount({ board: JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })) }); const n0 = cx.n
+    assert.ok(!shown(v).includes('למה זה אצלך')); assert.ok(find(v.render(), 'needs-row-k1') && find(v.render(), 'needs-row-2'), 'a row per question is clickable')
+    find(v.render(), 'needs-row-k1').handlers.click(); assert.ok(cx.n > n0)
+    let s = shown(v)
+    for (const w of ['שאלה', '1 מתוך 3', 'מחכה 40 דקות', 'להעלות את התקרה?', 'עוד שורה של פרטים', 'מומלץ', 'כן', 'למה', 'התקרה נמוכה מדי', 'למה זה אצלך (לא מאושר אוטומטית)', 'כסף או מגבלת תשלום', 'מה זה חוסם', '2 משימות', 'לא', 'הקודם', 'תשובה אחרת', 'פרטים', 'הבא', 'סגור']) assert.ok(s.includes(w), w)
+    assert.ok(!s.includes('עובדים עכשיו'), 'the dialog is over the panel')
+    const hrefs = []; (function w(e) { if (e && typeof e === 'object') { if (e.tag === 'link') hrefs.push(e.calls.find(c => c[0] === 'href')[1]); (e.kids || []).forEach(w) } })(v.render())
+    assert.ok(hrefs.filter(u => u === CON + 'k1').length === 4, 'option 1, option 2, other answer, details all open the console card: ' + hrefs.length)
+    assert.equal(find(v.render(), 'dialog-prev'), undefined, 'no previous on the first card'); find(v.render(), 'dialog-next').handlers.click(); s = shown(v)
+    assert.ok(s.includes('אישור מיזוג') && s.includes('2 מתוך 3') && s.includes('אשר מיזוג')); find(v.render(), 'dialog-prev').handlers.click(); assert.ok(shown(v).includes('1 מתוך 3'))
+    find(v.render(), 'dialog-close').handlers.click(); assert.ok(shown(v).includes('עובדים עכשיו') && !shown(v).includes('למה זה אצלך'))
+    assert.equal(globalThis.__shared, null, 'the open dialog is not saved, nothing is written')
+  })
+  await run('3409 main.js: the "Needs you" tile opens the first question; a tile with no question opens nothing; a shorter list after a refresh keeps a valid card', async () => {
+    const { v } = await mount({ board: JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })) })
+    find(v.render(), 'tile-needs').handlers.click(); assert.ok(shown(v).includes('1 מתוך 3'))
+    globalThis.__boardText = JSON.stringify(shift({ ...fresh(), owner_qs: QD.slice(0, 1), owner_q: 1 })); v.refresh(v.cx); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r))
+    assert.ok(shown(v).includes('1 מתוך 1'), 'a shorter list: still a valid card')
+    const none = await mount({ board: JSON.stringify({ ...fresh(), owner_qs: [], owner_q: 0 }) }); find(none.v.render(), 'tile-needs').handlers.click(); assert.ok(!shown(none.v).includes('למה זה אצלך'), 'no question: no dialog')
+    // the card goes away (answered elsewhere): back to the panel, and it does not reopen when the list grows back
+    assert.ok(shown(v).includes('1 מתוך 1'))
+    globalThis.__boardText = JSON.stringify(shift({ ...fresh(), owner_qs: [], owner_q: 0 })); v.refresh(v.cx); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); assert.ok(shown(v).includes('עובדים עכשיו'))
+    globalThis.__boardText = JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })); v.refresh(v.cx); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); assert.ok(shown(v).includes('עובדים עכשיו') && !shown(v).includes('למה זה אצלך'), 'not reopened unasked')
+  })
+  await run('3409 main.js: no Link API = the buttons are plain text', async () => {
+    const { v } = await mount({ link: false, board: JSON.stringify(shift({ ...fresh(), owner_qs: QD, owner_q: 3 })) }); find(v.render(), 'needs-row-k1').handlers.click()
+    assert.ok(shown(v).includes('מומלץ')); assert.equal(anyLink(v.render()), undefined)
   })
   await run('1362 main.js: Topics fold is drawn with title, status in words and a link only for an https topic', async () => {
     const { v } = await mount({ board: JSON.stringify({ ...fresh(), topics, input_at: undefined }), shared: { open: { topics: true }, hidden: {} } }); const s = shown(v)

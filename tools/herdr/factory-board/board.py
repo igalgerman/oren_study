@@ -131,7 +131,22 @@ def _window_n(window):
     m = re.match(r"(?:issue|review|intake|remote)-(\d+)", window or "") or re.match(r"#(\d+)$", window or "")
     return int(m[1]) if m else None
 
-def _questions(insp, by=None):
+def _console_base():
+    """#3409: the console address of the LOCAL config (the file console_mirror reads: console_mirror.CONF, env OREN_CONSOLE_JSON), or None. Only the `url` is read, never a key; nothing from it is kept in the repo."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
+        c = json.loads(Path(CM.CONF).read_text(encoding="utf-8"))
+        u = c.get("url") if isinstance(c, dict) else None
+        return u if isinstance(u, str) and u.startswith("https://") else None
+    except (OSError, ValueError, ImportError): return None
+
+def _card_link(base, key):
+    """#3409: the console link of ONE card (console_mirror.card_link: `<base>/console#<key>`); None without an address or a key."""
+    if not base or not key: return None
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import console_mirror as CM
+    return CM.card_link(base, key)
+
+def _questions(insp, by=None, base=None):
     """Every open question (#3277: no cap): Hebrew text, English original en, window, link (the comment), title (the issue the window names, from the cache, else ''),
     merge (a merge-OK question). #1233 owner round: title + merge give a Hebrew-only question one line of what it asks."""
     qs = (insp or {}).get("qs")
@@ -140,6 +155,7 @@ def _questions(insp, by=None):
     title = lambda w: str((by or {}).get(_window_n(w), {}).get("title") or "")
     out = [{"text": q["text"], "en": s(q, "en"), "window": s(q, "window"), "url": s(q, "url"),   # #1233: en = the English original (owner_q.open_questions)
             "title": title(s(q, "window")), "merge": q["text"].lstrip().startswith(MERGE_OK), "since": _epoch(str(q.get("at") or "")),   # #3404: since = when it was asked (None = unknown): the row says how long it waits
+            **({"key": q["key"], "console": _card_link(base, q["key"])} if isinstance(q.get("key"), str) and q["key"] else {}),   # #3409: the card key and its console link (the panel dialog's buttons open it); console None = no console address here. An old file with no key: neither field
             **({"why": q["why"]} if isinstance(q.get("why"), dict) and q["why"] else {})}      # #3399: why / why-you / keep / blocks, already scrubbed by modcache.qs_of
            for q in qs if isinstance(q, dict) and isinstance(q.get("text"), str)]
     return out
@@ -1058,7 +1074,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None):
             "queue": _queue(runs, gh, now, base),
             "pass": _pass(runs),   # #2276: the runner pass's ready count + idle cause
             "owner_q": oq if isinstance(oq, int) else None,   # #2967: all open cards (modcache owner_q); never the qs list, which modcache.qs_of cuts to 5
-            "owner_qs": _questions(insp.get("data") or insp, _by_number(gh)) if insp is not None else None,
+            "owner_qs": _questions(insp.get("data") or insp, _by_number(gh), _console_base()) if insp is not None else None,
             "health": health, "agent_alarms": agent_alarms, "split_check": split,
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
