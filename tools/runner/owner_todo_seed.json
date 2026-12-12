@@ -553,6 +553,18 @@
   "kind": "step"
  },
  {
+  "slug": "talk-rule-3690",
+  "project": "infra",
+  "issue": 3690,
+  "title_he": "להוסיף לכללי התפקידים את כלל השיחה החופשית (הסקריפט מוכן, כל הקבצים נשארים בגבולות הגודל)",
+  "steps_he": [
+   "להריץ: python3 tools/owner_scripts/talk_rule.py --check ואז בלי --check",
+   "ללחוץ Merge על ה-PR החדש עם הקבצים שהשתנו"
+  ],
+  "check": "main-has:CLAUDE.md=Talk rule (owner 9 Dec 2026)",
+  "kind": "step"
+ },
+ {
   "slug": "console-own-site",
   "project": "infra",
   "issue": 3730,
