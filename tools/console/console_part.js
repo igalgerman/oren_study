@@ -987,12 +987,20 @@ async function conOauth(req,env,u){
    if(q.get('response_type')!=='code'||q.get('code_challenge_method')!=='S256'||!/^[\w-]{43,128}$/.test(q.get('code_challenge')||''))return conHtml('<p class="e">בקשה לא תקינה</p>',400);
    const id=conRand(16);await env.DB.prepare('DELETE FROM con_txn WHERE at<?').bind(now-36e5).run();
    await env.DB.prepare('INSERT INTO con_txn(id,client,redirect,challenge,state,at) VALUES(?,?,?,?,?,?)').bind(id,q.get('client_id'),ru,q.get('code_challenge'),q.get('state')||'',now).run();
-   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>');}
+   /* #3786 the Google session approves (no mail secrets needed); the mail code stays only where its secrets exist. The approve button is a same-origin POST: the Strict session cookie is not sent on this cross-site GET */
+   const mailOn=!!(env.CONSOLE_OWNER_EMAIL&&env.CONSOLE_MAIL_KEY);
+   return conHtml('<h1>קונסולה</h1><form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="approve"><button>אישור חיבור (כניסה עם Google)</button></form>'+(mailOn?'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+id+'"><input type="hidden" name="step" value="send"><button>שלח לי קוד</button></form>':''));}
   if(!post)return J({error:'method'},405);
   const f=new URLSearchParams(await req.text()),txn=f.get('txn')||'';
   const t=await env.DB.prepare('SELECT * FROM con_txn WHERE id=? AND used=0 AND at>?').bind(txn,now-36e5).first();
   if(!t)return conHtml('<p class="e">הבקשה פגה, התחל שוב מהצ׳אט</p>',400);
   const form=(msg)=>conHtml('<h1>קונסולה</h1>'+(msg?'<p class="e">'+msg+'</p>':'<p>נשלח קוד למייל שלך</p>')+'<form method="post" action="/oauth/authorize"><input type="hidden" name="txn" value="'+txn+'"><input type="hidden" name="step" value="check"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus><button>כניסה</button></form>');
+  if(f.get('step')==='approve'){
+   if(!(await conAuthS(req,env,null)))return conHtml('<p class="e">צריך להיכנס קודם עם Google</p><p><a href="/api/console/auth/start">כניסה עם Google</a>, ואז לחזור לצ׳אט ולנסות שוב.</p>',403);
+   const w=await env.DB.prepare('UPDATE con_txn SET used=1 WHERE id=? AND used=0').bind(txn).run();if(!(w&&w.meta&&w.meta.changes===1))return conHtml('<p class="e">הבקשה כבר נוצלה</p>',400);
+   const ac=conRand(24);await env.DB.prepare('INSERT INTO con_tokens(hash,kind,client,exp,txn) VALUES(?,?,?,?,?)').bind(await conH(env,'authcode',ac),'authcode',t.client,now+6e4,txn).run();
+   const ru=new URL(t.redirect);ru.searchParams.set('code',ac);if(t.state)ru.searchParams.set('state',t.state);
+   return new Response(null,{status:302,headers:{location:ru.toString(),'cache-control':'no-store'}});}
   if(f.get('step')==='send'){
    if(!env.CONSOLE_OWNER_EMAIL||!env.CONSOLE_MAIL_KEY)return conHtml('<p class="e">שליחת מייל לא מוגדרת</p>',503);
    await env.DB.prepare('DELETE FROM con_mail WHERE at<?').bind(now-36e5).run();
