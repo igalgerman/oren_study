@@ -18,7 +18,8 @@ Hand work by the orchestrator/inspector carries the label `manual`, never `in-pr
 
 Priority: label `P0` (urgent) / `P1` / `P2` (normal, default) / `P3` (low). Tier (#437): `tier-1` (default, no label) / `tier-2` / `tier-3` splits work into rounds (the owner's 26 Nov game picks are `tier-2`).
 Queue order: `owner-order` (the owner's own orders: the fast path, no brake bypass, `docs/agents/flow-runner.md` 'Owner orders', #1860), then `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then oldest; the panel's UP NEXT shows e.g. `P1 T2`.
-Game first (#3766, replaces the split #1228): at most `factory_max_pct` % (config.toml, 40) of the NEWLY STARTED normal work (first starts, last 7 days) is factory (infra) work; hard: a factory issue over the share waits, even with no game issue ready. Owner order, express, P0, canary, fast path start at once, not counted. 100 = no cap. `runner.split_order`; nightly `STARTS 7d` line.
+Game first (#3766, replaces the split #1228): at most `factory_max_pct` % (config.toml, 40) of the NEWLY STARTED normal work (real starts, 7 days) is factory (infra) work; hard: over the share a factory issue waits, even with no game issue ready. Owner order, express, P0, canary, fast path: at once, not counted. 100 = no cap.
+Runner diet (#3766, owner 12 Dec, this week): nothing new in `tools/runner` unless the same PR removes something (say what).
 
 **Watchdog self-restart (#2031):** the watchdog restarts itself at most once per 30 min when runner code changes on main; a `bug-fix` commit waits too (#2270: it used to restart at once, which allowed 66 a day). Every restart logs its reason.
 

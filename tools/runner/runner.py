@@ -375,45 +375,26 @@ def exempt_labels(labels):
     return bool({OWNER_ORDER, "express", "canary"} & l) or priority_of(labels) == 0 or fast_ok(labels)
 
 def side_counts(events, now=None, days=7):
-    """#3766: {'game': n, 'infra': n} = the NEW work (first start of an issue; a restart or fix round is not new) started in the last `days` days,
+    """#3766: {'game': n, 'infra': n} = the NEW work (first start of an issue, each issue once; a restart or fix round is not new) started in the last `days` days,
     from the stats `start` events that carry a side; exempt starts (`free`) are not counted."""
     now = time.time() if now is None else now
-    out = {"game": 0, "infra": 0}
+    out, seen = {"game": 0, "infra": 0}, set()
     for e in events or ():
         if e.get("event") == "start" and e.get("cause") == "first" and e.get("side") in out and not e.get("free") and now - days * 86400 < e.get("ts", 0) <= now:
+            if e.get("issue") is not None:
+                if e["issue"] in seen: continue      # a refused start that came back as `first` again is the same issue
+                seen.add(e["issue"])
             out[e["side"]] += 1
     return out
 
-def start_history(now=None):
-    """#3766: side_counts of the runner's own stats log (.runs/stats.jsonl)."""
-    try: return side_counts(stats.read_events(RUNS / "stats.jsonl"), now)
-    except Exception: return {"game": 0, "infra": 0}
-
-def split_order(ready, history=None, max_pct=None):
-    """#3766 (owner 12 Dec, replaces the soft #1228 split): queue_key order, then owner order / express / P0 first (never held, not counted), then the rest
-    taken so that at most `max_pct` % (config factory_max_pct, 40) of the newly started work is factory (infra) work, counting the starts of the last 7 days
-    (`history` = side_counts, None = read from stats) and the picks of this pass. Hard: a factory issue that would pass the share is NOT returned (it waits,
-    also when no game issue is ready). Inside a side the queue_key order is unchanged. max_pct >= 100 = no cap (plain order)."""
+def factory_over(n, max_pct=None):
+    """#3766: True when one more factory start would pass max_pct % (config factory_max_pct) of the new starts; n = {'game': g, 'infra': f}. max_pct >= 100 = no cap."""
     max_pct = FACTORY_MAX if max_pct is None else max_pct
-    out = sorted(ready, key=queue_key)
-    if max_pct >= 100: return out
-    h = start_history() if history is None else history
-    n = {"game": h.get("game", 0), "infra": h.get("infra", 0)}
-    first = [i for i in out if OWNER_ORDER in i["labels"] or "express" in i["labels"] or priority_of(i["labels"]) == 0]
-    rest = [i for i in out if i not in first]
-    sides = {"game": [i for i in rest if side_of(i["labels"]) == "game"], "infra": [i for i in rest if side_of(i["labels"]) == "infra"]}
-    merged = []
-    while sides["game"] or sides["infra"]:
-        k = min((s for s in sides if sides[s]), key=lambda s: rest.index(sides[s][0]))       # the side whose head is first in the queue order
-        if k == "infra" and (n["infra"] + 1) * 100 > max_pct * (n["game"] + n["infra"] + 1):
-            if not sides["game"]: break                                                      # the share is full and no game issue is ready: the factory work waits
-            k = "game"
-        merged.append(sides[k].pop(0)); n[k] += 1
-    return first + merged
+    return max_pct < 100 and (n["infra"] + 1) * 100 > max_pct * (n["game"] + n["infra"] + 1)
 
 def queue_order(issues):
     """#1120: the numbers of the ready issues in the order select() takes them (pure; no GitHub call)."""
-    return [i["number"] for i in split_order(ready_issues(issues))]
+    return [i["number"] for i in sorted(ready_issues(issues), key=queue_key)]
 
 def write_queue(issues, path=None, now=None):
     """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
@@ -467,16 +448,24 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         for i in [i for i in sorted(ready, key=queue_key) if fast_ok(i["labels"]) and i not in free][:fast_free]: chosen.append(i); free.append(i)
     if canary_slot > 0:                                                 # #910: the canary starts first, in its own slot
         for i in [i for i in ready if "canary" in i["labels"] and i not in free][:can_free]: chosen.append(i); free.append(i)
-    for i in split_order([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], history):   # #437: express, P0, tier, bug, P1..P3, oldest; #3766: at most factory_max_pct % of the new starts are factory work
+    n = dict(side_counts(stats.read_events(RUNS / "stats.jsonl")) if history is None else history)     # #3766: the new starts of the last 7 days; only issues that really start are added
+    def start(i):
+        nonlocal slots, core_running, exp_free
         if glass_ok(i["labels"], glass) and exp_free > 0:
-            exp_free -= 1; chosen.append(i); continue
-        if slots <= 0:
-            continue
+            exp_free -= 1; chosen.append(i); return True
+        if slots <= 0: return False
         if lane_of(i["labels"]) == "core":
-            if core_running >= max_core:
-                continue
+            if core_running >= max_core: return False
             core_running += 1
         chosen.append(i); slots -= 1
+        if not exempt_labels(i["labels"]): n[side_of(i["labels"])] += 1
+        return True
+    held = []
+    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=queue_key):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
+        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
+        start(i)
+    for i in held:
+        if not factory_over(n): start(i)
     return chosen
 
 def conflict_files(out):
