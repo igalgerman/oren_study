@@ -63,6 +63,15 @@ select{font:inherit;min-height:44px;border:1px solid var(--ln);border-radius:10p
 .old{color:var(--need);font-weight:600}.big{font-size:20px;font-weight:600;margin:4px 0}.ln{margin:4px 0;overflow-wrap:anywhere}.mode.on{background:var(--ac);border-color:var(--ac);color:#fff}.bad{color:var(--bad);font-weight:600}.grp{font-size:15px;color:var(--mut);margin:14px 0 2px}.row.t{padding:8px 12px;margin:6px 0}.ctl{display:flex;flex-direction:column;gap:8px;margin:8px 0}
 .jf{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.jf select{flex:1 1 40%;min-width:0}
 .ev{padding:0;margin:6px 0}.ev>summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto auto 1fr auto;gap:2px 10px;align-items:center;padding:8px 12px}.ev>summary::-webkit-details-marker{display:none}.ev .tm{font-variant-numeric:tabular-nums;color:var(--mut);font-size:14px}.ev .ty{font-weight:600;white-space:nowrap}.ev .tx{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut);font-size:14px}.ev .wr{font-size:13px;color:var(--mut)}.ev .sv{justify-self:start;font-weight:700;font-size:13px;border:1px solid currentColor;border-radius:99px;padding:0 8px;white-space:nowrap}.ev.error .sv,.ev.critical .sv{color:var(--bad)}.ev.warn .sv{color:var(--need)}.ev .more{padding:0 12px 10px;border-top:1px solid var(--ln)}.ev[open]>summary .tx{white-space:normal}
+/* #3407 the timeline (screen 6 of docs/console/mock.html): five bands on one time axis, left to right, and the card of the tapped moment */
+.tlsec{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:12px;margin:10px 0}.tlsec h2{font-size:18px;margin:0 0 4px}
+.tlsec .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.tlsec .chips button{font:inherit;min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ln);background:var(--card);color:var(--tx);cursor:pointer}.tlsec .chips button[aria-pressed=true]{border-color:var(--ac);color:var(--ac);font-weight:700}
+.tlbox{direction:ltr;border-radius:10px;padding:4px 2px}.tlbox svg{display:block;width:100%;height:auto;touch-action:manipulation}.tlbox svg:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.tlbox text{fill:var(--mut);font-size:10px;font-family:inherit}.tlbox .nod{fill:url(#tlh);stroke:var(--mut);stroke-dasharray:3 3;stroke-width:1}.tlbox .hat{stroke:var(--mut);stroke-width:1;opacity:.55}.tlbox text.nt{fill:var(--tx);font-weight:700}
+.tlbox .w{fill:var(--ac)}.tlbox .al{stroke:var(--mut);stroke-width:1.5;stroke-dasharray:3 2}.tlbox .cs{fill:var(--ok)}.tlbox .bk{fill:var(--bad);opacity:.75}.tlbox .mg{fill:var(--ok)}.tlbox .pb{fill:var(--bad);opacity:.85}.tlbox .zw{fill:var(--bad)}
+.tlbox .sel{fill:none;stroke:var(--tx);stroke-width:2;pointer-events:none}.tlbox .hit{fill:transparent;cursor:pointer}
+#tlcard{margin:8px 0;padding:10px 12px;border:1px solid var(--ln);border-radius:12px;background:var(--bg)}.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:15px;margin-top:6px}.kv span{color:var(--mut)}.kv b{text-align:end}
+.lg{display:flex;flex-wrap:wrap;gap:2px 14px;margin:4px 0 0}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:4px;vertical-align:baseline}
 .fc{border-style:dashed;border-width:2px}.fc h2{font-size:18px;margin:0 0 4px}.fc .it{margin:6px 0;padding-top:6px;border-top:1px solid var(--ln)}
 /* #3406 the switch 'הכול יחד' / 'אחד אחד' (screen 3 of docs/console/mock.html), the progress dashes and the previous / skip row */
 .seg{display:flex;background:var(--ln);border-radius:12px;padding:3px;margin:0 0 12px}.seg button{flex:1;min-height:44px;border:0;border-radius:10px;background:none;color:var(--mut);font:inherit;font-weight:600;cursor:pointer}.seg button[aria-pressed=true]{background:var(--card);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.2)}
@@ -333,7 +342,7 @@ async function loadJournal(rk){
  if(r&&r.s===200){const j=r.j;
   /* entries ADDED through the API sit in the same list, marked with their source and the server's time (read only here: the page never adds) */
   const add=(j.added||[]).map(a=>({t:Math.floor(a.at/1000),s:a.source,v:'info',e:a.kind,c:'add-'+a.id,...(a.task!=null?{k:a.task}:{}),d:a.text}));
-  journal=j.state==='unknown'?null:{at:j.pushed_at,s:{store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[]}};}
+  journal=j.state==='unknown'?null:{at:j.pushed_at,built:j.built_at,s:{day:j.day||null,week:j.week||null,store:j.store,events:[...j.events,...add],workers:j.workers,lanes:j.lanes,incidents_open:j.incidents_open,forecast:j.forecast,items:j.items,pc_off:j.pc_off||[]}};}
 }
 const SEVW={debug:'ניפוי',info:'מידע',warn:'אזהרה',error:'שגיאה',critical:'קריטי'},SEVI={debug:'·',info:'ℹ',warn:'⚠',error:'✖',critical:'‼'};   /* severity = word + glyph, never colour alone; it is stored in the journal (v), not derived */
 const TYI=[['incident','🚨'],['work','🛠'],['worker','👷'],['lane','🛤'],['task','📌'],['deploy','🚀']];
@@ -364,6 +373,83 @@ function jRow(e){
  return '<details class="row ev '+esc(e.v)+'"><summary><span class="tm">'+hmS(e.t)+'</span><span class="ty"><span aria-hidden="true">'+tyIcon(e.e)+'</span> <bdi>'+esc(e.e)+'</bdi></span><span class="sv"><span aria-hidden="true">'+(SEVI[e.v]||'')+'</span> '+esc(SEVW[e.v]||e.v)+'</span><span class="wr">'+(w?'<bdi>'+esc(w)+'</bdi>':'לא ידוע')+'</span><span class="tx">'+(e.d?'<bdi>'+esc(e.d)+'</bdi>':'אין תיאור')+'</span></summary>'
   +'<div class="more sm"><div>'+dtS(e.t)+' · מקור <bdi>'+esc(e.s)+'</bdi></div><div>'+(e.k!=null?'משימה <bdi>#'+esc(e.k)+'</bdi>':'משימה: לא ידוע')+' · עובד '+(e.w?'<bdi>'+esc(e.w)+'</bdi>':'לא ידוע')+'</div><div>מזהה <bdi>'+esc(e.c)+'</bdi></div>'+jItem(e.k)+(e.d?'<div><bdi>'+esc(e.d)+'</bdi></div>':'')+'</div></details>';
 }
+/* #3407 the journal timeline: five bands (workers with the allowed line, can start, blocked, merged, problems) on ONE time axis, left to right; the buckets are the ones of #3402 (day = 96 x 15 min, week = 168 x 1 h),
+   a bucket = [most workers, allowed, can start, blocked, merges, problem flag, unknown flag, (#3407) most waiting for you, why word]; a bucket with no sample is hatched 'אין נתונים', nothing is filled in. Inline SVG, no library, no request of its own. */
+let tlR='24',tlSel=null,tlCtx=null;
+const TLC={'6':['day',24,900],'24':['day',96,900],'7':['week',168,3600]};
+const TLW={poller:'לא הצלחתי לקרוא את רשימת המשימות','none ready':'אין משימות מוכנות להתחלה',paused:'ההפעלה בענן מושהית','ci gate':'הבדיקות הראשיות נכשלו, אז העבודה מוגבלת','day limit':'המכסה היומית נגמרה',governor:'מגבלת הצריכה לא נתנה להתחיל'};
+const tlNoData=b=>b.slice(0,6).every(x=>x==null)&&b[7]==null&&b[8]==null;
+const tlV=x=>x==null?'לא ידוע':String(x);
+/* pure: the pushed buckets + the build time (epoch s) + the range -> the slots to draw [{t0,t1,b,nd}], the newest last; null when the row has no buckets */
+function tlSlots(d,built,r){
+ const c=TLC[r]||TLC['24'],a=d&&d[c[0]];
+ if(!Array.isArray(a)||!a.length||built==null)return null;
+ const step=c[2],last=Math.floor(built/step),first=last-a.length+1;
+ return a.map((b,i)=>({t0:(first+i)*step,t1:Math.min((first+i+1)*step,built),b,nd:tlNoData(b)})).slice(-c[1]);
+}
+/* pure: the whole no-data stretch around slot i -> {from,to} (the slots next to it with no data too) */
+function tlStretch(sl,i){let a=i,z=i;while(a>0&&sl[a-1].nd)a--;while(z<sl.length-1&&sl[z+1].nd)z++;return {from:sl[a].t0,to:sl[z].t1};}
+/* pure: why no worker works, in words (never a number, never an invented reason) */
+function tlWhy(b){return b[1]===0?'אף עובד לא מותר כרגע':'אף עובד לא עובד: '+(TLW[b[8]]||'הסיבה לא ידועה');}
+/* pure: ONE sentence for a bucket */
+function tlSentence(b){
+ const w=b[0],a=b[1];
+ if(w==null)return 'מספר העובדים לא ידוע בזמן הזה';
+ if(w===0)return tlWhy(b);
+ if(a==null)return w+' עובדים (כמה מותרים: לא ידוע)';
+ if(w>a)return w+' עובדים, יותר מהמותר ('+a+')';
+ if(w===a)return a===1?'העובד היחיד המותר עובד':'כל '+a+' העובדים המותרים עובדים';
+ const f=a-w;return w+' מתוך '+a+' עובדים: '+(f===1?'מקום אחד פנוי':f+' מקומות פנויים');
+}
+function tlCard(sl,i,r,pc){
+ const x=sl[i],b=x.b,when=r==='7'?dtS(x.t0)+'–'+hmS(x.t1):hmS(x.t0)+'–'+hmS(x.t1);
+ if(x.nd){const g=tlStretch(sl,i),f=r==='7'?dtS:hmS,off=pc.some(o=>o.from<g.to&&o.to>g.from);
+  return '<b>אין נתונים</b><div class="sm">מ-<bdi>'+f(g.from)+'</bdi> עד <bdi>'+f(g.to)+'</bdi></div>'+(off?'<div class="sm">המחשב היה כבוי</div>':'');}
+ return '<b><bdi>'+when+'</bdi></b><div>'+esc(tlSentence(b))+'</div><div class="kv"><span>עובדים מתוך מותרים</span><b><bdi>'+(tlV(b[0])+'/'+tlV(b[1]))+'</bdi></b><span>אפשר להתחיל</span><b>'+tlV(b[2])+'</b><span>חסומות</span><b>'+tlV(b[3])+'</b><span>'+(r==='7'?'מוזגו בשעה':'מוזגו ברבע שעה')+'</span><b>'+tlV(b[4])+'</b><span>בעיות פתוחות</span><b>'+(b[5]==null?'לא ידוע':b[5]?'יש':'אין')+'</b><span>מחכות לך</span><b>'+tlV(b[7])+'</b></div>'
+  +(b[6]?'<div class="sm">חלק מהמספרים לא ידועים בזמן הזה</div>':'');
+}
+function tlHtml(d,built){
+ const sl=tlSlots(d,built,tlR),chips='<div class="chips" role="group" aria-label="טווח זמן">'+[['6','6 שעות'],['24','24 שעות'],['7','7 ימים']].map(([k,t])=>'<button type="button" data-r="'+k+'" aria-pressed="'+(tlR===k)+'">'+t+'</button>').join('')+'</div>';
+ if(!sl){tlCtx=null;return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<p class="sm" id="tlnone"><span class="old">לא ידוע</span>: אין עוד נתוני ציר זמן בשורת היומן</p></section>';}
+ const N=sl.length,L=66,R=354,sw=(R-L)/N,X=i=>L+i*sw,pc=d.pc_off||[];
+ const si=sl.findIndex(x=>x.t0===tlSel),sel=si<0?N-1:si;      /* the tapped time stays; not in this range (or none yet): the newest */
+ const wM=Math.max(1,...sl.map(x=>Math.max(x.b[0]||0,x.b[1]||0))),cM=Math.max(1,...sl.map(x=>x.b[2]||0)),kM=Math.max(1,...sl.map(x=>x.b[3]||0));
+ let g='<defs><pattern id="tlh" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hat" x1="0" y1="0" x2="0" y2="6"/></pattern></defs>';
+ [['עובדים',20],['אפשר להתחיל',50],['חסומות',80],['מוזגו',108],['בעיות',134]].forEach(([t,y])=>{g+='<text class="bl" x="'+(L-4)+'" y="'+(y+4)+'" text-anchor="end">'+t+'</text>';});
+ for(let i=0;i<N;){      /* a no-data stretch is ONE hatched block over the five bands, with its words when it is wide enough */
+  if(!sl[i].nd){i++;continue;}let z=i;while(z+1<N&&sl[z+1].nd)z++;
+  g+='<rect class="nod" x="'+X(i)+'" y="8" width="'+(X(z+1)-X(i))+'" height="132"/>'+((z-i+1)*sw>=48?'<text class="nt" x="'+(X(i)+X(z+1))/2+'" y="76" text-anchor="middle">אין נתונים</text>':'');i=z+1;}
+ sl.forEach((x,i)=>{if(x.nd)return;const b=x.b,xx=X(i),bw=Math.max(sw-(N>100?.4:1),.8);let t='<g class="sl">';
+  if(b[0]!=null)t+='<rect class="w" x="'+(xx+.2)+'" y="'+(29-18*b[0]/wM)+'" width="'+bw+'" height="'+Math.max(18*b[0]/wM,b[0]?1.5:0)+'"/>';
+  if(b[0]===0)t+='<rect class="zw" x="'+(xx+.2)+'" y="25" width="'+bw+'" height="4"/>';
+  if(b[1]!=null)t+='<line class="al" x1="'+xx+'" x2="'+(xx+sw)+'" y1="'+(29-18*b[1]/wM)+'" y2="'+(29-18*b[1]/wM)+'"/>';
+  if(b[2]!=null)t+='<rect class="cs" x="'+(xx+.2)+'" y="'+(59-18*b[2]/cM)+'" width="'+bw+'" height="'+Math.max(18*b[2]/cM,b[2]?1.5:0)+'"/>';
+  if(b[3]!=null)t+='<rect class="bk" x="'+(xx+.2)+'" y="'+(89-18*b[3]/kM)+'" width="'+bw+'" height="'+Math.max(18*b[3]/kM,b[3]?1.5:0)+'"/>';
+  if(b[4])t+='<circle class="mg" cx="'+(xx+sw/2)+'" cy="108" r="'+(2+Math.min(b[4],6)*.6)+'"/>';
+  if(b[5]===1)t+='<rect class="pb" x="'+xx+'" y="126" width="'+sw+'" height="16"/>';
+  g+=t+'</g>';});
+ const tk=[0,Math.round((N-1)/4),Math.round((N-1)/2),Math.round(3*(N-1)/4),N-1],lab=x=>tlR==='7'?new Date(x.t0*1000).toLocaleDateString('he-IL',{day:'numeric',month:'numeric',timeZone:IL}):hmS(x.t0);
+ tk.forEach((i,k)=>{g+='<text x="'+(X(i)+(k===0?0:k===4?sw:sw/2))+'" y="152" text-anchor="'+(k===0?'start':k===4?'end':'middle')+'">'+lab(sl[i])+'</text>';});
+ g+='<rect class="sel" x="'+X(sel)+'" y="4" width="'+sw+'" height="140" rx="2"/>';
+ sl.forEach((x,i)=>{g+='<rect class="hit" data-s="'+x.t0+'" x="'+X(i)+'" y="4" width="'+sw+'" height="140"/>';});
+ tlCtx={sl,pc};
+ return '<section class="tlsec" id="tl"><h2>ציר הזמן</h2>'+chips+'<div class="tlbox"><svg viewBox="0 0 360 158" role="img" tabindex="0" aria-label="ציר זמן: עובדים, אפשר להתחיל, חסומות, מוזגו ובעיות">'+g+'</svg></div><div id="tlcard" aria-live="polite">'+tlCard(sl,sel,tlR,pc)+'</div>'
+  +'<p class="sm lg"><span><i style="background:var(--ac)"></i>עובדים (קו מקווקו: כמה מותר)</span><span><i style="background:var(--ok)"></i>אפשר להתחיל · מוזגו</span><span><i style="background:var(--bad)"></i>חסומות · בעיות · אין עובדים</span></p></section>';
+}
+/* a tap or a hover only moves the outline and the card (no redraw: the page keeps its place) */
+function tlPick(t0){
+ if(!tlCtx)return;const i=tlCtx.sl.findIndex(x=>x.t0===t0);if(i<0)return;tlSel=t0;
+ const r=document.querySelector('#tl rect.sel'),h=document.querySelector('#tl rect.hit[data-s="'+t0+'"]'),c=document.querySelector('#tlcard');
+ if(r&&h)r.setAttribute('x',h.getAttribute('x'));if(c)c.innerHTML=tlCard(tlCtx.sl,i,tlR,tlCtx.pc);
+}
+function tlWire(app){
+ app.querySelectorAll('#tl .chips button').forEach(b=>{b.onclick=()=>{tlR=b.dataset.r;draw();};});
+ const svg=app.querySelector('#tl svg');if(!svg)return;
+ const at=e=>{const h=e.target.closest&&e.target.closest('rect.hit');return h?Number(h.dataset.s):null;};
+ svg.addEventListener('click',e=>{const t=at(e);if(t!=null)tlPick(t);});
+ svg.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const t=at(e);if(t!=null&&t!==tlSel)tlPick(t);});
+ svg.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();const sl=tlCtx.sl,i=sl.findIndex(x=>x.t0===tlSel),j=Math.min(sl.length-1,Math.max(0,(i<0?sl.length-1:i)+(e.key==='ArrowLeft'?-1:1)));tlPick(sl[j].t0);});
+}
 function drawJournal(app){
  const d=journal&&journal.s;
  jItems=d&&d.items||null;
@@ -372,6 +458,7 @@ function drawJournal(app){
  const now=Date.now(),old=now-journal.at>18e5;
  let h='';
  if(old)h+='<p class="old">ישן: אולי המחשב כבוי</p>';
+ h+=tlHtml(d,journal.built!=null?journal.built:Math.floor(journal.at/1000));      /* #3407 the journal opens on the timeline; the event list and the forecast follow */
  const st=d.store;
  h+='<p class="sm" id="jstore">'+(st.state==='unknown'?'<span class="old">לא ידוע: עוד לא נרשם אף אירוע (זה לא "הכול שקט")</span>':st.state==='stale'?'<span class="old">ישן: האירוע האחרון לפני '+agoS(st.newest_age_s)+'</span>':'האירוע האחרון לפני '+agoS(st.newest_age_s))+'</p>';
  if(st.routine_from)h+='<p class="sm" id="jroutine">אירועים רגילים מוצגים מ-'+hmS(st.routine_from)+' (תקלות: כל 48 השעות)</p>';
@@ -397,6 +484,7 @@ function drawJournal(app){
  if(!f.items.length&&f.state!=='unknown')h+='<p class="sm">אין משימות בתור</p>';
  h+='</section>';
  app.insertAdjacentHTML('beforeend',h);
+ tlWire(app);
  app.querySelectorAll('.jf select').forEach(el=>{el.onchange=()=>{jf[el.dataset.f]=el.value;draw();};});
 }
 /* #1084 the ONE weekly page: four short sections (system health, game health, the play report link, what fixed itself). Read-only: no button, no input. Private: the read key only. */

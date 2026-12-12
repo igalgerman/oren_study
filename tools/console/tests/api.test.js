@@ -459,6 +459,13 @@ const path = require('path');
         await jp(jrow);
         { const pj = JV(); pj.pc_off = [{ from: 1799900000, to: 1799914400, label: 'PC off' }]; await jp(pj);
           const got = await (await J('jr')).json(); ok('journal api #3564: GET /api/console/journal serves pc_off (the gap), [] when none was pushed', got.pc_off.length === 1 && got.pc_off[0].label === 'PC off' && got.pc_off[0].to === 1799914400);
+        { const pj = JV(); pj.day = [[3, 3, 1, 0, 0, 0, 0, 2, 'paused']]; pj.week = [[null, null, null, null, null, null, 1, null, null]]; await jp(pj);
+          const got = await (await J('jr')).json();
+          ok('journal api #3407: a 9-value bucket (waits for you, why) is stored and served with the time the buckets were built (built_at)', got.day[0][7] === 2 && got.day[0][8] === 'paused' && got.week[0][8] === null && got.built_at === 1800000000, JSON.stringify([got.day, got.built_at]));
+          const bad = async f => { const x = JV(); f(x); return (await jp(x)).status; };
+          ok('journal api #3407: bad extra bucket values are refused (a negative waits count, a long or non-text why, 8 values)', (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, -1, 'a']]; })) === 400 && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1, 'x'.repeat(21)]]; })) === 400
+            && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1, 5]]; })) === 400 && (await bad(x => { x.day = [[3, 3, 1, 0, 0, 0, 0, 1]]; })) === 400);
+          await jp(JV()); ok('journal api #3407: no buckets pushed = day and week null, built_at still served', (await (await J('jr')).json()).day === null); await jp(jrow); }
           await jp(JV()); ok('journal api #3564: no pc_off pushed = an empty list', (await (await J('jr')).json()).pc_off.length === 0); await jp(jrow); }
         // deny by default: no key configured, no key sent, a wrong key, another key: nothing is read and nothing is stored
         const noKeys = { ...senv };
