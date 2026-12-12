@@ -13,7 +13,7 @@ Usage:
   python tools/runner/owner_q.py replace <KEY> "<question>"      # #2589: retire an open card (ANSWERED record) and post a new one for its window, same gates
   python tools/runner/owner_q.py drop <KEY> "<reason>"           # #1117: remove one pending (unposted) question and log why; flush_pending also drops those of closed issues
   python tools/runner/owner_q.py archive [--apply]               # #912: move answered questions older than a month out of the pinned issue (dry-run without --apply)
-  python tools/runner/owner_q.py notgate <KEY> "<reason>"       # #3607: mark a card as NOT a gate card (an answer recorded on the wrong card): it counts for no gate; the answer stays as history; unknown key = exit 2
+  python tools/runner/owner_q.py notgate <KEY> "<reason>"       # #3607: mark a card as NOT a gate card (an answer recorded on the wrong card): it counts for no gate; the answer stays as history; unknown key or a merge-ok / approver-reject card = exit 2
   python tools/runner/owner_q.py gate <#n>                      # #608: the owner's answers for issue n (exit 0 = gate open, 1 = closed)
   python tools/runner/owner_q.py gate <project|owner/repo>#<n>  # #977: the same for issue n of another console project's repo
 A PR whose issue is owner-gated (an owner question about it exists) never merges while that gate is CLOSED (#636, merge_gate).
@@ -264,9 +264,15 @@ def notgate_body(key, reason):
     """#3607: the visible record that card `key` is not a gate card (written by the App bot only, like ANSWERED)."""
     return f"NOTGATE owner-q:{key} {reason}".strip() + "\n" + MARK
 
+def is_protected_card(body):
+    """#3607: a merge-ok card (machine marker) or an approver-reject card (merge_ok.WHY_REJECTED) is a real gate: NOTGATE never applies to it."""
+    import merge_ok as MO
+    return bool(MERGE_MARK_RE.search(body or "") or MO.WHY_REJECTED in (body or ""))
+
 def notgate_keys(question_comments):
-    """Pure (#3607): keys of the cards marked not-a-gate by an App-bot NOTGATE record."""
-    return {k for c in trust.only(question_comments) if trust.answer_ok(c) for k in NOTGATE_RE.findall(c.get("body") or "")}
+    """Pure (#3607): keys of the cards marked not-a-gate by an App-bot NOTGATE record; a merge-ok or approver-reject card is never in it."""
+    protected = {m[1] for c in question_comments or [] if (m := KEY_RE.search(c.get("body") or "")) and is_protected_card(c.get("body"))}
+    return {k for c in trust.only(question_comments) if trust.answer_ok(c) for k in NOTGATE_RE.findall(c.get("body") or "")} - protected
 
 def gate(n, issue_comments, question_comments, local=None):
     """Pure (#608): the owner's answers to the owner questions about issue n, oldest first (#2965: by the time of each answer, across records,
@@ -849,7 +855,8 @@ def mark_notgate(key, reason, gh=None):
     with ghcache.quick(LONG_S):
         n = find_issue(gh)
         cs = comments(n, gh) if n else None
-        if cs is None or not any((m := KEY_RE.search(c.get("body") or "")) and m[1] == key for c in question_comments(gh) or []): return None
+        cards = [c for c in question_comments(gh) or [] if (m := KEY_RE.search(c.get("body") or "")) and m[1] == key]
+        if cs is None or not cards or any(is_protected_card(c.get("body")) for c in cards): return None   # unknown key, or a merge-ok / reject card: refused, nothing written
         return post_or_queue(n, notgate_body(key, reason), gh)
 
 def post_app(n, text, gh=None):

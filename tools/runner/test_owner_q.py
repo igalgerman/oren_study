@@ -1262,4 +1262,15 @@ assert OQ.mark_notgate("0" * 12, "r", gh=_gn) is None, "#3607: an unknown key is
 assert OQ.mark_notgate(_NK, "r", gh=_gn) is True and "NOTGATE owner-q:" + _NK in _gn.issues[_in]["comments"][-1]["body"]
 _o = _Out()
 with contextlib.redirect_stdout(_o): assert OQ.main(["notgate", "0" * 12, "r"]) == 2 and OQ.main(["notgate", "bad"]) == 2 and OQ.main(["notgate", _NK, " "]) == 2
+# #3607: a merge-ok card and an approver-reject card are real gates: NOTGATE is refused and, if one exists anyway, ignored
+import merge_ok as _MO
+for _txt in (_MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "igalgerman/oren_study"), _MO.question(3585, "a" * 40, "t", "VERDICT: PASS", "igalgerman/oren_study", _MO.WHY_REJECTED)):
+    _pk = OQ.key_of("remote-3305", _txt)
+    _pq = {"body": OQ.body(_pk, "remote-3305", _txt, gates=[3305]), "reactionGroups": []}
+    _png = {"body": OQ.notgate_body(_pk, "x"), "author": {"login": "oren-study-bot"}}
+    _pr = {"body": OQ.answer_body(_pk, "לא"), "author": {"login": "oren-study-bot"}}
+    assert _pk not in OQ.notgate_keys([_pq, _png]), "#3607: NOTGATE ignored on a protected card"
+    assert OQ.merge_state(3305, [_pr], [_pq, _png]) == "closed" and OQ.gate(3305, [_pr], [_pq, _png]) == ["לא"], "#3607: the refusal still closes the gate"
+    _gp = FakeGH(); _ip = OQ.find_issue(_gp); _gp.issues.setdefault(_ip, {"title": OQ.TITLE, "comments": []}); _gp.issues[_ip]["comments"].append({"body": _pq["body"], "reactionGroups": []})
+    assert OQ.mark_notgate(_pk, "r", gh=_gp) is None and len(_gp.issues[_ip]["comments"]) == 1, "#3607: mark_notgate refuses a protected card and writes nothing"
 print("ok owner_q #3607 notgate")
